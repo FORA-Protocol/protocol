@@ -88,6 +88,18 @@ def _render(parity_map: dict[str, Any]) -> str:
 
     corpora: list[str] = _corpora.load().files()
 
+    out = _render_header(len(mapped), len(diverged), len(exclusions), len(corpora))
+    out.extend(_render_parity(mapped))
+    out.extend(_render_decisions(diverged))
+    out.extend(_render_divergences(diverged))
+    out.extend(_render_exclusions(exclusions))
+    out.extend(_render_corpora(corpora))
+
+    return "\n".join(out) + "\n"
+
+
+def _render_header(n_mapped: int, n_diverged: int, n_exclusions: int, n_corpora: int) -> list[str]:
+    """Return the title, the generated-file notice and the at-a-glance counts."""
     out: list[str] = []
     w = out.append
 
@@ -113,9 +125,9 @@ def _render(parity_map: dict[str, Any]) -> str:
     )
     w("")
     w(
-        f"**At a glance:** {len(mapped)} symbols at cross-language parity · "
-        f"{len(diverged)} documented divergences · {len(exclusions)} Go-idiomatic "
-        f"exclusions · {len(corpora)} conformance corpora, each tri-replayed."
+        f"**At a glance:** {n_mapped} symbols at cross-language parity · "
+        f"{n_diverged} documented divergences · {n_exclusions} Go-idiomatic "
+        f"exclusions · {n_corpora} conformance corpora, each tri-replayed."
     )
     w("")
     w(
@@ -124,8 +136,14 @@ def _render(parity_map: dict[str, Any]) -> str:
         "[`design-history.md`](./design-history.md)."
     )
     w("")
+    return out
 
-    # --- Section 1: per-symbol parity, grouped by package ---
+
+def _render_parity(mapped: dict[str, dict[str, Any]]) -> list[str]:
+    """Return section 1, the per-symbol parity tables grouped by Go package."""
+    out: list[str] = []
+    w = out.append
+
     w("## API surface — parity per Go public symbol")
     w("")
     w(
@@ -148,8 +166,14 @@ def _render(parity_map: dict[str, Any]) -> str:
             go_name = key.split(".", 1)[1]
             w(f"| `{go_name}` | {_cell(entry.get('python'))} | {_cell(entry.get('ts'))} |")
         w("")
+    return out
 
-    # --- Section 2: documented divergences & DECISIONs ---
+
+def _render_decisions(diverged: dict[str, dict[str, Any]]) -> list[str]:
+    """Return the section 2 introduction and one bullet per architectural DECISION."""
+    out: list[str] = []
+    w = out.append
+
     w("## Documented divergences & DECISIONs")
     w("")
     w(
@@ -177,6 +201,13 @@ def _render(parity_map: dict[str, Any]) -> str:
             syms = ", ".join(f"`{s}`" for s in anchors[anchor])
             w(f"- **DECISION — {anchor}.** {anchor_reason[anchor]} _(symbols: {syms})_")
         w("")
+    return out
+
+
+def _render_divergences(diverged: dict[str, dict[str, Any]]) -> list[str]:
+    """Return the table of mapped symbols that differ on purpose between languages."""
+    out: list[str] = []
+    w = out.append
 
     if diverged:
         w("### Mapped symbols with an intentional per-language gap")
@@ -187,6 +218,14 @@ def _render(parity_map: dict[str, Any]) -> str:
             reason = entry.get("allowlist_reason", "").replace("|", "\\|")
             w(f"| `{key}` | {_cell(entry.get('python'))} | {_cell(entry.get('ts'))} | {reason} |")
         w("")
+    return out
+
+
+def _render_exclusions(exclusions: dict[str, str]) -> list[str]:
+    """Return the table of Go symbols that have no Python or TypeScript face."""
+    out: list[str] = []
+    w = out.append
+
     w("### Go-idiomatic symbols with no cross-language face (by design)")
     w("")
     w(
@@ -200,10 +239,7 @@ def _render(parity_map: dict[str, Any]) -> str:
     for key, reason in sorted(exclusions.items()):
         w(f"| `{key}` | {reason.replace('|', chr(92) + '|')} |")
     w("")
-
-    out.extend(_render_corpora(corpora))
-
-    return "\n".join(out) + "\n"
+    return out
 
 
 def _render_corpora(corpora: list[str]) -> list[str]:

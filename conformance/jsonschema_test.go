@@ -106,17 +106,30 @@ func checkFields(t *testing.T, d schemaDoc, md protoreflect.MessageDescriptor) {
 		if err := json.Unmarshal(raw, &prop); err != nil {
 			t.Fatal(err)
 		}
-		if fd.Message() != nil && fd.Message().FullName() == "google.protobuf.Struct" {
-			if prop["type"] != "object" || prop["additionalProperties"] != nil {
-				t.Errorf("%s: Struct field %s is not an open object: %s", d.ID, fd.Name(), raw)
-			}
+		checkProperty(t, d, fd, prop, raw)
+	}
+}
+
+// checkProperty checks what the schema of one field has to say about its kind: a Struct is an
+// open object, and a 64-bit integer has a decimal-string form.
+func checkProperty(
+	t *testing.T,
+	d schemaDoc,
+	fd protoreflect.FieldDescriptor,
+	prop map[string]any,
+	raw json.RawMessage,
+) {
+	t.Helper()
+	if fd.Message() != nil && fd.Message().FullName() == "google.protobuf.Struct" {
+		if prop["type"] != "object" || prop["additionalProperties"] != nil {
+			t.Errorf("%s: Struct field %s is not an open object: %s", d.ID, fd.Name(), raw)
 		}
-		switch fd.Kind() {
-		case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind,
-			protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
-			if !hasStringArm(prop) {
-				t.Errorf("%s: int64 field %s has no decimal-string form: %s", d.ID, fd.Name(), raw)
-			}
+	}
+	switch fd.Kind() {
+	case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind,
+		protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
+		if !hasStringArm(prop) {
+			t.Errorf("%s: int64 field %s has no decimal-string form: %s", d.ID, fd.Name(), raw)
 		}
 	}
 }

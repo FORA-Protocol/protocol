@@ -28,7 +28,8 @@ import (
 // too, so no page can show a token nothing verifies.
 
 var chainMarkedFenceRe = regexp.MustCompile(
-	"(?s)(?:\\{/\\* delegation-chain: ([a-z0-9_]+) \\*/\\}\\s*\\n)?(?:\\{/\\* fora-validate: [A-Za-z0-9]+ \\*/\\}\\s*\\n)?```[a-zA-Z0-9]*[ \t]*\\n(.*?)```",
+	"(?s)(?:\\{/\\* delegation-chain: ([a-z0-9_]+) \\*/\\}\\s*\\n)?(?:\\{/\\* fora-validate: [A-Za-z0-9]+ " +
+		"\\*/\\}\\s*\\n)?```[a-zA-Z0-9]*[ \t]*\\n(.*?)```",
 )
 
 type docChainCase struct {
@@ -86,7 +87,10 @@ func documentedToken(body string) (token string, found bool) {
 		return "", false
 	}
 	enc := req.Requester.Delegation.Token
-	for _, e := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+	encodings := []*base64.Encoding{
+		base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding,
+	}
+	for _, e := range encodings {
 		if b, err := e.DecodeString(enc); err == nil {
 			return string(b), true
 		}
@@ -99,74 +103,80 @@ func TestDocDelegationTokensVerify(t *testing.T) {
 	verified := 0
 	walkDocs(t, func(path, content string) {
 		for _, m := range chainMarkedFenceRe.FindAllStringSubmatch(content, -1) {
-			name, body := m[1], m[2]
-			token, found := documentedToken(body)
-			if !found {
-				continue
+			if checkDocumentedChain(t, cases, filepath.Base(path), m[1], m[2]) {
+				verified++
 			}
-			if name == "" {
-				if isPlaceholder(token) {
-					continue
-				}
-				t.Errorf(
-					"%s: a documented delegation token has no {/* delegation-chain: <case> */} marker, so nothing verifies it",
-					filepath.Base(path),
-				)
-				continue
-			}
-			c, ok := cases[name]
-			if !ok {
-				t.Errorf("%s: delegation-chain %q is not a case in delegation-chains.json", filepath.Base(path), name)
-				continue
-			}
-			if token != c.Token {
-				t.Errorf("%s: the documented token differs from case %q", filepath.Base(path), name)
-				continue
-			}
-			in := helpers.DelegationInput{Token: []byte(token), Audience: c.Audience, Holder: c.Holder}
-			var err error
-			if in.Now, err = time.Parse(time.RFC3339, c.Now); err != nil {
-				t.Fatal(err)
-			}
-			for _, tr := range c.Trusted {
-				x, err := base64.RawURLEncoding.DecodeString(tr.KeyX)
-				if err != nil {
-					t.Fatal(err)
-				}
-				in.TrustedIssuers = append(
-					in.TrustedIssuers,
-					helpers.TrustedIssuer{Identity: tr.Identity, Key: ed25519.PublicKey(x)},
-				)
-			}
-			got, err := helpers.VerifyDelegation(in)
-			if !c.Expect.Valid {
-				t.Errorf(
-					"%s: case %q is a refusal case; a page documents only chains that verify",
-					filepath.Base(path),
-					name,
-				)
-				continue
-			}
-			if err != nil {
-				t.Errorf("%s: documented token %q does not verify: %v", filepath.Base(path), name, err)
-				continue
-			}
-			if strings.Join(got.Scopes, " ") != strings.Join(c.Expect.Scopes, " ") ||
-				got.ExpiresAt.UTC().Format(time.RFC3339) != c.Expect.ExpiresAt {
-				t.Errorf(
-					"%s: documented token %q verified to %+v, case declares %+v",
-					filepath.Base(path),
-					name,
-					got,
-					c.Expect,
-				)
-				continue
-			}
-			verified++
 		}
 	})
 	if verified == 0 {
 		t.Fatal("no documented delegation token was verified; the docs must show at least one real chain")
 	}
 	t.Logf("documented delegation tokens verified=%d", verified)
+}
+
+// checkDocumentedChain checks one fenced block of a page against the chain case its marker
+// names, and reports whether it holds a token that verified. A block with no token, or a
+// placeholder one, is skipped; any other disagreement fails the test.
+func checkDocumentedChain(t *testing.T, cases map[string]docChainCase, file, name, body string) bool {
+	t.Helper()
+	token, found := documentedToken(body)
+	if !found {
+		return false
+	}
+	if name == "" {
+		if !isPlaceholder(token) {
+			t.Errorf(
+				"%s: a documented delegation token has no {/* delegation-chain: <case> */} marker, so nothing verifies it",
+				file,
+			)
+		}
+		return false
+	}
+	c, ok := cases[name]
+	if !ok {
+		t.Errorf("%s: delegation-chain %q is not a case in delegation-chains.json", file, name)
+		return false
+	}
+	if token != c.Token {
+		t.Errorf("%s: the documented token differs from case %q", file, name)
+		return false
+	}
+	got, err := helpers.VerifyDelegation(delegationInput(t, token, c))
+	if !c.Expect.Valid {
+		t.Errorf("%s: case %q is a refusal case; a page documents only chains that verify", file, name)
+		return false
+	}
+	if err != nil {
+		t.Errorf("%s: documented token %q does not verify: %v", file, name, err)
+		return false
+	}
+	if strings.Join(got.Scopes, " ") != strings.Join(c.Expect.Scopes, " ") ||
+		got.ExpiresAt.UTC().Format(time.RFC3339) != c.Expect.ExpiresAt {
+		t.Errorf("%s: documented token %q verified to %+v, case declares %+v", file, name, got, c.Expect)
+		return false
+	}
+	return true
+}
+
+// delegationInput is what the verifier takes for the case: the token, who it is for, the time
+// to check at and the issuers to trust.
+func delegationInput(t *testing.T, token string, c docChainCase) helpers.DelegationInput {
+	t.Helper()
+	in := helpers.DelegationInput{Token: []byte(token), Audience: c.Audience, Holder: c.Holder}
+	now, err := time.Parse(time.RFC3339, c.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Now = now
+	for _, tr := range c.Trusted {
+		x, err := base64.RawURLEncoding.DecodeString(tr.KeyX)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.TrustedIssuers = append(
+			in.TrustedIssuers,
+			helpers.TrustedIssuer{Identity: tr.Identity, Key: ed25519.PublicKey(x)},
+		)
+	}
+	return in
 }

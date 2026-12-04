@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"buf.build/go/protovalidate"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // contractSource is one contract file's .proto source, whole and split into lines.
@@ -68,4 +71,22 @@ func declComment(t *testing.T, decl string) string {
 		t.Fatalf("%s: %s carries no leading comment — the rules it is supposed to state are gone", src.path, decl)
 	}
 	return strings.Join(block, " ")
+}
+
+// declaredCELIDsOf are the ids of the CEL rules md declares, on the message and on its fields.
+func declaredCELIDsOf(md protoreflect.MessageDescriptor) []string {
+	var ids []string
+	if mr, err := protovalidate.ResolveMessageRules(md); err == nil && mr != nil {
+		for _, r := range mr.GetCel() {
+			ids = append(ids, r.GetId())
+		}
+	}
+	for j := 0; j < md.Fields().Len(); j++ {
+		if fr, err := protovalidate.ResolveFieldRules(md.Fields().Get(j)); err == nil && fr != nil {
+			for _, r := range fr.GetCel() {
+				ids = append(ids, r.GetId())
+			}
+		}
+	}
+	return ids
 }

@@ -5,6 +5,7 @@ anonymous: a field's enum or message type, and an inline enum's value set.
 """
 
 from collections.abc import Iterable
+from pathlib import Path
 
 from google.protobuf import descriptor_pb2
 
@@ -12,7 +13,7 @@ from google.protobuf import descriptor_pb2
 def load_descriptor(desc_path: str) -> descriptor_pb2.FileDescriptorSet:
     """The compiled FileDescriptorSet, read once and shared by every reader below."""
     fds = descriptor_pb2.FileDescriptorSet()
-    fds.ParseFromString(open(desc_path, "rb").read())
+    fds.ParseFromString(Path(desc_path).read_bytes())
     return fds
 
 

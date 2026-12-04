@@ -7,42 +7,6 @@
       "count": 1
     },
     {
-      "path": "conformance/contract.go",
-      "rule": "clone",
-      "message": "duplicated in conformance/reachability_test.go, fragment a679b2419a0b130d",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 0865172fdeb68ae3",
-      "count": 1
-    },
-    {
-      "path": "conformance/requiredgen/main.go",
-      "rule": "clone",
-      "message": "duplicated in conformance/uniquegen/main.go, fragment 5c5a431e206a0569",
-      "count": 1
-    },
-    {
-      "path": "conformance/validate_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment f6340e83272b107f",
-      "count": 1
-    },
-    {
-      "path": "scripts/sdk-types/gen_jsonschema.py",
-      "rule": "clone",
-      "message": "duplicated in scripts/sdk-types/merge_schema.py, fragment 76868eca1c8289a8",
-      "count": 1
-    },
-    {
-      "path": "scripts/sdk-types/merge_schema.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 6fcda2a7de6646f8",
-      "count": 1
-    },
-    {
       "path": "sdk/go/connect/account.go",
       "rule": "clone",
       "message": "duplicated in sdk/go/connect/catalog.go, fragment 2132a960b189315b",

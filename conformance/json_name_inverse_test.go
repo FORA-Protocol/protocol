@@ -148,19 +148,12 @@ func TestErrorDetailHasOneOpenMapMember(t *testing.T) {
 		fields := md.Fields()
 		for i := 0; i < fields.Len(); i++ {
 			fd := fields.Get(i)
-			if fd.IsMap() {
+			switch {
+			case isOpenMapMember(fd):
 				found[string(fd.Name())] = true
-				continue
+			case fd.Kind() == protoreflect.MessageKind:
+				next = append(next, fd.Message())
 			}
-			if fd.Kind() != protoreflect.MessageKind {
-				continue
-			}
-			if fd.Message().FullName() == "google.protobuf.Struct" ||
-				fd.Message().FullName() == "google.protobuf.Value" {
-				found[string(fd.Name())] = true
-				continue
-			}
-			next = append(next, fd.Message())
 		}
 		return next
 	})
@@ -177,4 +170,16 @@ func TestErrorDetailHasOneOpenMapMember(t *testing.T) {
 				"from the SDK normalizers' hold-back sets", name)
 		}
 	}
+}
+
+// isOpenMapMember reports whether fd holds caller-chosen keys: a map, or a Struct or Value.
+func isOpenMapMember(fd protoreflect.FieldDescriptor) bool {
+	if fd.IsMap() {
+		return true
+	}
+	if fd.Kind() != protoreflect.MessageKind {
+		return false
+	}
+	name := fd.Message().FullName()
+	return name == "google.protobuf.Struct" || name == "google.protobuf.Value"
 }

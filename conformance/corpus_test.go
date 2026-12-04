@@ -11,6 +11,7 @@ package conformance
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"testing"
 
@@ -51,27 +52,31 @@ func TestCorpusMatchesProtovalidate(t *testing.T) {
 		t.Fatalf("protovalidate.New: %v", err)
 	}
 	for _, c := range loadCorpus(t) {
-		t.Run(c.ID, func(t *testing.T) {
-			m, err := UnmarshalContractMessage(c.Message, c.JSON)
-			if err != nil {
-				t.Fatal(err)
-			}
-			verr := v.Validate(m)
-			if c.Valid {
-				if verr != nil {
-					t.Errorf("corpus marks VALID but protovalidate rejects: %v", verr)
-				}
-				return
-			}
-			ve, ok := verr.(*protovalidate.ValidationError)
-			if !ok {
-				t.Fatalf("corpus marks INVALID but protovalidate accepts (err=%v)", verr)
-			}
-			for _, r := range c.Rules {
-				if !violationsContain(ve, r) {
-					t.Errorf("corpus records rule %q but actual violations are %v", r, violationIDs(ve))
-				}
-			}
-		})
+		t.Run(c.ID, func(t *testing.T) { checkCorpusCase(t, v, c) })
+	}
+}
+
+// checkCorpusCase re-validates one committed case and asserts the verdict recorded for it.
+func checkCorpusCase(t *testing.T, v protovalidate.Validator, c corpusCase) {
+	t.Helper()
+	m, err := UnmarshalContractMessage(c.Message, c.JSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verr := v.Validate(m)
+	if c.Valid {
+		if verr != nil {
+			t.Errorf("corpus marks VALID but protovalidate rejects: %v", verr)
+		}
+		return
+	}
+	var ve *protovalidate.ValidationError
+	if !errors.As(verr, &ve) {
+		t.Fatalf("corpus marks INVALID but protovalidate accepts (err=%v)", verr)
+	}
+	for _, r := range c.Rules {
+		if !violationsContain(ve, r) {
+			t.Errorf("corpus records rule %q but actual violations are %v", r, violationIDs(ve))
+		}
 	}
 }

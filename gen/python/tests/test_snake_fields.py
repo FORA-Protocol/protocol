@@ -19,13 +19,17 @@ SNAKE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 def test_all_generated_model_fields_are_snake_case() -> None:
-    offenders = []
-    for _, cls in inspect.getmembers(models, inspect.isclass):
-        if not (issubclass(cls, WireModel) and cls is not WireModel):
-            continue
-        for field_name in cls.model_fields:
-            if not SNAKE.match(field_name):
-                offenders.append(f"{cls.__name__}.{field_name}")
+    wire_models = [
+        cls
+        for _, cls in inspect.getmembers(models, inspect.isclass)
+        if issubclass(cls, WireModel) and cls is not WireModel
+    ]
+    offenders = [
+        f"{cls.__name__}.{field_name}"
+        for cls in wire_models
+        for field_name in cls.model_fields
+        if not SNAKE.match(field_name)
+    ]
     assert not offenders, (
         "camelCase (or otherwise non-snake_case) field names in generated Pydantic "
         f"models — the wire is snake_case proto-JSON: {sorted(offenders)}"

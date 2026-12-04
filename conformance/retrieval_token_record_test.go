@@ -116,49 +116,11 @@ func TestRetrievalTokenRecord_TheCorpusMatchesTheProto(t *testing.T) {
 		t.Fatal("no token annotations were read — this guard would vacuously pass")
 	}
 
-	b, err := os.ReadFile(synthesizedDetailVectors)
-	if err != nil {
-		t.Fatalf("read %s: %v", synthesizedDetailVectors, err)
-	}
-	var doc struct {
-		Edge []struct {
-			Name        string `json:"name"`
-			ReasonToken string `json:"reason_token"`
-			ReasonEnum  string `json:"reason_enum"`
-		} `json:"edge_refusal"`
-	}
-	if err := json.Unmarshal(b, &doc); err != nil {
-		t.Fatalf("parse %s: %v", synthesizedDetailVectors, err)
-	}
-	if len(doc.Edge) == 0 {
-		t.Fatalf("%s records no edge refusals — this guard would vacuously pass",
-			synthesizedDetailVectors)
-	}
-
+	rows := edgeRefusalRows(t)
 	recorded := map[string]bool{}
-	for _, row := range doc.Edge {
+	for _, row := range rows {
 		recorded[row.ReasonToken] = true
-		values := byToken[row.ReasonToken]
-		switch {
-		case len(values) == 0:
-			// A token the proto does not record. It must reach the caller untyped:
-			// promoting it would attribute a reason the contract never assigned.
-			if row.ReasonEnum != "" {
-				t.Errorf("%s: %q is not a token the proto records, but the SDK promoted "+
-					"it to %s", row.Name, row.ReasonToken, row.ReasonEnum)
-			}
-		case len(values) > 1:
-			// Recorded against more than one value: the body does not say which check
-			// ran, so no language may choose.
-			if row.ReasonEnum != "" {
-				t.Errorf("%s: the proto records %q against %d values, so promoting it to "+
-					"%s attributes a failure the wire never did",
-					row.Name, row.ReasonToken, len(values), row.ReasonEnum)
-			}
-		case row.ReasonEnum != values[0]:
-			t.Errorf("%s: the proto records %q as %s, the SDK answers %s",
-				row.Name, row.ReasonToken, values[0], row.ReasonEnum)
-		}
+		checkRefusalRow(t, row, byToken[row.ReasonToken])
 	}
 
 	// Completeness. A per-token table is only as good as its coverage, and a sample is
@@ -168,6 +130,60 @@ func TestRetrievalTokenRecord_TheCorpusMatchesTheProto(t *testing.T) {
 			t.Errorf("the proto records the token %q and no vector replays it, so no "+
 				"language is held to it", token)
 		}
+	}
+}
+
+// edgeRefusalRow is one edge refusal of the synthesized-detail corpus: the reason token it
+// carried, and the enum value the SDK promoted it to.
+type edgeRefusalRow struct {
+	Name        string `json:"name"`
+	ReasonToken string `json:"reason_token"`
+	ReasonEnum  string `json:"reason_enum"`
+}
+
+// edgeRefusalRows reads the edge refusals from the synthesized-detail corpus.
+func edgeRefusalRows(t *testing.T) []edgeRefusalRow {
+	t.Helper()
+	b, err := os.ReadFile(synthesizedDetailVectors)
+	if err != nil {
+		t.Fatalf("read %s: %v", synthesizedDetailVectors, err)
+	}
+	var doc struct {
+		Edge []edgeRefusalRow `json:"edge_refusal"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatalf("parse %s: %v", synthesizedDetailVectors, err)
+	}
+	if len(doc.Edge) == 0 {
+		t.Fatalf("%s records no edge refusals — this guard would vacuously pass",
+			synthesizedDetailVectors)
+	}
+	return doc.Edge
+}
+
+// checkRefusalRow holds one refusal's promotion to what the proto records for its token: values
+// are the enum values the proto records the token against.
+func checkRefusalRow(t *testing.T, row edgeRefusalRow, values []string) {
+	t.Helper()
+	switch {
+	case len(values) == 0:
+		// A token the proto does not record. It must reach the caller untyped:
+		// promoting it would attribute a reason the contract never assigned.
+		if row.ReasonEnum != "" {
+			t.Errorf("%s: %q is not a token the proto records, but the SDK promoted "+
+				"it to %s", row.Name, row.ReasonToken, row.ReasonEnum)
+		}
+	case len(values) > 1:
+		// Recorded against more than one value: the body does not say which check
+		// ran, so no language may choose.
+		if row.ReasonEnum != "" {
+			t.Errorf("%s: the proto records %q against %d values, so promoting it to "+
+				"%s attributes a failure the wire never did",
+				row.Name, row.ReasonToken, len(values), row.ReasonEnum)
+		}
+	case row.ReasonEnum != values[0]:
+		t.Errorf("%s: the proto records %q as %s, the SDK answers %s",
+			row.Name, row.ReasonToken, values[0], row.ReasonEnum)
 	}
 }
 

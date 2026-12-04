@@ -74,26 +74,94 @@ func backticked(body, tok string) bool {
 	return strings.Contains(body, "`"+tok+"`")
 }
 
+// directiveRe matches a `::proto-message|service|enum{name=X}` directive. It renders X (and ALL
+// its members) straight from the descriptor — coverage by construction — so a generated type
+// needs no per-member check.
+var directiveRe = regexp.MustCompile(`::proto-(?:message|service|enum)\{name=([A-Za-z0-9]+)`)
+
+// refCoverage checks one reference page against the contract file it documents. The exemptions it
+// used and the symbols it found missing are shared by every page of a run.
+type refCoverage struct {
+	page      ContractFile
+	sections  map[string]string
+	generated map[string]bool
+	used      map[string]bool
+	missing   *[]string
+}
+
+// exempt reports whether key is in docCoverageExempt, and records that the exemption was needed.
+func (c refCoverage) exempt(key string) bool {
+	if _, ok := docCoverageExempt[key]; ok {
+		c.used[key] = true
+		return true
+	}
+	return false
+}
+
+func (c refCoverage) flag(msg string) { *c.missing = append(*c.missing, msg) }
+
+// covered reports whether the type needs no section check: it is generated, or exempt. A type
+// with neither a directive nor a heading is flagged, and not covered.
+func (c refCoverage) covered(kind, directive, name string) bool {
+	if c.generated[name] || c.exempt(name) {
+		return true
+	}
+	if _, ok := c.sections[name]; !ok {
+		c.flag(kind + " " + name + " is neither generated (::" + directive + ") nor a `### " + name +
+			"` section on " + c.page.RefPage)
+		return true
+	}
+	return false
+}
+
+// checkServices requires every RPC of every service to be named in its section.
+func (c refCoverage) checkServices(svcs protoreflect.ServiceDescriptors) {
+	for i := 0; i < svcs.Len(); i++ {
+		svc := svcs.Get(i)
+		name := string(svc.Name())
+		if c.covered("service", "proto-service", name) {
+			continue
+		}
+		ms := svc.Methods()
+		for j := 0; j < ms.Len(); j++ {
+			m := string(ms.Get(j).Name())
+			key := name + "." + m
+			if !backticked(c.sections[name], m) && !c.exempt(key) {
+				c.flag("RPC " + key + " is not listed in the `### " + name + "` section")
+			}
+		}
+	}
+}
+
+// checkMessages requires every field of every top-level message to be named in its section.
+func (c refCoverage) checkMessages(msgs protoreflect.MessageDescriptors) {
+	for i := 0; i < msgs.Len(); i++ {
+		md := msgs.Get(i)
+		name := string(md.Name())
+		if c.covered("message", "proto-message", name) {
+			continue
+		}
+		fs := md.Fields()
+		for j := 0; j < fs.Len(); j++ {
+			fname := string(fs.Get(j).Name())
+			key := name + "." + fname
+			if !backticked(c.sections[name], fname) && !c.exempt(key) {
+				c.flag("field " + key + " is missing from the `### " + name + "` field table")
+			}
+		}
+	}
+}
+
+// checkEnums requires every enum to be generated (::proto-enum) or to have a `### EnumName` heading.
+func (c refCoverage) checkEnums(enums protoreflect.EnumDescriptors) {
+	for i := 0; i < enums.Len(); i++ {
+		c.covered("enum", "proto-enum", string(enums.Get(i).Name()))
+	}
+}
+
 func TestReferencePageCoversContract(t *testing.T) {
 	used := map[string]bool{}
-	exempt := func(key string) bool {
-		if _, ok := docCoverageExempt[key]; ok {
-			used[key] = true
-			return true
-		}
-		return false
-	}
-
 	var missing []string
-	flag := func(format, key string) {
-		missing = append(missing, format)
-		_ = key
-	}
-
-	// A `::proto-message|service|enum{name=X}` directive renders X (and ALL its
-	// members) straight from the descriptor — coverage by construction. Collect
-	// the generated targets; a generated type needs no per-member check.
-	directiveRe := regexp.MustCompile(`::proto-(?:message|service|enum)\{name=([A-Za-z0-9]+)`)
 
 	totalSvcs, totalMsgs, totalEnums := 0, 0, 0
 	for _, page := range Contract {
@@ -102,77 +170,15 @@ func TestReferencePageCoversContract(t *testing.T) {
 		for _, m := range directiveRe.FindAllStringSubmatch(whole, -1) {
 			generated[m[1]] = true
 		}
+		c := refCoverage{page: page, sections: sections, generated: generated, used: used, missing: &missing}
 
 		f := page.File
-
-		// ── Services + methods ───────────────────────────────────────────────
-		svcs := f.Services()
-		for i := 0; i < svcs.Len(); i++ {
-			svc := svcs.Get(i)
-			name := string(svc.Name())
-			if generated[name] || exempt(name) {
-				continue
-			}
-			body, ok := sections[name]
-			if !ok {
-				flag(
-					"service "+name+" is neither generated (::proto-service) nor a `### "+name+"` section on "+page.RefPage,
-					name,
-				)
-				continue
-			}
-			ms := svc.Methods()
-			for j := 0; j < ms.Len(); j++ {
-				m := string(ms.Get(j).Name())
-				key := name + "." + m
-				if !backticked(body, m) && !exempt(key) {
-					flag("RPC "+key+" is not listed in the `### "+name+"` section", key)
-				}
-			}
-		}
-
-		// ── Top-level messages + fields ──────────────────────────────────────
-		msgs := f.Messages()
-		for i := 0; i < msgs.Len(); i++ {
-			md := msgs.Get(i)
-			name := string(md.Name())
-			if generated[name] || exempt(name) {
-				continue
-			}
-			body, ok := sections[name]
-			if !ok {
-				flag(
-					"message "+name+" is neither generated (::proto-message) nor a `### "+name+"` section on "+page.RefPage,
-					name,
-				)
-				continue
-			}
-			fs := md.Fields()
-			for j := 0; j < fs.Len(); j++ {
-				fname := string(fs.Get(j).Name())
-				key := name + "." + fname
-				if !backticked(body, fname) && !exempt(key) {
-					flag("field "+key+" is missing from the `### "+name+"` field table", key)
-				}
-			}
-		}
-
-		// ── Enums (generated via ::proto-enum, or a `### EnumName` heading) ───
-		enums := f.Enums()
-		for i := 0; i < enums.Len(); i++ {
-			name := string(enums.Get(i).Name())
-			_, hasHeading := sections[name]
-			if !generated[name] && !hasHeading && !exempt(name) {
-				flag(
-					"enum "+name+" is neither generated (::proto-enum) nor a `### "+name+"` section on "+page.RefPage,
-					name,
-				)
-			}
-		}
-
-		totalSvcs += svcs.Len()
-		totalMsgs += msgs.Len()
-		totalEnums += enums.Len()
+		c.checkServices(f.Services())
+		c.checkMessages(f.Messages())
+		c.checkEnums(f.Enums())
+		totalSvcs += f.Services().Len()
+		totalMsgs += f.Messages().Len()
+		totalEnums += f.Enums().Len()
 	}
 
 	// ── Self-cleaning exemptions (ONCE, after every page) ────────────────────

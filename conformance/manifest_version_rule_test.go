@@ -152,30 +152,7 @@ func TestManifestVersionCommentStatesEveryClauseTheSDKEnforces(t *testing.T) {
 // clause the contract states must be exercised by at least one vector, so three
 // SDKs cannot quietly stop enforcing it while the comment still reads correctly.
 func TestManifestVersionCorpusCoversEveryStatedClause(t *testing.T) {
-	cases := mustManifestVersionCases(t)
-	// The current version and its major come from the generated constant, so a bump
-	// of the manifest version moves this classification with it.
-	major, _, _ := strings.Cut(forav1.WellKnownManifestVersion, ".")
-	majorPrefix := major + "."
-	var sameMajorHigherMinor, unrecognisedMajor, malformed, absent bool
-	for _, c := range cases {
-		switch {
-		case !c.Present:
-			absent = absent || !c.Accepted
-		case c.Accepted && strings.HasPrefix(c.Ver, majorPrefix) && c.Ver != forav1.WellKnownManifestVersion:
-			sameMajorHigherMinor = true
-		case !c.Accepted && isMajorMinor(c.Ver) && !strings.HasPrefix(c.Ver, majorPrefix):
-			unrecognisedMajor = true
-		case !c.Accepted && !isMajorMinor(c.Ver):
-			malformed = true
-		}
-	}
-	for name, ok := range map[string]bool{
-		"a same-major higher-minor version accepted": sameMajorHigherMinor,
-		"an unrecognised major refused":              unrecognisedMajor,
-		"a value that is not MAJOR.MINOR refused":    malformed,
-		"an absent ver refused":                      absent,
-	} {
+	for name, ok := range statedClauseCoverage(mustManifestVersionCases(t)) {
 		if !ok {
 			t.Errorf(
 				"the corpus at %s has no vector for %s — the contract states the clause, so the SDKs must be pinned to it",
@@ -184,6 +161,47 @@ func TestManifestVersionCorpusCoversEveryStatedClause(t *testing.T) {
 			)
 		}
 	}
+}
+
+// statedClauseCoverage says, for each clause the contract states about the manifest ver, whether
+// some case in the corpus covers it.
+func statedClauseCoverage(cases []manifestVersionCase) map[string]bool {
+	covered := map[string]bool{
+		"a same-major higher-minor version accepted": false,
+		"an unrecognised major refused":              false,
+		"a value that is not MAJOR.MINOR refused":    false,
+		"an absent ver refused":                      false,
+	}
+	for _, c := range cases {
+		if clause := statedClause(c); clause != "" {
+			covered[clause] = true
+		}
+	}
+	return covered
+}
+
+// statedClause is the clause of the contract the case covers, or "" when it covers none.
+func statedClause(c manifestVersionCase) string {
+	// The current version and its major come from the generated constant, so a bump
+	// of the manifest version moves this classification with it.
+	major, _, _ := strings.Cut(forav1.WellKnownManifestVersion, ".")
+	majorPrefix := major + "."
+	switch {
+	case !c.Present && !c.Accepted:
+		return "an absent ver refused"
+	case !c.Present:
+		return ""
+	case c.Accepted:
+		if strings.HasPrefix(c.Ver, majorPrefix) && c.Ver != forav1.WellKnownManifestVersion {
+			return "a same-major higher-minor version accepted"
+		}
+		return ""
+	case !isMajorMinor(c.Ver):
+		return "a value that is not MAJOR.MINOR refused"
+	case !strings.HasPrefix(c.Ver, majorPrefix):
+		return "an unrecognised major refused"
+	}
+	return ""
 }
 
 // isMajorMinor is the corpus-side classifier used only to sort vectors into the
