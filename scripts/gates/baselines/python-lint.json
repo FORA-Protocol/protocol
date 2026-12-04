@@ -1,33 +1,6 @@
 {
   "findings": [
     {
-      "path": "gen/python/tests/test_snake_fields.py",
-      "rule": "PERF401",
-      "message": "Use `list.extend` to create a transformed list",
-      "source": "offenders.append(f\"{cls.__name__}.{field_name}\")",
-      "count": 1
-    },
-    {
-      "path": "scripts/gen-parity-matrix.py",
-      "rule": "C901",
-      "message": "`_render` is too complex (N > 10)",
-      "source": "def _render(parity_map: dict[str, Any]) -> str:",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "scripts/gen-parity-matrix.py",
-      "rule": "PLR0915",
-      "message": "Too many statements (N > 50)",
-      "source": "def _render(parity_map: dict[str, Any]) -> str:",
-      "count": 1,
-      "sizes": [
-        75
-      ]
-    },
-    {
       "path": "sdk/python/fora_sdk/_hostref.py",
       "rule": "C901",
       "message": "`_parse_ref` is too complex (N > 10)",
