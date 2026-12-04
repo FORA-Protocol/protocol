@@ -41,8 +41,7 @@ var envReaders = map[string]bool{
 // relative to the SDK's root, with its reason.
 var exemptions = []guardscan.Exemption{
 	{Pattern: regexp.MustCompile(`_test\.go$`), Reason: "the test files apply the SDK; they call t.Setenv to prove " +
-		"the retired variables change nothing, and the vector emitters read FORA_UPDATE_VECTORS, " +
-		"a separate inherited switch AGENTS.md tracks on its own"},
+		"the retired variables change nothing"},
 }
 
 // readers returns each environment reader named in the Go source src, as

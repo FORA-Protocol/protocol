@@ -223,9 +223,8 @@ it as it does to a comment.
   it is an argument. A test that needs different behavior supplies its own
   client, resolver, clock or key through the public API, never a client that
   gets it past the SSRF guard (see [SDK code](#sdk-code)). This repository
-  inherited three such variables. `SKIP_SSRF` and `ALLOW_INSECURE` are removed
-  (see [SDK code](#sdk-code)); `FORA_UPDATE_VECTORS` is still to be removed (see
-  [Conformance corpora](#conformance-corpora)). No change may add another.
+  inherited two such variables, `SKIP_SSRF` and `ALLOW_INSECURE`; both are
+  removed (see [SDK code](#sdk-code)). No change may add another.
 - **No duplication.** Before you write a helper, fixture or constant, search for
   the one that exists. Shared test code lives in the language's test harness
   (see [Test suites](#test-suites)). Data that several places need, such as a list of
