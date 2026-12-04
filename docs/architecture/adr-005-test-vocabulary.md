@@ -98,9 +98,8 @@ The modules `trust_legs` (Python), `trust-legs` (TypeScript), and `trustlegs.go`
 hold the cases that run once for each request path that carries the trust parameter.
 TypeScript's `peernet` holds the private-CA cases that every one of those cases runs.
 
-`signed-peer` and the Go and Python flag helpers go with the `SKIP_SSRF` and
-`ALLOW_INSECURE` switches. `AGENTS.md` says the SDKs lose those switches. SSRF stands
-for server-side request forgery.
+The SDKs read no `SKIP_SSRF` or `ALLOW_INSECURE` switch, so no harness holds a helper
+that sets one. SSRF stands for server-side request forgery.
 
 ### 3. The vocabulary
 
