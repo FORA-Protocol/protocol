@@ -2356,7 +2356,10 @@ language.
 ## Bounds on a leg that dials wherever an offer points
 
 > **Superseded in part.** The `SKIP_SSRF` / `ALLOW_INSECURE` opt-out this section names
-> is removed from all three SDKs; see "The SSRF guard has no switch".
+> is removed from all three SDKs, and the rule that no option may replace the guard on
+> this leg is withdrawn for SDK users: `connect.WithPeerTransport` and
+> `resolvers.ContentFetchOptions.Transport` take a caller's transport in its place, under
+> the https check; see "The SSRF guard has no switch".
 
 `ReportUsage` and `Dispute` reach an Exchange named inside an offer, so the origin
 is discovered at runtime and chosen by another party. Everything about that leg is
