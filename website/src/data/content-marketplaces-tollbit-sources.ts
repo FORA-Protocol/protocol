@@ -1,3 +1,4 @@
+import { fora } from "./content-marketplaces-shared";
 // Every external source the page links.
 export const T = {
 	overview: "https://tollbit.com/docs/",
@@ -72,55 +73,15 @@ export const SOURCES = [
 	{
 		name: "FORA",
 		items: [
-			{
-				title: "Publisher onboarding",
-				publisher: "FORA documentation",
-				href: "/getting-started/publisher-onboarding/",
-				checked: "2026-11-15",
-			},
-			{
-				title: "What is FORA?",
-				publisher: "FORA documentation",
-				href: "/getting-started/what-is-fora/",
-				checked: "2026-11-15",
-			},
-			{
-				title: "Bot detection",
-				publisher: "FORA documentation",
-				href: "/components/edge-function/bot-detection/",
-				checked: "2026-11-15",
-			},
-			{
-				title: "Edge function",
-				publisher: "FORA documentation",
-				href: "/components/edge-function/overview/#forajson-and-rsltxt-pass-through",
-				checked: "2026-11-15",
-			},
-			{
-				title: "Licensing terms",
-				publisher: "FORA documentation",
-				href: "/protocol/licensing-terms/",
-				checked: "2026-11-15",
-			},
-			{ title: "Broker", publisher: "FORA documentation", href: "/components/broker/overview/", checked: "2026-11-15" },
-			{
-				title: "Authentication",
-				publisher: "FORA documentation",
-				href: "/protocol/authentication/",
-				checked: "2026-11-15",
-			},
-			{
-				title: "Composition",
-				publisher: "FORA documentation",
-				href: "/components/edge-function/composition/",
-				checked: "2026-11-15",
-			},
-			{
-				title: "Signed URL verification",
-				publisher: "FORA documentation",
-				href: "/components/edge-function/signed-url-verification/",
-				checked: "2026-11-15",
-			},
+			fora("Publisher onboarding", "/getting-started/publisher-onboarding/"),
+			fora("What is FORA?", "/getting-started/what-is-fora/"),
+			fora("Bot detection", "/components/edge-function/bot-detection/"),
+			fora("Edge function", "/components/edge-function/overview/#forajson-and-rsltxt-pass-through"),
+			fora("Licensing terms", "/protocol/licensing-terms/"),
+			fora("Broker", "/components/broker/overview/"),
+			fora("Authentication", "/protocol/authentication/"),
+			fora("Composition", "/components/edge-function/composition/"),
+			fora("Signed URL verification", "/components/edge-function/signed-url-verification/"),
 			{
 				title: "FORA Server edge configuration",
 				publisher: "FORA-Protocol on GitHub",

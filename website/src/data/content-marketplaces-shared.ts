@@ -20,3 +20,6 @@ export const CLOSING_LINK = {
 	allMarketplaces: { href: "/resources/content-marketplaces/", text: "All content marketplaces" },
 	cdnCost: { href: "/components/edge-function/deployment/", text: "What FORA takes on your CDN" },
 };
+
+/** The hub of the series; its vendor pages sit under it. */
+export const HUB_HREF = "/resources/content-marketplaces/";

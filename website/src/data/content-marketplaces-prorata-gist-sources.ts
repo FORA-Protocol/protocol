@@ -1,3 +1,4 @@
+import { fora } from "./content-marketplaces-shared";
 // Every external source the page links.
 export const P = {
 	msa: "https://gist.ai/support/ga/wpnewpartner",
@@ -47,31 +48,11 @@ export const SOURCES = [
 	{
 		name: "FORA",
 		items: [
-			{
-				title: "Publisher onboarding",
-				publisher: "FORA documentation",
-				href: "/getting-started/publisher-onboarding/",
-				checked: "2026-11-15",
-			},
-			{
-				title: "What is FORA?",
-				publisher: "FORA documentation",
-				href: "/getting-started/what-is-fora/",
-				checked: "2026-11-15",
-			},
-			{
-				title: "Bot detection",
-				publisher: "FORA documentation",
-				href: "/components/edge-function/bot-detection/",
-				checked: "2026-11-15",
-			},
-			{
-				title: "Licensing terms",
-				publisher: "FORA documentation",
-				href: "/protocol/licensing-terms/",
-				checked: "2026-11-15",
-			},
-			{ title: "Broker", publisher: "FORA documentation", href: "/components/broker/overview/", checked: "2026-11-15" },
+			fora("Publisher onboarding", "/getting-started/publisher-onboarding/"),
+			fora("What is FORA?", "/getting-started/what-is-fora/"),
+			fora("Bot detection", "/components/edge-function/bot-detection/"),
+			fora("Licensing terms", "/protocol/licensing-terms/"),
+			fora("Broker", "/components/broker/overview/"),
 		],
 	},
 	{

@@ -1,0 +1,31 @@
+---
+// Two "define" callouts side by side on a wide band, stacked below 900px.
+import Callout from "./Callout.astro";
+
+type Definition = { tag: string; text: string };
+interface Props {
+	left: Definition;
+	right: Definition;
+}
+const { left, right } = Astro.props;
+---
+
+<div class="defs">
+	<div><Callout kind="define" {...left} /></div>
+	<div><Callout kind="define" {...right} /></div>
+</div>
+
+<style>
+.defs {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 1rem;
+	margin-top: 2.5rem;
+	align-items: start;
+}
+@media (max-width: 900px) {
+	.defs {
+		grid-template-columns: 1fr;
+	}
+}
+</style>
