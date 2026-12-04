@@ -23,23 +23,16 @@ func TestDocDelegationClaimGuard(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			for path, content := range map[string]string{
+			writeTree(t, root, map[string]string{
 				"scripts/check-doc-conformance.sh": string(script),
 				"proto/fora/v1/fora.proto": "message Delegation {\n  int64 max_spend_cents = 1;\n}\n" +
 					"message TransactionItem {\n  string offer_id = 1;\n}\n",
 				"website/src/content/docs/protocol/authentication.mdx":                tc.claims,
 				"website/src/content/docs/components/transaction-log/event-types.mdx": "",
 				"docs/placeholder.md": "",
-			} {
-				target := filepath.Join(root, path)
-				if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			out, err := exec.CommandContext(t.Context(), "bash", filepath.Join(root, "scripts/check-doc-conformance.sh")).CombinedOutput()
+			})
+			out, err := exec.CommandContext(t.Context(), "bash", filepath.Join(root, "scripts/check-doc-conformance.sh")).
+				CombinedOutput()
 			if tc.refusal == "" {
 				if err != nil {
 					t.Fatalf("valid claim rejected: %v\n%s", err, out)
@@ -48,5 +41,19 @@ func TestDocDelegationClaimGuard(t *testing.T) {
 				t.Fatalf("expected refusal %q, got %v\n%s", tc.refusal, err, out)
 			}
 		})
+	}
+}
+
+// writeTree writes each file of the map, by path relative to root, creating its directories.
+func writeTree(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for path, content := range files {
+		target := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

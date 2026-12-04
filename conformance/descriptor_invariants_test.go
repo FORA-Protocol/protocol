@@ -14,6 +14,7 @@ package conformance
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -151,20 +152,30 @@ func TestRequiredEnumDiscriminatorsRejectZero(t *testing.T) {
 // value: a field-level enum not_in:[0], a field-level CEL mentioning UNSPECIFIED,
 // or a message-level CEL referencing `this.<field>` together with UNSPECIFIED.
 func fieldRejectsZero(md protoreflect.MessageDescriptor, fd protoreflect.FieldDescriptor) bool {
-	if fr, err := protovalidate.ResolveFieldRules(fd); err == nil && fr != nil {
-		if er := fr.GetEnum(); er != nil {
-			for _, v := range er.GetNotIn() {
-				if v == 0 {
-					return true
-				}
-			}
-		}
-		for _, r := range fr.GetCel() {
-			if strings.Contains(r.GetExpression(), "UNSPECIFIED") {
-				return true
-			}
+	return fieldRuleRejectsZero(fd) || messageRuleRejectsZero(md, fd)
+}
+
+// fieldRuleRejectsZero reports whether fd's own rules reject its zero value: an enum
+// not_in:[0], or a field-level CEL mentioning UNSPECIFIED.
+func fieldRuleRejectsZero(fd protoreflect.FieldDescriptor) bool {
+	fr, err := protovalidate.ResolveFieldRules(fd)
+	if err != nil || fr == nil {
+		return false
+	}
+	if slices.Contains(fr.GetEnum().GetNotIn(), 0) {
+		return true
+	}
+	for _, r := range fr.GetCel() {
+		if strings.Contains(r.GetExpression(), "UNSPECIFIED") {
+			return true
 		}
 	}
+	return false
+}
+
+// messageRuleRejectsZero reports whether a message-level CEL of md references `this.<field>`
+// together with UNSPECIFIED.
+func messageRuleRejectsZero(md protoreflect.MessageDescriptor, fd protoreflect.FieldDescriptor) bool {
 	mr, err := protovalidate.ResolveMessageRules(md)
 	if err != nil || mr == nil {
 		return false
@@ -196,9 +207,9 @@ func TestCELIDPrefixMatchesMessage(t *testing.T) {
 	checked := 0
 	EachMessage(func(md protoreflect.MessageDescriptor) {
 		want := messageSnake(string(md.Name()))
-		check := func(id string) {
+		for _, id := range declaredCELIDsOf(md) {
 			if id == "" || !strings.Contains(id, ".") {
-				return
+				continue
 			}
 			checked++
 			prefix, _, _ := strings.Cut(id, ".")
@@ -213,23 +224,28 @@ func TestCELIDPrefixMatchesMessage(t *testing.T) {
 				)
 			}
 		}
-		if mr, err := protovalidate.ResolveMessageRules(md); err == nil && mr != nil {
-			for _, r := range mr.GetCel() {
-				check(r.GetId())
-			}
-		}
-		for j := 0; j < md.Fields().Len(); j++ {
-			fd := md.Fields().Get(j)
-			if fr, err := protovalidate.ResolveFieldRules(fd); err == nil && fr != nil {
-				for _, r := range fr.GetCel() {
-					check(r.GetId())
-				}
-			}
-		}
 	})
 	if checked == 0 {
 		t.Fatal("no CEL ids found — the resolver path drifted; INV-2 would be vacuous.")
 	}
+}
+
+// declaredCELIDsOf are the ids of the CEL rules md declares, on the message and on its fields.
+func declaredCELIDsOf(md protoreflect.MessageDescriptor) []string {
+	var ids []string
+	if mr, err := protovalidate.ResolveMessageRules(md); err == nil && mr != nil {
+		for _, r := range mr.GetCel() {
+			ids = append(ids, r.GetId())
+		}
+	}
+	for j := 0; j < md.Fields().Len(); j++ {
+		if fr, err := protovalidate.ResolveFieldRules(md.Fields().Get(j)); err == nil && fr != nil {
+			for _, r := range fr.GetCel() {
+				ids = append(ids, r.GetId())
+			}
+		}
+	}
+	return ids
 }
 
 // messageSnake turns a PascalCase message name into snake_case:

@@ -115,29 +115,29 @@ func TestDocUnitsRegistered(t *testing.T) {
 // confidence. That heuristic branch was removed; only the two unambiguous,
 // field-anchored checks remain.
 func TestDocSignatureAlgorithm(t *testing.T) {
-	jsonField := regexp.MustCompile(`"?signature_algorithm"?\s*:\s*"([^"]+)"`)
-	goField := regexp.MustCompile(`\bSignatureAlgorithm\s*[:=]+\s*"([^"]+)"`)
+	sites := []struct {
+		field *regexp.Regexp
+		label string
+	}{
+		// signature_algorithm JSON field — the Offer field, always EdDSA.
+		{regexp.MustCompile(`"?signature_algorithm"?\s*:\s*"([^"]+)"`), "signature_algorithm"},
+		// PascalCase Go form: Offer.SignatureAlgorithm = "…" — JOSE ⇒ EdDSA.
+		{regexp.MustCompile(`\bSignatureAlgorithm\s*[:=]+\s*"([^"]+)"`), "SignatureAlgorithm ="},
+	}
 
 	checked := 0
 	var bad []string
-	flag := func(path string, n int, msg string) {
-		bad = append(bad, filepath.Base(path)+":"+strconv.Itoa(n)+": "+msg)
-	}
 	walkDocs(t, func(path, content string) {
 		for i, line := range strings.Split(content, "\n") {
-			n := i + 1
-			// signature_algorithm JSON field — the Offer field, always EdDSA.
-			if m := jsonField.FindStringSubmatch(line); m != nil && !isPlaceholder(m[1]) {
-				checked++
-				if m[1] != "EdDSA" {
-					flag(path, n, "signature_algorithm \""+m[1]+"\" should be \"EdDSA\" (the JOSE/JWA identifier)")
+			for _, site := range sites {
+				m := site.field.FindStringSubmatch(line)
+				if m == nil || isPlaceholder(m[1]) {
+					continue
 				}
-			}
-			// PascalCase Go form: Offer.SignatureAlgorithm = "…" — JOSE ⇒ EdDSA.
-			if m := goField.FindStringSubmatch(line); m != nil && !isPlaceholder(m[1]) {
 				checked++
 				if m[1] != "EdDSA" {
-					flag(path, n, "SignatureAlgorithm = \""+m[1]+"\" should be \"EdDSA\" (the JOSE/JWA identifier)")
+					bad = append(bad, filepath.Base(path)+":"+strconv.Itoa(i+1)+": "+
+						site.label+" \""+m[1]+"\" should be \"EdDSA\" (the JOSE/JWA identifier)")
 				}
 			}
 		}

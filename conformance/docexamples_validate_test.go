@@ -168,73 +168,11 @@ func TestDocMarkedExamplesValidate(t *testing.T) {
 	}
 	marked := 0
 	var bad []string
-	flag := func(path, msg string) { bad = append(bad, filepath.Base(path)+": "+msg) }
 	walkDocs(t, func(path, content string) {
-		for _, m := range markedFenceRe.FindAllStringSubmatch(content, -1) {
-			name, body := m[1], m[2]
-			if name == "" {
-				// Candidate detector: a request example must be marked, so it
-				// cannot silently escape validation. The positive keys live in
-				// requestCandidateKey. Scan the balanced {...} spans, not the
-				// whole fence — a `POST /path` verb line before the body makes
-				// a whole-fence json.Unmarshal fail and let the example opt
-				// out silently (the same hole balancedJSONObjects already
-				// closes for the items-only guard below). A marked fence must
-				// be pure JSON, so a flagged fence also needs its verb line
-				// lifted out of the fence.
-				for _, obj := range balancedJSONObjects(body) {
-					var top map[string]json.RawMessage
-					if json.Unmarshal([]byte(obj), &top) != nil {
-						continue
-					}
-					if key := requestCandidateKey(top, true); key != "" {
-						flag(
-							path,
-							"unmarked ```json request example (top-level \""+key+"\") — add {/* fora-validate: <MessageName> */} above "+
-								"the fence (and move any POST/verb line out of the fence)",
-						)
-						break
-					}
-				}
-				continue
-			}
-			marked++
-			msg, err := UnmarshalContractMessage(name, []byte(body))
-			if errors.Is(err, ErrUnknownContractMessage) {
-				flag(path, "fora-validate names unknown message "+name)
-				continue
-			}
-			if err != nil {
-				flag(path, "fora-validate:"+name+" example: "+firstLine(err.Error()))
-				continue
-			}
-			if err := v.Validate(msg); err != nil {
-				flag(path, "fora-validate:"+name+" example fails protovalidate: "+firstLine(err.Error()))
-			}
-		}
-		// Non-JSON fences: a request payload embedded in a curl -d or a
-		// pseudocode fence cannot be marked in place, so it escapes the loop
-		// above entirely. Same detector, different remedy: extract the body
-		// into its own marked ```json fence.
-		for _, m := range langFenceRe.FindAllStringSubmatch(content, -1) {
-			lang, body := m[1], m[2]
-			if lang == "json" {
-				continue // handled by the marked-fence path above
-			}
-			for _, obj := range balancedJSONObjects(body) {
-				var top map[string]json.RawMessage
-				if json.Unmarshal([]byte(obj), &top) != nil {
-					continue
-				}
-				if key := requestCandidateKey(top, false); key != "" {
-					flag(
-						path,
-						"request payload (top-level \""+key+"\") embedded in a non-JSON fence — extract the JSON body into its own "+
-							"marked ```json fence",
-					)
-					break
-				}
-			}
+		n, findings := docFenceFindings(v, content)
+		marked += n
+		for _, f := range findings {
+			bad = append(bad, filepath.Base(path)+": "+f)
 		}
 	})
 	if marked < 2 {
@@ -244,6 +182,82 @@ func TestDocMarkedExamplesValidate(t *testing.T) {
 	for _, b := range bad {
 		t.Error(b)
 	}
+}
+
+// docFenceFindings checks every fence of one page, and returns the number of marked examples it
+// validated and what it found wrong.
+func docFenceFindings(v protovalidate.Validator, content string) (marked int, findings []string) {
+	for _, m := range markedFenceRe.FindAllStringSubmatch(content, -1) {
+		name, body := m[1], m[2]
+		if name == "" {
+			// Candidate detector: a request example must be marked, so it
+			// cannot silently escape validation. The positive keys live in
+			// requestCandidateKey. Scan the balanced {...} spans, not the
+			// whole fence — a `POST /path` verb line before the body makes
+			// a whole-fence json.Unmarshal fail and let the example opt
+			// out silently (the same hole balancedJSONObjects already
+			// closes for the items-only guard below). A marked fence must
+			// be pure JSON, so a flagged fence also needs its verb line
+			// lifted out of the fence.
+			if key := firstRequestCandidate(body, true); key != "" {
+				findings = append(findings,
+					"unmarked ```json request example (top-level \""+key+"\") — add {/* fora-validate: <MessageName> */} above "+
+						"the fence (and move any POST/verb line out of the fence)")
+			}
+			continue
+		}
+		marked++
+		if f := markedExampleFinding(v, name, body); f != "" {
+			findings = append(findings, f)
+		}
+	}
+	// Non-JSON fences: a request payload embedded in a curl -d or a
+	// pseudocode fence cannot be marked in place, so it escapes the loop
+	// above entirely. Same detector, different remedy: extract the body
+	// into its own marked ```json fence.
+	for _, m := range langFenceRe.FindAllStringSubmatch(content, -1) {
+		lang, body := m[1], m[2]
+		if lang == "json" {
+			continue // handled by the marked-fence path above
+		}
+		if key := firstRequestCandidate(body, false); key != "" {
+			findings = append(findings,
+				"request payload (top-level \""+key+"\") embedded in a non-JSON fence — extract the JSON body into its own "+
+					"marked ```json fence")
+		}
+	}
+	return marked, findings
+}
+
+// firstRequestCandidate is the top-level key that makes the first balanced JSON object of body
+// look like a request payload, or "" when none does.
+func firstRequestCandidate(body string, inJSONFence bool) string {
+	for _, obj := range balancedJSONObjects(body) {
+		var top map[string]json.RawMessage
+		if json.Unmarshal([]byte(obj), &top) != nil {
+			continue
+		}
+		if key := requestCandidateKey(top, inJSONFence); key != "" {
+			return key
+		}
+	}
+	return ""
+}
+
+// markedExampleFinding validates one marked example against the message it names, and says what
+// is wrong with it, or returns "".
+func markedExampleFinding(v protovalidate.Validator, name, body string) string {
+	msg, err := UnmarshalContractMessage(name, []byte(body))
+	if errors.Is(err, ErrUnknownContractMessage) {
+		return "fora-validate names unknown message " + name
+	}
+	if err != nil {
+		return "fora-validate:" + name + " example: " + firstLine(err.Error())
+	}
+	if err := v.Validate(msg); err != nil {
+		return "fora-validate:" + name + " example fails protovalidate: " + firstLine(err.Error())
+	}
+	return ""
 }
 
 // TestRequestCandidateDetectorFires pins the candidate detection itself. The
@@ -329,40 +343,51 @@ func firstLine(s string) string {
 // request/response examples pass the marked-fence guard silently.
 func balancedJSONObjects(s string) []string {
 	var out []string
-	depth, start := 0, -1
-	inStr, esc := false, false
+	var sc objectScanner
 	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if inStr {
-			switch {
-			case esc:
-				esc = false
-			case c == '\\':
-				esc = true
-			case c == '"':
-				inStr = false
-			}
-			continue
-		}
-		switch c {
-		case '"':
-			inStr = true
-		case '{':
-			if depth == 0 {
-				start = i
-			}
-			depth++
-		case '}':
-			if depth > 0 {
-				depth--
-				if depth == 0 && start >= 0 {
-					out = append(out, s[start:i+1])
-					start = -1
-				}
-			}
+		if start, closed := sc.step(s[i], i); closed {
+			out = append(out, s[start:i+1])
 		}
 	}
 	return out
+}
+
+// objectScanner reads text one byte at a time and reports where a top-level {...} span ends,
+// skipping braces inside JSON strings.
+type objectScanner struct {
+	depth, start int
+	inStr, esc   bool
+}
+
+// step takes byte c at index i; when it closes a top-level object it returns the index the
+// object opened at.
+func (sc *objectScanner) step(c byte, i int) (start int, closed bool) {
+	if sc.inStr {
+		switch {
+		case sc.esc:
+			sc.esc = false
+		case c == '\\':
+			sc.esc = true
+		case c == '"':
+			sc.inStr = false
+		}
+		return 0, false
+	}
+	switch c {
+	case '"':
+		sc.inStr = true
+	case '{':
+		if sc.depth == 0 {
+			sc.start = i
+		}
+		sc.depth++
+	case '}':
+		if sc.depth > 0 {
+			sc.depth--
+			return sc.start, sc.depth == 0
+		}
+	}
+	return 0, false
 }
 
 // The items-only collapse moved the single offer into items[].offer
@@ -389,14 +414,6 @@ var (
 func TestDocTransactionExamplesAreItemsOnly(t *testing.T) {
 	scanned := 0
 	var bad []string
-	hasKey := func(top map[string]json.RawMessage, keys []string) (string, bool) {
-		for _, k := range keys {
-			if _, ok := top[k]; ok {
-				return k, true
-			}
-		}
-		return "", false
-	}
 	walkDocs(t, func(path, content string) {
 		for _, f := range codeFences(content) {
 			for _, obj := range balancedJSONObjects(f) {
@@ -404,30 +421,12 @@ func TestDocTransactionExamplesAreItemsOnly(t *testing.T) {
 				if json.Unmarshal([]byte(obj), &top) != nil {
 					continue
 				}
-				if _, isReq := top["idempotency_key"]; isReq {
+				isTransaction, finding := transactionExampleFinding(top)
+				if isTransaction {
 					scanned++
-					if k, badField := hasKey(top, removedRequestTopFields); badField {
-						bad = append(
-							bad,
-							filepath.Base(
-								path,
-							)+": transaction-request example carries removed top-level \""+k+"\" — items-only puts the offer in "+
-								"items[].offer",
-						)
-					}
-					continue
 				}
-				if _, isResp := hasKey(top, responseMarkerFields); isResp {
-					scanned++
-					if k, badField := hasKey(top, removedResponseTopFields); badField {
-						bad = append(
-							bad,
-							filepath.Base(
-								path,
-							)+": transaction-response example carries removed top-level \""+k+"\" — items-only puts per-result data in "+
-								"items[]",
-						)
-					}
+				if finding != "" {
+					bad = append(bad, filepath.Base(path)+": "+finding)
 				}
 			}
 		}
@@ -439,4 +438,34 @@ func TestDocTransactionExamplesAreItemsOnly(t *testing.T) {
 	for _, b := range bad {
 		t.Error(b)
 	}
+}
+
+// transactionExampleFinding says whether the object is a transaction request or response example,
+// and what is wrong with it: a removed top-level field.
+func transactionExampleFinding(top map[string]json.RawMessage) (isTransaction bool, finding string) {
+	if _, isReq := top["idempotency_key"]; isReq {
+		if k, found := firstPresentKey(top, removedRequestTopFields); found {
+			return true, "transaction-request example carries removed top-level \"" + k +
+				"\" — items-only puts the offer in items[].offer"
+		}
+		return true, ""
+	}
+	if _, isResp := firstPresentKey(top, responseMarkerFields); isResp {
+		if k, found := firstPresentKey(top, removedResponseTopFields); found {
+			return true, "transaction-response example carries removed top-level \"" + k +
+				"\" — items-only puts per-result data in items[]"
+		}
+		return true, ""
+	}
+	return false, ""
+}
+
+// firstPresentKey is the first of keys that the object has.
+func firstPresentKey(top map[string]json.RawMessage, keys []string) (string, bool) {
+	for _, k := range keys {
+		if _, ok := top[k]; ok {
+			return k, true
+		}
+	}
+	return "", false
 }
