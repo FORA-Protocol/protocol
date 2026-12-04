@@ -20,13 +20,16 @@ export class RefusalError extends Error {
 
 /** The reason token of the first RefusalError in `err`'s cause chain (`err` itself, then
  * each `cause`), or "" when there is none. Port of the Go oracle's helpers.RefusalReason.
- * It reads only the SDK's own refusal tokens; a client error's reasonOf() method answers
- * in its own vocabulary, the peer's token or the failure class, and does not consult this
- * one. */
+ * The walk stops at an error it has already seen, so a chain that cycles back on itself
+ * ends it. It reads only the SDK's own refusal tokens; a client error's reasonOf() method
+ * answers in its own vocabulary, the peer's token or the failure class, and does not
+ * consult this one. */
 export function refusalReason(err: unknown): string {
+	const seen = new Set<unknown>();
 	let cur: unknown = err;
-	while (cur instanceof Error) {
+	while (cur instanceof Error && !seen.has(cur)) {
 		if (cur instanceof RefusalError) return cur.reason;
+		seen.add(cur);
 		cur = cur.cause;
 	}
 	return "";
