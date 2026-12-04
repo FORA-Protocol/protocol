@@ -21,14 +21,15 @@ import ClosingCta from "../../components/landing/ClosingCta.astro";
 import FaqGrid from "../../components/landing/FaqGrid.astro";
 import Figure from "../../components/landing/Figure.astro";
 import KeyFacts from "../../components/landing/KeyFacts.astro";
+import KeyTakeaway from "../../components/landing/KeyTakeaway.astro";
 import LinkRow from "../../components/landing/LinkRow.astro";
-import WebBotAuthDetail from "../../components/landing/WebBotAuthDetail.astro";
 import PointList from "../../components/landing/PointList.astro";
 import PullQuote from "../../components/landing/PullQuote.astro";
 import ResourceEnd from "../../components/landing/ResourceEnd.astro";
 import ResourceTable from "../../components/landing/ResourceTable.astro";
 import Split from "../../components/landing/Split.astro";
 import StepList from "../../components/landing/StepList.astro";
+import WebBotAuthDetail from "../../components/landing/WebBotAuthDetail.astro";
 import { ABOUT_FORA, DEFINITIONS, SEARCH_FORA, TAGLINE } from "../../data/content-marketplaces";
 import { resourceUpdated } from "../../data/resources";
 import {
@@ -101,7 +102,7 @@ const h = cites;
 	</Band>
 
 	<Band tone="light" id="why" label="Why it matters" title="What it changes for a publisher">
-		<Callout kind="takeaway" tag="Key takeaway"> <p class="takeaway">{TAKEAWAY}</p> </Callout>
+		<KeyTakeaway>{TAKEAWAY}</KeyTakeaway>
 		<Split aside="400px">
 			<PointList tone="neutral" items={WHY} />
 			<Figure
@@ -328,15 +329,6 @@ const h = cites;
 }
 .hero-eng:hover {
 	color: var(--white, #fff);
-}
-
-/* The key takeaway, drawn large like a pull quote, in FORA's voice. */
-.takeaway {
-	font-size: clamp(1.25rem, 2.2vw, 1.5rem);
-	line-height: 1.45;
-	color: var(--lp-heading);
-	font-weight: 500;
-	letter-spacing: -0.01em;
 }
 
 /* The sub-headings of "What to ask your CDN and your team". */
