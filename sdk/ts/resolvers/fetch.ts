@@ -123,15 +123,8 @@ export async function fetchDocument(
 		let hops = 0;
 		for (;;) {
 			const resp = await deadline.before(answerOf(fetchFn(target, readInit(deadline.signal)), deadline.onExpiry));
-			const isRedirect = resp.status >= 300 && resp.status < 400;
-			if (resp.redirected === true || (isRedirect && opts.noRedirect === true)) {
-				discardBody(resp);
-				if (opts.noRedirect === true) {
-					throw new RedirectRefused(`a key directory is never fetched through a redirect: ${url}`);
-				}
-				throw new DirectoryUnavailable(`the transport followed a redirect it was asked not to: ${url}`);
-			}
-			if (isRedirect && REDIRECT_STATUSES.has(resp.status)) {
+			refuseUnfollowable(resp, url, opts.noRedirect === true);
+			if (REDIRECT_STATUSES.has(resp.status)) {
 				discardBody(resp);
 				hops += 1;
 				if (redirectChainRefused(hops)) {
@@ -141,11 +134,7 @@ export async function fetchDocument(
 				target = current.href;
 				continue;
 			}
-			if (resp.status !== 200) {
-				discardBody(resp);
-				if (resp.status === 404) throw new DocumentNotFound(`status ${resp.status} for ${url}`);
-				throw new DirectoryUnavailable(`status ${resp.status} for ${url}`);
-			}
+			refuseStatus(resp, url);
 			const body = await deadline.before(readCapped(resp, url, deadline.onExpiry));
 			const headers = resp.headers;
 			return {
@@ -163,6 +152,25 @@ export async function fetchDocument(
 	} finally {
 		deadline?.clear();
 	}
+}
+
+/** Refuses a response the read must not follow: one the transport followed although it was asked
+ * not to, and any 3xx on a read that follows none. */
+function refuseUnfollowable(resp: FetchResponse, url: string, noRedirect: boolean): void {
+	const isRedirect = resp.status >= 300 && resp.status < 400;
+	if (resp.redirected !== true && !(isRedirect && noRedirect)) return;
+	discardBody(resp);
+	if (noRedirect) throw new RedirectRefused(`a key directory is never fetched through a redirect: ${url}`);
+	throw new DirectoryUnavailable(`the transport followed a redirect it was asked not to: ${url}`);
+}
+
+/** Refuses a response whose status is not 200, as an absent document on a 404 and an unavailable one
+ * on any other. */
+function refuseStatus(resp: FetchResponse, url: string): void {
+	if (resp.status === 200) return;
+	discardBody(resp);
+	if (resp.status === 404) throw new DocumentNotFound(`status ${resp.status} for ${url}`);
+	throw new DirectoryUnavailable(`status ${resp.status} for ${url}`);
 }
 
 /** The init every hop of a read hands its transport: follow no redirect, and carry the

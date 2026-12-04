@@ -26,9 +26,9 @@
 // and a peer that never does is the case the guard exists for. See reclaim.
 
 import { type Dispatcher, request as undiciRequest } from "undici";
-
 import { dialAgent } from "../resolvers/http.ts";
 import { type TrustOptions, trustOf } from "../resolvers/trust.ts";
+import { concat } from "../src/concat.ts";
 import { ForaCallError } from "./errors.ts";
 import {
 	answerHeaders,
@@ -170,15 +170,4 @@ export function reclaim(body: {
 	// helper carries the same one for the same reason.
 	body.on("error", () => {});
 	body.destroy();
-}
-
-/** concat joins the read chunks into one buffer. */
-export function concat(chunks: Uint8Array[], total: number): Uint8Array {
-	const out = new Uint8Array(total);
-	let at = 0;
-	for (const chunk of chunks) {
-		out.set(chunk, at);
-		at += chunk.length;
-	}
-	return out;
 }

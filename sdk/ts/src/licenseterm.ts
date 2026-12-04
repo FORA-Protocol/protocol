@@ -104,33 +104,8 @@ export function normalizeResourceEntry(entry: Obj): Obj {
  * here.
  */
 export function validateLicenseTerm(term: Obj): TermVerdict {
-	const unit = str(asObj(term.pricing)?.unit);
-	if (bareUnregistered(unit, pricingunits.isRegistered)) {
-		return {
-			violation: {
-				rule: RULE_PRICING_UNIT_REGISTERED,
-				path: "pricing.unit",
-				token: unit,
-				message: `pricing unit "${unit}" is not a registered metering token`,
-			},
-			warnings: [],
-		};
-	}
-	const quotas = asArr(term.quotas);
-	for (let i = 0; i < quotas.length; i++) {
-		const metric = str(asObj(quotas[i])?.metric);
-		if (bareUnregistered(metric, quotametrics.isRegistered)) {
-			return {
-				violation: {
-					rule: RULE_QUOTA_METRIC_REGISTERED,
-					path: `quotas[${i}].metric`,
-					token: metric,
-					message: `quota metric "${metric}" is not a registered quota token`,
-				},
-				warnings: [],
-			};
-		}
-	}
+	const unregistered = unregisteredTokenViolation(term);
+	if (unregistered) return { violation: unregistered, warnings: [] };
 	const restrictions = asArr(term.restrictions);
 	for (let i = 0; i < restrictions.length; i++) {
 		const r = asObj(restrictions[i]);
@@ -138,23 +113,60 @@ export function validateLicenseTerm(term: Obj): TermVerdict {
 		const violation = canonicalDisjointViolation(i, r);
 		if (violation) return { violation, warnings: [] };
 	}
+	return {
+		violation: null,
+		warnings: [...restrictionWarnings(restrictions), ...obligationWarnings(asArr(term.obligations))],
+	};
+}
+
+// unregisteredTokenViolation is the violation for a bare pricing unit or quota metric the
+// registry does not know, or undefined when every one is registered or namespaced.
+function unregisteredTokenViolation(term: Obj): RuleViolation | undefined {
+	const unit = str(asObj(term.pricing)?.unit);
+	if (bareUnregistered(unit, pricingunits.isRegistered)) {
+		return {
+			rule: RULE_PRICING_UNIT_REGISTERED,
+			path: "pricing.unit",
+			token: unit,
+			message: `pricing unit "${unit}" is not a registered metering token`,
+		};
+	}
+	const quotas = asArr(term.quotas);
+	for (let i = 0; i < quotas.length; i++) {
+		const metric = str(asObj(quotas[i])?.metric);
+		if (bareUnregistered(metric, quotametrics.isRegistered)) {
+			return {
+				rule: RULE_QUOTA_METRIC_REGISTERED,
+				path: `quotas[${i}].metric`,
+				token: metric,
+				message: `quota metric "${metric}" is not a registered quota token`,
+			};
+		}
+	}
+	return undefined;
+}
+
+// restrictionWarnings are the warnings for the restriction tokens the registry does not know.
+function restrictionWarnings(restrictions: unknown[]): RuleWarning[] {
 	const warnings: RuleWarning[] = [];
 	for (let i = 0; i < restrictions.length; i++) {
 		const r = asObj(restrictions[i]);
 		if (!r) continue;
 		const kind = str(r.kind);
-		const permitted = asArr(r.permitted);
-		for (let j = 0; j < permitted.length; j++) {
-			const w = restrictionTokenWarning(kind, str(permitted[j]), `restrictions[${i}].permitted[${j}]`);
-			if (w) warnings.push(w);
-		}
-		const prohibited = asArr(r.prohibited);
-		for (let j = 0; j < prohibited.length; j++) {
-			const w = restrictionTokenWarning(kind, str(prohibited[j]), `restrictions[${i}].prohibited[${j}]`);
-			if (w) warnings.push(w);
+		for (const side of ["permitted", "prohibited"] as const) {
+			const tokens = asArr(r[side]);
+			for (let j = 0; j < tokens.length; j++) {
+				const w = restrictionTokenWarning(kind, str(tokens[j]), `restrictions[${i}].${side}[${j}]`);
+				if (w) warnings.push(w);
+			}
 		}
 	}
-	const obligations = asArr(term.obligations);
+	return warnings;
+}
+
+// obligationWarnings are the warnings for an obligation of kind OTHER that carries no detail.
+function obligationWarnings(obligations: unknown[]): RuleWarning[] {
+	const warnings: RuleWarning[] = [];
 	for (let i = 0; i < obligations.length; i++) {
 		const o = asObj(obligations[i]);
 		if (!o) continue;
@@ -167,7 +179,7 @@ export function validateLicenseTerm(term: Obj): TermVerdict {
 			});
 		}
 	}
-	return { violation: null, warnings };
+	return warnings;
 }
 
 // Zod 3 types an issue path as (string | number)[]; Zod 4 widens it to PropertyKey[].
@@ -215,6 +227,32 @@ function crossFieldSites(entry: Obj): Array<{ path: string; message: string; val
 	return sites;
 }
 
+// wireTierViolations are the violations of the generated field-level schema, read under the wire
+// policy (see validateResourceEntry).
+function wireTierViolations(entry: Obj): RuleViolation[] {
+	const violations: RuleViolation[] = [];
+	try {
+		const parsed = ResourceEntrySchema.safeParse(underWirePolicy(ResourceEntrySchema, entry, ""));
+		if (!parsed.success) {
+			for (const issue of parsed.error.issues) {
+				violations.push({ rule: `field.${issue.code}`, path: zodPath(issue.path), token: "", message: issue.message });
+			}
+		}
+	} catch (cause) {
+		// The naming refusal is the one policy failure that throws rather than
+		// returning an issue, so it is mapped to a violation here. Same id as the
+		// Python port reports it under, so a consumer branches on one string.
+		if (!(cause instanceof WireNamingError)) throw cause;
+		violations.push({
+			rule: `field.${JSON_NAME_ALIAS_ERROR}`,
+			path: cause.path,
+			token: "",
+			message: cause.message,
+		});
+	}
+	return violations;
+}
+
 /**
  * validateResourceEntry reports the verdict the Exchange reaches for one entry
  * (proto-JSON, snake_case), both tiers in the Exchange's order: the wire tier —
@@ -237,26 +275,7 @@ function crossFieldSites(entry: Obj): Array<{ path: string; message: string; val
  * reading of the bytes.
  */
 export function validateResourceEntry(entry: Obj): EntryVerdict {
-	const violations: RuleViolation[] = [];
-	try {
-		const parsed = ResourceEntrySchema.safeParse(underWirePolicy(ResourceEntrySchema, entry, ""));
-		if (!parsed.success) {
-			for (const issue of parsed.error.issues) {
-				violations.push({ rule: `field.${issue.code}`, path: zodPath(issue.path), token: "", message: issue.message });
-			}
-		}
-	} catch (cause) {
-		// The naming refusal is the one policy failure that throws rather than
-		// returning an issue, so it is mapped to a violation here. Same id as the
-		// Python port reports it under, so a consumer branches on one string.
-		if (!(cause instanceof WireNamingError)) throw cause;
-		violations.push({
-			rule: `field.${JSON_NAME_ALIAS_ERROR}`,
-			path: cause.path,
-			token: "",
-			message: cause.message,
-		});
-	}
+	const violations = wireTierViolations(entry);
 	// Everything below reads members off the entry, so a value that is not an object
 	// has nothing to walk. The parse above has already said so — a non-object yields
 	// the schema's own type violation — and continuing would throw instead of

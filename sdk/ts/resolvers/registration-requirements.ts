@@ -227,28 +227,33 @@ function skipString(body: string, i: number): number {
 function skipValue(body: string, i: number): number | undefined {
 	const c = body[i];
 	if (c === '"') return skipString(body, i);
-	if (c === "{" || c === "[") {
-		const close = c === "{" ? "}" : "]";
-		let depth = 0;
-		while (i < body.length) {
-			const ch = body[i];
-			if (ch === '"') {
-				i = skipString(body, i);
-				continue;
-			}
-			if (ch === "{" || ch === "[") depth++;
-			else if (ch === "}" || ch === "]") {
-				depth--;
-				if (depth === 0) {
-					return body[i] === close ? i + 1 : undefined;
-				}
-			}
-			i++;
-		}
-		return undefined;
-	}
+	if (c === "{" || c === "[") return skipContainer(body, i, c === "{" ? "}" : "]");
 	// A number, or one of the three literals: everything up to the next structural
 	// character. The body has already parsed, so whatever lies here is well formed.
 	const end = /[\s,}\]]/.exec(body.slice(i));
 	return end === null ? body.length : i + end.index;
+}
+
+/** skipContainer returns the index just past the object or array opening at `i`, whose closing
+ * character is `close`, or `undefined` when it does not close. */
+function skipContainer(body: string, start: number, close: string): number | undefined {
+	let depth = 0;
+	let i = start;
+	while (i < body.length) {
+		const ch = body[i] as string;
+		if (ch === '"') {
+			i = skipString(body, i);
+			continue;
+		}
+		depth += nestingChange(ch);
+		if (depth === 0 && nestingChange(ch) < 0) return ch === close ? i + 1 : undefined;
+		i++;
+	}
+	return undefined;
+}
+
+/** How much `ch` changes the nesting depth: one deeper for an opening bracket, one shallower for a closing one. */
+function nestingChange(ch: string): number {
+	if (ch === "{" || ch === "[") return 1;
+	return ch === "}" || ch === "]" ? -1 : 0;
 }

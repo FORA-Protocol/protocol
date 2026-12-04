@@ -168,6 +168,24 @@ export class Verifier {
 		return out;
 	}
 
+	// offerKey resolves the exchange's offer-signing key, or the reason there is none.
+	private async offerKey(exchange: string): Promise<{ key: Uint8Array<ArrayBuffer> } | { reason: string }> {
+		const none = `no offer-signing key for exchange ${JSON.stringify(exchange)}`;
+		// A resolver that THROWS rejects this offer and nothing else. The shipped
+		// resolvers raise on a network failure, and on a Broker fan-out the exchange comes
+		// off a relayed offer — so one Exchange whose key endpoint hangs would otherwise
+		// deny the agent every offer in the response, as an untyped exception out of a
+		// call that promises a typed one. Go returns the resolver's error as this offer's
+		// rejection reason and moves on.
+		let key: Uint8Array<ArrayBuffer> | undefined;
+		try {
+			key = await this.resolver.resolve(exchange);
+		} catch (cause) {
+			return { reason: `${none}: ${cause instanceof Error ? cause.message : String(cause)}` };
+		}
+		return key ? { key } : { reason: none };
+	}
+
 	// check verifies a single offer: resolve the exchange offer-signing key, verify
 	// the JCS signature, enforce the not-in-the-past expiry, require the offer's term
 	// to carry no pricing, and require an estimate a metered offer states to be
@@ -177,21 +195,9 @@ export class Verifier {
 		if (typeof offer !== "object" || offer === null) return "offer is not an object";
 		const rec = offer as Record<string, unknown>;
 		const exchange = typeof rec.exchange === "string" ? rec.exchange : "";
-		// A resolver that THROWS rejects this offer and nothing else. The shipped
-		// resolvers raise on a network failure, and on a Broker fan-out the exchange comes
-		// off a relayed offer — so one Exchange whose key endpoint hangs would otherwise
-		// deny the agent every offer in the response, as an untyped exception out of a
-		// call that promises a typed one. Go returns the resolver's error as this offer's
-		// rejection reason and moves on.
-		let pub: Uint8Array<ArrayBuffer> | undefined;
-		try {
-			pub = await this.resolver.resolve(exchange);
-		} catch (cause) {
-			return `no offer-signing key for exchange ${JSON.stringify(exchange)}: ${
-				cause instanceof Error ? cause.message : String(cause)
-			}`;
-		}
-		if (!pub) return `no offer-signing key for exchange ${JSON.stringify(exchange)}`;
+		const found = await this.offerKey(exchange);
+		if ("reason" in found) return found.reason;
+		const pub = found.key;
 
 		const sigHex = typeof rec.signature === "string" ? rec.signature : "";
 		const sig = hexToBytes(sigHex);
@@ -202,21 +208,7 @@ export class Verifier {
 		if (!valid) return "offer signature invalid";
 
 		if (this.expired(rec)) return "offer expires_at is in the past";
-		// An offer states its price once, in Offer.pricing; a term carrying a second
-		// copy could disagree with it (fora.proto Offer).
-		try {
-			checkOfferTermsUnpriced(rec);
-		} catch (cause) {
-			return cause instanceof Error ? cause.message : String(cause);
-		}
-		// A metered offer may state no estimate, but one it states is positive: a
-		// zero estimate would fix a ceiling of nothing (fora.proto Offer).
-		try {
-			checkMeteredEstimate(rec);
-		} catch (cause) {
-			return cause instanceof Error ? cause.message : String(cause);
-		}
-		return undefined;
+		return termsRefusal(rec);
 	}
 
 	// expired mirrors the Go oracle (core.Verifier.expired), fail-closed: an offer
@@ -232,6 +224,22 @@ export class Verifier {
 		if (Number.isNaN(ms)) return true;
 		return ms < this.now();
 	}
+}
+
+// termsRefusal is the reason an offer's terms are refused, or undefined when they are fine.
+function termsRefusal(rec: Record<string, unknown>): string | undefined {
+	// An offer states its price once, in Offer.pricing; a term carrying a second
+	// copy could disagree with it (fora.proto Offer).
+	// A metered offer may state no estimate, but one it states is positive: a
+	// zero estimate would fix a ceiling of nothing (fora.proto Offer).
+	for (const check of [checkOfferTermsUnpriced, checkMeteredEstimate]) {
+		try {
+			check(rec);
+		} catch (cause) {
+			return cause instanceof Error ? cause.message : String(cause);
+		}
+	}
+	return undefined;
 }
 
 // parseUtcMillis parses an RFC 3339 instant as UTC epoch-millis. An instant with

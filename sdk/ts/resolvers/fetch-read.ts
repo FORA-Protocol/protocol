@@ -1,5 +1,6 @@
 // Reading one response under the document bounds: the deadline, and the body capped at MAX_DOC_BYTES (see fetch.ts).
 
+import { concat } from "../src/concat.ts";
 import { DirectoryUnavailable } from "./errors.ts";
 
 /** The most bytes one document read accepts. A body past it is refused, never truncated:
@@ -109,6 +110,18 @@ export function answerOf(pending: Promise<FetchResponse>, onExpiry: OnExpiry): P
 	return answer.finally(release);
 }
 
+/** Read a response that carries no stream, whole, and refuse it past MAX_DOC_BYTES. */
+async function readUnstreamed(resp: FetchResponse, url: string): Promise<Uint8Array> {
+	const bytes =
+		resp.arrayBuffer !== undefined
+			? new Uint8Array(await resp.arrayBuffer())
+			: new TextEncoder().encode(await resp.text());
+	if (bytes.byteLength > MAX_DOC_BYTES) {
+		throw new DirectoryUnavailable(`a document over the ${MAX_DOC_BYTES} byte cap: ${url}`);
+	}
+	return bytes;
+}
+
 /** Read a 200's body, refusing it past MAX_DOC_BYTES. Through the streamed body the
  * read stops as soon as the total passes the cap and cancels the rest, so a body that
  * never ends costs at most the cap; without one it takes `arrayBuffer()` (or `text()`)
@@ -119,16 +132,7 @@ export function answerOf(pending: Promise<FetchResponse>, onExpiry: OnExpiry): P
  * there is never returned short. */
 async function readCapped(resp: FetchResponse, url: string, onExpiry: OnExpiry): Promise<Uint8Array> {
 	const stream = resp.body;
-	if (stream === undefined || stream === null) {
-		const bytes =
-			resp.arrayBuffer !== undefined
-				? new Uint8Array(await resp.arrayBuffer())
-				: new TextEncoder().encode(await resp.text());
-		if (bytes.byteLength > MAX_DOC_BYTES) {
-			throw new DirectoryUnavailable(`a document over the ${MAX_DOC_BYTES} byte cap: ${url}`);
-		}
-		return bytes;
-	}
+	if (stream === undefined || stream === null) return readUnstreamed(resp, url);
 	const reader = stream.getReader();
 	const stop = (): void => {
 		reader.cancel().catch(() => undefined);
@@ -158,13 +162,7 @@ async function readCapped(resp: FetchResponse, url: string, onExpiry: OnExpiry):
 			}
 			chunks.push(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
 		}
-		const out = new Uint8Array(total);
-		let offset = 0;
-		for (const chunk of chunks) {
-			out.set(chunk, offset);
-			offset += chunk.byteLength;
-		}
-		return out;
+		return concat(chunks, total);
 	} finally {
 		release();
 	}

@@ -178,6 +178,35 @@ function parseV4(ip: string): Uint8Array | undefined {
 	return out;
 }
 
+// writeGroup writes the bytes of one IPv6 group at `pos` and answers the position after it, or
+// answers undefined when the group is malformed or does not fit. A trailing IPv4 (e.g.
+// ::ffff:1.2.3.4 or 64:ff9b::a.b.c.d) is allowed in the last group only.
+function writeGroup(out: Uint8Array, grp: string, pos: number, isLast: boolean): number | undefined {
+	if (grp.includes(".")) {
+		if (!isLast) return undefined;
+		const v4 = parseV4(grp);
+		if (!v4 || pos + 4 > 16) return undefined;
+		out.set(v4, pos);
+		return pos + 4;
+	}
+	if (!/^[0-9a-fA-F]{1,4}$/.test(grp) || pos + 2 > 16) return undefined;
+	const val = parseInt(grp, 16);
+	out[pos] = (val >> 8) & 0xff;
+	out[pos + 1] = val & 0xff;
+	return pos + 2;
+}
+
+// writeGroups writes `groups` into `out` from `start`; false when one of them is refused.
+function writeGroups(out: Uint8Array, groups: string[], start: number): boolean {
+	let pos = start;
+	for (const [g, grp] of groups.entries()) {
+		const next = writeGroup(out, grp, pos, g === groups.length - 1);
+		if (next === undefined) return false;
+		pos = next;
+	}
+	return true;
+}
+
 function parseV6(ip: string): Uint8Array | undefined {
 	// Strip a zone id (fe80::1%eth0) — irrelevant to the prefix check.
 	const zone = ip.indexOf("%");
@@ -193,44 +222,20 @@ function parseV6(ip: string): Uint8Array | undefined {
 	const out = new Uint8Array(16);
 	let idx = 0;
 
-	const writeGroups = (groups: string[], start: number): boolean => {
-		let pos = start;
-		for (let g = 0; g < groups.length; g++) {
-			const grp = groups[g] as string;
-			// A trailing IPv4 in the last group (e.g. ::ffff:1.2.3.4 or 64:ff9b::a.b.c.d).
-			if (grp.includes(".")) {
-				if (g !== groups.length - 1) return false;
-				const v4 = parseV4(grp);
-				if (!v4) return false;
-				if (pos + 4 > 16) return false;
-				out.set(v4, pos);
-				pos += 4;
-				continue;
-			}
-			if (!/^[0-9a-fA-F]{1,4}$/.test(grp)) return false;
-			if (pos + 2 > 16) return false;
-			const val = parseInt(grp, 16);
-			out[pos] = (val >> 8) & 0xff;
-			out[pos + 1] = val & 0xff;
-			pos += 2;
-		}
-		return true;
-	};
-
 	// Count the bytes each side occupies (an embedded v4 counts as 4, not 2).
 	const byteLen = (groups: string[]): number => groups.reduce((n, g) => n + (g.includes(".") ? 4 : 2), 0);
 
 	if (halves.length === 1) {
 		// No "::" — must be a full address.
 		if (byteLen(head) !== 16) return undefined;
-		return writeGroups(head, 0) ? out : undefined;
+		return writeGroups(out, head, 0) ? out : undefined;
 	}
 
 	const headBytes = byteLen(head);
 	const tailBytes = byteLen(tail);
 	if (headBytes + tailBytes > 16) return undefined;
-	if (!writeGroups(head, 0)) return undefined;
+	if (!writeGroups(out, head, 0)) return undefined;
 	idx = 16 - tailBytes;
-	if (!writeGroups(tail, idx)) return undefined;
+	if (!writeGroups(out, tail, idx)) return undefined;
 	return out;
 }

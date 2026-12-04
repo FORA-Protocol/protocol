@@ -37,12 +37,12 @@ function isDialect(value: string): boolean {
  * decides the verdict.
  */
 export function cmp(a: string, b: string): number {
-	const ac = [...a];
-	const bc = [...b];
+	const ac = Array.from(a, (ch) => ch.codePointAt(0) ?? 0);
+	const bc = Array.from(b, (ch) => ch.codePointAt(0) ?? 0);
 	const n = Math.min(ac.length, bc.length);
 	for (let i = 0; i < n; i++) {
-		const x = ac[i]!.codePointAt(0)!;
-		const y = bc[i]!.codePointAt(0)!;
+		const x = ac[i] ?? 0;
+		const y = bc[i] ?? 0;
 		if (x !== y) return x < y ? -1 : 1;
 	}
 	return ac.length - bc.length;

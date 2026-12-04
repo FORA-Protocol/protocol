@@ -77,8 +77,8 @@ function registrationDataDepth(data: Record<string, unknown>): number {
 	const isContainer = (v: unknown): boolean => Array.isArray(v) || (v !== null && typeof v === "object");
 	let deepest = 0;
 	const stack: Array<{ node: unknown; depth: number }> = [{ node: data, depth: 1 }];
-	while (stack.length > 0) {
-		const { node, depth } = stack.pop()!;
+	for (let top = stack.pop(); top !== undefined; top = stack.pop()) {
+		const { node, depth } = top;
 		if (depth > deepest) deepest = depth;
 		// No need to walk past the bound: the answer is already decided, and a payload
 		// deep enough to matter is also deep enough to be expensive to finish walking.

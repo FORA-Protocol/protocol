@@ -87,28 +87,25 @@ function correctRegexes(node: unknown): unknown {
 	if (node === null || typeof node !== "object") return node;
 	const out: Record<string, unknown> = {};
 	for (const [key, child] of Object.entries(node as Record<string, unknown>)) {
-		if (nonSchemaKeywords.has(key)) {
-			out[key] = child;
-		} else if (key === "pattern" && typeof child === "string") {
-			out[key] = correctedPatternSource(child);
-		} else if (key === "patternProperties" && child !== null && typeof child === "object") {
-			// The regexes are the KEYS here, which is why correcting the matcher for the
-			// `pattern` keyword alone would never reach them.
-			out[key] = Object.fromEntries(
-				Object.entries(child as Record<string, unknown>).map(([k, v]) => [
-					correctedPatternSource(k),
-					correctRegexes(v),
-				]),
-			);
-		} else if (schemaMapKeywords.has(key) && child !== null && typeof child === "object") {
-			out[key] = Object.fromEntries(
-				Object.entries(child as Record<string, unknown>).map(([n, sub]) => [n, correctRegexes(sub)]),
-			);
-		} else {
-			out[key] = correctRegexes(child);
-		}
+		out[key] = correctedMember(key, child);
 	}
 	return out;
+}
+
+/** One member of a schema object, with the regexes under it corrected. */
+function correctedMember(key: string, child: unknown): unknown {
+	if (nonSchemaKeywords.has(key)) return child;
+	if (key === "pattern" && typeof child === "string") return correctedPatternSource(child);
+	const entries = child !== null && typeof child === "object" ? Object.entries(child as Record<string, unknown>) : [];
+	if (key === "patternProperties" && child !== null && typeof child === "object") {
+		// The regexes are the KEYS here, which is why correcting the matcher for the
+		// `pattern` keyword alone would never reach them.
+		return Object.fromEntries(entries.map(([k, v]) => [correctedPatternSource(k), correctRegexes(v)]));
+	}
+	if (schemaMapKeywords.has(key) && child !== null && typeof child === "object") {
+		return Object.fromEntries(entries.map(([n, sub]) => [n, correctRegexes(sub)]));
+	}
+	return correctRegexes(child);
 }
 
 /**
@@ -202,7 +199,8 @@ export class RegistrationSchema {
 			if (at !== undefined) {
 				// Where a key repeats, the lexicographically smallest text wins, so the
 				// prose does not depend on which duplicate was walked first.
-				if (cmp(text, flat[at]!.error) < 0) flat[at]!.error = text;
+				const kept = flat[at];
+				if (kept !== undefined && cmp(text, kept.error) < 0) kept.error = text;
 				continue;
 			}
 			seen.set(key, flat.length);
@@ -232,6 +230,40 @@ function isBeneath(o: ErrorObject, e: ErrorObject): boolean {
 	return branchComposites.has(e.keyword) && !branchComposites.has(o.keyword);
 }
 
+/** The verdict the bytes of a published schema earn before any parse, or "accepted" when they earn none. */
+function checkBytes(bytes: Uint8Array): SchemaVerdict {
+	// Nothing to compile is its own answer, not a malformed document: an Exchange that
+	// publishes no data_schema is the contract's ordinary case.
+	if (isJsonBlank(bytes)) {
+		return "not_published";
+	}
+	// Size first, on the bytes as served and before any parse: an oversized document
+	// must not be decoded to find out that it was oversized.
+	if (bytes.length > maxRegistrationSchemaBytes) return "too_large";
+	// A byte order mark is refused. RFC 8259 forbids adding one and lets a parser ignore
+	// one, so both policies conform and the choice had to be made once for all three
+	// SDKs: TextDecoder strips it by default and Python's json.loads strips it from
+	// bytes, while Go's parser does not — so the same document compiled in two SDKs and
+	// was malformed in the third. Refusing is the side that keeps the size cap above
+	// honest, since a stripped mark would make it count three bytes the schema does not
+	// contain, and a mark is only valid at the start of a JSON text, never inside the
+	// fora.json member this schema lives in.
+	if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+		return "malformed";
+	}
+	// Depth SECOND, and still on the raw bytes — before the document is handed to a
+	// JSON parser rather than after. Every parser across the three SDKs descends
+	// recursively, and two of them abort on a deeply nested document in a way this
+	// face cannot map onto a verdict (Python raises RecursionError, which is not the
+	// exception a malformed document raises), so a check placed after the parse is
+	// reached only for documents harmless enough to parse. Lexical counting needs no
+	// recursion at all.
+	if (rawNestingDepth(bytes) > maxRegistrationSchemaDepth) {
+		return "too_deep";
+	}
+	return "accepted";
+}
+
 /**
  * compileRegistrationSchema checks a published data_schema against every rule and
  * compiles it.
@@ -253,36 +285,8 @@ export function compileRegistrationSchema(raw: Uint8Array | string): {
 	verdict: SchemaVerdict;
 } {
 	const bytes = typeof raw === "string" ? new TextEncoder().encode(raw) : raw;
-	// Nothing to compile is its own answer, not a malformed document: an Exchange that
-	// publishes no data_schema is the contract's ordinary case.
-	if (isJsonBlank(bytes)) {
-		return { schema: null, verdict: "not_published" };
-	}
-	// Size first, on the bytes as served and before any parse: an oversized document
-	// must not be decoded to find out that it was oversized.
-	if (bytes.length > maxRegistrationSchemaBytes) return { schema: null, verdict: "too_large" };
-	// A byte order mark is refused. RFC 8259 forbids adding one and lets a parser ignore
-	// one, so both policies conform and the choice had to be made once for all three
-	// SDKs: TextDecoder strips it by default and Python's json.loads strips it from
-	// bytes, while Go's parser does not — so the same document compiled in two SDKs and
-	// was malformed in the third. Refusing is the side that keeps the size cap above
-	// honest, since a stripped mark would make it count three bytes the schema does not
-	// contain, and a mark is only valid at the start of a JSON text, never inside the
-	// fora.json member this schema lives in.
-	if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
-		return { schema: null, verdict: "malformed" };
-	}
-	// Depth SECOND, and still on the raw bytes — before the document is handed to a
-	// JSON parser rather than after. Every parser across the three SDKs descends
-	// recursively, and two of them abort on a deeply nested document in a way this
-	// face cannot map onto a verdict (Python raises RecursionError, which is not the
-	// exception a malformed document raises), so a check placed after the parse is
-	// reached only for documents harmless enough to parse. Lexical counting needs no
-	// recursion at all.
-	if (rawNestingDepth(bytes) > maxRegistrationSchemaDepth) {
-		return { schema: null, verdict: "too_deep" };
-	}
-
+	const early = checkBytes(bytes);
+	if (early !== "accepted") return { schema: null, verdict: early };
 	let doc: unknown;
 	try {
 		// ignoreBOM: false is the default, spelled out for the Workers runtime types.

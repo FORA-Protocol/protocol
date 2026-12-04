@@ -34,13 +34,16 @@ function normalize(instance: unknown, node: unknown, defs: Node, path: string, f
 	const ref = node.$ref;
 	if (typeof ref === "string" && ref.startsWith(DEFS_PREFIX)) {
 		const name = ref.slice(DEFS_PREFIX.length);
-		return normalizeMessage(instance, defs[name], defs, path, found, name);
+		const target = defs[name];
+		const out = normalizeMessage(instance, target, defs, path, found);
+		if (isNode(instance) && isNode(target)) recordCrossFieldInstance(name, path, out as Node, found);
+		return out;
 	}
 	if (Array.isArray(instance) && node.items !== undefined) {
 		return instance.map((item, i) => normalize(item, node.items, defs, `${path}/${i}`, found));
 	}
 	const properties = node.properties;
-	if (isNode(properties)) return normalizeMessage(instance, node, defs, path, found, undefined);
+	if (isNode(properties)) return normalizeMessage(instance, node, defs, path, found);
 	const values = node.additionalProperties;
 	if (isNode(instance) && isNode(values)) {
 		const out: Node = {};
@@ -53,14 +56,7 @@ function normalize(instance: unknown, node: unknown, defs: Node, path: string, f
 	return instance;
 }
 
-function normalizeMessage(
-	instance: unknown,
-	node: unknown,
-	defs: Node,
-	path: string,
-	found: Found[],
-	name: string | undefined,
-): unknown {
+function normalizeMessage(instance: unknown, node: unknown, defs: Node, path: string, found: Found[]): unknown {
 	if (!isNode(instance) || !isNode(node)) return instance;
 	const properties = isNode(node.properties) ? node.properties : {};
 	const out: Node = {};
@@ -68,11 +64,13 @@ function normalizeMessage(
 		if (v === null && Object.hasOwn(properties, k)) continue;
 		setMember(out, k, normalize(v, properties[k], defs, `${path}/${k}`, found));
 	}
-	if (name !== undefined) {
-		const bare = name.slice(name.lastIndexOf(".") + 1);
-		if (hasCrossFieldRules(bare)) found.push({ message: bare, path, value: out });
-	}
 	return out;
+}
+
+/** Collects `value`, a normalized message of the type `name`, when that type carries cross-field rules. */
+function recordCrossFieldInstance(name: string, path: string, value: Node, found: Found[]): void {
+	const bare = name.slice(name.lastIndexOf(".") + 1);
+	if (hasCrossFieldRules(bare)) found.push({ message: bare, path, value });
 }
 
 function setMember(target: Node, name: string, value: unknown): void {
@@ -96,6 +94,17 @@ export class StrictViolation extends Error {
 	}
 }
 
+/** The location and the complaint of the first error a validator reported. */
+function schemaComplaint(validate: StrictValidator): string {
+	const first = validate.errors?.[0];
+	const where = first?.instancePath === "" || first === undefined ? "(root)" : first.instancePath;
+	const extra =
+		first?.keyword === "additionalProperties"
+			? ` (${JSON.stringify((first.params as { additionalProperty?: string }).additionalProperty)})`
+			: "";
+	return `${where} ${first?.message ?? "does not match"}${extra}`;
+}
+
 /**
  * violationOf says why `raw` is not a `message` the strict contract accepts, checked with
  * `validate`, a validator compiled from `schema`: the location and the schema's
@@ -110,16 +119,9 @@ export function violationOf(
 ): string | undefined {
 	const defs = isNode(schema.$defs) ? schema.$defs : {};
 	const found: Found[] = [];
-	const normalized = normalizeMessage(raw, schema, defs, "", found, message);
-	if (!validate(normalized)) {
-		const first = validate.errors?.[0];
-		const where = first?.instancePath === "" || first === undefined ? "(root)" : first.instancePath;
-		const extra =
-			first?.keyword === "additionalProperties"
-				? ` (${JSON.stringify((first.params as { additionalProperty?: string }).additionalProperty)})`
-				: "";
-		return `${where} ${first?.message ?? "does not match"}${extra}`;
-	}
+	const normalized = normalizeMessage(raw, schema, defs, "", found);
+	if (isNode(raw) && isNode(schema)) recordCrossFieldInstance(message, "", normalized as Node, found);
+	if (!validate(normalized)) return schemaComplaint(validate);
 	for (const f of found) {
 		const violated = crossFieldRuleIds(f.message, f.value);
 		if (violated.length > 0) {

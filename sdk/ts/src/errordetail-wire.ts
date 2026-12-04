@@ -126,6 +126,17 @@ function defineMember(target: Message, name: string, value: unknown): void {
 	Object.defineProperty(target, name, { value, enumerable: true, writable: true, configurable: true });
 }
 
+/** Whether a field carries the wire type this decoder reads it by: its own, or a packed run of enums. */
+function readable(field: WireField, wireType: number, packed: boolean): boolean {
+	return packed || wireType === wireTypeOf(field);
+}
+
+/** Setting one member of a oneof unsets the others. */
+function dropOneofSiblings(target: Message, oneof: ReadonlySet<string>, name: string): void {
+	if (!oneof.has(name)) return;
+	for (const member of oneof) if (member !== name) delete target[member];
+}
+
 function decodeInto(
 	buf: Uint8Array,
 	type: string,
@@ -143,14 +154,12 @@ function decodeInto(
 		if (number === 0) throw new Undecodable("field number zero");
 		const field = fields.find((f) => f.number === number);
 		const packed = field?.kind === "enum" && field.repeated === true && wireType === LEN;
-		if (field === undefined || (!packed && wireType !== wireTypeOf(field))) {
+		if (field === undefined || !readable(field, wireType, packed)) {
 			reader.skip(wireType);
 			unknown?.push(`${type} field ${number}`);
 			continue;
 		}
-		if (oneof.has(field.name)) {
-			for (const member of oneof) if (member !== field.name) delete target[member];
-		}
+		dropOneofSiblings(target, oneof, field.name);
 		readField(reader, field, target, packed, unknown);
 	}
 }
@@ -163,65 +172,75 @@ function readField(
 	unknown: string[] | undefined,
 ): void {
 	switch (field.kind) {
-		case "string": {
-			const value = decodeString(reader.bytes());
-			if (field.repeated) appendTo(target, field.name, value);
-			else defineMember(target, field.name, value);
+		case "string":
+			store(target, field, decodeString(reader.bytes()));
 			return;
-		}
-		case "enum": {
-			const type = field.type ?? "";
-			if (packed) {
-				const inner = new Reader(reader.bytes());
-				while (!inner.done()) appendTo(target, field.name, enumName(type, inner.varint()));
-				return;
-			}
-			const value = enumName(type, reader.varint());
-			if (field.repeated) appendTo(target, field.name, value);
-			else defineMember(target, field.name, value);
+		case "enum":
+			readEnum(reader, field, target, packed);
 			return;
-		}
-		case "message": {
-			const bytes = reader.bytes();
-			const type = field.type ?? "";
-			if (field.repeated) {
-				const item: Message = {};
-				decodeInto(bytes, type, item, NO_ONEOF, unknown);
-				appendTo(target, field.name, finish(item, type));
-				return;
-			}
-			// A singular message written twice merges: decode the second occurrence onto the
-			// first rather than replacing it.
-			const existing = target[field.name];
-			const into: Message = isMessage(existing) ? existing : {};
-			decodeInto(bytes, type, into, NO_ONEOF, unknown);
-			defineMember(target, field.name, finish(into, type));
+		case "message":
+			readMessage(reader, field, target, unknown);
 			return;
-		}
-		case "map": {
-			const entry = new Reader(reader.bytes());
-			let key = "";
-			let value = "";
-			while (!entry.done()) {
-				const tag = entry.varint();
-				const number = Number(tag >> 3n);
-				const wireType = Number(tag & 7n);
-				if ((number === 1 || number === 2) && wireType === LEN) {
-					const s = decodeString(entry.bytes());
-					if (number === 1) key = s;
-					else value = s;
-				} else {
-					entry.skip(wireType);
-				}
-			}
-			const map = isMessage(target[field.name]) ? (target[field.name] as Message) : {};
-			defineMember(map, key, value);
-			defineMember(target, field.name, map);
+		case "map":
+			readMapEntry(reader, field, target);
 			return;
-		}
 		default:
 			throw new Undecodable(`kind ${field.kind} is not in this decoder`);
 	}
+}
+
+/** Records a decoded value: appended for a repeated field, set for a singular one. */
+function store(target: Message, field: WireField, value: unknown): void {
+	if (field.repeated) appendTo(target, field.name, value);
+	else defineMember(target, field.name, value);
+}
+
+function readEnum(reader: Reader, field: WireField, target: Message, packed: boolean): void {
+	const type = field.type ?? "";
+	if (packed) {
+		const inner = new Reader(reader.bytes());
+		while (!inner.done()) appendTo(target, field.name, enumName(type, inner.varint()));
+		return;
+	}
+	store(target, field, enumName(type, reader.varint()));
+}
+
+function readMessage(reader: Reader, field: WireField, target: Message, unknown: string[] | undefined): void {
+	const bytes = reader.bytes();
+	const type = field.type ?? "";
+	if (field.repeated) {
+		const item: Message = {};
+		decodeInto(bytes, type, item, NO_ONEOF, unknown);
+		appendTo(target, field.name, finish(item, type));
+		return;
+	}
+	// A singular message written twice merges: decode the second occurrence onto the
+	// first rather than replacing it.
+	const existing = target[field.name];
+	const into: Message = isMessage(existing) ? existing : {};
+	decodeInto(bytes, type, into, NO_ONEOF, unknown);
+	defineMember(target, field.name, finish(into, type));
+}
+
+function readMapEntry(reader: Reader, field: WireField, target: Message): void {
+	const entry = new Reader(reader.bytes());
+	let key = "";
+	let value = "";
+	while (!entry.done()) {
+		const tag = entry.varint();
+		const number = Number(tag >> 3n);
+		const wireType = Number(tag & 7n);
+		if ((number === 1 || number === 2) && wireType === LEN) {
+			const s = decodeString(entry.bytes());
+			if (number === 1) key = s;
+			else value = s;
+		} else {
+			entry.skip(wireType);
+		}
+	}
+	const map = isMessage(target[field.name]) ? (target[field.name] as Message) : {};
+	defineMember(map, key, value);
+	defineMember(target, field.name, map);
 }
 
 const NO_ONEOF: ReadonlySet<string> = new Set();
