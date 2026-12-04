@@ -1,0 +1,26 @@
+---
+// The head elements every bespoke page of the site shares: character set, viewport, icons,
+// social card, title, description and the web fonts. The page passes its own title and
+// description. The page's stylesheets come from its own imports, not from here.
+interface Props {
+	title: string;
+	description: string;
+}
+const { title, description } = Astro.props;
+---
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:image" content="https://fora-protocol.org/brand/fora-social-card.png">
+<meta name="twitter:card" content="summary_large_image">
+<title>{title}</title>
+<meta name="description" content={description}>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link
+	href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600;700&display=swap"
+	rel="stylesheet"
+>
