@@ -28,12 +28,10 @@ package connect_test
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	connectrpc "connectrpc.com/connect"
 
@@ -288,28 +286,12 @@ func executeVector(t *testing.T, baseOpts []foraconnect.ClientOption) clientRequ
 		foraconnect.WithSigner(p.sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithOfferKey(p.offers.exchangePub),
 	)...)
-	verified := verifyOne(t, p.offers)
+	verified := verifyStrict(t, p.offers.good, p.offers.exchangePub)
 	if _, err := client.Execute(context.Background(), verified,
 		foraconnect.WithIdempotencyKey(pinnedKey)); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
 	return p.vector("execute_key_pinned", "execute")
-}
-
-// verifyOne runs the fixture's genuine offer through the real Verifier, because Execute
-// accepts only what the core minted — a VerifiedOffer cannot be built by hand, which is
-// the guard, so the emitter goes the same way a caller does.
-func verifyOne(t *testing.T, offers offerFixture) core.VerifiedOffer {
-	t.Helper()
-	sorted := core.NewVerifier(
-		core.Strict,
-		helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{vectorio.ExchangeHost: offers.exchangePub}),
-		time.Now,
-	).Sort(context.Background(), []*forav1.Offer{offers.good})
-	if len(sorted.Verified) != 1 {
-		t.Fatalf("fixture offer did not verify: %+v", sorted.Rejected)
-	}
-	return sorted.Verified[0]
 }
 
 // pinnedKey is the one idempotency key the corpus records verbatim. A minted key is fresh
@@ -364,7 +346,8 @@ func brokerExecuteVector(t *testing.T, baseOpts []foraconnect.ClientOption) clie
 	client := foraconnect.NewBrokerClient(p.srv.URL, append(append([]foraconnect.ClientOption{}, baseOpts...),
 		foraconnect.WithSigner(p.sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 	)...)
-	if _, err := client.Execute(context.Background(), []core.VerifiedOffer{verifyOne(t, p.offers)},
+	verified := verifyStrict(t, p.offers.good, p.offers.exchangePub)
+	if _, err := client.Execute(context.Background(), []core.VerifiedOffer{verified},
 		foraconnect.WithIdempotencyKey(pinnedKey)); err != nil {
 		t.Fatalf("broker execute: %v", err)
 	}

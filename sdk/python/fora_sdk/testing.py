@@ -19,7 +19,7 @@ This module is test support: nothing in the SDK imports it, it is not re-exporte
 
 from __future__ import annotations
 
-from fora_sdk.core import _acceptance_payload, _request_acceptance_payload, _sign_payload
+from fora_sdk._acceptance_jcs import _acceptance_payload, _request_acceptance_payload, _sign_payload
 
 __all__ = [
     "jcs_acceptance_payload_any_requester",

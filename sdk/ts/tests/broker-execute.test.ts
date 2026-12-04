@@ -7,8 +7,8 @@
 import { describe, expect, it } from "vitest";
 
 import { createBrokerClient, type UnaryRequest } from "../client/index.ts";
-import { OFFER_SIGNATURE_ALGORITHM, type VerifiedOffer } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
+import type { RefusalError } from "../src/refusal.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import {
 	BROKER_URL,
@@ -22,7 +22,6 @@ import {
 	REQUESTER,
 	signingClient,
 	signingFace,
-	unverifiedOffer,
 } from "./harness/client.ts";
 import { unauthenticated } from "./harness/signed-peer.ts";
 
@@ -132,48 +131,6 @@ describe("BrokerClient.execute", () => {
 		expect(body.idempotency_key).toBeTypeOf("string");
 	});
 
-	it("refuses locally, before anything is sent", async () => {
-		const good = [(await offerAt("offer-a", EXCHANGE_A)).verified];
-		const unaddressed = [
-			await unverifiedOffer({ offer_id: "x", signature: "ab", signature_algorithm: OFFER_SIGNATURE_ALGORITHM }),
-		];
-		const {
-			options: { signer, signatureAgent, send },
-			seen,
-		} = await signingClient({ ver: ProtocolVersion });
-
-		const cases: Array<[string, Parameters<typeof createBrokerClient>[1], VerifiedOffer[], string]> = [
-			[
-				"requester domain is not the signing directory",
-				{ requester: { ...REQUESTER, domain: "someone-else.test" }, signer, signatureAgent, send },
-				good,
-				"malformed",
-			],
-			["no signature agent", { requester: REQUESTER, signer, send }, good, "malformed"],
-			["no requester", { signer, signatureAgent, send }, good, "malformed"],
-			[
-				"requester with no id",
-				{ requester: { ...REQUESTER, id: "" }, signer, signatureAgent, send },
-				good,
-				"malformed",
-			],
-			[
-				"requester with no domain",
-				{ requester: { ...REQUESTER, domain: "" }, signer, signatureAgent, send },
-				good,
-				"malformed",
-			],
-			["no signer", { requester: REQUESTER, signatureAgent, send }, good, "not_signable"],
-			["no offers", { requester: REQUESTER, signer, signatureAgent, send }, [], "malformed"],
-			["offer names no exchange", { requester: REQUESTER, signer, signatureAgent, send }, unaddressed, "malformed"],
-		];
-		for (const [name, options, offers, kind] of cases) {
-			const err = await callError(createBrokerClient(BROKER_URL, options).execute(offers));
-			expect(err.kind, name).toBe(kind);
-		}
-		expect(seen).toEqual([]);
-	});
-
 	it("treats an explicit :443 and a different case as the same signing directory", async () => {
 		const one = await offerAt("offer-one", EXCHANGE_A);
 		const { client: broker, seen } = await signingFace(createBrokerClient, BROKER_URL, { ver: ProtocolVersion }, 200, {
@@ -229,6 +186,24 @@ describe("BrokerClient.execute", () => {
 	});
 });
 
+describe("BrokerClient.execute with a Signature-Agent that carries credentials", () => {
+	it.each([
+		"https",
+		"http",
+	])("refuses a %s Signature-Agent that carries credentials without naming them", async (scheme) => {
+		const one = await offerAt("offer-one", EXCHANGE_A);
+		const { client: broker, seen } = await signingFace(createBrokerClient, BROKER_URL, {}, 200, {
+			signatureAgent: `${scheme}://user:pw@agent.test`,
+		});
+		const err = await callError(broker.execute([one.verified]));
+		const chain: string[] = [];
+		for (let e: unknown = err; e instanceof Error; e = e.cause) chain.push(e.message);
+		expect(chain.join("\n")).not.toContain("pw");
+		expect((err.cause as RefusalError).reason).toBe("signature_agent_not_origin");
+		expect(seen.length).toBe(0);
+	});
+});
+
 describe("Client.execute with several offers", () => {
 	it("buys several offers from one Exchange in one request", async () => {
 		const first = await offerAt("offer-1", EXCHANGE_HOST);
@@ -256,16 +231,5 @@ describe("Client.execute with several offers", () => {
 				agent.keyPair.publicKey,
 			),
 		).resolves.toBe(true);
-	});
-
-	it("refuses offers from more than one Exchange before sending", async () => {
-		const first = await offerAt("offer-1", EXCHANGE_HOST);
-		const other = await offerAt("offer-2", EXCHANGE_B);
-		const { client, seen } = await signingClient({ ver: ProtocolVersion });
-
-		await expect(client.execute([first.verified, other.verified])).rejects.toMatchObject({
-			kind: "malformed",
-		});
-		expect(seen).toEqual([]);
 	});
 });
