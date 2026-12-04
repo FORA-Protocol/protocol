@@ -242,7 +242,89 @@
       ]
     },
     {
-      "path": "conformance/corpusgen/main.go",
+      "path": "conformance/corpusgen/baseline.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function validScalar is N, max is 10",
+      "source": "func validScalar(fd protoreflect.FieldDescriptor, fr *validate.FieldRules) (protoreflect.Value, error) {",
+      "count": 1,
+      "sizes": [
+        15
+      ]
+    },
+    {
+      "path": "conformance/corpusgen/baseline.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function validString is N, max is 10",
+      "source": "func validString(r *validate.StringRules) (string, bool) {",
+      "count": 1,
+      "sizes": [
+        11
+      ]
+    },
+    {
+      "path": "conformance/corpusgen/baseline.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `validScalar` is high (> 10)",
+      "source": "func validScalar(fd protoreflect.FieldDescriptor, fr *validate.FieldRules) (protoreflect.Value, error) {",
+      "count": 1,
+      "sizes": [
+        15
+      ]
+    },
+    {
+      "path": "conformance/corpusgen/baseline.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `validString` is high (> 10)",
+      "source": "func validString(r *validate.StringRules) (string, bool) {",
+      "count": 1,
+      "sizes": [
+        11
+      ]
+    },
+    {
+      "path": "conformance/corpusgen/baseline.go",
+      "rule": "unconvert",
+      "message": "unnecessary conversion",
+      "source": "return protoreflect.ValueOfInt64(int64(gte(fr.GetInt64()))), nil",
+      "count": 1
+    },
+    {
+      "path": "conformance/corpusgen/crossfield.go",
+      "rule": "funlen",
+      "message": "Function 'writeCrossField' is too long (N > 80)",
+      "source": "func writeCrossField(v protovalidate.Validator) {",
+      "count": 1,
+      "sizes": [
+        250
+      ]
+    },
+    {
+      "path": "conformance/corpusgen/crossfield.go",
+      "rule": "gosec",
+      "message": "G306: Expect WriteFile permissions to be 0600 or less",
+      "source": "must(os.WriteFile(\"conformance/corpus/crossfield.json\", append(out, '\\n'), 0o644))",
+      "count": 1
+    },
+    {
+      "path": "conformance/corpusgen/crossfield.go",
+      "rule": "maintidx",
+      "message": "Function name: writeCrossField, Cyclomatic Complexity: N, Halstead Volume: N, Maintainability Index: N",
+      "source": "func writeCrossField(v protovalidate.Validator) {",
+      "count": 1,
+      "sizes": [
+        19
+      ],
+      "lower_is_worse": true
+    },
+    {
+      "path": "conformance/corpusgen/crossfield.go",
+      "rule": "prealloc",
+      "message": "Consider preallocating cases with capacity len(mutants)",
+      "source": "var cases []Case",
+      "count": 1
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function edges is N, max is 10",
       "source": "func edges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
@@ -252,7 +334,7 @@
       ]
     },
     {
-      "path": "conformance/corpusgen/main.go",
+      "path": "conformance/corpusgen/edges.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function hasConstraint is N, max is 10",
       "source": "func hasConstraint(fr *validate.FieldRules) bool {",
@@ -262,13 +344,152 @@
       ]
     },
     {
-      "path": "conformance/corpusgen/main.go",
+      "path": "conformance/corpusgen/edges.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function listEdges is N, max is 10",
       "source": "func listEdges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
       "count": 1,
       "sizes": [
         14
+      ]
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "funlen",
+      "message": "Function 'edges' has too many statements (N > 50)",
+      "source": "func edges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
+      "count": 1,
+      "sizes": [
+        60
+      ]
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "gocognit",
+      "message": "cognitive complexity N of func `edges` is high (> 15)",
+      "source": "func edges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
+      "count": 1,
+      "sizes": [
+        36
+      ]
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "gocognit",
+      "message": "cognitive complexity N of func `hasConstraint` is high (> 15)",
+      "source": "func hasConstraint(fr *validate.FieldRules) bool {",
+      "count": 1,
+      "sizes": [
+        24
+      ]
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "gocognit",
+      "message": "cognitive complexity N of func `listEdges` is high (> 15)",
+      "source": "func listEdges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
+      "count": 1,
+      "sizes": [
+        32
+      ]
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `edges` is high (> 10)",
+      "source": "func edges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
+      "count": 1,
+      "sizes": [
+        25
+      ]
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `hasConstraint` is high (> 10)",
+      "source": "func hasConstraint(fr *validate.FieldRules) bool {",
+      "count": 1,
+      "sizes": [
+        25
+      ]
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `listEdges` is high (> 10)",
+      "source": "func listEdges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
+      "count": 1,
+      "sizes": [
+        14
+      ]
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "gosec",
+      "message": "G115: integer overflow conversion uint64 -> int",
+      "source": "bad := strings.Repeat(\"a\", int(n)+1)",
+      "count": 1
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "gosec",
+      "message": "G115: integer overflow conversion uint64 -> int",
+      "source": "bad := strings.Repeat(\"a\", int(n)-1)",
+      "count": 1
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "gosec",
+      "message": "G115: integer overflow conversion uint64 -> int",
+      "source": "fit := bytes.Repeat([]byte{'a'}, int(n))",
+      "count": 1
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "gosec",
+      "message": "G115: integer overflow conversion uint64 -> int",
+      "source": "n := int(r.GetMaxItems()) + 1",
+      "count": 1
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "gosec",
+      "message": "G115: integer overflow conversion uint64 -> int",
+      "source": "over := bytes.Repeat([]byte{'a'}, int(n)+1)",
+      "count": 1
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "gosec",
+      "message": "G115: integer overflow conversion uint64 -> int",
+      "source": "s := strings.Repeat(\"a\", int(n)+1)",
+      "count": 1
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "gosec",
+      "message": "G115: integer overflow conversion uint64 -> int",
+      "source": "s := strings.Repeat(\"a\", int(n)-1)",
+      "count": 1
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "lll",
+      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
+      "source": "const bareDomainPattern = `^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$`",
+      "count": 1,
+      "sizes": [
+        201
+      ]
+    },
+    {
+      "path": "conformance/corpusgen/edges.go",
+      "rule": "nestif",
+      "message": "`if item != nil` has complex nested blocks (complexity: N)",
+      "source": "if item != nil {",
+      "count": 1,
+      "sizes": [
+        13
       ]
     },
     {
@@ -283,90 +504,10 @@
     },
     {
       "path": "conformance/corpusgen/main.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function validScalar is N, max is 10",
-      "source": "func validScalar(fd protoreflect.FieldDescriptor, fr *validate.FieldRules) (protoreflect.Value, error) {",
-      "count": 1,
-      "sizes": [
-        15
-      ]
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function validString is N, max is 10",
-      "source": "func validString(r *validate.StringRules) (string, bool) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
       "rule": "errorlint",
       "message": "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors",
       "source": "verr, ok := err.(*protovalidate.ValidationError)",
       "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "funlen",
-      "message": "Function 'edges' has too many statements (N > 50)",
-      "source": "func edges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
-      "count": 1,
-      "sizes": [
-        60
-      ]
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "funlen",
-      "message": "Function 'seeds' is too long (N > 80)",
-      "source": "func seeds() map[string]proto.Message {",
-      "count": 1,
-      "sizes": [
-        86
-      ]
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "funlen",
-      "message": "Function 'writeCrossField' is too long (N > 80)",
-      "source": "func writeCrossField(v protovalidate.Validator) {",
-      "count": 1,
-      "sizes": [
-        250
-      ]
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `edges` is high (> 15)",
-      "source": "func edges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
-      "count": 1,
-      "sizes": [
-        36
-      ]
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `hasConstraint` is high (> 15)",
-      "source": "func hasConstraint(fr *validate.FieldRules) bool {",
-      "count": 1,
-      "sizes": [
-        24
-      ]
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `listEdges` is high (> 15)",
-      "source": "func listEdges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
-      "count": 1,
-      "sizes": [
-        32
-      ]
     },
     {
       "path": "conformance/corpusgen/main.go",
@@ -381,36 +522,6 @@
     {
       "path": "conformance/corpusgen/main.go",
       "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `edges` is high (> 10)",
-      "source": "func edges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
-      "count": 1,
-      "sizes": [
-        25
-      ]
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `hasConstraint` is high (> 10)",
-      "source": "func hasConstraint(fr *validate.FieldRules) bool {",
-      "count": 1,
-      "sizes": [
-        25
-      ]
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `listEdges` is high (> 10)",
-      "source": "func listEdges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
-      "count": 1,
-      "sizes": [
-        14
-      ]
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gocyclo",
       "message": "cyclomatic complexity N of func `main` is high (> 10)",
       "source": "func main() {",
       "count": 1,
@@ -420,123 +531,9 @@
     },
     {
       "path": "conformance/corpusgen/main.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `validScalar` is high (> 10)",
-      "source": "func validScalar(fd protoreflect.FieldDescriptor, fr *validate.FieldRules) (protoreflect.Value, error) {",
-      "count": 1,
-      "sizes": [
-        15
-      ]
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `validString` is high (> 10)",
-      "source": "func validString(r *validate.StringRules) (string, bool) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gosec",
-      "message": "G115: integer overflow conversion uint64 -> int",
-      "source": "bad := strings.Repeat(\"a\", int(n)+1)",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gosec",
-      "message": "G115: integer overflow conversion uint64 -> int",
-      "source": "bad := strings.Repeat(\"a\", int(n)-1)",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gosec",
-      "message": "G115: integer overflow conversion uint64 -> int",
-      "source": "fit := bytes.Repeat([]byte{'a'}, int(n))",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gosec",
-      "message": "G115: integer overflow conversion uint64 -> int",
-      "source": "n := int(r.GetMaxItems()) + 1",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gosec",
-      "message": "G115: integer overflow conversion uint64 -> int",
-      "source": "over := bytes.Repeat([]byte{'a'}, int(n)+1)",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gosec",
-      "message": "G115: integer overflow conversion uint64 -> int",
-      "source": "s := strings.Repeat(\"a\", int(n)+1)",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gosec",
-      "message": "G115: integer overflow conversion uint64 -> int",
-      "source": "s := strings.Repeat(\"a\", int(n)-1)",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
       "rule": "gosec",
       "message": "G306: Expect WriteFile permissions to be 0600 or less",
       "source": "must(os.WriteFile(\"conformance/corpus/cases.json\", append(out, '\\n'), 0o644))",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gosec",
-      "message": "G306: Expect WriteFile permissions to be 0600 or less",
-      "source": "must(os.WriteFile(\"conformance/corpus/crossfield.json\", append(out, '\\n'), 0o644))",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "const bareDomainPattern = `^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$`",
-      "count": 1,
-      "sizes": [
-        201
-      ]
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "maintidx",
-      "message": "Function name: writeCrossField, Cyclomatic Complexity: N, Halstead Volume: N, Maintainability Index: N",
-      "source": "func writeCrossField(v protovalidate.Validator) {",
-      "count": 1,
-      "sizes": [
-        19
-      ],
-      "lower_is_worse": true
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "nestif",
-      "message": "`if item != nil` has complex nested blocks (complexity: N)",
-      "source": "if item != nil {",
-      "count": 1,
-      "sizes": [
-        13
-      ]
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "prealloc",
-      "message": "Consider preallocating cases with capacity len(mutants)",
-      "source": "var cases []Case",
       "count": 1
     },
     {
@@ -550,11 +547,14 @@
       ]
     },
     {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "unconvert",
-      "message": "unnecessary conversion",
-      "source": "return protoreflect.ValueOfInt64(int64(gte(fr.GetInt64()))), nil",
-      "count": 1
+      "path": "conformance/corpusgen/seeds.go",
+      "rule": "funlen",
+      "message": "Function 'seeds' is too long (N > 80)",
+      "source": "func seeds() map[string]proto.Message {",
+      "count": 1,
+      "sizes": [
+        86
+      ]
     },
     {
       "path": "conformance/descriptor_invariants_test.go",

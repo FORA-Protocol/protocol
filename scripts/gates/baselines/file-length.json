@@ -10,15 +10,6 @@
       ]
     },
     {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        1288
-      ]
-    },
-    {
       "path": "conformance/validate_test.go",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
