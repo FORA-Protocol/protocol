@@ -248,12 +248,6 @@ linters:
       - path: '^sdk/go/internal/harness/'
         linters:
           - forbidigo
-      # The tests of the environment switches, SKIP_SSRF and ALLOW_INSECURE, set them:
-      # that is their subject. They are deleted with the switches, in the change that
-      # removes them from the SDK, and this list only shrinks.
-      - path: '^sdk/go/resolvers/(content_fetch_corpus|gen_content_fetch_vectors|gen_resolver_default_vectors|guardedclient_fromenv_internal|wbakeyresolver_switches_internal)_test\.go$'
-        linters:
-          - forbidigo
 
 formatters:
   enable:

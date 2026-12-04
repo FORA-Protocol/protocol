@@ -42,9 +42,6 @@ DEPGUARD_REPORT = re.compile(r"import '([^']+)' is not allowed from list '([^']+
 HARNESS_EXCLUSION = (
     "      - path: '^sdk/go/internal/harness/'\n        linters:\n          - forbidigo\n"
 )
-SWITCH_EXCLUSION = re.compile(
-    r"      - path: '\^sdk/go/resolvers/\([^\n]*\n        linters:\n          - forbidigo\n"
-)
 
 
 def pattern_of(message: str) -> tuple[str, str]:
@@ -124,12 +121,11 @@ class ForbidigoRuleTest(ProcessTestCase):
     def test_forbidigo_reports_every_planted_read_with_its_pattern_and_nothing_else(self) -> None:
         self.assert_reports(CONFIG, PLANTS["findings"])
 
-    def test_with_the_two_exemptions_removed_their_reads_are_reported_too(self) -> None:
-        """The harness's own tests and the tests of the environment switches are left out
-        by an exclusion each; without them their planted reads are reported."""
+    def test_with_the_exemption_removed_its_reads_are_reported_too(self) -> None:
+        """The harness's own tests are left out by an exclusion; without it their planted
+        reads are reported."""
         self.assertIn(HARNESS_EXCLUSION, CONFIG)
-        self.assertRegex(CONFIG, SWITCH_EXCLUSION)
-        without = SWITCH_EXCLUSION.sub("", CONFIG.replace(HARNESS_EXCLUSION, ""))
+        without = CONFIG.replace(HARNESS_EXCLUSION, "")
         self.assert_reports(without, PLANTS["findings"] + PLANTS["exempt"])
 
     def test_depguard_reports_exactly_the_production_imports_of_the_harness(self) -> None:

@@ -1,5 +1,5 @@
 {
-  "note": "The module scripts/gates/test_forbidigo_rule.py lints with this repository's .golangci.yml. findings are the reads forbidigo must report on it, each at its path, line and column with the forbid pattern it names as the one that matched (an entry with a msg is reported by the identifier its msg starts with). exempt are the reads in the harness package's own test files and in the tests of the environment switches, which the rule's second and third exclusions leave out and which are reported once those exclusions are removed. depguard are the imports of the harness by production code that depguard must report. negatives are reads in files the rule does not apply to, in the same form. What each test checks is stated in its own header: scripts/gates/test_forbidigo_rule.py and sdk/go/internal/vectorio/forbidigo_rule_test.go.",
+  "note": "The module scripts/gates/test_forbidigo_rule.py lints with this repository's .golangci.yml. findings are the reads forbidigo must report on it, each at its path, line and column with the forbid pattern it names as the one that matched (an entry with a msg is reported by the identifier its msg starts with). exempt are the reads in the harness package's own test files, which the rule's second exclusion leaves out and which are reported once that exclusion is removed. depguard are the imports of the harness by production code that depguard must report. negatives are reads in files the rule does not apply to, in the same form. What each test checks is stated in its own header: scripts/gates/test_forbidigo_rule.py and sdk/go/internal/vectorio/forbidigo_rule_test.go.",
   "files": {
     "go.mod": "module github.com/FORA-Protocol/protocol\n\ngo 1.26\n",
     "sdk/go/p/gen_p_vectors_test.go": "package p\n\nimport (\n\t\"flag\"\n\t\"os\"\n\txos \"os\"\n\t\"syscall\"\n\t\"testing\"\n)\n\nvar update = flag.Bool(\"update\", false, \"\")\n\nfunc TestGenerateP(t *testing.T) {\n\t_ = os.Getenv(\"A\") + os.Getenv(\"A2\")\n\t_, _ = xos.LookupEnv(\"B\")\n\tenviron := os.Environ\n\t_ = os.ExpandEnv(\"$C\")\n\t_, _ = syscall.Getenv(\"D\")\n\t_ = flag.CommandLine\n\t_ = len(os.Args)\n\t_ = testing.Short()\n\t_ = testing.Verbose() || *update\n\t_ = environ()\n}\n\nfunc ExampleP() {\n\t_ = os.Getenv(\"E\")\n}\n",
@@ -14,8 +14,7 @@
     "sdk/go/internal/harness/harness.go": "package harness\n\n// NewThing is a stand-in for a harness constructor.\nvar NewThing = 1\n",
     "sdk/go/internal/harness/primitives_test.go": "package harness\n\nimport (\n\t\"crypto/ecdsa\"\n\t\"crypto/ed25519\"\n\t\"crypto/rsa\"\n\t\"crypto/tls\"\n\t\"net\"\n\t\"net/http\"\n\t\"net/http/httptest\"\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestPrimitives(t *testing.T) {\n\t_ = httptest.NewServer(nil)\n\t_ = httptest.NewTLSServer(nil)\n\t_ = httptest.NewUnstartedServer(nil)\n\t_, _ = net.Listen(\"tcp\", \"\")\n\t_, _ = net.ListenTCP(\"tcp\", nil)\n\t_, _ = tls.Listen(\"tcp\", \"\", nil)\n\t_ = tls.NewListener(nil, nil)\n\t_ = http.Client{}\n\t_ = http.Transport{}\n\t_ = http.DefaultClient\n\t_ = http.DefaultTransport\n\tvar _ http.RoundTripper\n\tvar _ http.Response\n\t_, _, _ = ed25519.GenerateKey(nil)\n\t_ = ed25519.NewKeyFromSeed(nil)\n\tt.Setenv(\"A\", \"b\")\n\t_ = os.Setenv(\"A\", \"b\")\n\t_ = time.Now()\n\ttime.Sleep(0)\n\t_ = http.Server{}\n\t_ = httptest.Server{}\n\t_ = net.ListenConfig{}\n\t_, _ = ecdsa.GenerateKey(nil, nil)\n\t_, _ = rsa.GenerateKey(nil, 0)\n}\n\nfunc setenvOf(tb testing.TB) { tb.Setenv(\"A\", \"b\") }\n",
     "sdk/go/p/ok_test.go": "package p\n\nimport (\n\t\"testing\"\n\n\t\"github.com/FORA-Protocol/protocol/sdk/go/internal/harness\"\n)\n\nfunc TestOK(t *testing.T) { _ = harness.NewThing }\n",
-    "sdk/go/p/imports_harness.go": "package p\n\nimport \"github.com/FORA-Protocol/protocol/sdk/go/internal/harness\"\n\nvar _ = harness.NewThing\n",
-    "sdk/go/resolvers/guardedclient_fromenv_internal_test.go": "package resolvers\n\nimport \"testing\"\n\nfunc TestSwitch(t *testing.T) {\n\tt.Setenv(\"SKIP_SSRF\", \"1\")\n}\n"
+    "sdk/go/p/imports_harness.go": "package p\n\nimport \"github.com/FORA-Protocol/protocol/sdk/go/internal/harness\"\n\nvar _ = harness.NewThing\n"
   },
   "findings": [
     {
@@ -504,13 +503,6 @@
       "column": 32,
       "reported": "tb.Setenv",
       "pattern": "^testing\\.TB\\.Setenv$"
-    },
-    {
-      "path": "sdk/go/resolvers/guardedclient_fromenv_internal_test.go",
-      "line": 6,
-      "column": 2,
-      "reported": "t.Setenv",
-      "pattern": "^testing\\.T\\.Setenv$"
     }
   ],
   "depguard": [
