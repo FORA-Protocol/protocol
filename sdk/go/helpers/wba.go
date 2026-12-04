@@ -130,15 +130,20 @@ func validLabel(label string) bool {
 		return false
 	}
 	for i := 0; i < len(label); i++ {
-		c := label[i]
-		switch {
-		case c >= 'a' && c <= 'z', c == '*':
-		case i > 0 && ((c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'):
-		default:
+		if !labelByteOK(label[i], i > 0) {
 			return false
 		}
 	}
 	return true
+}
+
+// labelByteOK reports whether c may appear in a structured-field key: a lowercase letter or
+// '*', and, after the first character, a digit, '_', '-' or '.'.
+func labelByteOK(c byte, notFirst bool) bool {
+	if c >= 'a' && c <= 'z' || c == '*' {
+		return true
+	}
+	return notFirst && (c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.')
 }
 
 // keyDirectoryURL is the URL of the key directory served from origin, built by the
@@ -261,21 +266,9 @@ func legacyDirectory(h http.Header) (string, error) {
 // number of signatures on the request, because the legacy String form, covered as
 // plain "signature-agent", is accepted only when there is one.
 func signatureDirectory(h http.Header, p sigParams, sigCount int) (string, error) {
-	var keyed []string
-	plain := 0
-	for _, c := range p.Covered {
-		if !strings.EqualFold(c.Name, signatureAgentLower) {
-			continue
-		}
-		key := componentParam(c, "key")
-		switch {
-		case key != "" && len(c.Params) == 1:
-			keyed = append(keyed, key)
-		case len(c.Params) == 0:
-			plain++
-		default:
-			return "", fmt.Errorf("%w: unsupported parameter on the signature-agent component", ErrSignatureAgentForm)
-		}
+	keyed, plain, err := signatureAgentCoverage(p.Covered)
+	if err != nil {
+		return "", err
 	}
 	switch {
 	case plain == 0 && len(keyed) == 0:
@@ -289,18 +282,9 @@ func signatureDirectory(h http.Header, p sigParams, sigCount int) (string, error
 		}
 		return legacyDirectory(h)
 	}
-	key := keyed[0]
-	if len(keyed) > 1 {
-		key = ""
-		for _, k := range keyed {
-			if k == p.Label {
-				key = k
-			}
-		}
-		if key == "" {
-			return "", fmt.Errorf("%w: %s covers several Signature-Agent members and none keyed to its label",
-				ErrSignatureAgentForm, p.Label)
-		}
+	key, err := ownMemberKey(keyed, p.Label)
+	if err != nil {
+		return "", err
 	}
 	if len(h.Values(SignatureAgentHeader)) == 0 {
 		return "", &MissingComponentError{Component: signatureAgentLower}
@@ -314,6 +298,41 @@ func signatureDirectory(h http.Header, p sigParams, sigCount int) (string, error
 		return "", fmt.Errorf("%w: no member %q", ErrSignatureAgentForm, key)
 	}
 	return directoryFromMember(member, key)
+}
+
+// signatureAgentCoverage reads how a signature covers Signature-Agent: the keys of the
+// dictionary members it covers, and how many times it covers the plain String form.
+func signatureAgentCoverage(covered []CoveredComponent) (keyed []string, plain int, err error) {
+	for _, c := range covered {
+		if !strings.EqualFold(c.Name, signatureAgentLower) {
+			continue
+		}
+		key := componentParam(c, "key")
+		switch {
+		case key != "" && len(c.Params) == 1:
+			keyed = append(keyed, key)
+		case len(c.Params) == 0:
+			plain++
+		default:
+			return nil, 0, fmt.Errorf("%w: unsupported parameter on the signature-agent component", ErrSignatureAgentForm)
+		}
+	}
+	return keyed, plain, nil
+}
+
+// ownMemberKey picks the covered member a signature follows: the only one, whatever its
+// key, or, among several, the one keyed to the signature's own label.
+func ownMemberKey(keyed []string, label string) (string, error) {
+	if len(keyed) == 1 {
+		return keyed[0], nil
+	}
+	for _, k := range keyed {
+		if k == label {
+			return k, nil
+		}
+	}
+	return "", fmt.Errorf("%w: %s covers several Signature-Agent members and none keyed to its label",
+		ErrSignatureAgentForm, label)
 }
 
 // AcceptSignature renders the Accept-Signature value a FORA verifier answers a

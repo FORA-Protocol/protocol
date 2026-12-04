@@ -175,50 +175,54 @@ func applySignatureParams(p *sigParams, params *httpsfv.Params) error {
 		p.AlgOmitted = true
 		return nil
 	}
-	if v, ok := params.Get("keyid"); ok {
-		s, isStr := v.(string)
-		if !isStr {
-			return fmt.Errorf("%w: keyid not a string", ErrMalformedSignatureInput)
-		}
-		p.KeyID = s
+	if err := setStringParam(params, "keyid", &p.KeyID); err != nil {
+		return err
 	}
-	if v, ok := params.Get("alg"); ok {
-		s, isStr := v.(string)
-		if !isStr {
-			return fmt.Errorf("%w: alg not a string", ErrMalformedSignatureInput)
-		}
-		p.Alg = s
-	} else {
+	if err := setStringParam(params, "alg", &p.Alg); err != nil {
+		return err
+	}
+	if _, ok := params.Get("alg"); !ok {
 		p.AlgOmitted = true
 	}
-	if v, ok := params.Get("created"); ok {
-		n, isInt := v.(int64)
-		if !isInt {
-			return fmt.Errorf("%w: created not an integer", ErrMalformedSignatureInput)
-		}
-		p.Created = n
+	if err := setIntParam(params, "created", &p.Created); err != nil {
+		return err
 	}
-	if v, ok := params.Get("expires"); ok {
-		n, isInt := v.(int64)
-		if !isInt {
-			return fmt.Errorf("%w: expires not an integer", ErrMalformedSignatureInput)
-		}
-		p.Expires = n
+	if err := setIntParam(params, "expires", &p.Expires); err != nil {
+		return err
 	}
-	if v, ok := params.Get("nonce"); ok {
-		s, isStr := v.(string)
-		if !isStr {
-			return fmt.Errorf("%w: nonce not a string", ErrMalformedSignatureInput)
-		}
-		p.Nonce = s
+	if err := setStringParam(params, "nonce", &p.Nonce); err != nil {
+		return err
 	}
-	if v, ok := params.Get("tag"); ok {
-		s, isStr := v.(string)
-		if !isStr {
-			return fmt.Errorf("%w: tag not a string", ErrMalformedSignatureInput)
-		}
-		p.Tag = s
+	return setStringParam(params, "tag", &p.Tag)
+}
+
+// setStringParam reads the String parameter name into dst when it is present. A
+// parameter of another type is malformed.
+func setStringParam(params *httpsfv.Params, name string, dst *string) error {
+	v, ok := params.Get(name)
+	if !ok {
+		return nil
 	}
+	s, isStr := v.(string)
+	if !isStr {
+		return fmt.Errorf("%w: %s not a string", ErrMalformedSignatureInput, name)
+	}
+	*dst = s
+	return nil
+}
+
+// setIntParam reads the Integer parameter name into dst when it is present. A parameter
+// of another type is malformed.
+func setIntParam(params *httpsfv.Params, name string, dst *int64) error {
+	v, ok := params.Get(name)
+	if !ok {
+		return nil
+	}
+	n, isInt := v.(int64)
+	if !isInt {
+		return fmt.Errorf("%w: %s not an integer", ErrMalformedSignatureInput, name)
+	}
+	*dst = n
 	return nil
 }
 

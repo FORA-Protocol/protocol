@@ -105,30 +105,9 @@ func VerifyAgentBinding(
 	if perr != nil {
 		return nil, perr
 	}
-	all, sigs, err := parseAllSignatures(h)
-	switch {
-	case errors.Is(err, ErrMissingSignatureInput), errors.Is(err, ErrMissingSignature):
-		return nil, popRefusal(PoPMissingSignature, true, err)
-	case err != nil:
-		return nil, popRefusal(PoPMalformedSignature, false, err)
-	}
-	p := all[0]
-	if !p.algAccepted() {
-		return nil, popRefusal(PoPUnsupportedAlg, false, nil)
-	}
-	if p.Tag != WBATag {
-		return nil, popRefusal(PoPBadTag, true, nil)
-	}
-	if !coversPoPProfile(p.Covered) {
-		return nil, popRefusal(PoPBadCoveredComponents, true, nil)
-	}
-	directory, err := signatureDirectory(h, p, len(all))
+	p, sigs, directory, err := readPoPSignature(h)
 	if err != nil {
-		var missing *MissingComponentError
-		if errors.As(err, &missing) {
-			return nil, popRefusal(PoPBadCoveredComponents, true, err)
-		}
-		return nil, popRefusal(PoPBadSignatureAgent, true, err)
+		return nil, err
 	}
 	if p.KeyID != agentID {
 		return nil, popRefusal(PoPKeyIDMismatch, false, nil)
@@ -150,6 +129,39 @@ func VerifyAgentBinding(
 		KeyID: p.KeyID, SignatureAgent: directory, KeyDirectory: keyDirectoryURL(directory),
 		Created: p.Created, Expires: p.Expires,
 	}, nil
+}
+
+// readPoPSignature reads the one signature a proof carries and judges its parameters, the
+// components it covers and the Signature-Agent member it names, in that order. It returns
+// the signature, the raw signatures by label and the key directory the member names. Every
+// refusal is a *RefusalError.
+func readPoPSignature(h http.Header) (sigParams, map[string][]byte, string, error) {
+	all, sigs, err := parseAllSignatures(h)
+	switch {
+	case errors.Is(err, ErrMissingSignatureInput), errors.Is(err, ErrMissingSignature):
+		return sigParams{}, nil, "", popRefusal(PoPMissingSignature, true, err)
+	case err != nil:
+		return sigParams{}, nil, "", popRefusal(PoPMalformedSignature, false, err)
+	}
+	p := all[0]
+	if !p.algAccepted() {
+		return sigParams{}, nil, "", popRefusal(PoPUnsupportedAlg, false, nil)
+	}
+	if p.Tag != WBATag {
+		return sigParams{}, nil, "", popRefusal(PoPBadTag, true, nil)
+	}
+	if !coversPoPProfile(p.Covered) {
+		return sigParams{}, nil, "", popRefusal(PoPBadCoveredComponents, true, nil)
+	}
+	directory, err := signatureDirectory(h, p, len(all))
+	if err != nil {
+		var missing *MissingComponentError
+		if errors.As(err, &missing) {
+			return sigParams{}, nil, "", popRefusal(PoPBadCoveredComponents, true, err)
+		}
+		return sigParams{}, nil, "", popRefusal(PoPBadSignatureAgent, true, err)
+	}
+	return p, sigs, directory, nil
 }
 
 func popRefusal(reason PoPFailure, accept bool, err error) error {

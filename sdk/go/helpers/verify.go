@@ -325,22 +325,30 @@ func enforceEarlierCoverage(allParams []sigParams) error {
 	}
 	for i, p := range allParams {
 		for _, c := range p.Covered {
-			name := strings.ToLower(c.Name)
-			if name != "signature" && name != "signature-input" {
-				continue
-			}
-			key := componentParam(c, "key")
-			at, ok := position[key]
-			if key == "" || !ok || at >= i {
-				return fmt.Errorf("%w: %s covers %s;key=%q, which is not an earlier signature",
-					ErrBrokenSignatureChain, p.Label, name, key)
-			}
-			if name == "signature" {
-				if err := coversEarlierFully(p, allParams[at]); err != nil {
-					return err
-				}
+			if err := checkCoveredSignature(allParams, position, i, c); err != nil {
+				return err
 			}
 		}
+	}
+	return nil
+}
+
+// checkCoveredSignature applies enforceEarlierCoverage to one covered component c of
+// the signature at index i: nothing unless c is a "signature" or "signature-input" member.
+func checkCoveredSignature(allParams []sigParams, position map[string]int, i int, c CoveredComponent) error {
+	name := strings.ToLower(c.Name)
+	if name != "signature" && name != "signature-input" {
+		return nil
+	}
+	p := allParams[i]
+	key := componentParam(c, "key")
+	at, ok := position[key]
+	if key == "" || !ok || at >= i {
+		return fmt.Errorf("%w: %s covers %s;key=%q, which is not an earlier signature",
+			ErrBrokenSignatureChain, p.Label, name, key)
+	}
+	if name == "signature" {
+		return coversEarlierFully(p, allParams[at])
 	}
 	return nil
 }

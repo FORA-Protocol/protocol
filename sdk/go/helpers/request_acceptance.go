@@ -78,24 +78,10 @@ func VerifyRequestAcceptance(
 	acceptance *forav1.AgentRequestAcceptance,
 	pub ed25519.PublicKey,
 ) ([]byte, error) {
-	if len(pub) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("helpers: ed25519 public key must be %d bytes, got %d", ed25519.PublicKeySize, len(pub))
-	}
-	if req == nil || req.GetRequester() == nil {
-		return nil, errors.New("helpers: transaction request or requester is nil")
-	}
-	if acceptance == nil || acceptance.GetPayload() == nil {
-		return nil, errors.New("helpers: request acceptance or payload is nil")
-	}
-	if acceptance.GetSignatureAlgorithm() != AcceptanceSignatureAlgorithm {
-		return nil, fmt.Errorf("helpers: request acceptance algorithm must be %q", AcceptanceSignatureAlgorithm)
+	if err := checkAcceptanceBinding(req, acceptance, pub); err != nil {
+		return nil, err
 	}
 	payload := acceptance.GetPayload()
-	if payload.GetRequesterId() != req.GetRequester().GetId() ||
-		payload.GetRequesterDomain() != req.GetRequester().GetDomain() ||
-		payload.GetIdempotencyKey() != req.GetIdempotencyKey() {
-		return nil, ErrRequestAcceptanceSignatureInvalid
-	}
 	// The signature is decoded and size-checked before canonicalization: the
 	// canonical rendering is the expensive step, and a caller whose signature
 	// cannot possibly verify must not be able to buy that work.
@@ -114,6 +100,33 @@ func VerifyRequestAcceptance(
 		return nil, ErrRequestAcceptanceSignatureInvalid
 	}
 	return canonical, nil
+}
+
+// checkAcceptanceBinding checks what is read before the signature: the key's size, that
+// the request, its requester and the acceptance with its payload are present, the
+// signature algorithm, and that the payload names this requester and idempotency key.
+func checkAcceptanceBinding(
+	req *forav1.TransactionRequest, acceptance *forav1.AgentRequestAcceptance, pub ed25519.PublicKey,
+) error {
+	if len(pub) != ed25519.PublicKeySize {
+		return fmt.Errorf("helpers: ed25519 public key must be %d bytes, got %d", ed25519.PublicKeySize, len(pub))
+	}
+	if req == nil || req.GetRequester() == nil {
+		return errors.New("helpers: transaction request or requester is nil")
+	}
+	if acceptance == nil || acceptance.GetPayload() == nil {
+		return errors.New("helpers: request acceptance or payload is nil")
+	}
+	if acceptance.GetSignatureAlgorithm() != AcceptanceSignatureAlgorithm {
+		return fmt.Errorf("helpers: request acceptance algorithm must be %q", AcceptanceSignatureAlgorithm)
+	}
+	payload := acceptance.GetPayload()
+	if payload.GetRequesterId() != req.GetRequester().GetId() ||
+		payload.GetRequesterDomain() != req.GetRequester().GetDomain() ||
+		payload.GetIdempotencyKey() != req.GetIdempotencyKey() {
+		return ErrRequestAcceptanceSignatureInvalid
+	}
+	return nil
 }
 
 // VerifyRequestAcceptanceProjection additionally proves that req.items is the
@@ -146,6 +159,16 @@ func VerifyRequestAcceptanceProjection(
 	if !IsBareDomain(exchange) {
 		return nil, fmt.Errorf("helpers: projection exchange %q is not a bare domain", exchange)
 	}
+	if err := checkProjection(req, acceptance, exchange); err != nil {
+		return nil, err
+	}
+	return canonical, nil
+}
+
+// checkProjection proves that req.items is exactly the items of the signed set addressed
+// to exchange, in order. Membership uses the Exchange identity rule CheckAudience owns,
+// so a value that is not a bare domain names nobody and never matches.
+func checkProjection(req *forav1.TransactionRequest, acceptance *forav1.AgentRequestAcceptance, exchange string) error {
 	namesExchange := func(v string) bool {
 		verdict, err := CheckAudience(exchange, v)
 		return err == nil && verdict == AudienceAccepted
@@ -157,14 +180,14 @@ func VerifyRequestAcceptanceProjection(
 		}
 	}
 	if len(want) != len(req.GetItems()) {
-		return nil, ErrRequestAcceptanceSignatureInvalid
+		return ErrRequestAcceptanceSignatureInvalid
 	}
 	for i, item := range req.GetItems() {
 		offer := item.GetOffer()
 		if offer == nil || !namesExchange(offer.GetExchange()) ||
 			offer.GetSignature() != want[i].GetOfferSig() {
-			return nil, ErrRequestAcceptanceSignatureInvalid
+			return ErrRequestAcceptanceSignatureInvalid
 		}
 	}
-	return canonical, nil
+	return nil
 }
