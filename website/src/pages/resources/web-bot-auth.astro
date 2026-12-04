@@ -13,23 +13,24 @@
 // link to entry N of the numbered SourceList; SOURCES is numbered as the copy
 // numbers it, so an entry's position is its number. Text with links is HTML
 // and goes through set:html.
-import LandingLayout from "../../layouts/LandingLayout.astro";
+
 import AudienceHero from "../../components/landing/AudienceHero.astro";
 import Band from "../../components/landing/Band.astro";
 import Callout from "../../components/landing/Callout.astro";
+import ClosingCta from "../../components/landing/ClosingCta.astro";
+import FaqGrid from "../../components/landing/FaqGrid.astro";
 import Figure from "../../components/landing/Figure.astro";
 import KeyFacts from "../../components/landing/KeyFacts.astro";
-import PullQuote from "../../components/landing/PullQuote.astro";
-import Split from "../../components/landing/Split.astro";
-import PointList from "../../components/landing/PointList.astro";
-import StepList from "../../components/landing/StepList.astro";
-import ResourceTable from "../../components/landing/ResourceTable.astro";
-import FaqGrid from "../../components/landing/FaqGrid.astro";
 import LinkRow from "../../components/landing/LinkRow.astro";
+import PointList from "../../components/landing/PointList.astro";
+import PullQuote from "../../components/landing/PullQuote.astro";
+import ResourceTable from "../../components/landing/ResourceTable.astro";
 import SourceList from "../../components/landing/SourceList.astro";
-import ClosingCta from "../../components/landing/ClosingCta.astro";
-import { resourceUpdated } from "../../data/resources";
+import Split from "../../components/landing/Split.astro";
+import StepList from "../../components/landing/StepList.astro";
 import { ABOUT_FORA, DEFINITIONS, SEARCH_FORA, TAGLINE } from "../../data/content-marketplaces";
+import { resourceUpdated } from "../../data/resources";
+import LandingLayout from "../../layouts/LandingLayout.astro";
 import { cite, statusTag } from "../../lib/resource-markup";
 
 const HREF = "/resources/web-bot-auth/";

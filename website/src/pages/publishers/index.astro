@@ -5,24 +5,25 @@
 // for one page. The article example is shared with the home page through
 // src/data/license-examples.ts; the 403 follows the edge function's response
 // (/components/edge-function/bot-detection/#the-403-response).
-import LandingLayout from "../../layouts/LandingLayout.astro";
+
 import AudienceHero from "../../components/landing/AudienceHero.astro";
-import TryWebsite from "../../components/landing/TryWebsite.astro";
 import Band from "../../components/landing/Band.astro";
 import CardGrid from "../../components/landing/CardGrid.astro";
-import OfferCard from "../../components/landing/OfferCard.astro";
-import TermsTable from "../../components/landing/TermsTable.astro";
+import ClosingCta from "../../components/landing/ClosingCta.astro";
 import CodeCard from "../../components/landing/CodeCard.astro";
-import PointList from "../../components/landing/PointList.astro";
 import ConnectCards from "../../components/landing/ConnectCards.astro";
-import TagStrip from "../../components/landing/TagStrip.astro";
+import ContractSteps from "../../components/landing/ContractSteps.astro";
 import FaqGrid from "../../components/landing/FaqGrid.astro";
 import LinkRow from "../../components/landing/LinkRow.astro";
-import ClosingCta from "../../components/landing/ClosingCta.astro";
-import ContractSteps from "../../components/landing/ContractSteps.astro";
+import OfferCard from "../../components/landing/OfferCard.astro";
+import PointList from "../../components/landing/PointList.astro";
+import TagStrip from "../../components/landing/TagStrip.astro";
+import TermsTable from "../../components/landing/TermsTable.astro";
+import TryWebsite from "../../components/landing/TryWebsite.astro";
 import SaleSteps from "../../components/SaleSteps.astro";
-import { EXAMPLES } from "../../data/license-examples";
 import { SEARCH_ONLY_CONTRACT_URL } from "../../consts";
+import { EXAMPLES } from "../../data/license-examples";
+import LandingLayout from "../../layouts/LandingLayout.astro";
 
 const ARTICLE = EXAMPLES.find((e) => e.id === "article")!;
 const DEMO = "/getting-started/poc-walkthrough/";

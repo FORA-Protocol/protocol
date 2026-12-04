@@ -14,24 +14,25 @@
 // the foot; SOURCES below is numbered in order of first citation, so an
 // entry's position is its number. Text with links is HTML and goes through
 // set:html.
-import LandingLayout from "../../layouts/LandingLayout.astro";
+
 import AudienceHero from "../../components/landing/AudienceHero.astro";
 import Band from "../../components/landing/Band.astro";
 import Callout from "../../components/landing/Callout.astro";
+import CardGrid from "../../components/landing/CardGrid.astro";
+import ClosingCta from "../../components/landing/ClosingCta.astro";
+import FaqGrid from "../../components/landing/FaqGrid.astro";
 import Figure from "../../components/landing/Figure.astro";
 import KeyFacts from "../../components/landing/KeyFacts.astro";
-import Split from "../../components/landing/Split.astro";
-import PointList from "../../components/landing/PointList.astro";
-import CardGrid from "../../components/landing/CardGrid.astro";
 import LinkRow from "../../components/landing/LinkRow.astro";
-import FaqGrid from "../../components/landing/FaqGrid.astro";
+import PointList from "../../components/landing/PointList.astro";
 import SectionDivider from "../../components/landing/SectionDivider.astro";
-import StandardsMapTable from "../../components/landing/StandardsMapTable.astro";
-import SourceList from "../../components/landing/SourceList.astro";
 import SeriesNav from "../../components/landing/SeriesNav.astro";
-import ClosingCta from "../../components/landing/ClosingCta.astro";
-import { resourceUpdated } from "../../data/resources";
+import SourceList from "../../components/landing/SourceList.astro";
+import Split from "../../components/landing/Split.astro";
+import StandardsMapTable from "../../components/landing/StandardsMapTable.astro";
 import { ABOUT_FORA, DEFINITIONS } from "../../data/content-marketplaces";
+import { resourceUpdated } from "../../data/resources";
+import LandingLayout from "../../layouts/LandingLayout.astro";
 import { cite } from "../../lib/resource-markup";
 
 const HREF = "/resources/standards-map/";

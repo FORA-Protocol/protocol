@@ -8,16 +8,17 @@
 // scope that to this page through .tc. Music has its own page,
 // /resources/music-dsp/. Text with links is HTML and goes through set:html;
 // the URLs are in SRC.
-import LandingLayout from "../../layouts/LandingLayout.astro";
-import AudienceHero from "../../components/landing/AudienceHero.astro";
-import { resourceUpdated } from "../../data/resources";
-import Band from "../../components/landing/Band.astro";
-import FaqGrid from "../../components/landing/FaqGrid.astro";
-import ClosingCta from "../../components/landing/ClosingCta.astro";
-import PullQuote from "../../components/landing/PullQuote.astro";
-import SourceList from "../../components/landing/SourceList.astro";
+
 import ArticleJourney from "../../components/landing/ArticleJourney.astro";
+import AudienceHero from "../../components/landing/AudienceHero.astro";
+import Band from "../../components/landing/Band.astro";
+import ClosingCta from "../../components/landing/ClosingCta.astro";
+import FaqGrid from "../../components/landing/FaqGrid.astro";
+import PullQuote from "../../components/landing/PullQuote.astro";
 import Scorecard from "../../components/landing/Scorecard.astro";
+import SourceList from "../../components/landing/SourceList.astro";
+import { resourceUpdated } from "../../data/resources";
+import LandingLayout from "../../layouts/LandingLayout.astro";
 
 // Every external source the page cites.
 const SRC = {

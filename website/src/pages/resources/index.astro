@@ -1,12 +1,13 @@
 ---
 // /resources/: one card per topic, from src/data/resources.ts. Topics without
 // a section first, then one band per section, with its heading and intro.
-import LandingLayout from "../../layouts/LandingLayout.astro";
+
 import AudienceHero from "../../components/landing/AudienceHero.astro";
 import Band from "../../components/landing/Band.astro";
-import ResourceCards from "../../components/landing/ResourceCards.astro";
 import ClosingCta from "../../components/landing/ClosingCta.astro";
+import ResourceCards from "../../components/landing/ResourceCards.astro";
 import { RESOURCES, SECTIONS } from "../../data/resources";
+import LandingLayout from "../../layouts/LandingLayout.astro";
 
 const loose = RESOURCES.filter((r) => !r.section);
 const sections = SECTIONS.map((s) => ({ ...s, items: RESOURCES.filter((r) => r.section === s.name) })).filter(

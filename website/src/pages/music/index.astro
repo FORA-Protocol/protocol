@@ -4,22 +4,23 @@
 // /publishers/. The licenses and the signed offer are the music demo's, shared
 // with the home page through src/data/license-examples.ts. Field and filter
 // names follow the fora-music-v1 profile (/protocol/ext-music/).
-import LandingLayout from "../../layouts/LandingLayout.astro";
+
 import AudienceHero from "../../components/landing/AudienceHero.astro";
 import Band from "../../components/landing/Band.astro";
 import CardGrid from "../../components/landing/CardGrid.astro";
-import OfferCard from "../../components/landing/OfferCard.astro";
-import TermsTable from "../../components/landing/TermsTable.astro";
+import ClosingCta from "../../components/landing/ClosingCta.astro";
 import CodeCard from "../../components/landing/CodeCard.astro";
-import PointList from "../../components/landing/PointList.astro";
 import ConnectCards from "../../components/landing/ConnectCards.astro";
-import TagStrip from "../../components/landing/TagStrip.astro";
 import FaqGrid from "../../components/landing/FaqGrid.astro";
 import LinkRow from "../../components/landing/LinkRow.astro";
-import ClosingCta from "../../components/landing/ClosingCta.astro";
+import OfferCard from "../../components/landing/OfferCard.astro";
+import PointList from "../../components/landing/PointList.astro";
+import TagStrip from "../../components/landing/TagStrip.astro";
+import TermsTable from "../../components/landing/TermsTable.astro";
 import SaleSteps from "../../components/SaleSteps.astro";
-import { EXAMPLES } from "../../data/license-examples";
 import { DEMO_MUSIC_CATALOG_URL } from "../../consts";
+import { EXAMPLES } from "../../data/license-examples";
+import LandingLayout from "../../layouts/LandingLayout.astro";
 
 const TRACK = EXAMPLES.find((e) => e.id === "track")!;
 const DEMO = "/getting-started/live-demo-music/";

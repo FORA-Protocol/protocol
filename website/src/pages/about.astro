@@ -7,18 +7,19 @@
 // only, so the standards in "How FORA is developed" are linked here by hand:
 // from src/data/standards.mjs where it lists them, and otherwise to the pages
 // the standards map links (/resources/standards-map/).
-import LandingLayout from "../layouts/LandingLayout.astro";
+
+import { FORA_PUBLISHER_CONSOLE_URL } from "astro:env/client";
 import AudienceHero from "../components/landing/AudienceHero.astro";
 import Band from "../components/landing/Band.astro";
 import CardGrid from "../components/landing/CardGrid.astro";
+import ClosingCta from "../components/landing/ClosingCta.astro";
+import LinkRow from "../components/landing/LinkRow.astro";
 import PointList from "../components/landing/PointList.astro";
 import PullQuote from "../components/landing/PullQuote.astro";
-import LinkRow from "../components/landing/LinkRow.astro";
-import ClosingCta from "../components/landing/ClosingCta.astro";
-import { FORA_PUBLISHER_CONSOLE_URL } from "astro:env/client";
+import { BUILD_LINKS, REPO_URL } from "../consts";
 import { POSITIONING, TAGLINE } from "../data/content-marketplaces";
 import { STANDARDS } from "../data/standards.mjs";
-import { REPO_URL, BUILD_LINKS } from "../consts";
+import LandingLayout from "../layouts/LandingLayout.astro";
 
 const SERVER_URL = BUILD_LINKS.find((l) => l.label === "FORA Server")!.url;
 const ISSUES_URL = `${REPO_URL}/issues`;

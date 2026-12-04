@@ -4,19 +4,20 @@
 // the services', regulators' and press sources listed in SOURCES. FORA terms
 // follow proto/fora/v1/fora.proto. Text with links is HTML and goes through
 // set:html; the URLs are in SRC.
-import LandingLayout from "../../layouts/LandingLayout.astro";
+
 import AudienceHero from "../../components/landing/AudienceHero.astro";
-import { resourceUpdated } from "../../data/resources";
 import Band from "../../components/landing/Band.astro";
+import ClosingCta from "../../components/landing/ClosingCta.astro";
 import CodeCard from "../../components/landing/CodeCard.astro";
-import PullQuote from "../../components/landing/PullQuote.astro";
-import SourceList from "../../components/landing/SourceList.astro";
+import DspMap from "../../components/landing/DspMap.astro";
 import FaqGrid from "../../components/landing/FaqGrid.astro";
 import LinkRow from "../../components/landing/LinkRow.astro";
-import ClosingCta from "../../components/landing/ClosingCta.astro";
-import RoyaltyFlow from "../../components/landing/RoyaltyFlow.astro";
-import DspMap from "../../components/landing/DspMap.astro";
 import PoolSplits from "../../components/landing/PoolSplits.astro";
+import PullQuote from "../../components/landing/PullQuote.astro";
+import RoyaltyFlow from "../../components/landing/RoyaltyFlow.astro";
+import SourceList from "../../components/landing/SourceList.astro";
+import { resourceUpdated } from "../../data/resources";
+import LandingLayout from "../../layouts/LandingLayout.astro";
 
 const CHECKED = "2026-11-13";
 
