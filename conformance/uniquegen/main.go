@@ -16,8 +16,6 @@
 package main
 
 import (
-	"sort"
-
 	protovalidate "buf.build/go/protovalidate"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -27,20 +25,7 @@ import (
 
 func main() {
 	out := genio.OutputPath("unique_items.json")
-	uniq := map[string][]string{}
-	conformance.EachMessage(func(md protoreflect.MessageDescriptor) {
-		var names []string
-		for i := 0; i < md.Fields().Len(); i++ {
-			fd := md.Fields().Get(i)
-			if uniqueItems(fd) {
-				names = append(names, string(fd.Name()))
-			}
-		}
-		if len(names) > 0 {
-			sort.Strings(names)
-			uniq[string(md.Name())] = names
-		}
-	})
+	uniq := conformance.FieldNamesWhere(uniqueItems)
 	if err := genio.WriteJSON(out, uniq); err != nil {
 		panic(err)
 	}

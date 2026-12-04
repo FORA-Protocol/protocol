@@ -172,3 +172,21 @@ func errorDetailCases() []validationCase {
 		errorDetailCasesPart3(),
 	)
 }
+
+// transactionWithKey is a valid one-item transaction request, carrying the idempotency key.
+func transactionWithKey(key string) *forav1.TransactionRequest {
+	return &forav1.TransactionRequest{
+		IdempotencyKey: key,
+		Requester:      exampleRequester(),
+		Items: []*forav1.TransactionItem{
+			{
+				Offer: &forav1.Offer{
+					OfferId:  "of_1",
+					Exchange: exampleExchange,
+					Pricing:  freePricing(),
+					Terms:    freeTerms(),
+				},
+			},
+		},
+	}
+}

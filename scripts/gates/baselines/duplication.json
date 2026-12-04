@@ -7,18 +7,6 @@
       "count": 1
     },
     {
-      "path": "conformance/contract.go",
-      "rule": "clone",
-      "message": "duplicated in conformance/reachability_test.go, fragment a679b2419a0b130d",
-      "count": 1
-    },
-    {
-      "path": "conformance/requiredgen/main.go",
-      "rule": "clone",
-      "message": "duplicated in conformance/uniquegen/main.go, fragment 5c5a431e206a0569",
-      "count": 1
-    },
-    {
       "path": "sdk/go/connect/account.go",
       "rule": "clone",
       "message": "duplicated in sdk/go/connect/catalog.go, fragment 2132a960b189315b",

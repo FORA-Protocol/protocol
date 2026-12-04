@@ -15,6 +15,7 @@ package conformance
 import (
 	"errors"
 	"fmt"
+	"sort"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -120,6 +121,26 @@ func EachMessage(fn func(protoreflect.MessageDescriptor)) {
 	for _, f := range Contract {
 		walk(f.File.Messages())
 	}
+}
+
+// FieldNamesWhere is, per message that has any, the sorted names of its fields that match. The
+// manifest generators use it to list the fields a protovalidate rule applies to.
+func FieldNamesWhere(match func(protoreflect.FieldDescriptor) bool) map[string][]string {
+	out := map[string][]string{}
+	EachMessage(func(md protoreflect.MessageDescriptor) {
+		var names []string
+		for i := 0; i < md.Fields().Len(); i++ {
+			fd := md.Fields().Get(i)
+			if match(fd) {
+				names = append(names, string(fd.Name()))
+			}
+		}
+		if len(names) > 0 {
+			sort.Strings(names)
+			out[string(md.Name())] = names
+		}
+	})
+	return out
 }
 
 // AssertUniqueBareNames reports an error when two contract packages define a message

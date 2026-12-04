@@ -103,22 +103,14 @@ func allDefinedTypes() (
 	msgs = map[protoreflect.FullName]protoreflect.MessageDescriptor{}
 	enums = map[protoreflect.FullName]protoreflect.EnumDescriptor{}
 	topByName = map[string]protoreflect.MessageDescriptor{}
-	var walk func(protoreflect.MessageDescriptors)
-	walk = func(ms protoreflect.MessageDescriptors) {
-		for i := 0; i < ms.Len(); i++ {
-			md := ms.Get(i)
-			if !md.IsMapEntry() {
-				msgs[md.FullName()] = md
-			}
-			es := md.Enums()
-			for j := 0; j < es.Len(); j++ {
-				enums[es.Get(j).FullName()] = es.Get(j)
-			}
-			walk(md.Messages())
+	EachMessage(func(md protoreflect.MessageDescriptor) {
+		msgs[md.FullName()] = md
+		es := md.Enums()
+		for j := 0; j < es.Len(); j++ {
+			enums[es.Get(j).FullName()] = es.Get(j)
 		}
-	}
+	})
 	for _, f := range ContractFiles() {
-		walk(f.Messages())
 		for i := 0; i < f.Messages().Len(); i++ {
 			md := f.Messages().Get(i)
 			topByName[string(md.Name())] = md

@@ -15,7 +15,6 @@ package main
 import (
 	"fmt"
 	"regexp"
-	"sort"
 
 	"buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	protovalidate "buf.build/go/protovalidate"
@@ -34,20 +33,7 @@ func main() {
 		panic(err)
 	}
 	out := genio.OutputPath("required_fields.json")
-	req := map[string][]string{}
-	conformance.EachMessage(func(md protoreflect.MessageDescriptor) {
-		var names []string
-		for i := 0; i < md.Fields().Len(); i++ {
-			fd := md.Fields().Get(i)
-			if zeroRejected(fd) {
-				names = append(names, string(fd.Name()))
-			}
-		}
-		if len(names) > 0 {
-			sort.Strings(names)
-			req[string(md.Name())] = names
-		}
-	})
+	req := conformance.FieldNamesWhere(zeroRejected)
 	if err := genio.WriteJSON(out, req); err != nil {
 		panic(err)
 	}

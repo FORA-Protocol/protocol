@@ -7,44 +7,8 @@ import (
 // idempotencyCasesPart1 is part of the idempotency-key cases.
 func idempotencyCasesPart1() []validationCase {
 	return []validationCase{
-		{
-			"transaction empty key rejected",
-			&forav1.TransactionRequest{
-				IdempotencyKey: "",
-				Requester:      exampleRequester(),
-				Items: []*forav1.TransactionItem{
-					{
-						Offer: &forav1.Offer{
-							OfferId:  "of_1",
-							Exchange: exampleExchange,
-							Pricing:  freePricing(),
-							Terms:    freeTerms(),
-						},
-					},
-				},
-			},
-			false,
-			"string.min_len",
-		},
-		{
-			"transaction key ok",
-			&forav1.TransactionRequest{
-				IdempotencyKey: "idem-tx-1",
-				Requester:      exampleRequester(),
-				Items: []*forav1.TransactionItem{
-					{
-						Offer: &forav1.Offer{
-							OfferId:  "of_1",
-							Exchange: exampleExchange,
-							Pricing:  freePricing(),
-							Terms:    freeTerms(),
-						},
-					},
-				},
-			},
-			true,
-			"",
-		},
+		{"transaction empty key rejected", transactionWithKey(""), false, "string.min_len"},
+		{"transaction key ok", transactionWithKey("idem-tx-1"), true, ""},
 		{
 			"transaction empty items rejected",
 			&forav1.TransactionRequest{IdempotencyKey: "idem-tx-empty", Requester: exampleRequester()},
