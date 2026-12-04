@@ -3,6 +3,10 @@ import test from "node:test";
 
 import { fetchPreview, previewUrl } from "./preview-client.mjs";
 
+/**
+ * @param {number} status
+ * @param {unknown} payload
+ */
 function jsonResponse(status, payload) {
 	return {
 		ok: status >= 200 && status < 300,
@@ -18,6 +22,7 @@ test("the endpoint is built from the configured base, whatever its trailing slas
 });
 
 test("a successful call posts JSON and returns the parsed body", async () => {
+	/** @type {{ url: string, init: any }[]} */
 	const calls = [];
 	const outcome = await fetchPreview({
 		fetchImpl: async (url, init) => {
@@ -28,13 +33,16 @@ test("a successful call posts JSON and returns the parsed body", async () => {
 		body: { domain: "example.com" },
 	});
 
+	assert.ok("data" in outcome);
 	assert.equal(outcome.ok, true);
 	assert.deepEqual(outcome.data, { domain: "example.com" });
 	assert.equal(calls.length, 1);
-	assert.equal(calls[0].url, "https://host.example/onboarding/v1/preview");
-	assert.equal(calls[0].init.method, "POST");
-	assert.equal(calls[0].init.headers["Content-Type"], "application/json");
-	assert.equal(calls[0].init.body, '{"domain":"example.com"}');
+	const [call] = calls;
+	assert.ok(call);
+	assert.equal(call.url, "https://host.example/onboarding/v1/preview");
+	assert.equal(call.init.method, "POST");
+	assert.equal(call.init.headers["Content-Type"], "application/json");
+	assert.equal(call.init.body, '{"domain":"example.com"}');
 });
 
 test("an error status comes back as a described failure, not a throw", async () => {
@@ -43,6 +51,7 @@ test("an error status comes back as a described failure, not a throw", async () 
 		baseUrl: "https://host.example",
 		body: {},
 	});
+	assert.ok("failure" in outcome);
 	assert.equal(outcome.ok, false);
 	assert.equal(outcome.failure.kind, "rate_limited");
 	assert.equal(outcome.failure.detail, "Wait about a minute, then try again.");
@@ -56,6 +65,7 @@ test("a rejected fetch becomes the network failure", async () => {
 		baseUrl: "https://host.example",
 		body: {},
 	});
+	assert.ok("failure" in outcome);
 	assert.equal(outcome.ok, false);
 	assert.equal(outcome.failure.kind, "network");
 });
@@ -88,6 +98,7 @@ test("a 200 whose body is not an object is treated as a failure", async () => {
 		baseUrl: "https://host.example",
 		body: {},
 	});
+	assert.ok("failure" in outcome);
 	assert.equal(outcome.ok, false);
 	assert.equal(outcome.failure.kind, "internal");
 });

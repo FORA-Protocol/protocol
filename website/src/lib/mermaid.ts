@@ -59,9 +59,71 @@ const DARK: Palette = {
 	noteBorder: "#364794", // 55% accent on black
 };
 
+// The colours Mermaid's own theme reads, per diagram type.
+function themeVariables(p: Palette, dark: boolean, fontFamily: string) {
+	return {
+		darkMode: dark,
+		fontFamily,
+		fontSize: `${FONT_PX}px`,
+		background: p.bg,
+		textColor: p.text,
+		lineColor: p.line,
+
+		primaryColor: p.node,
+		primaryBorderColor: p.border,
+		primaryTextColor: p.text,
+		secondaryColor: p.noteBg,
+		secondaryBorderColor: p.noteBorder,
+		secondaryTextColor: p.text,
+		tertiaryColor: p.group,
+		tertiaryBorderColor: p.border,
+		tertiaryTextColor: p.text,
+
+		// flowchart
+		mainBkg: p.node,
+		nodeBorder: p.border,
+		nodeTextColor: p.text,
+		clusterBkg: p.group,
+		clusterBorder: p.border,
+		titleColor: p.muted,
+		edgeLabelBackground: p.bg,
+
+		// sequenceDiagram
+		actorBkg: p.node,
+		actorBorder: p.border,
+		actorTextColor: p.text,
+		actorLineColor: p.lifeline,
+		signalColor: p.line,
+		signalTextColor: p.text,
+		labelBoxBkgColor: p.bg,
+		labelBoxBorderColor: p.border,
+		labelTextColor: p.text,
+		loopTextColor: p.muted,
+		noteBkgColor: p.noteBg,
+		noteBorderColor: p.noteBorder,
+		noteTextColor: p.text,
+		activationBkgColor: p.group,
+		activationBorderColor: p.border,
+		sequenceNumberColor: "#ffffff",
+
+		// stateDiagram-v2
+		stateBkg: p.node,
+		stateLabelColor: p.text,
+		stateBorder: p.border,
+		transitionColor: p.line,
+		transitionLabelColor: p.muted,
+		labelBackgroundColor: p.bg,
+		compositeBackground: p.group,
+		compositeTitleBackground: p.group,
+		compositeBorder: p.border,
+		altBackground: p.group,
+		specialStateColor: p.text,
+		innerEndBackground: p.border,
+	};
+}
+
 export function mermaidConfig(dark: boolean, fontFamily: string): MermaidConfig {
 	const p = dark ? DARK : LIGHT;
-	const font = `${FONT_PX}px`;
 	return {
 		startOnLoad: false,
 		// Without this, a diagram that fails to parse also leaves Mermaid's "Syntax error"
@@ -78,65 +140,7 @@ export function mermaidConfig(dark: boolean, fontFamily: string): MermaidConfig 
       .flowchart-link, .transition, .messageLine0, .messageLine1, .relation { stroke-width: 1.5px; }
       marker[id$="barbEnd"] path { fill: ${p.line}; stroke: ${p.line}; }
     `,
-		themeVariables: {
-			darkMode: dark,
-			fontFamily,
-			fontSize: font,
-			background: p.bg,
-			textColor: p.text,
-			lineColor: p.line,
-
-			primaryColor: p.node,
-			primaryBorderColor: p.border,
-			primaryTextColor: p.text,
-			secondaryColor: p.noteBg,
-			secondaryBorderColor: p.noteBorder,
-			secondaryTextColor: p.text,
-			tertiaryColor: p.group,
-			tertiaryBorderColor: p.border,
-			tertiaryTextColor: p.text,
-
-			// flowchart
-			mainBkg: p.node,
-			nodeBorder: p.border,
-			nodeTextColor: p.text,
-			clusterBkg: p.group,
-			clusterBorder: p.border,
-			titleColor: p.muted,
-			edgeLabelBackground: p.bg,
-
-			// sequenceDiagram
-			actorBkg: p.node,
-			actorBorder: p.border,
-			actorTextColor: p.text,
-			actorLineColor: p.lifeline,
-			signalColor: p.line,
-			signalTextColor: p.text,
-			labelBoxBkgColor: p.bg,
-			labelBoxBorderColor: p.border,
-			labelTextColor: p.text,
-			loopTextColor: p.muted,
-			noteBkgColor: p.noteBg,
-			noteBorderColor: p.noteBorder,
-			noteTextColor: p.text,
-			activationBkgColor: p.group,
-			activationBorderColor: p.border,
-			sequenceNumberColor: "#ffffff",
-
-			// stateDiagram-v2
-			stateBkg: p.node,
-			stateLabelColor: p.text,
-			stateBorder: p.border,
-			transitionColor: p.line,
-			transitionLabelColor: p.muted,
-			labelBackgroundColor: p.bg,
-			compositeBackground: p.group,
-			compositeTitleBackground: p.group,
-			compositeBorder: p.border,
-			altBackground: p.group,
-			specialStateColor: p.text,
-			innerEndBackground: p.border,
-		},
+		themeVariables: themeVariables(p, dark, fontFamily),
 		flowchart: {
 			useMaxWidth: true,
 			curve: "basis",
