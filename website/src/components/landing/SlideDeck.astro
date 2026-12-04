@@ -129,13 +129,15 @@ const { label, tone = "light" } = Astro.props;
 </style>
 
 <script>
-document.querySelectorAll<HTMLElement>("[data-deck]").forEach((deck) => {
+import { query } from "../../lib/dom";
+
+for (const deck of document.querySelectorAll<HTMLElement>("[data-deck]")) {
 	deck.classList.add("js");
-	const track = deck.querySelector<HTMLElement>(".deck-track")!;
+	const track = query(deck, ".deck-track", HTMLElement);
 	const slides = [...track.querySelectorAll<HTMLElement>(":scope > .slide")];
-	const dotBox = deck.querySelector<HTMLElement>("[data-deck-dots]")!;
-	const prev = deck.querySelector<HTMLButtonElement>("[data-deck-prev]")!;
-	const next = deck.querySelector<HTMLButtonElement>("[data-deck-next]")!;
+	const dotBox = query(deck, "[data-deck-dots]", HTMLElement);
+	const prev = query(deck, "[data-deck-prev]", HTMLButtonElement);
+	const next = query(deck, "[data-deck-next]", HTMLButtonElement);
 	const dots = slides.map((s, i) => {
 		s.setAttribute("aria-label", `${i + 1} of ${slides.length}`);
 		const d = document.createElement("button");
@@ -149,17 +151,17 @@ document.querySelectorAll<HTMLElement>("[data-deck]").forEach((deck) => {
 	const go = (i: number) => {
 		at = Math.max(0, Math.min(slides.length - 1, i));
 		track.style.transform = `translateX(${-100 * at}%)`;
-		slides.forEach((s, j) => {
+		for (const [j, s] of slides.entries()) {
 			s.setAttribute("aria-hidden", String(j !== at));
 			s.inert = j !== at;
-		});
-		dots.forEach((d, j) => d.setAttribute("aria-current", String(j === at)));
+		}
+		for (const [j, d] of dots.entries()) d.setAttribute("aria-current", String(j === at));
 		prev.disabled = at === 0;
 		next.disabled = at === slides.length - 1;
 	};
 	prev.addEventListener("click", () => go(at - 1));
 	next.addEventListener("click", () => go(at + 1));
-	dots.forEach((d, j) => d.addEventListener("click", () => go(j)));
+	for (const [j, d] of dots.entries()) d.addEventListener("click", () => go(j));
 	deck.addEventListener("keydown", (ev) => {
 		if (ev.key === "ArrowLeft") go(at - 1);
 		if (ev.key === "ArrowRight") go(at + 1);
@@ -168,16 +170,17 @@ document.querySelectorAll<HTMLElement>("[data-deck]").forEach((deck) => {
 	track.addEventListener(
 		"touchstart",
 		(ev) => {
-			x0 = ev.touches[0].clientX;
+			x0 = ev.touches[0]?.clientX ?? null;
 		},
 		{ passive: true },
 	);
 	track.addEventListener("touchend", (ev) => {
-		if (x0 === null) return;
-		const dx = ev.changedTouches[0].clientX - x0;
+		const end = ev.changedTouches[0];
+		if (x0 === null || !end) return;
+		const dx = end.clientX - x0;
 		if (Math.abs(dx) > 40) go(at + (dx < 0 ? 1 : -1));
 		x0 = null;
 	});
 	go(0);
-});
+}
 </script>
