@@ -1,0 +1,93 @@
+---
+// "If you can write it in a contract" on the home page: a switch between the licensing
+// examples (src/data/license-examples.ts, shared with /music/), and for the chosen one the
+// terms table, a signed offer as the agent receives it, and the demo link. src/scripts/example-tabs.ts
+// runs the switch. The styles are in src/styles/home.css.
+import { EXAMPLES } from "../../data/license-examples";
+---
+
+<section class="terms-section" data-examples>
+	<div class="wrap">
+		<div class="audience" role="group" aria-label="Show the example for">
+			{EXAMPLES.map((e, i) => (
+          <button type="button" class="audience-btn" data-example-tab={e.id} aria-pressed={i === 0 ? 'true' : 'false'}>
+            <span class="audience-icon" aria-hidden="true">
+              {e.icon === 'doc'
+                ? <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4M9 12h6M9 16h6" /></svg>
+                : <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="17.5" cy="16" r="2.5" /></svg>}
+            </span>
+            <span class="audience-text"><b>{e.tab}</b><span>{e.sub}</span></span>
+          </button>
+        ))}
+		</div>
+
+		<div class="terms-top">
+			<div class="terms-copy split-head">
+				<div class="section-label">Your terms</div>
+				<h2>If you can write it in a contract, an agent can read it</h2>
+				<p
+					>Licensing to AI usually breaks in one of two ways. Either the terms get simplified until a machine can follow
+					them, or they stay in a PDF that no agent can act on.</p
+				>
+				<p
+					>FORA turns your license into a signed offer that an agent understands: who may buy, for what use, where, for
+					how long, at what price, and with which obligations. The agent still receives your full license document.
+					<strong>Making terms machine-readable doesn't mean making them simpler.</strong></p
+				>
+			</div>
+			<div class="offer-card-wrap">
+				{EXAMPLES.map((e) => (
+            <div data-example={e.id}>
+              <figure class="offer-card" aria-label={`An example signed offer, ${e.tab.toLowerCase()}, as an agent receives it`}>
+                <div class="offer-card-head"><span>Signed offer</span><span>{e.offer.name}</span></div>
+                <dl>
+                  {e.offer.fields.map(([k, v]) => (
+                    <><dt>{k}</dt><dd>{v}</dd></>
+                  ))}
+                </dl>
+                <div class="offer-sig">{e.offer.digest}<br />signed by the Exchange ✓</div>
+              </figure>
+              <p class="offer-card-note">{e.offer.note}</p>
+            </div>
+          ))}
+			</div>
+		</div>
+
+		{EXAMPLES.map((e) => (
+        <p class="sync-quote" data-example={e.id} set:html={e.quote} />
+      ))}
+
+		{EXAMPLES.map((e) => (
+        <div class="table-card" data-example={e.id}>
+          <h3>{e.title}</h3>
+          <div class="table-scroll">
+            <table class="example-table">
+              <colgroup><col class="col-label" />{e.cols.map(() => <col />)}</colgroup>
+              <thead>
+                <tr><td></td>{e.cols.map((h) => <th scope="col">{h}</th>)}</tr>
+              </thead>
+              <tbody>
+                {e.rows.map((r) => (
+                  <tr>
+                    <th scope="row">{r.label}</th>
+                    {r.cells.map((c) => <td>{c}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p class="table-note">{e.note}</p>
+        </div>
+      ))}
+
+		{EXAMPLES.map((e) => (
+        <div class="terms-demo" data-example={e.id}>
+          <p class="terms-live">{e.demo.text}</p>
+          <div class="terms-links">
+            <a href={e.demo.href}>{e.demo.link} &rarr;</a>
+            <a href="/protocol/#licensing-core">See how any license maps to FORA &rarr;</a>
+          </div>
+        </div>
+      ))}
+	</div>
+</section>

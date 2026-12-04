@@ -7,6 +7,7 @@
 
 import LicensingCore from "../../components/LicensingCore.astro";
 import SiteFooter from "../../components/SiteFooter.astro";
+import SiteHead from "../../components/SiteHead.astro";
 import SiteNav from "../../components/SiteNav.astro";
 import "../../styles/brand.css";
 import "../../styles/landing.css";
@@ -63,24 +64,10 @@ const SPEC_LINKS = [
 
 <html lang="en">
 	<head>
-		<meta charset="utf-8">
-		<meta name="viewport" content="width=device-width, initial-scale=1">
-		<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-		<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
-		<link rel="apple-touch-icon" href="/apple-touch-icon.png">
-		<meta property="og:image" content="https://fora-protocol.org/brand/fora-social-card.png">
-		<meta name="twitter:card" content="summary_large_image">
-		<title>The FORA protocol — how an agent licenses content</title>
-		<meta
-			name="description"
-			content="FORA is an open transaction protocol: AI agents discover, license, pay for and receive content on terms the rights holder sets, with every step signed. Two worked examples, step by step, and the standards it builds on."
-		>
-		<link rel="preconnect" href="https://fonts.googleapis.com">
-		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-		<link
-			href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600;700&display=swap"
-			rel="stylesheet"
-		>
+		<SiteHead
+			title="The FORA protocol — how an agent licenses content"
+			description="FORA is an open transaction protocol: AI agents discover, license, pay for and receive content on terms the rights holder sets, with every step signed. Two worked examples, step by step, and the standards it builds on."
+		/>
 	</head>
 	<body>
 		<section class="hero hero-short">
