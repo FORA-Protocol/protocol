@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 from ._sigbase import SignatureCheckError
 from ._sigverify import Request, verify_all, verify_first
-from .httpsig import VerifiedRequest
+from ._verified_request import VerifiedRequest
 from .wba import SignatureProfileError, accept_signature_for
 
 if TYPE_CHECKING:

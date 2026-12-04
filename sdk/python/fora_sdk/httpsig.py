@@ -41,6 +41,19 @@ from ._sigbase import (
     signature_input_inner,
 )
 from ._sigverify import Request, failure_reason, verify_first
+from ._verified_request import VerifiedRequest
+
+# The framework-agnostic SERVER-verify faces live in server_verify.py (they compose the
+# shared verification core with the injected resolver / replay store / clock).
+# Re-export them here so a Broker/Exchange imports the whole request-verify surface —
+# primitive + server entry — from fora_sdk.httpsig.
+from .server_verify import (
+    MultisigVerdict,
+    RejectReason,
+    ReplayStore,
+    verify_multisig_request_server,
+    verify_request_server,
+)
 from .wba import (
     MAX_SIGNATURE_LIFETIME,
     InvalidNonceError,
@@ -88,27 +101,6 @@ class SignedRequest:
     #: The Signature-Agent header value to send: the request's dictionary with this
     #: signature's member ``<label>="<origin>"`` in it.
     signature_agent: str
-
-
-@dataclass(frozen=True)
-class VerifiedRequest:
-    """Verdict of an RFC 9421 request verification.
-
-    ``signature_agent`` is, on success, the https origin of the key directory the
-    signature's own covered Signature-Agent member names. ``accept_signature`` is, on a
-    refusal for a missing component, a wrong tag, a Signature-Agent form the profile
-    refuses or a request carrying no signature, the Accept-Signature value to answer
-    with (:func:`fora_sdk.wba.accept_signature`); None otherwise. ``missing_component``
-    is, when :func:`verify_request` refuses with reason ``"missing_component"``, the
-    lowercase name of the component the signature omits (Go
-    ``MissingComponentError.Component``); None otherwise.
-    """
-
-    valid: bool
-    reason: str | None = None
-    signature_agent: str | None = None
-    accept_signature: str | None = None
-    missing_component: str | None = None
 
 
 def _check_sign_options(signature_agent: str, label: str, created: int, expires: int) -> None:
@@ -368,18 +360,6 @@ def verify_request(
         )
     return VerifiedRequest(valid=True, signature_agent=verified.signature_agent)
 
-
-# The framework-agnostic SERVER-verify faces live in server_verify.py (they compose the
-# shared verification core with the injected resolver / replay store / clock).
-# Re-export them here so a Broker/Exchange imports the whole request-verify surface —
-# primitive + server entry — from fora_sdk.httpsig.
-from .server_verify import (  # noqa: E402
-    MultisigVerdict,
-    RejectReason,
-    ReplayStore,
-    verify_multisig_request_server,
-    verify_request_server,
-)
 
 __all__ = [
     "MultisigVerdict",

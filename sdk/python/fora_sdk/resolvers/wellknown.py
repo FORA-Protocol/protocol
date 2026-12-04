@@ -123,7 +123,7 @@ class WellKnownKeyResolver:
         self._cache: dict[str, bytes] = {}
         self._cache_exp: datetime | None = None
 
-    def resolve(self, keyid: str, directory: str = "") -> bytes | None:  # noqa: ARG002 - one fixed JWKS answers for every directory
+    def resolve(self, keyid: str, directory: str = "") -> bytes | None:
         """Return the public key for ``keyid``, or None (unknown key miss).
 
         ``directory`` is the key directory a verified signature names (see
@@ -133,6 +133,7 @@ class WellKnownKeyResolver:
         Raises DirectoryUnavailableError on a fetch/decode failure — a fail-closed
         halt DISTINCT from the None miss a composite treats as "fall through".
         """
+        del directory
         if self._allow is not None and not self._allow(keyid):
             return None
         hit = self._cached(keyid)

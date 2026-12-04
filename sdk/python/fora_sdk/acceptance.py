@@ -22,7 +22,7 @@ The typed payload surface remains the generated ``wire.models``
 from __future__ import annotations
 
 # Reuse the generated Pydantic type for the typed surface (do NOT re-declare).
-from wire.models import AgentAcceptancePayload as AgentAcceptancePayload  # noqa: PLC0414
+from wire.models import AgentAcceptancePayload
 
 from .core import ACCEPTANCE_SIGNATURE_ALGORITHM
 from .core import (
