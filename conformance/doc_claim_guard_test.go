@@ -39,7 +39,7 @@ func TestDocDelegationClaimGuard(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			out, err := exec.Command("bash", filepath.Join(root, "scripts/check-doc-conformance.sh")).CombinedOutput()
+			out, err := exec.CommandContext(t.Context(), "bash", filepath.Join(root, "scripts/check-doc-conformance.sh")).CombinedOutput()
 			if tc.refusal == "" {
 				if err != nil {
 					t.Fatalf("valid claim rejected: %v\n%s", err, out)

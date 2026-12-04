@@ -11,6 +11,7 @@ package conformance
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"testing"
 
@@ -63,8 +64,8 @@ func TestCorpusMatchesProtovalidate(t *testing.T) {
 				}
 				return
 			}
-			ve, ok := verr.(*protovalidate.ValidationError)
-			if !ok {
+			var ve *protovalidate.ValidationError
+			if !errors.As(verr, &ve) {
 				t.Fatalf("corpus marks INVALID but protovalidate accepts (err=%v)", verr)
 			}
 			for _, r := range c.Rules {

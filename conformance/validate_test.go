@@ -6,6 +6,8 @@
 package conformance
 
 import (
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,8 +54,8 @@ func runValidationCases(t *testing.T, cases []validationCase) {
 			if tc.wantRule == "" {
 				t.Fatalf("invalid case must declare the rule id it expects to fire")
 			}
-			verr, ok := err.(*protovalidate.ValidationError)
-			if !ok {
+			var verr *protovalidate.ValidationError
+			if !errors.As(err, &verr) {
 				t.Fatalf("expected INVALID (rule %q), but validation passed (err=%v)", tc.wantRule, err)
 			}
 			if !violationsContain(verr, tc.wantRule) {
@@ -1410,10 +1412,7 @@ func TestCELRuleCoverage(t *testing.T) {
 		t.Fatal("no custom CEL ids found in the descriptor — the resolver path drifted; INV-5 would be vacuous.")
 	}
 
-	var all []validationCase
-	all = append(all, licensingCases()...)
-	all = append(all, idempotencyCases()...)
-	all = append(all, errorDetailCases()...)
+	all := slices.Concat(licensingCases(), idempotencyCases(), errorDetailCases())
 
 	claimed := map[string]bool{}
 	for _, c := range all {
@@ -1425,7 +1424,8 @@ func TestCELRuleCoverage(t *testing.T) {
 		// known standard rule — so a typo cannot masquerade as coverage.
 		if !declared[c.wantRule] && !standardRuleIDs[c.wantRule] {
 			t.Errorf(
-				"case %q claims rule %q, which is neither a declared custom CEL id nor a known standard rule (typo, or a new standard rule to add to standardRuleIDs).",
+				"case %q claims rule %q, which is neither a declared custom CEL id nor a known standard rule (typo, or a new "+
+					"standard rule to add to standardRuleIDs).",
 				c.name,
 				c.wantRule,
 			)

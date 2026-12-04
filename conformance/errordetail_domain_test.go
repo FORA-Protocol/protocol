@@ -61,7 +61,6 @@ type domainUse struct {
 // silently would be worse than failing.
 func recordedDomains(t *testing.T) []domainUse {
 	t.Helper()
-	var out []domainUse
 
 	read := func(path string, into any) {
 		b, err := os.ReadFile(path)
@@ -77,10 +76,6 @@ func recordedDomains(t *testing.T) []domainUse {
 		Vectors []struct{ Name, Domain string } `json:"vectors"`
 	}
 	read(errorDetailVectors, &details)
-	for _, v := range details.Vectors {
-		out = append(out, domainUse{errorDetailVectors, v.Name, v.Domain})
-	}
-
 	var envelopes struct {
 		Vectors []struct {
 			Name   string                  `json:"name"`
@@ -88,15 +83,20 @@ func recordedDomains(t *testing.T) []domainUse {
 		} `json:"vectors"`
 	}
 	read(connectErrorVectors, &envelopes)
-	for _, v := range envelopes.Vectors {
-		out = append(out, domainUse{connectErrorVectors, v.Name, v.Expect.Domain})
-	}
-
 	var synthesized struct {
 		Precheck []struct{ Name, Domain string } `json:"registration_precheck"`
 		Edge     []struct{ Name, Domain string } `json:"edge_refusal"`
 	}
 	read(synthesizedDetailVectors, &synthesized)
+
+	out := make([]domainUse, 0,
+		len(details.Vectors)+len(envelopes.Vectors)+len(synthesized.Precheck)+len(synthesized.Edge))
+	for _, v := range details.Vectors {
+		out = append(out, domainUse{errorDetailVectors, v.Name, v.Domain})
+	}
+	for _, v := range envelopes.Vectors {
+		out = append(out, domainUse{connectErrorVectors, v.Name, v.Expect.Domain})
+	}
 	for _, v := range synthesized.Precheck {
 		out = append(out, domainUse{synthesizedDetailVectors, v.Name, v.Domain})
 	}

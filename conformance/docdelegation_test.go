@@ -28,7 +28,8 @@ import (
 // too, so no page can show a token nothing verifies.
 
 var chainMarkedFenceRe = regexp.MustCompile(
-	"(?s)(?:\\{/\\* delegation-chain: ([a-z0-9_]+) \\*/\\}\\s*\\n)?(?:\\{/\\* fora-validate: [A-Za-z0-9]+ \\*/\\}\\s*\\n)?```[a-zA-Z0-9]*[ \t]*\\n(.*?)```",
+	"(?s)(?:\\{/\\* delegation-chain: ([a-z0-9_]+) \\*/\\}\\s*\\n)?(?:\\{/\\* fora-validate: [A-Za-z0-9]+ " +
+		"\\*/\\}\\s*\\n)?```[a-zA-Z0-9]*[ \t]*\\n(.*?)```",
 )
 
 type docChainCase struct {
@@ -86,7 +87,10 @@ func documentedToken(body string) (token string, found bool) {
 		return "", false
 	}
 	enc := req.Requester.Delegation.Token
-	for _, e := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+	encodings := []*base64.Encoding{
+		base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding,
+	}
+	for _, e := range encodings {
 		if b, err := e.DecodeString(enc); err == nil {
 			return string(b), true
 		}

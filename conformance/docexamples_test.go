@@ -61,8 +61,9 @@ func walkDocs(t *testing.T, fn func(path, content string)) {
 var codeFenceRe = regexp.MustCompile("(?s)```[a-zA-Z0-9]*\\s*\\n(.*?)```")
 
 func codeFences(content string) []string {
-	var out []string
-	for _, m := range codeFenceRe.FindAllStringSubmatch(content, -1) {
+	matches := codeFenceRe.FindAllStringSubmatch(content, -1)
+	out := make([]string, 0, len(matches))
+	for _, m := range matches {
 		out = append(out, m[1])
 	}
 	return out
@@ -217,7 +218,8 @@ func TestDocLicenseTermSemantics(t *testing.T) {
 					bad,
 					filepath.Base(
 						path,
-					)+": LicenseTerm example (terms[] with restrictions/quotas/obligations) is missing the required \"semantics\" discriminator",
+					)+": LicenseTerm example (terms[] with restrictions/quotas/obligations) is missing the required \"semantics\" "+
+						"discriminator",
 				)
 			}
 		}

@@ -212,13 +212,6 @@
     },
     {
       "path": "conformance/corpus_test.go",
-      "rule": "errorlint",
-      "message": "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors",
-      "source": "ve, ok := verr.(*protovalidate.ValidationError)",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpus_test.go",
       "rule": "gocognit",
       "message": "cognitive complexity N of func `TestCorpusMatchesProtovalidate` is high (> 15)",
       "source": "func TestCorpusMatchesProtovalidate(t *testing.T) {",
@@ -269,13 +262,6 @@
     },
     {
       "path": "conformance/descriptor_invariants_test.go",
-      "rule": "gocritic",
-      "message": "offBy1: Index() can return -1; maybe you wanted to do Index()+1",
-      "source": "prefix := id[:strings.Index(id, \".\")]",
-      "count": 1
-    },
-    {
-      "path": "conformance/descriptor_invariants_test.go",
       "rule": "gocyclo",
       "message": "cyclomatic complexity N of func `TestCELIDPrefixMatchesMessage` is high (> 10)",
       "source": "func TestCELIDPrefixMatchesMessage(t *testing.T) {",
@@ -295,46 +281,6 @@
       ]
     },
     {
-      "path": "conformance/descriptor_invariants_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"%s is a required discriminator (enum zero %s is the UNSPECIFIED sentinel) but nothing rejects the zero value on the wire.\\n\"+",
-      "count": 1,
-      "sizes": [
-        130
-      ]
-    },
-    {
-      "path": "conformance/descriptor_invariants_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"DiscoveryResponse.absence_reason\":             \"output \u2014 set only when the broker yields no offers; absent on success\",",
-      "count": 1,
-      "sizes": [
-        121
-      ]
-    },
-    {
-      "path": "conformance/descriptor_invariants_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"Requester regained a billing_ref field (number %d) \u2014 billing keys on the verified caller identity, never a request field\",",
-      "count": 1,
-      "sizes": [
-        126
-      ]
-    },
-    {
-      "path": "conformance/descriptor_invariants_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"TransactionDenial.restriction_mismatches\":     \"output \u2014 axes a denied request failed; carried on the typed error detail\",",
-      "count": 1,
-      "sizes": [
-        124
-      ]
-    },
-    {
       "path": "conformance/doc_claim_guard_test.go",
       "rule": "gocognit",
       "message": "cognitive complexity N of func `TestDocDelegationClaimGuard` is high (> 15)",
@@ -343,13 +289,6 @@
       "sizes": [
         22
       ]
-    },
-    {
-      "path": "conformance/doc_claim_guard_test.go",
-      "rule": "noctx",
-      "message": "os/exec.Command must not be called. use os/exec.CommandContext",
-      "source": "out, err := exec.Command(\"bash\", filepath.Join(root, \"scripts/check-doc-conformance.sh\")).CombinedOutput()",
-      "count": 1
     },
     {
       "path": "conformance/doccoverage_test.go",
@@ -422,36 +361,6 @@
       ]
     },
     {
-      "path": "conformance/docdelegation_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"(?s)(?:\\\\{/\\\\* delegation-chain: ([a-z0-9_]+) \\\\*/\\\\}\\\\s*\\\\n)?(?:\\\\{/\\\\* fora-validate: [A-Za-z0-9]+ \\\\*/\\\\}\\\\s*\\\\n)?```[a-zA-Z0-9]*[ \\t]*\\\\n(.*?)```\",",
-      "count": 1,
-      "sizes": [
-        153
-      ]
-    },
-    {
-      "path": "conformance/docdelegation_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "for _, e := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {",
-      "count": 1,
-      "sizes": [
-        125
-      ]
-    },
-    {
-      "path": "conformance/docexamples_snakecase_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"%s: doc example uses camelCase FORA field key %q \u2014 the wire is snake_case proto-JSON; the snake-only clients drop it (and hard-reject if the field is required)\",",
-      "count": 1,
-      "sizes": [
-        168
-      ]
-    },
-    {
       "path": "conformance/docexamples_test.go",
       "rule": "gocognit",
       "message": "cognitive complexity N of func `TestDocSignatureAlgorithm` is high (> 15)",
@@ -460,23 +369,6 @@
       "sizes": [
         19
       ]
-    },
-    {
-      "path": "conformance/docexamples_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": ")+\": LicenseTerm example (terms[] with restrictions/quotas/obligations) is missing the required \\\"semantics\\\" discriminator\",",
-      "count": 1,
-      "sizes": [
-        130
-      ]
-    },
-    {
-      "path": "conformance/docexamples_test.go",
-      "rule": "prealloc",
-      "message": "Consider preallocating out",
-      "source": "var out []string",
-      "count": 1
     },
     {
       "path": "conformance/docexamples_validate_test.go",
@@ -569,56 +461,6 @@
       ]
     },
     {
-      "path": "conformance/docexamples_validate_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"request payload (top-level \\\"\"+key+\"\\\") embedded in a non-JSON fence \u2014 extract the JSON body into its own marked ```json fence\",",
-      "count": 1,
-      "sizes": [
-        135
-      ]
-    },
-    {
-      "path": "conformance/docexamples_validate_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"unmarked ```json request example (top-level \\\"\"+key+\"\\\") \u2014 add {/* fora-validate: <MessageName> */} above the fence (and move any POST/verb line out of the fence)\",",
-      "count": 1,
-      "sizes": [
-        172
-      ]
-    },
-    {
-      "path": "conformance/docexamples_validate_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": ")+\": execute-request example embeds a signed offer without \\\"expires_at\\\" \u2014 the reflected-Offer verifier fail-closes on a missing expiry\",",
-      "count": 1,
-      "sizes": [
-        143
-      ]
-    },
-    {
-      "path": "conformance/docexamples_validate_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": ")+\": transaction-request example carries removed top-level \\\"\"+k+\"\\\" \u2014 items-only puts the offer in items[].offer\",",
-      "count": 1,
-      "sizes": [
-        122
-      ]
-    },
-    {
-      "path": "conformance/docexamples_validate_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": ")+\": transaction-response example carries removed top-level \\\"\"+k+\"\\\" \u2014 items-only puts per-result data in items[]\",",
-      "count": 1,
-      "sizes": [
-        123
-      ]
-    },
-    {
       "path": "conformance/domain_constraint_test.go",
       "rule": "gocognit",
       "message": "cognitive complexity N of func `TestSharedDomainConstraintRejectsMalformedValues` is high (> 15)",
@@ -636,26 +478,6 @@
       "count": 1,
       "sizes": [
         18
-      ]
-    },
-    {
-      "path": "conformance/domain_constraint_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "const sharedDomainPattern = `^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$`",
-      "count": 1,
-      "sizes": [
-        203
-      ]
-    },
-    {
-      "path": "conformance/domain_sdk_parity_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "audienceVectors + \" carries no bare_domain_pattern / bare_domain_max_len \u2014 this guard reads the SDK's copy of the domain rule from there\",",
-      "count": 1,
-      "sizes": [
-        139
       ]
     },
     {
@@ -677,13 +499,6 @@
       "sizes": [
         11
       ]
-    },
-    {
-      "path": "conformance/errordetail_domain_test.go",
-      "rule": "prealloc",
-      "message": "Consider preallocating out with capacity len(details.Vectors) + len(envelopes.Vectors) + len(synthesized.Precheck) + len(synthesized.Edge)",
-      "source": "var out []domainUse",
-      "count": 1
     },
     {
       "path": "conformance/generated_client_fields_test.go",
@@ -776,13 +591,6 @@
       ]
     },
     {
-      "path": "conformance/licenseterm_crossfield_coverage_test.go",
-      "rule": "staticcheck",
-      "message": "S1040: type assertion to the same type: md.Options() already has type proto.Message",
-      "source": "if opts, ok := md.Options().(proto.Message); ok && proto.HasExtension(opts, validate.E_Message) {",
-      "count": 1
-    },
-    {
       "path": "conformance/licenseterm_rule_ids_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function sdkLicenseTermRuleIDs is N, max is 10",
@@ -873,87 +681,6 @@
       ]
     },
     {
-      "path": "conformance/reachability_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"AgentAcceptancePayload\": \"canonical signing structure for AgentAcceptance; never sent on the wire \u2014 it fixes the field set the signer and verifier canonicalize (RFC 8785 JCS over canonical proto-JSON) to derive byte-identical signed bytes\",",
-      "count": 1,
-      "sizes": [
-        242
-      ]
-    },
-    {
-      "path": "conformance/reachability_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"KeyRevocationList\":      \"served key-revocation document (thumbprint list), fetched out of band from WBAFile.revocation_url\",",
-      "count": 1,
-      "sizes": [
-        127
-      ]
-    },
-    {
-      "path": "conformance/reachability_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"WBAFile\":                \"served at /.well-known/http-message-signatures-directory \u2014 the pure WBA JWK Set (identity keys + revocation_url)\",",
-      "count": 1,
-      "sizes": [
-        142
-      ]
-    },
-    {
-      "path": "conformance/reachability_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"WellKnownManifest\":      \"served at /.well-known/fora.json by every participant (capabilities, role; identity keys moved to WBAFile)\",",
-      "count": 1,
-      "sizes": [
-        136
-      ]
-    },
-    {
-      "path": "conformance/reachability_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"Wire it into a delivery channel, or delete it, or (if it is itself a served/out-of-band root) add it to outOfBandRoots with a reason.\", n)",
-      "count": 1,
-      "sizes": [
-        142
-      ]
-    },
-    {
-      "path": "conformance/reachability_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "func allDefinedTypes() (msgs map[protoreflect.FullName]protoreflect.MessageDescriptor, enums map[protoreflect.FullName]protoreflect.EnumDescriptor, topByName map[string]protoreflect.MessageDescriptor) {",
-      "count": 1,
-      "sizes": [
-        202
-      ]
-    },
-    {
-      "path": "conformance/regschema_rule_test.go",
-      "rule": "prealloc",
-      "message": "Consider preallocating checks with capacity 20 + len(want.PortableEsc)",
-      "source": "checks := []struct {",
-      "count": 1
-    },
-    {
-      "path": "conformance/restriction_cardinality_guard_test.go",
-      "rule": "revive",
-      "message": "var-naming: don't use underscores in Go names; var cap_ should be cap",
-      "source": "cap_  uint64",
-      "count": 1
-    },
-    {
-      "path": "conformance/restriction_cardinality_guard_test.go",
-      "rule": "revive",
-      "message": "var-naming: don't use underscores in Go names; var cap_ should be cap",
-      "source": "cap_ := restrictionsMaxItems(t)",
-      "count": 1
-    },
-    {
       "path": "conformance/retrieval_token_record_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestRetrievalTokenRecord_TheCorpusMatchesTheProto is N, max is 10",
@@ -982,13 +709,6 @@
       "sizes": [
         13
       ]
-    },
-    {
-      "path": "conformance/validate_test.go",
-      "rule": "errorlint",
-      "message": "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors",
-      "source": "verr, ok := err.(*protovalidate.ValidationError)",
-      "count": 1
     },
     {
       "path": "conformance/validate_test.go",
@@ -1032,16 +752,6 @@
     },
     {
       "path": "conformance/validate_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"case %q claims rule %q, which is neither a declared custom CEL id nor a known standard rule (typo, or a new standard rule to add to standardRuleIDs).\",",
-      "count": 1,
-      "sizes": [
-        156
-      ]
-    },
-    {
-      "path": "conformance/validate_test.go",
       "rule": "maintidx",
       "message": "Function name: licensingCases, Cyclomatic Complexity: N, Halstead Volume: N, Maintainability Index: N",
       "source": "func licensingCases() []validationCase {",
@@ -1050,33 +760,6 @@
         5
       ],
       "lower_is_worse": true
-    },
-    {
-      "path": "conformance/validate_test.go",
-      "rule": "prealloc",
-      "message": "Consider preallocating all",
-      "source": "var all []validationCase",
-      "count": 1
-    },
-    {
-      "path": "conformance/ver_field_contract_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"%s:%d %s.ver does not state the receive-side rule \u2014 say it is advisory on receive, or add %s to verExemptMessages with a reason\",",
-      "count": 1,
-      "sizes": [
-        134
-      ]
-    },
-    {
-      "path": "conformance/ver_field_contract_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"no `ver` fields found in the contract protos \u2014 the guard would vacuously pass; check the source paths derived from Contract\",",
-      "count": 1,
-      "sizes": [
-        129
-      ]
     },
     {
       "path": "conformance/vocab_parity_test.go",
@@ -1109,23 +792,6 @@
       ]
     },
     {
-      "path": "conformance/vocab_parity_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"alias extraction found aliases on %d axes; at least the function and user-type axes carry them \u2014 the entry regexes drifted from the emitters\",",
-      "count": 1,
-      "sizes": [
-        146
-      ]
-    },
-    {
-      "path": "conformance/vocab_parity_test.go",
-      "rule": "prealloc",
-      "message": "Consider preallocating out",
-      "source": "var out []string",
-      "count": 1
-    },
-    {
       "path": "conformance/wire_naming_test.go",
       "rule": "gocognit",
       "message": "cognitive complexity N of func `hasCamelKey` is high (> 15)",
@@ -1133,16 +799,6 @@
       "count": 1,
       "sizes": [
         16
-      ]
-    },
-    {
-      "path": "conformance/wire_naming_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"%s: found camelCase key %q \u2014 corpus must use snake_case proto-JSON field names (regenerate with UseProtoNames:true)\",",
-      "count": 1,
-      "sizes": [
-        123
       ]
     },
     {

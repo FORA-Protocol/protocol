@@ -34,8 +34,9 @@ func extractTokens(t *testing.T, path string, re *regexp.Regexp) []string {
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
-	var out []string
-	for _, m := range re.FindAllStringSubmatch(string(b), -1) {
+	matches := re.FindAllStringSubmatch(string(b), -1)
+	out := make([]string, 0, len(matches))
+	for _, m := range matches {
 		out = append(out, m[1])
 	}
 	sort.Strings(out)
@@ -163,7 +164,8 @@ func TestVocabAliasParity(t *testing.T) {
 	// would hold three empty maps equal forever.
 	if aliasedAxes < 2 {
 		t.Fatalf(
-			"alias extraction found aliases on %d axes; at least the function and user-type axes carry them — the entry regexes drifted from the emitters",
+			"alias extraction found aliases on %d axes; at least the function and user-type axes carry them — the entry "+
+				"regexes drifted from the emitters",
 			aliasedAxes,
 		)
 	}

@@ -66,15 +66,17 @@ var zeroAllowed = map[string]string{
 
 	// ── Server-produced OUTPUT, set only when its condition holds; a zero means
 	// "not applicable", never an unvalidated input crossing a trust boundary.
-	"OfferGroup.absence_reason":                    "output — set only when a group yields no offers",
-	"OfferGroup.discovery_method":                  "output — informational; how the group was discovered",
-	"DiscoveryResponse.absence_reason":             "output — set only when the broker yields no offers; absent on success",
+	"OfferGroup.absence_reason":   "output — set only when a group yields no offers",
+	"OfferGroup.discovery_method": "output — informational; how the group was discovered",
+	"DiscoveryResponse.absence_reason": "output — set only when the broker yields no offers; absent on " +
+		"success",
 	"TransactionResultItem.delivery_method":        "output — per-item delivery on a completed batch item",
 	"TransactionResultItem.denial_reason":          "output — set only on a denied batch item",
 	"TransactionResultItem.restriction_mismatches": "output — axes a denied batch item failed",
-	"TransactionDenial.restriction_mismatches":     "output — axes a denied request failed; carried on the typed error detail",
-	"DisputeResponse.resolution":                   "output — unset while a dispute is unresolved",
-	"DisputeResponse.status":                       "output — dispute lifecycle status, not an ingest-time input",
+	"TransactionDenial.restriction_mismatches": "output — axes a denied request failed; carried on the typed error " +
+		"detail",
+	"DisputeResponse.resolution": "output — unset while a dispute is unresolved",
+	"DisputeResponse.status":     "output — dispute lifecycle status, not an ingest-time input",
 
 	// ── Optional input preference / metadata: unset is itself a valid choice.
 	"RequestConstraints.delivery_preference": "optional agent preference; unset = no preference",
@@ -123,7 +125,8 @@ func TestRequiredEnumDiscriminatorsRejectZero(t *testing.T) {
 		if !rejects {
 			zero := fd.Enum().Values().Get(0).Name()
 			t.Errorf(
-				"%s is a required discriminator (enum zero %s is the UNSPECIFIED sentinel) but nothing rejects the zero value on the wire.\n"+
+				"%s is a required discriminator (enum zero %s is the UNSPECIFIED sentinel) but nothing rejects the zero value on "+
+					"the wire.\n"+
 					"  Add a message CEL `this.%s != fora.v1.%s.%s` with id %q, or allow-list it in zeroAllowed with a reason.",
 				key,
 				zero,
@@ -198,7 +201,7 @@ func TestCELIDPrefixMatchesMessage(t *testing.T) {
 				return
 			}
 			checked++
-			prefix := id[:strings.Index(id, ".")]
+			prefix, _, _ := strings.Cut(id, ".")
 			if prefix != want {
 				t.Errorf(
 					"CEL id %q is declared in message %s, but its prefix %q != %q (snake_case of the owning message). "+
@@ -328,7 +331,8 @@ func TestRequesterBillingRefStaysRemoved(t *testing.T) {
 	md := (&forav1.Requester{}).ProtoReflect().Descriptor()
 	if fd := md.Fields().ByName("billing_ref"); fd != nil {
 		t.Errorf(
-			"Requester regained a billing_ref field (number %d) — billing keys on the verified caller identity, never a request field",
+			"Requester regained a billing_ref field (number %d) — billing keys on the verified caller identity, never a "+
+				"request field",
 			fd.Number(),
 		)
 	}

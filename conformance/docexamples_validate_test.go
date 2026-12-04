@@ -46,7 +46,8 @@ func TestDocReflectedOfferHasExpiresAt(t *testing.T) {
 					bad,
 					filepath.Base(
 						path,
-					)+": execute-request example embeds a signed offer without \"expires_at\" — the reflected-Offer verifier fail-closes on a missing expiry",
+					)+": execute-request example embeds a signed offer without \"expires_at\" — the reflected-Offer verifier "+
+						"fail-closes on a missing expiry",
 				)
 			}
 		}
@@ -189,7 +190,8 @@ func TestDocMarkedExamplesValidate(t *testing.T) {
 					if key := requestCandidateKey(top, true); key != "" {
 						flag(
 							path,
-							"unmarked ```json request example (top-level \""+key+"\") — add {/* fora-validate: <MessageName> */} above the fence (and move any POST/verb line out of the fence)",
+							"unmarked ```json request example (top-level \""+key+"\") — add {/* fora-validate: <MessageName> */} above "+
+								"the fence (and move any POST/verb line out of the fence)",
 						)
 						break
 					}
@@ -227,7 +229,8 @@ func TestDocMarkedExamplesValidate(t *testing.T) {
 				if key := requestCandidateKey(top, false); key != "" {
 					flag(
 						path,
-						"request payload (top-level \""+key+"\") embedded in a non-JSON fence — extract the JSON body into its own marked ```json fence",
+						"request payload (top-level \""+key+"\") embedded in a non-JSON fence — extract the JSON body into its own "+
+							"marked ```json fence",
 					)
 					break
 				}
@@ -408,7 +411,8 @@ func TestDocTransactionExamplesAreItemsOnly(t *testing.T) {
 							bad,
 							filepath.Base(
 								path,
-							)+": transaction-request example carries removed top-level \""+k+"\" — items-only puts the offer in items[].offer",
+							)+": transaction-request example carries removed top-level \""+k+"\" — items-only puts the offer in "+
+								"items[].offer",
 						)
 					}
 					continue
@@ -420,7 +424,8 @@ func TestDocTransactionExamplesAreItemsOnly(t *testing.T) {
 							bad,
 							filepath.Base(
 								path,
-							)+": transaction-response example carries removed top-level \""+k+"\" — items-only puts per-result data in items[]",
+							)+": transaction-response example carries removed top-level \""+k+"\" — items-only puts per-result data in "+
+								"items[]",
 						)
 					}
 				}

@@ -32,10 +32,15 @@ import (
 // already reachable from an RPC body — so an entry that becomes RPC-reachable is
 // flagged as stale instead of silently masking an orphan beneath it.
 var outOfBandRoots = map[string]string{
-	"WellKnownManifest":      "served at /.well-known/fora.json by every participant (capabilities, role; identity keys moved to WBAFile)",
-	"WBAFile":                "served at /.well-known/http-message-signatures-directory — the pure WBA JWK Set (identity keys + revocation_url)",
-	"KeyRevocationList":      "served key-revocation document (thumbprint list), fetched out of band from WBAFile.revocation_url",
-	"AgentAcceptancePayload": "canonical signing structure for AgentAcceptance; never sent on the wire — it fixes the field set the signer and verifier canonicalize (RFC 8785 JCS over canonical proto-JSON) to derive byte-identical signed bytes",
+	"WellKnownManifest": "served at /.well-known/fora.json by every participant (capabilities, role; identity keys " +
+		"moved to WBAFile)",
+	"WBAFile": "served at /.well-known/http-message-signatures-directory — the pure WBA JWK Set " +
+		"(identity keys + revocation_url)",
+	"KeyRevocationList": "served key-revocation document (thumbprint list), fetched out of band from " +
+		"WBAFile.revocation_url",
+	"AgentAcceptancePayload": "canonical signing structure for AgentAcceptance; never sent on the wire — it fixes the " +
+		"field set the signer and verifier canonicalize (RFC 8785 JCS over canonical proto-JSON) to derive byte-identical " +
+		"signed bytes",
 }
 
 // refFields visits the message/enum each of md's fields references (following the
@@ -89,7 +94,11 @@ func reachFrom(
 // allDefinedTypes walks the contract files and returns every message (excluding
 // synthetic map-entry messages) and every enum they define, indexed by full
 // name, plus a name→descriptor index of TOP-LEVEL messages for root lookup.
-func allDefinedTypes() (msgs map[protoreflect.FullName]protoreflect.MessageDescriptor, enums map[protoreflect.FullName]protoreflect.EnumDescriptor, topByName map[string]protoreflect.MessageDescriptor) {
+func allDefinedTypes() (
+	msgs map[protoreflect.FullName]protoreflect.MessageDescriptor,
+	enums map[protoreflect.FullName]protoreflect.EnumDescriptor,
+	topByName map[string]protoreflect.MessageDescriptor,
+) {
 	msgs = map[protoreflect.FullName]protoreflect.MessageDescriptor{}
 	enums = map[protoreflect.FullName]protoreflect.EnumDescriptor{}
 	topByName = map[string]protoreflect.MessageDescriptor{}
@@ -198,7 +207,8 @@ func TestEveryTypeIsReachable(t *testing.T) {
 
 	for _, n := range orphanM {
 		t.Errorf("message %s is an orphan: no RPC body, served document, or error reason references it. "+
-			"Wire it into a delivery channel, or delete it, or (if it is itself a served/out-of-band root) add it to outOfBandRoots with a reason.", n)
+			"Wire it into a delivery channel, or delete it, or (if it is itself a served/out-of-band root) add it to "+
+			"outOfBandRoots with a reason.", n)
 	}
 	for _, n := range orphanE {
 		t.Errorf("enum %s is an orphan: no field on any reachable message uses it. "+
