@@ -1,20 +1,11 @@
 package resolvers
 
-// Internal real-dial tests for the ONE env-driven best-effort SSRF-guarded HTTP
-// client factory. NewGuardedClientFromEnv is the single public construction path
-// the app consumes; these pin its two-flag contract:
-//
-//   - SKIP_SSRF toggles the dial-time ADDRESS guard (default: on).
-//   - ALLOW_INSECURE toggles the SCHEME guard (default: https-only).
-//
-// The two dimensions are orthogonal, so each pillar sets the OTHER flag to the
-// permissive value to isolate the dimension under test. These are the reference
-// pillars the Python and TS SDK suites mirror 1:1.
-//
-// Real-dial ONLY (a plaintext server on 127.0.0.1) — a transport mock replaces the very
-// dial seam the guard runs in, so a success against a mock would prove the guard
-// is absent. The server counts the connections it is sent and fails its test if it
-// was dialled when the test did not say it would be, so a refusal is a count of none.
+// Internal real-dial tests for the SSRF-guarded HTTP client factory. The client has
+// two guards and no switch: the dial-time address guard refuses a reserved address, and
+// the scheme guard refuses plaintext http. Each test isolates one of them, by a target
+// that only that guard can refuse. The guarded origin is a server that counts the
+// connections it is sent and fails its test if it was dialled, so a refusal is a count
+// of none.
 
 import (
 	"net/http"
@@ -23,94 +14,33 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
-// TestGuardedClientBlocksLoopbackByDefault: with the address guard on (SKIP_SSRF
-// unset) the factory client refuses a loopback target at the dial seam. ALLOW_INSECURE
-// is set so the http scheme is not the refuser — the ADDRESS guard is isolated.
+// TestGuardedClientBlocksLoopbackByDefault: the deprecated alias keeps the address guard
+// on, and the origin is https so the scheme guard is not the refuser.
 func TestGuardedClientBlocksLoopbackByDefault(t *testing.T) {
-	t.Setenv("SKIP_SSRF", "")
-	t.Setenv("ALLOW_INSECURE", "true")
+	srv := harness.NewBlocked(t)
 
-	srv := plainOrigin(t)
-
-	if _, gerr := NewGuardedClientFromEnv().Get(srv.URL); gerr == nil {
-		t.Fatal("the guarded client reached a loopback target")
-	} else {
-		harness.RequireGuardRefusal(t, gerr, srv)
-	}
+	_, err := harness.Status(t, NewGuardedClientFromEnv(), srv.URL)
+	harness.RequireGuardRefusal(t, err, srv)
 }
 
-// TestSkipSSRFReachesLoopback: with SKIP_SSRF set the address guard steps aside
-// and the client reaches the loopback origin. ALLOW_INSECURE is set so the http
-// scheme is permitted — proving SKIP_SSRF alone drops the address pin.
-func TestSkipSSRFReachesLoopback(t *testing.T) {
-	t.Setenv("SKIP_SSRF", "true")
-	t.Setenv("ALLOW_INSECURE", "true")
-
-	srv := plainOrigin(t)
-	srv.Dialled()
-
-	resp, gerr := NewGuardedClientFromEnv().Get(srv.URL) // srv.URL == http://127.0.0.1:<port>
-	if gerr != nil {
-		t.Fatalf("SKIP_SSRF did not take effect — loopback GET failed: %v", gerr)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("StatusCode = %d, want 200", resp.StatusCode)
-	}
-}
-
-// TestRefusesHTTPByDefault: with ALLOW_INSECURE unset a plaintext http:// target
-// is refused for SCHEME. SKIP_SSRF is set so the ADDRESS check cannot be the
-// refuser — only the https-only scheme policy can — proving http is refused on
-// its own, not merely because the target is loopback.
+// TestRefusesHTTPByDefault: a plaintext http:// target is refused for its SCHEME. The
+// target is a peer, whose address the address guard passes, so only the https-only
+// scheme policy can be the refuser; the control GET of the same peer over https is
+// reached.
 func TestRefusesHTTPByDefault(t *testing.T) {
-	t.Setenv("SKIP_SSRF", "true")
-	t.Setenv("ALLOW_INSECURE", "")
+	peer := harness.NewPeer(t)
+	client := NewGuardedClientWithRootCAs(peer.Trust)
 
-	srv := plainOrigin(t)
-
-	if _, gerr := NewGuardedClientFromEnv().Get(srv.URL); gerr == nil { // srv.URL is http://
-		t.Fatal("the default-posture client reached a plaintext http:// target")
-	} else {
-		harness.RequireGuardRefusal(t, gerr, srv)
+	_, err := harness.Status(t, client, "http://"+peer.Host)
+	harness.RequireGuardRefusal(t, err, nil)
+	if n := peer.Connections(); n != 0 {
+		t.Fatalf("the plaintext GET opened %d connections to the peer, want none", n)
 	}
-}
-
-// TestAllowInsecurePermitsHTTP: with ALLOW_INSECURE set a plaintext http:// target
-// is reached. SKIP_SSRF is set so the address guard is out of the way — proving
-// ALLOW_INSECURE alone permits the http scheme.
-func TestAllowInsecurePermitsHTTP(t *testing.T) {
-	t.Setenv("SKIP_SSRF", "true")
-	t.Setenv("ALLOW_INSECURE", "true")
-
-	srv := plainOrigin(t)
-	srv.Dialled()
-
-	resp, gerr := NewGuardedClientFromEnv().Get(srv.URL) // srv.URL is http://
-	if gerr != nil {
-		t.Fatalf("ALLOW_INSECURE did not take effect — http GET failed: %v", gerr)
+	status, err := harness.Status(t, client, peer.URL)
+	if err != nil {
+		t.Fatalf("the https GET of the same peer: %v", err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("StatusCode = %d, want 200", resp.StatusCode)
-	}
-}
-
-// TestGuardedClientNoProxyTunnel: with the address guard on and HTTP(S)_PROXY set,
-// the guarded client must NOT tunnel past the dial guard — a proxied CONNECT would
-// defeat the dial-time IP pin. ALLOW_INSECURE is set so the http scheme reaches the
-// transport and the ADDRESS/proxy dimension is isolated; a loopback target stays refused.
-func TestGuardedClientNoProxyTunnel(t *testing.T) {
-	t.Setenv("SKIP_SSRF", "")
-	t.Setenv("ALLOW_INSECURE", "true")
-	t.Setenv("HTTP_PROXY", "http://127.0.0.1:9")
-	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9")
-
-	srv := plainOrigin(t)
-
-	if _, gerr := NewGuardedClientFromEnv().Get(srv.URL); gerr == nil {
-		t.Fatal("the guarded client reached a loopback target")
-	} else {
-		harness.RequireGuardRefusal(t, gerr, srv)
+	if status != http.StatusNotFound {
+		t.Fatalf("StatusCode = %d, want the peer's unanswered 404", status)
 	}
 }

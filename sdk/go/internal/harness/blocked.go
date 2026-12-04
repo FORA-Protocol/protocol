@@ -38,8 +38,9 @@ func Responding(a Answer) BlockedOption {
 	return func(s *blockedSettings) { s.answer = &a }
 }
 
-// Plain serves the blocked address over http, with no TLS. Only the tests of the
-// SDK's environment switches, which an SDK change removes, take it.
+// Plain serves the blocked address over http, with no TLS: a listener that counts the
+// connections of a client that dials a plaintext or a non-TLS target, such as the
+// resolver-default corpus's plain-http and https-at-a-plaintext-listener rows.
 func Plain() BlockedOption {
 	return func(s *blockedSettings) { s.plain = true }
 }

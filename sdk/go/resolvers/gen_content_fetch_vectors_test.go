@@ -194,11 +194,8 @@ func TestGenerateContentFetchVectors(t *testing.T) {
 
 func buildURLRefusalVectors(t *testing.T) []urlRefusalVector {
 	t.Helper()
-	// Both guards UP, which is the default and the point: the scheme gate is what refuses
-	// a plaintext or non-http delivery URL, and standing it down would record the class of
-	// a case that never ran. Nothing here dials, so the address pin never resolves a name.
-	t.Setenv("SKIP_SSRF", "")
-	t.Setenv("ALLOW_INSECURE", "")
+	// The scheme gate is what refuses a plaintext or non-http delivery URL. Nothing here
+	// dials, so the address pin never resolves a name.
 	fetcher := NewContentFetcher(ContentFetchOptions{})
 	out := make([]urlRefusalVector, 0, len(urlRefusalCases()))
 	for _, c := range urlRefusalCases() {
@@ -222,17 +219,13 @@ func buildURLRefusalVectors(t *testing.T) []urlRefusalVector {
 
 func buildContentFetchVectors(t *testing.T) []contentFetchVector {
 	t.Helper()
-	// The guard is stood down for the emitter alone: the origin binds loopback, which the
-	// dial guard refuses by design, and what is under test here is the READING of an
-	// answer rather than which addresses may be dialled. The address rule has its own
-	// corpus next door. Set before the fetcher is built, because the transport reads the
-	// flags at construction.
-	t.Setenv("SKIP_SSRF", "true")
-	t.Setenv("ALLOW_INSECURE", "true")
+	// Each answer is served by a peer, whose address the guard passes: what is under test
+	// here is the READING of an answer rather than which addresses may be dialled. The
+	// address rule has its own corpus next door.
 	out := make([]contentFetchVector, 0, len(contentFetchCases()))
 	for _, c := range contentFetchCases() {
-		srv := plainAnswering(t, c.status, c.body, c.contentType)
-		fetcher := NewContentFetcher(ContentFetchOptions{})
+		srv := answeringPeer(t, c.status, c.body, c.contentType)
+		fetcher := NewContentFetcher(ContentFetchOptions{RootCAs: srv.Trust})
 		content, err := fetcher.Fetch(context.Background(), srv.URL+"/asset", stubProofSigner{})
 
 		vector := contentFetchVector{

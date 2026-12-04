@@ -26,7 +26,7 @@ package resolvers
 // a guarded face reaching anything; each refusal row is its contract. The plain key
 // resolver gets no private or link-local row either: a plain transport would dial the
 // real address, so the row would wait on the network instead of observing anything.
-// Its loopback, plain-http and loopback-https rows show that its default is the plain
+// Its plain-http and loopback-https rows show that its default is the plain
 // client, and that the listener sees a connection on each listener target.
 //
 // Redirect re-vetting is a property of the guarded transport, not of a face, and is
@@ -79,11 +79,10 @@ const (
 // run time. The IP literals carry a port so they are bare domains the requirements
 // reader accepts; no listener is behind them.
 const (
-	targetLoopback      = "loopback"       // the listener over http, ALLOW_INSECURE set
-	targetPrivate       = "private"        // privateLiteral over http, ALLOW_INSECURE set
-	targetLinkLocal     = "link_local"     // linkLocalLiteral over http, ALLOW_INSECURE set
-	targetPlainHTTP     = "plain_http"     // the listener over http, ALLOW_INSECURE unset
-	targetLoopbackHTTPS = "loopback_https" // the listener over https, ALLOW_INSECURE unset
+	targetPrivate       = "private"        // privateLiteral over https
+	targetLinkLocal     = "link_local"     // linkLocalLiteral over https
+	targetPlainHTTP     = "plain_http"     // the listener over http
+	targetLoopbackHTTPS = "loopback_https" // the listener over https
 	privateLiteral      = "10.0.0.5:9"
 	linkLocalLiteral    = "169.254.169.254:9" // cloud metadata
 )
@@ -122,34 +121,28 @@ var faceContainsFailures = map[string]bool{faceOfferDirectory: true}
 // the corpus, so the ports read it rather than copy it.
 const defaultsLicenseDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
-// resolverDefaultVector is one row. AllowInsecure is the ALLOW_INSECURE value the row
-// runs under, every other SSRF flag being cleared; it is true wherever an http row is
-// about the address guard, so the scheme guard is not what refuses the plaintext
-// listener. Host is empty for the loopback listener.
+// resolverDefaultVector is one row. Host is empty for the loopback listener.
 type resolverDefaultVector struct {
-	Name          string `json:"name"`
-	Face          string `json:"face"`
-	Target        string `json:"target"`
-	Scheme        string `json:"scheme"`
-	Host          string `json:"host"`
-	AllowInsecure bool   `json:"allow_insecure"`
-	Transport     string `json:"transport"`
-	Outcome       string `json:"outcome"`
+	Name      string `json:"name"`
+	Face      string `json:"face"`
+	Target    string `json:"target"`
+	Scheme    string `json:"scheme"`
+	Host      string `json:"host"`
+	Transport string `json:"transport"`
+	Outcome   string `json:"outcome"`
 }
 
-// targetSpec is how a target is realised: its scheme, its host (empty for the listener)
-// and the ALLOW_INSECURE value it runs under.
+// targetSpec is how a target is realised: its scheme and its host (empty for the
+// listener).
 type targetSpec struct {
-	scheme, host  string
-	allowInsecure bool
+	scheme, host string
 }
 
 var targets = map[string]targetSpec{
-	targetLoopback:      {"http", "", true},
-	targetPrivate:       {"http", privateLiteral, true},
-	targetLinkLocal:     {"http", linkLocalLiteral, true},
-	targetPlainHTTP:     {"http", "", false},
-	targetLoopbackHTTPS: {"https", "", false},
+	targetPrivate:       {"https", privateLiteral},
+	targetLinkLocal:     {"https", linkLocalLiteral},
+	targetPlainHTTP:     {"http", ""},
+	targetLoopbackHTTPS: {"https", ""},
 }
 
 // startDefaultsListener starts the loopback origin, in plaintext. It counts accepted
@@ -225,12 +218,6 @@ func runDefaultsRow(t *testing.T, v resolverDefaultVector) string {
 	// No proxy variable is cleared: no row can be proxied. The guarded transports drop
 	// the proxy, and the plain rows dial 127.0.0.1, which ProxyFromEnvironment never
 	// proxies (it also reads the variables only once per process).
-	for _, name := range []string{"SKIP_SSRF", "ALLOW_INSECURE"} {
-		t.Setenv(name, "")
-	}
-	if v.AllowInsecure {
-		t.Setenv("ALLOW_INSECURE", "1")
-	}
 	own := harness.Supply(t, harness.Target{}, v.Transport == transportPlain)
 	ctx := context.Background()
 	if v.Host != "" {
@@ -258,19 +245,17 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 		faceEndpointResolver, faceRequirements,
 		faceManifestReader, faceDirectoryReader, faceRevocationReader, faceLicenseReader,
 	}
-	// Three key-resolver rows, five per guarded face, three Web Bot Auth rows.
-	rows := make([]row, 0, 3+5*len(guardedFaces)+3)
+	// Two key-resolver rows, four per guarded face, three Web Bot Auth rows.
+	rows := make([]row, 0, 2+4*len(guardedFaces)+3)
 	// The plain key resolver gets only the targets a plain transport can reach without
 	// the network.
 	rows = append(rows,
-		row{faceKeyResolver, targetLoopback, transportDefault, outcomeReached},
 		row{faceKeyResolver, targetPlainHTTP, transportDefault, outcomeReached},
 		row{faceKeyResolver, targetLoopbackHTTPS, transportDefault, outcomeReached},
 	)
 	// Every guarded face that takes a scheme gets every target.
 	for _, face := range guardedFaces {
 		rows = append(rows,
-			row{face, targetLoopback, transportDefault, outcomeRefusedAddress},
 			row{face, targetPrivate, transportDefault, outcomeRefusedAddress},
 			row{face, targetLinkLocal, transportDefault, outcomeRefusedAddress},
 			row{face, targetPlainHTTP, transportDefault, outcomeRefusedScheme},
@@ -295,7 +280,7 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 		}
 		v := resolverDefaultVector{
 			Name: name, Face: r.face, Target: r.target, Scheme: spec.scheme, Host: spec.host,
-			AllowInsecure: spec.allowInsecure, Transport: r.transport,
+			Transport: r.transport,
 		}
 		t.Run(name, func(t *testing.T) { v.Outcome = runDefaultsRow(t, v) })
 		if v.Outcome != r.want {

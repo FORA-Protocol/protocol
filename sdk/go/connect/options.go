@@ -285,12 +285,11 @@ func WithRegistrationRequirements(r RegistrationRequirementsReader) ClientOption
 //
 // It is not a way to replace the guard. Those two legs dial hosts the client did
 // not configure, so the dial-time address pin and the https-only scheme check are
-// applied in every case; a caller supplies what sits under them. The only way to
-// reach a private or plaintext endpoint is the deliberate, deployment-level
-// SKIP_SSRF / ALLOW_INSECURE opt-out.
+// applied in every case; a caller supplies what sits under them. No setting reaches
+// a private or plaintext endpoint through them.
 //
 // Two settings are dropped rather than carried. A proxy would tunnel the dial past
-// the address check, and the SDK honours none, under SKIP_SSRF too. A custom TLS
+// the address check, and the SDK honours none. A custom TLS
 // dialer would also take the dial past it: net/http prefers a transport's own TLS
 // dialer over the pinned one on https, so honouring it would take every signed
 // call around the address check. TLS itself is configured through

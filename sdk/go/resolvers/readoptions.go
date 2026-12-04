@@ -9,10 +9,10 @@ import (
 // ReadOptions configures a document reader. The zero value reads over https
 // through the SDK's guarded client.
 type ReadOptions struct {
-	// Client dials the document. Nil builds the client NewGuardedClientFromEnv
+	// Client dials the document. Nil builds the client NewGuardedClientWithRootCAs
 	// builds, with RootCAs as its roots when set: the dial-time SSRF guard refuses
 	// loopback, private and metadata addresses and the scheme guard refuses
-	// anything but https, relaxed only by the SKIP_SSRF and ALLOW_INSECURE flags.
+	// anything but https.
 	// That client takes no proxy from the environment.
 	Client *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies the

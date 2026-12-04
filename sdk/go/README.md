@@ -314,8 +314,9 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
   directory fetch it runs on; give it `WBADirectoryFetcherOptions{Now: …}` with the
   cache's own clock, so the directory's response signatures and the key selection are
   judged at one time.
-- **SSRF-guarded client** — `NewGuardedClientFromEnv` is the single construction path
-  every fetch uses; `NewGuardedTransport` composes the same guard over a caller's
+- **SSRF-guarded client** — `NewGuardedClientWithRootCAs` (a nil pool keeps the system
+  pool) is the construction path every fetch uses; `NewGuardedClientFromEnv` is its
+  deprecated alias and reads no environment; `NewGuardedTransport` composes the same guard over a caller's
   own base transport, so application settings ride UNDER the guard rather than
   replacing it; `SSRFGuard` / `SSRFCheckRedirect` are the injectable dial-time
   address guard and redirect re-vet for callers wiring their own `http.Client`.
@@ -333,9 +334,9 @@ proof bound to the old URL, or hands a fresh proof of possession of the agent's 
 whatever host the first hop named. A key directory refuses a redirect too: its address
 is the origin the signer committed to in its covered `Signature-Agent` member.
 
-The guard is driven by exactly two orthogonal env flags — `SKIP_SSRF` (drop the
-dial-time address guard) and `ALLOW_INSECURE` (permit plaintext http) — both
-defaulting to the guarded posture. The transport caps redirect depth at 5, caps
+The guard is always on: the dial-time address guard and the https-only scheme guard
+read no environment variable and have no switch. A caller that must reach a private or
+plaintext origin injects its own client. The transport caps redirect depth at 5, caps
 well-known/JWKS bodies at 1 MiB, and fails closed if **any** resolved address of a
 host is reserved. The address/scheme decisions are corpus-locked
 (`resolvers/testdata/ssrf-*-vectors.json`).

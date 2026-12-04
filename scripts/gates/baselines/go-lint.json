@@ -4601,55 +4601,6 @@
       ]
     },
     {
-      "path": "sdk/go/resolvers/guardedclient_fromenv_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, gerr := NewGuardedClientFromEnv().Get(srv.URL); gerr == nil {",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/resolvers/guardedclient_fromenv_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, gerr := NewGuardedClientFromEnv().Get(srv.URL); gerr == nil { // srv.URL is http://",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/guardedclient_fromenv_internal_test.go",
-      "rule": "errcheck",
-      "message": "Error return value of `resp.Body.Close` is not checked",
-      "source": "defer resp.Body.Close()",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/resolvers/guardedclient_fromenv_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "if _, gerr := NewGuardedClientFromEnv().Get(srv.URL); gerr == nil {",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/resolvers/guardedclient_fromenv_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "if _, gerr := NewGuardedClientFromEnv().Get(srv.URL); gerr == nil { // srv.URL is http://",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/guardedclient_fromenv_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "resp, gerr := NewGuardedClientFromEnv().Get(srv.URL) // srv.URL == http://127.0.0.1:<port>",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/guardedclient_fromenv_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "resp, gerr := NewGuardedClientFromEnv().Get(srv.URL) // srv.URL is http://",
-      "count": 1
-    },
-    {
       "path": "sdk/go/resolvers/library_adoption_guard_test.go",
       "rule": "lll",
       "message": "The line is N characters long, which exceeds the maximum of 120 characters.",

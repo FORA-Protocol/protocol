@@ -71,16 +71,14 @@ type ContentFetchOptions struct {
 	// A custom TLS dialer on this base is dropped rather than honoured: net/http
 	// would prefer it over the pinned dialer on https and the address check would
 	// never run. Configure TLS through TLSClientConfig, which is kept. A proxy on
-	// this base is dropped too, on every path, SKIP_SSRF included: it would tunnel
+	// this base is dropped too, on every path: it would tunnel
 	// the dial past the address check, and the SDK honours none.
 	//
 	// The redirect policy is likewise a property of this profile rather than a
 	// detail a caller supplies. A caller that could inject a whole client would be
 	// asserting against its own policy instead of the one production runs.
 	//
-	// The only way to reach a private or plaintext endpoint is the deliberate,
-	// deployment-level SKIP_SSRF / ALLOW_INSECURE opt-out, which is one decision
-	// recorded in one place instead of a per-caller copy of it.
+	// No setting reaches a private or plaintext endpoint through this fetcher.
 	BaseTransport *http.Transport
 	// RootCAs, when non-nil, is the only set of roots a delivery edge's certificate
 	// chain is verified against, in place of the system pool. It replaces the root

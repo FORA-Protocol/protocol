@@ -2,7 +2,7 @@ package resolvers
 
 // The default clients the resolver faces build when the caller injects none: the
 // guarded client of the faces that fetch a host another party named, and the WBA
-// directory client, which keeps the address guard even under SKIP_SSRF. Each takes
+// directory client, which is guarded the same way. Each takes
 // the face's RootCAs pool and builds its transport through internal/trust, so no
 // proxy is honoured, a given pool is the only set of roots, and a pool that holds no
 // certificate refuses every request.
@@ -14,7 +14,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
-// guardedClient is NewGuardedClientFromEnv with pool as the only roots a peer's
+// guardedClient is NewGuardedClientWithRootCAs with pool as the only roots a peer's
 // certificate chain is verified against; a nil pool keeps the system pool. It is the
 // default client of the document readers (ReadOptions), the endpoint resolver and the
 // registration-requirements reader (WellKnownOptions), each of which passes its
@@ -35,7 +35,7 @@ func guardedClient(pool *x509.CertPool) *http.Client {
 // policy from then on — including the scheme.
 //
 // It installs the dial-time address guard, the initial-request scheme guard
-// (https, plus plaintext http only under ALLOW_INSECURE), and the redirect
+// (https only), and the redirect
 // scheme+depth guard. Its transport takes no proxy from the environment, and pool,
 // when non-nil, is the only set of roots a directory's certificate is verified
 // against; nil keeps the system pool.
@@ -48,12 +48,9 @@ func guardedClient(pool *x509.CertPool) *http.Client {
 func newGuardedWBAClient(pool *x509.CertPool) *http.Client {
 	return &http.Client{
 		Timeout: defaultWBAHTTPTimeout,
-		// Address guard FIRST and unconditionally. This is the one place it is not
-		// negotiable: NewGuardedClientFromEnv lets SKIP_SSRF switch its address pin
-		// off, and this fetch — host from an unauthenticated header, GET before the
-		// signature check — is the last one that should carry that escape hatch. So
-		// this client takes the scheme half of the env policy and keeps the
-		// stricter address half.
+		// Address guard FIRST and unconditionally: this fetch takes its host from an
+		// unauthenticated header and runs its GET before the signature check, so it
+		// is the last one that should be able to drop the guard.
 		Transport: trust.Leg(nil, pool, func(t *http.Transport) http.RoundTripper {
 			return &schemeGuardRoundTripper{base: SSRFGuard(t)}
 		}),

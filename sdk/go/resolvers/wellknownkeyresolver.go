@@ -46,7 +46,7 @@ type WellKnownOptions struct {
 	// fixed, operator-chosen JWKS URL, so it defaults to a client with no address
 	// guard; WellKnownEndpointResolver and WellKnownRequirementsReader fetch a
 	// REQUEST-DERIVED or caller-named host, so they default to the SSRF-guarded
-	// client NewGuardedClientFromEnv builds (same threat shape as the WBA directory
+	// client NewGuardedClientWithRootCAs builds (same threat shape as the WBA directory
 	// fetch). No default client takes a proxy from the environment. Every default
 	// follows at most five redirects and gives up after ten seconds; the
 	// WellKnownKeyResolver's has no address guard but takes the same bounds.
