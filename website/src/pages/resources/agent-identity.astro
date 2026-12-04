@@ -18,11 +18,10 @@ import Callout from "../../components/landing/Callout.astro";
 import ClosingCta from "../../components/landing/ClosingCta.astro";
 import FaqGrid from "../../components/landing/FaqGrid.astro";
 import Figure from "../../components/landing/Figure.astro";
-import LinkRow from "../../components/landing/LinkRow.astro";
 import PointList from "../../components/landing/PointList.astro";
 import PullQuote from "../../components/landing/PullQuote.astro";
 import ResourceTable from "../../components/landing/ResourceTable.astro";
-import SourceList from "../../components/landing/SourceList.astro";
+import ResourceEnd from "../../components/landing/ResourceEnd.astro";
 import Split from "../../components/landing/Split.astro";
 import StepList from "../../components/landing/StepList.astro";
 import { ABOUT_FORA, TAGLINE } from "../../data/content-marketplaces";
@@ -524,18 +523,7 @@ const MORE = [
 
 	<Band tone="light" id="about">
 		<Callout kind="about" points={ABOUT_FORA} columns />
-		<section class="sources" id="sources" aria-labelledby="sources-label">
-			<h2 class="end-label" id="sources-label">Sources</h2>
-			<details class="all-sources" id="all-sources">
-				<summary>All sources</summary>
-				<SourceList groups={SOURCES} compact numbered />
-			</details>
-			<p class="note">Sources are checked on the date of publication.</p>
-		</section>
-		<section class="more-in" aria-labelledby="more-label">
-			<h2 class="end-label" id="more-label">More in Resources</h2>
-			<LinkRow links={MORE} stacked />
-		</section>
+		<ResourceEnd groups={SOURCES} more={MORE} />
 	</Band>
 
 	<ClosingCta
@@ -546,30 +534,6 @@ const MORE = [
 		<a href="/protocol/authentication/" class="btn btn-ghost">How FORA agents sign</a>
 	</ClosingCta>
 </LandingLayout>
-
-<script is:inline>
-// The sources sit in a closed <details>: a citation marker, or a link to
-// #src-N, opens it before the browser scrolls to the entry. The same script
-// as the standards map's.
-(function () {
-	var box = document.getElementById("all-sources");
-	if (!box) return;
-	function open() {
-		if (/^#src-\d+$/.test(location.hash) && !box.open) {
-			box.open = true;
-			var el = document.getElementById(location.hash.slice(1));
-			if (el) el.scrollIntoView();
-		}
-	}
-	window.addEventListener("hashchange", open);
-	// A second click on the same marker fires no hashchange.
-	document.addEventListener("click", function (e) {
-		var link = e.target.closest && e.target.closest('a[href^="#src-"]');
-		if (link) box.open = true;
-	});
-	open();
-})();
-</script>
 
 <style>
 /* Prose between components. The same few lines as on the TollBit page. */
@@ -601,33 +565,5 @@ const MORE = [
 	:global(#oauth .split > div:last-child) {
 		order: -1;
 	}
-}
-
-.sources {
-	margin-top: 4rem;
-	scroll-margin-top: 5rem;
-}
-.more-in {
-	margin-top: 3rem;
-}
-.end-label {
-	font-size: 0.875rem;
-	font-weight: 600;
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
-	color: var(--lp-label);
-	margin: 0 0 0.75rem;
-}
-.all-sources > summary {
-	cursor: pointer;
-	color: var(--lp-link);
-	font-weight: 600;
-}
-.note {
-	max-width: 52rem;
-	margin-top: 1.25rem;
-	color: var(--lp-muted);
-	font-size: 0.9375rem;
-	line-height: 1.6;
 }
 </style>

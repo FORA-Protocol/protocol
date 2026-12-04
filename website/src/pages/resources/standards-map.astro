@@ -27,7 +27,7 @@ import LinkRow from "../../components/landing/LinkRow.astro";
 import PointList from "../../components/landing/PointList.astro";
 import SectionDivider from "../../components/landing/SectionDivider.astro";
 import SeriesNav from "../../components/landing/SeriesNav.astro";
-import SourceList from "../../components/landing/SourceList.astro";
+import ResourceEnd from "../../components/landing/ResourceEnd.astro";
 import Split from "../../components/landing/Split.astro";
 import StandardsMapTable from "../../components/landing/StandardsMapTable.astro";
 import { ABOUT_FORA, DEFINITIONS } from "../../data/content-marketplaces";
@@ -861,14 +861,7 @@ const SOURCES = [
 
 	<Band tone="near" id="about">
 		<Callout kind="about" points={ABOUT_FORA} columns />
-		<section class="sources" id="sources" aria-labelledby="sources-label">
-			<h2 class="end-label" id="sources-label">Sources</h2>
-			<details class="all-sources" id="all-sources">
-				<summary>All sources</summary>
-				<SourceList groups={SOURCES} compact numbered />
-			</details>
-			<p class="note">Sources are checked on the date of publication.</p>
-		</section>
+		<ResourceEnd groups={SOURCES} />
 		<SeriesNav current={HREF} />
 	</Band>
 
@@ -880,29 +873,6 @@ const SOURCES = [
 		<a href="/publishers/" class="btn btn-ghost">See your offers</a>
 	</ClosingCta>
 </LandingLayout>
-
-<script is:inline>
-// The sources sit in a closed <details>: a citation marker, or a link to
-// #src-N, opens it before the browser scrolls to the entry.
-(function () {
-	var box = document.getElementById("all-sources");
-	if (!box) return;
-	function open() {
-		if (/^#src-\d+$/.test(location.hash) && !box.open) {
-			box.open = true;
-			var el = document.getElementById(location.hash.slice(1));
-			if (el) el.scrollIntoView();
-		}
-	}
-	window.addEventListener("hashchange", open);
-	// A second click on the same marker fires no hashchange.
-	document.addEventListener("click", function (e) {
-		var link = e.target.closest && e.target.closest('a[href^="#src-"]');
-		if (link) box.open = true;
-	});
-	open();
-})();
-</script>
 
 <style>
 /* Prose between components. The same few lines as on the TollBit page. */
@@ -970,30 +940,6 @@ const SOURCES = [
 	line-height: 1.6;
 }
 
-.sources {
-	margin-top: 4rem;
-	scroll-margin-top: 5rem;
-}
-.end-label {
-	font-size: 0.875rem;
-	font-weight: 600;
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
-	color: var(--lp-label);
-	margin: 0 0 0.75rem;
-}
-.all-sources > summary {
-	cursor: pointer;
-	color: var(--lp-link);
-	font-weight: 600;
-}
-.note {
-	max-width: 52rem;
-	margin-top: 1.25rem;
-	color: var(--lp-muted);
-	font-size: 0.9375rem;
-	line-height: 1.6;
-}
 @media (max-width: 560px) {
 	.divider-band {
 		padding: 0 1rem 2.75rem;
