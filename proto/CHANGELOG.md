@@ -48,12 +48,12 @@ literal that sets the offer does not compile, while the zero value, which carrie
 refused by the purchase verbs before sending.
 
 **The SDKs read no environment variable: the SSRF guard is always on and https is the only
-scheme (SDK API additions and deprecations; no wire change).** All three SDKs used to read
+scheme (SDK API additions, deprecations and behaviour changes; no wire change).** All three SDKs used to read
 `SKIP_SSRF`, which dropped the dial-time address guard for the whole process, and
 `ALLOW_INSECURE`, which let the guarded fetches and the offer-derived and delivery legs dial
 plaintext http. Neither is read any more, and a structural test in each SDK, which parses
-its library code with the language's own parser, fails if that code reads the environment
-again. Every guarded fetch refuses a reserved or non-public address and accepts https only.
+its library code with the language's own parser, fails if that code names one of the
+language's environment readers again. Every guarded fetch refuses a reserved or non-public address and accepts https only.
 Every leg also takes the caller's own client or transport and uses it as given: the guard
 and the trust parameter apply only to the clients the SDK builds, and a client the caller
 supplies is the caller's responsibility, SSRF protection included. On the offer-derived RPC
@@ -131,8 +131,8 @@ Added:
   one whose `Location` carries credentials, report `redirect_refused` on those clients, and
   in Go's `SSRFCheckRedirect`. In Python those refusals stay httpx's own errors
   (`RemoteProtocolError`, `TooManyRedirects`, and `RequestError` for credentials), with the
-  refusal as their cause; the scheme refusal of a request or a redirect is the
-  `SchemeRefusedError` the guarded clients raise, `scheme_refused`, on every client.
+  refusal as their cause; the scheme refusal of a request or a redirect is an `SsrfError`
+  that is also a `RefusalError`, `scheme_refused`, on every client.
   The offer-directory fetch reports `port_refused` for its deprecated port argument. The
   Python and TypeScript offer-directory fetches contain every failure of a fetch as `None`
   and `undefined`, so a fetch reports no token there. In
