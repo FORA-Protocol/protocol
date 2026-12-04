@@ -70,7 +70,9 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 		await expect(r.resolve(k.thumbprint, origin.host)).rejects.toBeInstanceOf(DirectoryUnavailable);
 		expect(origin.hits(WBA_DIRECTORY_PATH), "the directory was read").toBeGreaterThan(0);
 	});
+});
 
+describe("createWBAKeyResolver under the Web Bot Auth profile (part 2)", () => {
 	test("never follows a redirect to a directory, whether or not the transport honours the request", async ({
 		keys,
 		origin,
@@ -95,7 +97,9 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 		const ignoring = createWBAKeyResolver({ fetch: following, now: clock().now });
 		await expect(ignoring.resolve(k.thumbprint, origin.host)).rejects.toBeInstanceOf(RedirectRefused);
 	});
+});
 
+describe("createWBAKeyResolver under the Web Bot Auth profile (part 3)", () => {
 	test("resolves each signature in its own signer's directory", async ({ keys, origin, origins, clock }) => {
 		const agentKey = await keys("agent");
 		const brokerKey = await keys("broker");

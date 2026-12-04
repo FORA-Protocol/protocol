@@ -35,13 +35,14 @@ import { thrown } from "./harness/client.ts";
 import { importVerifyKey } from "./harness/keys.ts";
 import { here, sourcesUnder, sourceText } from "./harness/paths.ts";
 import { expect, test } from "./harness/test.ts";
+import { viewAs } from "./harness/view.ts";
 
 type OfferRow = AcceptanceRequester & AcceptanceSigned & { name: string; empty?: string; offer_sig: string };
 type RequestRow = AcceptanceRequester &
 	AcceptanceSigned & { name: string; empty?: string; items: { offer_sig: string; exchange: string }[] };
 
 const offers = acceptanceVectors as { vectors: OfferRow[]; refused: OfferRow[] };
-const requests = requestVectors as unknown as { vectors: RequestRow[]; refused: RequestRow[] };
+const requests = viewAs<{ vectors: RequestRow[]; refused: RequestRow[] }>(requestVectors);
 
 const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 
@@ -135,31 +136,35 @@ describe("every other refusal is the signers'", () => {
 	});
 });
 
+// An import is checked by the module it resolves to, the way the compiler resolves it
+// under this package's tsconfig, as the Go and Python guards read imports with their
+// languages' parsers. So an extensionless or .js specifier, the package's own name and
+// a literal import() are all caught, and a comment or a string that merely names the
+// module is not. Only an import() of a computed string is beyond a static check.
+const root = here("..");
+
+const tsconfig = ts.parseJsonConfigFileContent(
+	ts.readConfigFile(join(root, "tsconfig.json"), ts.sys.readFile).config,
+	ts.sys,
+	root,
+);
+
+const testing = join(root, "src", "testing.ts");
+
+const renderer = join(root, "src", "acceptance-render.ts");
+
+/** Whether source, written as file, imports module (an absolute path). */
+const imports = (file: string, source: string, module: string): boolean =>
+	ts.preProcessFile(source, true, true).importedFiles.some(({ fileName }) => {
+		const resolved = ts.resolveModuleName(fileName, file, tsconfig.options, ts.sys).resolvedModule;
+		return resolved !== undefined && resolve(resolved.resolvedFileName) === module;
+	});
+
+const files = ["src", "core", "client", "resolvers", "hono"].flatMap(sourcesUnder);
+
+const importsOf = (file: string, module: string): boolean => imports(join(root, file), sourceText(file), module);
+
 describe("the test signers stay out of the SDK", () => {
-	// An import is checked by the module it resolves to, the way the compiler resolves it
-	// under this package's tsconfig, as the Go and Python guards read imports with their
-	// languages' parsers. So an extensionless or .js specifier, the package's own name and
-	// a literal import() are all caught, and a comment or a string that merely names the
-	// module is not. Only an import() of a computed string is beyond a static check.
-	const root = here("..");
-	const tsconfig = ts.parseJsonConfigFileContent(
-		ts.readConfigFile(join(root, "tsconfig.json"), ts.sys.readFile).config,
-		ts.sys,
-		root,
-	);
-	const testing = join(root, "src", "testing.ts");
-	const renderer = join(root, "src", "acceptance-render.ts");
-
-	/** Whether source, written as file, imports module (an absolute path). */
-	const imports = (file: string, source: string, module: string): boolean =>
-		ts.preProcessFile(source, true, true).importedFiles.some(({ fileName }) => {
-			const resolved = ts.resolveModuleName(fileName, file, tsconfig.options, ts.sys).resolvedModule;
-			return resolved !== undefined && resolve(resolved.resolvedFileName) === module;
-		});
-
-	const files = ["src", "core", "client", "resolvers", "hono"].flatMap(sourcesUnder);
-	const importsOf = (file: string, module: string): boolean => imports(join(root, file), sourceText(file), module);
-
 	test("no source file imports ./testing", () => {
 		expect(tsconfig.errors).toEqual([]);
 		expect(files.length).toBeGreaterThan(0);
@@ -172,39 +177,39 @@ describe("the test signers stay out of the SDK", () => {
 			join("src", "testing.ts"),
 		]);
 	});
+});
 
-	describe("the check itself", () => {
-		const inSrc = join(root, "src", "probe.ts");
-		const inClient = join(root, "client", "probe.ts");
-		const bt = "`";
+describe("the check itself", () => {
+	const inSrc = join(root, "src", "probe.ts");
+	const inClient = join(root, "client", "probe.ts");
+	const bt = "`";
 
-		test.each([
-			["an extensionless specifier", inSrc, `import { a } from "./testing";`],
-			["a .js specifier", inSrc, `import { a } from "./testing.js";`],
-			["a .ts specifier", inSrc, `import { a } from "./testing.ts";`],
-			["a path from another directory", inClient, `import { a } from "../src/testing";`],
-			["a re-export", inSrc, `export * from "./testing.ts";`],
-			["a side-effect import", inSrc, `import "./testing.ts";`],
-			["a dynamic import", inSrc, `const m = await import("./testing.ts");`],
-			["a dynamic import of a template literal", inSrc, `const m = await import(${bt}./testing.ts${bt});`],
-			["a type-only import", inSrc, `import type { A } from "./testing.ts";`],
-			["the package's own name", inSrc, `import { a } from "@fora-protocol/sdk-l1/testing";`],
-		])("catches %s", (_, file, source) => {
-			expect(imports(file, source, testing)).toBe(true);
-		});
+	test.each([
+		["an extensionless specifier", inSrc, `import { a } from "./testing";`],
+		["a .js specifier", inSrc, `import { a } from "./testing.js";`],
+		["a .ts specifier", inSrc, `import { a } from "./testing.ts";`],
+		["a path from another directory", inClient, `import { a } from "../src/testing";`],
+		["a re-export", inSrc, `export * from "./testing.ts";`],
+		["a side-effect import", inSrc, `import "./testing.ts";`],
+		["a dynamic import", inSrc, `const m = await import("./testing.ts");`],
+		["a dynamic import of a template literal", inSrc, `const m = await import(${bt}./testing.ts${bt});`],
+		["a type-only import", inSrc, `import type { A } from "./testing.ts";`],
+		["the package's own name", inSrc, `import { a } from "@fora-protocol/sdk-l1/testing";`],
+	])("catches %s", (_, file, source) => {
+		expect(imports(file, source, testing)).toBe(true);
+	});
 
-		test.each([
-			["a line comment", `// import { a } from "./testing.ts";`],
-			["a block comment", `/* import { a } from "./testing.ts"; */`],
-			["a string", `const s = "./testing.ts";`],
-			["the protocol's signers", `import { a } from "./acceptance.ts";`],
-			["a dependency", `import { describe } from "vitest";`],
-		])("ignores %s", (_, source) => {
-			expect(imports(inSrc, source, testing)).toBe(false);
-		});
+	test.each([
+		["a line comment", `// import { a } from "./testing.ts";`],
+		["a block comment", `/* import { a } from "./testing.ts"; */`],
+		["a string", `const s = "./testing.ts";`],
+		["the protocol's signers", `import { a } from "./acceptance.ts";`],
+		["a dependency", `import { describe } from "vitest";`],
+	])("ignores %s", (_, source) => {
+		expect(imports(inSrc, source, testing)).toBe(false);
+	});
 
-		test("catches an extensionless import of the shared renderer", () => {
-			expect(imports(inClient, `import { r } from "../src/acceptance-render";`, renderer)).toBe(true);
-		});
+	test("catches an extensionless import of the shared renderer", () => {
+		expect(imports(inClient, `import { r } from "../src/acceptance-render";`, renderer)).toBe(true);
 	});
 });

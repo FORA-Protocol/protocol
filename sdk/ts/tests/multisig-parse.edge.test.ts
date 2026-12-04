@@ -21,6 +21,7 @@
 import { describe } from "vitest";
 import { algAccepted, parseSignatureHeaders, rawInnerByLabel, splitTopLevelMembers } from "../core/multisig-parse.ts";
 import { expect, test } from "./harness/test.ts";
+import { present } from "./harness/view.ts";
 
 describe("sdk/ts multi-member Signature-Input parse edges", () => {
 	test("splits on top-level commas into one member per label", () => {
@@ -67,7 +68,9 @@ describe("sdk/ts multi-member Signature-Input parse edges", () => {
 		const malformed = 'sig1=("@method" "@target-uri";keyid="agent.v1"';
 		expect(parseSignatureHeaders(malformed, "sig1=:AAAA:")).toEqual({ ok: false, refusal: { kind: "malformed" } });
 	});
+});
 
+describe("sdk/ts multi-member Signature-Input parse edges (part 2)", () => {
 	test("parses a quoted comma and an escaped quote inside a keyid into the right labels", () => {
 		const input = 'sig1=("@method");created=1;keyid="a\\",b", sig2=("@method";key="x");keyid="c,d"';
 		const parsed = parseSignatureHeaders(input, "sig1=:AAAA:, sig2=:AAAA:");
@@ -109,7 +112,9 @@ describe("sdk/ts multi-member Signature-Input parse edges", () => {
 			refusal: { kind: "unsigned" },
 		});
 	});
+});
 
+describe("sdk/ts multi-member Signature-Input parse edges (part 3)", () => {
 	// An absent alg is accepted, because the Ed25519 key decides the algorithm; an alg
 	// that is present must name ed25519, so an empty one is refused.
 	test("tells an absent alg from an empty one, and accepts only absent or ed25519", () => {
@@ -123,7 +128,7 @@ describe("sdk/ts multi-member Signature-Input parse edges", () => {
 			const parsed = parseSignatureHeaders(`sig1=("@method");keyid="k"${params}`, "sig1=:AAAA:");
 			if (!parsed.ok) throw new Error(`parse failed: ${params}`);
 			expect(parsed.value[0]?.alg, params).toBe(alg);
-			expect(algAccepted(parsed.value[0]!), params).toBe(accepted);
+			expect(algAccepted(present(parsed.value[0], "the parsed signature")), params).toBe(accepted);
 		}
 	});
 });

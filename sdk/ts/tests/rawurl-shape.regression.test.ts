@@ -38,6 +38,7 @@ import { verifyEd25519SignedUrl } from "../src/verify.ts";
 import { importVerifyKey } from "./harness/keys.ts";
 import { headersFor, signedUrlDepsUnder, verifySignedUrlUnder } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
+import { present, viewAs } from "./harness/view.ts";
 
 // A "tricky" URL whose WHATWG-normalized form differs from its verbatim bytes:
 // mixed-case host, explicit default :443, and a %20 in the path. If the SDK ever
@@ -73,7 +74,7 @@ describe("signed-URL verify accepts a Fastly-like URL-like object (verbatim byte
 		// The URL-OBJECT shape MUST reach the identical verdict. On a revert of the
 		// boundary coercion, canonicalUrl's string ops throw on this non-string input.
 		const deps = signedUrlDepsUnder("k1", pub, NOW_SEC * 1000);
-		const objectResult = await verifyEd25519SignedUrl(new FastlyLikeUrl(signed) as unknown as string, deps);
+		const objectResult = await verifyEd25519SignedUrl(viewAs<string>(new FastlyLikeUrl(signed)), deps);
 		expect(objectResult).toEqual(stringResult);
 		expect(objectResult.valid).toBe(true);
 	});
@@ -113,14 +114,16 @@ describe("delivery-proof verify accepts a Fastly-like URL-like object (verbatim 
 
 		const objectResult = await verifyAgentBinding({
 			...base_input,
-			url: new FastlyLikeUrl(url) as unknown as string,
+			url: viewAs<string>(new FastlyLikeUrl(url)),
 		});
 		expect(objectResult.ok).toBe(true);
 
 		// Both faces reconstructed the SAME @target-uri bytes. On a revert of the pop
 		// boundary coercion, the object shape's template-literal @target-uri diverges.
 		expect(captured).toHaveLength(2);
-		expect(Array.from(captured[1]!)).toEqual(Array.from(captured[0]!));
+		expect(Array.from(present(captured[1], "the second message"))).toEqual(
+			Array.from(present(captured[0], "the first message")),
+		);
 	});
 });
 
@@ -140,7 +143,7 @@ describe("signed-URL SIGN accepts a Fastly-like URL-like object (verbatim bytes 
 		const fromString = await signEd25519SignedUrl(TRICKY_PREFIX, params, priv);
 		// On a revert of the signurl boundary coercion, canonicalUrl's indexOf/slice
 		// throw on this non-string source.
-		const fromObject = await signEd25519SignedUrl(new FastlyLikeUrl(TRICKY_PREFIX) as unknown as string, params, priv);
+		const fromObject = await signEd25519SignedUrl(viewAs<string>(new FastlyLikeUrl(TRICKY_PREFIX)), params, priv);
 		expect(fromObject).toBe(fromString);
 	});
 });
@@ -182,7 +185,7 @@ describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => 
 
 		const objectVerdict = await verifyRequestServer({
 			...base,
-			url: new FastlyLikeUrl(url) as unknown as string,
+			url: viewAs<string>(new FastlyLikeUrl(url)),
 		});
 		expect(objectVerdict).toEqual(stringVerdict);
 		expect(objectVerdict.valid).toBe(true);
@@ -200,7 +203,7 @@ describe("inbound delivery-proof SIGN accepts a Fastly-like URL-like object", ()
 
 		const opts = { signatureAgent: agent.directoryUrl, now: clock(NOW_MS).now, ttlSec: 300 };
 		const fromString = await signInbound(kp, url, opts);
-		const fromObject = await signInbound(kp, new FastlyLikeUrl(url) as unknown as string, opts);
+		const fromObject = await signInbound(kp, viewAs<string>(new FastlyLikeUrl(url)), opts);
 
 		// Both signed requests must verify against the SAME verbatim @target-uri.
 		const verifyInput = (headers: Headers) => ({

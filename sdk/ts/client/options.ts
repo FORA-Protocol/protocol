@@ -240,19 +240,22 @@ export function resolve(opts: ClientOptions): Resolved {
 	};
 }
 
+/** Where a verb's call goes and what it expects back. `guarded` picks the leg: the SSRF-guarded
+ * send for an address another party named, the plain send for the configured one. `response`
+ * is the fully-qualified name of the message the answer is, which strict decoding validates. */
+export interface CallTarget {
+	op: string;
+	baseURL: string;
+	service: string;
+	method: string;
+	guarded: boolean;
+	response: string;
+}
+
 // call is the one place a verb reaches the wire, so every leg carries the same header
-// set, the same bound, the same deadline and the same answer checks. `response` is the
-// fully-qualified name of the message the answer is, which strict decoding validates.
-export async function call(
-	r: Resolved,
-	op: string,
-	baseURL: string,
-	service: string,
-	method: string,
-	message: unknown,
-	guarded: boolean,
-	response: string,
-): Promise<unknown> {
+// set, the same bound, the same deadline and the same answer checks.
+export async function call(r: Resolved, target: CallTarget, message: unknown): Promise<unknown> {
+	const { op, baseURL, service, method, guarded, response } = target;
 	const raw = await unaryCall({
 		target: { baseURL, service, method },
 		op,

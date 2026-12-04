@@ -87,7 +87,9 @@ describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does",
 			expect(v.http_status).toBeLessThan(600);
 		}
 	});
+});
 
+describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does (part 2)", () => {
 	for (const v of vectors) {
 		test(`extracts the Go projection: ${v.name}`, () => {
 			const detail = errorDetailFrom(v.envelope);
@@ -132,7 +134,9 @@ describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does",
 			expectRecordedReason(got, v.expect);
 		});
 	}
+});
 
+describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does (part 3)", () => {
 	// The regression itself, stated once in the open rather than only via the corpus. A
 	// snake-only read of this envelope parses successfully and reports no reason — which
 	// is why nothing caught it before the corpus existed. The entry carries no `value`,

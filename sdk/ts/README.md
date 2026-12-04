@@ -132,7 +132,9 @@ reader carries its own message's validator and Zod schema.
 Every transport the SDK builds on Node trusts Node's default certificate store, which the
 runtime extends with `NODE_EXTRA_CA_CERTS` when that is set. The `ca` option, one PEM
 certificate or a list of them, replaces that store with the roots it names, on every leg
-the SDK builds: `guardedFetchFromEnv({ ca })` and `ssrfGuard({ ca })`; the Node entry's
+the SDK builds: `guardedFetchFromEnv({ ca })` (a deprecated name: it reads no
+environment variable, and its address guard and https-only scheme guard are always on)
+and `ssrfGuard({ ca })`; the Node entry's
 readers and resolvers, which pass it to the transport they default to; and
 `ClientOptions.ca`, which the client applies to its home send, its guarded send, its
 default registration-requirements reader and its delivery fetch. A `ca` that names no

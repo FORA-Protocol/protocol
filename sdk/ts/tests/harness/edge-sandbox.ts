@@ -162,7 +162,7 @@ export function workersGlobals(): Record<string, unknown> {
 /** The globals of FASTLY_GLOBAL_NAMES that Node can supply, and no other. Read at the call,
  * as workersGlobals is. */
 export function fastlyGlobals(): Record<string, unknown> {
-	const host = globalThis as unknown as Record<string, unknown>;
+	const host = globalThis as Record<string, unknown>;
 	return Object.fromEntries(FASTLY_GLOBAL_NAMES.filter((name) => name in host).map((name) => [name, host[name]]));
 }
 

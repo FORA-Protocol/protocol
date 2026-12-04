@@ -113,26 +113,23 @@ export function ssrfGuard(trust: TrustOptions = {}): buildConnector.connector {
 	};
 }
 
-/** How a leg's Agent treats the address guard: "guarded" composes it unless the deployment
- * set SKIP_SSRF, "always-guarded" composes it whatever SKIP_SSRF says, and "plain" dials
- * with no address guard. */
-export type DialMode = "plain" | "guarded" | "always-guarded";
+/** How a leg's Agent treats the address guard: "guarded" always composes it, and "plain"
+ * dials with no address guard. */
+export type DialMode = "plain" | "guarded";
 
 /**
  * dialAgent is the undici Agent every leg this SDK builds dials through, so the address
  * guard and the trust roots are decided in one place.
  *
- * A guarded leg composes the SSRF connector over `trust`'s roots; an unguarded leg, or a
- * "guarded" one under SKIP_SSRF, connects with `trust`'s roots alone. "always-guarded" is
- * the WBA key resolver's default, whose host comes from an unauthenticated
- * Signature-Agent and is fetched before any signature is checked, so it keeps the guard
- * as Go's newGuardedWBAClient does. An undici Agent takes no proxy from the environment
+ * A guarded leg composes the SSRF connector over `trust`'s roots, whatever the environment
+ * holds; an unguarded leg connects with `trust`'s roots alone. The WBA key resolver's
+ * default is guarded, because its host comes from an unauthenticated Signature-Agent and
+ * is fetched before any signature is checked. An undici Agent takes no proxy from the environment
  * (only undici's EnvHttpProxyAgent reads HTTP_PROXY and its siblings), so no leg built
  * here is tunnelled through one.
  */
 export function dialAgent(mode: DialMode, trust: TrustOptions = {}): Agent {
-	const guarded = mode === "always-guarded" || (mode === "guarded" && !skipSSRF());
-	return new Agent({ connect: guarded ? ssrfGuard(trust) : tlsSettings(trust) });
+	return new Agent({ connect: mode === "guarded" ? ssrfGuard(trust) : tlsSettings(trust) });
 }
 
 /** A FetchLike over `base`: a read that refuses redirects dials `base`, which follows
@@ -233,8 +230,8 @@ export function undiciHeaderFields(record: Record<string, string | string[] | un
 	return fields;
 }
 
-/** The always-guarded transport over `trust`'s roots, shared when it names none. */
-const wbaTransport = sharedUnlessRoots((trust) => transport(dialAgent("always-guarded", trust), allowedScheme));
+/** The guarded transport over `trust`'s roots, shared when it names none. */
+const wbaTransport = sharedUnlessRoots((trust) => transport(dialAgent("guarded", trust), allowedScheme));
 
 /** The SSRF-guarded default transport, with `trust`'s roots. The directory host is
  * derived from a caller-supplied Signature-Agent and the fetch runs BEFORE the ed25519
@@ -249,38 +246,10 @@ export function guardedFetchFor(trust: TrustOptions): FetchLike {
 	return wbaTransport(trust)();
 }
 
-// ---------------------------------------------------------------------------
-// The ONE env-driven, best-effort guarded fetch factory.
-// ---------------------------------------------------------------------------
-
-/** Read a boolean env flag: true iff the value is "true" (any case) or "1". Every
- * other value (including unset and "0") is false. */
-function envFlag(name: string): boolean {
-	return ["true", "1"].includes((process.env[name] ?? "").toLowerCase());
-}
-
-/** Whether the dial-time address guard is disabled (SKIP_SSRF). Default: off.
- *
- * Exported because the client tier builds its own dispatchers and has to honour the same
- * deployment flag this tier does — Go reads it in NewGuardedTransport and Python in
- * guarded_client, so a TypeScript client that ignored it would be the one place the
- * documented opt-out did nothing. */
-export function skipSSRF(): boolean {
-	return envFlag("SKIP_SSRF");
-}
-
-/** Whether plaintext http is permitted (ALLOW_INSECURE); else https-only. Default: off. */
-function allowInsecure(): boolean {
-	return envFlag("ALLOW_INSECURE");
-}
-
-/** The two-flag scheme decision: https always, http only under ALLOW_INSECURE,
- * everything else denied (a scheme denylist is unwinnable — ftp, telnet, gopher,
- * file, data, …). Case-insensitive. */
+/** The scheme decision: https only, everything else denied (a scheme denylist is
+ * unwinnable — ftp, telnet, gopher, file, data, …). Case-insensitive. */
 export function schemeGuardAllows(scheme: string): boolean {
-	const s = scheme.toLowerCase();
-	if (s === "https") return true;
-	return s === "http" && allowInsecure();
+	return scheme.toLowerCase() === "https";
 }
 
 /**
@@ -311,17 +280,18 @@ export function requireScheme(url: string): void {
 	}
 }
 
-/** The ONE public env-driven best-effort guarded fetch factory — every consumer's
- * fetch for any third-party-influenceable request. Two orthogonal env flags drive
- * it: SKIP_SSRF toggles the dial-time address guard (default: on), ALLOW_INSECURE
- * toggles the scheme guard (default: https-only). There is no deployment-stack
- * allow-list and no config error. Both paths use a per-factory undici Agent, which
+/** The guarded fetch factory — every consumer's fetch for any third-party-influenceable
+ * request. The dial-time address guard and the https-only scheme guard are always on:
+ * no environment variable relaxes either. It uses a per-factory undici Agent, which
  * takes no proxy from the environment, so a proxied CONNECT cannot tunnel a private
- * target past the (guarded) dial guard, and both carry the same request timeout.
- * Returns a FetchLike closing over one dispatcher. */
+ * target past the guarded dial, and it carries the SDK's request timeout. Returns a
+ * FetchLike closing over one dispatcher.
+ *
+ * @deprecated The name is historical: the factory reads no environment variable. */
 export function guardedFetchFromEnv(): FetchLike;
-/** guardedFetchFromEnv, every dial trusting `trust.ca` in place of Node's default roots,
- * whether or not SKIP_SSRF turned the address guard off. */
+/** guardedFetchFromEnv, every dial trusting `trust.ca` in place of Node's default roots.
+ *
+ * @deprecated The name is historical: the factory reads no environment variable. */
 export function guardedFetchFromEnv(trust: TrustOptions): FetchLike;
 export function guardedFetchFromEnv(trust: TrustOptions = {}): FetchLike {
 	return transport(dialAgent("guarded", trust), schemeGuardAllows);

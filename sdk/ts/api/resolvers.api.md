@@ -163,10 +163,10 @@ export interface FetchResponse {
     text(): Promise<string>;
 }
 
-// @public
+// @public @deprecated
 export function guardedFetchFromEnv(): FetchLike;
 
-// @public
+// @public @deprecated
 export function guardedFetchFromEnv(trust: TrustOptions): FetchLike;
 
 // @public

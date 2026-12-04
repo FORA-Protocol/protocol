@@ -177,13 +177,9 @@ function parseBareItem(input: Input): SfBareItem | undefined {
 	return undefined;
 }
 
-function parseNumber(input: Input): SfBareItem | undefined {
-	let sign = 1;
-	if (input.peek() === "-") {
-		sign = -1;
-		input.pos += 1;
-	}
-	if (!isDigit(input.peek())) return undefined;
+// scanDigits reads the digits of a number from `input`, with its "." when it has one, and
+// answers undefined when they exceed RFC 8941's digit counts.
+function scanDigits(input: Input): { num: string; decimal: boolean } | undefined {
 	let num = "";
 	let decimal = false;
 	while (!input.done()) {
@@ -198,9 +194,21 @@ function parseNumber(input: Input): SfBareItem | undefined {
 			break;
 		}
 		input.pos += 1;
-		if (!decimal && num.length > 15) return undefined;
-		if (decimal && num.length > 16) return undefined;
+		if (num.length > (decimal ? 16 : 15)) return undefined;
 	}
+	return { num, decimal };
+}
+
+function parseNumber(input: Input): SfBareItem | undefined {
+	let sign = 1;
+	if (input.peek() === "-") {
+		sign = -1;
+		input.pos += 1;
+	}
+	if (!isDigit(input.peek())) return undefined;
+	const digits = scanDigits(input);
+	if (digits === undefined) return undefined;
+	const { num, decimal } = digits;
 	if (!decimal) return { type: "integer", value: sign * Number(num) };
 	if (num.endsWith(".") || num.length - num.indexOf(".") - 1 > 3) return undefined;
 	return { type: "decimal", value: sign * Number(num) };

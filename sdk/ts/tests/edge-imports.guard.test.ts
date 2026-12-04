@@ -62,6 +62,23 @@ function isNodeOnly(spec: string): boolean {
 	return NODE_BUILTINS.has(spec) || NODE_BUILTINS.has(spec.split("/")[0] as string);
 }
 
+// visit reads one reachable file: the Node-only imports and the Node global it uses, as
+// "file -> specifier", and the relative files it imports, which are reachable too.
+function visit(file: string, source: string): { offenders: string[]; next: string[] } {
+	const name = relative(root, file);
+	const offenders = usesNodeGlobal(source) ? [`${name} -> a Node global`] : [];
+	const next: string[] = [];
+	for (const spec of specifiers(source)) {
+		if (!spec.startsWith(".")) {
+			if (isNodeOnly(spec)) offenders.push(`${name} -> ${spec}`);
+			// JSON modules carry data, not imports.
+		} else if (!spec.endsWith(".json")) {
+			next.push(resolve(dirname(file), spec));
+		}
+	}
+	return { offenders, next };
+}
+
 // walk returns every Node-only import reachable from `entry`, as "file -> specifier",
 // and every reachable file that uses a Node global.
 function walk(entry: string): string[] {
@@ -72,16 +89,9 @@ function walk(entry: string): string[] {
 		const file = queue.pop() as string;
 		if (seen.has(file)) continue;
 		seen.add(file);
-		const source = readFileSync(file, "utf8");
-		if (usesNodeGlobal(source)) offenders.push(`${relative(root, file)} -> a Node global`);
-		for (const spec of specifiers(source)) {
-			if (spec.startsWith(".")) {
-				// JSON modules carry data, not imports.
-				if (!spec.endsWith(".json")) queue.push(resolve(dirname(file), spec));
-			} else if (isNodeOnly(spec)) {
-				offenders.push(`${relative(root, file)} -> ${spec}`);
-			}
-		}
+		const visited = visit(file, readFileSync(file, "utf8"));
+		offenders.push(...visited.offenders);
+		queue.push(...visited.next);
 	}
 	return offenders;
 }
@@ -185,7 +195,9 @@ describe("edge-safe import graph", () => {
 			expect(usesNodeGlobal(src), src).toBe(false);
 		}
 	});
+});
 
+describe("edge-safe import graph (part 2)", () => {
 	test("[meta negative] passes relative imports and edge-safe packages", () => {
 		for (const src of [
 			'import { z } from "zod";',

@@ -9,7 +9,7 @@
 // every signature. Labels carry no meaning.
 //
 // Faces under test:
-//   - core/sign-request.ts::appendSignature — adds a signature with its own label and
+//   - core/sign-append.ts::appendSignature — adds a signature with its own label and
 //     Signature-Agent member WITHOUT disturbing existing ones, covering the last earlier
 //     signature only under coverPrevious;
 //   - core/verify-multisig-request.ts::verifyMultisigRequestServer — the hop budget

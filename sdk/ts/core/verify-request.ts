@@ -266,12 +266,9 @@ export async function verifyParsedSignature(
 	nowSec: number,
 	maxSignatureAge?: number,
 ): Promise<Checked<VerifiedSignature>> {
-	if (!algAccepted(sig)) return refuse({ kind: "unsupported_alg" });
-	if (sig.tag !== WBATag) return refuse({ kind: "tag" });
 	const names = new Set(sig.covered.map((c) => c.name.toLowerCase()));
-	for (const need of REQUIRED_RPC_COMPONENTS) {
-		if (!names.has(need)) return refuse({ kind: "missing_component", component: need });
-	}
+	const uncovered = coverageRefusal(sig, names);
+	if (uncovered !== undefined) return refuse(uncovered);
 	const directory = signatureDirectory(req.header("signature-agent"), sig, sigCount);
 	if (!directory.ok) return directory;
 	// Every field line under the name, joined: a reader taking the first line alone is
@@ -280,31 +277,60 @@ export async function verifyParsedSignature(
 	if (entitlement !== undefined && entitlement !== "" && !names.has(ENTITLEMENT_COVERED)) {
 		return refuse({ kind: "missing_component", component: ENTITLEMENT_COVERED });
 	}
-	if (!sig.created || !sig.expires) return refuse(SIGNATURE);
-	if (sig.expires < nowSec || sig.created > nowSec + MAX_FUTURE_SKEW_SEC) return refuse(SIGNATURE);
-	if (maxSignatureAge !== undefined && maxSignatureAge > 0 && sig.expires - sig.created > maxSignatureAge) {
-		return refuse(SIGNATURE);
-	}
+	if (windowRefused(sig, nowSec, maxSignatureAge)) return refuse(SIGNATURE);
 	if (names.has("content-digest")) {
 		const digest = req.header("content-digest");
 		if (digest === undefined || digest.trim() !== (await contentDigest(req.body))) return refuse(SIGNATURE);
 	}
-	let pub: Uint8Array<ArrayBuffer> | undefined;
-	try {
-		pub = await resolve.resolve(sig.keyid, directory.value);
-	} catch {
-		return refuse(SIGNATURE);
-	}
-	if (pub === undefined || pub.length !== 32) return refuse(SIGNATURE);
-	let base: string;
-	try {
-		base = buildSignatureBase(sig.covered, requestComponentValue(req), sig.rawInner);
-	} catch (err) {
-		if (err instanceof ComponentUnavailable) return refuse(SIGNATURE);
-		throw err;
-	}
+	const pub = await resolvedKey(resolve, sig, directory.value);
+	if (pub === undefined) return refuse(SIGNATURE);
+	const base = signatureBaseOf(req, sig);
+	if (base === undefined) return refuse(SIGNATURE);
 	if (!(await ed25519Verify(pub, sig.signature, utf8Bytes(base)))) return refuse(SIGNATURE);
 	return { ok: true, value: { keyid: sig.keyid, directory: directory.value } };
+}
+
+/** The refusal for a signature whose algorithm, tag or covered set no FORA RPC carries, or undefined. */
+function coverageRefusal(sig: ParsedSignature, names: ReadonlySet<string>): Refusal | undefined {
+	if (!algAccepted(sig)) return { kind: "unsupported_alg" };
+	if (sig.tag !== WBATag) return { kind: "tag" };
+	for (const need of REQUIRED_RPC_COMPONENTS) {
+		if (!names.has(need)) return { kind: "missing_component", component: need };
+	}
+	return undefined;
+}
+
+/** Whether the window a signature declares is refused: absent, past, from the future, or longer than the
+ * age bound (`maxSignatureAge` in seconds, when positive). */
+function windowRefused(sig: ParsedSignature, nowSec: number, maxSignatureAge: number | undefined): boolean {
+	if (!sig.created || !sig.expires) return true;
+	if (sig.expires < nowSec || sig.created > nowSec + MAX_FUTURE_SKEW_SEC) return true;
+	return maxSignatureAge !== undefined && maxSignatureAge > 0 && sig.expires - sig.created > maxSignatureAge;
+}
+
+/** The 32-byte key the signature's directory publishes for its keyid, or undefined when the resolver throws
+ * or answers anything else. */
+async function resolvedKey(
+	resolve: RequestKeyResolver,
+	sig: ParsedSignature,
+	directory: string,
+): Promise<Uint8Array<ArrayBuffer> | undefined> {
+	try {
+		const pub = await resolve.resolve(sig.keyid, directory);
+		return pub?.length === 32 ? pub : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** The signature base rebuilt from the request, or undefined when a covered component is unavailable. */
+function signatureBaseOf(req: VerifiableRequest, sig: ParsedSignature): string | undefined {
+	try {
+		return buildSignatureBase(sig.covered, requestComponentValue(req), sig.rawInner);
+	} catch (err) {
+		if (err instanceof ComponentUnavailable) return undefined;
+		throw err;
+	}
 }
 
 /** finerRefusal is the part of a refusal the public verdict reports beside reason

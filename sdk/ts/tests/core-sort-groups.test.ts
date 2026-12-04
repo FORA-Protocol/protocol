@@ -81,7 +81,9 @@ describe("sdk/ts Verifier.sortGroups keeps the per-URI answer", () => {
 	test("no groups yields no groups", async ({ clock }) => {
 		expect(await verifier("off", clock).sortGroups([])).toEqual([]);
 	});
+});
 
+describe("sdk/ts Verifier.sortGroups keeps the per-URI answer (part 2)", () => {
 	test("the flatteners span groups and ignore the ones that carry nothing", async ({ clock }) => {
 		const result: DiscoveryResult = {
 			groups: await verifier("off", clock).sortGroups([

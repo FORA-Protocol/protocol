@@ -24,6 +24,7 @@ import type { ResponseFetch } from "./harness/loopback.ts";
 import { stalledBody } from "./harness/origin.ts";
 import { here } from "./harness/paths.ts";
 import { expect, test } from "./harness/test.ts";
+import { viewAs } from "./harness/view.ts";
 
 const PROBE = `
 import {
@@ -163,20 +164,21 @@ interface FastlyProbe {
 	readThrough(fetch: ResponseFetch): Promise<string>;
 }
 
+let bundle = "";
+
+beforeAll(async () => {
+	bundle = await bundleProbe(PROBE, FASTLY_CONDITIONS);
+}, 60_000);
+
+// A fresh context per test, made at the call: one made after fakeTimers() runs on
+// the fake timers.
+function fastly(): FastlyProbe {
+	const context = sandbox(fastlyGlobals());
+	vm.runInContext(bundle, context);
+	return viewAs<FastlyProbe>(context);
+}
+
 describe("the edge entry where only Fastly Compute's globals exist", () => {
-	let bundle = "";
-	beforeAll(async () => {
-		bundle = await bundleProbe(PROBE, FASTLY_CONDITIONS);
-	}, 60_000);
-
-	// A fresh context per test, made at the call: one made after fakeTimers() runs on
-	// the fake timers.
-	function fastly(): FastlyProbe {
-		const context = sandbox(fastlyGlobals());
-		vm.runInContext(bundle, context);
-		return context as unknown as FastlyProbe;
-	}
-
 	test("has no AbortController and no AbortSignal, as Fastly Compute has neither", () => {
 		const context = sandbox(fastlyGlobals());
 		expect(vm.runInContext("[typeof AbortController, typeof AbortSignal, typeof ReadableStream].join()", context)).toBe(
@@ -214,7 +216,9 @@ describe("the edge entry where only Fastly Compute's globals exist", () => {
 			redirectsPastCapCalls: MAX_REDIRECTS + 1,
 		});
 	});
+});
 
+describe("the edge entry where only Fastly Compute's globals exist (part 2)", () => {
 	test("ends a read at its deadline with no AbortController, and stops what it was reading", async () => {
 		// Only the timers are faked: the context keeps the real Date, performance and
 		// queueMicrotask, as Fastly's runtime would.

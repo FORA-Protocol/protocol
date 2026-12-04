@@ -140,6 +140,17 @@ async function adminCall<T>(
 		validateRequest(verb.op, sent, verb.request, r.opts.validation ?? "strict");
 		message = sent;
 	}
-	const raw = await call(r, verb.op, baseURL, verb.service, verb.method, message, false, verb.responseName);
+	const raw = await call(
+		r,
+		{
+			op: verb.op,
+			baseURL,
+			service: verb.service,
+			method: verb.method,
+			guarded: false,
+			response: verb.responseName,
+		},
+		message,
+	);
 	return parseMessage<T>(verb.op, raw, verb.response);
 }

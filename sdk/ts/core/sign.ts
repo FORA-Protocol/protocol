@@ -114,19 +114,9 @@ export async function signInbound(kp: CryptoKeyPair, url: string, opts: SignInbo
 	// coercion above so it inspects the bytes that actually get signed — and before
 	// `new Request(target, …)` below, which would otherwise throw an opaque
 	// TypeError instead of naming the reason.
-	// Scanned over the UTF-8 BYTES, not the code points, so the reported offset is
-	// the same number Go's strings.IndexFunc reports for the same input. Which
-	// inputs are refused is unaffected — a control byte is always a single UTF-8
-	// byte — but an unlabelled index under identical wording meant three units.
-	const badAt = new TextEncoder().encode(target).findIndex((b) => b < 0x20 || b === 0x7f);
-	if (badAt !== -1) {
-		throw new TypeError(`target URI carries a control byte at byte ${badAt}`);
-	}
+	refuseControlByte("target URI", target);
 	const method = (opts.method || "GET").toUpperCase();
-	const methodBadAt = new TextEncoder().encode(method).findIndex((b) => b < 0x20 || b === 0x7f);
-	if (methodBadAt !== -1) {
-		throw new TypeError(`method carries a control byte at byte ${methodBadAt}`);
-	}
+	refuseControlByte("method", method);
 
 	const member = signatureAgentMember(POP_LABEL, opts.signatureAgent);
 	const covered = [plain("@method"), plain("@target-uri"), keyed("signature-agent", POP_LABEL)];
@@ -157,6 +147,16 @@ export async function signInbound(kp: CryptoKeyPair, url: string, opts: SignInbo
 	headers.set("signature", `${POP_LABEL}=:${stdBase64(new Uint8Array(sig))}:`);
 
 	return new Request(target, { method, headers });
+}
+
+// refuseControlByte throws a TypeError naming `what` when `value` carries a control byte.
+// Scanned over the UTF-8 BYTES, not the code points, so the reported offset is the same
+// number Go's strings.IndexFunc reports for the same input. Which inputs are refused is
+// unaffected — a control byte is always a single UTF-8 byte — but an unlabelled index
+// under identical wording meant three units.
+function refuseControlByte(what: string, value: string): void {
+	const at = new TextEncoder().encode(value).findIndex((b) => b < 0x20 || b === 0x7f);
+	if (at !== -1) throw new TypeError(`${what} carries a control byte at byte ${at}`);
 }
 
 // checkProofOptions refuses a proof no profile verifier accepts, before anything is

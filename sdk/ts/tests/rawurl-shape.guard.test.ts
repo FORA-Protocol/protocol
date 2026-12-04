@@ -1,6 +1,7 @@
 import { describe } from "vitest";
 import { sourceText } from "./harness/paths.ts";
 import { expect, test } from "./harness/test.ts";
+import { present } from "./harness/view.ts";
 
 // Structural guard for the raw-URL runtime-shape divergence, so a future edit
 // cannot silently re-introduce what the fix removed: a URL-consuming
@@ -12,7 +13,7 @@ import { expect, test } from "./harness/test.ts";
 //
 // SCOPE — every URL-consuming SDK face: the verify faces (src/verify.ts,
 // src/pop.ts), the sign faces (src/signurl.ts, core/sign.ts), and the shared
-// @target-uri sink of the signature base (core/sign-request.ts requestComponentValue,
+// @target-uri sink of the signature base (core/sign-parts.ts requestComponentValue,
 // used by every signer and verifier). signurl.ts:53 canonicalUrl(unsigned) is
 // intentionally NOT guarded: `unsigned` is canonicalUrl's own output, always a
 // primitive string.
@@ -80,7 +81,7 @@ const GUARDS: SiteGuard[] = [
 		required: [/\bopaqueUrl\(\s*url\s*\)/],
 	},
 	{
-		file: "core/sign-request.ts",
+		file: "core/sign-parts.ts",
 		// The shared @target-uri sink (requestComponentValue, used by every signer and
 		// verifier) must coerce req.url, never return it raw.
 		forbidden: [/\breturn\s+req\.url\b/],
@@ -96,7 +97,10 @@ describe("raw-URL runtime-shape structural guard", () => {
 	}
 
 	// --- meta-tests: exercise the detector against synthetic source ----------
-	const popGuard = GUARDS.find((g) => g.file === "src/pop.ts")!;
+	const popGuard = present(
+		GUARDS.find((g) => g.file === "src/pop.ts"),
+		"the guard for src/pop.ts",
+	);
 
 	test("[meta positive] catches the raw input.url disease", () => {
 		const bad = "requestComponentValue({ method: input.method, url: input.url, header })";

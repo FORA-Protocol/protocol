@@ -8,7 +8,7 @@
 // - ssrfGuard(trust): the guarded connector, under the caller's own undici Agent;
 // - readManifest, readWBADirectory, readRevocationList and readLicenseDocument: a
 //   guardedFetchFromEnv built for the read;
-// - createWBAKeyResolver: a guarded transport, guarded even under SKIP_SSRF;
+// - createWBAKeyResolver: a guarded transport, always guarded;
 // - createWellKnownKeyResolver: the unguarded transport for a fixed, operator-chosen URL;
 // - createWellKnownEndpointResolver, createWellKnownRequirementsReader and
 //   createWBAOfferDirectoryFetch: a guardedFetchFromEnv built once per face;

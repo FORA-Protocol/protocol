@@ -223,48 +223,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/client/content.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/client/send.ts, fragment 5e18b0157cbc33f4",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/core/sign-request.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 4c94d872dbfd0dc9",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/core/verifier.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/src/pop.ts, fragment d43ecae545f8fb3d",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/resolvers/wba.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment c4205a6267671fd1",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/src/acceptance.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 50c3a1e668c1a91b",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/src/regschema.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 3b2b8fbb0d111735",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/src/regschema.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment f2422c268dacad6e",
-      "count": 1
-    },
-    {
       "path": "website/plugins/remark-standards.test.mjs",
       "rule": "clone",
       "message": "duplicated in website/plugins/remark-version.test.mjs, fragment 96d86b479594879e",

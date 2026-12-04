@@ -153,7 +153,9 @@ describe("registration-schema parity", () => {
 		expect([...schemaVerdicts]).toEqual(vectors.verdicts);
 		expect([...registrationDataVerdicts]).toEqual(vectors.registration_data_verdicts);
 	});
+});
 
+describe("registration-schema parity (part 2)", () => {
 	test("ships a non-empty case set in every dimension", () => {
 		// Vacuity. If the generator stopped emitting a dimension this suite would run
 		// zero cases for it and pass, which is exactly what the `match` dimension — the
@@ -206,7 +208,9 @@ describe("registration-schema parity", () => {
 	test.each(vectors.pattern.map((v) => [v.name, v] as const))("pattern %s", (_name, v) => {
 		expect(isSafeSchemaPattern(v.pattern)).toBe(v.safe);
 	});
+});
 
+describe("registration-schema parity (part 3)", () => {
 	// The dimension whose absence let a whole class of divergence ship. The other
 	// three record which schemas are ADMITTED; this one records what an admitted
 	// schema then MATCHES, which is where the three engines silently disagreed.
@@ -258,7 +262,9 @@ describe("registration-schema parity", () => {
 			expect(fe.path).not.toContain(sentinel);
 		}
 	});
+});
 
+describe("registration-schema parity (part 4)", () => {
 	// The bounds on a SUBMITTED payload, which are the other half of the resource story:
 	// the schema's caps bound the schema, and validation cost is the schema's cost
 	// multiplied by the elements in the payload. The boundary cases pin the UNIT —

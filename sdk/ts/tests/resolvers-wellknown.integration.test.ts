@@ -87,7 +87,9 @@ describe("createWellKnownKeyResolver", () => {
 		// a composite would treat as "unknown key, fall through".
 		await expect(r.resolve("ex.v1")).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
+});
 
+describe("createWellKnownKeyResolver (part 2)", () => {
 	test("coalesces a concurrent burst of cold resolves into a single JWKS fetch", async ({ keys, origin, clock }) => {
 		// Single-flight parity (Core Invariant: same shape in Go/Python/TS). The
 		// resolver's `inflight` guard collapses a concurrent burst of cold resolves
@@ -122,7 +124,9 @@ describe("createWellKnownKeyResolver", () => {
 			expect(await r.resolve("ex.v1"), verMember).toEqual(k.pub);
 		}
 	});
+});
 
+describe("createWellKnownKeyResolver (part 3)", () => {
 	test("skips malformed JWKS entries (missing kid / non-Ed25519 / bad-length x) and resolves survivors", async ({
 		keys,
 		origin,
@@ -200,7 +204,9 @@ describe("createWellKnownEndpointResolver", () => {
 		const r = createWellKnownEndpointResolver({ ca: origin.trust });
 		await expect(r.resolveEndpoint(origin.host)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
+});
 
+describe("createWellKnownEndpointResolver (part 2)", () => {
 	test("refuses a non-string ver as a verdict, not a decode failure", async ({ origin }) => {
 		// A `ver` that is not a JSON string is refused as absent — a VERDICT, the
 		// answer Go and Python give — not a DirectoryUnavailable the client would retry.
@@ -247,7 +253,9 @@ describe("createWellKnownEndpointResolver", () => {
 			await expect(r.resolveEndpoint(origin.host)).rejects.toBeInstanceOf(EndpointRefused);
 		}
 	});
+});
 
+describe("createWellKnownEndpointResolver (part 3)", () => {
 	test("does not cache a refused endpoint", async ({ origin }) => {
 		origin.manifest(manifest("https://cdn.other.example/fora.v1.ExchangeService"));
 		const r = createWellKnownEndpointResolver({ ttlMs: HOUR_MS, ca: origin.trust });

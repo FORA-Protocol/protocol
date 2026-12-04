@@ -25,7 +25,14 @@ import {
 	verifiableRequest,
 	verifyParsedSignature,
 } from "./verify-request.ts";
-import { acceptSignatureFor, componentParam, coversComponent, keyed, type Refusal } from "./wba.ts";
+import {
+	acceptSignatureFor,
+	type CoveredComponent,
+	componentParam,
+	coversComponent,
+	keyed,
+	type Refusal,
+} from "./wba.ts";
 
 export type { ParsedSignature } from "./multisig-parse.ts";
 
@@ -100,18 +107,23 @@ function rejected(reason: MultisigRejectReason, refusal?: Refusal): MultisigVeri
  */
 export function enforceEarlierCoverage(sigs: readonly ParsedSignature[]): boolean {
 	const position = new Map(sigs.map((s, i) => [s.label, i] as const));
-	for (let i = 0; i < sigs.length; i += 1) {
-		const sig = sigs[i] as ParsedSignature;
-		for (const c of sig.covered) {
-			const name = c.name.toLowerCase();
-			if (name !== "signature" && name !== "signature-input") continue;
-			const key = componentParam(c, "key");
-			const at = key === undefined ? undefined : position.get(key);
-			if (key === undefined || key === "" || at === undefined || at >= i) return false;
-			if (name === "signature" && !coversEarlierFully(sig, sigs[at] as ParsedSignature)) return false;
-		}
-	}
-	return true;
+	return sigs.every((sig, i) => sig.covered.every((c) => coversLegally(c, sigs, i, position)));
+}
+
+// coversLegally reports whether component `c`, covered by the signature at `i`, is not a
+// reference to a signature, or names one that appears earlier and is covered completely.
+function coversLegally(
+	c: CoveredComponent,
+	sigs: readonly ParsedSignature[],
+	i: number,
+	position: ReadonlyMap<string, number>,
+): boolean {
+	const name = c.name.toLowerCase();
+	if (name !== "signature" && name !== "signature-input") return true;
+	const key = componentParam(c, "key");
+	const at = key === undefined ? undefined : position.get(key);
+	if (key === undefined || key === "" || at === undefined || at >= i) return false;
+	return name !== "signature" || coversEarlierFully(sigs[i] as ParsedSignature, sigs[at] as ParsedSignature);
 }
 
 // coversEarlierFully reports whether sig, which covers prev's Signature member, also

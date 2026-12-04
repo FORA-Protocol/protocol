@@ -31,12 +31,19 @@ type AcceptanceVector = {
 	seed_hex: string; // 32-byte Ed25519 seed the oracle signed with
 };
 
-describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical)", () => {
-	const doc = acceptanceVectors as {
-		canonicalization: string;
-		vectors: AcceptanceVector[];
-	};
+const doc = acceptanceVectors as {
+	canonicalization: string;
+	vectors: AcceptanceVector[];
+};
 
+// An acceptance must name its requester: Requester.id and Requester.domain are both
+// REQUIRED. The oracle records one acceptance per requester field left empty, with the
+// bytes and raw signature a signer WITHOUT that check would produce. The canonicalizer
+// and the signer throw, and the verifier answers false although that signature
+// verifies over those bytes.
+const refused = (acceptanceVectors as { refused: (AcceptanceVector & { empty: string })[] }).refused;
+
+describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical)", () => {
 	test("vector matrix is JCS-canonicalized and non-empty", () => {
 		expect(doc.canonicalization).toBe("jcs");
 		expect(doc.vectors.length).toBeGreaterThan(0);
@@ -68,13 +75,6 @@ describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical)"
 		});
 	}
 
-	// An acceptance must name its requester: Requester.id and Requester.domain are both
-	// REQUIRED. The oracle records one acceptance per requester field left empty, with the
-	// bytes and raw signature a signer WITHOUT that check would produce. The canonicalizer
-	// and the signer throw, and the verifier answers false although that signature
-	// verifies over those bytes.
-	const refused = (acceptanceVectors as { refused: (AcceptanceVector & { empty: string })[] }).refused;
-
 	test("refused vectors cover each requester field", () => {
 		expect(refused.map((v) => v.empty).sort()).toEqual(["requester_domain", "requester_id"]);
 	});
@@ -94,7 +94,9 @@ describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical)"
 			expect(await verifyOfferAcceptance(input, v.signature_hex, pub)).toBe(false);
 		});
 	}
+});
 
+describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical) (part 2)", () => {
 	test("an unsigned offer (empty offer_sig) is rejected fail-closed", () => {
 		expect(() =>
 			acceptancePayload({

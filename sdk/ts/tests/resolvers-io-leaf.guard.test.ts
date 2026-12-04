@@ -59,7 +59,7 @@ describe("resolver IO-leaf structural guard", () => {
 	});
 
 	test("the resolvers reuse the pure-tree primitives (one-directional dependency)", () => {
-		const wba = sourceText("resolvers/wba.ts");
+		const wba = sourceText("resolvers/wba-keys.ts");
 		expect(/from\s+["'][^"']*\/src\/thumbprint/.test(wba)).toBe(true);
 		const jwks = sourceText("resolvers/jwks.ts");
 		expect(/from\s+["'][^"']*\/src\/base64url/.test(jwks)).toBe(true);
