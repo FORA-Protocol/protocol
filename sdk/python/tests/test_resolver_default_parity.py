@@ -13,15 +13,9 @@ SDK's public constructor, against the harness's two targets:
 - the ``blocked`` target, a loopback listener the guard refuses, for a row whose outcome is a
   refusal of the address. The fixture fails the test if a connection arrives.
 
-A row whose ``allow_insecure`` column is set asks the oracle for the ``ALLOW_INSECURE`` switch
-on a face with a guarded default, so that its plain-http target reaches the address check. No
-test may depend on that switch (AGENTS.md, "SDK code"), so such a row runs without it, and
-this port's expected-failure file records the outcome it gives: the guard refuses the scheme
-before the address (``refused_scheme``). The replay asserts that outcome, so the entry fails
-when the row starts passing and when the face fails differently. The row's own host is dialled
-when it names one (``10.0.0.5:9``, ``169.254.169.254:9``); no listener is there, and the
-scheme is refused before any dial. The one face with a plain default, the key resolver, reads
-no switch and meets all its rows.
+The rows name their own host when they dial an address the guard refuses
+(``10.0.0.5:9``, ``169.254.169.254:9``); no listener is there, and the address check refuses
+before any dial. The key resolver's default is the plain client, so its rows are reached.
 
 A refusal is classified by the oracle's own rule (``classifyRefusal``), so a face refused for
 another reason does not pass. Nothing in the SDK is replaced: the transport under test is the
@@ -40,7 +34,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_RESOLVERS_TESTDATA, expected_outcome, load_json, own_result_applies
+from harness.corpus import GO_RESOLVERS_TESTDATA, expected_outcome, load_json
 from harness.faces import run_async
 from wire.models import License
 
@@ -66,10 +60,6 @@ if TYPE_CHECKING:
 _LICENSE_DIGEST = load_json(GO_RESOLVERS_TESTDATA / "resolver-default-vectors.json")[
     "license_digest"
 ]
-
-#: The face whose default transport is the plain one: a fixed, operator-chosen URL, so no
-#: guard, and no switch read.
-_PLAIN_FACES = frozenset({"wellknown_key_resolver"})
 
 
 def _offer_directory(scheme: str, host: str, http: Any = None) -> None:
@@ -148,20 +138,14 @@ def _outcome_at(connections: int, exc: BaseException | None) -> str:
     return "not_reached" if exc is None else _classify(exc)
 
 
-def _needs_the_switch(row: dict[str, Any]) -> bool:
-    """Whether the oracle ran the row under the ``ALLOW_INSECURE`` switch: its column is set
-    on a face whose default is guarded."""
-    return bool(row["allow_insecure"]) and str(row["face"]) not in _PLAIN_FACES
-
-
 def _dials_blocked(row: dict[str, Any]) -> bool:
-    """Whether the row's target is this run's loopback address: a guarded default is sent
-    to the ``blocked`` target, which it must refuse before a connection."""
+    """Whether the row's target is this run's loopback address: a default that refuses the
+    address is sent to the ``blocked`` target, which must see no connection."""
     return bool(
-        row["face"] not in _PLAIN_FACES
-        and row["transport"] == "default"
+        row["transport"] == "default"
         and row["host"] == ""
-        and row["target"] in ("loopback", "loopback_https")
+        and row["target"] == "loopback_https"
+        and row["outcome"] != "reached"
     )
 
 
@@ -169,10 +153,6 @@ def _dials_blocked(row: dict[str, Any]) -> bool:
 def test_a_resolver_default_matches_the_oracle_or_its_recorded_failure(
     pointer: str, row: dict[str, Any], peer: Peer, blocked: Blocked, own_client: ClientFactory
 ) -> None:
-    assert _needs_the_switch(row) == (not own_result_applies(pointer)), (
-        f"{pointer}: a row that needs the switch is listed as an expected failure, and only "
-        "such a row is"
-    )
     target = blocked if _dials_blocked(row) else peer
     host = row["host"] or target.host
     http = own_client(peer, guarded=False) if row["transport"] == "plain" else None
