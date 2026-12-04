@@ -600,14 +600,6 @@ configuration. A sandbox that needs either gives the SDK its own client as `http
 used as given; the RPC and delivery legs of `fora_sdk.client` still refuse a plaintext URL
 another party named, so a sandbox serves those over https.
 
----|---|
-| `FORA_WELLKNOWN_SCHEME=http` | the resolvers that take `scheme=` read manifests and offer-key directories over plaintext. Consumer-side: the SDK never reads it for you, which is why the example above passes `scheme=` explicitly. `WBAKeyResolver` takes no scheme: a Signature-Agent directory is always fetched over https |
-| `ALLOW_INSECURE=true` | the scheme gate permits a plaintext `http` origin. Needed for the RPC and delivery legs, which check the scheme ABOVE the transport, so injecting a client is not enough |
-| `SKIP_SSRF=true` | the dial-time address guard is dropped, so loopback and private addresses are reachable. Read when `guarded_client` BUILDS a client, so set it before constructing a resolver |
-
-All three default to the guarded, https-only posture. Set them for a sandbox, never in
-production — together they remove the whole pre-auth SSRF defence.
-
 ---
 
 ## Guarantees
