@@ -1738,14 +1738,14 @@ func CheckRegistrationData(data map[string]any) RegistrationDataVerdict {
 // as the strings "NaN", "Infinity" and "-Infinity", which a payload may legitimately
 // carry, and renders an unset kind as nil, which is also what a real JSON null gives.
 //
-// The contract fixes no order between the four bounds, but two steps here depend on
-// another, as RegisterRequest.registration_data states:
+// The contract fixes no order between the four bounds. Two steps here depend on another,
+// for the reasons RegisterRequest.registration_data gives:
 //
-//	depth is known before the payload is converted, on the raw Struct, so that a
-//	payload already known to be too deep is never converted at all. AsMap walks the
-//	whole payload RECURSIVELY, and refusing first skips that work: the binary decoder
-//	admits nesting far past this bound, so the payloads this skips are ones that
-//	really do arrive over the wire, not only ones built in memory;
+//	depth is known before AsMap converts the raw Struct, because converting is the first
+//	step of canonicalising here, and the contract canonicalises only within the depth
+//	bound. AsMap walks the whole payload RECURSIVELY, and refusing first skips that work:
+//	the binary decoder admits nesting far past this bound, so the payloads this skips are
+//	ones that really do arrive over the wire, not only ones built in memory;
 //
 //	the byte bound is measured only on a payload that passed the no-JSON-form check,
 //	because it is defined as the length of the canonical encoding, and a payload with
