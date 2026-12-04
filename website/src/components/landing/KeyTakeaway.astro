@@ -9,13 +9,14 @@ import Callout from "./Callout.astro";
 </Callout>
 
 <style>
-/* Callout sets the body's paragraphs at 1.0625rem with selectors of its own
-   (.callout--takeaway .body p); naming both classes here outranks them. */
-:global(.callout--takeaway .body) .takeaway {
-	font-size: clamp(1.25rem, 2.2vw, 1.5rem);
-	line-height: 1.45;
-	color: var(--lp-heading);
+.takeaway {
 	font-weight: 500;
 	letter-spacing: -0.01em;
+}
+/* Callout sets the body's paragraphs at 1.0625rem with selectors of its own
+   (.callout--takeaway .body p); naming both classes here outranks that size. Its line
+   height and colour stay. */
+:global(.callout--takeaway .body) .takeaway {
+	font-size: clamp(1.25rem, 2.2vw, 1.5rem);
 }
 </style>

@@ -18,20 +18,19 @@
 import AudienceHero from "../../components/landing/AudienceHero.astro";
 import Band from "../../components/landing/Band.astro";
 import Callout from "../../components/landing/Callout.astro";
-import ClosingCta from "../../components/landing/ClosingCta.astro";
 import FaqGrid from "../../components/landing/FaqGrid.astro";
 import Figure from "../../components/landing/Figure.astro";
+import IdentityEnd from "../../components/landing/IdentityEnd.astro";
 import KeyFacts from "../../components/landing/KeyFacts.astro";
 import KeyTakeaway from "../../components/landing/KeyTakeaway.astro";
 import LinkRow from "../../components/landing/LinkRow.astro";
 import PointList from "../../components/landing/PointList.astro";
 import PullQuote from "../../components/landing/PullQuote.astro";
-import ResourceEnd from "../../components/landing/ResourceEnd.astro";
 import ResourceTable from "../../components/landing/ResourceTable.astro";
 import Split from "../../components/landing/Split.astro";
 import StepList from "../../components/landing/StepList.astro";
 import WebBotAuthDetail from "../../components/landing/WebBotAuthDetail.astro";
-import { ABOUT_FORA, DEFINITIONS, SEARCH_FORA, TAGLINE } from "../../data/content-marketplaces";
+import { DEFINITIONS, SEARCH_FORA } from "../../data/content-marketplaces";
 import { resourceUpdated } from "../../data/resources";
 import {
 	ASK_CDN,
@@ -54,6 +53,7 @@ import {
 } from "../../data/web-bot-auth";
 import { SOURCES } from "../../data/web-bot-auth-sources";
 import LandingLayout from "../../layouts/LandingLayout.astro";
+import "../../styles/resource-prose.css";
 import { cites, link } from "../../lib/resource-markup";
 
 // Short names for the copy in the template below.
@@ -89,15 +89,15 @@ const h = cites;
 			<div slot="aside"><Callout kind="define" {...KEY_DIRECTORY} /></div>
 		</Split>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('Only requests are signed. Your site answers as usual, and the one reply Web Bot Auth signs is the key directory itself [1]. FORA uses the same keys for two more signatures: the Exchange signs each offer, and the agent signs the offer it accepts, so neither the price nor the acceptance can change on the way [5, 6].')}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('A valid signature proves that much. In the draft\'s words, it "says nothing about who operates the Agent, whether the Agent is benign, or whether the request is authorized" [1]. Those are yours to decide.')}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('The draft comes from the IETF, the body that writes the internet\'s protocols. Its working group adopted it as the starting point on September 1, 2026, and it stays a draft until the group finishes it [3].')}
 		/>
 	</Band>
@@ -126,7 +126,7 @@ const h = cites;
 			cols={['Who', 'What signs', 'Status', 'How you can tell']}
 			rows={SIGNERS}
 		/>
-		<p class="prose" set:html={NON_SIGNERS} />
+		<p class="res-prose" set:html={NON_SIGNERS} />
 		<div class="facts"><KeyFacts items={KEY_FACTS} /></div>
 	</Band>
 
@@ -134,19 +134,19 @@ const h = cites;
 		<Split aside="400px">
 			<div>
 				<p
-					class="prose"
+					class="res-prose"
 					set:html={h('The key directory itself is signed, once with each key it lists. Cloudflare\'s reason: it "ensures no one else can mirror your directory and attempt to register on your behalf". Cloudflare requires it before it registers a directory, and so does FORA [5, 12].')}
 				/>
 				<p
-					class="prose"
+					class="res-prose"
 					set:html={h('Verifiers differ on when they read the directory. Cloudflare checks signatures only against keys registered with it in advance: the operator submits its directory through Cloudflare\'s bot submission form, and a signature from a key Cloudflare doesn\'t know gets a 401 [12]. Holding the keys beforehand means nothing is fetched while a request waits. The draft also lets a verifier fetch the directory when a signature arrives, and FORA does: an agent registers with no one, and FORA caches the keys it fetches [1, 5].')}
 				/>
 				<p
-					class="prose"
+					class="res-prose"
 					set:html={h('Rotation is built in. The agent adds a new key next to the old one, starts signing with it, and removes the old key once it expires. Sites that knew the agent before still recognize it, with no third party involved [1].')}
 				/>
 				<p
-					class="prose"
+					class="res-prose"
 					set:html={h('Revocation is not: "This document defines no revocation" [1]. If a key is stolen, whoever holds it can pass as the agent and buy or read whatever you allow it. The agent removes the key from its directory, but your CDN keeps trusting its cached copy until that expires, a day in the draft\'s example, and the standard has no faster way to tell you [1]. FORA adds one: a directory can name a revocation list, and FORA\'s checks read it every five minutes [5].')}
 				/>
 			</div>
@@ -162,7 +162,7 @@ const h = cites;
 
 	<Band tone="light" id="ask" label="What to ask" title="What to ask your CDN and your team">
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('Your site doesn\'t have to sign anything. It can check signatures itself or leave that to the CDN or bot vendor in front of it [1].')}
 		/>
 		<h3 class="sub-h">Ask your CDN or bot vendor</h3>
@@ -175,16 +175,16 @@ const h = cites;
 	<Band id="allow" label="Access" title="Choosing which agents you sell to">
 		<Split aside="400px">
 			<div>
-				<p class="prose"
+				<p class="res-prose"
 					>Your readers and search crawlers reach your open pages as before. What follows is only for the pages you sell
 					access to.</p
 				>
 				<p
-					class="prose"
+					class="res-prose"
 					set:html={h('Once a domain is verified, you can decide by it. The draft says sites "can log, rate limit, allowlist, or block the URL the way they do IP addresses and User-Agent today" [1]. So keep a list of the domains you want to sell to. A request whose signature fails gets nothing on those pages, and so does a domain your list doesn\'t name.')}
 				/>
 				<p
-					class="prose"
+					class="res-prose"
 					set:html={h('You can keep the list yourself or start from a vendor\'s. In Cloudflare\'s dashboard you set an action for Search, Agent and Training traffic, and for "the top Personal Agents" [32]. The bots come from Cloudflare\'s own reviewed registry [25]. A registry draft from Cloudflare and Amazon also defines a shared list, plain text with one URL per line, that a site "MAY manually add" to its own [33].')}
 				/>
 			</div>
@@ -196,11 +196,11 @@ const h = cites;
 			/>
 		</Split>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('On FORA, the list is an Exchange\'s accounts, and each account belongs to a domain. The Exchange\'s operator can open new accounts at once or hold them for approval, and can switch any account off [5, 9]. The approval can ask for what a domain doesn\'t prove, such as a legal name and a VAT number [9, 10]. If you run your own Exchange, as Gutefrage does, the approval is yours.')}
 		/>
 		<Callout kind="define" {...DEFINITIONS.exchange} />
-		<p class="prose">A deny list is weaker: it stops one domain, and domains are cheap. The draft agrees:</p>
+		<p class="res-prose">A deny list is weaker: it stops one domain, and domains are cheap. The draft agrees:</p>
 		<PullQuote
 			quote="Nothing stops an Agent from abandoning a URL and standing up another one, and the protocol does not try to prevent this. It targets honest clients that want to be recognised across requests."
 			who="IETF webbotauth working group"
@@ -212,7 +212,7 @@ const h = cites;
 
 	<Band tone="near" id="permissions" label="Permissions" title="Where an agent's permissions come from">
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('A Web Bot Auth signature carries no permissions [1]. What an agent may do comes from your rules for its domain, an OAuth token it sends with the request, or a license; on FORA, the license, whose terms "the parties agree to when the agent accepts the offer" [6].')}
 		/>
 		<LinkRow links={[{ href: ID, text: 'How OAuth, MCP, card networks and other schemes fit with Web Bot Auth' }]} />
@@ -220,15 +220,15 @@ const h = cites;
 
 	<Band tone="light" id="debate" label="The debate" title="The debate over Web Bot Auth">
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h(`The working group has chosen its technical starting point. In May 2026 it decided to work on ${a(`${ID}#anonymous`, 'anonymous approaches')} in parallel with identity [34]. At IETF 126 in July, the room backed the signing draft as the starting direction, 22 to 6 [35]. The group adopted it on September 1, 2026 [3].`)}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('The supporters are the companies that handle bot traffic at scale. Engineers from Google, Anthropic, Shopify, Amazon, Stytch and the BBC backed adoption on the list, and the draft\'s authors work at Cloudflare and Google [1, 3]. Their case is cheap, certain checks and less blocking of innocent traffic by IP. Mark Nottingham, who wrote a use-cases draft for the group, says IP-based arrangements are opaque, and an authentication infrastructure can "put some daylight on those arrangements" [36].')}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('The critics are civil-society groups and the research and scraping side. They fear sites will pick whom to let in by name, whatever a bot does. The EFF wrote in June 2026 [37]:')}
 		/>
 		<PullQuote
@@ -238,15 +238,15 @@ const h = cites;
 			href={S.eff}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('Writing on the working group\'s list, Mirja Kühlewind warned that once enough sites block everything unsigned, "at some point there might not be a choice anymore" [38]. A domain key is also a stable identifier: the draft says it lets sites correlate requests "including across origins" [1]. Cloudflare, whose engineer is the draft\'s first author, wrote that "Infrastructure for proving properties can become infrastructure for requiring properties" [39].')}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('Signing can\'t name a bot that won\'t sign, so publishers who want hidden crawlers named are turning to law. New York\'s legislature passed a Stealth Crawler Prohibition Act in June 2026 with the News/Media Alliance\'s support [40, 41]. In August, the EFF and 18 groups asked the governor to veto it [42].')}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('On FORA, an agent signs when it uses FORA to find or buy licensed content [5]. Reading and search stay open, and nobody signs to read a public page. A buying agent is recognizable at every Exchange it uses [1]. Requiring signatures only on the pages you sell keeps your open pages out of this fight.')}
 		/>
 	</Band>
@@ -255,7 +255,7 @@ const h = cites;
 		<Split aside="400px">
 			<div>
 				<p
-					class="prose"
+					class="res-prose"
 					set:html={h('Every party in FORA signs its requests with a key its own domain publishes [5]. For an agent that buys content:')}
 				/>
 				<StepList fora items={FORA_STEPS} />
@@ -268,7 +268,7 @@ const h = cites;
 			/>
 		</Split>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('An agent without a domain of its own can use FORA\'s Identity Service. It gives each agent its own subdomain, so each is a separate party at every Exchange, publishes the agent\'s key directory, keeps the private key and signs for the agent [8].')}
 		/>
 	</Band>
@@ -277,46 +277,10 @@ const h = cites;
 
 	<Band tone="light" title="Questions"> <FaqGrid items={FAQ} /> </Band>
 
-	<Band id="about">
-		<Callout kind="about" points={ABOUT_FORA} columns />
-		<ResourceEnd groups={SOURCES} more={MORE} />
-	</Band>
-
-	<ClosingCta
-		title={TAGLINE}
-		text="See what an agent would be offered for one of your pages through a FORA marketplace, which any company can run, or read how FORA agents sign."
-	>
-		<a href="/publishers/" class="btn btn-primary">See your offers</a>
-		<a href="/protocol/authentication/" class="btn btn-ghost">How FORA agents sign</a>
-	</ClosingCta>
+	<IdentityEnd groups={SOURCES} more={MORE} />
 </LandingLayout>
 
 <style>
-/* Prose between components. The same few lines as on the TollBit page. */
-.prose {
-	color: var(--lp-text);
-	line-height: 1.65;
-	max-width: 44rem;
-}
-.prose + .prose {
-	margin-top: 1rem;
-}
-:global(*) + .prose {
-	margin-top: 1.25rem;
-}
-.prose :global(a) {
-	color: var(--lp-link);
-}
-.prose :global(b) {
-	color: var(--lp-strong);
-	font-weight: 600;
-}
-.prose :global(code) {
-	font-family: var(--mono);
-	font-size: 0.875em;
-	color: var(--lp-heading);
-}
-
 /* The hero's text link to the engineers' band, on its own line under the buttons. */
 .hero-eng {
 	flex-basis: 100%;

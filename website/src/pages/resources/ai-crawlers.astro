@@ -9,12 +9,12 @@ import AudienceHero from "../../components/landing/AudienceHero.astro";
 import Band from "../../components/landing/Band.astro";
 import BotTable from "../../components/landing/BotTable.astro";
 import CardGrid from "../../components/landing/CardGrid.astro";
-import ClosingCta from "../../components/landing/ClosingCta.astro";
 import CodeCard from "../../components/landing/CodeCard.astro";
 import ContractSteps from "../../components/landing/ContractSteps.astro";
 import FaqGrid from "../../components/landing/FaqGrid.astro";
 import LinkRow from "../../components/landing/LinkRow.astro";
 import PointList from "../../components/landing/PointList.astro";
+import TryWebsiteCta from "../../components/landing/TryWebsiteCta.astro";
 import { SEARCH_ONLY_CONTRACT_URL } from "../../consts";
 import { resourceUpdated } from "../../data/resources";
 import LandingLayout from "../../layouts/LandingLayout.astro";
@@ -186,11 +186,5 @@ const FAQ = [
 
 	<Band tone="near" id="faq" label="Questions" title="What publishers ask"> <FaqGrid items={FAQ} /> </Band>
 
-	<ClosingCta
-		title="Every AI agent is a customer. <em>FORA is your storefront.</em>"
-		text="See what an AI agent gets for one of your pages."
-	>
-		<a href="/publishers/onboarding/" class="btn btn-primary">Try your website</a>
-		<a href="/publishers/" class="btn btn-ghost">FORA for publishers</a>
-	</ClosingCta>
+	<TryWebsiteCta />
 </LandingLayout>

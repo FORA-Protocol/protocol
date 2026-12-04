@@ -14,13 +14,11 @@
 
 import AudienceHero from "../../components/landing/AudienceHero.astro";
 import Band from "../../components/landing/Band.astro";
-import Callout from "../../components/landing/Callout.astro";
-import ClosingCta from "../../components/landing/ClosingCta.astro";
 import FaqGrid from "../../components/landing/FaqGrid.astro";
 import Figure from "../../components/landing/Figure.astro";
+import IdentityEnd from "../../components/landing/IdentityEnd.astro";
 import PointList from "../../components/landing/PointList.astro";
 import PullQuote from "../../components/landing/PullQuote.astro";
-import ResourceEnd from "../../components/landing/ResourceEnd.astro";
 import ResourceTable from "../../components/landing/ResourceTable.astro";
 import Split from "../../components/landing/Split.astro";
 import StepList from "../../components/landing/StepList.astro";
@@ -39,9 +37,9 @@ import {
 	QUESTIONS,
 	SOURCES,
 } from "../../data/agent-identity";
-import { ABOUT_FORA, TAGLINE } from "../../data/content-marketplaces";
 import { resourceUpdated } from "../../data/resources";
 import LandingLayout from "../../layouts/LandingLayout.astro";
+import "../../styles/resource-prose.css";
 import { cites } from "../../lib/resource-markup";
 
 // A short name for the copy in the template below.
@@ -82,18 +80,18 @@ const h = cites;
 
 	<Band tone="light" id="need" label="What you need" title="What you need depends on what you sell">
 		<PointList tone="neutral" items={NEED} />
-		<p class="prose">The rest of this page you can leave to your engineers for now.</p>
+		<p class="res-prose">The rest of this page you can leave to your engineers for now.</p>
 	</Band>
 
 	<Band id="token" label="Signature and token" title="How a signature differs from an OAuth token">
 		<Split aside="380px">
 			<div>
 				<p
-					class="prose"
+					class="res-prose"
 					set:html={h('The agent signs each Web Bot Auth request itself, and the signature names the website whose key made it [1]. An OAuth access token comes from a sign-in server and lists the scopes, what the agent may do. In its JWT form it also names the client, and the server signs it [8, 17].')}
 				/>
 				<p
-					class="prose"
+					class="res-prose"
 					set:html={h('A plain token is a bearer token: whoever holds it can use it [18]. OAuth\'s security best practice asks servers to bind tokens to the client\'s key, with mutual TLS or DPoP [19].')}
 				/>
 			</div>
@@ -111,14 +109,14 @@ const h = cites;
 			labelAll
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('An agent can carry both: a signature for who it is and a token for what it may do. FORA\'s own signature covers the request\'s token header too [12]. Permissions can also shrink as they pass along: whoever holds a Biscuit token can add restrictions without asking the issuer, and the token "will never gain more rights" [23].')}
 		/>
 	</Band>
 
 	<Band tone="near" id="oauth" label="OAuth and MCP" title="How an agent gets permission through OAuth and MCP">
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('If you want subscribers\' AI assistants to read what they\'ve paid for, OAuth is how. A reader signs in through your login and approves what the assistant may do, and your server lets the assistant in for that reader only. MCP, the protocol AI assistants use to reach tools and data, uses OAuth when a server requires permission [7]:')}
 		/>
 		<Split aside="420px">
@@ -131,18 +129,18 @@ const h = cites;
 			/>
 		</Split>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('MCP prefers that the app\'s ID be a web address pointing to a document the app publishes about itself, much like a Web Bot Auth key directory [21]. An agent that buys for its own company, with no reader involved, needs none of this flow: Web Bot Auth and a license can be enough.')}
 		/>
 	</Band>
 
 	<Band tone="light" id="payments" label="Card networks" title="When agents pay by card">
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('Visa and Mastercard both use the same kind of signature as Web Bot Auth. Visa\'s Trusted Agent Protocol builds on the same internet standard and is aligned with Web Bot Auth. An agent signs both while it browses and when it pays, and a valid signature "proves the Agent\'s participation in the Payment Scheme specific program" [15]. Mastercard Agent Pay certifies agents and lists them in a registry that "Your systems can query … either directly or through your edge provider" [16].')}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('The difference is who holds the public key. In Web Bot Auth it\'s the agent\'s own website. Here it\'s the card network\'s registry, so a valid signature tells you the agent is enrolled in a card program [1, 15, 16]. Mastercard warns that agents people run on their own won\'t carry these signatures:')}
 		/>
 		<PullQuote
@@ -159,22 +157,22 @@ const h = cites;
 		title="The person behind the agent: Sign in with ChatGPT and World ID"
 	>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('You\'d meet these if you let readers\' assistants sign in for them. Sign in with ChatGPT links a customer\'s ChatGPT identity to their account with you: your site verifies the identity token, "creates or links the appropriate merchant account, and starts its own session". It\'s open to select commercial partners, and "a ChatGPT identity is not purchase approval" [5].')}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('World ID tells you a person stands behind an agent, and how well World checked. Its iris-scanning Orb "provides high assurance of unique humanness"; a camera check gives a medium-assurance signal [24]. Your site gets a signed result and an account ID that differs from one group of sites to the next [6]. World says what it leaves out: "This does not prove the agent itself is human or grant it access to another service" [25].')}
 		/>
 	</Band>
 
 	<Band tone="near" id="anonymous" label="Anonymous credentials" title="Anonymous credentials">
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('Web Bot Auth can name a platform or each agent on it. A platform can sign for all of its users under one name, or a registry can give each agent its own subdomain and key directory, so each agent is recognizable on its own [26]. Naming each person who uses a platform is where Cloudflare draws the line: extending Web Bot Auth "to identifying individual users of the platforms" "would create an unacceptable privacy risk for these users". With anonymous credentials, the AI platform vouches for its user, and a site can rate-limit that user without learning who it is [27]. Apple\'s Private Access Tokens do the same for devices: they "prove when HTTP requests are coming from legitimate devices without disclosing someone\'s identity" [28].')}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={h('The Web Bot Auth working group decided in May 2026 to work on anonymous approaches alongside identity [29].')}
 		/>
 	</Band>
@@ -192,45 +190,10 @@ const h = cites;
 
 	<Band tone="near" title="Questions"> <FaqGrid items={FAQ} /> </Band>
 
-	<Band tone="light" id="about">
-		<Callout kind="about" points={ABOUT_FORA} columns />
-		<ResourceEnd groups={SOURCES} more={MORE} />
-	</Band>
-
-	<ClosingCta
-		title={TAGLINE}
-		text="See what an agent would be offered for one of your pages through a FORA marketplace, which any company can run, or read how FORA agents sign."
-	>
-		<a href="/publishers/" class="btn btn-primary">See your offers</a>
-		<a href="/protocol/authentication/" class="btn btn-ghost">How FORA agents sign</a>
-	</ClosingCta>
+	<IdentityEnd tone="light" groups={SOURCES} more={MORE} />
 </LandingLayout>
 
 <style>
-/* Prose between components. The same few lines as on the TollBit page. */
-.prose {
-	color: var(--lp-text);
-	line-height: 1.65;
-	max-width: 44rem;
-}
-.prose + .prose {
-	margin-top: 1rem;
-}
-:global(*) + .prose {
-	margin-top: 1.25rem;
-}
-.prose :global(a) {
-	color: var(--lp-link);
-}
-.prose :global(b) {
-	color: var(--lp-strong);
-	font-weight: 600;
-}
-.prose :global(code) {
-	font-family: var(--mono);
-	font-size: 0.875em;
-	color: var(--lp-heading);
-}
 /* On phones a figure beside steps comes before them. */
 @media (max-width: 900px) {
 	:global(#oauth .split > div:last-child) {

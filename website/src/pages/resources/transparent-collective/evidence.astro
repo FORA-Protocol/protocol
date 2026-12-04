@@ -4,11 +4,12 @@
 // The data is src/data/collective-evidence.ts, with its sources in
 // src/data/collective-sources.json; each card's id is the claim id, so the
 // article can link to #<id>.
-import LandingLayout from "../../../layouts/LandingLayout.astro";
+
 import AudienceHero from "../../../components/landing/AudienceHero.astro";
-import { resourceUpdated } from "../../../data/resources";
 import Band from "../../../components/landing/Band.astro";
 import { EVIDENCE, type EvidenceClaim, type EvidenceKind } from "../../../data/collective-evidence";
+import { resourceUpdated } from "../../../data/resources";
+import LandingLayout from "../../../layouts/LandingLayout.astro";
 
 const ARTICLE = "/resources/transparent-collective/";
 

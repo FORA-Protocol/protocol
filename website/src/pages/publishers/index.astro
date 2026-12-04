@@ -9,7 +9,6 @@
 import AudienceHero from "../../components/landing/AudienceHero.astro";
 import Band from "../../components/landing/Band.astro";
 import CardGrid from "../../components/landing/CardGrid.astro";
-import ClosingCta from "../../components/landing/ClosingCta.astro";
 import CodeCard from "../../components/landing/CodeCard.astro";
 import ConnectCards from "../../components/landing/ConnectCards.astro";
 import ContractSteps from "../../components/landing/ContractSteps.astro";
@@ -20,6 +19,7 @@ import PointList from "../../components/landing/PointList.astro";
 import TagStrip from "../../components/landing/TagStrip.astro";
 import TermsTable from "../../components/landing/TermsTable.astro";
 import TryWebsite from "../../components/landing/TryWebsite.astro";
+import TryWebsiteCta from "../../components/landing/TryWebsiteCta.astro";
 import SaleSteps from "../../components/SaleSteps.astro";
 import { SEARCH_ONLY_CONTRACT_URL } from "../../consts";
 import { EXAMPLES } from "../../data/license-examples";
@@ -245,13 +245,7 @@ const FAQ = [
 
 	<Band id="faq" label="Questions" title="What publishers ask"> <FaqGrid items={FAQ} /> </Band>
 
-	<ClosingCta
-		title="Every AI agent is a customer. <em>FORA is your storefront.</em>"
-		text="See what an AI agent gets for one of your pages."
-	>
-		<a href="/publishers/onboarding/" class="btn btn-primary">Try your website</a>
-		<a href={GUIDE} class="btn btn-ghost">Read the publisher guide</a>
-	</ClosingCta>
+	<TryWebsiteCta next={{ href: GUIDE, text: "Read the publisher guide" }} />
 </LandingLayout>
 
 <style>

@@ -4,8 +4,8 @@
 
 import AudienceHero from "../../components/landing/AudienceHero.astro";
 import Band from "../../components/landing/Band.astro";
-import ClosingCta from "../../components/landing/ClosingCta.astro";
 import ResourceCards from "../../components/landing/ResourceCards.astro";
+import TryWebsiteCta from "../../components/landing/TryWebsiteCta.astro";
 import { RESOURCES, SECTIONS } from "../../data/resources";
 import LandingLayout from "../../layouts/LandingLayout.astro";
 import { required } from "../../lib/required";
@@ -38,11 +38,5 @@ const sections = SECTIONS.map((s) => ({ ...s, items: RESOURCES.filter((r) => r.s
     </Band>
   ))}
 
-	<ClosingCta
-		title="Every AI agent is a customer. <em>FORA is your storefront.</em>"
-		text="See what an AI agent gets for one of your pages."
-	>
-		<a href="/publishers/onboarding/" class="btn btn-primary">Try your website</a>
-		<a href="/publishers/" class="btn btn-ghost">FORA for publishers</a>
-	</ClosingCta>
+	<TryWebsiteCta />
 </LandingLayout>

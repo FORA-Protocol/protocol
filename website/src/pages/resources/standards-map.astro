@@ -50,6 +50,7 @@ import {
 } from "../../data/standards-map";
 import { SOURCES } from "../../data/standards-map-sources";
 import LandingLayout from "../../layouts/LandingLayout.astro";
+import "../../styles/resource-prose.css";
 import { cite, link } from "../../lib/resource-markup";
 
 // A short name for the copy in the template below.
@@ -77,7 +78,7 @@ const a = link;
 			enforces them. A declaration earns money only when a license server, an Exchange or a contract that access
 			triggers stands behind it.</KeyTakeaway
 		>
-		<p class="prose ask"
+		<p class="res-prose ask"
 			><b>Ask your vendors.</b>
 			Put this to your CDN, bot-management vendor or marketplace, verbatim:
 			<em
@@ -103,12 +104,12 @@ const a = link;
 				alt="Eight layers, each a different job: declare terms (robots.txt, AIPREF, TDMRep, RSL, which specifies a license server, CoMP, FORA), help discovery (llms.txt), identify the caller (Web Bot Auth), connect (MCP), prove origin (C2PA), transact (FORA), settle, which moves money (x402, MPP), and report (SPUR Content Telemetry, FORA's usage reports)."
 			/>
 		</Split>
-		<p class="prose"
+		<p class="res-prose"
 			><b>How to read it.</b>
 			Each row does a different job, so the rows don't rank against each other: a road sign isn't worse than a till for
 			not taking payment. The last column mixes kinds of adoption, and each cell says which.</p
 		>
-		<p class="prose"
+		<p class="res-prose"
 			>Transacting agrees one sale; settling moves the money. RSL declares terms, and its specification describes a
 			<a href="#license-server">license server</a>. FORA spans the terms, the transaction and the report, and leaves the
 			money to your operator.</p
@@ -131,11 +132,11 @@ const a = link;
 		<Split aside="400px">
 			<div>
 				<p
-					class="prose"
+					class="res-prose"
 					set:html={`The Movement for an Open Web publishes the ${a(S.socw, 'Search Only Terms Contract')}, a legal text a publisher points to from robots.txt and incorporates into its site terms. Indexing for search and a person's own reading are free. A fee is owed for "scraping, bulk extraction, dataset creation, or any AI-related use", for each article, image, video or audio file, at the amount the publisher sets.`}
 				/>
 				<p
-					class="prose"
+					class="res-prose"
 					set:html={`A contract covers what the edge function can't see: your open pages, and crawlers that hide what they are. ${a('/getting-started/search-only-contract/', 'How to adopt the contract →')}`}
 				/>
 			</div>
@@ -145,15 +146,15 @@ const a = link;
 
 	<Band id="proof" title="Proof the buyer agreed to your terms">
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={`FORA asks more of you than an RSL file, which a publisher can write in a minute ${cite(17)}: an Exchange and keys, because it also transacts and takes the report. For a publisher choosing what to do this quarter, that difference may matter more than every comparison below the divider.`}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={`What FORA gives back is proof. You set several terms for a page: free for search, a price per AI answer, a yearly deal for one licensee. The Exchange signs an offer for each term the buyer may see. The buyer signs the one it picked, with its own registered key. The Exchange issues a signed link against that acceptance, and both sides keep the record ${cite(23, 28)}.`}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={`A buyer that says it didn't know the terms has its own signature on them. You can check it in the Exchange operator's publisher console, which verifies both signatures in your browser ${cite(27)}. None of the other license formats, RSL's <a href="#license-server">license server</a> included, carries the buyer's own signature on the terms it accepted.`}
 		/>
 	</Band>
@@ -168,28 +169,28 @@ const a = link;
 	</div>
 
 	<Band tone="near" title="What a license file can say: uses, price, place and duties">
-		<p class="prose"
+		<p class="res-prose"
 			>Three of the thirteen are license formats: RSL 1.0, CoMP and FORA's licensing core. All three say what you may
 			do, who may buy, where, at what price, and what you owe afterward. TDMRep and AIPREF say only the first.</p
 		>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={`On uses they speak almost the same language. RSL defines six use words, from <code>all</code> to <code>search</code> ${cite(14)}. CoMP takes the same six names, four definitions word for word ${cite(20)}. FORA starts from RSL's use words and adds copyright uses such as reproduce and sync, 23 in all. It also accepts AIPREF's <code>train-ai</code> as a spelling of <code>ai-train</code> ${cite(28)}. RSL and FORA both scope a term by place and kind of user, and both can prohibit as well as permit ${cite(14, 28)}.`}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={`On what you owe afterward they part. RSL's reporting rule: a client that "does not recognize or cannot comply with the profile MUST treat that activity as not licensed" ${cite(14)}. CoMP has a citation flag and a reporting address ${cite(20)}. FORA has obligations, credit and notices among them ${cite(28)}. An unknown RSL element "MUST render the document non-conformant", so one element a client doesn't know affects the whole file ${cite(14)}. A FORA agent that can't evaluate a term declines only that term ${cite(28)}.`}
 		/>
 	</Band>
 
 	<Band title="Where the three license formats differ">
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={`RSL's <code>&lt;standard&gt;</code> element points at a legal text elsewhere, such as a Creative Commons license ${cite(14)}. FORA incorporates by reference too, with the document's digest beside its address, so the document can't be swapped after an offer is signed ${cite(28)}.`}
 		/>
 		<PointList tone="neutral" items={DIFFER} />
 		<p
-			class="prose explorer"
+			class="res-prose explorer"
 			set:html={`<b>See it clause by clause.</b> The ${a('/protocol/#licensing-core', 'Licensing Core explorer')} shows 12 licenses, each as a FORA term, an RSL file and a CoMP package.`}
 		/>
 		<CardGrid items={EXPLORER} />
@@ -199,19 +200,19 @@ const a = link;
 	<Band tone="near" id="license-server" title="RSL's license server, on paper" asideWidth="400px" asideAlign="start">
 		<Fragment slot="intro">
 			<p
-				class="prose"
+				class="res-prose"
 				set:html={`RSL specifies a license server ${cite(14)}. Supertab sells one, and Daily Kos's RSL file names it ${cite(57, 58)}. No AI company is named as a buyer.`}
 			/>
 			<p
-				class="prose"
+				class="res-prose"
 				set:html={`In RSL's words, the server "Implements the Open License Protocol (OLP) to issue license tokens and enforces payment requirements on behalf of Publishers". A license token is the pass it issues; a site or CDN can ask which license and asset it covers. The file can name x402 as the way to pay ${cite(14)}.`}
 			/>
 			<p
-				class="prose"
+				class="res-prose"
 				set:html={`The difference that matters in a dispute is who signs. RSL's client doesn't sign the license its token covers, and <code>&lt;standard&gt;</code> takes an address with no digest (Appendix A) ${cite(14)}. TollBit's content tokens name a license type and a license ID, and TollBit signs them, not the buyer ${cite(59)}. CoMP records how a crawler plans to identify itself, which is not its assent ${cite(20)}.`}
 			/>
 			<p
-				class="prose"
+				class="res-prose"
 				set:html={`<b>What ILC does with it.</b> ILC, the collective that co-authored RSL, keeps the transaction out of the content path ${cite(16, 18)}. Its RSL file names no license server and points, through <code>&lt;standard&gt;</code>, at ILC's collective license ${cite(19)}. An AI company takes one blanket license, for a fee ILC doesn't publish, and reports its own use ${cite(18)}. Yahoo Scout, ILC's first licensee, pays under that contract ${cite(16)}. ${a('/resources/transparent-collective/', 'How ILC compares with other collectives →')}`}
 			/>
 		</Fragment>
@@ -225,11 +226,11 @@ const a = link;
 
 	<Band tone="light" title="Provenance is not licensing: where C2PA fits">
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={`C2PA defines signed provenance metadata bound to a file: who made it, with what tool, and what has been done to it since. Content Credentials is the consumer name ${cite(40)}. Adobe, Arm, BBC, Intel, Microsoft and Truepic founded it in 2021 ${cite(45)}.`}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={`C2PA's core specification removed its training-and-mining assertion in version 2.0; the Creator Assertions Working Group's specification now carries that signal ${cite(41, 46)}. A publisher who adopts C2PA has licensed nothing. It has evidence: a signed manifest with a content hash shows what was delivered and whether it changed. FORA carries C2PA validation results as a signed attestation about a resource ${cite(22)}. Text has been in the specification since 2.3, but if text "is only partially copied", its manifest "may be truncated or absent" ${cite(41)}.`}
 		/>
 	</Band>
@@ -239,7 +240,7 @@ const a = link;
 			<div>
 				<Callout kind="engineers" collapse="Show the details" points={ENGINEERS} />
 				<p
-					class="prose"
+					class="res-prose"
 					set:html={`<b>Two pairs that can contradict each other.</b> RSL states which uses are permitted; CoMP leaves uses to the license it links, so the two can disagree unseen ${cite(14, 20)}. If you publish both, check that they say the same thing. robots.txt governs fetching by crawler name and TDMRep reserves a use. The TDMRep group calls them complementary, but "this complementarity is not specified in the TDMRep document and remains subject to interpretation" ${cite(13)}.`}
 				/>
 			</div>
@@ -254,11 +255,11 @@ const a = link;
 
 	<Band tone="near" title="What you can learn about use after delivery">
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={`SPUR's Content Telemetry 1.0 specifies "a telemetry schema for tracking AI agent content usage from retrieval through user engagement". Your server or CDN can report retrieval "with no cooperation from the AI agent required"; only the AI company can report grounding, citation and presentation ${cite(55)}. RSL's reporting element can point at a profile like this one ${cite(14)}.`}
 		/>
 		<p
-			class="prose"
+			class="res-prose"
 			set:html={`In FORA, the buyer reports its usage to the Exchange that sold the item, and each report names the transaction it covers ${cite(22)}. For disputes and payouts, see <a href="#about">About FORA</a>.`}
 		/>
 	</Band>
@@ -281,41 +282,17 @@ const a = link;
 </LandingLayout>
 
 <style>
-/* Prose between components. The same few lines as on the TollBit page. */
-.prose {
-	color: var(--lp-text);
-	line-height: 1.65;
-	max-width: 44rem;
-}
-.prose + .prose {
-	margin-top: 1rem;
-}
-:global(*) + .prose {
-	margin-top: 1.25rem;
-}
-.prose :global(a) {
-	color: var(--lp-link);
-}
-.prose :global(b) {
-	color: var(--lp-strong);
-	font-weight: 600;
-}
-.prose :global(code) {
-	font-family: var(--mono);
-	font-size: 0.875em;
+.res-prose em {
 	color: var(--lp-heading);
 }
-.prose em {
-	color: var(--lp-heading);
-}
-.ask {
+.res-prose.ask {
 	margin-top: 2rem;
 }
 /* Band's lead doesn't colour links; the table's lead holds two. */
 :global(.band-lead a) {
 	color: var(--lp-link);
 }
-.explorer {
+.res-prose.explorer {
 	margin-top: 2.5rem;
 }
 
