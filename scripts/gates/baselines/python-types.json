@@ -1058,27 +1058,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/fora_sdk/resolvers/_http.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"blocked_address\" has incompatible type \"str | int\"; expected \"str | _BaseAddress\"",
-      "source": "if not infos or any(_ssrf.blocked_address(info[4][0]) for info in infos):",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/_http.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"connect_tcp\" of \"AnyIOBackend\" has incompatible type \"str | int\"; expected \"str\"",
-      "source": "return await super().connect_tcp(pinned, port, timeout, local_address, socket_options)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/_http.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"connect_tcp\" of \"SyncBackend\" has incompatible type \"str | int\"; expected \"str\"",
-      "source": "return super().connect_tcp(pinned, port, timeout, local_address, socket_options)",
-      "count": 1
-    },
-    {
       "path": "sdk/python/fora_sdk/resolvers/offer_key_cache.py",
       "rule": "misc",
       "message": "Cannot infer type of lambda",
@@ -1111,13 +1090,6 @@
       "rule": "union-attr",
       "message": "Item \"None\" of \"TransactionDenial | None\" has no attribute \"reason\"",
       "source": "assert err.detail.transaction_denial.reason.value == \"DENIAL_REASON_INSUFFICIENT_BALANCE\"",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_client_bounds.py",
-      "rule": "attr-defined",
-      "message": "\"_Face\" has no attribute \"fetch\"",
-      "source": "client.fetch(f\"{gzipping_server}/x\")",
       "count": 1
     },
     {
@@ -1167,125 +1139,6 @@
       "rule": "index",
       "message": "Value of type \"list[TransactionResultItem] | None\" is not indexable",
       "source": "assert result.items[0].transaction_id == \"tx-1\"",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
-      "rule": "arg-type",
-      "message": "Argument 1 has incompatible type \"*tuple[object, ...]\"; expected \"bytes | str | None\"",
-      "source": "return real_getaddrinfo(*args, **kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
-      "rule": "arg-type",
-      "message": "Argument 1 has incompatible type \"*tuple[object, ...]\"; expected \"bytes | str | int | None\"",
-      "source": "return real_getaddrinfo(*args, **kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
-      "rule": "arg-type",
-      "message": "Argument 1 has incompatible type \"*tuple[object, ...]\"; expected \"int\"",
-      "source": "return real_getaddrinfo(*args, **kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
-      "rule": "arg-type",
-      "message": "Argument 2 has incompatible type \"**dict[str, object]\"; expected \"bytes | str | None\"",
-      "source": "return real_getaddrinfo(*args, **kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
-      "rule": "arg-type",
-      "message": "Argument 2 has incompatible type \"**dict[str, object]\"; expected \"bytes | str | int | None\"",
-      "source": "return real_getaddrinfo(*args, **kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
-      "rule": "arg-type",
-      "message": "Argument 2 has incompatible type \"**dict[str, object]\"; expected \"int\"",
-      "source": "return real_getaddrinfo(*args, **kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
-      "rule": "no-untyped-def",
-      "message": "Function is missing a return type annotation",
-      "source": "def _slow_getaddrinfo(*args: object, **kwargs: object):",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"run\" has incompatible type \"Awaitable[WBAFile | None]\"; expected \"Coroutine[Any, Any, Never]\"",
-      "source": "assert _keys(asyncio.run(fetch(origin.host))) == []",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"run\" has incompatible type \"Awaitable[WBAFile | None]\"; expected \"Coroutine[Any, Any, Never]\"",
-      "source": "assert _keys(asyncio.run(fetch(origin.host))) == [key.x]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"run\" has incompatible type \"Awaitable[WBAFile | None]\"; expected \"Coroutine[Any, Any, Never]\"",
-      "source": "assert asyncio.run(fetch(\"127.0.0.1:1\")) is None",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"run\" has incompatible type \"Awaitable[WBAFile | None]\"; expected \"Coroutine[Any, Any, Never]\"",
-      "source": "assert asyncio.run(fetch(domain)) is None, f\"{name} should be contained as None\"",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"run\" has incompatible type \"Awaitable[WBAFile | None]\"; expected \"Coroutine[Any, Any, Never]\"",
-      "source": "assert asyncio.run(fetch(origin.host)) is None",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"run\" has incompatible type \"Awaitable[WBAFile | None]\"; expected \"Coroutine[Any, Any, Never]\"",
-      "source": "return asyncio.run(fetch(o.host))",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"run\" has incompatible type \"Awaitable[WBAFile | None]\"; expected \"Coroutine[Any, Any, Never]\"",
-      "source": "wba = asyncio.run(fetch(address))",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"run\" has incompatible type \"Awaitable[WBAFile | None]\"; expected \"Coroutine[Any, Any, Never]\"",
-      "source": "wba = asyncio.run(fetch(origin.host))",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "var-annotated",
-      "message": "Need type annotation for \"wba\"",
-      "source": "wba = asyncio.run(fetch(address))",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "var-annotated",
-      "message": "Need type annotation for \"wba\"",
-      "source": "wba = asyncio.run(fetch(origin.host))",
       "count": 1
     },
     {

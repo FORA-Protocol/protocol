@@ -3,9 +3,16 @@ package resolvers
 // SSRF-face golden-vector emitter. The shared adversarial address + scheme
 // corpora ARE the security policy: the Go classifier (ssrfBlocked / allowedScheme)
 // self-checks against the intended verdicts here at generation, and the TS/Python
-// transports consume the exact same JSON and assert their classifier agrees — so
-// a per-language gap (a missed prefix, an unstripped IPv6 zone, a permitted bad
-// scheme) fails the parity suite instead of shipping as a single-language bypass.
+// transports consume the exact same JSON — so a per-language gap (a missed prefix, an
+// unstripped IPv6 zone, a permitted bad scheme) fails the parity suite instead of
+// shipping as a single-language bypass.
+//
+// An address row's outcome is the guarded client's own: a row the classifier refuses
+// is sent through NewGuardedClient, which refuses a literal address before any dial,
+// and the row records the token its error carries. Each SDK replays those rows through
+// its guarded client and compares that token. A row the classifier accepts is a public
+// address, which a guarded client would dial, so it is recorded and replayed at the
+// classifier.
 //
 // It only compares (it asserts the committed files match a fresh emit); a mismatch leaves a
 // .got file beside the corpus (vectorio.Check). This is TEST INFRASTRUCTURE. It lives in
@@ -13,20 +20,24 @@ package resolvers
 // the transport that applies it.
 
 import (
-	"fmt"
+	"net/http"
 	"net/netip"
+	"net/url"
 	"path/filepath"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // ssrfAddressVector is one adversarial address-classification case: the input
-// address (as it might arrive resolved) and whether the SSRF guard MUST refuse it.
+// address (as it might arrive resolved) and what the SSRF guard does with it, in the
+// one corpus format: "accepted", or "refused:<token>" with the guarded client's token.
 type ssrfAddressVector struct {
 	Name    string `json:"name"`
 	Addr    string `json:"addr"`
-	Blocked bool   `json:"blocked"`
+	Outcome string `json:"outcome"`
 }
 
 // buildSSRFAddressVectors is the shared hostile/benign address corpus. Every
@@ -80,24 +91,41 @@ func buildSSRFAddressVectors(t *testing.T) []ssrfAddressVector {
 		if got := ssrfBlocked(a); got != c.blocked {
 			t.Fatalf("ssrf policy drift: %s (%s) ssrfBlocked=%v want %v", c.name, c.addr, got, c.blocked)
 		}
-		out = append(out, ssrfAddressVector{Name: c.name, Addr: c.addr, Blocked: c.blocked})
+		// The guarded client refuses a literal address before any dial.
+		outcome := vectorio.Accepted
+		if c.blocked {
+			outcome = vectorio.Outcome(helpers.RefusalReason(guardedGet(t, NewGuardedClient(), reservedURL(c.addr, "443"))))
+		}
+		if want := refusedUnless(!c.blocked, reasonAddressRefused); outcome != want {
+			t.Fatalf("ssrf guard drift: %s (%s) the guarded client answers %s, want %s", c.name, c.addr, outcome, want)
+		}
+		out = append(out, ssrfAddressVector{Name: c.name, Addr: c.addr, Outcome: outcome})
 	}
 	return out
 }
 
-// ssrfSchemeVector is one URL-scheme allowlist case. `allowed` is the policy:
-// deny-by-default, only http/https may be dialed (initial request AND every
-// redirect). All three SDKs assert their scheme check agrees.
+// ssrfSchemeVector is one case of the http/https scheme allowlist (allowedScheme), in
+// the one corpus format: "accepted", or "refused:scheme_refused". The allowlist decides
+// which redirect targets SSRFCheckRedirect follows, which directory references and
+// document URLs are fetchable at all, and, in TypeScript, the plain transport; the
+// guarded clients narrow it to https alone.
 type ssrfSchemeVector struct {
-	Name    string `json:"name"`
-	Scheme  string `json:"scheme"`
-	Allowed bool   `json:"allowed"`
+	Name   string `json:"name"`
+	Scheme string `json:"scheme"`
+	// Port says whether a replay's URL of this scheme names a port. A file URL has no port
+	// (RFC 8089, and the WHATWG URL parser refuses one), so its row's URL names the host
+	// alone; every other row's URL names the host and port of the peer it reads.
+	Port    bool   `json:"port"`
+	Outcome string `json:"outcome"`
 }
 
 // buildSSRFSchemeVectors is the shared scheme-allowlist corpus. A denylist is
-// unwinnable (ftp/ftps/telnet/gopher/file/data/dict/ldap/…), so the guard is an
-// allowlist; this pins it and the Go emitter self-checks allowedScheme.
-func buildSSRFSchemeVectors() []ssrfSchemeVector {
+// unwinnable (ftp/ftps/telnet/gopher/file/data/dict/ldap/…), so the policy is an
+// allowlist. Each row's outcome is the allowlist's verdict on that scheme alone, which a
+// request URL meets. The emitter reads it from the public SSRFCheckRedirect with no
+// earlier hop, so no step down from https applies (the redirect-scheme corpus records the
+// hops), and self-checks it against allowedScheme.
+func buildSSRFSchemeVectors(t *testing.T) []ssrfSchemeVector {
 	cases := []struct {
 		name, scheme string
 		allowed      bool
@@ -113,34 +141,57 @@ func buildSSRFSchemeVectors() []ssrfSchemeVector {
 		{"data", "data", false},
 		{"dict", "dict", false},
 		{"ldap", "ldap", false},
+		{"ws", "ws", false},
+		{"wss", "wss", false},
 	}
 	out := make([]ssrfSchemeVector, 0, len(cases))
 	for _, c := range cases {
 		if got := allowedScheme(c.scheme); got != c.allowed {
-			panic(fmt.Sprintf("ssrf scheme drift: %s (%s) allowedScheme=%v want %v", c.name, c.scheme, got, c.allowed))
+			t.Fatalf("ssrf scheme drift: %s (%s) allowedScheme=%v want %v", c.name, c.scheme, got, c.allowed)
 		}
-		out = append(out, ssrfSchemeVector{Name: c.name, Scheme: c.scheme, Allowed: c.allowed})
+		port := c.scheme != "file"
+		authority := "peer.example"
+		if port {
+			authority += ":4433"
+		}
+		target, err := url.Parse(c.scheme + "://" + authority + "/")
+		if err != nil {
+			t.Fatalf("ssrf scheme: %s: the row's URL does not parse: %v", c.name, err)
+		}
+		outcome := vectorio.Outcome(helpers.RefusalReason(SSRFCheckRedirect(&http.Request{URL: target}, nil)))
+		if want := refusedUnless(c.allowed, peerleg.ReasonSchemeRefused); outcome != want {
+			t.Fatalf("ssrf scheme drift: %s (%s) SSRFCheckRedirect answers %s, want %s", c.name, c.scheme, outcome, want)
+		}
+		out = append(out, ssrfSchemeVector{Name: c.name, Scheme: c.scheme, Port: port, Outcome: outcome})
 	}
 	return out
 }
 
-// ssrfRedirectVector is one redirect-depth case: a chain of `hops` redirects and
-// whether the guard MUST refuse to follow it. The cap is deny-by-default and
-// SHARED — no SDK may inherit its HTTP library's looser default (~20 hops). The Go
-// emitter self-checks redirectChainRefused; the TS/Python transports replay the
-// exact same verdicts (predicate parity) AND configure their real clients
-// (undici maxRedirections / httpx max_redirects) to the same cap.
+// refusedUnless is the outcome a row is meant to have: accepted, or refused with token.
+func refusedUnless(accepted bool, token string) string {
+	if accepted {
+		return vectorio.Accepted
+	}
+	return vectorio.Outcome(token)
+}
+
+// ssrfRedirectVector is one redirect-depth case: a chain of `hops` redirects and what
+// the guarded client does with its last hop, in the one corpus format: "accepted", or
+// "refused:redirect_refused". The cap is deny-by-default and SHARED: no SDK may inherit
+// its HTTP library's looser default (~20 hops). Each SDK replays the rows through its
+// guarded client against a live chain of redirects (the peer suites).
 type ssrfRedirectVector struct {
 	Name    string `json:"name"`
 	Hops    int    `json:"hops"`
-	Refused bool   `json:"refused"`
+	Outcome string `json:"outcome"`
 }
 
-// buildSSRFRedirectVectors is the shared redirect-depth corpus. A chain is
-// followed up to maxWBARedirects hops and refused beyond it; the boundary cases
-// (exactly at, one over) are the ones a per-language default would silently get
-// wrong. The emitter self-checks the Go predicate so a drift fails HERE.
-func buildSSRFRedirectVectors() []ssrfRedirectVector {
+// buildSSRFRedirectVectors is the shared redirect-depth corpus. A chain is followed up
+// to maxWBARedirects hops and refused beyond it; the boundary cases (exactly at, one
+// over) are the ones a per-language default would silently get wrong. Each row's outcome
+// is what the guarded client's own CheckRedirect answers for the chain's last hop, with
+// the hops before it as via, and the emitter self-checks it against redirectChainRefused.
+func buildSSRFRedirectVectors(t *testing.T) []ssrfRedirectVector {
 	cases := []struct {
 		name    string
 		hops    int
@@ -153,20 +204,60 @@ func buildSSRFRedirectVectors() []ssrfRedirectVector {
 		{"one_over_cap", maxWBARedirects + 1, true}, // the next hop: refused
 		{"library_default_20", 20, true},            // the loose library default must be refused
 	}
+	checkRedirect := NewGuardedClient().CheckRedirect
 	out := make([]ssrfRedirectVector, 0, len(cases))
 	for _, c := range cases {
 		if got := redirectChainRefused(c.hops); got != c.refused {
-			panic(
-				fmt.Sprintf(
-					"ssrf redirect drift: %s (hops=%d) redirectChainRefused=%v want %v",
-					c.name,
-					c.hops,
-					got,
-					c.refused,
-				),
-			)
+			t.Fatalf("ssrf redirect drift: %s (hops=%d) redirectChainRefused=%v want %v", c.name, c.hops, got, c.refused)
 		}
-		out = append(out, ssrfRedirectVector{Name: c.name, Hops: c.hops, Refused: c.refused})
+		req := &http.Request{URL: &url.URL{Scheme: "https", Host: "peer.example", Path: "/"}}
+		via := make([]*http.Request, c.hops)
+		for i := range via {
+			via[i] = req
+		}
+		outcome := vectorio.Outcome(helpers.RefusalReason(checkRedirect(req, via)))
+		if want := refusedUnless(!c.refused, reasonRedirectRefused); outcome != want {
+			t.Fatalf("ssrf redirect drift: %s (hops=%d) the guarded client answers %s, want %s",
+				c.name, c.hops, outcome, want)
+		}
+		out = append(out, ssrfRedirectVector{Name: c.name, Hops: c.hops, Outcome: outcome})
+	}
+	return out
+}
+
+// ssrfRedirectSchemeVector is one redirect hop, from a URL of scheme from to a target of
+// scheme to, and the outcome of following it on a client that dials http and https: the
+// allowlist, and the step down from https to plaintext http, which every client refuses.
+type ssrfRedirectSchemeVector struct {
+	Name    string `json:"name"`
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Outcome string `json:"outcome"`
+}
+
+// buildSSRFRedirectSchemeVectors is the shared redirect-step corpus. Each row's outcome is
+// what the public SSRFCheckRedirect answers for the hop, with the request it leaves as via.
+func buildSSRFRedirectSchemeVectors(t *testing.T) []ssrfRedirectSchemeVector {
+	cases := []struct {
+		name, from, to string
+		refused        bool
+	}{
+		{"https_to_https", "https", "https", false},
+		{"http_to_http", "http", "http", false},
+		{"http_to_https", "http", "https", false},
+		{"https_to_http", "https", "http", true}, // the step down
+		{"https_to_ws", "https", "ws", true},
+		{"http_to_ftp", "http", "ftp", true},
+	}
+	out := make([]ssrfRedirectSchemeVector, 0, len(cases))
+	for _, c := range cases {
+		from := &http.Request{URL: &url.URL{Scheme: c.from, Host: "origin.example", Path: "/"}}
+		to := &http.Request{URL: &url.URL{Scheme: c.to, Host: "target.example", Path: "/"}}
+		outcome := vectorio.Outcome(helpers.RefusalReason(SSRFCheckRedirect(to, []*http.Request{from})))
+		if want := refusedUnless(!c.refused, peerleg.ReasonSchemeRefused); outcome != want {
+			t.Fatalf("ssrf redirect-scheme drift: %s SSRFCheckRedirect answers %s, want %s", c.name, outcome, want)
+		}
+		out = append(out, ssrfRedirectSchemeVector{Name: c.name, From: c.from, To: c.to, Outcome: outcome})
 	}
 	return out
 }
@@ -219,16 +310,17 @@ func buildSSRFHostSetVectors(t *testing.T) []ssrfHostSetVector {
 	return out
 }
 
-// TestGenerateSSRFVectors renders the shared SSRF address, scheme, redirect and host-set
-// corpora and requires each committed file to match (vectorio.Check).
+// TestGenerateSSRFVectors renders the shared SSRF address, scheme, redirect, redirect-scheme
+// and host-set corpora and requires each committed file to match (vectorio.Check).
 func TestGenerateSSRFVectors(t *testing.T) {
 	docs := []struct {
 		file string
 		doc  any
 	}{
 		{"ssrf-address-vectors.json", map[string]any{"vectors": buildSSRFAddressVectors(t)}},
-		{"ssrf-scheme-vectors.json", map[string]any{"vectors": buildSSRFSchemeVectors()}},
-		{"ssrf-redirect-vectors.json", map[string]any{"vectors": buildSSRFRedirectVectors()}},
+		{"ssrf-scheme-vectors.json", map[string]any{"vectors": buildSSRFSchemeVectors(t)}},
+		{"ssrf-redirect-vectors.json", map[string]any{"vectors": buildSSRFRedirectVectors(t)}},
+		{"ssrf-redirect-scheme-vectors.json", map[string]any{"vectors": buildSSRFRedirectSchemeVectors(t)}},
 		{"ssrf-hostset-vectors.json", map[string]any{"vectors": buildSSRFHostSetVectors(t)}},
 	}
 	for _, d := range docs {

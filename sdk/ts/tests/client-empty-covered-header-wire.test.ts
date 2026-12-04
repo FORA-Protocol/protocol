@@ -20,9 +20,6 @@ import { describe, expect, it } from "vitest";
 import { SignatureAgentHeader } from "../src/wire.ts";
 import { AGENT, agentOptions, agentSigner, callError, discoverAt } from "./harness/client.ts";
 import { listenJson } from "./harness/loopback.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
 
 const SIGNATURE_AGENT_LOWER = SignatureAgentHeader.toLowerCase();
 
@@ -41,6 +38,7 @@ describe("an empty covered header survives the transport", () => {
 		const agent = await agentSigner();
 
 		try {
+			// The configured leg's default send, which dials the loopback listener as given.
 			// No bearer token, so the covered authorization value is empty: the shape that
 			// never left the socket before.
 			await discoverAt(url, { signer: agent });

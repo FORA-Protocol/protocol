@@ -16,7 +16,7 @@ import re
 
 import pytest
 from harness.client import EXCHANGE_URL, FACE_IDS, FACES, Face, admin_config, call_fails
-from harness.corpus import REPO_ROOT
+from harness.paths import REPO_ROOT
 from harness.signed_peer import SignedPeer
 from harness.verbs import VERB_CASES
 from wire.models import SetTenantFeeRateRequest, TenantFeeRate

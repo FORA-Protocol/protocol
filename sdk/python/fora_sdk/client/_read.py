@@ -28,14 +28,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import httpx
-
-from fora_sdk.resolvers._http import _allow_insecure, _require_scheme
+from fora_sdk.refusal import RefusalError
+from fora_sdk.resolvers._fetch import formed_request
 from fora_sdk.resolvers._ssrf import SsrfError as _SsrfError
+from fora_sdk.resolvers._ssrf import require_https as _require_https
 
 from .errors import CallError, CallErrorKind
 
 if TYPE_CHECKING:
+    import httpx
+
     from . import _verbs
 
 #: Asks the peer for no content coding. See the module docstring.
@@ -56,22 +58,28 @@ def require_dialable_scheme(op: str, url: str) -> None:
     delivery fetch. The configured home Exchange keeps its latitude, which is the same split
     TypeScript makes in ``unaryCall`` and Go makes with ``NewGuardedTransport``.
 
-    One owner for the rule: the predicate and the ``ALLOW_INSECURE`` relax are the
-    resolvers' own, imported rather than restated.
+    One owner for the rule: the https-only predicate is the resolvers' own, imported
+    rather than restated, and nothing relaxes it.
 
     The refusal names the scheme and never the URL — a delivery URL's query IS a
     credential — and reports UNREACHABLE, matching what the guard's own refusal reports
     once it is typed, and what Go answers when the same check fires inside its
     RoundTripper.
+
+    The URL is built into a request first, as the send will build it, so a host httpx
+    cannot build (a malformed ``xn--`` A-label, an authority it cannot parse) is refused
+    here with ``malformed_url``, also UNREACHABLE, rather than escaping the send as a raw
+    ``ValueError``. Its message names the error's type and never the URL.
     """
     try:
-        _require_scheme(httpx.URL(url).scheme, allow_http=_allow_insecure())
+        scheme = formed_request(url).url.scheme
+    except RefusalError as refusal:
+        cause = f"url is unparseable: {type(refusal.__cause__).__name__}"
+        raise CallError(CallErrorKind.UNREACHABLE, op, cause=cause) from refusal
+    try:
+        _require_https(scheme)
     except _SsrfError as exc:
         raise CallError(CallErrorKind.UNREACHABLE, op, cause=str(exc)) from exc
-    except (ValueError, TypeError, httpx.InvalidURL) as exc:
-        raise CallError(
-            CallErrorKind.UNREACHABLE, op, cause=f"url is unparseable: {type(exc).__name__}"
-        ) from exc
 
 
 def over_cap(

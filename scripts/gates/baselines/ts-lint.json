@@ -216,7 +216,7 @@
       "source": "export async function fetchDocument(",
       "count": 1,
       "sizes": [
-        25
+        19
       ]
     },
     {
@@ -579,16 +579,6 @@
       ]
     },
     {
-      "path": "sdk/ts/tests/harness/origin.ts",
-      "rule": "lint/complexity/noExcessiveCognitiveComplexity",
-      "message": "Excessive complexity of N detected (max: 15).",
-      "source": "function route(state: OriginState, path: string): { code: number; body: string } | undefined {",
-      "count": 1,
-      "sizes": [
-        18
-      ]
-    },
-    {
       "path": "sdk/ts/tests/identity.test.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
@@ -749,7 +739,7 @@
       "source": "describe(\"the document read follows redirects itself\", () => {",
       "count": 1,
       "sizes": [
-        89
+        88
       ]
     },
     {
@@ -759,7 +749,7 @@
       "source": "describe.each(RUNTIMES)(\"on $name\", ({ abort }) => {",
       "count": 1,
       "sizes": [
-        176
+        175
       ]
     },
     {
@@ -799,7 +789,7 @@
       "source": "describe(\"createWellKnownEndpointResolver\", () => {",
       "count": 1,
       "sizes": [
-        163
+        156
       ]
     },
     {

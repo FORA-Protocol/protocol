@@ -1,3 +1,5 @@
+//go:build peernet
+
 package connect_test
 
 // Go replay of the refusal-header corpus (refusal-header-vectors.json).
@@ -14,7 +16,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-func TestRefusalHeaderCorpusReplay(t *testing.T) {
+func TestPeerRefusalHeaderCorpusReplay(t *testing.T) {
 	var doc struct {
 		Refusals []refusalHeaderVector `json:"refusals"`
 	}

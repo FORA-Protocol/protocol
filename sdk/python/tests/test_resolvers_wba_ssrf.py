@@ -16,52 +16,35 @@ from typing import Any
 import httpx
 import pytest
 from harness.client import ASYNC_FACE, SYNC_FACE, Recorder
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
-from harness.loopback import LOOPBACK_REFUSAL
+from harness.corpus import ACCEPTED_ROWS, GO_RESOLVERS_TESTDATA, load_json
+from harness.loopback import LOOPBACK_REFUSAL, loopback_client
 
-from fora_sdk.resolvers import _ssrf
+from fora_sdk import refusal_reason
 from fora_sdk.resolvers._fetch import fetch_soft, fetch_strict
-from fora_sdk.resolvers._http import guarded_async_client, guarded_client, ssrf_guard
+from fora_sdk.resolvers._http import guarded_async_client, guarded_client
 from fora_sdk.resolvers._ssrf import (
     SsrfError,
-    allowed_scheme,
     blocked_address,
-    redirect_chain_refused,
 )
 from fora_sdk.resolvers.errors import DirectoryUnavailableError
 
 # The shared adversarial corpora (Go emits, all SDKs consume — never edited here).
-_ADDRESS_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-address-vectors.json")["vectors"]
-_SCHEME_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-scheme-vectors.json")["vectors"]
-_REDIRECT_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-redirect-vectors.json")["vectors"]
 _HOSTSET_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-hostset-vectors.json")["vectors"]
 
 
-@pytest.mark.parametrize("vec", _ADDRESS_VECTORS, ids=lambda v: v["name"])
+# The accepted rows of the address corpus are replayed at the classifier; its refused rows
+# are replayed through the guarded clients, by their token
+# (test_resolvers_guard_always_on.py).
+@pytest.mark.parametrize("vec", ACCEPTED_ROWS, ids=lambda v: v["name"])
 def test_address_corpus_parity(vec: dict[str, Any]) -> None:
-    """blocked_address must agree with the Go oracle on EVERY address vector."""
-    assert _ADDRESS_VECTORS, "address corpus must be non-empty"
-    assert blocked_address(vec["addr"]) is vec["blocked"], (
-        f"{vec['name']} ({vec['addr']}): expected blocked={vec['blocked']}"
-    )
+    """blocked_address passes every address the Go oracle accepts."""
+    assert ACCEPTED_ROWS, "address corpus has no accepted row"
+    assert blocked_address(vec["addr"]) is False, f"{vec['name']} ({vec['addr']}) is accepted"
 
 
-@pytest.mark.parametrize("vec", _SCHEME_VECTORS, ids=lambda v: v["name"])
-def test_scheme_corpus_parity(vec: dict[str, Any]) -> None:
-    """allowed_scheme must agree with the Go oracle on EVERY scheme vector."""
-    assert _SCHEME_VECTORS, "scheme corpus must be non-empty"
-    assert allowed_scheme(vec["scheme"]) is vec["allowed"], (
-        f"{vec['name']} ({vec['scheme']}): expected allowed={vec['allowed']}"
-    )
-
-
-@pytest.mark.parametrize("vec", _REDIRECT_VECTORS, ids=lambda v: v["name"])
-def test_redirect_corpus_parity(vec: dict[str, Any]) -> None:
-    """redirect_chain_refused must agree with the Go oracle on EVERY hop count."""
-    assert _REDIRECT_VECTORS, "redirect corpus must be non-empty"
-    assert redirect_chain_refused(vec["hops"]) is vec["refused"], (
-        f"{vec['name']} (hops={vec['hops']}): expected refused={vec['refused']}"
-    )
+# The scheme corpus is replayed by its token at the request URL of the well-known key
+# resolver's plain client, and the redirect-scheme corpus at a live redirect hop of that
+# client, both in test_peer_guarded_redirects.py.
 
 
 @pytest.mark.parametrize("vec", _HOSTSET_VECTORS, ids=lambda v: v["name"])
@@ -157,102 +140,45 @@ def test_guarded_async_client_refuses_loopback() -> None:
     assert str(excinfo.value) == LOOPBACK_REFUSAL
 
 
-def test_guarded_client_refuses_redirect_to_ftp(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A 302 into a non-http(s) scheme must be refused deny-by-default.
-
-    httpx has no transport for ftp/telnet/gopher/…, so following such a redirect
-    raises ``httpx.UnsupportedProtocol`` — the maintained-client form of the
-    deny-by-default scheme allowlist, no hand-rolled redirect handler needed. The
-    ftp target is never dialed; ``fetch_strict`` maps it to a directory outage.
-    Allow loopback so the initial hop reaches the in-process origin that redirects.
+def test_a_redirect_to_ftp_is_a_directory_outage() -> None:
+    """A 302 into a non-http(s) scheme is refused deny-by-default and folds into the
+    fetch taxonomy as an outage. httpx has no transport for ftp/telnet/gopher/…, so
+    following such a redirect raises ``httpx.UnsupportedProtocol``; the ftp target is
+    never dialed. The origin is reached through an injected client that trusts it.
     """
-    monkeypatch.setattr(_ssrf, "blocked_address", lambda _ip: False)
-
-    # The scheme+address re-vetting on each redirect hop is a property of the
-    # guard-ALWAYS transport (ssrf_guard), not the env-gated public factory (which
-    # is https-only in secure mode and would refuse this plaintext-http initial
-    # hop). Exercise the transport primitive directly so the http-loopback wiring
-    # this test asserts is reachable.
-    with (
-        Recorder.raw(302, headers={"location": "ftp://ftp.example.com/secret"}).serve() as server,
-        httpx.Client(transport=ssrf_guard(), follow_redirects=True) as client,
-    ):
-        url = f"{server.url}/"
+    redirect = Recorder.raw(302, headers={"location": "ftp://ftp.example.com/secret"})
+    with redirect.serve(tls=True) as server, loopback_client() as client:
         with pytest.raises(httpx.UnsupportedProtocol):
-            client.get(url)
+            client.get(server.url)
         with pytest.raises(DirectoryUnavailableError):
-            fetch_strict(client, url)
+            fetch_strict(client, server.url)
 
 
-def test_guarded_client_refuses_redirect_to_internal_address(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A 302 to an internal address must be refused because EACH redirect hop is
-    re-vetted at the dial seam.
-
-    Allow the loopback origin but block only 169.254.0.0/16, so the refusal can
-    ONLY come from re-checking the redirect target (not the initial hop): httpx
-    follows the 302 and re-dials through the same guarded backend, which rejects
-    the IMDS address. This proves the rebinding window is closed on the redirect
-    host too — a stronger claim than the old test, which really only exercised the
-    initial loopback block.
+def test_a_non_2xx_is_a_status_not_a_crash() -> None:
+    """A non-2xx is an ordinary status — never a crash — and the fail-closed taxonomy
+    still holds: fetch_soft drops the refresh (None, keeping the poller's soft-fail
+    intact) and fetch_strict classifies it as an outage. The origin is reached through
+    an injected client that trusts it.
     """
-    monkeypatch.setattr(_ssrf, "blocked_address", lambda ip: str(ip).startswith("169.254"))
-
-    # Redirect-hop ADDRESS re-vetting is a property of the guard-ALWAYS transport
-    # (ssrf_guard re-dials every hop through the pinning backend), not the env-gated
-    # public factory (https-only in secure mode would refuse this http initial hop
-    # for scheme, never reaching the redirect). Exercise the transport directly so
-    # the refusal provably comes from re-checking the 169.254 REDIRECT target.
-    with (
-        Recorder.raw(
-            302, headers={"location": "http://169.254.169.254/latest/meta-data/"}
-        ).serve() as server,
-        httpx.Client(transport=ssrf_guard(), follow_redirects=True) as client,
-    ):
-        with pytest.raises(SsrfError) as excinfo:
-            client.get(f"{server.url}/")
-        assert "SSRF" in str(excinfo.value)
-
-
-def test_guarded_client_non_2xx_returns_status_not_crash(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A non-2xx from the guarded client must be an ordinary status — never a crash.
-
-    Because httpx owns the response state machine, a 404/500 is a normal Response
-    (no hand-rolled handler chain to forget, unlike the old urllib opener). The
-    fail-closed taxonomy still holds: fetch_soft drops the refresh (None, keeping
-    the poller's soft-fail intact) and fetch_strict classifies it as an outage.
-    Allow loopback for this one test to exercise the real non-2xx path.
-    """
-    monkeypatch.setattr(_ssrf, "blocked_address", lambda _ip: False)
-
-    # Non-2xx surfacing is a property of the guard-ALWAYS transport (ssrf_guard);
-    # the env-gated public factory is https-only in secure mode and would refuse
-    # this plaintext-http loopback hop for scheme. Exercise the transport directly.
-    with (
-        Recorder.raw(404).serve() as server,
-        httpx.Client(transport=ssrf_guard(), follow_redirects=True) as client,
-    ):
-        url = f"{server.url}/"
-        # Transport level: httpx returns the status; no crash.
-        assert client.get(url).status_code == 404
-        # Taxonomy level: soft-fail → None (poller safe), strict → outage.
-        assert fetch_soft(client, url) is None
+    with Recorder.raw(404).serve(tls=True) as server, loopback_client() as client:
+        assert client.get(server.url).status_code == 404
+        assert fetch_soft(client, server.url) is None
         with pytest.raises(DirectoryUnavailableError):
-            fetch_strict(client, url)
+            fetch_strict(client, server.url)
 
 
 @pytest.mark.parametrize(
-    ("name", "domain"),
+    ("name", "domain", "token"),
     [
-        ("over_long_label", "a" * 64 + ".example"),
-        ("malformed_a_label", "xn--zz.example"),
+        ("over_long_label", "a" * 64 + ".example", "address_refused"),
+        ("malformed_a_label", "xn--zz.example", "malformed_url"),
     ],
 )
-def test_a_name_the_idna_codec_refuses_is_a_directory_outage(name: str, domain: str) -> None:
-    """``fetch_strict`` folds a name httpx cannot encode into DirectoryUnavailableError.
+def test_a_name_the_idna_codec_refuses_is_a_directory_outage(
+    name: str, domain: str, token: str
+) -> None:
+    """``fetch_strict`` folds a name httpx cannot encode into DirectoryUnavailableError,
+    caused by the refusal that names why.
 
     This is the SHARED fold, asserted at the shared layer rather than through a caller
     that contains everything anyway. Both WBA paths pass through here — the offer-key
@@ -262,12 +188,15 @@ def test_a_name_the_idna_codec_refuses_is_a_directory_outage(name: str, domain: 
     Both domains satisfy the ``Offer.exchange`` pattern in proto/fora/v1/fora.proto,
     which bounds the whole value and the character set but sets no per-label limit and
     cannot tell a valid ``xn--`` A-label from an invalid one. They fail in different
-    places: the over-long label inside ``socket.getaddrinfo``, which IDNA-encodes
-    before resolving, and the malformed A-label in ``URL.host`` while the request is
-    still being built. Neither raise is an ``OSError`` or an ``httpx.HTTPError``.
+    places. The malformed A-label fails in ``URL.host`` while the request is still being
+    built, so it does not form a request: ``malformed_url``. The over-long label builds,
+    and fails inside ``socket.getaddrinfo``, which IDNA-encodes before resolving, so the
+    guard refuses it as a name it cannot resolve: ``address_refused``.
     """
-    with guarded_client() as client, pytest.raises(DirectoryUnavailableError):
-        fetch_strict(client, f"https://{domain}/.well-known/http-message-signatures-directory")
+    url = f"https://{domain}/.well-known/http-message-signatures-directory"
+    with pytest.raises(DirectoryUnavailableError) as caught:
+        SYNC_FACE.closing(guarded_client(), lambda c: fetch_strict(c, url))
+    assert refusal_reason(caught.value) == token, name
 
 
 @pytest.mark.parametrize(
@@ -283,8 +212,5 @@ def test_the_same_name_leaves_the_soft_fetch_as_none(name: str, domain: str) -> 
     The soft fetch exists so a blip leaves the prior revocation snapshot in place. A
     raised codec error there would drop revocations instead, which fails OPEN.
     """
-    with guarded_client() as client:
-        assert (
-            fetch_soft(client, f"https://{domain}/.well-known/http-message-signatures-directory")
-            is None
-        )
+    url = f"https://{domain}/.well-known/http-message-signatures-directory"
+    assert SYNC_FACE.closing(guarded_client(), lambda c: fetch_soft(c, url)) is None

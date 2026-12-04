@@ -3,12 +3,16 @@ package resolvers_test
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -106,7 +110,7 @@ func TestWellKnownKeyResolver_isNotGatedOnAManifestVersion(t *testing.T) {
 
 // The resolver's default client follows the redirect cap the SDK's other default
 // clients apply: a chain of as many redirects as the cap reaches the key set, and a
-// chain of one more is refused for its length.
+// chain of one more is refused for its length, with redirect_refused.
 func TestWellKnownKeyResolver_defaultCapsRedirects(t *testing.T) {
 	t.Parallel()
 	pub, _, _ := ed25519.GenerateKey(nil)
@@ -118,15 +122,82 @@ func TestWellKnownKeyResolver_defaultCapsRedirects(t *testing.T) {
 		t.Fatalf("%d redirects: resolve = %v, %v; want the key", resolvers.MaxRedirectsForTest, got, err)
 	}
 	r = resolvers.NewWellKnownKeyResolver(chain(resolvers.MaxRedirectsForTest+1), resolvers.WellKnownOptions{})
-	if _, err := r.Resolve(context.Background(), "ex.v1"); err == nil ||
-		!strings.Contains(err.Error(), "too many redirects") {
-		t.Fatalf("%d redirects: resolve err = %v, want too many redirects", resolvers.MaxRedirectsForTest+1, err)
+	if _, err := r.Resolve(context.Background(), "ex.v1"); helpers.RefusalReason(err) != "redirect_refused" {
+		t.Fatalf("%d redirects: resolve err = %v, want the redirect_refused refusal", resolvers.MaxRedirectsForTest+1, err)
+	}
+}
+
+// The resolver's default client refuses a redirect whose Location carries credentials,
+// with redirect_refused, and one whose Location does not parse, with malformed_url, as the
+// guarded client does; neither target is requested.
+func TestWellKnownKeyResolver_defaultRefusesARedirectHop(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		location func(origin string) string
+		want     string
+	}{
+		"credentials": {
+			func(o string) string { return strings.Replace(o, "://", "://user:secret@", 1) + "/0" },
+			"redirect_refused",
+		},
+		"unparseable": {func(string) string { return "https://[::1/" }, "malformed_url"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var paths []string
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				paths = append(paths, r.URL.Path)
+				mu.Unlock()
+				if r.URL.Path == "/start" {
+					w.Header().Set("Location", c.location(srv.URL))
+					w.WriteHeader(http.StatusFound)
+				}
+			}))
+			defer srv.Close()
+			r := resolvers.NewWellKnownKeyResolver(srv.URL+"/start", resolvers.WellKnownOptions{})
+			if _, err := r.Resolve(context.Background(), "ex.v1"); helpers.RefusalReason(err) != c.want {
+				t.Fatalf("resolve err = %v, want the %s refusal", err, c.want)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Equal(paths, []string{"/start"}) {
+				t.Fatalf("the origin saw %v, want only the redirecting request", paths)
+			}
+		})
+	}
+}
+
+// The resolver's default client refuses a redirect that steps down from https to
+// plaintext http, with scheme_refused, before the plaintext target is dialed: an on-path
+// party could answer for the origin there.
+func TestWellKnownKeyResolver_defaultRefusesAStepDownToHTTP(t *testing.T) {
+	t.Parallel()
+	var plainHits atomic.Int64
+	plain := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { plainHits.Add(1) }))
+	defer plain.Close()
+	origin := httptest.NewTLSServer(http.RedirectHandler(plain.URL+"/jwks.json", http.StatusFound))
+	defer origin.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(origin.Certificate())
+
+	r := resolvers.NewWellKnownKeyResolver(origin.URL+"/start", resolvers.WellKnownOptions{RootCAs: roots})
+	if _, err := r.Resolve(context.Background(), "ex.v1"); helpers.RefusalReason(err) != "scheme_refused" {
+		t.Fatalf("resolve err = %v, want the scheme_refused refusal", err)
+	}
+	if n := plainHits.Load(); n != 0 {
+		t.Fatalf("the plaintext target was reached %d times", n)
 	}
 }
 
 // The resolver's default client gives up on an origin that never answers after the
-// ten seconds the SDK's other default clients allow, on its own: the caller's
-// context, which allows longer, is still live when the call returns.
+// ten seconds the SDK's other default clients allow, on its own: the error is a
+// timeout, and the caller's context, which allows longer, is still live when the call
+// returns. The timeout is read from the error's Timeout method, not its text: net/http
+// names Client.Timeout only when its own timer wins the race with the deadline it set
+// on the request, which a transport wrapping the dialer's can lose under load.
 func TestWellKnownKeyResolver_defaultTimesOut(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
@@ -139,10 +210,11 @@ func TestWellKnownKeyResolver_defaultTimesOut(t *testing.T) {
 	start := time.Now()
 	_, err := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{}).Resolve(ctx, "ex.v1")
 	elapsed := time.Since(start)
-	if err == nil || !strings.Contains(err.Error(), "Client.Timeout exceeded") {
+	var timeout interface{ Timeout() bool }
+	if !errors.As(err, &timeout) || !timeout.Timeout() {
 		t.Fatalf("resolve err = %v, want the client's own timeout", err)
 	}
-	if ctx.Err() != nil || elapsed < 10*time.Second {
+	if ctx.Err() != nil || elapsed < 10*time.Second || elapsed > 15*time.Second {
 		t.Fatalf("returned after %v with the caller's context %v; want the client's ten-second bound", elapsed, ctx.Err())
 	}
 }

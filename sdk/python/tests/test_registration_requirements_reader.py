@@ -32,7 +32,7 @@ from fora_sdk.wire import WellKnownManifestVersion
 
 def _manifest_reader(body: str) -> tuple[WellKnownRequirementsReader, Recorder]:
     rec = manifest_answer(body)
-    return WellKnownRequirementsReader(scheme="http", http=rec.sync()), rec
+    return WellKnownRequirementsReader(http=rec.sync()), rec
 
 
 def _manifest(**extra: Any) -> str:
@@ -101,9 +101,7 @@ def test_reader_refuses_before_dialling() -> None:
     assert rec.seen == []
 
     blocked_rec = manifest_answer(_manifest())
-    blocked = WellKnownRequirementsReader(
-        scheme="http", http=blocked_rec.sync(), allow=lambda _d: False
-    )
+    blocked = WellKnownRequirementsReader(http=blocked_rec.sync(), allow=lambda _d: False)
     with pytest.raises(ExchangeNotPermittedError):
         blocked.resolve_registration_requirements(EXCHANGE_HOST)
     assert blocked_rec.seen == [], "the allow overlay must run before the fetch"

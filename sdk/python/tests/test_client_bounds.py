@@ -37,6 +37,7 @@ from harness.client import (
     discover_fails,
     fetch_fails,
 )
+from harness.loopback import LOOPBACK, loopback_client
 
 from fora_sdk import sync as blocking
 from fora_sdk.client import BrokerClient, Client
@@ -74,8 +75,16 @@ def gzipped() -> Recorder:
 
 
 @pytest.fixture
-def gzipping_server(gzipped: Recorder) -> Iterator[str]:
+def gzipping_rpc_server(gzipped: Recorder) -> Iterator[str]:
     with gzipped.serve() as server:
+        yield server.url
+
+
+@pytest.fixture
+def gzipping_server(gzipped: Recorder) -> Iterator[str]:
+    """The gzipping peer as a delivery edge, reached through ``loopback_client``: over TLS,
+    since the delivery leg dials https only."""
+    with gzipped.serve(tls=True) as server:
         yield server.url
 
 
@@ -113,14 +122,16 @@ def test_the_client_negotiates_identity(oversized_server: str, oversized: _Overs
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_coding_the_client_did_not_negotiate_is_refused(face: Face, gzipping_server: str) -> None:
+def test_a_coding_the_client_did_not_negotiate_is_refused(
+    face: Face, gzipping_rpc_server: str
+) -> None:
     """The peer answers ``identity`` with gzip anyway — the case a running total cannot hold.
 
     Refused as MALFORMED rather than TOO_LARGE, and refused BEFORE the body is read: the
     decoder expands a whole raw read at once, so by the time a decoded chunk could be
     counted the memory is already spent.
     """
-    caught = discover_fails(face, None, base_url=gzipping_server)
+    caught = discover_fails(face, None, base_url=gzipping_rpc_server)
     assert caught.kind is CallErrorKind.MALFORMED
     assert "content-encoding" in str(caught)
 
@@ -182,33 +193,20 @@ def test_the_delivery_deadline_covers_proof_minting(face: Face) -> None:
 
 # The DELIVERY leg's coding refusal, which the RPC tests above do not reach. Its refusal
 # path carries the tightest bound in the client — 4 KiB — so it is the site an unnegotiated
-# coding overshoots furthest, and it was the one with no test at all.
-@pytest.fixture
-def plaintext_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Let a loopback http:// delivery URL past the scheme pre-flight.
-
-    The pre-flight refuses it first, correctly — which is why the coding check below needs
-    the deployment relax to be reachable at all. Exactly what the TypeScript twins do.
-    """
-    monkeypatch.setenv("ALLOW_INSECURE", "true")
-    monkeypatch.setenv("SKIP_SSRF", "true")
-
-
-@pytest.mark.usefixtures("plaintext_allowed")
+# coding overshoots furthest, and it was the one with no test at all. The edge serves TLS
+# on loopback, which the guarded default refuses, so this suite, written before the guard
+# rule, hands the client a test-only loopback client that trusts it, not a deployment path.
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_delivery_leg_refuses_a_coding_it_did_not_negotiate(
     face: Face, gzipping_server: str
 ) -> None:
-    caught = fetch_fails(face, None, f"{gzipping_server}/x")
+    caught = fetch_fails(face, LOOPBACK, f"{gzipping_server}/x")
     assert caught.kind is CallErrorKind.MALFORMED
     assert "content-encoding" in str(caught)
 
 
-@pytest.mark.usefixtures("plaintext_allowed")
 def test_the_delivery_leg_negotiates_identity(gzipping_server: str, gzipped: Recorder) -> None:
-    with (
-        blocking.Client(agent_config()) as client,
-        contextlib.suppress(CallError),
-    ):
+    client = blocking.Client(agent_config(), http=loopback_client())
+    with client, contextlib.suppress(CallError):
         client.fetch(f"{gzipping_server}/x")
     assert gzipped.seen[-1].headers["accept-encoding"] == "identity"

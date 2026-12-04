@@ -1,5 +1,6 @@
 // Package loopback starts the servers the harness packages under sdk/go/internal start,
-// and counts the connections each accepts. A server listens on a free port of 127.0.0.1
+// counts the connections each accepts, and writes the one fixed answer a test's server
+// gives every request (Answer). A server listens on a free port of 127.0.0.1
 // unless its caller hands it a listener, which is how the peer harness (peernet) serves
 // its peer and its proxy listener on the peer network's address. The count is what
 // tells a refusal before the dial from everything else: a leg that refuses its target
@@ -7,8 +8,7 @@
 // server's certificate or answer.
 //
 // It is test support: only _test.go files and other test-support packages under
-// sdk/go/internal (trustlegs, peernet) import it, so no SDK build links it. It does
-// not import testing.
+// sdk/go/internal (trustlegs, peernet) import it, so no SDK build links it.
 package loopback
 
 import (
@@ -18,7 +18,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
+	"testing"
 )
 
 // Origin is a started httptest server that counts each connection when it accepts it,
@@ -72,3 +74,45 @@ func Start(opts Options) *Origin {
 
 // Accepted returns how many connections the origin has accepted so far.
 func (o *Origin) Accepted() int64 { return o.accepted.Load() }
+
+// Port returns the port the origin listens on.
+func (o *Origin) Port() string { return strconv.Itoa(o.Listener.Addr().(*net.TCPAddr).Port) }
+
+// Serve starts an Origin in plaintext on 127.0.0.1 and closes it when the test ends.
+func Serve(t testing.TB) *Origin {
+	o := Start(Options{})
+	t.Cleanup(o.Close)
+	return o
+}
+
+// Answer is one fixed answer a server gives every request: the status (0 is 200), the
+// Content-Type, further header lines and the body. An empty ContentType sends no
+// Content-Type at all: net/http would otherwise sniff one from the body's first bytes.
+// It is the handler of every fixed-answer server the Go tests start, in process or on
+// the peer network (peernet.Replying), so an answer is the same bytes on both.
+type Answer struct {
+	Status      int
+	ContentType string
+	// Header holds further header lines. The values of one name are sent as repeated
+	// lines, in order.
+	Header http.Header
+	Body   string
+}
+
+// ServeHTTP writes a.
+func (a Answer) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
+	if a.ContentType != "" {
+		w.Header().Set("Content-Type", a.ContentType)
+	} else {
+		w.Header()["Content-Type"] = nil
+	}
+	for name, values := range a.Header {
+		for _, v := range values {
+			w.Header().Add(name, v)
+		}
+	}
+	if a.Status != 0 {
+		w.WriteHeader(a.Status)
+	}
+	_, _ = w.Write([]byte(a.Body))
+}

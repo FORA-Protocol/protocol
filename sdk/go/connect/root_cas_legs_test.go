@@ -28,7 +28,6 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trustlegs"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // reportTo sends a ReportUsage naming the call's target as its Exchange, from a client
@@ -96,12 +95,7 @@ func offerLegs() []trustlegs.Leg {
 		}},
 		{Name: "delivery fetch", Path: "/content", Drive: func(c trustlegs.Call) error {
 			sig := newSigningFixture(c.T)
-			opts := append([]foraconnect.ClientOption{
-				foraconnect.WithSigner(sig.signer),
-				foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-				foraconnect.WithAgentKey(sig.pub),
-			}, roots(c)...)
-			_, err := foraconnect.NewClient("https://home.test", opts...).Fetch(c.T.Context(), c.Target.URL+"/content")
+			_, err := sig.agentClient("https://home.test", roots(c)...).Fetch(c.T.Context(), c.Target.URL+"/content")
 			return err
 		}},
 	}

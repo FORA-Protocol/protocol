@@ -92,11 +92,12 @@ func plumbing(cfg clientConfig) (*http.Client, []connectrpc.ClientOption, core.V
 //
 // Discovery and purchase go to baseURL. A usage report or a dispute does NOT:
 // those reach the Exchange that issued the offer, resolved per call from that
-// Exchange's own manifest, over a separately guarded transport.
+// Exchange's own manifest, over a separately guarded transport (or the caller's own,
+// WithPeerTransport).
 func NewClient(baseURL string, opts ...ClientOption) *Client {
 	cfg := resolvedConfig(opts...)
 	httpClient, connectOpts, verifier := plumbing(cfg)
-	pooled := offerDerivedClient(cfg, cfg.guardedTransport())
+	pooled := offerDerivedClient(cfg, cfg.peerRoundTripper())
 	return &Client{
 		rpc:      forav1connect.NewExchangeServiceClient(httpClient, baseURL, connectOpts...),
 		verifier: verifier,
@@ -105,7 +106,7 @@ func NewClient(baseURL string, opts ...ClientOption) *Client {
 		raw:      newRawLeg(cfg, httpClient),
 		rawPool:  newRawLeg(cfg, pooled),
 		// A SECOND signing client for the offer-derived leg, over the guarded
-		// transport: the caller names a domain, the manifest it serves names an
+		// transport unless WithPeerTransport supplied one: the caller names a domain, the manifest it serves names an
 		// endpoint, and a signed call then goes there. Without the guard one hop
 		// down, that is a signed request aimed at an arbitrary internal address.
 		// Redirects are refused outright — following one would re-sign the call for
@@ -116,17 +117,7 @@ func NewClient(baseURL string, opts ...ClientOption) *Client {
 		exchanges:    newExchangePool(pooled, connectOpts...),
 		endpoints:    cfg.resolveEndpointResolver(),
 		requirements: cfg.resolveRequirementsReader(),
-		fetcher: resolvers.NewContentFetcher(resolvers.ContentFetchOptions{
-			BaseTransport: cfg.guardedBase,
-			RootCAs:       cfg.rootCAs,
-			Timeout:       cfg.fetchTimeout,
-			MaxBytes:      cfg.fetchMaxByte,
-			// The same mint the RPC legs read, so WithRequestIDFunc reaches all
-			// three. Without it the delivery fetch is the one leg with no id, and
-			// an edge that mints its own logs a refusal under a value nothing here
-			// can join it to.
-			RequestID: requestIDMint(cfg.requestID),
-		}),
+		fetcher:      resolvers.NewContentFetcher(contentFetchOptions(cfg)),
 	}
 }
 

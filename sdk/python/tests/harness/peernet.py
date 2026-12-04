@@ -9,13 +9,18 @@ the container's own address. The harness reads the name from the leaf, so the na
 serves and the name the certificate proves cannot disagree.
 
 ``serve()`` listens on that address, on a free port, with the leaf, and yields a
-:class:`Peer` whose ``url`` is ``https://<name>:<port>``. Before it serves it checks that
-the name resolves to exactly one address and puts that address, and every other address
-of its /16, through the SDK's own classifier, ``blocked_address``, which the guarded
-transports dial through. ``Peer.trust()`` is the test CA as the SDK's trust parameter
-takes it, an ``ssl.SSLContext`` for ``verify=``, and ``Peer.capath_trust()`` is the same CA
-as the roots of a ``capath`` directory. Outside the peer network ``serve()``
-fails, and says to run ``scripts/peer-suites.sh python``.
+:class:`Peer` whose ``url`` is ``https://<name>:<port>``, answering each request with what
+``answer`` returns, given the request and the peer itself, 404 by default.
+``serve(plaintext=True)`` is the same peer in plaintext, on the same address, recording the
+same way, its ``url`` ``http://<name>:<port>``: the first hop of a redirect that starts at
+http, or the target of one a client would dial as http. TLS is the default, as in the
+TypeScript harness, whose option has the same name. Before it serves it checks that the name
+resolves to exactly one address and puts that address, and every other address of its /16,
+through the SDK's own classifier, ``blocked_address``, which the guarded transports dial
+through. ``Peer.trust()`` is the test CA as the SDK's trust parameter takes it, an
+``ssl.SSLContext`` for ``verify=``, and ``Peer.capath_trust()`` is the same CA as the roots
+of a ``capath`` directory. Outside the peer network ``serve()`` fails, and says to run
+``scripts/peer-suites.sh python``.
 
 ``trust_tests()`` writes the two private-CA cases of a list of legs. A peer test module
 sets ``pytestmark = pytest.mark.peer``; ``sdk/python/pyproject.toml`` deselects the marker
@@ -42,13 +47,16 @@ from cryptography import x509
 from fora_sdk.resolvers import blocked_address
 
 from . import loopback
-from .client import Recorder, caused_by
+from .client import Answerer, caused_by
 from .trust_legs import Leg, Outcome, capath_context, drive
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from .loopback import CountingServer
+
+    #: How the peer answers a request, given the request and the peer itself.
+    Respond = Callable[[httpx.Request, "Peer"], httpx.Response]
 
 _TLS = Path("/peer-tls")
 
@@ -72,20 +80,58 @@ _OUTSIDE = (
 #: serves its leaf alone, so a client that does not trust the run's CA stops there.
 UNTRUSTED_ISSUER = 20
 
+#: What a path-keyed answer returns for a request: a status and the headers sent with
+#: it, before an empty body.
+Answer = tuple[int, dict[str, str]]
+
+
+def by_path(answer: Callable[[str, Peer], Answer]) -> Respond:
+    """An answer for ``serve`` from one that needs only the request's path and the peer: the
+    status and headers it returns, with an empty body."""
+
+    def respond(request: httpx.Request, peer: Peer) -> httpx.Response:
+        status, headers = answer(request.url.path, peer)
+        return httpx.Response(status, headers=headers, content=b"")
+
+    return respond
+
+
+#: The peer's default answer: an empty 404.
+not_found = by_path(lambda _path, _peer: (404, {}))
+
+
+class _Answers(Answerer[httpx.Request]):
+    """Records each request the peer receives, then answers it with ``respond``, given the
+    request and the peer."""
+
+    def __init__(self, respond: Respond) -> None:
+        self.seen: list[httpx.Request] = []
+        self._respond_with = respond
+        self.peer: Peer | None = None
+
+    def _respond(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append(request)
+        assert self.peer is not None, "the peer answered a request before it was served"
+        return self._respond_with(request, self.peer)
+
 
 class Peer:
-    """A TLS server for the leaf's name on the peer network: a ``Recorder`` that answers
-    404 to every request and records each one, served on a ``CountingServer``. That is
-    enough for a leg whose verdict is whether its request arrived."""
+    """A server for the leaf's name on the peer network, over TLS unless ``serve`` was
+    given ``plaintext=True``: an ``Answerer`` that records each request and answers it 404,
+    unless the test gave ``serve`` an answer of its own, served on a ``CountingServer``.
+    That is enough for a leg whose verdict is whether its request arrived."""
 
-    def __init__(self, name: str, server: CountingServer, recorder: Recorder) -> None:
+    def __init__(
+        self, name: str, server: CountingServer, recorder: Answerer[httpx.Request]
+    ) -> None:
         self._server = server
         self._recorder = recorder
         #: The name the peer is served under: the one DNS name of the run's leaf.
         self.name = name
         #: The host and port the peer answers at, ``<name>:<port>``.
         self.host = f"{name}:{server.server_address[1]}"
-        self.url = f"https://{self.host}"
+        #: ``https://<host>``, or ``http://<host>`` for a peer served in plaintext.
+        self.url = f"{'https' if server.context is not None else 'http'}://{self.host}"
 
     def trust(self) -> ssl.SSLContext:
         """The run's test CA, in the form the SDK's trust parameter (``verify=``) takes."""
@@ -102,7 +148,7 @@ class Peer:
         return self._server.connections
 
     def handshakes(self) -> int:
-        """How many TLS handshakes completed."""
+        """How many TLS handshakes completed: none on a peer served in plaintext."""
         return self._server.handshakes
 
     def paths(self) -> list[str]:
@@ -150,22 +196,31 @@ def _guarded_peer_address(name: str) -> str:
 
 
 @contextlib.contextmanager
-def serve() -> Iterator[Peer]:
-    """Serve a :class:`Peer` for the length of the ``with`` block, then close it."""
+def serve(
+    answer: Respond = not_found,
+    *,
+    plaintext: bool = False,
+) -> Iterator[Peer]:
+    """Serve a :class:`Peer` for the length of the ``with`` block, then close it. The peer
+    records each request, then ``answer`` returns the response, given the request and the
+    peer: an empty 404 unless a test passes its own. It answers over TLS
+    with the run's leaf, or in plaintext when ``plaintext`` is True."""
     if not Path(CA_FILE).is_file():
         pytest.fail(f"{CA_FILE} is missing: {_OUTSIDE}")
     name = _leaf_name()
-    context = loopback.server_context(str(_LEAF_FILE), str(_KEY_FILE))
-    recorder = Recorder.raw(404)
-    with recorder.serve(tls=context, address=(_guarded_peer_address(name), 0)) as server:
-        yield Peer(name, server, recorder)
+    context = False if plaintext else loopback.server_context(str(_LEAF_FILE), str(_KEY_FILE))
+    answers = _Answers(answer)
+    with answers.serve(tls=context, address=(_guarded_peer_address(name), 0)) as server:
+        # No request reaches the peer before the test holds it: only the test knows its port.
+        answers.peer = Peer(name, server, answers)
+        yield answers.peer
 
 
 class _Proxy:
-    """A listener on the address the proxy variables name, which counts and closes every
-    connection it accepts. Its one expected connection is the canary's (``canary``); no leg
-    the SDK builds takes a proxy from the environment, so no leg may add to the count
-    (``unused``)."""
+    """A listener on the address the proxy variables name, the harness's counting server,
+    which counts every connection it accepts. Its one expected connection is the canary's
+    (``canary``); no leg the SDK builds takes a proxy from the environment, so no leg may add
+    to the count (``unused``). It lives as long as the process."""
 
     def __init__(self, address: tuple[str, int], variables: list[str]) -> None:
         self._server = loopback.serve(socketserver.BaseRequestHandler, address=address)

@@ -1,3 +1,5 @@
+//go:build peernet
+
 package connect_test
 
 // Client-request golden-vector emitter: where each verb sends, and what it stamps.
@@ -23,14 +25,18 @@ package connect_test
 // Vectors are captured by driving the REAL client against a server that records what
 // arrived, so this records what the oracle does rather than a description of it.
 //
+// The offer-derived verbs reach the recorder through the client's guarded leg, so this
+// emitter is a peer test: its drift check runs in the peer suite (scripts/peer-suites.sh
+// go), and so does its replay, client_request_corpus_peer_test.go. Its test sits alone in
+// gen_client_request_corpus_peer_test.go, so the builders here declare no test and the
+// replay may share them.
+//
 // It only compares; a mismatch leaves a .got file beside the corpus (vectorio.Check). TEST
 // INFRASTRUCTURE.
 
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
@@ -40,6 +46,8 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -67,49 +75,34 @@ type clientRequestVector struct {
 	RequesterID string `json:"requester_id"`
 }
 
-// TestGenerateClientRequestVectors emits the client-request golden corpus.
-func TestGenerateClientRequestVectors(t *testing.T) {
-	doc := map[string]any{
-		"note": "Where each client verb sends and what it stamps, captured from the real " +
-			"Go client. The body's BYTES are deliberately not pinned: Go serializes " +
-			"through protojson and the JSON clients build the object directly, so the " +
-			"same message legitimately renders differently.",
-		"vectors": buildClientRequestVectors(t),
-	}
-	vectorio.Require(t, clientRequestVectorsPath, doc)
-}
-
-// capturedRequest is what the recording server saw.
-type capturedRequest struct {
-	path string
-	body map[string]any
-}
-
-// recordingOrigin answers every FORA method with an empty JSON object and records the
-// path and body it was given. It is a bare handler rather than a generated one because
-// what is under test is what the CLIENT sent, and a generated handler would parse the
-// body away before this could read it.
-func recordingOrigin(t *testing.T, seen *capturedRequest) *httptest.Server {
+// recordingOrigin answers every FORA method with an empty JSON object; the peer records
+// the path and body it was given (sentRequest). It gives a fixed answer rather than
+// serving a generated handler because what is under test is what the CLIENT sent, and
+// a generated handler would answer by what it parsed.
+//
+// It is a peer on the peer network: the offer-derived verbs reach it through the
+// client's guarded leg, which dials only an address the SSRF guard passes. The client
+// trusts it through WithRootCAs, on its home leg too.
+func recordingOrigin(t *testing.T) *peernet.Peer {
 	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen.path = r.URL.Path
-		seen.body = map[string]any{}
-		_ = json.NewDecoder(r.Body).Decode(&seen.body)
-		w.Header().Set("Content-Type", helpers.ContentTypeJSON)
-		_, _ = w.Write([]byte(`{}`))
-	}))
+	return peernet.Replying(t, loopback.Answer{ContentType: helpers.ContentTypeJSON, Body: `{}`})
+}
+
+// sentRequest fails the test unless origin received exactly one request whose body is a
+// JSON object, and returns that request's path and body.
+func sentRequest(t *testing.T, origin *peernet.Peer) (string, map[string]any) {
+	t.Helper()
+	r := origin.Received(t)
+	body := map[string]any{}
+	if err := json.Unmarshal(r.Body, &body); err != nil {
+		t.Fatalf("the request to %s carries no JSON object (%v): %q", r.URL.Path, err, r.Body)
+	}
+	return r.URL.Path, body
 }
 
 func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 	t.Helper()
 	requester := vectorio.Requester()
-	// The offer-derived leg dials a loopback recorder here. That leg exists precisely
-	// because the address comes off a signed message rather than configuration, and its
-	// rule has its own corpus next door; what this one records is the path and the
-	// envelope, so the guard is stood down and the endpoint is fixed at the recorder.
-	t.Setenv("SKIP_SSRF", "1")
-	t.Setenv("ALLOW_INSECURE", "1")
-
 	// The client must speak the FORA JSON wire for the recording server to read what it
 	// sent, and in the naming the contract uses: connect-go's own JSON codec renders the
 	// lowerCamelCase json_name alias, which is out of contract.
@@ -129,26 +122,24 @@ func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 	var out []clientRequestVector
 	// The exchange domain a report names must be the host its endpoint is on — the
 	// same-host rule is what stops an offer redirecting a signed call — so the recorder's
-	// own host is what the offer-derived verbs address. It carries a port, which is why
-	// none of the recorded fields is the exchange.
+	// own host is what the offer-derived verbs address. It names the run's peer and its
+	// port, which is why none of the recorded fields is the exchange.
 	capture := func(name, verb string, run func(client *foraconnect.Client, exchange string) error) {
 		t.Helper()
-		var seen capturedRequest
-		srv := recordingOrigin(t, &seen)
-		defer srv.Close()
-		host := srv.Listener.Addr().String()
+		srv := recordingOrigin(t)
 		opts := append(append([]foraconnect.ClientOption{}, baseOpts...),
-			foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: srv.URL}))
-		if err := run(foraconnect.NewClient(srv.URL, opts...), host); err != nil {
+			trusting(srv), foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: srv.URL}))
+		if err := run(foraconnect.NewClient(srv.URL, opts...), srv.Host); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		key, _ := seen.body["idempotency_key"].(string)
-		ver, _ := seen.body["ver"].(string)
+		path, body := sentRequest(t, srv)
+		key, _ := body["idempotency_key"].(string)
+		ver, _ := body["ver"].(string)
 		out = append(out, clientRequestVector{
-			Name: name, Verb: verb, Path: seen.path, Ver: ver,
+			Name: name, Verb: verb, Path: path, Ver: ver,
 			IdempotencyKey: pinnedOrMinted(name, key),
 			KeyMinted:      key != "" && pinnedOrMinted(name, key) == "",
-			RequesterID:    requesterIDOf(seen.body),
+			RequesterID:    requesterIDOf(body),
 		})
 	}
 
@@ -215,18 +206,17 @@ func catalogVectors(t *testing.T, baseOpts []foraconnect.ClientOption) []clientR
 	var out []clientRequestVector
 	capture := func(name, verb string, run func(c *foraconnect.CatalogClient, exchange string) error) {
 		t.Helper()
-		var seen capturedRequest
-		srv := recordingOrigin(t, &seen)
-		defer srv.Close()
-		host := srv.Listener.Addr().String()
-		if err := run(foraconnect.NewCatalogClient(srv.URL, baseOpts...), host); err != nil {
+		srv := recordingOrigin(t)
+		opts := append(append([]foraconnect.ClientOption{}, baseOpts...), trusting(srv))
+		if err := run(foraconnect.NewCatalogClient(srv.URL, opts...), srv.Host); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		ver, _ := seen.body["ver"].(string)
-		key, _ := seen.body["idempotency_key"].(string)
+		path, body := sentRequest(t, srv)
+		ver, _ := body["ver"].(string)
+		key, _ := body["idempotency_key"].(string)
 		out = append(out, clientRequestVector{
-			Name: name, Verb: verb, Path: seen.path, Ver: ver,
-			IdempotencyKey: key, KeyMinted: false, RequesterID: requesterIDOf(seen.body),
+			Name: name, Verb: verb, Path: path, Ver: ver,
+			IdempotencyKey: key, KeyMinted: false, RequesterID: requesterIDOf(body),
 		})
 	}
 	entry := &forav1.ResourceEntry{Domain: "publisher.test", Path: "/x", Terms: []*forav1.LicenseTerm{{
@@ -277,21 +267,19 @@ func catalogVectors(t *testing.T, baseOpts []foraconnect.ClientOption) []clientR
 //
 // `fetch` has no vector here and no envelope to record: it is a GET against an
 // already-issued URL, so nothing on that path mutates state and there is no key to pin.
+
 // What it does carry is pinned by content-fetch-vectors.json.
 func executeVector(t *testing.T, baseOpts []foraconnect.ClientOption) clientRequestVector {
 	t.Helper()
 	p := newPurchaseCapture(t)
 
-	client := foraconnect.NewClient(p.srv.URL, append(append([]foraconnect.ClientOption{}, baseOpts...),
-		foraconnect.WithSigner(p.sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		foraconnect.WithOfferKey(p.offers.exchangePub),
-	)...)
+	client := foraconnect.NewClient(p.srv.URL, p.options(baseOpts, foraconnect.WithOfferKey(p.offers.exchangePub))...)
 	verified := verifyStrict(t, p.offers.good, p.offers.exchangePub)
 	if _, err := client.Execute(context.Background(), verified,
 		foraconnect.WithIdempotencyKey(pinnedKey)); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	return p.vector("execute_key_pinned", "execute")
+	return p.vector(t, "execute_key_pinned", "execute")
 }
 
 // pinnedKey is the one idempotency key the corpus records verbatim. A minted key is fresh
@@ -320,17 +308,17 @@ func requesterIDOf(body map[string]any) string {
 // address is the Broker's and not any Exchange's.
 func brokerResolveVector(t *testing.T, opts []foraconnect.ClientOption) clientRequestVector {
 	t.Helper()
-	var seen capturedRequest
-	srv := recordingOrigin(t, &seen)
-	defer srv.Close()
-	if _, err := foraconnect.NewBrokerClient(srv.URL, opts...).
+	srv := recordingOrigin(t)
+	if _, err := foraconnect.NewBrokerClient(srv.URL, append(append([]foraconnect.ClientOption{}, opts...),
+		trusting(srv))...).
 		Resolve(context.Background(), &forav1.DiscoveryRequest{}); err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	ver, _ := seen.body["ver"].(string)
+	path, body := sentRequest(t, srv)
+	ver, _ := body["ver"].(string)
 	return clientRequestVector{
-		Name: "resolve", Verb: "resolve", Path: seen.path, Ver: ver,
-		RequesterID: requesterIDOf(seen.body),
+		Name: "resolve", Verb: "resolve", Path: path, Ver: ver,
+		RequesterID: requesterIDOf(body),
 	}
 }
 
@@ -343,15 +331,13 @@ func brokerExecuteVector(t *testing.T, baseOpts []foraconnect.ClientOption) clie
 	t.Helper()
 	p := newPurchaseCapture(t)
 
-	client := foraconnect.NewBrokerClient(p.srv.URL, append(append([]foraconnect.ClientOption{}, baseOpts...),
-		foraconnect.WithSigner(p.sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-	)...)
+	client := foraconnect.NewBrokerClient(p.srv.URL, p.options(baseOpts)...)
 	verified := verifyStrict(t, p.offers.good, p.offers.exchangePub)
 	if _, err := client.Execute(context.Background(), []core.VerifiedOffer{verified},
 		foraconnect.WithIdempotencyKey(pinnedKey)); err != nil {
 		t.Fatalf("broker execute: %v", err)
 	}
-	return p.vector("broker_execute_key_pinned", "brokerExecute")
+	return p.vector(t, "broker_execute_key_pinned", "brokerExecute")
 }
 
 // purchaseCapture is what both purchase vectors start from: a signer, an offer the
@@ -359,26 +345,35 @@ func brokerExecuteVector(t *testing.T, baseOpts []foraconnect.ClientOption) clie
 type purchaseCapture struct {
 	sig    signingFixture
 	offers offerFixture
-	seen   capturedRequest
-	srv    *httptest.Server
+	srv    *peernet.Peer
 }
 
 func newPurchaseCapture(t *testing.T) *purchaseCapture {
 	t.Helper()
 	p := &purchaseCapture{sig: newSigningFixture(t), offers: newOfferFixture(t)}
-	p.srv = recordingOrigin(t, &p.seen)
-	t.Cleanup(p.srv.Close)
+	p.srv = recordingOrigin(t)
 	return p
 }
 
+// options are the options a purchase vector's client is built with: baseOpts, trust in
+// the recording origin, then extra, signing as the capture's fixture.
+func (p *purchaseCapture) options(
+	baseOpts []foraconnect.ClientOption, extra ...foraconnect.ClientOption,
+) []foraconnect.ClientOption {
+	opts := append(append([]foraconnect.ClientOption{}, baseOpts...), trusting(p.srv))
+	return p.sig.agentOptions(append(opts, extra...)...)
+}
+
 // vector records the captured purchase as the vector called name, of verb.
-func (p *purchaseCapture) vector(name, verb string) clientRequestVector {
-	ver, _ := p.seen.body["ver"].(string)
-	key, _ := p.seen.body["idempotency_key"].(string)
+func (p *purchaseCapture) vector(t *testing.T, name, verb string) clientRequestVector {
+	t.Helper()
+	path, body := sentRequest(t, p.srv)
+	ver, _ := body["ver"].(string)
+	key, _ := body["idempotency_key"].(string)
 	return clientRequestVector{
-		Name: name, Verb: verb, Path: p.seen.path, Ver: ver,
+		Name: name, Verb: verb, Path: path, Ver: ver,
 		IdempotencyKey: pinnedOrMinted(name, key),
-		RequesterID:    requesterIDOf(p.seen.body),
+		RequesterID:    requesterIDOf(body),
 	}
 }
 

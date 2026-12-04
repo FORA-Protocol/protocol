@@ -18,6 +18,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -53,7 +54,7 @@ func replayWBASignerRow(
 	r vectorio.WBASignerRow,
 ) {
 	t.Helper()
-	cap := &captureTransport{}
+	cap := &recorder.Transport{}
 	tr := core.NewSigningTransport(signer, cap, core.WithSignatureAgent(r.Configured),
 		core.WithWindow(fixedWindow(created, created+60)))
 	err := roundTrip(tr, bodiedRequest(t, "/fora.v1.ExchangeService/DiscoverResources"))
@@ -65,13 +66,17 @@ func replayWBASignerRow(
 		if err != nil {
 			t.Fatalf("RoundTrip: %v", err)
 		}
-		assertSentKeyDirectory(t, cap.req, resolver, created, r)
+		sent := cap.Last()
+		if sent == nil {
+			t.Fatal("the request did not reach the base transport")
+		}
+		assertSentKeyDirectory(t, sent.Request, resolver, created, r)
 		return
 	}
 	if want := wbaSignerRefusals[token]; want == nil || !errors.Is(err, want) {
 		t.Fatalf("RoundTrip error = %v, want %q", err, r.Outcome)
 	}
-	if cap.req != nil {
+	if cap.Last() != nil {
 		t.Error("a refused request reached the base transport")
 	}
 }

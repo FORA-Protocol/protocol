@@ -24,7 +24,7 @@ import type {
 } from "./documents.ts";
 import * as documents from "./documents.ts";
 import type { FetchLike } from "./fetch.ts";
-import { defaultFetchFor, guardedFetchFor, guardedFetchFromEnv } from "./http.ts";
+import { createGuardedFetch, defaultFetchFor, guardedFetchFor } from "./http.ts";
 import type {
 	WBAOfferDirectoryFetchOptions as BaseWBAOfferDirectoryFetchOptions,
 	OfferDirectoryFetch,
@@ -46,39 +46,46 @@ import type {
 } from "./wellknown.ts";
 import * as wellknown from "./wellknown.ts";
 
-/** How a document reader dials. `fetch` defaults to guardedFetchFromEnv(), built for
- * the call over the roots `ca` names. */
+/** How a document reader dials. `fetch` defaults to createGuardedFetch(), built for the
+ * call over the roots `ca` names. A `fetch` the caller supplies is used as given and is
+ * the caller's responsibility (AGENTS.md, "SDK code"). */
 export type ReadDocumentOptions = Omit<BaseReadDocumentOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
 
 /** Options for the WBA resolver. `fetch` defaults to the SSRF-guarded transport: the
- * directory host comes from the request-supplied Signature-Agent and is fetched
- * pre-auth (matches the Go oracle). */
+ * directory host comes from the request-supplied Signature-Agent and is fetched pre-auth
+ * (matches the Go oracle). A `fetch` the caller supplies is used as given and is the
+ * caller's responsibility (AGENTS.md, "SDK code"). */
 export type WBAKeyResolverOptions = Omit<BaseWBAKeyResolverOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
 
 /** Options for the well-known key resolver. `fetch` defaults to the plain transport
- * (defaultFetchFor); the endpoint resolver's defaults to a guarded one (EndpointOptions). */
+ * (defaultFetchFor); the endpoint resolver's defaults to a guarded one (EndpointOptions). A
+ * `fetch` the caller supplies is used as given and is the caller's responsibility
+ * (AGENTS.md, "SDK code"). */
 export type WellKnownOptions = Omit<BaseWellKnownOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
 
 /** Options for the endpoint resolver. `fetch` defaults to the SSRF-guarded
- * guardedFetchFromEnv(), built once per resolver. */
+ * createGuardedFetch(), built once per resolver. A `fetch` the caller supplies is used as
+ * given and is the caller's responsibility (AGENTS.md, "SDK code"). */
 export type EndpointOptions = Omit<BaseEndpointOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
 
-/** Options for the registration-requirements reader. `fetch` defaults to the
- * SSRF-guarded guardedFetchFromEnv(), built once per reader. */
+/** Options for the registration-requirements reader. `fetch` defaults to the SSRF-guarded
+ * createGuardedFetch(), built once per reader. A `fetch` the caller supplies is used as
+ * given and is the caller's responsibility (AGENTS.md, "SDK code"). */
 export type WellKnownRequirementsOptions = Omit<BaseWellKnownRequirementsOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
 
 /** Options for createWBAOfferDirectoryFetch. `fetch` defaults to the SSRF-guarded
- * guardedFetchFromEnv(), built once per fetcher. */
+ * createGuardedFetch(), built once per fetcher. A `fetch` the caller supplies is used as
+ * given and is the caller's responsibility (AGENTS.md, "SDK code"). */
 export type WBAOfferDirectoryFetchOptions = Omit<BaseWBAOfferDirectoryFetchOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
@@ -92,24 +99,24 @@ function withDefaultFetch<O extends TrustOptions & { fetch?: FetchLike }>(
 	return { ...opts, fetch: opts.fetch ?? build(trustOf(opts)) };
 }
 
-/** documents.readManifest, the transport defaulted to guardedFetchFromEnv(). */
+/** documents.readManifest, the transport defaulted to createGuardedFetch(). */
 export function readManifest(domain: string, opts: ReadDocumentOptions = {}): Promise<Document<WellKnownManifest>> {
-	return documents.readManifest(domain, withDefaultFetch(opts, guardedFetchFromEnv));
+	return documents.readManifest(domain, withDefaultFetch(opts, createGuardedFetch));
 }
 
-/** documents.readWBADirectory, the transport defaulted to guardedFetchFromEnv(). */
+/** documents.readWBADirectory, the transport defaulted to createGuardedFetch(). */
 export function readWBADirectory(urlOrDomain: string, opts: ReadDocumentOptions = {}): Promise<Document<WBAFile>> {
-	return documents.readWBADirectory(urlOrDomain, withDefaultFetch(opts, guardedFetchFromEnv));
+	return documents.readWBADirectory(urlOrDomain, withDefaultFetch(opts, createGuardedFetch));
 }
 
-/** documents.readRevocationList, the transport defaulted to guardedFetchFromEnv(). */
+/** documents.readRevocationList, the transport defaulted to createGuardedFetch(). */
 export function readRevocationList(url: string, opts: ReadDocumentOptions = {}): Promise<Document<KeyRevocationList>> {
-	return documents.readRevocationList(url, withDefaultFetch(opts, guardedFetchFromEnv));
+	return documents.readRevocationList(url, withDefaultFetch(opts, createGuardedFetch));
 }
 
-/** documents.readLicenseDocument, the transport defaulted to guardedFetchFromEnv(). */
+/** documents.readLicenseDocument, the transport defaulted to createGuardedFetch(). */
 export function readLicenseDocument(license: License, opts: ReadDocumentOptions = {}): Promise<LicenseDocument> {
-	return documents.readLicenseDocument(license, withDefaultFetch(opts, guardedFetchFromEnv));
+	return documents.readLicenseDocument(license, withDefaultFetch(opts, createGuardedFetch));
 }
 
 /** wba.createWBAKeyResolver, the transport defaulted to the SSRF-guarded one. */
@@ -124,29 +131,29 @@ export function createWellKnownKeyResolver(url: string, opts: WellKnownOptions =
 }
 
 /** wellknown.createWellKnownEndpointResolver, the transport defaulted to
- * guardedFetchFromEnv(). Its host is an Offer.exchange domain, so another party chose the
+ * createGuardedFetch(). Its host is an Offer.exchange domain, so another party chose the
  * address and the provenance rule says guarded, as Go's NewWellKnownEndpointResolver does.
  * An injected `fetch` is used as given. */
 export function createWellKnownEndpointResolver(opts: EndpointOptions = {}): WellKnownEndpointResolver {
-	// Built ONCE per resolver, never per resolve: guardedFetchFromEnv constructs a
+	// Built ONCE per resolver, never per resolve: createGuardedFetch constructs a
 	// dispatcher, so a per-resolve default would trade an unguarded dial for a socket
 	// leak.
-	return wellknown.createWellKnownEndpointResolver(withDefaultFetch(opts, guardedFetchFromEnv));
+	return wellknown.createWellKnownEndpointResolver(withDefaultFetch(opts, createGuardedFetch));
 }
 
 /** requirements.createWellKnownRequirementsReader, the transport defaulted to
- * guardedFetchFromEnv(). */
+ * createGuardedFetch(). */
 export function createWellKnownRequirementsReader(
 	opts: WellKnownRequirementsOptions = {},
 ): WellKnownRequirementsReader {
-	// Built ONCE per reader, never per read: guardedFetchFromEnv constructs a
+	// Built ONCE per reader, never per read: createGuardedFetch constructs a
 	// dispatcher, so a per-read default would trade an unguarded dial for a socket
 	// leak.
-	return requirements.createWellKnownRequirementsReader(withDefaultFetch(opts, guardedFetchFromEnv));
+	return requirements.createWellKnownRequirementsReader(withDefaultFetch(opts, createGuardedFetch));
 }
 
 /** offerKeyCache.createWBAOfferDirectoryFetch, the transport defaulted to
- * guardedFetchFromEnv(). */
+ * createGuardedFetch(). */
 export function createWBAOfferDirectoryFetch(opts: WBAOfferDirectoryFetchOptions = {}): OfferDirectoryFetch {
-	return offerKeyCache.createWBAOfferDirectoryFetch(withDefaultFetch(opts, guardedFetchFromEnv));
+	return offerKeyCache.createWBAOfferDirectoryFetch(withDefaultFetch(opts, createGuardedFetch));
 }

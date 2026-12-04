@@ -12,6 +12,9 @@ export class RefusalError extends Error {
     readonly reason: string;
 }
 
+// @public
+export function refusalReason(err: unknown): string;
+
 // (No @packageDocumentation comment for this package)
 
 ```

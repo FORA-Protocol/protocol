@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 
@@ -22,7 +21,6 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // bodyRecorder records the request body every call carried, then hands the request
@@ -81,8 +79,7 @@ func TestRawBody_SendsTheBodyUnchanged(t *testing.T) {
 
 	client := foraconnect.NewCatalogClient(
 		srv.URL,
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		sig.agentOptions()...,
 	)
 	resp, err := client.PushResources(context.Background(), nil, foraconnect.WithRawBody(raw))
 	if err != nil {
@@ -99,34 +96,6 @@ func TestRawBody_SendsTheBodyUnchanged(t *testing.T) {
 	var built forav1.PushResourcesRequest
 	_ = proto.Unmarshal(msg, &built)
 	_, err = client.PushResources(context.Background(), &built)
-	wantCallError(t, err, foraconnect.CallNotSent)
-}
-
-// A raw body on a verb that routes on its request still routes on the body's own
-// exchange, and one that names none is refused, since there is nowhere to send it.
-func TestRawBody_RoutesOnTheBodysExchange(t *testing.T) {
-	sig := newSigningFixture(t)
-	origin := &groupExchange{}
-	domain, _ := selfAdvertisingExchange(t, sig, origin)
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-
-	body, _ := proto.Marshal(&forav1.UsageReport{Exchange: domain, TransactionId: "txn-raw"})
-	if _, err := client.ReportUsage(context.Background(), nil, foraconnect.WithRawBody(body)); err != nil {
-		t.Fatalf("raw report: %v", err)
-	}
-	if got := origin.gotReport; got.GetTransactionId() != "txn-raw" || got.GetVer() != "" ||
-		got.GetIdempotencyKey() != "" {
-		t.Errorf("origin received %v, want the body as sent, nothing stamped", got)
-	}
-
-	nowhere, _ := proto.Marshal(&forav1.UsageReport{TransactionId: "txn-raw"})
-	_, err := client.ReportUsage(context.Background(), nil, foraconnect.WithRawBody(nowhere))
 	wantCallError(t, err, foraconnect.CallNotSent)
 }
 
@@ -151,72 +120,17 @@ func TestStrictDecoding_RefusesAnUnknownField(t *testing.T) {
 
 	lenient := foraconnect.NewCatalogClient(
 		srv.URL,
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		sig.agentOptions()...,
 	)
 	if _, err := lenient.PushResources(context.Background(), validPush()); err != nil {
 		t.Fatalf("default decode refused the answer: %v", err)
 	}
-	strict := foraconnect.NewCatalogClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		foraconnect.WithStrictDecoding(),
-	)
-	_, err := strict.PushResources(context.Background(), validPush())
-	wantCallError(t, err, foraconnect.CallMalformed)
-	cerr := callErrorFrom(t, err)
+	cerr := pushFails(t, srv.URL, sig, foraconnect.WithStrictDecoding())
+	if cerr.Kind != foraconnect.CallMalformed {
+		t.Fatalf("error = %v, want CallMalformed", cerr)
+	}
 	if cerr.Code != 0 {
 		t.Errorf("code = %v; the peer answered OK and reached no error verdict", cerr.Code)
-	}
-}
-
-// statusAccount answers an account status breaking a cross-field rule: a terms
-// digest with no account handle to hang it on.
-type statusAccount struct {
-	forav1connect.UnimplementedExchangeServiceHandler
-}
-
-func (statusAccount) GetAccountStatus(
-	context.Context, *connectrpc.Request[forav1.GetAccountStatusRequest],
-) (*connectrpc.Response[forav1.GetAccountStatusResponse], error) {
-	// A well-formed digest, so the cross-field rule is the only one broken.
-	digest := "sha256:" + strings.Repeat("0", 64)
-	return connectrpc.NewResponse(&forav1.GetAccountStatusResponse{
-		Ver: helpers.ProtocolVersion, TermsDigest: &digest,
-	}), nil
-}
-
-// Strict decoding applies the proto's cross-field rules to the answer.
-func TestStrictDecoding_RefusesACrossFieldViolation(t *testing.T) {
-	sig := newSigningFixture(t)
-	domain, _ := selfAdvertisingExchange(t, sig, statusAccount{})
-	req := &forav1.GetAccountStatusRequest{Exchange: domain}
-
-	lenient := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		)...)
-	if _, err := lenient.GetAccountStatus(context.Background(), req); err != nil {
-		t.Fatalf("default decode refused the answer: %v", err)
-	}
-	strict := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-			foraconnect.WithStrictDecoding(),
-		)...)
-	_, err := strict.GetAccountStatus(context.Background(), req)
-	wantCallError(t, err, foraconnect.CallMalformed)
-	if !strings.Contains(err.Error(), "billing_ref") {
-		t.Errorf("error = %v, want the cross-field rule named", err)
 	}
 }
 

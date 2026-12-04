@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,12 +17,28 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
-	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+// undialledHome is the home Exchange of a client whose test never dials it: the verbs
+// such a test drives route to the Exchange the request names, or are refused before
+// anything is sent.
+const undialledHome = "https://home.invalid"
+
+// pushFails pushes validPush through a catalog client at url that signs as the fixture,
+// with opts appended, and returns the CallError the push must fail with.
+func pushFails(t *testing.T, url string, sig signingFixture, opts ...foraconnect.ClientOption) *foraconnect.CallError {
+	t.Helper()
+	_, err := foraconnect.NewCatalogClient(url, sig.agentOptions(opts...)...).
+		PushResources(context.Background(), validPush())
+	return callErrorFrom(t, err)
+}
 
 // memReplayStore is a minimal in-memory nonce store: SeenOrAdd reports whether a
 // nonce has been observed and records it if not. It ignores TTL expiry (a test
@@ -65,37 +80,23 @@ func timestampProto(t time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(t)
 }
 
-// agentOptions are the options of a client that signs with f's key as the test agent
-// and names the test agent as its requester, followed by opts.
+// agentOptions are the options of a client that acts as the test agent with f's key,
+// followed by opts: it signs with the key, names the test agent's directory as its
+// Signature-Agent and the test agent as its requester, and presents the key's public
+// half on a delivery fetch. A test that needs one of these absent or different appends
+// the option that says so, such as WithRequester(nil).
 func (f signingFixture) agentOptions(opts ...foraconnect.ClientOption) []foraconnect.ClientOption {
 	return append([]foraconnect.ClientOption{
 		foraconnect.WithSigner(f.signer),
 		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithRequester(vectorio.Requester()),
+		foraconnect.WithAgentKey(f.pub),
 	}, opts...)
 }
 
 // agentClient is a client of baseURL built with f's agent options, then opts.
 func (f signingFixture) agentClient(baseURL string, opts ...foraconnect.ClientOption) *foraconnect.Client {
 	return foraconnect.NewClient(baseURL, f.agentOptions(opts...)...)
-}
-
-// reportUsage is the error a client that signs as the test agent, built with opts
-// after its own options, gets back for report, sent under ctx.
-func reportUsage(
-	ctx context.Context, t *testing.T, report *forav1.UsageReport, opts ...foraconnect.ClientOption,
-) error {
-	t.Helper()
-	sig := newSigningFixture(t)
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		), opts...)...)
-	_, err := client.ReportUsage(ctx, report)
-	return err
 }
 
 // callErrorFrom is the CallError err is; it fails the test when err is not one.
@@ -183,14 +184,14 @@ func wantCallError(t *testing.T, err error, want foraconnect.CallErrorKind) {
 	}
 }
 
-// reportUsageError is the CallError a usage report addressed to exchange fails
-// with, and the error it wraps, from reportUsage; it fails the test when the
-// report does not fail with a CallError.
-func reportUsageError(ctx context.Context, t *testing.T, exchange string) (*foraconnect.CallError, error) {
+// discover runs an empty Discover on client and fails the test if it errs.
+func discover(t *testing.T, client *foraconnect.Client) core.DiscoveryResult {
 	t.Helper()
-	err := reportUsage(ctx, t, &forav1.UsageReport{Exchange: exchange, TransactionId: "txn-1"})
-	cerr := callErrorFrom(t, err)
-	return cerr, err
+	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	return res
 }
 
 // fixedEndpoint is an EndpointResolver that answers with one endpoint, so a test
@@ -232,25 +233,23 @@ func newSigningFixture(t *testing.T) signingFixture {
 	}
 }
 
-// allowLoopback opts this test out of the production dial posture the way a
-// deployment does — through the two documented env flags, read when the client is
-// built. There is deliberately no option that removes the guard: injecting a
-// transport puts it UNDER the guard, never in place of it, so a test that wants a
-// loopback Exchange has to say so the same way an on-prem deployment would.
-//
-// The well-known resolver is still injected, because reading a manifest over http
-// is a scheme choice rather than a guard opt-out.
-func allowLoopback(t *testing.T) []foraconnect.ClientOption {
-	t.Helper()
-	t.Setenv("SKIP_SSRF", "1")
-	t.Setenv("ALLOW_INSECURE", "1")
-	return []foraconnect.ClientOption{
-		foraconnect.WithEndpointResolver(resolvers.NewWellKnownEndpointResolver(
-			resolvers.WellKnownOptions{Scheme: "http", HTTP: http.DefaultClient})),
-		// The registration reader dials the same manifest over the same scheme, so
-		// it takes the same loopback posture. Inert for every verb but Register.
-		foraconnect.WithRegistrationRequirements(resolvers.NewWellKnownRequirementsReader(
-			resolvers.WellKnownOptions{Scheme: "http", HTTP: http.DefaultClient})),
+// catalogEntry is one resource entry a catalog push carries.
+func catalogEntry() *forav1.ResourceEntry {
+	return &forav1.ResourceEntry{
+		Domain: "publisher.test",
+		Path:   "/premium/article-42.html",
+		Terms: []*forav1.LicenseTerm{{
+			Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
+			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"},
+		}},
+	}
+}
+
+// validPush is a catalog push that passes every client-side check.
+func validPush() *forav1.PushResourcesRequest {
+	return &forav1.PushResourcesRequest{
+		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
+		Entries: []*forav1.ResourceEntry{catalogEntry()},
 	}
 }
 
@@ -261,9 +260,7 @@ type fieldLine struct{ name, value string }
 // type, the body and each header line in order, a repeated name as repeated lines.
 func refusalAnswer(t *testing.T, status int, contentType, body string, lines ...fieldLine) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewServer(refusalHandler(status, contentType, body, lines...))
-	t.Cleanup(srv.Close)
-	return srv
+	return refusal{status: status, contentType: contentType, body: body, lines: lines}.serve(t)
 }
 
 // refusal is one fixed answer, as refusalAnswer serves it.
@@ -274,10 +271,22 @@ type refusal struct {
 	lines       []fieldLine
 }
 
+// answer is r as the harness's fixed answer, which every server here and every peer
+// that gives r writes.
+func (r refusal) answer() loopback.Answer {
+	header := http.Header{}
+	for _, line := range r.lines {
+		header.Add(line.name, line.value)
+	}
+	return loopback.Answer{Status: r.status, ContentType: r.contentType, Header: header, Body: r.body}
+}
+
 // serve is a server that answers r to every request.
 func (r refusal) serve(t *testing.T) *httptest.Server {
 	t.Helper()
-	return refusalAnswer(t, r.status, r.contentType, r.body, r.lines...)
+	srv := httptest.NewServer(r.answer())
+	t.Cleanup(srv.Close)
+	return srv
 }
 
 // discover is the error a discover ends in against a server that answers r; opts
@@ -287,27 +296,25 @@ func (r refusal) discover(t *testing.T, opts ...foraconnect.ClientOption) error 
 	return discoverError(context.Background(), r.serve(t).URL, opts...)
 }
 
-func refusalHandler(status int, contentType, body string, lines ...fieldLine) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", contentType)
-		for _, line := range lines {
-			w.Header().Add(line.name, line.value)
-		}
-		w.WriteHeader(status)
-		_, _ = w.Write([]byte(body))
-	})
+// registrationData builds the Struct a RegisterRequest carries.
+func registrationData(t *testing.T, m map[string]any) *structpb.Struct {
+	t.Helper()
+	s, err := structpb.NewStruct(m)
+	if err != nil {
+		t.Fatalf("build registration_data: %v", err)
+	}
+	return s
 }
 
-// unauthenticatedEnvelope is the body of a 401 refusal of an unsigned request.
-const unauthenticatedEnvelope = `{"code":"unauthenticated","message":"the request is not signed"}`
-
-// fieldValue reads a field the way the Python and TypeScript clients return it: every
-// line of it, joined with ", ".
-func fieldValue(h http.Header, name string) string {
-	return strings.Join(h.Values(name), ", ")
+func serveBroker(t *testing.T, sig signingFixture, svc forav1connect.BrokerServiceHandler) *httptest.Server {
+	t.Helper()
+	path, h := foraserver.NewBrokerServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
+	mux := http.NewServeMux()
+	mux.Handle(path, h)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
 }
-
-var acceptSignatureLine = fieldLine{helpers.AcceptSignatureHeader, helpers.AcceptSignature(false)}
 
 // sortOne sorts o with a Verifier in mode, reading keys from keys, and requires it
 // verified.

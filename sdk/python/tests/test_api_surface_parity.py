@@ -1,10 +1,9 @@
 """Symbol-level API-surface parity gate (go oracle -> python + ts).
 
-The corpus-contract gate (scripts/gates/gate-corpus-contract.sh) locks the
-BYTES of vectored behaviors but is blind to a MISSING SYMBOL — that is exactly how
-the TS SDK once shipped without ``CachedOfferKeyResolver`` / ``SigningTransport``: no
-byte diverged because the face simply was not there. This gate closes that hole from
-the symbol side.
+The corpus-contract gate (scripts/gates/gate-corpus-contract.sh) locks the BYTES of vectored
+behaviors but is blind to a MISSING SYMBOL — that is exactly how the TS SDK once shipped
+without ``CachedOfferKeyResolver`` / ``SigningTransport``: no byte diverged because the face
+simply was not there. This gate closes that hole from the symbol side.
 
 Go is the oracle. Every exported Go symbol under
 ``sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`` must be, in
@@ -50,7 +49,8 @@ import subprocess
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import PARITY_MATRIX, REPO_ROOT, SYMBOL_MAP, TS_PACKAGE, TS_SDK, load_json
+from harness.corpus import load_json
+from harness.paths import PARITY_MATRIX, REPO_ROOT, SYMBOL_MAP, TS_PACKAGE, TS_SDK
 
 if TYPE_CHECKING:
     from types import ModuleType

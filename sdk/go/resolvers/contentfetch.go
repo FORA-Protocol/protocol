@@ -16,6 +16,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/failure"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 )
 
 // The content leg: fetching the bytes a signed delivery URL names, presenting the
@@ -66,26 +67,33 @@ type ContentFetchOptions struct {
 	// connection pool, client certificates via TLSClientConfig — UNDERNEATH the
 	// SSRF guard. It is never a replacement for the guard: a delivery URL names a
 	// host chosen by another party, so the address pin and the https-only scheme
-	// check are applied in every case. Nil means a fresh transport under the guard.
+	// check are applied over it. Nil means a fresh transport under the guard.
 	//
 	// A custom TLS dialer on this base is dropped rather than honoured: net/http
 	// would prefer it over the pinned dialer on https and the address check would
 	// never run. Configure TLS through TLSClientConfig, which is kept. A proxy on
-	// this base is dropped too, on every path, SKIP_SSRF included: it would tunnel
-	// the dial past the address check, and the SDK honours none.
+	// this base is dropped too: it would tunnel the dial past the address check, and
+	// the SDK honours none.
 	//
 	// The redirect policy is likewise a property of this profile rather than a
-	// detail a caller supplies. A caller that could inject a whole client would be
-	// asserting against its own policy instead of the one production runs.
+	// detail a caller supplies: redirects are refused whichever transport dials.
 	//
-	// The only way to reach a private or plaintext endpoint is the deliberate,
-	// deployment-level SKIP_SSRF / ALLOW_INSECURE opt-out, which is one decision
-	// recorded in one place instead of a per-caller copy of it.
+	// Transport, when set, wins over BaseTransport, which is then unused.
 	BaseTransport *http.Transport
+	// Transport, when set, is the caller's own round-tripper, which the fetch dials
+	// through IN PLACE of the guarded one it builds; BaseTransport and RootCAs are
+	// then unused. It is used as given and is the caller's responsibility; the https
+	// check stays above it (AGENTS.md, "SDK code"), so a delivery URL that is not
+	// https is refused with scheme_refused before Transport sees it. Redirects are
+	// refused as on the default. Nil keeps the guarded transport. A nil pointer in the
+	// interface, such as a nil *http.Transport, is not nil: it is used as given, as
+	// http.Client uses one.
+	Transport http.RoundTripper
 	// RootCAs, when non-nil, is the only set of roots a delivery edge's certificate
 	// chain is verified against, in place of the system pool. It replaces the root
 	// set of BaseTransport's TLSClientConfig, whose other settings are kept. Nil
-	// leaves the root set as BaseTransport has it, the system pool by default.
+	// leaves the root set as BaseTransport has it, the system pool by default. It
+	// applies to the guarded transport the fetcher builds, not to Transport.
 	RootCAs *x509.CertPool
 	// Timeout bounds one fetch, proof minting included. Defaults to
 	// DefaultContentTimeout.
@@ -184,8 +192,9 @@ func (e *FetchError) Error() string {
 // sentinel through errors.Is after the failure has been classified here.
 func (e *FetchError) Unwrap() error { return e.Err }
 
-// ReasonOf returns the most specific machine-readable reason available: the
-// edge's own token when it sent one, otherwise the failure class.
+// ReasonOf returns the edge's own token when it sent one, otherwise the failure
+// class. It reads only those two; helpers.RefusalReason reads the token of a refusal
+// the SDK made itself from the error chain.
 func (e *FetchError) ReasonOf() string { return failure.ReasonOr(e.Reason, e.Failure.String()) }
 
 // ContentFetcher fetches licensed content from a signed delivery URL. Build it
@@ -201,13 +210,14 @@ type ContentFetcher struct {
 // the SSRF-guarded transport, a 30-second bound, an 8 MiB body cap, and redirects
 // refused.
 func NewContentFetcher(opts ContentFetchOptions) *ContentFetcher {
-	// The guard is composed here and cannot be handed in already-built: a caller
-	// supplies what sits UNDER it, never what replaces it.
+	// The leg is the caller's Transport under the https check, or else the guard over
+	// BaseTransport (peerleg.New, the one rule the connect client's offer-derived legs
+	// use too).
 	//
 	// The redirect policy is this profile's own, which is why the guarded CLIENT
 	// is not reused: it follows up to five hops, which is right for a public
 	// well-known document and wrong for anything carrying a credential.
-	transport := NewGuardedTransportWithRootCAs(opts.BaseTransport, opts.RootCAs)
+	transport := peerleg.New(opts.Transport, opts.BaseTransport, opts.RootCAs, NewGuardedTransport)
 	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = DefaultContentTimeout

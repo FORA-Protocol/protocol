@@ -45,8 +45,7 @@ func Render(prefix, op, kind string, status int, reason string, cause error) str
 }
 
 // ReasonOr returns the peer's own token when it sent one, otherwise the failure
-// class the SDK assigned. The most specific machine-readable answer available,
-// which is what a caller branching on a reason wants.
+// class the SDK assigned.
 func ReasonOr(reason, kind string) string {
 	if reason != "" {
 		return reason

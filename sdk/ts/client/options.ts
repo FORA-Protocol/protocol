@@ -3,6 +3,8 @@
 // admin faces so none of them can drift in how it signs, correlates, bounds, verifies or
 // decodes.
 
+import type { Dispatcher } from "undici";
+
 import { createVerifier, type Mode, type Verifier } from "../core/verifier.ts";
 import type { Window } from "../core/window.ts";
 import { createWellKnownRequirementsReader, type RegistrationRequirements } from "../resolvers/index.ts";
@@ -128,12 +130,22 @@ export interface ClientOptions {
 	proofWindow?: Window;
 	/** Mints the X-Request-ID correlation value. Absent sends no header. */
 	requestId?: () => string;
-	/** The dialing seam for the configured (home Exchange / Broker) leg. */
+	/** The dialing seam for the configured (home Exchange / Broker) leg. A send the caller
+	 * supplies is used as given and is the caller's responsibility (AGENTS.md, "SDK code"). */
 	send?: UnarySend;
-	/** The dialing seam for the OFFER-DERIVED leg. Defaults to the SSRF-guarded send,
-	 * because the caller names a domain, the manifest it serves names an endpoint, and a
-	 * signed call then goes there. */
+	/** The dialing seam for the OFFER-DERIVED leg. Defaults to the SSRF-guarded send over
+	 * `ca`, because the caller names a domain, the manifest it serves names an endpoint, and
+	 * a signed call then goes there. A send the caller supplies is used as given and is the
+	 * caller's responsibility, and the https check runs above it (AGENTS.md, "SDK code"),
+	 * so a URL that is not https is refused with scheme_refused before it is called. */
 	guardedSend?: UnarySend;
+	/** The dispatcher of the DELIVERY fetch. Defaults to one whose connector is the SSRF
+	 * guard over `ca`, because a delivery URL names a host another party chose. A
+	 * dispatcher the caller supplies is used as given and is the caller's responsibility,
+	 * and the https check runs before it (AGENTS.md, "SDK code"), so a URL that is not
+	 * https is refused with scheme_refused before it is called. The fetch still asks it to
+	 * follow no redirect, and releases a refused body's socket. */
+	contentDispatcher?: Dispatcher;
 	maxRPCReadBytes?: number;
 	callTimeoutMs?: number;
 	contentTimeoutMs?: number;
@@ -158,9 +170,9 @@ export interface ClientOptions {
 	 * store: one PEM certificate or a list of them. It applies to the home send, the
 	 * guarded send, the default registration-requirements reader and the delivery fetch;
 	 * the last three keep their address guard. A value that names no certificate is
-	 * refused with a TypeError when the client is built. A `send`, `guardedSend` or
-	 * `registrationRequirements` the caller injects is the caller's own and does not take
-	 * it. Absent, Node's default store applies, which the runtime may extend with
+	 * refused with a TypeError when the client is built. A `send`, `guardedSend`,
+	 * `contentDispatcher` or `registrationRequirements` the caller supplies is the caller's
+	 * own and does not take it. Absent, Node's default store applies, which the runtime may extend with
 	 * NODE_EXTRA_CA_CERTS; the client reads no environment variable for it and takes no
 	 * proxy from the environment on any leg. */
 	ca?: TrustRoots;
@@ -194,9 +206,10 @@ export interface Resolved {
 	requirements: RegistrationRequirementsReader;
 	/** The delivery fetch, built once with the client over its roots (content.ts builds
 	 * the guarded dispatcher it dials through), and what it takes from the client's
-	 * options: its deadline, its bound and the correlation id. */
+	 * options: its deadline, its bound, the correlation id and the caller's own
+	 * dispatcher. */
 	fetchContent: ContentFetch;
-	delivery: Pick<ContentFetchOptions, "timeoutMs" | "maxBytes" | "requestId">;
+	delivery: Pick<ContentFetchOptions, "timeoutMs" | "maxBytes" | "requestId" | "dispatcher">;
 	signer: CallSigner | undefined;
 }
 
@@ -206,6 +219,7 @@ function delivery(opts: ClientOptions): Resolved["delivery"] {
 		...(opts.contentTimeoutMs !== undefined ? { timeoutMs: opts.contentTimeoutMs } : {}),
 		...(opts.maxContentBytes !== undefined ? { maxBytes: opts.maxContentBytes } : {}),
 		...(opts.requestId !== undefined ? { requestId: opts.requestId } : {}),
+		...(opts.contentDispatcher !== undefined ? { dispatcher: opts.contentDispatcher } : {}),
 	};
 }
 

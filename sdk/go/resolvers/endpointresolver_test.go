@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -33,25 +34,6 @@ func manifestHandler(endpoint *string, hits *int) http.Handler {
 	})
 }
 
-// loopbackEndpointResolver is a well-known endpoint resolver that reads plain HTTP
-// over the plain client, with no timeout: the default client is SSRF-guarded and
-// would refuse the loopback origin, and these tests exercise the fetch, the decode
-// and the endpoint rule, not the guard.
-func loopbackEndpointResolver() *resolvers.WellKnownEndpointResolver {
-	return resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
-		TTL: time.Hour, Scheme: "http", HTTP: http.DefaultClient,
-	})
-}
-
-// resolveServed is what loopbackEndpointResolver answers for the host of a loopback
-// server running h.
-func resolveServed(t *testing.T, h http.Handler) (string, error) {
-	t.Helper()
-	srv := httptest.NewServer(h)
-	t.Cleanup(srv.Close)
-	return loopbackEndpointResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
-}
-
 // TestWellKnownEndpointResolver_perHostIsolation verifies per-host isolation: two
 // DISTINCT exchange hosts must resolve to their OWN endpoints from their OWN
 // manifests. A single-host-only resolver (or a single shared cache slot) fails
@@ -61,9 +43,9 @@ func TestWellKnownEndpointResolver_perHostIsolation(t *testing.T) {
 	// Late-bound: an Exchange advertises ITSELF, so the endpoint is not known
 	// until its server has an address. The handler reads it per request.
 	var epA, epB string
-	srvA := httptest.NewServer(manifestHandler(&epA, nil))
+	srvA := httptest.NewTLSServer(manifestHandler(&epA, nil))
 	defer srvA.Close()
-	srvB := httptest.NewServer(manifestHandler(&epB, nil))
+	srvB := httptest.NewTLSServer(manifestHandler(&epB, nil))
 	defer srvB.Close()
 	epA = srvA.URL + "/fora.v1.ExchangeService"
 	epB = srvB.URL + "/fora.v1.ExchangeService"
@@ -90,7 +72,7 @@ func TestWellKnownEndpointResolver_perHostIsolation(t *testing.T) {
 func TestWellKnownEndpointResolver_cacheHit(t *testing.T) {
 	var ep string
 	hits := 0
-	srv := httptest.NewServer(manifestHandler(&ep, &hits))
+	srv := httptest.NewTLSServer(manifestHandler(&ep, &hits))
 	defer srv.Close()
 	ep = srv.URL + "/fora.v1.ExchangeService"
 
@@ -112,16 +94,15 @@ func TestWellKnownEndpointResolver_cacheHit(t *testing.T) {
 func TestWellKnownEndpointResolver_ttlRefresh(t *testing.T) {
 	var ep string
 	hits := 0
-	srv := httptest.NewServer(manifestHandler(&ep, &hits))
+	srv := httptest.NewTLSServer(manifestHandler(&ep, &hits))
 	defer srv.Close()
 	ep = srv.URL + "/fora.v1.ExchangeService"
 
 	now := time.Unix(1700000000, 0)
 	r := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
-		TTL:    time.Minute,
-		Scheme: "http",
-		Now:    func() time.Time { return now },
-		HTTP:   http.DefaultClient,
+		TTL:  time.Minute,
+		Now:  func() time.Time { return now },
+		HTTP: loopbackClient,
 	})
 	host := srv.Listener.Addr().String()
 	if _, err := r.ResolveEndpoint(context.Background(), host); err != nil {
@@ -216,7 +197,7 @@ func TestWellKnownEndpointResolver_refusesASchemelessEndpointCarryingCredentials
 	// Late-bound: the endpoint is the server's own address, which is not known
 	// until it is listening.
 	var endpoint string
-	srv := httptest.NewServer(manifestHandler(&endpoint, nil))
+	srv := httptest.NewTLSServer(manifestHandler(&endpoint, nil))
 	defer srv.Close()
 	host := srv.Listener.Addr().String()
 
@@ -293,7 +274,7 @@ func TestWellKnownEndpointResolver_allowsASubdomainOfTheServingHost(t *testing.T
 // however long the origin feels like taking.
 func TestWellKnownEndpointResolver_honoursTheCallersOwnDeadline(t *testing.T) {
 	release := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-release:
 		case <-r.Context().Done():
@@ -331,7 +312,7 @@ func TestWellKnownEndpointResolver_leaderCancellationDoesNotPoisonWaiters(t *tes
 	var ep string
 	gate := make(chan struct{})
 	var hits int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		atomic.AddInt32(&hits, 1)
 		<-gate // hold the fetch open until both callers are queued
 		_ = json.NewEncoder(w).Encode(map[string]any{"ver": helpers.WellKnownManifestVersion, "endpoint": ep})
@@ -366,14 +347,6 @@ func TestWellKnownEndpointResolver_leaderCancellationDoesNotPoisonWaiters(t *tes
 	}
 }
 
-// panicTransport panics on every round trip, standing in for an
-// application-supplied client that misbehaves.
-type panicTransport struct{}
-
-func (panicTransport) RoundTrip(*http.Request) (*http.Response, error) {
-	panic("injected transport exploded")
-}
-
 // A panic from an injected seam fails ONE lookup; it does not take the process
 // down with it.
 //
@@ -385,9 +358,11 @@ func (panicTransport) RoundTrip(*http.Request) (*http.Response, error) {
 // reachable input rather than a hypothetical.
 func TestWellKnownEndpointResolver_survivesAPanickingTransport(t *testing.T) {
 	r := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
-		TTL:    time.Hour,
-		Scheme: "http",
-		HTTP:   &http.Client{Transport: panicTransport{}},
+		TTL: time.Hour,
+		HTTP: &http.Client{Transport: recorder.Func(func(*http.Request) (*http.Response, error) {
+			// An application-supplied client that misbehaves.
+			panic("injected transport exploded")
+		})},
 	})
 
 	got, err := r.ResolveEndpoint(context.Background(), vectorio.ExchangeHost)

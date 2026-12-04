@@ -8,10 +8,8 @@
 import { describe, expect, it } from "vitest";
 import { createBrokerClient, createClient, NOT_CANONICAL_WIRE_NAMING, type UnaryRequest } from "../client/index.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
-import { AGENT_KEY_HEADER, verifyAgentBinding } from "../src/pop.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import {
-	AGENT,
 	agentOptions,
 	agentSigner,
 	BROKER_URL,
@@ -31,8 +29,6 @@ import {
 	VERB_ANSWER,
 	withoutRequester,
 } from "./harness/client.ts";
-import { listenAnswering } from "./harness/loopback.ts";
-import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 /** A client of EXCHANGE_URL, sending as REQUESTER, whose every call is answered with a
  * discovery of EXCHANGE_HOST carrying `members`; each offer's key resolves to `publicKey`
@@ -454,7 +450,6 @@ describe("outbound validation", () => {
 });
 
 describe("fetch", () => {
-	isolateSsrfEnv();
 	it("refuses without the signer the delivery URL is bound to", async () => {
 		const client = createClient(EXCHANGE_URL, { requester: REQUESTER });
 		await expect(client.fetch("https://edge.test/x")).rejects.toMatchObject({
@@ -475,42 +470,4 @@ describe("fetch", () => {
 			});
 		});
 	}
-
-	// The protocol carries ONE agent identity: agent_identity_hash is the thumbprint of
-	// the request-signing key and the delivery URL is bound to it, so a proof minted under
-	// any other key presents an identity the URL was not issued to and the edge refuses
-	// it. This drives a real fetch and reads the key the client actually presented.
-	it("proves possession of the SIGNER's key, not a second one", async () => {
-		const agent = await agentSigner();
-
-		const { url, seen, stop } = await listenAnswering(200, "body", { "content-type": "text/plain" });
-
-		try {
-			await withLoopback(async () => {
-				const client = createClient(EXCHANGE_URL, { requester: REQUESTER, ...agentOptions(agent) });
-				await client.fetch(`${url}/x`);
-			});
-		} finally {
-			await stop();
-		}
-
-		const req = seen.at(-1);
-		const presented = req?.headers[AGENT_KEY_HEADER];
-		const proof = req === undefined ? undefined : new Headers(req.headers as Record<string, string>);
-		const target = `http://${req?.headers.host}${req?.url}`;
-		expect(presented, "no proof header reached the edge").toBeDefined();
-		expect(presented).toBe(Buffer.from(agent.pub).toString("base64url"));
-
-		// The proof is a Web Bot Auth signature: it names the agent's directory, carries a
-		// 64-byte nonce, and verifies for the agent the URL is bound to.
-		expect(proof?.get("signature-agent")).toBe(`sig1="${AGENT.directory}"`);
-		expect(/;nonce="([^"]*)"/.exec(proof?.get("signature-input") ?? "")?.[1]).toHaveLength(86);
-		const verdict = await verifyAgentBinding({
-			url: target,
-			method: "GET",
-			headers: proof ?? new Headers(),
-			agentId: agent.thumbprint,
-		});
-		expect(verdict).toEqual({ ok: true, signatureAgent: AGENT.directory });
-	});
 });

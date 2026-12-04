@@ -136,7 +136,7 @@ describe("a deeply nested delivery refusal body", () => {
 			.intercept({ path: "/x", method: "GET" })
 			.reply(403, hostile, { headers: { "content-type": "application/json" } });
 
-		const err = await callError(deliveryAt("https://edge.test/x", { dispatcher: agent }, []));
+		const err = await callError(deliveryAt("https://edge.test/x", { dispatcher: agent }));
 
 		// The edge said no, so the class is the SDK's own — and the token, which is the one
 		// part of a refusal the SDK does not own, is absent rather than invented.

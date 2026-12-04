@@ -22,7 +22,6 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // strictCatalog refuses a push carrying no entries with a typed catalog rejection,
@@ -48,13 +47,6 @@ func (c *strictCatalog) PushResources(
 	return connectrpc.NewResponse(&forav1.PushResourcesResponse{
 		Ver: helpers.ProtocolVersion, Accepted: int32(len(req.Msg.GetEntries())),
 	}), nil
-}
-
-func validPush() *forav1.PushResourcesRequest {
-	return &forav1.PushResourcesRequest{
-		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
-		Entries: []*forav1.ResourceEntry{catalogEntry()},
-	}
 }
 
 // dropEntries is a hook that removes every entry from the push it is handed.
@@ -83,22 +75,11 @@ func TestBeforeSign_APatchedRequestEarnsATypedRefusal(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &strictCatalog{}
 	srv := serveCatalog(t, sig, origin)
-	client := foraconnect.NewCatalogClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithBeforeSign(dropEntries),
-	)
-
-	_, err := client.PushResources(context.Background(), validPush())
-	wantCallError(t, err, foraconnect.CallRefused)
-	cerr := callErrorFrom(t, err)
-	if cerr.Code != connectrpc.CodeInvalidArgument {
-		t.Fatalf("code = %v; want the peer's invalid_argument refusal", cerr.Code)
+	cerr := pushFails(t, srv.URL, sig, foraconnect.WithBeforeSign(dropEntries))
+	if cerr.Kind != foraconnect.CallRefused || cerr.Code != connectrpc.CodeInvalidArgument {
+		t.Fatalf("kind = %v, code = %v; want the peer's invalid_argument refusal", cerr.Kind, cerr.Code)
 	}
-	detail, ok := foraconnect.ErrorDetailFrom(err)
+	detail, ok := foraconnect.ErrorDetailFrom(cerr)
 	if !ok || detail.GetCatalogRejection().GetReason() !=
 		forav1.CatalogRejectionReason_CATALOG_REJECTION_REASON_MALFORMED_ENTRY {
 		t.Fatalf("typed reason = %v, want MALFORMED_ENTRY", detail)
@@ -106,8 +87,7 @@ func TestBeforeSign_APatchedRequestEarnsATypedRefusal(t *testing.T) {
 	// Without the hook the same request is accepted, so the refusal is the patch's.
 	plain := foraconnect.NewCatalogClient(
 		srv.URL,
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		sig.agentOptions()...,
 	)
 	if _, err := plain.PushResources(context.Background(), validPush()); err != nil {
 		t.Fatalf("the unpatched push was refused: %v", err)
@@ -140,17 +120,10 @@ func TestBeforeSign_RefusesWithoutSending(t *testing.T) {
 			sig := newSigningFixture(t)
 			origin := &strictCatalog{}
 			srv := serveCatalog(t, sig, origin)
-			client := foraconnect.NewCatalogClient(
-				srv.URL,
-				foraconnect.WithSigner(
-					sig.signer,
-				),
-				foraconnect.WithSignatureAgent("https://agent.test"),
-				foraconnect.WithBeforeSign(hook),
-			)
-			_, err := client.PushResources(context.Background(), validPush())
-			wantCallError(t, err, foraconnect.CallMalformed)
-			cerr := callErrorFrom(t, err)
+			cerr := pushFails(t, srv.URL, sig, foraconnect.WithBeforeSign(hook))
+			if cerr.Kind != foraconnect.CallMalformed {
+				t.Fatalf("error = %v, want CallMalformed", cerr)
+			}
 			if cerr.Code != 0 {
 				t.Errorf("code = %v on a local refusal, want none", cerr.Code)
 			}
@@ -168,13 +141,10 @@ func TestBeforeSign_AnUnchangedRequestIsAccepted(t *testing.T) {
 	srv := serveCatalog(t, sig, &strictCatalog{})
 	client := foraconnect.NewCatalogClient(
 		srv.URL,
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		foraconnect.WithBeforeSign(func(r *http.Request) (*http.Request, error) {
+		sig.agentOptions(foraconnect.WithBeforeSign(func(r *http.Request) (*http.Request, error) {
 			r.Header.Set("Content-Length", "1")
 			return r, nil
-		}),
-	)
+		}))...)
 	resp, err := client.PushResources(context.Background(), validPush())
 	if err != nil || resp.GetAccepted() != 1 {
 		t.Fatalf("push = %v, %v", resp, err)

@@ -17,62 +17,21 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// The document readers, driven against a real in-process origin. Each reader
-// dials through the SDK's guarded client by default, so these tests relax the
-// guards the way a sandbox does (SKIP_SSRF, ALLOW_INSECURE) rather than injecting a
-// plain client: the path under test is the default one. The verdicts on the bytes
+// The document readers, driven against a real in-process TLS origin. The guarded
+// default refuses a loopback origin and has no switch, so these tests, written
+// before the rule that a test never supplies a client to get past the guard,
+// supply the test-only loopbackClient, which trusts the origin; the default's
+// refusal is pinned by TestReadManifestDialsThroughTheGuards. The verdicts on the bytes
 // themselves are pinned across the three languages by the document-check and
 // license-digest corpora; this file proves the readers reach those checks over
 // HTTP and that every failure leaves as its sentinel.
 
 const licenseText = "Licensed for retrieval-augmented answers, attribution required.\n"
 
-type served struct {
-	body        string
-	contentType string // "" sends no Content-Type
-	status      int
-	// signed answers as a key directory: signed by every listed key a test
-	// registered, under the profile's media type (writeSignedDirectory).
-	signed bool
-}
-
-// documentOrigin serves each path's document verbatim, under the label given.
-func documentOrigin(t *testing.T, docs map[string]served) *httptest.Server {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		doc, ok := docs[r.URL.Path]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		if doc.signed {
-			writeSignedDirectory(w, r, []byte(doc.body))
-			return
-		}
-		if doc.contentType != "" {
-			w.Header().Set("Content-Type", doc.contentType)
-		} else {
-			w.Header()["Content-Type"] = nil // suppress net/http's sniffed default
-		}
-		if doc.status != 0 {
-			w.WriteHeader(doc.status)
-		}
-		_, _ = w.Write([]byte(doc.body))
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
-func sandbox(t *testing.T) {
-	t.Helper()
-	t.Setenv("SKIP_SSRF", "true")
-	t.Setenv("ALLOW_INSECURE", "true")
-}
-
-var plain = resolvers.ReadOptions{Scheme: "http"}
+// plain reads through a client that trusts every httptest TLS origin.
+var plain = resolvers.ReadOptions{Client: loopbackClient}
 
 func TestReadManifestReturnsTheManifestAndItsMediaType(t *testing.T) {
-	sandbox(t)
 	srv := documentOrigin(t, map[string]served{
 		helpers.WellKnownPath: {
 			body:        `{"ver":"1.0","role":"ROLE_EXCHANGE","endpoint":"` + vectorio.ExchangeURL + `/rpc"}`,
@@ -132,7 +91,6 @@ func TestReadManifestRefusals(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			sandbox(t)
 			srv := documentOrigin(t, map[string]served{helpers.WellKnownPath: tc.doc})
 			doc, err := resolvers.ReadManifest(context.Background(), srv.Listener.Addr().String(), plain)
 			if !errors.Is(err, tc.want) || doc != nil {
@@ -143,57 +101,13 @@ func TestReadManifestRefusals(t *testing.T) {
 }
 
 func TestReadManifestRefusesAValueThatIsNotABareHost(t *testing.T) {
-	sandbox(t)
 	_, err := resolvers.ReadManifest(context.Background(), "exchange.example/elsewhere", plain)
 	if !errors.Is(err, helpers.ErrInvalidHost) {
 		t.Fatalf("err = %v, want ErrInvalidHost", err)
 	}
 }
 
-func TestReadManifestDialsThroughTheGuards(t *testing.T) {
-	srv := documentOrigin(t, map[string]served{
-		helpers.WellKnownPath: {body: `{"ver":"1.0","role":"ROLE_EXCHANGE"}`, contentType: "application/json"},
-	})
-	t.Run("address guard", func(t *testing.T) {
-		t.Setenv("SKIP_SSRF", "")
-		t.Setenv("ALLOW_INSECURE", "true")
-		if _, err := resolvers.ReadManifest(
-			context.Background(),
-			srv.Listener.Addr().String(),
-			plain,
-		); !errors.Is(
-			err,
-			resolvers.ErrDirectoryUnavailable,
-		) {
-			t.Fatalf("loopback read through the guarded client: %v", err)
-		}
-	})
-	t.Run("scheme guard", func(t *testing.T) {
-		t.Setenv("SKIP_SSRF", "true")
-		t.Setenv("ALLOW_INSECURE", "")
-		if _, err := resolvers.ReadManifest(
-			context.Background(),
-			srv.Listener.Addr().String(),
-			plain,
-		); !errors.Is(
-			err,
-			resolvers.ErrDirectoryUnavailable,
-		) {
-			t.Fatalf("plaintext read without ALLOW_INSECURE: %v", err)
-		}
-	})
-}
-
-const readerJWK = `{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo","not_before":"2026-05-01T00:00:00Z","not_after":"2027-05-01T00:00:00Z"}`
-
-func init() {
-	// The private half of readerJWK, the RFC 8037 Appendix A test key.
-	priv, _ := vectorio.KeyFromSeed(vectorio.SeedBytes(vectorio.RFC8037SeedHex))
-	registerDirectoryKey(priv)
-}
-
 func TestReadWBADirectoryByDomainAndByURL(t *testing.T) {
-	sandbox(t)
 	srv := documentOrigin(t, map[string]served{
 		resolvers.WBADirectoryPath: {body: `{"keys":[` + readerJWK + `]}`, signed: true},
 	})
@@ -231,7 +145,6 @@ func TestReadWBADirectoryRefusesARedirect(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			sandbox(t)
 			mux := http.NewServeMux()
 			mux.HandleFunc(resolvers.WBADirectoryPath, func(w http.ResponseWriter, _ *http.Request) {
 				if tc.location != "" {
@@ -242,7 +155,7 @@ func TestReadWBADirectoryRefusesARedirect(t *testing.T) {
 			mux.HandleFunc("/elsewhere", func(w http.ResponseWriter, r *http.Request) {
 				writeSignedDirectory(w, r, []byte(`{"keys":[`+readerJWK+`]}`))
 			})
-			srv := httptest.NewServer(mux)
+			srv := httptest.NewTLSServer(mux)
 			t.Cleanup(srv.Close)
 			if _, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/elsewhere", plain); err != nil {
 				t.Fatalf("the document the redirect names, fetched directly: %v", err)
@@ -263,21 +176,22 @@ func TestReadWBADirectoryRefusesARedirect(t *testing.T) {
 	}
 }
 
-// TestReadWBADirectoryALocationTheClientCannotParse: Go's HTTP client rejects an
-// answer whose Location it cannot parse before the read sees the status, so the
-// read reports an unavailable directory and not a refused redirect. Nothing is
-// fetched from that Location either way. The TypeScript read sees the status first
-// and reports a refused redirect.
+// TestReadWBADirectoryALocationTheClientCannotParse: a client the caller supplies
+// decides an answer whose Location it cannot parse. A plain net/http client, as here,
+// rejects it before the read sees the status, with an error that carries no token, so
+// the read reports an unavailable directory and not a refused redirect. Nothing is
+// fetched from that Location either way. The client the SDK builds refuses the same
+// answer as malformed_url (TestPeerKeyDirectoryReadRefusesAnUnparseableLocation).
 func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
-	sandbox(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Location", "http://[::1")
 		w.WriteHeader(http.StatusFound)
 	}))
 	t.Cleanup(srv.Close)
 	_, err := resolvers.ReadWBADirectory(context.Background(), srv.Listener.Addr().String(), plain)
-	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, resolvers.ErrRedirectRefused) {
-		t.Fatalf("err = %v, want ErrDirectoryUnavailable and not ErrRedirectRefused", err)
+	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, resolvers.ErrRedirectRefused) ||
+		helpers.RefusalReason(err) != "" {
+		t.Fatalf("err = %v, want ErrDirectoryUnavailable with no token and not ErrRedirectRefused", err)
 	}
 }
 
@@ -286,7 +200,6 @@ func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
 // be checked against, so the reader refuses it as unsigned, as the Python and
 // TypeScript readers do, and the digest mismatch stays in the chain.
 func TestReadWBADirectoryReportsADigestMismatchAsUnsigned(t *testing.T) {
-	sandbox(t)
 	body := []byte(`{"keys":[` + readerJWK + `]}`)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/signed", func(w http.ResponseWriter, r *http.Request) { writeSignedDirectory(w, r, body) })
@@ -294,7 +207,7 @@ func TestReadWBADirectoryReportsADigestMismatchAsUnsigned(t *testing.T) {
 		"/wrong-digest",
 		func(w http.ResponseWriter, r *http.Request) { writeDirectoryWithWrongDigest(w, r, body) },
 	)
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
 	if _, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/signed", plain); err != nil {
 		t.Fatalf("the directory with its own digest: %v", err)
@@ -311,7 +224,6 @@ func TestReadWBADirectoryReportsADigestMismatchAsUnsigned(t *testing.T) {
 // the message. Every document read reports it; a 503 is unavailable and nothing
 // more.
 func TestDocumentReadsReportA404AsNotFound(t *testing.T) {
-	sandbox(t)
 	sum := sha256.Sum256([]byte(licenseText))
 	digest := "sha256:" + hex.EncodeToString(sum[:])
 	srv := documentOrigin(t, map[string]served{
@@ -350,7 +262,6 @@ func TestDocumentReadsReportA404AsNotFound(t *testing.T) {
 // so a followed one that ends at a 404 is a missing document, never a refused
 // redirect, and a 3xx the read does not follow is unavailable and nothing more.
 func TestReadRevocationListFollowsARedirect(t *testing.T) {
-	sandbox(t)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/list", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -372,7 +283,7 @@ func TestReadRevocationListFollowsARedirect(t *testing.T) {
 	mux.HandleFunc("/not-modified", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNotModified)
 	})
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
 	ctx := context.Background()
 	if _, err := resolvers.ReadRevocationList(ctx, srv.URL+"/moved", plain); err != nil {
@@ -431,7 +342,6 @@ func TestReadWBADirectoryRefusals(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			sandbox(t)
 			srv := documentOrigin(t, map[string]served{resolvers.WBADirectoryPath: tc.doc})
 			if _, err := resolvers.ReadWBADirectory(
 				context.Background(),
@@ -448,7 +358,6 @@ func TestReadWBADirectoryRefusals(t *testing.T) {
 }
 
 func TestReadRevocationList(t *testing.T) {
-	sandbox(t)
 	srv := documentOrigin(t, map[string]served{
 		"/ok":      {body: `{"as_of":"2026-05-01T12:00:00Z","revoked":["tp"]}`, contentType: "text/plain"},
 		"/unknown": {body: `{"as_of":"2026-05-01T12:00:00Z","revoked":[],"next":"x"}`, contentType: "application/json"},
@@ -476,7 +385,6 @@ func TestReadRevocationList(t *testing.T) {
 }
 
 func TestReadLicenseDocument(t *testing.T) {
-	sandbox(t)
 	sum := sha256.Sum256([]byte(licenseText))
 	digest := "sha256:" + hex.EncodeToString(sum[:])
 	srv := documentOrigin(t, map[string]served{
@@ -538,10 +446,9 @@ func TestReadLicenseDocument(t *testing.T) {
 // directory's response signatures at ReadOptions.Now, and at the wall clock when it
 // is zero.
 func TestReadWBADirectoryJudgesResponseSignaturesAtReadOptionsNow(t *testing.T) {
-	sandbox(t)
 	created := int64(1_000_000_000)
 	body := []byte(`{"keys":[` + readerJWK + `]}`)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeSignedDirectoryWindow(w, r, body, created, created+60)
 	}))
 	t.Cleanup(srv.Close)

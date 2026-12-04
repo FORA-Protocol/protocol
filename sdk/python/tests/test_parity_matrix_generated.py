@@ -15,7 +15,7 @@ from __future__ import annotations
 import subprocess
 import sys
 
-from harness.corpus import REPO_ROOT
+from harness.paths import REPO_ROOT
 
 _GENERATOR = REPO_ROOT / "scripts" / "gen-parity-matrix.py"
 

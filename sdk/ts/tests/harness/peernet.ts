@@ -1,4 +1,5 @@
-// The peer harness: a live TLS peer the SDK reaches through its normal guarded path.
+// The peer harness: a live TLS peer the SDK reaches through its normal guarded path, or the
+// same peer in plaintext for a test of a leg that dials http.
 //
 // The peer suite (tests/**/*.peer.test.ts, run by `vitest run --mode peer`) serves its
 // peer through it. The leg it drives, the leg's target and what the peer answers are
@@ -11,69 +12,124 @@
 // disagree. Nothing here relaxes the guard: the peer is served on an address the guard
 // checks and passes, and the test CA is trusted only through the SDK's own `ca` parameter.
 
+import { createServer as createPlaintextServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer } from "node:https";
 
+import type { ForaCallError } from "@fora-protocol/sdk-l1/client";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { causedBy, settle } from "./client.ts";
-import { countConnections, listenOn, requestPath } from "./loopback.ts";
+import { callError, causedBy, deliveryAt, settle } from "./client.ts";
+import { type Answer, countConnections, listenOn, requestPath, writeAnswer } from "./loopback.ts";
 import { guardedPeerAddress, leafName, tlsMaterial } from "./peer-material.ts";
-import type { Leg, PeerAnswer, Target } from "./trust-legs.ts";
+import type { Leg, Target } from "./trust-legs.ts";
 
-/** A live TLS peer, closed when the test that started it ends. */
+/** A live peer, closed when the test that started it ends: a TLS peer unless it was started
+ * in plaintext. */
 export interface Peer extends Target {
 	/** The name the peer is served under: the one DNS name of the run's leaf. */
 	name: string;
+	/** `https://<name>:<port>`, or `http://<name>:<port>` for a peer served in plaintext. */
+	url: string;
 	/** The run's test CA, as one PEM certificate: the value of an SDK `ca` parameter. */
 	ca: string;
 	/** The path of every request the peer received, without its query, in order. */
 	paths(): readonly string[];
+	/** Every request the peer received, in order: its method, request target and header
+	 * fields. */
+	requests(): readonly PeerRequest[];
+	/** The one request the peer received. It fails the test unless exactly one arrived. */
+	received(): PeerRequest;
 	/** How many TCP connections the peer accepted. A dial the guard refused makes none, so
 	 * a connection with no request is a dial that reached the peer and stopped before a
 	 * request: a TLS handshake the client refused. */
 	connections(): number;
 }
 
+/** A request a peer received, recorded before its listener saw it. */
+export interface PeerRequest {
+	method: string;
+	/** The request target as the peer received it: the path and the query. A test that
+	 * needs the absolute URL builds it from the peer's `url`. */
+	url: string;
+	/** Every header field line the client sent, in order. */
+	headers: Headers;
+}
+
+/** How a peer is served. */
+export interface PeerOptions {
+	/** Serve plain http instead of TLS, under the same name and address, recording the same
+	 * way. */
+	plaintext?: boolean;
+}
+
+/** `req` as a peer records it: its header lines copied as sent. */
+function requestOf(req: IncomingMessage): PeerRequest {
+	const headers = new Headers();
+	for (let i = 0; i + 1 < req.rawHeaders.length; i += 2) {
+		headers.append(req.rawHeaders[i] ?? "", req.rawHeaders[i + 1] ?? "");
+	}
+	return { method: req.method ?? "", url: req.url ?? "", headers };
+}
+
 /**
- * startPeer serves `answer`, given each request's path, over TLS, with the run's leaf, on a
- * free port of the address the leaf's name resolves to. It must be called inside a test: the
- * peer closes when that test ends.
+ * servePeer serves `listener` over TLS, with the run's leaf, on a free port of the address
+ * the leaf's name resolves to, recording each request (its method, request target and
+ * headers) before `listener` sees it, and hands `listener` the peer itself, so an answer
+ * can name the peer's own URL. With
+ * `plaintext` set it serves plain http instead, on the same address. The listener is
+ * attached once the peer listens and its URL is known: no request can arrive before then,
+ * since no client knows the port. It must be called inside a test: the peer closes when that
+ * test ends.
  */
-export async function startPeer(answer: (path: string) => PeerAnswer | Promise<PeerAnswer>): Promise<Peer> {
+export async function servePeer(
+	listener: (req: IncomingMessage, res: ServerResponse, peer: Peer) => void,
+	opts: PeerOptions = {},
+): Promise<Peer> {
 	const tls = tlsMaterial();
 	const name = leafName(tls.cert);
 	const address = await guardedPeerAddress(name);
-	const paths: string[] = [];
-	const server = createServer({ cert: tls.cert, key: tls.key }, (req, res) => {
-		const path = requestPath(req);
-		paths.push(path);
-		// Drain the request body before answering, so a POST's bytes never reset the socket.
-		req.resume();
-		req.on("end", () => {
-			void Promise.resolve(answer(path)).then(
-				(reply) => {
-					res.writeHead(reply.status, reply.headers ?? {});
-					res.end(reply.body);
-				},
-				(err: unknown) => {
-					res.writeHead(500);
-					res.end(String(err));
-				},
-			);
-		});
-	});
+	const requests: PeerRequest[] = [];
+	const paths = () => requests.map(requestPath);
+	const received = () => {
+		const [only, ...more] = requests;
+		if (only === undefined || more.length > 0) {
+			throw new Error(`peernet: the peer received ${JSON.stringify(paths())}, want exactly one request`);
+		}
+		return only;
+	};
+	const server = opts.plaintext === true ? createPlaintextServer() : createServer({ cert: tls.cert, key: tls.key });
 	const connections = countConnections(server);
 	const listening = await listenOn(server, address);
 	onTestFinished(listening.stop);
 	const host = `${name}:${listening.port}`;
-	return {
-		name,
-		url: `https://${host}`,
-		host,
-		ca: tls.ca,
-		paths: () => paths,
-		connections,
-	};
+	const scheme = opts.plaintext === true ? "http" : "https";
+	const url = `${scheme}://${host}`;
+	const peer: Peer = { name, url, host, ca: tls.ca, paths, requests: () => requests, received, connections };
+	server.on("request", (req: IncomingMessage, res: ServerResponse) => {
+		requests.push(requestOf(req));
+		listener(req, res, peer);
+	});
+	return peer;
+}
+
+/** What a peer answers each request with, given the request's path and the peer itself. */
+export type PeerAnswerer = (path: string, peer: Peer) => Answer | Promise<Answer>;
+
+/**
+ * startPeer serves `answer` as servePeer does, with `opts`, writing what it returns for each
+ * request's path. It must be called inside a test: the peer closes when that test ends.
+ */
+export async function startPeer(answer: PeerAnswerer, opts: PeerOptions = {}): Promise<Peer> {
+	return servePeer((req, res, peer) => {
+		// Drain the request body before answering, so a POST's bytes never reset the socket.
+		req.resume();
+		req.on("end", () => {
+			void Promise.resolve(answer(requestPath(req), peer)).then(
+				(reply) => writeAnswer(res, reply),
+				(err: unknown) => writeAnswer(res, { status: 500, body: String(err) }),
+			);
+		});
+	}, opts);
 }
 
 /** The verification code Node reports when the peer's certificate does not chain to a
@@ -92,13 +148,9 @@ export function untrustedChain(err: unknown): boolean {
 	return causedBy(err, refused) !== undefined;
 }
 
-async function peerFor(leg: Leg): Promise<Peer> {
-	let peer: Peer | undefined;
-	peer = await startPeer((path) => {
-		if (peer === undefined) throw new Error("a request arrived before the peer was ready");
-		return leg.answer(peer, path);
-	});
-	return peer;
+/** A peer that answers each request with what `leg` answers for its path. */
+function peerFor(leg: Leg): Promise<Peer> {
+	return startPeer((path, peer) => leg.answer(peer, path));
 }
 
 /**
@@ -140,4 +192,15 @@ export function describeTrustLegs(legs: readonly Leg[]): void {
 			}
 		});
 	}
+}
+
+/** The ForaCallError a delivery fetch of `path` ends in, from a live edge (startPeer) that
+ * answers with `answer`, reached through the fetch's own guarded dispatcher and trusting the
+ * run's test CA. It fails the test unless the edge received exactly that request, since a
+ * failure before the edge would be a failure for another reason. */
+export async function fetchFails(answer: PeerAnswerer, path = "/doc"): Promise<ForaCallError> {
+	const edge = await startPeer(answer);
+	const err = await callError(deliveryAt(`${edge.url}${path}`, {}, { ca: edge.ca }));
+	expect(edge.paths(), "the fetch never reached the edge").toEqual([path]);
+	return err;
 }

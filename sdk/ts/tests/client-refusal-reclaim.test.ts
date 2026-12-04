@@ -34,153 +34,40 @@
 // installed. Those idle connections carry no answer, so they cannot be stranded, and
 // waiting on the sockets that did carry one is both deterministic and the property.
 //
-// The last case asserts what a caller actually feels instead: with the pool bounded to one
-// connection, a single unreleased socket means nothing afterwards can dial at all.
+// The last delivery case asserts what a caller actually feels instead: with the pool
+// bounded to one connection, a single unreleased socket means nothing afterwards can dial
+// at all.
+//
+// The delivery leg dials through the SSRF guard, so its cases run against a live edge, in
+// client-refusal-reclaim.peer.test.ts. The RPC leg's case is here: its configured leg
+// dials the loopback listener as given. The shared vantage point is harness/loopback.ts.
 
-import { randomBytes } from "node:crypto";
-import type { Socket } from "node:net";
-import { gzipSync } from "node:zlib";
-import { Agent } from "undici";
 import { describe, expect, it } from "vitest";
 
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
-import { callError, deliveryAt } from "./harness/client.ts";
-import { type Loopback, listenLoopback } from "./harness/loopback.ts";
-import { isolateSsrfEnv, type SsrfFlag } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
-
-/** Incompressible, and past any read buffer: see the header. */
-const BIG = randomBytes(2 << 20);
-const BIG_GZIP = gzipSync(BIG);
-
-/** What the server saw happen to the connections that carried a request. */
-interface Sockets {
-	/** How many distinct sockets carried a request whose path starts with the prefix. */
-	served: (prefix?: string) => number;
-	/**
-	 * Resolves once every socket that carried such a request has closed. Idle connections
-	 * the pool opened and never used are not counted: they carry no answer to strand.
-	 */
-	released: (prefix?: string) => Promise<void>;
-}
-
-/**
- * How long the release may take before the test calls it stranded. A released socket
- * closes within milliseconds; a stranded one never closes, because this server never
- * hangs up. The bound turns that hang into a failure and does not pace a passing run.
- */
-const RELEASE_DEADLINE_MS = 5000;
-
-/**
- * serving stands up a loopback server and reports what its sockets are doing.
- *
- * The counter is on the SERVER side deliberately: it is the one vantage point available
- * for every leg, including the RPC send, which builds its dispatcher internally and
- * exposes no seam a test could bound.
- */
-async function serving(
-	handler: (path: string) => { status: number; headers: Record<string, string>; body: Buffer },
-): Promise<[Loopback, Sockets]> {
-	// Each socket's close is captured when it connects, so a socket that closes before the
-	// test starts waiting has already settled its promise rather than being missed.
-	const closes = new Map<Socket, Promise<void>>();
-	const served = new Map<Socket, string>();
-	const loopback = await listenLoopback((req, res) => {
-		const path = String(req.url ?? "/");
-		if (!served.has(req.socket)) served.set(req.socket, path);
-		const answer = handler(path);
-		res.writeHead(answer.status, {
-			...answer.headers,
-			"content-length": String(answer.body.length),
-		});
-		res.end(answer.body);
-	});
-	loopback.server.on("connection", (socket) => {
-		closes.set(socket, new Promise<void>((done) => socket.once("close", () => done())));
-	});
-	const carrying = (prefix: string) =>
-		[...served].filter(([, path]) => path.startsWith(prefix)).map(([socket]) => socket);
-	return [
-		loopback,
-		{
-			served: (prefix = "/") => carrying(prefix).length,
-			released: async (prefix = "/") => {
-				await Promise.all(carrying(prefix).map((socket) => closes.get(socket)));
-			},
-		},
-	];
-}
-
-/**
- * The flags a delivery case runs under against a loopback origin: ALLOW_INSECURE only,
- * never SKIP_SSRF, whose value the delivery leg's shared dispatcher caches at first use
- * and would then impose on every later test in this file. Each case passes its own
- * dispatcher instead.
- */
-const PLAINTEXT: readonly SsrfFlag[] = ["ALLOW_INSECURE"];
-
-/** A sentinel that beats a call which never settles, so a wedge fails rather than hangs. */
-const WEDGED = Symbol("wedged");
-async function within<T>(ms: number, call: Promise<T>): Promise<T | typeof WEDGED> {
-	return await Promise.race([call, new Promise<typeof WEDGED>((done) => setTimeout(() => done(WEDGED), ms))]);
-}
-
-const REFUSALS = 6;
-
-/** Every socket that carried a request under `prefix` closes within the deadline. */
-async function expectReleased(sockets: Sockets, message: string, prefix = "/"): Promise<void> {
-	expect(await within(RELEASE_DEADLINE_MS, sockets.released(prefix)), message).not.toBe(WEDGED);
-}
-
-/** REFUSALS delivery fetches of `base` through one dispatcher are each refused, and each
- * refused answer releases its socket. */
-async function refuseOnDelivery(base: string, sockets: Sockets, message: string): Promise<void> {
-	const dispatcher = new Agent();
-	for (let i = 0; i < REFUSALS; i++) {
-		await callError(deliveryAt(`${base}/a${i}`, { dispatcher, timeoutMs: 5000 }, PLAINTEXT));
-	}
-	await expectReleased(sockets, message);
-	expect(sockets.served()).toBe(REFUSALS);
-	dispatcher.destroy();
-}
+import { callError } from "./harness/client.ts";
+import {
+	bigBodies,
+	listenLoopback,
+	REFUSALS,
+	RELEASE_DEADLINE_MS,
+	tracking,
+	WEDGED,
+	within,
+} from "./harness/loopback.ts";
 
 describe("a refusal above the read", () => {
-	it("does not strand the socket behind a refused redirect", async () => {
-		const [{ url: base, stop }, sockets] = await serving(() => ({
-			status: 302,
-			headers: { location: "https://elsewhere.test/x" },
-			body: BIG,
-		}));
-		try {
-			await refuseOnDelivery(base, sockets, "a refused redirect never released its socket");
-		} finally {
-			await stop();
-		}
-	}, 30000);
-
-	it("does not strand the socket behind a refused content coding", async () => {
-		const [{ url: base, stop }, sockets] = await serving(() => ({
-			status: 200,
-			headers: { "content-encoding": "gzip" },
-			body: BIG_GZIP,
-		}));
-		try {
-			await refuseOnDelivery(base, sockets, "a refused coding never released its socket");
-		} finally {
-			await stop();
-		}
-	}, 30000);
-
 	// The RPC leg builds its own dispatcher and takes no seam for one, so this case cannot
-	// bound the pool the way the last case does. The server-side close is the whole signal.
+	// bound the pool the way the last delivery case does. The server-side close is the whole
+	// signal.
 	it("does not strand the socket behind a refused coding on the RPC leg", async () => {
-		const [{ url: base, stop }, sockets] = await serving(() => ({
+		const [listener, sockets] = tracking(() => ({
 			status: 200,
 			headers: { "content-encoding": "gzip" },
-			body: BIG_GZIP,
+			body: bigBodies().bigGzip,
 		}));
+		const { url: base, stop } = await listenLoopback(listener);
 		try {
 			const send = createUnarySend({ guarded: false });
 			for (let i = 0; i < REFUSALS; i++) {
@@ -194,32 +81,11 @@ describe("a refusal above the read", () => {
 				};
 				await callError(send(req));
 			}
-			await expectReleased(sockets, "a refused coding never released its socket");
+			expect(
+				await within(RELEASE_DEADLINE_MS, sockets.released()),
+				"a refused coding never released its socket",
+			).not.toBe(WEDGED);
 			expect(sockets.served()).toBe(REFUSALS);
-		} finally {
-			await stop();
-		}
-	}, 30000);
-
-	// What a caller actually feels. One refusal is enough: the stranded socket is the only
-	// one the pool is allowed, so everything after it queues behind a request that will
-	// never complete — and the client's own timeout does not break it, because the call
-	// waiting on the pool was never dispatched.
-	it("leaves the connection pool usable, so an ordinary fetch still goes through", async () => {
-		const [{ url: base, stop }, sockets] = await serving((path) =>
-			path.startsWith("/ok")
-				? { status: 200, headers: { "content-type": "text/plain" }, body: Buffer.from("hi") }
-				: { status: 302, headers: { location: "https://elsewhere.test/x" }, body: BIG },
-		);
-		try {
-			const dispatcher = new Agent({ connections: 1 });
-			await callError(deliveryAt(`${base}/refuse`, { dispatcher, timeoutMs: 5000 }, PLAINTEXT));
-
-			const answer = await within(6000, deliveryAt(`${base}/ok`, { dispatcher, timeoutMs: 5000 }, PLAINTEXT));
-			expect(answer, "the refusal wedged the pool: nothing after it can dial").not.toBe(WEDGED);
-			await expectReleased(sockets, "the refused redirect never released its socket", "/refuse");
-			expect(sockets.served("/refuse")).toBe(1);
-			dispatcher.destroy();
 		} finally {
 			await stop();
 		}

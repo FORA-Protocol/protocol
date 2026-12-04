@@ -221,7 +221,7 @@ def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:
             the key the URL was bound to. An edge checking only the first serves content
             to whoever copied the link.
             """
-            target = f"http://{self.headers['host']}{self.path}"
+            target = f"https://{self.headers['host']}{self.path}"
             now = int(time.time())
             verdict = verify_ed25519_signed_url(
                 target, now=now, resolve_key=lambda _kid: state.delivery_key.raw_pub
@@ -244,7 +244,7 @@ def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             raw = self.rfile.read(int(self.headers.get("content-length") or 0))
-            url = f"http://{self.headers.get('host', state.domain)}{self.path}"
+            url = f"https://{self.headers.get('host', state.domain)}{self.path}"
             verdict = server_verdict("POST", url, raw, dict(self.headers.items()), state)
             if not verdict.valid:
                 # The reference Exchange answers 401 here, and the SDK's own
@@ -303,7 +303,8 @@ def fake_exchange(
     )
     state.serve_directory = serve_directory
 
-    server = serve(_make_handler(state))
+    # The SDK dials https only; loopback_client() trusts this identity.
+    server = serve(_make_handler(state), tls=True)
     # The domain is the origin string: the wire fields take a bare host:port, and the
     # manifest advertises this origin as its own endpoint, port included.
     state.domain = server.host

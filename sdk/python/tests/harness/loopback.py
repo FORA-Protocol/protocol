@@ -1,7 +1,8 @@
-"""The loopback servers the suites drive the SDK against."""
+"""The loopback servers the suites drive the SDK against, and the clients that reach them."""
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import functools
 import ipaddress
@@ -27,8 +28,14 @@ if TYPE_CHECKING:
 
 _FETCH_TIMEOUT_S = 10.0
 
+#: Every client :func:`loopback_client` built that the current test has not seen closed.
+_OPEN: list[httpx.Client] = []
+
+#: Every client :func:`loopback_async_client` built that the current test has not seen closed.
+_OPEN_ASYNC: list[httpx.AsyncClient] = []
+
 #: What the guarded client's address guard says when it refuses to dial 127.0.0.1.
-LOOPBACK_REFUSAL = "refusing to dial '127.0.0.1' (SSRF guard)"
+LOOPBACK_REFUSAL = 'refusing to dial "127.0.0.1" (SSRF guard)'
 
 #: Where ``serve`` listens unless told otherwise: 127.0.0.1, on a free port.
 LOOPBACK_ADDRESS = ("127.0.0.1", 0)
@@ -197,21 +204,72 @@ class CountingServer(ThreadingHTTPServer):
         super().finish_request(request, client_address)
 
 
+def _loopback_settings() -> dict[str, Any]:
+    """What both loopback clients are built with: redirects followed, the fetch timeout,
+    trust in the certificate a TLS server answers with (``serve(..., tls=True)``), and
+    nothing from the environment (``trust_env=False``), as every client the SDK builds. A
+    client built with no transport of its own and ``trust_env`` left on would send its
+    127.0.0.1 requests to the proxy a developer's shell names (``SSRF_ENV``), and read
+    ``SSL_CERT_FILE`` and ``.netrc``."""
+    return {
+        "follow_redirects": True,
+        "timeout": _FETCH_TIMEOUT_S,
+        "verify": ssl.create_default_context(cafile=_tls_files()[0]),
+        "trust_env": False,
+    }
+
+
 def loopback_client() -> httpx.Client:
-    """An UNGUARDED httpx.Client the resolver suites inject to reach the in-process
-    origin.
+    """An UNGUARDED httpx.Client that suites written before the guard rule inject to reach
+    the in-process origin; a test-only loopback client, not a deployment path.
 
     The origin listens on 127.0.0.1, which the SDK's default SSRF-guarded transport
-    refuses to dial (loopback is a reserved target). Mirroring the Go oracle — whose
-    httptest suites inject their own client past the guarded default — the
-    integration suites inject this plain client via ``http=`` to REACH the private
-    test directory. It is the escape hatch: a maintained httpx.Client with no SSRF
-    guard, so 127.0.0.1 is reachable. It trusts the certificate a TLS server answers
-    with (``serve(..., tls=True)``), the way the Go suites use the client of an
-    ``httptest.NewTLSServer``.
+    refuses to dial (loopback is a reserved target), so those suites inject this plain
+    client via ``http=``, as the Go oracle's older suites inject ``tlsloopback.Client``. No
+    new test may: a test that needs a live peer is a peer test (``harness/peernet.py``),
+    as AGENTS.md says under "Our tests never supply a client to get past the guard". It
+    trusts the certificate a TLS server answers with (``serve(..., tls=True)``), the way the
+    Go suites use the client of an ``httptest.NewTLSServer``.
+
+    A test may close the client itself; one it leaves open is closed when the test ends
+    (:func:`close_loopback_clients`, which ``conftest`` calls after every test), so a client
+    built inline, as an argument, is never left open.
     """
-    verify = ssl.create_default_context(cafile=_tls_files()[0])
-    return httpx.Client(follow_redirects=True, timeout=_FETCH_TIMEOUT_S, verify=verify)
+    client = httpx.Client(**_loopback_settings())
+    _OPEN.append(client)
+    return client
+
+
+def close_loopback_clients() -> None:
+    """Close every client :func:`loopback_client` and :func:`loopback_async_client` built
+    since the last call; an async one in an event loop of its own."""
+    while _OPEN:
+        _OPEN.pop().close()
+    while _OPEN_ASYNC:
+        asyncio.run(_OPEN_ASYNC.pop().aclose())
+
+
+def loopback_async_client() -> httpx.AsyncClient:
+    """The async twin of :func:`loopback_client`, for the async client faces, built from the
+    same settings, and closed when the test ends as that one is."""
+    client = httpx.AsyncClient(**_loopback_settings())
+    _OPEN_ASYNC.append(client)
+    return client
+
+
+class LoopbackTransports:
+    """The loopback clients as a client face is built over them (``Face.build``):
+    :func:`loopback_client` for the sync face, :func:`loopback_async_client` for the async."""
+
+    def sync(self) -> httpx.Client:
+        return loopback_client()
+
+    def async_(self) -> httpx.AsyncClient:
+        return loopback_async_client()
+
+
+#: The loopback clients, for ``Face.build`` and the helpers built on it.
+LOOPBACK = LoopbackTransports()
 
 
 def serve(
@@ -230,20 +288,6 @@ def serve(
     server = CountingServer(address, handler, context=context)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
-
-
-def serve_redirect_chain() -> CountingServer:
-    """Start a ``serve_responder`` server whose ``/<n>`` answers a 302 to ``/<n-1>`` and
-    whose ``/0``, or any path that is not a number, answers 200 with ``{}``."""
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        step = request.url.path.lstrip("/")
-        n = int(step) if step.isdigit() else 0
-        if n > 0:
-            return httpx.Response(302, headers={"location": f"/{n - 1}"})
-        return httpx.Response(200, json={})
-
-    return serve_responder(respond)
 
 
 def serve_responder(
@@ -273,9 +317,13 @@ def serve_responder(
             self.end_headers()
             stream = response.stream
             assert isinstance(stream, httpx.SyncByteStream)
-            # A client that stops reading at its cap closes the connection mid-body.
+            # Each chunk goes out as the stream yields it, so a body the stream trickles
+            # arrives as a trickle. A client that stops reading at its cap closes the
+            # connection mid-body.
             with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-                self.wfile.write(b"".join(stream))
+                for chunk in stream:
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
 
         def do_GET(self) -> None:
             self._answer()

@@ -16,7 +16,8 @@
 // runtime can make one.
 
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused } from "./errors.ts";
-import { allowedScheme, MAX_REDIRECTS, redirectChainRefused } from "./ssrf.ts";
+import { type RedirectStep, redirectStep, redirectTarget } from "./redirect.ts";
+import { allowedScheme, malformedURLRefusal, schemeRefusal } from "./ssrf.ts";
 
 /** The most bytes one document read accepts. A body past it is refused, never truncated:
  * a truncated document that happens to decode is worse than a refusal. Go's
@@ -108,9 +109,21 @@ export function mediaTypeEssence(header: string | null | undefined): string | un
 	return essence === "" ? undefined : essence;
 }
 
-/** The statuses a read follows as a redirect: those whose Location names where the
- * document now is. Any other 3xx is an unavailable document. */
-const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+/** The failure of a read whose redirect step `step` refused: DirectoryUnavailable, naming
+ * the read and the reason, caused by the refusal, whichever read took the step. */
+function refusedStep(step: Extract<RedirectStep, { kind: "refuse" }>, url: string): DirectoryUnavailable {
+	return new DirectoryUnavailable(`${step.reason} for ${url}`, { cause: step.refusal });
+}
+
+/** The failure of an answer the read does not take: a 3xx on a key-directory read
+ * (`noRedirect`), which is RedirectRefused unless its Location does not parse, or an answer
+ * the transport reached by following a redirect it was asked not to follow. */
+function unfollowedRedirect(resp: FetchResponse, current: URL, url: string, noRedirect: boolean): Error {
+	if (!noRedirect) return new DirectoryUnavailable(`the transport followed a redirect it was asked not to: ${url}`);
+	const target = redirectTarget(current, resp.status, resp.headers?.get("location"));
+	if (target.kind === "refuse") return refusedStep(target, url);
+	return new RedirectRefused(`a key directory is never fetched through a redirect: ${url}`);
+}
 
 /** GET `url` and return the body, its media type and its headers. A transport failure
  * or a non-200 status throws DirectoryUnavailable (fail-closed halt) — the taxonomy a
@@ -126,14 +139,17 @@ const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]
  *  - the whole read, every hop and the body included, ends at DOCUMENT_READ_TIMEOUT_MS,
  *    on a runtime with AbortController or without one;
  *  - only http and https URLs are fetched, the first one included;
- *  - a redirect is followed by the read itself, never by the transport: at most
+ *  - a redirect is followed by the read itself, never by the transport, through
+ *    redirectStep (redirect.ts), the step the Node transports' own follower takes too: at most
  *    MAX_REDIRECTS hops, a relative Location resolved against the current URL, and a
  *    hop refused when it leaves http(s), steps down from https to plaintext http, or
  *    carries credentials;
  *  - `noRedirect` is set for a key directory, which is never fetched through a redirect:
  *    its address is the origin its signer committed to, and a redirect would hand key
  *    lookup to another one, so any 3xx fails the read as RedirectRefused, a subclass of
- *    DirectoryUnavailable that names the read and never the Location.
+ *    DirectoryUnavailable that names the read and never the Location, except a redirect
+ *    whose Location does not parse, which fails as malformed_url (redirectTarget), as
+ *    every read reports it.
  *
  * A response the transport marks `redirected` is refused either way, as RedirectRefused on
  * a key-directory read: the read asked it not to follow, so the hops it took were never
@@ -148,24 +164,23 @@ export async function fetchDocument(
 		deadline = startDeadline(url);
 		let target = url;
 		let current = documentURL(url);
-		let hops = 0;
+		let followed = 0;
 		for (;;) {
 			const resp = await deadline.before(answerOf(fetchFn(target, readInit(deadline.signal)), deadline.onExpiry));
 			const isRedirect = resp.status >= 300 && resp.status < 400;
 			if (resp.redirected === true || (isRedirect && opts.noRedirect === true)) {
 				discardBody(resp);
-				if (opts.noRedirect === true) {
-					throw new RedirectRefused(`a key directory is never fetched through a redirect: ${url}`);
-				}
-				throw new DirectoryUnavailable(`the transport followed a redirect it was asked not to: ${url}`);
+				throw unfollowedRedirect(resp, current, url, opts.noRedirect === true);
 			}
-			if (isRedirect && REDIRECT_STATUSES.has(resp.status)) {
+			const step = redirectStep(current, resp.status, resp.headers?.get("location"), followed);
+			if (step.kind === "refuse") {
 				discardBody(resp);
-				hops += 1;
-				if (redirectChainRefused(hops)) {
-					throw new DirectoryUnavailable(`more than ${MAX_REDIRECTS} redirects for ${url}`);
-				}
-				current = redirectTarget(current, resp.headers?.get("location") ?? null, url);
+				throw refusedStep(step, url);
+			}
+			if (step.kind === "follow") {
+				discardBody(resp);
+				followed += 1;
+				current = step.next;
 				target = current.href;
 				continue;
 			}
@@ -271,45 +286,21 @@ function answerOf(pending: Promise<FetchResponse>, onExpiry: OnExpiry): Promise<
 }
 
 /** The URL a read starts at: absolute, and http or https. Any other scheme names no
- * document this SDK fetches, whatever the injected transport would do with it. */
+ * document this SDK fetches, whatever the injected transport would do with it, and is
+ * refused with the scheme refusal (scheme_refused), as the same scheme in a redirect's
+ * Location is; a URL that does not parse is refused with malformed_url. */
 function documentURL(url: string): URL {
 	let parsed: URL;
 	try {
 		parsed = new URL(url);
-	} catch {
-		throw new DirectoryUnavailable(`not an absolute URL: ${url}`);
+	} catch (err) {
+		throw new DirectoryUnavailable(`not an absolute URL: ${url}`, { cause: malformedURLRefusal(String(err)) });
 	}
-	if (!allowedScheme(parsed.protocol.replace(/:$/, ""))) {
-		throw new DirectoryUnavailable(`a ${parsed.protocol} URL is not fetched: ${url}`);
+	const scheme = parsed.protocol.replace(/:$/, "");
+	if (!allowedScheme(scheme)) {
+		throw new DirectoryUnavailable(`a ${parsed.protocol} URL is not fetched: ${url}`, { cause: schemeRefusal(scheme) });
 	}
 	return parsed;
-}
-
-/** Where a redirect from `current` leads, or a refusal. The Location is resolved
- * against the current URL, as a browser resolves it, and the hop is refused when it
- * leaves http(s), steps down from https to plaintext http — an on-path party could then
- * answer for the origin — or carries credentials, which would send a different request
- * from the one the URL names. */
-function redirectTarget(current: URL, location: string | null, url: string): URL {
-	if (location === null || location === "") {
-		throw new DirectoryUnavailable(`a redirect with no Location for ${url}`);
-	}
-	let next: URL;
-	try {
-		next = new URL(location, current);
-	} catch {
-		throw new DirectoryUnavailable(`a redirect to an unparseable Location for ${url}`);
-	}
-	if (!allowedScheme(next.protocol.replace(/:$/, ""))) {
-		throw new DirectoryUnavailable(`a redirect to a ${next.protocol} URL for ${url}`);
-	}
-	if (current.protocol === "https:" && next.protocol === "http:") {
-		throw new DirectoryUnavailable(`a redirect from https to plaintext http for ${url}`);
-	}
-	if (next.username !== "" || next.password !== "") {
-		throw new DirectoryUnavailable(`a redirect carrying credentials for ${url}`);
-	}
-	return next;
 }
 
 /** Read a 200's body, refusing it past MAX_DOC_BYTES. Through the streamed body the

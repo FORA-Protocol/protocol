@@ -7,7 +7,7 @@ import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
 from urllib.parse import urlsplit
 
 import httpx
@@ -34,6 +34,10 @@ from .origin import TestKey, make_key, manifest_json
 
 if TYPE_CHECKING:
     import ssl
+
+    from wire.models import WBAFile
+
+    from fora_sdk.resolvers import DirectoryFetch
 
 #: The Exchange a client is configured for: its host, and its URL.
 EXCHANGE_HOST = "exchange.test"
@@ -200,6 +204,16 @@ def issued_offer(exchange: str, offer_id: str) -> VerifiedOffer:
 Seen = TypeVar("Seen")
 
 
+class Transports(Protocol):
+    """The httpx clients a client face is built over: ``sync()`` for the sync face,
+    ``async_()`` for the async one. An :class:`Answerer` is one; ``loopback.LOOPBACK``, the
+    loopback clients, is another."""
+
+    def sync(self) -> httpx.Client: ...
+
+    def async_(self) -> httpx.AsyncClient: ...
+
+
 class Answerer(Generic[Seen]):
     """Requests answered by ``_respond``: in process, as a client of either face, or on a
     loopback server. ``seen`` holds what it recorded of each request, in order."""
@@ -293,16 +307,17 @@ class Face:
         self,
         face_class: str,
         config: ClientConfig,
-        answer: Answerer[Any] | None = None,
+        answer: Transports | None = None,
         *,
         verify: ssl.SSLContext | None = None,
     ) -> Any:
-        """The ``face_class`` client of this face over ``answer``, with ``verify`` as its
-        trust parameter. With no ``answer`` the client builds its own default transport."""
+        """The ``face_class`` client of this face over ``answer``'s client for this face, with
+        ``verify`` as its trust parameter. With no ``answer`` the client builds its own default
+        transport."""
         http = None if answer is None else answer.async_() if self._async else answer.sync()
         return self.client_class(face_class)(config, http=http, verify=verify)
 
-    def client(self, config: ClientConfig, answer: Answerer[Any] | None = None) -> Any:
+    def client(self, config: ClientConfig, answer: Transports | None = None) -> Any:
         return self.build("Client", config, answer)
 
     def closing(self, client: Any, call: Callable[[Any], Any]) -> Any:
@@ -330,6 +345,13 @@ FACES = [ASYNC_FACE, SYNC_FACE]
 FACE_IDS = [f.name for f in FACES]
 
 
+def fetch_once(fetch: DirectoryFetch, domain: str) -> WBAFile | None:
+    """What one call of ``fetch`` for ``domain`` returns, run to completion under
+    ``ASYNC_FACE``, typed as the fetch's result."""
+    result: WBAFile | None = ASYNC_FACE.run(fetch(domain))
+    return result
+
+
 def manifest_answer(body: str) -> Recorder:
     """A Recorder that answers every request with the manifest document ``body``."""
     return Recorder.raw(200, body.encode(), {"content-type": "application/json"})
@@ -344,8 +366,9 @@ def manifest_client(
 
 
 class FixedEndpoint:
-    """An endpoint resolver that answers ``endpoint`` for every host, and records each
-    host it is asked for in ``asked``."""
+    """An endpoint resolver that answers ``endpoint`` for every host, with ``{host}``
+    replaced by the host it was asked for, and records each host it is asked for in
+    ``asked``."""
 
     def __init__(self, endpoint: str) -> None:
         self._endpoint = endpoint
@@ -353,14 +376,12 @@ class FixedEndpoint:
 
     def resolve_endpoint(self, host: str) -> str:
         self.asked.append(host)
-        return self._endpoint
+        return self._endpoint.format(host=host)
 
 
-class ApiSubdomain:
-    """An endpoint resolver that answers ``https://api.<host>``."""
-
-    def resolve_endpoint(self, host: str) -> str:
-        return f"https://api.{host}"
+def api_subdomain() -> FixedEndpoint:
+    """A ``FixedEndpoint`` that answers ``https://api.<host>``."""
+    return FixedEndpoint("https://api.{host}")
 
 
 class FixedRequirements:
@@ -412,7 +433,7 @@ def discover_query() -> dict[str, Any]:
 
 
 def discover_fails(
-    face: Face, answer: Answerer[Any] | None, query: object = None, **config: Any
+    face: Face, answer: Transports | None, query: object = None, **config: Any
 ) -> CallError:
     """The CallError ``discover`` of ``query``, by default ``discover_query()``, raises on
     ``face`` over ``answer``, for a client built from ``agent_config(**config)``; fails the
@@ -422,7 +443,7 @@ def discover_fails(
 
 
 def fetch_fails(
-    face: Face, answer: Answerer[Any] | None, url: str = "https://edge.test/doc", **config: Any
+    face: Face, answer: Transports | None, url: str = "https://edge.test/doc", **config: Any
 ) -> CallError:
     """The CallError a delivery ``fetch`` of ``url`` raises on ``face`` over ``answer``, for
     a client built from ``agent_config(**config)``; fails the test when it does not raise one."""
