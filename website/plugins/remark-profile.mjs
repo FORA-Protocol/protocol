@@ -19,8 +19,10 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { SKIP, visit } from "unist-util-visit";
+/** @import {} from "mdast-util-directive" */
 import { loadProfileFilters } from "./profile-schema.mjs";
 
+/** @param {string} s */
 const esc = (s) =>
 	s
 		.replace(/\|/g, "\\|")
@@ -28,10 +30,17 @@ const esc = (s) =>
 		.trim();
 
 // example renders one example value as the page writes JSON inline: `["jazz", "blues"]`.
+/** @param {unknown} v */
 const example = (v) =>
-	"`" + (Array.isArray(v) ? `[${v.map((e) => JSON.stringify(e)).join(", ")}]` : JSON.stringify(v)) + "`";
+	`\`${Array.isArray(v) ? `[${v.map((e) => JSON.stringify(e)).join(", ")}]` : JSON.stringify(v)}\``;
 
+/**
+ * @param {string} key
+ * @param {any} p one property of the filter schema
+ * @param {string | null} labelPattern
+ */
 function valueType(key, p, labelPattern) {
+	/** @param {string} pattern */
 	const named = (pattern) => (labelPattern && pattern === labelPattern ? "label" : "string");
 	if (p.type === "boolean" || p.type === "integer" || p.type === "number") return p.type;
 	if (p.type === "string") return named(p.pattern);
@@ -46,6 +55,10 @@ function valueType(key, p, labelPattern) {
 	throw new Error(`${key}: type ${JSON.stringify(p.type)} is not one the filter table describes`);
 }
 
+/**
+ * @param {string} profile
+ * @param {{ doc: any, labelPattern: string | null }} filters
+ */
 export function filterTableNodes(profile, { doc, labelPattern }) {
 	if (doc.type !== "object" || doc.additionalProperties !== false || !Object.keys(doc.properties ?? {}).length) {
 		throw new Error(`${profile}: the filter schema must be an object with properties and additionalProperties false`);
@@ -59,31 +72,39 @@ export function filterTableNodes(profile, { doc, labelPattern }) {
 		if (p.examples?.length) cell += ` Example: ${p.examples.map(example).join(", ")}.`;
 		return `| \`${key}\` | ${valueType(key, p, labelPattern)} | ${required.has(key) ? "Required" : "Optional"} | ${esc(cell)} |`;
 	});
-	const md = "| Key | Type | Required | Description |\n|-----|------|----------|-------------|\n" + rows.join("\n");
+	const md = `| Key | Type | Required | Description |\n|-----|------|----------|-------------|\n${rows.join("\n")}`;
 	return fromMarkdown(md, { extensions: [gfmTable()], mdastExtensions: [gfmTableFromMarkdown()] }).children;
 }
 
+/**
+ * The table a ::profile-filters directive stands for; throws, naming the page, when the
+ * directive or its schema is wrong.
+ * @param {string | null | undefined} profile
+ * @param {string} where
+ */
+function profileTable(profile, where) {
+	if (!profile) throw new Error(`${where}: profile-filters needs a profile, for example profile="fora-music-v1"`);
+	const filters = loadProfileFilters()[profile];
+	if (!filters) throw new Error(`${where}: profile-filters references unknown profile "${profile}"`);
+	try {
+		return filterTableNodes(profile, filters);
+	} catch (e) {
+		throw new Error(`${where}: ${e instanceof Error ? e.message : e}`);
+	}
+}
+
 export default function remarkProfile() {
+	/**
+	 * @param {import("mdast").Root} tree
+	 * @param {import("vfile").VFile} file
+	 */
 	return (tree, file) => {
 		const where = file?.path ?? "doc";
-		visit(
-			tree,
-			(n) => n.type === "leafDirective" && n.name === "profile-filters",
-			(node, index, parent) => {
-				if (!parent || index == null) return;
-				const profile = node.attributes?.profile;
-				if (!profile) throw new Error(`${where}: profile-filters needs a profile, for example profile="fora-music-v1"`);
-				const filters = loadProfileFilters()[profile];
-				if (!filters) throw new Error(`${where}: profile-filters references unknown profile "${profile}"`);
-				let nodes;
-				try {
-					nodes = filterTableNodes(profile, filters);
-				} catch (e) {
-					throw new Error(`${where}: ${e.message}`);
-				}
-				parent.children.splice(index, 1, ...nodes);
-				return [SKIP, index + nodes.length];
-			},
-		);
+		visit(tree, "leafDirective", (node, index, parent) => {
+			if (node.name !== "profile-filters" || !parent || index == null) return;
+			const nodes = profileTable(node.attributes?.profile, where);
+			parent.children.splice(index, 1, ...nodes);
+			return [SKIP, index + nodes.length];
+		});
 	};
 }
