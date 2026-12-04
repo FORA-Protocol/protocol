@@ -58,6 +58,12 @@ function pointerOf(corpus: CorpusId, name: string): string {
 	return `${corpus}#${name}`;
 }
 
+/** Every row of `corpus`, read through the registry, as the cases `test.for(rows("id"))` runs:
+ * each row with its pointer, <corpus>#<row>, which a test titles itself with ("$pointer"). */
+export function rows<R extends object = Record<string, unknown>>(corpus: CorpusId): Case<R>[] {
+	return [...registeredRows(corpus)].map(([name, row]) => ({ pointer: pointerOf(corpus, name), row: row as R }));
+}
+
 /** One case per row of `corpus`: the row and its pointer, read through the registry's
  * row key, so a test's title and its lookup key are one value. Each row must be a row
  * of the corpus the registry names, so rows imported from another file throw here

@@ -15,8 +15,9 @@ fetch path UNGUARDED while the suite stays green. These tests pin two things:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import Any
 
+import httpcore
 import pytest
 
 from fora_sdk.resolvers._http import (
@@ -27,21 +28,22 @@ from fora_sdk.resolvers._http import (
     ssrf_guard,
 )
 
-if TYPE_CHECKING:
-    import httpx
-
 
 def test_ssrf_guard_installs_guarded_backend() -> None:
     transport = ssrf_guard()
     try:
-        assert isinstance(transport._pool._network_backend, _GuardedBackend)
+        pool = transport._pool
+        assert isinstance(pool, httpcore.ConnectionPool)
+        assert isinstance(pool._network_backend, _GuardedBackend)
     finally:
         transport.close()
 
 
 def test_async_ssrf_guard_installs_guarded_backend() -> None:
     transport = async_ssrf_guard()
-    assert isinstance(transport._pool._network_backend, _AsyncGuardedBackend)
+    pool = transport._pool
+    assert isinstance(pool, httpcore.AsyncConnectionPool)
+    assert isinstance(pool._network_backend, _AsyncGuardedBackend)
 
 
 class _PoolWithoutBackend:
@@ -58,12 +60,12 @@ class _TransportWithoutPool:
 
 
 def test_install_fails_closed_when_backend_attr_absent() -> None:
-    fake = cast("httpx.HTTPTransport", _TransportWithRenamedBackend())
+    fake: Any = _TransportWithRenamedBackend()
     with pytest.raises(RuntimeError, match="UNGUARDED"):
         _install_guarded_backend(fake, _GuardedBackend())
 
 
 def test_install_fails_closed_when_pool_absent() -> None:
-    fake = cast("httpx.HTTPTransport", _TransportWithoutPool())
+    fake: Any = _TransportWithoutPool()
     with pytest.raises(RuntimeError, match="UNGUARDED"):
         _install_guarded_backend(fake, _GuardedBackend())

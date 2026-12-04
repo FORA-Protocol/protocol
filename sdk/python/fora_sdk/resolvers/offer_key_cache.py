@@ -132,11 +132,13 @@ class CachedOfferKeyResolver:
         for ex, wba in zip(misses, results, strict=True):
             if wba is None or isinstance(wba, BaseException):
                 continue
+
             # The selector screens by thumbprint alone; the exchange names whose list
             # answers, so the predicate never consults another party's list.
-            selected = active_ed25519_key_with_expiry_screened(
-                wba, now_dt, lambda tp, ex=ex: self._revoked(tp, ex)
-            )
+            def revoked(tp: str, ex: str = ex) -> bool:
+                return self._revoked(tp, ex)
+
+            selected = active_ed25519_key_with_expiry_screened(wba, now_dt, revoked)
             if selected is None:
                 continue
             key, not_after = selected

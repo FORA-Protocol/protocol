@@ -2,7 +2,6 @@ package connect_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -19,6 +18,8 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -104,20 +105,14 @@ func TestRegister_EchoesTheFreshlyFetchedTermsDigest(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1", active: true}
 	digest := digestAB
-	domain, _ := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
+	ex := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
 		return map[string]any{"terms_digest": digest}
 	})
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
 	req := &forav1.RegisterRequest{
-		Exchange:         domain,
+		Exchange:         ex.Host,
 		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Thistlecomb"}),
 	}
 	resp, err := client.Register(context.Background(), req)
@@ -133,8 +128,8 @@ func TestRegister_EchoesTheFreshlyFetchedTermsDigest(t *testing.T) {
 	if got := origin.gotRegister.GetVer(); got != helpers.ProtocolVersion {
 		t.Fatalf("ver = %q, want %q", got, helpers.ProtocolVersion)
 	}
-	if got := origin.gotRegister.GetExchange(); got != domain {
-		t.Fatalf("exchange = %q, want the caller's %q", got, domain)
+	if got := origin.gotRegister.GetExchange(); got != ex.Host {
+		t.Fatalf("exchange = %q, want the caller's %q", got, ex.Host)
 	}
 	// The caller's message crossed a package boundary as an argument, not as a
 	// buffer to fill in.
@@ -148,21 +143,15 @@ func TestRegister_EchoesTheFreshlyFetchedTermsDigest(t *testing.T) {
 func TestRegister_ACallerSuppliedDigestSuppressesTheRead(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1"}
-	domain, wkHits := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
+	ex := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
 		return map[string]any{"terms_digest": digestAB}
 	})
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
 	mine := "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
 	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
-		Exchange:    domain,
+		Exchange:    ex.Host,
 		TermsDigest: &mine,
 	}); err != nil {
 		t.Fatalf("register: %v", err)
@@ -171,7 +160,7 @@ func TestRegister_ACallerSuppliedDigestSuppressesTheRead(t *testing.T) {
 		t.Fatalf("terms_digest = %q, want the caller's %q", got, mine)
 	}
 	// One manifest fetch, for the endpoint. The requirements read did not happen.
-	if n := wkHits.Load(); n != 1 {
+	if n := ex.ManifestHits(); n != 1 {
 		t.Fatalf("manifest fetches = %d, want 1 (endpoint only)", n)
 	}
 }
@@ -181,18 +170,12 @@ func TestRegister_ACallerSuppliedDigestSuppressesTheRead(t *testing.T) {
 func TestRegister_NoPublishedDigestLeavesTheFieldAbsent(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1"}
-	domain, _ := selfAdvertisingExchange(t, sig, origin)
+	ex := selfAdvertisingExchange(t, sig, origin)
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
 	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
-		Exchange: domain,
+		Exchange: ex.Host,
 	}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
@@ -206,24 +189,12 @@ func TestRegister_NoPublishedDigestLeavesTheFieldAbsent(t *testing.T) {
 func TestRegister_PreChecksThePublishedSchema(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1"}
-	domain, _ := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
-		return map[string]any{
-			"account_registration": map[string]any{
-				"data_schema": json.RawMessage(legalEntitySchema),
-			},
-		}
-	})
+	ex := exchangePublishingSchema(t, sig, origin, legalEntitySchema)
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
 	_, err := client.Register(context.Background(), &forav1.RegisterRequest{
-		Exchange:         domain,
+		Exchange:         ex.Host,
 		RegistrationData: registrationData(t, map[string]any{"trading_name": "Thistlecomb"}),
 	})
 	wantCallError(t, err, foraconnect.CallMalformed)
@@ -236,7 +207,7 @@ func TestRegister_PreChecksThePublishedSchema(t *testing.T) {
 
 	// The conforming payload goes through against the same schema.
 	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
-		Exchange:         domain,
+		Exchange:         ex.Host,
 		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Thistlecomb"}),
 	}); err != nil {
 		t.Fatalf("conforming payload refused: %v", err)
@@ -251,23 +222,11 @@ func refusedByTheSchema(
 	t.Helper()
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1"}
-	domain, _ := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
-		return map[string]any{
-			"account_registration": map[string]any{
-				"data_schema": json.RawMessage(schema),
-			},
-		}
-	})
+	ex := exchangePublishingSchema(t, sig, origin, schema)
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 	_, err := client.Register(context.Background(), &forav1.RegisterRequest{
-		Exchange:         domain,
+		Exchange:         ex.Host,
 		RegistrationData: registrationData(t, payload),
 	})
 
@@ -369,16 +328,13 @@ func TestRegister_ClassifiesARefusedRequirementsRead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sig := newSigningFixture(t)
 			origin := &recordingAccount{billingRef: "acct-1"}
-			domain, _ := selfAdvertisingExchange(t, sig, origin)
+			ex := selfAdvertisingExchange(t, sig, origin)
 
-			client := foraconnect.NewClient("http://home.invalid",
-				append(allowLoopback(t),
-					foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-					foraconnect.WithRegistrationRequirements(refusingRequirements{tc.err}),
-				)...)
+			client := sig.agentClient(ex.Peer,
+				foraconnect.WithRegistrationRequirements(refusingRequirements{tc.err}))
 
 			_, err := client.Register(context.Background(),
-				&forav1.RegisterRequest{Exchange: domain})
+				&forav1.RegisterRequest{Exchange: ex.Host})
 
 			wantCallError(t, err, tc.want)
 			if origin.gotRegister != nil {
@@ -394,25 +350,17 @@ func TestRegister_ClassifiesARefusedRequirementsRead(t *testing.T) {
 func TestRegister_AnUnusableSchemaDoesNotBlockTheSend(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1"}
-	domain, _ := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
-		return map[string]any{
-			"account_registration": map[string]any{
-				"data_schema": json.RawMessage(
-					`{"$schema":"https://json-schema.org/draft/2019-09/schema","type":"object"}`),
-			},
-		}
-	})
+	ex := exchangePublishingSchema(
+		t,
+		sig,
+		origin,
+		`{"$schema":"https://json-schema.org/draft/2019-09/schema","type":"object"}`,
+	)
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
 	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
-		Exchange:         domain,
+		Exchange:         ex.Host,
 		RegistrationData: registrationData(t, map[string]any{"anything": "goes"}),
 	}); err != nil {
 		t.Fatalf("an unusable published schema blocked the send: %v", err)
@@ -446,17 +394,11 @@ func TestRegister_RefusesAnOutOfBoundsPayloadBeforeSigning(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			origin := &recordingAccount{billingRef: "acct-1"}
-			domain, wkHits := selfAdvertisingExchange(t, sig, origin)
-			client := foraconnect.NewClient(
-				"http://home.invalid",
-				append(
-					allowLoopback(t),
-					foraconnect.WithSigner(sig.signer),
-					foraconnect.WithSignatureAgent("https://agent.test"),
-				)...)
+			ex := selfAdvertisingExchange(t, sig, origin)
+			client := sig.agentClient(ex.Peer)
 
 			_, err := client.Register(context.Background(), &forav1.RegisterRequest{
-				Exchange:         domain,
+				Exchange:         ex.Host,
 				RegistrationData: registrationData(t, tc.data),
 			})
 			wantCallError(t, err, foraconnect.CallMalformed)
@@ -464,7 +406,7 @@ func TestRegister_RefusesAnOutOfBoundsPayloadBeforeSigning(t *testing.T) {
 				t.Fatal("an out-of-bounds payload reached the wire")
 			}
 			// A limit that exists to stop work runs before the work it would stop.
-			if n := wkHits.Load(); n != 0 {
+			if n := ex.ManifestHits(); n != 0 {
 				t.Fatalf("manifest fetches = %d, want 0; the bound ran after the fetch", n)
 			}
 		})
@@ -477,21 +419,15 @@ func TestRegister_RefusesAnOutOfBoundsPayloadBeforeSigning(t *testing.T) {
 func TestRegister_ARepeatReturnsTheSameHandle(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1", active: true}
-	domain, _ := selfAdvertisingExchange(t, sig, origin)
+	ex := selfAdvertisingExchange(t, sig, origin)
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
-	first, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: domain})
+	first, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: ex.Host})
 	if err != nil {
 		t.Fatalf("first register: %v", err)
 	}
-	second, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: domain})
+	second, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: ex.Host})
 	if err != nil {
 		t.Fatalf("repeat register: %v", err)
 	}
@@ -514,17 +450,11 @@ func TestRegister_TypedRefusalIsReadableThroughErrorDetailFrom(t *testing.T) {
 		connectrpc.NewError(connectrpc.CodeFailedPrecondition, errors.New("stale terms")), detail)
 
 	origin := &recordingAccount{refuse: refusal}
-	domain, _ := selfAdvertisingExchange(t, sig, origin)
+	ex := selfAdvertisingExchange(t, sig, origin)
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
-	_, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: domain})
+	_, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: ex.Host})
 	got, ok := foraconnect.ErrorDetailFrom(err)
 	if !ok {
 		t.Fatalf("no typed detail on %v", err)
@@ -544,18 +474,12 @@ func TestRegister_TypedRefusalIsReadableThroughErrorDetailFrom(t *testing.T) {
 func TestGetAccountStatus_NoAccountIsANormalAnswer(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{}
-	domain, _ := selfAdvertisingExchange(t, sig, origin)
+	ex := selfAdvertisingExchange(t, sig, origin)
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
 	resp, err := client.GetAccountStatus(context.Background(),
-		&forav1.GetAccountStatusRequest{Exchange: domain})
+		&forav1.GetAccountStatusRequest{Exchange: ex.Host})
 	if err != nil {
 		t.Fatalf("get account status: %v", err)
 	}
@@ -565,8 +489,8 @@ func TestGetAccountStatus_NoAccountIsANormalAnswer(t *testing.T) {
 	if got := origin.gotStatus.GetVer(); got != helpers.ProtocolVersion {
 		t.Fatalf("ver = %q, want %q", got, helpers.ProtocolVersion)
 	}
-	if got := origin.gotStatus.GetExchange(); got != domain {
-		t.Fatalf("exchange = %q, want %q", got, domain)
+	if got := origin.gotStatus.GetExchange(); got != ex.Host {
+		t.Fatalf("exchange = %q, want %q", got, ex.Host)
 	}
 }
 
@@ -581,9 +505,9 @@ func TestGetAccountStatus_NoAccountIsANormalAnswer(t *testing.T) {
 func TestAccountVerbs_RefuseAnUnaddressedRequest(t *testing.T) {
 	sig := newSigningFixture(t)
 	client := foraconnect.NewClient(
-		"http://home.invalid",
+		"https://home.invalid",
 		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(harness.AgentDirectory),
 	)
 
 	for _, exchange := range []string{"", "https://exchange.test", "exchange.test/path", "ex_change.test"} {
@@ -613,7 +537,7 @@ func assertNotSent(t *testing.T, err error) {
 // A nil request is a request that could not be assembled, not one the peer
 // refused.
 func TestAccountVerbs_RefuseANilRequest(t *testing.T) {
-	client := foraconnect.NewClient("http://home.invalid")
+	client := foraconnect.NewClient("https://home.invalid")
 
 	_, err := client.Register(context.Background(), nil)
 	wantCallError(t, err, foraconnect.CallMalformed)
@@ -625,24 +549,18 @@ func TestAccountVerbs_RefuseANilRequest(t *testing.T) {
 func TestAccountVerbs_CallerVerWins(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{}
-	domain, _ := selfAdvertisingExchange(t, sig, origin)
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	ex := selfAdvertisingExchange(t, sig, origin)
+	client := sig.agentClient(ex.Peer)
 
 	if _, err := client.Register(context.Background(),
-		&forav1.RegisterRequest{Ver: "9.9", Exchange: domain}); err != nil {
+		&forav1.RegisterRequest{Ver: "9.9", Exchange: ex.Host}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
 	if got := origin.gotRegister.GetVer(); got != "9.9" {
 		t.Fatalf("register ver = %q, want the caller's 9.9", got)
 	}
 	if _, err := client.GetAccountStatus(context.Background(),
-		&forav1.GetAccountStatusRequest{Ver: "9.9", Exchange: domain}); err != nil {
+		&forav1.GetAccountStatusRequest{Ver: "9.9", Exchange: ex.Host}); err != nil {
 		t.Fatalf("get account status: %v", err)
 	}
 	if got := origin.gotStatus.GetVer(); got != "9.9" {
@@ -654,21 +572,15 @@ func TestAccountVerbs_CallerVerWins(t *testing.T) {
 // request for a target the peer chose.
 func TestAccountVerbs_RefuseARedirect(t *testing.T) {
 	sig := newSigningFixture(t)
-	domain, _ := loopbackManifestServerWith(t, http.HandlerFunc(
+	ex := stack.NewExchange(t, harness.Serving(http.HandlerFunc(
 		func(w http.ResponseWriter, _ *http.Request) {
 			http.Redirect(w, &http.Request{}, "http://elsewhere.invalid/", http.StatusFound)
-		}), nil)
+		})))
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
 	_, err := client.GetAccountStatus(context.Background(),
-		&forav1.GetAccountStatusRequest{Exchange: domain})
+		&forav1.GetAccountStatusRequest{Exchange: ex.Host})
 	var cerr *foraconnect.CallError
 	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallUnreachable {
 		t.Fatalf("err = %v, want CallUnreachable", err)
@@ -687,29 +599,25 @@ func TestGetAccountStatus_IdenticalRequestsInOneSecondAreAccepted(t *testing.T) 
 	// One reading, shared by both calls, so they land in the SAME second — which is
 	// the condition under test. It has to be a real instant rather than a fixed
 	// one, because the server verifies freshness against its own clock.
-	now := time.Now()
+	now := harness.Wall()
 	frozen := func() time.Time { return now }
 
-	serve := func(t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler) string {
+	serve := func(t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler) *stack.Exchange {
 		t.Helper()
 		path, h := foraserver.NewExchangeServiceHandler(svc,
 			foraserver.WithKeyResolver(sig.resolver),
 			foraserver.WithReplayStore(newMemReplayStore()))
 		rpc := http.NewServeMux()
 		rpc.Handle(path, h)
-		domain, _ := loopbackManifestServerWith(t, rpc, nil)
-		return domain
+		return stack.NewExchange(t, harness.Serving(rpc))
 	}
 
 	call := func(t *testing.T, window core.Window) error {
 		t.Helper()
 		sig := newSigningFixture(t)
-		domain := serve(t, sig, &recordingAccount{})
-		client := foraconnect.NewClient("http://home.invalid", append(allowLoopback(t),
-			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-			foraconnect.WithSignWindow(window),
-		)...)
-		req := &forav1.GetAccountStatusRequest{Exchange: domain}
+		ex := serve(t, sig, &recordingAccount{})
+		client := sig.agentClient(ex.Peer, foraconnect.WithSignWindow(window))
+		req := &forav1.GetAccountStatusRequest{Exchange: ex.Host}
 		if _, err := client.GetAccountStatus(context.Background(), req); err != nil {
 			t.Fatalf("first call: %v", err)
 		}

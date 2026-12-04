@@ -65,7 +65,7 @@ _SOURCE_GATES = ("file-length", "inline-suppressions", "duplication")
 _TS_GATES = ("ts-format", "ts-lint", "ts-types", *_SOURCE_GATES)
 GATES = {
     "go": ("go-format", "go-lint", *_SOURCE_GATES),
-    "python": ("python-format", "python-lint", "python-types", *_SOURCE_GATES),
+    "python": ("python-format", "python-lint", "python-types", "python-ty", *_SOURCE_GATES),
     "typescript": _TS_GATES,
     "javascript": _TS_GATES,
     "shell": ("inline-suppressions", "duplication"),

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { sourcesUnder, sourceText } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 // The default requirements reader is built ONCE per client, never once per call.
 //
@@ -39,21 +40,21 @@ const AT_THE_CALL_SITE =
 	/const\s+reader\s*=\s*\n?\s*r?\.?opts\.registrationRequirements\s*\?\?\s*\n?\s*createWellKnownRequirementsReader\s*\(\s*\w*\s*\)/;
 
 describe("the default requirements reader is constructed once per client", () => {
-	it("is constructed in exactly one place", () => {
+	test("is constructed in exactly one place", () => {
 		expect(readClient().match(CONSTRUCTS)).toHaveLength(1);
 	});
 
-	it("constructs it on the resolved-once record, with the transports", () => {
+	test("constructs it on the resolved-once record, with the transports", () => {
 		expect(IN_RESOLVED.test(readClient())).toBe(true);
 	});
 
-	it("does not construct it at the call site", () => {
+	test("does not construct it at the call site", () => {
 		expect(AT_THE_CALL_SITE.test(readClient())).toBe(false);
 	});
 
 	// Meta-tests: the detectors match the shapes they claim to, reflowed as a
 	// formatter would leave them. Without these a typo in a regex reads as a pass.
-	it("detects the call-site shape it exists to forbid", () => {
+	test("detects the call-site shape it exists to forbid", () => {
 		expect(
 			AT_THE_CALL_SITE.test(
 				"const reader =\n\t\tr.opts.registrationRequirements ?? createWellKnownRequirementsReader();",
@@ -61,13 +62,13 @@ describe("the default requirements reader is constructed once per client", () =>
 		).toBe(true);
 	});
 
-	it("detects the resolved-once shape across a line break", () => {
+	test("detects the resolved-once shape across a line break", () => {
 		expect(
 			IN_RESOLVED.test("requirements:\n\t\t\topts.registrationRequirements ?? createWellKnownRequirementsReader(),"),
 		).toBe(true);
 	});
 
-	it("detects both shapes with the trust roots as the argument", () => {
+	test("detects both shapes with the trust roots as the argument", () => {
 		expect(
 			IN_RESOLVED.test("requirements: opts.registrationRequirements ?? createWellKnownRequirementsReader(trust),"),
 		).toBe(true);

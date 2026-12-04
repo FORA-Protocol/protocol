@@ -6,7 +6,7 @@
 // them. Mirrors sdk/python/tests/test_testing_any_requester.py.
 import { join, resolve } from "node:path";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import acceptanceVectors from "../../go/helpers/testdata/acceptance-vectors.json";
 import requestVectors from "../../go/helpers/testdata/request-acceptance-vectors.json";
 import {
@@ -30,9 +30,11 @@ import {
 	offerInput,
 	requestInput,
 } from "./harness/acceptance.ts";
-import { REQUESTER, thrown } from "./harness/client.ts";
-import { importSigningKey, importVerifyKey } from "./harness/keys.ts";
+import { AGENT_REQUESTER } from "./harness/agent.ts";
+import { thrown } from "./harness/client.ts";
+import { importVerifyKey } from "./harness/keys.ts";
 import { here, sourcesUnder, sourceText } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 type OfferRow = AcceptanceRequester & AcceptanceSigned & { name: string; empty?: string; offer_sig: string };
 type RequestRow = AcceptanceRequester &
@@ -45,10 +47,10 @@ const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 
 describe("the refused rows are reproduced", () => {
 	for (const row of offers.refused) {
-		it(`offer acceptance ${row.name}`, async () => {
+		test(`offer acceptance ${row.name}`, async ({ keys }) => {
 			const input = offerInput(row);
 			expect(text(acceptancePayloadAnyRequester(input))).toBe(row.canonical_jcs);
-			expect(await signOfferAcceptanceAnyRequester(input, await importSigningKey(row.seed_hex))).toBe(
+			expect(await signOfferAcceptanceAnyRequester(input, (await keys.fromSeed(row.seed_hex)).private)).toBe(
 				row.signature_hex,
 			);
 			await expectTheRecordedSignatureVerifies(row);
@@ -58,10 +60,10 @@ describe("the refused rows are reproduced", () => {
 		});
 	}
 	for (const row of requests.refused) {
-		it(`request acceptance ${row.name}`, async () => {
+		test(`request acceptance ${row.name}`, async ({ keys }) => {
 			const input = requestInput(row);
 			expect(text(requestAcceptancePayloadAnyRequester(input))).toBe(row.canonical_jcs);
-			expect(await signRequestAcceptanceAnyRequester(input, await importSigningKey(row.seed_hex))).toBe(
+			expect(await signRequestAcceptanceAnyRequester(input, (await keys.fromSeed(row.seed_hex)).private)).toBe(
 				row.signature_hex,
 			);
 			await expectTheRecordedSignatureVerifies(row);
@@ -72,7 +74,7 @@ describe("the refused rows are reproduced", () => {
 		});
 	}
 
-	it("cover both requester fields", () => {
+	test("cover both requester fields", () => {
 		for (const doc of [offers, requests]) {
 			expect(new Set(doc.refused.map((r) => r.empty))).toEqual(new Set(["requester_id", "requester_domain"]));
 		}
@@ -81,17 +83,17 @@ describe("the refused rows are reproduced", () => {
 
 describe("on a named requester the twins are the signers", () => {
 	for (const row of offers.vectors) {
-		it(`offer acceptance ${row.name}`, async () => {
+		test(`offer acceptance ${row.name}`, async ({ keys }) => {
 			const input = offerInput(row);
-			const key = await importSigningKey(row.seed_hex);
+			const key = (await keys.fromSeed(row.seed_hex)).private;
 			expect(text(acceptancePayloadAnyRequester(input))).toBe(text(acceptancePayload(input)));
 			expect(await signOfferAcceptanceAnyRequester(input, key)).toBe(await signOfferAcceptance(input, key));
 		});
 	}
 	for (const row of requests.vectors) {
-		it(`request acceptance ${row.name}`, async () => {
+		test(`request acceptance ${row.name}`, async ({ keys }) => {
 			const input = requestInput(row);
-			const key = await importSigningKey(row.seed_hex);
+			const key = (await keys.fromSeed(row.seed_hex)).private;
 			expect(text(requestAcceptancePayloadAnyRequester(input))).toBe(text(requestAcceptancePayload(input)));
 			expect(await signRequestAcceptanceAnyRequester(input, key)).toBe(await signRequestAcceptance(input, key));
 		});
@@ -99,14 +101,14 @@ describe("on a named requester the twins are the signers", () => {
 });
 
 describe("every other refusal is the signers'", () => {
-	const named = { requesterId: REQUESTER.id, requesterDomain: REQUESTER.domain, idempotencyKey: "i" };
+	const named = { requesterId: AGENT_REQUESTER.id, requesterDomain: AGENT_REQUESTER.domain, idempotencyKey: "i" };
 	const errorOf = (run: () => unknown): string => thrown(run, Error).message;
 	for (const input of [
 		{ ...named, offerSig: "" },
 		// An unsigned offer is refused before the requester is looked at, by both.
 		{ ...named, offerSig: "", requesterId: "" },
 	]) {
-		it(`offer acceptance ${JSON.stringify(input)}`, () => {
+		test(`offer acceptance ${JSON.stringify(input)}`, () => {
 			expect(errorOf(() => acceptancePayloadAnyRequester(input))).toBe(errorOf(() => acceptancePayload(input)));
 		});
 	}
@@ -119,14 +121,14 @@ describe("every other refusal is the signers'", () => {
 			{ offerSig: "", exchange: "" },
 		],
 	]) {
-		it(`request acceptance ${JSON.stringify(items)}`, () => {
+		test(`request acceptance ${JSON.stringify(items)}`, () => {
 			const input = { ...named, items };
 			expect(errorOf(() => requestAcceptancePayloadAnyRequester(input))).toBe(
 				errorOf(() => requestAcceptancePayload(input)),
 			);
 		});
 	}
-	it("past an empty requester, the next refusal is the signer's next", () => {
+	test("past an empty requester, the next refusal is the signer's next", () => {
 		expect(() => requestAcceptancePayloadAnyRequester({ ...named, requesterId: "", items: [] })).toThrow(
 			new Error("fora/acceptance: request acceptance requires at least one item"),
 		);
@@ -158,13 +160,13 @@ describe("the test signers stay out of the SDK", () => {
 	const files = ["src", "core", "client", "resolvers", "hono"].flatMap(sourcesUnder);
 	const importsOf = (file: string, module: string): boolean => imports(join(root, file), sourceText(file), module);
 
-	it("no source file imports ./testing", () => {
+	test("no source file imports ./testing", () => {
 		expect(tsconfig.errors).toEqual([]);
 		expect(files.length).toBeGreaterThan(0);
 		expect(files.filter((f) => importsOf(f, testing))).toEqual([]);
 	});
 
-	it("only the two signers import the shared renderer", () => {
+	test("only the two signers import the shared renderer", () => {
 		expect(files.filter((f) => importsOf(f, renderer)).sort()).toEqual([
 			join("src", "acceptance.ts"),
 			join("src", "testing.ts"),
@@ -176,7 +178,7 @@ describe("the test signers stay out of the SDK", () => {
 		const inClient = join(root, "client", "probe.ts");
 		const bt = "`";
 
-		it.each([
+		test.each([
 			["an extensionless specifier", inSrc, `import { a } from "./testing";`],
 			["a .js specifier", inSrc, `import { a } from "./testing.js";`],
 			["a .ts specifier", inSrc, `import { a } from "./testing.ts";`],
@@ -191,7 +193,7 @@ describe("the test signers stay out of the SDK", () => {
 			expect(imports(file, source, testing)).toBe(true);
 		});
 
-		it.each([
+		test.each([
 			["a line comment", `// import { a } from "./testing.ts";`],
 			["a block comment", `/* import { a } from "./testing.ts"; */`],
 			["a string", `const s = "./testing.ts";`],
@@ -201,7 +203,7 @@ describe("the test signers stay out of the SDK", () => {
 			expect(imports(inSrc, source, testing)).toBe(false);
 		});
 
-		it("catches an extensionless import of the shared renderer", () => {
+		test("catches an extensionless import of the shared renderer", () => {
 			expect(imports(inClient, `import { r } from "../src/acceptance-render";`, renderer)).toBe(true);
 		});
 	});

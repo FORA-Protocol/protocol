@@ -18,12 +18,13 @@
 // appendSignature on an unsigned request, which must equal signRequest.
 
 import { utf8Bytes } from "@fora-protocol/sdk-l1/base64url";
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.json";
 import { appendSignature, type SignedRequest, signRequest } from "../core/sign-request.ts";
 import { ed25519Verify } from "../core/verify-request.ts";
-import { b64urlToBytes, hexToBytes, importSigningKey } from "./harness/keys.ts";
+import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import { headersFor } from "./harness/requests.ts";
+import { expect, type Keys, test } from "./harness/test.ts";
 import { signOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
 type SignRequestVector = {
@@ -47,8 +48,8 @@ type SignRequestVector = {
 	emitted_headers: Record<string, string[]>;
 };
 
-async function sign(v: SignRequestVector): Promise<SignedRequest> {
-	const priv = await importSigningKey(v.signer_seed_hex);
+async function sign(keys: Keys, v: SignRequestVector): Promise<SignedRequest> {
+	const priv = (await keys.fromSeed(v.signer_seed_hex)).private;
 	const opts = {
 		method: v.method,
 		url: v.url,
@@ -68,7 +69,7 @@ async function sign(v: SignRequestVector): Promise<SignedRequest> {
 describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", () => {
 	const doc = signRequestVectors as { vectors: SignRequestVector[] };
 
-	it("vector matrix carries the empty-authorization, append and documented cases", () => {
+	test("vector matrix carries the empty-authorization, append and documented cases", () => {
 		const names = new Set(doc.vectors.map((v) => v.name));
 		expect(doc.vectors.some((v) => v.authorization === "")).toBe(true);
 		expect(doc.vectors.some((v) => v.append_only === true)).toBe(true);
@@ -83,8 +84,8 @@ describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", 
 			"sign",
 		)(
 			`${v.name}: signature base, Signature-Input and Signature are byte-identical to the Go oracle`,
-			async (observe) => {
-				const result = await sign(v);
+			async (observe, { keys }) => {
+				const result = await sign(keys, v);
 				observe(signOutcome(result.signatureAgent));
 				expect(result.signatureBase).toBe(v.signature_base);
 				expect(result.contentDigest).toBe(v.content_digest);
@@ -97,15 +98,15 @@ describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", 
 			"sign-request-vectors",
 			v.name,
 			"sign",
-		)(`${v.name}: the emitted header set is the oracle's`, async (observe) => {
-			const result = await sign(v);
+		)(`${v.name}: the emitted header set is the oracle's`, async (observe, { keys }) => {
+			const result = await sign(keys, v);
 			observe(signOutcome(result.signatureAgent));
 			const emitted = Object.fromEntries(Object.entries(headersFor(result)).map(([name, value]) => [name, [value]]));
 			expect(emitted).toEqual(v.emitted_headers);
 		});
 
-		it(`${v.name}: round-trips — the signature verifies over the base under the vector's key`, async () => {
-			const result = await sign(v);
+		test(`${v.name}: round-trips — the signature verifies over the base under the vector's key`, async ({ keys }) => {
+			const result = await sign(keys, v);
 			const raw = result.signature.replace(/^sig1=:/, "").replace(/:$/, "");
 			const sig = b64urlToBytes(raw);
 			expect(await ed25519Verify(b64urlToBytes(v.pubkey_b64url), sig, utf8Bytes(result.signatureBase))).toBe(true);

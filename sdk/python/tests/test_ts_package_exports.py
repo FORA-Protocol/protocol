@@ -29,6 +29,7 @@ remaining debt instead of quietly absorbing new drift.
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -55,8 +56,9 @@ UNREACHABLE: dict[str, str] = {}
 
 
 def _exports(path: pathlib.Path) -> dict[str, str]:
-    exports: dict[str, str] = load_json(path)["exports"]
-    return exports
+    exports = load_json(path)["exports"]
+    assert isinstance(exports, dict)
+    return {str(name): str(target) for name, target in exports.items()}
 
 
 def _manifest(path: pathlib.Path) -> dict[str, Any]:
@@ -71,19 +73,17 @@ def _manifest(path: pathlib.Path) -> dict[str, Any]:
 _DEPENDENCY_KEYS = ("dependencies", "peerDependencies", "peerDependenciesMeta")
 
 
-@pytest.fixture(scope="module")
-def maps() -> tuple[dict[str, str], dict[str, str]]:
+@functools.cache
+def _maps() -> tuple[dict[str, str], dict[str, str]]:
     root, sdk = _exports(_ROOT_PKG), _exports(TS_PACKAGE)
     assert sdk, "sdk/ts/package.json declares no exports — the gate would pass vacuously"
     assert root, "root package.json declares no exports — the gate would pass vacuously"
     return root, sdk
 
 
-def test_every_sdk_ts_export_is_reachable_or_declared_unreachable(
-    maps: tuple[dict[str, str], dict[str, str]],
-) -> None:
+def test_every_sdk_ts_export_is_reachable_or_declared_unreachable() -> None:
     """A module declared in sdk/ts must be importable by a consumer, or be listed as debt."""
-    root, sdk = maps
+    root, sdk = _maps()
     missing = [k for k in sdk if k not in root and k not in UNREACHABLE]
     assert not missing, (
         "declared in sdk/ts/package.json but absent from the installable root package.json, so "
@@ -94,9 +94,9 @@ def test_every_sdk_ts_export_is_reachable_or_declared_unreachable(
     )
 
 
-def test_mirrored_paths_use_the_root_prefix(maps: tuple[dict[str, str], dict[str, str]]) -> None:
+def test_mirrored_paths_use_the_root_prefix() -> None:
     """A mirrored entry must point at the same file, through the root map's prefix."""
-    root, sdk = maps
+    root, sdk = _maps()
     wrong = [
         (k, root[k], _PREFIX + sdk[k][2:])
         for k in sdk
@@ -114,20 +114,18 @@ def _target_exists(target: str) -> bool:
     return (REPO_ROOT / target[2:]).is_file()
 
 
-def test_root_export_targets_exist(maps: tuple[dict[str, str], dict[str, str]]) -> None:
+def test_root_export_targets_exist() -> None:
     """A mirrored path that points at nothing is worse than a missing one — it fails at import."""
-    root, _ = maps
+    root, _ = _maps()
     absent = [(k, v) for k, v in root.items() if not _target_exists(v)]
     assert not absent, "root exports point at files that do not exist:\n  " + "\n  ".join(
         f"{k} -> {v}" for k, v in absent
     )
 
 
-def test_unreachable_entries_are_used_and_necessary(
-    maps: tuple[dict[str, str], dict[str, str]],
-) -> None:
+def test_unreachable_entries_are_used_and_necessary() -> None:
     """Keep the debt list honest in both directions, so it cannot outlive its reasons."""
-    root, sdk = maps
+    root, sdk = _maps()
     for key, reason in UNREACHABLE.items():
         assert reason, f"UNREACHABLE[{key!r}] carries no reason"
         assert key in sdk, (

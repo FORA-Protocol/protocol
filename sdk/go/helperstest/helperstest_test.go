@@ -21,6 +21,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/helperstest"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -46,7 +47,7 @@ func TestTheRefusedOfferAcceptancesAreReproduced(t *testing.T) {
 	empties := map[string]bool{}
 	for _, row := range load[vectorio.OfferAcceptanceRow](t, "acceptance-vectors.json").Refused {
 		t.Run(row.Name, func(t *testing.T) {
-			priv, pub := vectorio.SeedKey(t, row.SeedHex)
+			priv, pub := harness.KeyFromSeed(t, row.SeedHex).Pair()
 			offer, requester := row.OfferInput()
 			canonical, err := helperstest.CanonicalAcceptanceBytesAnyRequester(offer, requester, row.IdempotencyKey)
 			if err != nil {
@@ -103,7 +104,7 @@ func TestTheRefusedRequestAcceptancesAreReproduced(t *testing.T) {
 	empties := map[string]bool{}
 	for _, row := range load[vectorio.RequestAcceptanceRow](t, "request-acceptance-vectors.json").Refused {
 		t.Run(row.Name, func(t *testing.T) {
-			priv, pub := vectorio.SeedKey(t, row.SeedHex)
+			priv, pub := harness.KeyFromSeed(t, row.SeedHex).Pair()
 			canonical, err := helperstest.CanonicalRequestAcceptanceBytesAnyRequester(row.Payload())
 			if err != nil {
 				t.Fatalf("render: %v", err)
@@ -158,7 +159,7 @@ func TestTheRefusedRequestAcceptancesAreReproduced(t *testing.T) {
 // On a requester that is named, the twins are the signers: same bytes, same signature.
 func TestTheTwinsMatchTheSignersOnANamedRequester(t *testing.T) {
 	for _, row := range load[vectorio.OfferAcceptanceRow](t, "acceptance-vectors.json").Vectors {
-		priv, _ := vectorio.SeedKey(t, row.SeedHex)
+		priv, _ := harness.KeyFromSeed(t, row.SeedHex).Pair()
 		offer, requester := row.OfferInput()
 		want, wantErr := helpers.SignOfferAcceptance(priv, offer, requester, row.IdempotencyKey)
 		got, err := helperstest.SignOfferAcceptanceAnyRequester(priv, offer, requester, row.IdempotencyKey)
@@ -167,7 +168,7 @@ func TestTheTwinsMatchTheSignersOnANamedRequester(t *testing.T) {
 		}
 	}
 	for _, row := range load[vectorio.RequestAcceptanceRow](t, "request-acceptance-vectors.json").Vectors {
-		priv, _ := vectorio.SeedKey(t, row.SeedHex)
+		priv, _ := harness.KeyFromSeed(t, row.SeedHex).Pair()
 		want, wantErr := helpers.SignRequestAcceptance(priv, row.RequestInput())
 		got, err := helperstest.SignRequestAcceptanceAnyRequester(priv, row.RequestInput())
 		if wantErr != nil || err != nil || !proto.Equal(got, want) || got.GetSignature() != row.SignatureHex {
@@ -178,18 +179,15 @@ func TestTheTwinsMatchTheSignersOnANamedRequester(t *testing.T) {
 
 // Every refusal but the requester's is the signer's own, in text and in order.
 func TestEveryOtherRefusalIsKept(t *testing.T) {
-	_, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	named := vectorio.Requester()
-	noID := &forav1.Requester{Domain: vectorio.AgentHost}
+	priv, _ := harness.Key(t, "helperstest-every-other-refusal").Pair()
+	named := harness.Requester()
+	noID := &forav1.Requester{Domain: harness.AgentHost}
 	signed := &forav1.Offer{Signature: "sig", Exchange: "one.example"}
 	unsigned := &forav1.Offer{Exchange: "one.example"}
 	req := vectorio.TransactionRequest
 	payload := func(items ...vectorio.RequestAcceptanceItem) *forav1.AgentRequestAcceptancePayload {
 		return vectorio.RequestAcceptanceRow{
-			Items: items, RequesterID: vectorio.AgentRequesterID, RequesterDomain: vectorio.AgentHost,
+			Items: items, RequesterID: harness.AgentRequesterID, RequesterDomain: harness.AgentHost,
 		}.Payload()
 	}
 	tooMany := make([]vectorio.RequestAcceptanceItem, 257)

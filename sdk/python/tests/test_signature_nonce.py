@@ -13,7 +13,7 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
-from harness.client import AGENT, EXCHANGE_URL, agent_signer
+from harness.exchange import EXCHANGE_HOST
 from harness.replay import MemoryReplayStore, vector_headers
 
 from fora_sdk.httpsig import VerifiedRequest, sign_request, verify_request_server
@@ -21,9 +21,11 @@ from fora_sdk.httpsig import VerifiedRequest, sign_request, verify_request_serve
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from harness.agent import Agent
+
     from fora_sdk.signing_transport import SigningTransport
 
-_URL = f"{EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources"
+_URL = f"https://{EXCHANGE_HOST}/fora.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"ver":"1"}'
 _CREATED, _EXPIRES = 1_700_000_000, 1_700_000_300
 _NOW = _CREATED + 10
@@ -33,21 +35,21 @@ _REPLAY_TTL = 600
 _NONCE = re.compile(r';nonce="([^"]*)"')
 
 
-def _transport() -> SigningTransport:
+def _transport(agent: Agent) -> SigningTransport:
     # A fixed window: created/expires are identical on every signature, the
     # collision condition.
-    return agent_signer(window=lambda: (_CREATED, _EXPIRES))
+    return agent.signer(window=lambda: (_CREATED, _EXPIRES))
 
 
-def _sign(transport: SigningTransport | None = None) -> dict[str, str]:
-    transport = transport or _transport()
+def _sign(agent: Agent, transport: SigningTransport | None = None) -> dict[str, str]:
+    transport = transport or _transport(agent)
     return transport.sign_outbound(method="POST", url=_URL, body=_BODY, authorization="").headers
 
 
 class _Server:
-    def __init__(self) -> None:
+    def __init__(self, agent: Agent) -> None:
         self.store = MemoryReplayStore()
-        self.resolver = AGENT.resolver()
+        self.resolver = agent.resolver()
 
     def verify(self, headers: dict[str, str]) -> VerifiedRequest:
         return verify_request_server(
@@ -63,12 +65,12 @@ class _Server:
         )
 
 
-def test_identical_requests_get_unique_signatures_and_both_pass() -> None:
-    server = _Server()
+def test_identical_requests_get_unique_signatures_and_both_pass(agent: Agent) -> None:
+    server = _Server(agent)
     # One transport for both requests: a nonce made once per transport instead of
     # once per signature would make these two requests collide.
-    transport = _transport()
-    first, second = _sign(transport), _sign(transport)
+    transport = _transport(agent)
+    first, second = _sign(agent, transport), _sign(agent, transport)
 
     n1 = _NONCE.search(first["signature-input"])
     n2 = _NONCE.search(second["signature-input"])
@@ -88,9 +90,9 @@ def test_identical_requests_get_unique_signatures_and_both_pass() -> None:
     assert list(server.store.seen.values()) == [_REPLAY_TTL, _REPLAY_TTL]
 
 
-def test_exact_replay_is_rejected() -> None:
-    server = _Server()
-    headers = _sign()
+def test_exact_replay_is_rejected(agent: Agent) -> None:
+    server = _Server(agent)
+    headers = _sign(agent)
     assert server.verify(headers).valid is True
     verdict = server.verify(dict(headers))
     assert verdict.valid is False
@@ -105,33 +107,35 @@ def test_exact_replay_is_rejected() -> None:
     ],
     ids=["changed", "removed"],
 )
-def test_changed_or_removed_nonce_fails_verification(edit: Callable[[str], str]) -> None:
-    headers = _sign()
+def test_changed_or_removed_nonce_fails_verification(
+    edit: Callable[[str], str], agent: Agent
+) -> None:
+    headers = _sign(agent)
     headers["signature-input"] = edit(headers["signature-input"])
-    verdict = _Server().verify(headers)
+    verdict = _Server(agent).verify(headers)
     assert verdict.valid is False
     assert verdict.reason == "signature"
 
 
-def test_a_signature_without_nonce_is_accepted() -> None:
+def test_a_signature_without_nonce_is_accepted(agent: Agent) -> None:
     # WG-00 lets a signer omit the nonce; a FORA verifier accepts one without it.
     signed = sign_request(
         method="POST",
         url=_URL,
         body=_BODY,
         authorization="",
-        signer_seed=AGENT.seed,
-        keyid=AGENT.keyid,
+        signer_seed=agent.keys.seed,
+        keyid=agent.key_id,
         created=_CREATED,
         expires=_EXPIRES,
-        signature_agent=AGENT.directory,
+        signature_agent=agent.directory_url,
     )
     assert "nonce" not in signed.signature_input
-    assert _Server().verify(vector_headers(signed)).valid is True
+    assert _Server(agent).verify(vector_headers(signed)).valid is True
 
 
-def test_rng_failure_raises_and_signs_nothing() -> None:
-    transport = _transport()
+def test_rng_failure_raises_and_signs_nothing(agent: Agent) -> None:
+    transport = _transport(agent)
 
     def broken() -> str:
         raise OSError("entropy source unavailable")
@@ -141,15 +145,15 @@ def test_rng_failure_raises_and_signs_nothing() -> None:
         transport.sign_outbound(method="POST", url=_URL, body=_BODY, authorization="")
 
 
-def test_empty_nonce_source_is_refused() -> None:
-    transport = _transport()
+def test_empty_nonce_source_is_refused(agent: Agent) -> None:
+    transport = _transport(agent)
     transport._nonce = lambda: ""
     with pytest.raises(ValueError, match="empty nonce"):
         transport.sign_outbound(method="POST", url=_URL, body=_BODY, authorization="")
 
 
 @pytest.mark.parametrize("nonce", ['abc";expires=1', "a\\b", "a b", "abc=", "a+b/c", "\u00e9"])
-def test_helper_rejects_nonce_outside_base64url(nonce: str) -> None:
+def test_helper_rejects_nonce_outside_base64url(nonce: str, agent: Agent) -> None:
     # A quote would end the quoted parameter early, and the SDKs would write
     # different bytes for the same input. Go and TS test the same cases.
     with pytest.raises(ValueError, match="base64url"):
@@ -158,10 +162,10 @@ def test_helper_rejects_nonce_outside_base64url(nonce: str) -> None:
             url=_URL,
             body=_BODY,
             authorization="",
-            signer_seed=AGENT.seed,
-            keyid=AGENT.keyid,
+            signer_seed=agent.keys.seed,
+            keyid=agent.key_id,
             created=_CREATED,
             expires=_EXPIRES,
-            signature_agent=AGENT.directory,
+            signature_agent=agent.directory_url,
             nonce=nonce,
         )

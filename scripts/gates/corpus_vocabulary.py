@@ -78,14 +78,33 @@ def check_entry(
     if corpora.split_pointer(pointer) is None or pointer not in outcomes:
         report.add(path, "corpus-pointer", f"{pointer!r}: names no registered corpus row")
         return
+    check_entry_outcome(path, pointer, outcome, outcomes[pointer], reasons, report)
+    if not isinstance(entry["why"], str) or not entry["why"].strip():
+        report.add(path, "corpus-expected-failure", f"{pointer}: gives no reason why")
+
+
+def check_entry_outcome(
+    path: str, pointer: str, outcome: object, own: str, reasons: set[str], report: Report
+) -> None:
+    """Report what is wrong with the outcome of the entry for the row at `pointer`, whose own
+    outcome is `own` ("" when it records none).
+
+    A row of a case list that is not on the outcome format yet records its outcome in the
+    list's own words (`reached`), so an entry for it does too, and any other string than the
+    row's own is an outcome. A row on the format takes an entry on the format.
+    """
+    if own and corpora.outcome_token(own) is None:
+        if not isinstance(outcome, str) or not outcome.strip():
+            report.add(path, "corpus-expected-failure", f"{pointer}: {outcome!r} is not an outcome")
+        elif outcome == own:
+            report.add(path, "corpus-expected-failure", f"{pointer}: records the row's own outcome")
+        return
     token = corpora.outcome_token(outcome)
     if token is None:
         report.add(path, "corpus-expected-failure", f"{pointer}: {outcome!r} is not an outcome")
     elif token and token not in reasons:
         report.add(path, "corpus-reason", f"{pointer}: {token} is not in the vocabulary")
-    elif not outcomes[pointer]:
+    elif not own:
         report.add(path, "corpus-expected-failure", f"{pointer}: the row records no outcome")
-    elif outcome == outcomes[pointer]:
+    elif outcome == own:
         report.add(path, "corpus-expected-failure", f"{pointer}: records the row's own outcome")
-    if not isinstance(entry["why"], str) or not entry["why"].strip():
-        report.add(path, "corpus-expected-failure", f"{pointer}: gives no reason why")

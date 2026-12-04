@@ -43,3 +43,21 @@ def test_no_module_of_the_test_tree_imports_a_test_module() -> None:
         "module under sdk/python/tests whose name does not start with test_): "
         + "; ".join(crossings)
     )
+
+
+def test_no_test_module_patches_the_environment() -> None:
+    modules = sorted(_TESTS.glob("test_*.py"))
+    assert _TESTS / "test_client.py" in modules, "the test tree was not found"
+
+    patches = [
+        f"{path.name}:{node.lineno}"
+        for path in modules
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in ("setenv", "delenv")
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "monkeypatch"
+    ]
+
+    assert patches == [], "a test sets the environment; the harness does: " + "; ".join(patches)

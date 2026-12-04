@@ -17,7 +17,7 @@ import json
 import re
 
 from api_rules import kept
-from formats import Format, Reported, load_json
+from format_model import Format, Reported, load_json
 
 
 def parse_goapi(out: str) -> list[Reported]:
@@ -91,7 +91,7 @@ def parse_api_reports(out: str) -> list[Reported]:
     every declaration line the report had at the last release and no longer has in
     the same declaration.
     """
-    findings = []
+    findings: list[Reported] = []
     for line in filter(str.strip, out.splitlines()):
         row = load_json(line, "api_diff.py ts")
         if not isinstance(row, dict) or not {"report", "messages"} <= row.keys():

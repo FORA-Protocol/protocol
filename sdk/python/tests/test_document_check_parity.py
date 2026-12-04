@@ -34,7 +34,11 @@ from fora_sdk.strict import StrictViolationError
 _DOCUMENTS = load_json(GO_RESOLVERS_TESTDATA / "document-check-vectors.json")["vectors"]
 _DIGESTS = load_json(GO_RESOLVERS_TESTDATA / "license-digest-vectors.json")["vectors"]
 
-_KINDS = {"manifest": MANIFEST, "wba_directory": WBA_DIRECTORY, "revocation_list": REVOCATION_LIST}
+_KINDS: dict[str, Any] = {
+    "manifest": MANIFEST,
+    "wba_directory": WBA_DIRECTORY,
+    "revocation_list": REVOCATION_LIST,
+}
 
 _VERDICTS: list[tuple[type[Exception], str]] = [
     (MediaTypeRefusedError, "media_type"),

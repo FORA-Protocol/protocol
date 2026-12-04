@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from pydantic import BaseModel
 from wire.models import (
@@ -40,6 +40,7 @@ from fora_sdk.core import (
     DiscoveryResult,
     Mode,
     OfferGroupResult,
+    StaticOfferKeyResolver,
     VerifiedOffer,
     Verifier,
 )
@@ -185,15 +186,7 @@ class ClientConfig:
         return _NULL_VERIFIER
 
 
-class _NullOfferKeyResolver:
-    """Resolves nothing. Under STRICT that rejects every offer, with a reason — the
-    fail-closed default for a client given no key source."""
-
-    def resolve(self, exchange: str) -> bytes | None:  # noqa: ARG002
-        return None
-
-
-_NULL_VERIFIER = Verifier(mode=Mode.STRICT, resolver=_NullOfferKeyResolver(), now=lambda: 0)
+_NULL_VERIFIER = Verifier(mode=Mode.STRICT, resolver=StaticOfferKeyResolver(), now=lambda: 0)
 
 
 @dataclass(frozen=True)
@@ -218,10 +211,13 @@ class Plan:
     strict: bool = False
 
 
-def decode_answer(plan: Plan, answer: Answer, model: type[BaseModel]) -> Any:
+_Model = TypeVar("_Model", bound=BaseModel)
+
+
+def decode_answer(plan: Plan, answer: Answer, model: type[_Model]) -> _Model:
     """Decode one answer into ``model`` as the plan says, handing every failure built from
     it the answer's header fields."""
-    return decode(
+    decoded = decode(
         plan.op,
         answer.status,
         answer.body,
@@ -229,6 +225,7 @@ def decode_answer(plan: Plan, answer: Answer, model: type[BaseModel]) -> Any:
         strict=plan.strict,
         headers=answer.headers,
     )
+    return cast("_Model", decoded)  # decode reads any model, so it answers Any
 
 
 # ---------------------------------------------------------------------------
@@ -489,12 +486,12 @@ def finish_broker_execute(plan: Plan, answer: Answer) -> BrokerTransactionRespon
     or directly: each Exchange scopes the key to the agent whatever the route. Only the
     Broker's own refusals raise.
     """
-    return decode_answer(plan, answer, BrokerTransactionResponse)  # type: ignore[no-any-return]
+    return decode_answer(plan, answer, BrokerTransactionResponse)
 
 
 def finish_execute(plan: Plan, answer: Answer) -> TransactionResponse:
     """Read the Exchange's answer."""
-    return decode_answer(plan, answer, TransactionResponse)  # type: ignore[no-any-return]
+    return decode_answer(plan, answer, TransactionResponse)
 
 
 # ---------------------------------------------------------------------------
@@ -528,7 +525,7 @@ def plan_report_usage(
 
 
 def finish_report_usage(plan: Plan, answer: Answer) -> UsageReportResponse:
-    return decode_answer(plan, answer, UsageReportResponse)  # type: ignore[no-any-return]
+    return decode_answer(plan, answer, UsageReportResponse)
 
 
 def plan_dispute(cfg: ClientConfig, request: RequestMessage, idempotency_key: str | None) -> Plan:
@@ -548,7 +545,7 @@ def plan_dispute(cfg: ClientConfig, request: RequestMessage, idempotency_key: st
 
 
 def finish_dispute(plan: Plan, answer: Answer) -> DisputeResponse:
-    return decode_answer(plan, answer, DisputeResponse)  # type: ignore[no-any-return]
+    return decode_answer(plan, answer, DisputeResponse)
 
 
 @dataclass(frozen=True)
@@ -633,7 +630,7 @@ def plan_register(cfg: ClientConfig, request: RequestMessage) -> Plan:
 
 
 def finish_register(plan: Plan, answer: Answer) -> RegisterResponse:
-    return decode_answer(plan, answer, RegisterResponse)  # type: ignore[no-any-return]
+    return decode_answer(plan, answer, RegisterResponse)
 
 
 def plan_get_account_status(cfg: ClientConfig, request: RequestMessage) -> Plan:
@@ -659,7 +656,7 @@ def plan_get_account_status(cfg: ClientConfig, request: RequestMessage) -> Plan:
 
 
 def finish_get_account_status(plan: Plan, answer: Answer) -> GetAccountStatusResponse:
-    return decode_answer(plan, answer, GetAccountStatusResponse)  # type: ignore[no-any-return]
+    return decode_answer(plan, answer, GetAccountStatusResponse)
 
 
 def _apply_registration_requirements(cfg: ClientConfig, op: str, sent: dict[str, Any]) -> None:

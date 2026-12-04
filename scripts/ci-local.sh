@@ -100,13 +100,19 @@ go vet ./... || fail=1
 # A test leaves every file as it found it: one that leaves a committed file
 # changed, a corpus included, fails here whatever it writes through. -count=1, so
 # that no package's result comes from the test cache without running.
-./scripts/check-tree-unchanged.sh go test -count=1 ./... || fail=1
+# The Go SDK's packages (sdk/go) are not run here: a test of theirs that sends a request
+# fails outside the peer network, and none is skipped, so the whole of them runs in the
+# peer suites below.
+./scripts/check-tree-unchanged.sh go test -count=1 \
+  $(go list ./... | grep -v '^github.com/FORA-Protocol/protocol/sdk/go\(/\|$\)') || fail=1
 
 step "SDK peer suites (Docker)"
 # The tests that need a live peer: each SDK reaches a TLS server on an address its
 # SSRF guard passes for real, on a Docker network of public address space
-# (scripts/peer-suites.sh says how). They fail without Docker; nothing skips them.
-scripts/peer-suites.sh || fail=1
+# (scripts/peer-suites.sh says how). It runs the whole suite of each SDK, Go's, Python's
+# and TypeScript's, so no SDK test runs on the host. They fail without Docker; nothing
+# skips them.
+./scripts/check-tree-unchanged.sh scripts/peer-suites.sh || fail=1
 
 step "doc conformance"
 ./scripts/check-doc-conformance.sh || fail=1

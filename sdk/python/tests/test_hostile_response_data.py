@@ -19,28 +19,26 @@ first two are shared, so the assertions are.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import (
-    EXCHANGE_A,
-    EXCHANGE_B,
-    EXCHANGE_HOST,
-    FACE_IDS,
-    FACES,
-    Face,
-    Recorder,
-    agent_config,
-    call_fails,
-    fetch_fails,
-    offer_verifier,
-)
+from harness.answers import Answer
+from harness.clients import client_config
 from harness.corpus import CONFORMANCE_CORPUS, load_json
+from harness.exchange import EXCHANGE_A, EXCHANGE_B, EXCHANGE_HOST, offer_verifier
 from harness.verbs import verb_answer
 
+from fora_sdk import sync as blocking
+from fora_sdk.client import CallError
 from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.core import OfferKeyResolver
 from fora_sdk.errordetail import error_detail_from, reason
+
+if TYPE_CHECKING:
+    from harness.agent import Agent
+    from harness.clients import ClientFactory
+    from harness.faces import Face
+    from harness.peers import Peer
 
 _HOSTILE = {"domain": 123, "message": ["not", "a", "string"]}
 _GOOD = {
@@ -118,19 +116,18 @@ def test_a_details_member_that_is_not_a_list_of_entries(details: Any) -> None:
     assert error_detail_from({"details": details}) is None
 
 
-def test_a_call_on_a_closed_client_is_a_typed_refusal() -> None:
+def test_a_call_on_a_closed_client_is_a_typed_refusal(agent: Agent) -> None:
     # httpx raises a bare RuntimeError here. Nothing was sent, which is what NOT_SENT means.
-    from fora_sdk import sync as blocking
-
-    config = agent_config()
+    config = client_config(agent, "https://exchange.fora.test")
     client = blocking.Client(config)
     client.close()
     for call in (
         lambda: client.discover({"exchange": EXCHANGE_HOST}),
         lambda: client.fetch("https://edge.test/x"),
     ):
-        caught = call_fails(call)
-        assert caught.kind is CallErrorKind.NOT_SENT
+        with pytest.raises(CallError) as caught:
+            call()
+        assert caught.value.kind is CallErrorKind.NOT_SENT
 
 
 def _response_nesting(total: int) -> str:
@@ -174,10 +171,9 @@ def test_a_body_one_past_the_depth_bound_is_refused_for_its_depth(status: int) -
     from fora_sdk._jsondepth import _MAX_BODY_DEPTH
     from fora_sdk.client._call import decode
 
-    caught = call_fails(
-        lambda: decode("discover", status, _response_nesting(_MAX_BODY_DEPTH + 1), ResourceResponse)
-    )
-    assert f"deeper than {_MAX_BODY_DEPTH}" in str(caught)
+    with pytest.raises(CallError) as caught:
+        decode("discover", status, _response_nesting(_MAX_BODY_DEPTH + 1), ResourceResponse)
+    assert f"deeper than {_MAX_BODY_DEPTH}" in str(caught.value)
 
 
 # The parse ABOVE the normalizer, which an earlier round left unguarded. json.loads
@@ -191,7 +187,8 @@ def test_a_body_deep_enough_to_exhaust_the_parser_is_still_typed(status: int) ->
     from fora_sdk.client._call import decode
 
     body = "[" * 20_000 + "]" * 20_000
-    call_fails(lambda: decode("discover", status, body, ResourceResponse))
+    with pytest.raises(CallError):
+        decode("discover", status, body, ResourceResponse)
 
 
 # The delivery leg's own reader of a peer's bytes, which the response reader's guard did
@@ -201,8 +198,9 @@ def test_a_body_deep_enough_to_exhaust_the_parser_is_still_typed(status: int) ->
 # about the nesting, and how much nesting a parser survives is a property of the release
 # rather than a verdict. Measured: this raised RecursionError out of Client.fetch on one
 # supported interpreter and decoded fine on the next.
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token(face: Face) -> None:
+def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
     # A WELL-FORMED refusal carrying a token the SDK would otherwise repeat, with the
     # nesting beside it. That is what separates the guard from the absence of one: drop the
     # guard and this body still parses on a release whose limit it does not reach, and the
@@ -211,7 +209,10 @@ def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token(face: Fac
     hostile = ('{"reason":"url_expired","x":' + "[" * depth + "]" * depth + "}").encode()
     assert len(hostile) < 4 << 10, "the point is that the size cap does not bound the nesting"
 
-    caught = fetch_fails(face, Recorder.raw(403, hostile))
+    peer.answer(Answer.bytes(hostile, 403))
+    with pytest.raises(CallError) as info:
+        face.run(client(peer).fetch(peer.url_for("/doc")))
+    caught = info.value
     # The edge said no, so the class is the SDK's own — and the token, which is the one part
     # of a refusal the SDK does not own, is absent rather than invented.
     assert caught.kind is CallErrorKind.REFUSED

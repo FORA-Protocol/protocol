@@ -12,10 +12,10 @@
 // TS clamp the CachedOfferKeyResolver CALLS agrees with the Go/Python clamp at the
 // boundary the three languages must never disagree on: TTL-first, not_after-first,
 // and the exact-equality now+ttl == not_after seam.
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
 import corpus from "../../go/resolvers/testdata/offer-key-clamp-vectors.json";
 import { clampOfferKeyExpiry } from "../resolvers/offer-key-cache.ts";
+import { expect, test } from "./harness/test.ts";
 
 interface ClampVector {
 	label: string;
@@ -32,12 +32,12 @@ interface ClampCorpus {
 const c = corpus as ClampCorpus;
 
 describe("sdk/ts clampOfferKeyExpiry matches the sdk/go clamp oracle", () => {
-	it("has a non-empty vector corpus", () => {
+	test("has a non-empty vector corpus", () => {
 		expect(c.vectors.length).toBeGreaterThan(0);
 	});
 
 	for (const v of c.vectors) {
-		it(v.label, () => {
+		test(v.label, () => {
 			const nowMs = Date.parse(v.now);
 			const ttlMs = v.ttl_seconds * 1000;
 			const notAfterMs = Date.parse(v.not_after);

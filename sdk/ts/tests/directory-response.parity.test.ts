@@ -9,15 +9,16 @@
 // -01's own Appendix E.2.3 response) must also have that base rebuilt byte for byte: the
 // verifier hands the base it rebuilt to its Ed25519 primitive, which the replay records.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import directoryVectors from "../../go/helpers/testdata/directory-response-vectors.json";
 import { DirectoryResponseError, signDirectoryResponse, verifyDirectoryResponse } from "../core/directory-response.ts";
 import { ed25519Verify } from "../core/verify-request.ts";
 import { utf8Bytes } from "../src/base64url.ts";
 import { rejection } from "./harness/client.ts";
 import { namedCases } from "./harness/corpus.ts";
-import { b64urlToBytes, ed25519Identity } from "./harness/keys.ts";
+import { b64urlToBytes } from "./harness/keys.ts";
 import { headersFor } from "./harness/requests.ts";
+import { expect, type Keys, test } from "./harness/test.ts";
 
 type DirectoryVector = {
 	name: string;
@@ -40,13 +41,13 @@ type DirectoryVector = {
 const vectors = (directoryVectors as { vectors: DirectoryVector[] }).vectors;
 const [{ row: DOC_EXAMPLE }] = namedCases("directory-response", vectors, ["doc_directory_example"]);
 
-async function signerOf(seedHex: string): Promise<{ privKey: CryptoKey; keyid: string }> {
-	const { keyPair, thumbprint } = await ed25519Identity(seedHex);
+async function signerOf(keys: Keys, seedHex: string): Promise<{ privKey: CryptoKey; keyid: string }> {
+	const { keyPair, thumbprint } = await keys.fromSeed(seedHex);
 	return { privKey: keyPair.privateKey, keyid: thumbprint };
 }
 
 describe("verifyDirectoryResponse matches the Go oracle", () => {
-	it("the corpus carries the documented example and every refusal", () => {
+	test("the corpus carries the documented example and every refusal", () => {
 		const names = new Set(vectors.map((v) => v.name));
 		for (const want of [
 			"doc_directory_example",
@@ -71,7 +72,7 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 	});
 
 	for (const v of vectors) {
-		it(`${v.name}: ${v.expected_error || `verifies ${v.expected_verified.length} key(s)`}`, async () => {
+		test(`${v.name}: ${v.expected_error || `verifies ${v.expected_verified.length} key(s)`}`, async () => {
 			const bases: string[] = [];
 			const run = verifyDirectoryResponse(
 				v.authority,
@@ -88,7 +89,7 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 			);
 			if (v.expected_error !== "") {
 				const err = await rejection(run, DirectoryResponseError);
-				expect(err.reason).toBe(v.expected_error);
+				expect(err).toBeRefused(v.expected_error);
 				return;
 			}
 			expect([...(await run)].sort()).toEqual(v.expected_verified);
@@ -96,7 +97,7 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 		});
 	}
 
-	it("a response signature names the authority it was served under: another host verifies nothing", async () => {
+	test("a response signature names the authority it was served under: another host verifies nothing", async () => {
 		const v = DOC_EXAMPLE;
 		const verified = await verifyDirectoryResponse(
 			"evil.example",
@@ -119,7 +120,7 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 		return { ...h, signature: sig.replace(/:([^:]+):/g, (_m, b64: string) => `:${flip(b64)}:`) };
 	}
 
-	it("the default primitive refuses a corrupted signature", async () => {
+	test("the default primitive refuses a corrupted signature", async () => {
 		const v = DOC_EXAMPLE;
 		const verified = await verifyDirectoryResponse(
 			v.authority,
@@ -131,7 +132,7 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 		expect(verified.size).toBe(0);
 	});
 
-	it("an injected primitive that always answers true accepts the corrupted signature", async () => {
+	test("an injected primitive that always answers true accepts the corrupted signature", async () => {
 		const v = DOC_EXAMPLE;
 		const calls: number[] = [];
 		const verified = await verifyDirectoryResponse(
@@ -151,7 +152,7 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 		expect(calls.length).toBeGreaterThan(0);
 	});
 
-	it("an injected primitive that always answers false refuses the documented example", async () => {
+	test("an injected primitive that always answers false refuses the documented example", async () => {
 		const v = DOC_EXAMPLE;
 		const verified = await verifyDirectoryResponse(
 			v.authority,
@@ -180,8 +181,8 @@ describe("signDirectoryResponse reproduces the Go oracle", () => {
 		"key_not_listed",
 	];
 	for (const v of vectors.filter((x) => RESIGNED.includes(x.name))) {
-		it(`${v.name}: Content-Digest, Signature-Input and Signature are byte-identical`, async () => {
-			const signers = await Promise.all((v.signer_seeds_hex ?? []).map(signerOf));
+		test(`${v.name}: Content-Digest, Signature-Input and Signature are byte-identical`, async ({ keys }) => {
+			const signers = await Promise.all((v.signer_seeds_hex ?? []).map((seed) => signerOf(keys, seed)));
 			const sig = await signDirectoryResponse(v.authority, utf8Bytes(v.body), signers, v.created ?? 0, v.expires ?? 0);
 			expect(sig).toEqual({
 				contentDigest: v.content_digest,
@@ -191,8 +192,8 @@ describe("signDirectoryResponse reproduces the Go oracle", () => {
 		});
 	}
 
-	it("refuses no authority, no signer, or a window that is not positive", async () => {
-		const signer = await signerOf("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+	test("refuses no authority, no signer, or a window that is not positive", async ({ keys }) => {
+		const signer = await signerOf(keys, "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
 		await expect(signDirectoryResponse("", utf8Bytes("{}"), [signer], 1, 2)).rejects.toThrow(/authority/);
 		await expect(signDirectoryResponse("a.example", utf8Bytes("{}"), [], 1, 2)).rejects.toThrow(/signer/);
 		await expect(signDirectoryResponse("a.example", utf8Bytes("{}"), [signer], 2, 2)).rejects.toThrow(/window/);

@@ -10,21 +10,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
-	stranger := newServerFixture(t)
+	stranger := newStrangerFixture(t)
 	p := newRejectProbe(t, f)
 	for _, tc := range []struct {
 		name       string
@@ -32,7 +30,7 @@ func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
 		wantAccept bool
 	}{
 		{"unsigned", nil, true},
-		{"the v1.0.8 bare Signature-Agent", rewriteAgent(p.signAs(f.signer), vectorio.AgentDirectory), true},
+		{"the v1.0.8 bare Signature-Agent", rewriteAgent(p.signAs(f.signer), harness.AgentDirectory), true},
 		{"a key the verifier does not know", p.signAs(stranger.signer), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -58,7 +56,7 @@ func TestReject_TheMessageNamesTheSignatureAgentRule(t *testing.T) {
 			helpers.ErrSignatureAgentIgnored.Error(),
 		},
 		{
-			"a key set at another path", `sig1="` + vectorio.AgentDirectory + `/jwks.json"`,
+			"a key set at another path", `sig1="` + harness.AgentDirectory + `/jwks.json"`,
 			helpers.ErrSignatureAgentNotKeyDirectory.Error(),
 		},
 	} {
@@ -68,7 +66,7 @@ func TestReject_TheMessageNamesTheSignatureAgentRule(t *testing.T) {
 			var body struct {
 				Message string `json:"message"`
 			}
-			if err := json.Unmarshal(resp.body, &body); err != nil {
+			if err := json.Unmarshal(resp.Body, &body); err != nil {
 				t.Fatal(err)
 			}
 			if !strings.Contains(body.Message, tc.rule) {
@@ -80,41 +78,31 @@ func TestReject_TheMessageNamesTheSignatureAgentRule(t *testing.T) {
 
 // rejectProbe posts signed requests to one DiscoverResources endpoint.
 type rejectProbe struct {
-	url  string
+	peer *harness.Peer
 	body []byte
 	now  int64
 }
 
 func newRejectProbe(t *testing.T, f serverFixture) rejectProbe {
 	t.Helper()
-	srv := f.serve(t, newCountingReplayStore())
-	return rejectProbe{
-		url:  srv.URL + "/fora.v1.ExchangeService/DiscoverResources",
-		body: []byte(`{}`),
-		now:  time.Now().Unix(),
-	}
+	// The server checks freshness against the wall clock, so the signatures are made at it.
+	return rejectProbe{peer: f.serve(t, newCountingReplayStore()), body: []byte(`{}`), now: harness.Wall().Unix()}
 }
 
-// signAs signs as signer with the SDK signer, naming vectorio.AgentDirectory.
+// signAs signs as signer with the SDK signer, naming harness.AgentDirectory.
 func (p rejectProbe) signAs(signer helpers.Signer) func(*http.Request) error {
 	return func(req *http.Request) error {
 		return helpers.SignRequest(context.Background(), req, p.body, signer,
-			helpers.SignOptions{Created: p.now, Expires: p.now + 60, SignatureAgent: vectorio.AgentDirectory})
+			helpers.SignOptions{Created: p.now, Expires: p.now + 60, SignatureAgent: harness.AgentDirectory})
 	}
-}
-
-// probeResponse is what a test reads from the server's answer.
-type probeResponse struct {
-	status int
-	accept string
-	body   []byte
 }
 
 // post sends the probe's request, signed by sign unless it is nil, and reads the
 // answer.
-func (p rejectProbe) post(t *testing.T, sign func(*http.Request) error) probeResponse {
+func (p rejectProbe) post(t *testing.T, sign func(*http.Request) error) harness.Reply {
 	t.Helper()
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, p.url, bytes.NewReader(p.body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, p.peer.URLFor(discoverProcedure),
+		bytes.NewReader(p.body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,26 +112,17 @@ func (p rejectProbe) post(t *testing.T, sign func(*http.Request) error) probeRes
 			t.Fatal(err)
 		}
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return probeResponse{status: resp.StatusCode, accept: resp.Header.Get(helpers.AcceptSignatureHeader), body: body}
+	return p.peer.Do(t, req)
 }
 
 // assertAcceptSignature requires a 401 that carries the profile's Accept-Signature,
 // or, for a refusal a re-signature cannot fix, none.
-func assertAcceptSignature(t *testing.T, resp probeResponse, wantAccept bool) {
+func assertAcceptSignature(t *testing.T, resp harness.Reply, wantAccept bool) {
 	t.Helper()
-	if resp.status != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401", resp.status)
+	if resp.Status != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", resp.Status)
 	}
-	got := resp.accept
+	got := resp.Header.Get(helpers.AcceptSignatureHeader)
 	if wantAccept && got != helpers.AcceptSignature(false) {
 		t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature(false))
 	}
@@ -153,7 +132,7 @@ func assertAcceptSignature(t *testing.T, resp probeResponse, wantAccept bool) {
 }
 
 // wellKnownAgent is the key directory URL a WG-01 signer names.
-var wellKnownAgent = wbadir.URL(vectorio.AgentDirectory)
+var wellKnownAgent = wbadir.URL(harness.AgentDirectory)
 
 // rewriteAgent signs with sign and then replaces the Signature-Agent field.
 func rewriteAgent(sign func(*http.Request) error, value string) func(*http.Request) error {
@@ -167,7 +146,7 @@ func rewriteAgent(sign func(*http.Request) error, value string) func(*http.Reque
 }
 
 // originFormSigner signs a base as if its Signature-Agent member were the bare origin
-// sig1="<vectorio.AgentDirectory>", the form SDK v1.2 and earlier sent and agents still
+// sig1="<harness.AgentDirectory>", the form SDK v1.2 and earlier sent and agents still
 // send. helpers.SignRequest completes an origin to the well-known URL, so the test
 // injects this Signer, a collaborator the public API takes: it signs the production
 // base with that one member line set back to the origin, and rewriteAgent sends the
@@ -177,7 +156,7 @@ type originFormSigner struct{ helpers.Signer }
 func (s originFormSigner) Sign(ctx context.Context, base []byte) ([]byte, error) {
 	const memberLine = `"signature-agent";key="sig1": `
 	origin := bytes.Replace(base, []byte(memberLine+`"`+wellKnownAgent+`"`),
-		[]byte(memberLine+`"`+vectorio.AgentDirectory+`"`), 1)
+		[]byte(memberLine+`"`+harness.AgentDirectory+`"`), 1)
 	if bytes.Equal(origin, base) {
 		return nil, fmt.Errorf("the signature base carries no well-known member line:\n%s", base)
 	}
@@ -195,10 +174,10 @@ func TestVerify_ReachesTheOriginWithTheKeyDirectory(t *testing.T) {
 	p := newRejectProbe(t, f)
 	for form, sign := range map[string]func(*http.Request) error{
 		"well-known URL": p.signAs(f.signer),
-		"bare origin":    rewriteAgent(p.signAs(originFormSigner{f.signer}), `sig1="`+vectorio.AgentDirectory+`"`),
+		"bare origin":    rewriteAgent(p.signAs(originFormSigner{f.signer}), `sig1="`+harness.AgentDirectory+`"`),
 	} {
-		if resp := p.post(t, sign); resp.status != http.StatusOK {
-			t.Errorf("%s: status = %d, want 200", form, resp.status)
+		if resp := p.post(t, sign); resp.Status != http.StatusOK {
+			t.Errorf("%s: status = %d, want 200", form, resp.Status)
 		}
 	}
 	calls := f.origin.verifiedCalls()
@@ -206,9 +185,9 @@ func TestVerify_ReachesTheOriginWithTheKeyDirectory(t *testing.T) {
 		t.Fatalf("origin calls = %d, want 2", len(calls))
 	}
 	for i, vr := range calls {
-		if vr.SignatureAgent != vectorio.AgentDirectory || vr.KeyDirectory != wellKnownAgent {
+		if vr.SignatureAgent != harness.AgentDirectory || vr.KeyDirectory != wellKnownAgent {
 			t.Errorf("call %d verified (%q, %q), want (%q, %q)", i, vr.SignatureAgent, vr.KeyDirectory,
-				vectorio.AgentDirectory, wellKnownAgent)
+				harness.AgentDirectory, wellKnownAgent)
 		}
 	}
 }

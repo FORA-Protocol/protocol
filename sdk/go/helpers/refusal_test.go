@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -157,10 +158,7 @@ func TestRefusalReason_IsEmptyForNoRefusal(t *testing.T) {
 // TestRefusalReason_ReadsARefusalACallerWrapped requires RefusalReason to find the token
 // of a refusal that a caller wrapped in its own error.
 func TestRefusalReason_ReadsARefusalACallerWrapped(t *testing.T) {
-	pub, _, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, pub := harness.Key(t, "helpers/TestRefusalReason_ReadsARefusalACallerWrapped/1").Pair()
 	_, refused := helpers.VerifyURLEd25519("https://cdn.example/d?kid=k&sig=AAAA", pub, time.Unix(1, 0))
 	wrapped := fmt.Errorf("fetching the document: %w", refused)
 	if got := helpers.RefusalReason(wrapped); got != string(helpers.URLMissingExpiry) {

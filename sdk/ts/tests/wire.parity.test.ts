@@ -9,13 +9,14 @@
 // the single TS wire module exposes all eight once.
 //
 // RED now purely because sdk/ts/src/wire.ts does not exist yet.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import * as generated from "../../../gen/ts/wire/version.ts";
 import vectorsFile from "../../go/helpers/testdata/wire-constants-vectors.json";
 import { acceptSignature } from "../core/sign-request.ts";
 // RED: sdk/ts/src/wire.ts does not exist yet (TDD red — missing face).
 import * as wire from "../src/wire.ts";
 import { sourceText } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 type WireVector = { name: string; value: string };
 type WireVectorsFile = { vectors: WireVector[] };
@@ -51,12 +52,12 @@ const computed: Record<string, string> = {
 };
 
 describe("sdk/ts wire constants match the sdk/go oracle vectors", () => {
-	it("wire-constants vector set is non-empty", () => {
+	test("wire-constants vector set is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
 	for (const v of vectors) {
-		it(`wire.${v.name} === ${JSON.stringify(v.value)}`, () => {
+		test(`wire.${v.name} === ${JSON.stringify(v.value)}`, () => {
 			if (v.name in computed) {
 				expect(computed[v.name]).toBe(v.value);
 				return;
@@ -81,14 +82,14 @@ describe("the version constants re-export the generated values", () => {
 		["WellKnownManifestVersion", wire.WellKnownManifestVersion, generated.WellKnownManifestVersion],
 	] as const;
 	for (const [name, sdkValue, generatedValue] of versions) {
-		it(`${name} is the generated constant, not a literal of the SDK's own`, () => {
+		test(`${name} is the generated constant, not a literal of the SDK's own`, () => {
 			expect(declaresLiteral(source, name)).toBe(false);
 			expect(source).toContain(`export const ${name} = generated.${name};`);
 			expect(sdkValue).toBe(generatedValue);
 		});
 	}
 
-	it("the literal check flags a literal and passes the re-export", () => {
+	test("the literal check flags a literal and passes the re-export", () => {
 		expect(declaresLiteral('export const ProtocolVersion = "1.0";', "ProtocolVersion")).toBe(true);
 		expect(declaresLiteral("export const ProtocolVersion = generated.ProtocolVersion;", "ProtocolVersion")).toBe(false);
 	});

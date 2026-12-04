@@ -10,14 +10,9 @@
 // Go refuses the same bytes in BOTH the method and the URL; only the URL arm is
 // mirrored here because this face always signs GET.
 
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
 import { signInbound } from "../core/sign.ts";
-import { AGENT } from "./harness/client.ts";
-import { ed25519Identity } from "./harness/keys.ts";
-import { fixedClock } from "./harness/requests.ts";
-
-const now = fixedClock(1_700_000_000_000);
+import { expect, test } from "./harness/test.ts";
 
 describe("signInbound refuses control bytes in the target URI", () => {
 	const cases: Record<string, string> = {
@@ -28,9 +23,10 @@ describe("signInbound refuses control bytes in the target URI", () => {
 	};
 
 	for (const [name, url] of Object.entries(cases)) {
-		it(`refuses a ${name}`, async () => {
-			const { keyPair: kp } = await ed25519Identity();
-			await expect(signInbound(kp, url, { signatureAgent: AGENT.directory, now, ttlSec: 300 })).rejects.toThrow(
+		test(`refuses a ${name}`, async ({ keys, agent, clock }) => {
+			const { keyPair: kp } = await keys("inbound");
+			const now = clock(1_700_000_000_000).now;
+			await expect(signInbound(kp, url, { signatureAgent: agent.directoryUrl, now, ttlSec: 300 })).rejects.toThrow(
 				/control byte/,
 			);
 		});
@@ -38,10 +34,11 @@ describe("signInbound refuses control bytes in the target URI", () => {
 
 	// The refusal is narrow: percent-encoded bytes are not control bytes and must
 	// still sign, since the target URI is carried verbatim.
-	it("still signs an ordinary and a percent-encoded URL", async () => {
-		const { keyPair: kp } = await ed25519Identity();
+	test("still signs an ordinary and a percent-encoded URL", async ({ keys, agent, clock }) => {
+		const { keyPair: kp } = await keys("inbound");
+		const now = clock(1_700_000_000_000).now;
 		for (const url of ["https://cdn.test/a?agent_id=x", "https://cdn.test/a%20b%2Fc"]) {
-			const req = await signInbound(kp, url, { signatureAgent: AGENT.directory, now, ttlSec: 300 });
+			const req = await signInbound(kp, url, { signatureAgent: agent.directoryUrl, now, ttlSec: 300 });
 			expect(req.headers.get("signature-input")).toMatch(/^sig1=/);
 		}
 	});

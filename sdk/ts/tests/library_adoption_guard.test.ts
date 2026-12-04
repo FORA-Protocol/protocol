@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { sourceText } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 // Structural guard for the sdk/ts L1 helpers. It pins that the canonical sdk/ts
 // helpers keep composing the generated artifacts + the fixed byte contract, so a
@@ -46,7 +47,7 @@ export function evalSite(src: string, g: SiteGuard): string[] {
 }
 
 describe("sdk/ts library-adoption guard", () => {
-	it("thumbprint.ts preserves the fixed RFC 7638 canonical JWK byte contract", () => {
+	test("thumbprint.ts preserves the fixed RFC 7638 canonical JWK byte contract", () => {
 		// The exact member order / literal is the cross-language byte contract
 		// (Go go-jose + Python emit the same string). A reorder or reformat here
 		// silently breaks byte-parity with the oracle.
@@ -58,7 +59,7 @@ describe("sdk/ts library-adoption guard", () => {
 		expect(violations).toEqual([]);
 	});
 
-	it("crossfield.ts composes the generated gen/ts schemas (does not fork them)", () => {
+	test("crossfield.ts composes the generated gen/ts schemas (does not fork them)", () => {
 		// The cross-field layer must .refine() ONTO the generated <Message>Schema,
 		// never hand-declare a parallel z.object() wire mirror.
 		const violations = evalSite(sourceText("src/crossfield.ts"), {
@@ -79,13 +80,13 @@ describe("sdk/ts library-adoption guard", () => {
 		required: [`../../gen/ts/wire/schemas.ts`],
 	};
 
-	it("meta: catches a re-introduced wire-mirror + dropped generated import", () => {
+	test("meta: catches a re-introduced wire-mirror + dropped generated import", () => {
 		const bad = `const Jwk = z.object({ crv: z.literal("Ed25519") });\n`;
 		// both a forbidden hand-rolled mirror AND the missing generated import
 		expect(evalSite(bad, synthetic)).toHaveLength(2);
 	});
 
-	it("meta: passes clean composed source", () => {
+	test("meta: passes clean composed source", () => {
 		const good = `import { LicenseSchema } from "../../gen/ts/wire/schemas.ts";\n`;
 		expect(evalSite(good, synthetic)).toHaveLength(0);
 	});
@@ -102,7 +103,7 @@ describe("sdk/ts library-adoption guard", () => {
 // hand-rolling canonicalization.
 
 describe("sdk/ts/core transport-neutrality guard", () => {
-	it("core/verifier.ts imports NO framework (no hono, no connect-es) and uses a vetted JCS lib", () => {
+	test("core/verifier.ts imports NO framework (no hono, no connect-es) and uses a vetted JCS lib", () => {
 		const violations = evalSite(sourceText("core/verifier.ts"), {
 			file: "core/verifier.ts",
 			forbidden: ['from "hono', 'from "@connectrpc', 'from "@hono'],
@@ -112,7 +113,7 @@ describe("sdk/ts/core transport-neutrality guard", () => {
 		expect(violations).toEqual([]);
 	});
 
-	it("core/sign.ts imports NO framework (Fetch/WebCrypto only)", () => {
+	test("core/sign.ts imports NO framework (Fetch/WebCrypto only)", () => {
 		const violations = evalSite(sourceText("core/sign.ts"), {
 			file: "core/sign.ts",
 			forbidden: ['from "hono', 'from "@connectrpc', 'from "@hono'],
@@ -121,7 +122,7 @@ describe("sdk/ts/core transport-neutrality guard", () => {
 		expect(violations).toEqual([]);
 	});
 
-	it("the hono binding depends on core (one-directional), not the reverse", () => {
+	test("the hono binding depends on core (one-directional), not the reverse", () => {
 		// The binding MAY reference core; the core MUST NOT reference the binding.
 		const core = sourceText("core/verifier.ts") + sourceText("core/sign.ts");
 		expect(core.includes("../hono/")).toBe(false);

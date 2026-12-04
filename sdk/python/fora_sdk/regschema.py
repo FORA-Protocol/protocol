@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import codecs
 import json
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import jsonschema
 import referencing.exceptions
@@ -1142,7 +1142,7 @@ def _refuse_retrieve(uri: str) -> Any:
 # An empty registry that refuses to fetch. Without it this library's default registry
 # will resolve an http:// reference by making the request, which is precisely the
 # fetch the contract forbids; the scan is the rule, and this is the layer beneath it.
-_REFUSING_REGISTRY: Registry[Any] = Registry(retrieve=_refuse_retrieve)
+_REFUSING_REGISTRY = cast("Any", Registry)(retrieve=_refuse_retrieve)  # checkers miss retrieve
 
 
 def _decode(raw: bytes) -> tuple[Any, SchemaVerdict]:

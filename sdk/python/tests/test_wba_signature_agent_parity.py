@@ -18,12 +18,12 @@ from __future__ import annotations
 
 import importlib
 import pathlib
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness import wba01_pending
+from harness.agent import AGENT_KEY_ID
 from harness.corpus import GO_TESTDATA, load_json, row_refusal
-from harness.origin import make_key
 from harness.replay import (
     MemoryReplayStore,
     identity_of,
@@ -45,6 +45,9 @@ from fora_sdk import wba
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import verify_request, verify_request_server
 from fora_sdk.signing_transport import SigningTransport
+
+if TYPE_CHECKING:
+    from harness.keys import Keys
 
 _CORPUS = "wba-signature-agent-vectors"
 
@@ -156,10 +159,10 @@ _SIGNER_URL = "https://broker.example/fora.v1.BrokerService/Fetch"
 
 
 @pytest.mark.parametrize("row", _params("signer", "sign", _SIGNER))
-def test_signer_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
+def test_signer_row(row: dict[str, Any], wba01: Wba01Observer, keys: Keys) -> None:
     transport = SigningTransport(
         signer_seed=_SIGNER_SEED,
-        keyid="agent.v1",
+        keyid=AGENT_KEY_ID,
         now=lambda: 1_700_000_000.0,
         signature_agent=str(row["configured"]),
     )
@@ -177,7 +180,7 @@ def test_signer_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
     wba01.observe(sign_outcome(signed.headers["signature-agent"]))
     assert refusal == "", f"signed what the oracle refuses as {refusal}"
     assert signed.headers["signature-agent"] == row["signature_agent"]
-    pub = make_key(_SIGNER_SEED, register=False).raw_pub
+    pub = keys.from_seed(_SIGNER_SEED.hex()).public
     verdict = verify_request(
         method="POST",
         url=_SIGNER_URL,

@@ -7,20 +7,21 @@
 // charset [-A-Za-z0-9_], no padding, and distinct across N calls (entropy).
 //
 // RED now purely because sdk/ts/src/idempotency.ts does not exist yet.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 // RED: sdk/ts/src/idempotency.ts does not exist yet (TDD red — missing face).
 import { generateIdempotencyKey } from "../src/idempotency.ts";
+import { expect, test } from "./harness/test.ts";
 
 const BASE64URL_22 = /^[-A-Za-z0-9_]{22}$/;
 
 describe("sdk/ts generateIdempotencyKey shape + entropy", () => {
-	it("mints a 22-char base64url key with no padding", () => {
+	test("mints a 22-char base64url key with no padding", () => {
 		const key = generateIdempotencyKey();
 		expect(key).toMatch(BASE64URL_22);
 		expect(key).not.toContain("=");
 	});
 
-	it("mints distinct keys across N calls (entropy)", () => {
+	test("mints distinct keys across N calls (entropy)", () => {
 		const n = 512;
 		const seen = new Set<string>();
 		for (let i = 0; i < n; i += 1) {

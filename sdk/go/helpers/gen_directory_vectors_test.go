@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -59,7 +60,7 @@ func buildDirectoryResponseVectors(t *testing.T) []directoryResponseVector {
 		docHost = vectorio.DocAgentHost
 		docBody = vectorio.DocDirectoryBody
 	)
-	agent := vectorio.SeedBytes(vectorio.RFC8037SeedHex)
+	agent := harness.SeedBytes(vectorio.RFC8037SeedHex)
 	second := fixedSeed(0xA1)
 	twoKeyBody := `{"keys":[{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + seedPublicB64(agent) +
 		`"},{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + seedPublicB64(second) + `"}]}`
@@ -179,7 +180,7 @@ func signedDirectoryByHand(
 	keys []string, created, expires, now int64, alg sigAlg,
 ) directoryResponseVector {
 	t.Helper()
-	priv, _ := vectorio.KeyFromSeed(seed)
+	priv, _ := harness.KeyFromSeedBytes(seed).Pair()
 	p := sigParams{
 		Label: "sig1", Covered: covered, KeyID: seedThumbprint(t, seed),
 		Created: created, Expires: expires, Tag: tag,

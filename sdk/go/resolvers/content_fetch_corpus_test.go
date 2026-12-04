@@ -15,8 +15,6 @@ package resolvers
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
@@ -69,16 +67,7 @@ func TestContentFetchCorpusReplay(t *testing.T) {
 	t.Setenv("ALLOW_INSECURE", "true")
 	for _, v := range doc.Vectors {
 		t.Run(v.Name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				if v.ContentType != "" {
-					w.Header().Set("Content-Type", v.ContentType)
-				} else {
-					w.Header()["Content-Type"] = nil
-				}
-				w.WriteHeader(v.Status)
-				_, _ = w.Write([]byte(v.Body))
-			}))
-			defer srv.Close()
+			srv := plainAnswering(t, v.Status, v.Body, v.ContentType)
 
 			content, err := NewContentFetcher(ContentFetchOptions{}).
 				Fetch(context.Background(), srv.URL+"/asset", stubProofSigner{})

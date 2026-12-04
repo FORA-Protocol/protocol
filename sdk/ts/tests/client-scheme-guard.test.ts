@@ -9,29 +9,12 @@
 // The RPC leg is gated only when guarded. That mirrors Go: the configured home Exchange
 // gets a plain transport, the offer-derived leg gets NewGuardedTransport. The delivery leg
 // is always guarded — its host is always named by another party.
-import { describe, expect, it } from "vitest";
-
-import { fetchContent } from "../client/content.ts";
+import { describe } from "vitest";
 import type { ForaCallError } from "../client/errors.ts";
-import { createUnarySend } from "../client/send.ts";
-import type { UnaryRequest } from "../client/transport.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { AGENT, callError, deliveryAt, discoverAt, recordingClient } from "./harness/client.ts";
-import { listenJson } from "./harness/loopback.ts";
-
-const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
-
-function unaryRequest(url: string): UnaryRequest {
-	return {
-		url,
-		op: "discover",
-		signal: new AbortController().signal,
-		// The header a plaintext dial would put on the wire.
-		headers: { "content-type": "application/json", signature: "sig1=:AAAA:" },
-		body: new TextEncoder().encode("{}"),
-		maxBytes: 1 << 20,
-	};
-}
+import { Answer } from "./harness/answers.ts";
+import { callError } from "./harness/client.ts";
+import { expect, test } from "./harness/test.ts";
 
 /**
  * Run something that must be refused, and assert the refusal is TYPED before handing it
@@ -47,70 +30,69 @@ async function refusalOf(run: () => Promise<unknown>): Promise<ForaCallError> {
 	return failure;
 }
 
-describe("the guarded RPC leg refuses plaintext", () => {
-	// Driven through unaryCall, which is where the gate lives, with no SSRF flag set. It
-	// sits ABOVE the send on purpose: `send` is an injectable option, so a gate inside the
-	// default dial would leave with it — see the injected-send case below.
+const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
+const REPORTED = { ver: ProtocolVersion, report_id: "r" };
 
-	it("does not dial http, and nothing reaches the listener", async () => {
-		const { server, url, stop } = await listenJson();
-		let hits = 0;
-		server.on("request", () => {
-			hits += 1;
-		});
-		const failure = await refusalOf(() => discoverAt(url, { guarded: true }, []));
+/** An endpoint resolver that sends every offer-derived call to `endpoint`. */
+function endpointAt(endpoint: string) {
+	return { resolveEndpoint: async () => endpoint };
+}
+
+describe("the guarded RPC leg refuses plaintext", () => {
+	// Driven through reportUsage, the offer-derived leg: the scheme gate sits ABOVE the send
+	// on purpose, because `guardedSend` is an injectable option and a gate inside the
+	// default dial would leave with it — see the own-send case below.
+
+	test("does not dial http, and nothing reaches the listener", async ({ peer, client }) => {
+		peer.answer(Answer.json(REPORTED));
+		const http = client(peer, { endpointResolver: endpointAt(`http://${peer.host}`) });
+		const failure = await refusalOf(() => http.reportUsage({ exchange: peer.host, transaction_id: "t-1" }));
 		expect(String(failure.cause ?? "")).toMatch(/scheme/i);
-		expect(hits, "a signed request reached the listener over plaintext").toBe(0);
-		await stop();
+		expect(peer.connections, "a signed request reached the listener over plaintext").toBe(0);
+
+		// The control: the same call to an https endpoint does reach the listener.
+		const https = client(peer, { endpointResolver: endpointAt(peer.url) });
+		await https.reportUsage({ exchange: peer.host, transaction_id: "t-1" });
+		expect(peer.connections).toBeGreaterThan(0);
 	});
 
-	it("refuses a scheme that is not http at all", async () => {
-		const failure = await refusalOf(() => discoverAt("ftp://example.test", { guarded: true }, []));
+	test("refuses a scheme that is not http at all", async ({ peer, client }) => {
+		const ftp = client(peer, { endpointResolver: endpointAt(`ftp://${peer.host}`) });
+		const failure = await refusalOf(() => ftp.reportUsage({ exchange: peer.host, transaction_id: "t-1" }));
 		expect(String(failure.cause ?? "")).toMatch(/scheme/i);
 	});
 
 	// The finding this arrangement closes: guardedSend is a documented option, and while
 	// the gate lived inside createUnarySend, supplying one removed it. A signed usage
 	// report reached http://issuer.test.
-	it("and an injected send cannot reach a plaintext endpoint either", async () => {
-		const { client, routed } = recordingClient({ ver: ProtocolVersion, report_id: "r" }, 200, {
-			endpointResolver: { resolveEndpoint: async (h: string) => `http://${h}` },
-		});
-		const failure = await refusalOf(() => client.reportUsage({ exchange: "issuer.test", transaction_id: "t-1" }));
+	test("and an injected send cannot reach a plaintext endpoint either", async ({ peer, client, ownClient }) => {
+		peer.answer(Answer.json(REPORTED));
+		const own = ownClient(peer);
+		const c = client(peer, { guardedSend: own.send, endpointResolver: endpointAt(`http://${peer.host}`) });
+		const failure = await refusalOf(() => c.reportUsage({ exchange: peer.host, transaction_id: "t-1" }));
 		expect(String(failure.cause ?? "")).toMatch(/scheme/i);
-		expect(routed, "the injected send was reached over plaintext").toEqual([]);
+		expect(peer.requests, "the injected send was reached over plaintext").toEqual([]);
 	});
 
-	it("but the configured home Exchange keeps its plain transport, as in Go", async () => {
-		const { url, stop } = await listenJson();
-		const response = await createUnarySend({ guarded: false })(unaryRequest(`${url}${RPC_PATH}`));
-		expect(response.status).toBe(200);
-		await stop();
+	test("but the configured home Exchange keeps its plain transport, as in Go", async ({ peer, client }) => {
+		peer.answer(Answer.json({ ver: ProtocolVersion, exchange: peer.host }));
+		await client(peer).discover({ exchange: peer.host });
+		expect(peer.only().path).toBe(RPC_PATH);
 	});
 });
 
 describe("the delivery leg refuses plaintext", () => {
-	it("refuses before a proof is minted, so custody is never called", async () => {
-		let minted = 0;
-		const watched = {
-			// A key pair whose use would be observable: reaching it means the URL was
-			// accepted as dialable first, which is the order the code documents.
-			get privateKey() {
-				minted += 1;
-				return undefined as never;
-			},
-		};
-		await refusalOf(() =>
-			fetchContent("http://edge.test/a?token=live-credential", {
-				keyPair: watched as never,
-				signatureAgent: AGENT.directory,
-			}),
-		);
-		expect(minted, "a proof was minted for a URL that was never dialable").toBe(0);
+	test("refuses before a proof is minted, so custody is never called", async ({ peer, agent, client }) => {
+		// A signer whose key cannot sign: a proof minted for the URL would fail as not_signable,
+		// and refusalOf holds the class to unreachable, the refusal of a URL never dialable.
+		const unusable = { privKey: agent.keys.public, keyid: agent.keyId };
+		const c = client(peer, { signer: unusable });
+		await refusalOf(() => c.fetch(`http://${peer.host}/a?token=live-credential`));
+		expect(peer.requests).toEqual([]);
 	});
 
-	it("and does not echo the credential in its message", async () => {
-		const err = await callError(deliveryAt("http://edge.test/a?token=live-credential", {}, []));
+	test("and does not echo the credential in its message", async ({ peer, client }) => {
+		const err = await callError(client(peer).fetch(`http://${peer.host}/a?token=live-credential`));
 		expect(String(err.cause ?? "")).not.toContain("live-credential");
 	});
 });

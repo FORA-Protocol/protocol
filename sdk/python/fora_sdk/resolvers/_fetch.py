@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING
 
 import httpx
 
@@ -20,6 +20,9 @@ from fora_sdk.resolvers.errors import (
     DocumentNotFoundError,
     RedirectRefusedError,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _MAX_DOC_BYTES = 1 << 20  # 1 MiB — well-known documents are small
 _HTTP_OK = 200
@@ -32,13 +35,14 @@ _HTTP_REDIRECTS = range(300, 400)
 # could otherwise pin a Resolve call or the revocation poller with no total bound.
 # This caps the whole operation: the blocking work runs in a daemon thread the
 # caller abandons on timeout (see _call_with_deadline), so a stuck getaddrinfo
-# leaks a harmless daemon thread rather than blocking forever. Module-level so a
-# test can shrink it. Generous vs _http._TIMEOUT_S so a genuinely slow-but-alive fetch is
-# not cut, yet the previously-unbounded resolution now has a ceiling.
+# leaks a harmless daemon thread rather than blocking forever. This is the production
+# value; a fetch takes its own deadline as a parameter (``deadline_s``). Generous vs
+# _http._TIMEOUT_S so a genuinely slow-but-alive fetch is not cut, yet the
+# previously-unbounded resolution now has a ceiling.
 _TOTAL_FETCH_DEADLINE_S = 30.0
 
 
-def _call_with_deadline(fn: Any, deadline_s: float, url: str) -> _Answer:
+def _call_with_deadline(fn: Callable[[], _Answer], deadline_s: float, url: str) -> _Answer:
     """Run ``fn`` under an OVERALL wall-clock budget and return its result.
 
     The blocking work (getaddrinfo + the httpx stream) runs in a DAEMON thread; if
@@ -48,23 +52,23 @@ def _call_with_deadline(fn: Any, deadline_s: float, url: str) -> _Answer:
     origin cannot pin the caller past the budget. A daemon thread never blocks
     interpreter exit, so an abandoned getaddrinfo leaks harmlessly.
     """
-    box: dict[str, Any] = {}
+    outcome: list[_Answer | Exception] = []
     done = threading.Event()
 
     def _worker() -> None:
         try:
-            box["value"] = fn()
+            outcome.append(fn())
         except Exception as exc:  # captured and re-raised on the caller thread
-            box["error"] = exc
+            outcome.append(exc)
         finally:
             done.set()
 
     threading.Thread(target=_worker, daemon=True).start()
     if not done.wait(deadline_s):
         raise TimeoutError(f"guarded fetch exceeded {deadline_s}s budget for {url}")
-    if "error" in box:
-        raise box["error"]
-    result: _Answer = box["value"]
+    result = outcome[0]
+    if isinstance(result, Exception):
+        raise result
     return result
 
 
@@ -109,17 +113,17 @@ def _stream_bounded(client: httpx.Client, url: str, *, follow_redirects: bool = 
         return _Answer(_HTTP_OK, b"".join(chunks), content_type, headers)
 
 
-def _get_bounded(client: httpx.Client, url: str, *, follow_redirects: bool = True) -> _Answer:
-    """GET ``url`` under the overall wall-clock budget.
+def _get_bounded(
+    client: httpx.Client, url: str, *, follow_redirects: bool = True, deadline_s: float
+) -> _Answer:
+    """GET ``url`` under the overall wall-clock budget ``deadline_s``.
 
     Wraps :func:`_stream_bounded` in :func:`_call_with_deadline` so the whole GET —
     including the getaddrinfo the guarded backend runs, which httpx's per-phase
-    timeout does not cover — is bounded by ``_TOTAL_FETCH_DEADLINE_S``.
+    timeout does not cover — is bounded by ``deadline_s``.
     """
     return _call_with_deadline(
-        lambda: _stream_bounded(client, url, follow_redirects=follow_redirects),
-        _TOTAL_FETCH_DEADLINE_S,
-        url,
+        lambda: _stream_bounded(client, url, follow_redirects=follow_redirects), deadline_s, url
     )
 
 
@@ -145,7 +149,13 @@ def media_type_essence(header: str | None) -> str | None:
     return essence or None
 
 
-def fetch_document(client: httpx.Client, url: str, *, follow_redirects: bool = True) -> Fetched:
+def fetch_document(
+    client: httpx.Client,
+    url: str,
+    *,
+    follow_redirects: bool = True,
+    deadline_s: float = _TOTAL_FETCH_DEADLINE_S,
+) -> Fetched:
     """GET ``url``; return the body and its media type on 200, else raise
     DirectoryUnavailableError. A 404 raises its subclass DocumentNotFoundError.
 
@@ -170,9 +180,13 @@ def fetch_document(client: httpx.Client, url: str, *, follow_redirects: bool = T
     raises the subclass RedirectRefusedError, naming the read and its status and never
     the Location. A Location httpx cannot parse fails inside the client before the
     status is seen, and is a plain DirectoryUnavailableError.
+
+    ``deadline_s`` is the wall-clock budget of the whole GET; a GET that outlasts it is an
+    outage whose cause is a ``TimeoutError``. Every reader leaves it at the 30 seconds
+    production value.
     """
     try:
-        answer = _get_bounded(client, url, follow_redirects=follow_redirects)
+        answer = _get_bounded(client, url, follow_redirects=follow_redirects, deadline_s=deadline_s)
     except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:
         raise DirectoryUnavailableError(f"fetch {url}") from exc
     if answer.status != _HTTP_OK:
@@ -192,12 +206,14 @@ def fetch_document(client: httpx.Client, url: str, *, follow_redirects: bool = T
     )
 
 
-def fetch_strict(client: httpx.Client, url: str) -> bytes:
+def fetch_strict(
+    client: httpx.Client, url: str, *, deadline_s: float = _TOTAL_FETCH_DEADLINE_S
+) -> bytes:
     """GET ``url``; return the body on 200, else raise DirectoryUnavailableError.
 
     :func:`fetch_document` without the media type, for a reader that has no use for it.
     """
-    return fetch_document(client, url).body
+    return fetch_document(client, url, deadline_s=deadline_s).body
 
 
 def fetch_soft(client: httpx.Client, url: str) -> bytes | None:

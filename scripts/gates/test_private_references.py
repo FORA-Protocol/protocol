@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import unittest
 
-from formats import field
+from scan_formats import field
 from scanner_harness import ScannerTestCase
 
 SCANNER = "private_references.py"

@@ -18,8 +18,10 @@ Pydantic's Decimal wrongly ACCEPTS "-5"/"NaN"/"Infinity"/"1E3" and wrongly
 REJECTS the valid empty string "".
 """
 
+from typing import Any
+
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from wire import models
 
 # A minimal valid proto-JSON instance per money field, plus the field to inject
@@ -62,11 +64,11 @@ REJECT_VALUES = ["-5", "NaN", "Infinity", "1E3"]
 ACCEPT_VALUES = ["", "19.99"]
 
 
-def _reject_ids():
+def _reject_ids() -> list[str]:
     return [f"{cid}::rejects::{v!r}" for cid, *_ in MONEY_FIELDS for v in REJECT_VALUES]
 
 
-def _accept_ids():
+def _accept_ids() -> list[str]:
     return [f"{cid}::accepts::{v!r}" for cid, *_ in MONEY_FIELDS for v in ACCEPT_VALUES]
 
 
@@ -75,7 +77,9 @@ def _accept_ids():
     [(cls, base, field, v) for _, cls, base, field in MONEY_FIELDS for v in REJECT_VALUES],
     ids=_reject_ids(),
 )
-def test_money_field_rejects_non_pattern_value(cls, base, field, value):
+def test_money_field_rejects_non_pattern_value(
+    cls: type[BaseModel], base: dict[str, Any], field: str, value: str
+) -> None:
     instance = {**base, field: value}
     with pytest.raises(ValidationError):
         cls.model_validate(instance)
@@ -86,7 +90,9 @@ def test_money_field_rejects_non_pattern_value(cls, base, field, value):
     [(cls, base, field, v) for _, cls, base, field in MONEY_FIELDS for v in ACCEPT_VALUES],
     ids=_accept_ids(),
 )
-def test_money_field_accepts_pattern_value(cls, base, field, value):
+def test_money_field_accepts_pattern_value(
+    cls: type[BaseModel], base: dict[str, Any], field: str, value: str
+) -> None:
     instance = {**base, field: value}
     parsed = cls.model_validate(instance)
     assert getattr(parsed, field) == value

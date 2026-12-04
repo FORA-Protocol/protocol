@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from harness.client import EXCHANGE_HOST, offer_verifier
+from harness.exchange import EXCHANGE_HOST, offer_verifier
 
 from fora_sdk.core import (
     DiscoveryResult,

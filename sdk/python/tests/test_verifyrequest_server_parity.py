@@ -30,11 +30,10 @@ send that a FORA verifier accepts although the SDK never emits them.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import AGENT, BROKER_URL
-from harness.corpus import GO_TESTDATA, load_json, row_named
+from harness.corpus import GO_TESTDATA, load_json, load_vectors, row_named
 from harness.replay import (
     MemoryReplayStore,
     RecordingResolver,
@@ -50,17 +49,20 @@ from fora_sdk.b64 import b64url_decode
 # the framework-agnostic single-sig server-verify entry.
 from fora_sdk.httpsig import VerifiedRequest, sign_request, verify_request_server
 
+if TYPE_CHECKING:
+    from harness.agent import Agent
+
 # The positive round-trip consumes the existing sign-request oracle vectors (the
 # same the request SIGNER produces); the negatives consume the Go-emitted
 # single-sig negative-verify corpus the implement step adds.
-_SIGN_VECTORS = load_json(GO_TESTDATA / "sign-request-vectors.json")["vectors"]
+_SIGN_VECTORS = load_vectors(GO_TESTDATA / "sign-request-vectors.json")
 
 # RED (also): this file does not exist yet — load_json raises FileNotFoundError,
 # a clean TDD-red signal that the shared negative oracle is missing.
 _NEG_VECTORS_PATH = GO_TESTDATA / "verify-request-neg-vectors.json"
 _NEG_VECTORS = load_json(_NEG_VECTORS_PATH)["vectors"]
 #: The URL the live-signed requests are signed for.
-_LIVE_URL = f"{BROKER_URL}/fora.v1.BrokerService/Fetch"
+_LIVE_URL = "https://broker.test/fora.v1.BrokerService/Fetch"
 _ACCEPT_VECTORS = load_json(GO_TESTDATA / "verify-request-accept-vectors.json")["vectors"]
 
 
@@ -110,7 +112,7 @@ def test_neg_vector_set_covers_every_single_sig_reject_case() -> None:
     [wba01_param(v, "sign-request-vectors", str(v["name"]), "verify") for v in _SIGN_VECTORS],
 )
 def test_oracle_signed_request_verifies_through_server_face(
-    vector: dict[str, object], wba01: Wba01Observer
+    vector: dict[str, Any], wba01: Wba01Observer
 ) -> None:
     # POSITIVE round-trip: an oracle-signed request verifies (valid=True) when its
     # key is injected via the resolver and its window via the clock. The keyid is
@@ -119,7 +121,7 @@ def test_oracle_signed_request_verifies_through_server_face(
     keyid = str(vector["keyid"])
     resolver = RecordingResolver({(None, keyid): pub})
     store = MemoryReplayStore()
-    now = (int(vector["created"]) + int(vector["expires"])) // 2  # type: ignore[call-overload]
+    now = (int(vector["created"]) + int(vector["expires"])) // 2
     emitted: Any = vector["emitted_headers"]
 
     verdict = verify_request_server(
@@ -140,17 +142,17 @@ def test_oracle_signed_request_verifies_through_server_face(
     assert resolver.calls == [(str(vector["signature_agent"]), keyid)]
 
 
-def test_live_signed_request_roundtrips_through_server_face() -> None:
+def test_live_signed_request_roundtrips_through_server_face(agent: Agent) -> None:
     # A request signed live by the request SIGNER verifies through the server face.
-    verdict, resolver = _live_signed_call()
+    verdict, resolver = _live_signed_call(agent)
 
     assert verdict.valid is True
-    assert verdict.signature_agent == AGENT.directory
-    assert resolver.calls == [(AGENT.directory, AGENT.keyid)]
+    assert verdict.signature_agent == agent.directory_url
+    assert resolver.calls == [(agent.directory_url, agent.key_id)]
 
 
 @pytest.mark.parametrize("vector", _NEG_VECTORS, ids=[v["name"] for v in _NEG_VECTORS])
-def test_negative_vector_rejected_with_correct_reason(vector: dict[str, object]) -> None:
+def test_negative_vector_rejected_with_correct_reason(vector: dict[str, Any]) -> None:
     # NEGATIVE: each Go-emitted single-sig negative rejects (valid=False) with the
     # reason token the connectserver taxonomy assigns, and the guarded handler
     # never runs (fail-closed — a verdict, not an exception, at the SDK boundary).
@@ -161,7 +163,7 @@ def test_negative_vector_rejected_with_correct_reason(vector: dict[str, object])
     # does not cover, so a conformant verifier rejects with reason "signature".
     headers = vector_headers(vector)
 
-    def _verify() -> object:
+    def _verify() -> VerifiedRequest:
         return verify_request_server(
             method=str(vector["method"]),
             url=str(vector["url"]),
@@ -169,24 +171,24 @@ def test_negative_vector_rejected_with_correct_reason(vector: dict[str, object])
             headers=headers,
             resolver=resolver,
             replay_store=store,
-            now=int(vector["now"]),  # type: ignore[call-overload]
+            now=int(vector["now"]),
         )
 
     if vector.get("replay"):
         # First presentation records the nonce; the SECOND must be rejected.
         first = _verify()
-        assert first.valid is True  # type: ignore[attr-defined]
+        assert first.valid is True
 
     verdict = _verify()
-    assert verdict.valid is False  # type: ignore[attr-defined]
-    assert verdict.reason == str(vector["expected_reason"])  # type: ignore[attr-defined]
+    assert verdict.valid is False
+    assert verdict.reason == str(vector["expected_reason"])
     # The Accept-Signature answer: the oracle's value for the refusals the profile answers
     # that way, none for every other.
-    assert verdict.accept_signature == (vector.get("expected_accept_signature") or None)  # type: ignore[attr-defined]
+    assert verdict.accept_signature == (vector.get("expected_accept_signature") or None)
 
 
 @pytest.mark.parametrize("vector", _ACCEPT_VECTORS, ids=[v["name"] for v in _ACCEPT_VECTORS])
-def test_accept_vector_verifies_and_names_the_directory(vector: dict[str, object]) -> None:
+def test_accept_vector_verifies_and_names_the_directory(vector: dict[str, Any]) -> None:
     # POSITIVE, the other signers' forms: the legacy String Signature-Agent on one
     # signature, a member key that differs from the label, type=directory as a String
     # and as a Token, no nonce, a nonce of another length, other members beside the
@@ -200,7 +202,7 @@ def test_accept_vector_verifies_and_names_the_directory(vector: dict[str, object
         headers=vector_headers(vector),
         resolver=resolver,
         replay_store=MemoryReplayStore(),
-        now=int(vector["now"]),  # type: ignore[call-overload]
+        now=int(vector["now"]),
     )
     assert verdict.valid is True, verdict.reason
     assert verdict.accept_signature is None
@@ -233,9 +235,9 @@ def test_replay_uses_the_injected_store_only() -> None:
 
 
 def _live_signed_call(
-    *, max_signature_age: int = 0, window: int = 300
+    agent: Agent, *, max_signature_age: int = 0, window: int = 300
 ) -> tuple[VerifiedRequest, RecordingResolver]:
-    # Sign a request live as AGENT over a `window`-second declared lifetime and verify it
+    # Sign a request live as the agent over a `window`-second declared lifetime and verify it
     # through the single-sig server face under the given max_signature_age clamp.
     # Returns the verdict and the resolver the face read the key through.
     created = 1_700_000_000
@@ -245,13 +247,13 @@ def _live_signed_call(
         url=_LIVE_URL,
         body=body,
         authorization="Bearer live-token",
-        signer_seed=AGENT.seed,
-        keyid=AGENT.keyid,
+        signer_seed=agent.keys.seed,
+        keyid=agent.key_id,
         created=created,
         expires=created + window,
-        signature_agent=AGENT.directory,
+        signature_agent=agent.directory_url,
     )
-    resolver = RecordingResolver({(None, AGENT.keyid): AGENT.key.raw_pub})
+    resolver = RecordingResolver({(None, agent.key_id): agent.keys.public})
     verdict = verify_request_server(
         method="POST",
         url=_LIVE_URL,
@@ -265,28 +267,28 @@ def _live_signed_call(
     return verdict, resolver
 
 
-def test_single_sig_within_max_age_bound_verifies() -> None:
+def test_single_sig_within_max_age_bound_verifies(agent: Agent) -> None:
     # Lifetime clamp — WITHIN the bound: a 300s window under a 400s clamp verifies.
-    verdict, _ = _live_signed_call(max_signature_age=400)
+    verdict, _ = _live_signed_call(agent, max_signature_age=400)
     assert verdict.valid is True
 
 
-def test_single_sig_equal_to_max_age_bound_verifies() -> None:
+def test_single_sig_equal_to_max_age_bound_verifies(agent: Agent) -> None:
     # Lifetime clamp — EQUAL to the bound (inclusive): 300s window under a 300s clamp
     # verifies (mirrors Go's `> maxAge` reject — equality passes).
-    verdict, _ = _live_signed_call(max_signature_age=300)
+    verdict, _ = _live_signed_call(agent, max_signature_age=300)
     assert verdict.valid is True
 
 
-def test_single_sig_exceeding_max_age_bound_is_rejected() -> None:
+def test_single_sig_exceeding_max_age_bound_is_rejected(agent: Agent) -> None:
     # Lifetime clamp — EXCEEDING the bound: 300s window under a 200s clamp rejects with
     # reason "signature" (mirrors Go ErrSignatureLifetimeTooLong).
-    verdict, _ = _live_signed_call(max_signature_age=200)
+    verdict, _ = _live_signed_call(agent, max_signature_age=200)
     assert verdict.valid is False
     assert verdict.reason == "signature"
 
 
-def test_single_sig_unbounded_max_age_default_verifies() -> None:
+def test_single_sig_unbounded_max_age_default_verifies(agent: Agent) -> None:
     # Lifetime clamp — UNBOUNDED default (0 / omitted): the 300s window is admitted.
-    verdict, _ = _live_signed_call(max_signature_age=0)
+    verdict, _ = _live_signed_call(agent, max_signature_age=0)
     assert verdict.valid is True

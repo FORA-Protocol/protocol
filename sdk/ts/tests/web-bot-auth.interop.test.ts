@@ -15,7 +15,7 @@
 // thumbprint. It also requires a nonce to be 64 bytes in canonical encoding, so the SDK
 // signatures carry the nonce the signing transport and the delivery client mint.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { sign, verify } from "web-bot-auth";
 import { signerFromJWK, verifierFromJWK } from "web-bot-auth/crypto";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
@@ -25,20 +25,20 @@ import { contentDigest, signRequest } from "../core/sign-request.ts";
 import { newNonce } from "../core/signing-transport.ts";
 import { verifyRequestServer } from "../core/verify-request.ts";
 import { encodeBase64Url } from "../src/base64url.ts";
-import { AGENT, EXCHANGE_URL } from "./harness/client.ts";
+import { EXCHANGE_URL } from "./harness/client.ts";
 import { namedCases } from "./harness/corpus.ts";
-import { b64urlToBytes, ed25519Identity, hexToBytes } from "./harness/keys.ts";
+import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import { ed25519Jwk } from "./harness/origin.ts";
-import { directoryResolver, fixedClock, headersFor } from "./harness/requests.ts";
+import { directoryResolver, headersFor } from "./harness/requests.ts";
+import { expect, type Keys, test } from "./harness/test.ts";
 
 const URL_ = `${EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources`;
 const CREATED = 1_790_812_801;
 const BODY = new TextEncoder().encode('{"q":1}') as Uint8Array<ArrayBuffer>;
 
-/** A key from a fresh seed, its private JWK for web-bot-auth's signer, and its thumbprint keyid. */
-async function agentKey(): Promise<{ keyPair: CryptoKeyPair; jwk: JsonWebKey; keyid: string }> {
-	const seed = crypto.getRandomValues(new Uint8Array(32));
-	const { keyPair, pub, thumbprint: keyid } = await ed25519Identity(seed);
+/** A named key, its private JWK for web-bot-auth's signer, and its thumbprint keyid. */
+async function agentKey(keys: Keys): Promise<{ keyPair: CryptoKeyPair; jwk: JsonWebKey; keyid: string }> {
+	const { keyPair, pub, seed, thumbprint: keyid } = await keys("web-bot-auth-signer");
 	const jwk = { ...ed25519Jwk(encodeBase64Url(pub)), d: encodeBase64Url(seed) };
 	return { keyPair, jwk, keyid };
 }
@@ -58,14 +58,14 @@ async function wbaVerify(request: Request, x: string, keyid: string, nowSec: num
 }
 
 describe("web-bot-auth verifies what the TS SDK signs", () => {
-	it("accepts a FORA RPC request signature", async () => {
-		const { keyPair, jwk, keyid } = await agentKey();
+	test("accepts a FORA RPC request signature", async ({ keys, agent }) => {
+		const { keyPair, jwk, keyid } = await agentKey(keys);
 		const signed = await signRequest(keyPair.privateKey, {
 			method: "POST",
 			url: URL_,
 			body: BODY,
 			authorization: "",
-			signatureAgent: AGENT.directory,
+			signatureAgent: agent.directoryUrl,
 			keyid,
 			created: CREATED,
 			expires: CREATED + 300,
@@ -81,11 +81,11 @@ describe("web-bot-auth verifies what the TS SDK signs", () => {
 		expect(verified.tag).toBe("web-bot-auth");
 	});
 
-	it("accepts a delivery proof", async () => {
-		const { keyPair, jwk, keyid } = await agentKey();
+	test("accepts a delivery proof", async ({ keys, agent }) => {
+		const { keyPair, jwk, keyid } = await agentKey(keys);
 		const url = `https://cdn.example/doc?agent_id=${keyid}`;
 		const proof = await signInbound(keyPair, url, {
-			signatureAgent: AGENT.directory,
+			signatureAgent: agent.directoryUrl,
 			nonce: newNonce(),
 			window: () => [CREATED, CREATED + 300],
 		});
@@ -97,7 +97,7 @@ describe("web-bot-auth verifies what the TS SDK signs", () => {
 describe("web-bot-auth verifies the Go-emitted vectors", () => {
 	const docExamples = ["doc_single_hop_example", "doc_broker_example"] as const;
 	for (const { row: v } of namedCases("sign-request", signRequestVectors.vectors, docExamples)) {
-		it(`accepts the sign-request vector ${v.name}`, async () => {
+		test(`accepts the sign-request vector ${v.name}`, async () => {
 			const headers = new Headers();
 			for (const [k, values] of Object.entries(v.emitted_headers)) for (const x of values) headers.append(k, x);
 			const request = new Request(v.url, { method: v.method, headers, body: hexToBytes(v.body_hex) });
@@ -106,7 +106,7 @@ describe("web-bot-auth verifies the Go-emitted vectors", () => {
 	}
 
 	for (const { pointer, row: v } of namedCases("pop", popVectors, ["valid", "valid_no_nonce"])) {
-		it(`accepts the delivery-proof vector ${pointer}`, async () => {
+		test(`accepts the delivery-proof vector ${pointer}`, async () => {
 			const request = new Request(v.url, {
 				method: "GET",
 				headers: { "signature-agent": v.signature_agent, "signature-input": v.signature_input, signature: v.signature },
@@ -117,13 +117,13 @@ describe("web-bot-auth verifies the Go-emitted vectors", () => {
 });
 
 describe("the TS verifier accepts what web-bot-auth signs", () => {
-	it("accepts a web-bot-auth signature covering the FORA RPC components", async () => {
-		const { jwk, keyid } = await agentKey();
+	test("accepts a web-bot-auth signature covering the FORA RPC components", async ({ keys, clock, agent }) => {
+		const { jwk, keyid } = await agentKey(keys);
 		const digest = await contentDigest(BODY);
 		const request = new Request(URL_, {
 			method: "POST",
 			body: BODY,
-			headers: { "signature-agent": `sig1="${AGENT.directory}"`, "content-digest": digest, authorization: "" },
+			headers: { "signature-agent": `sig1="${agent.directoryUrl}"`, "content-digest": digest, authorization: "" },
 		});
 		const fields = await sign(request, {
 			signer: await signerFromJWK(jwk),
@@ -139,12 +139,12 @@ describe("the TS verifier accepts what web-bot-auth signs", () => {
 			headers: headersFor({
 				contentDigest: digest,
 				authorization: "",
-				signatureAgent: `sig1="${AGENT.directory}"`,
+				signatureAgent: `sig1="${agent.directoryUrl}"`,
 				...fields,
 			}),
-			resolve: directoryResolver([{ directory: AGENT.directory, keyid, pub: b64urlToBytes(jwk.x ?? "") }]),
-			now: fixedClock(CREATED + 10),
+			resolve: directoryResolver([{ directory: agent.directoryUrl, keyid, pub: b64urlToBytes(jwk.x ?? "") }]),
+			now: clock((CREATED + 10) * 1000).unix,
 		});
-		expect(verdict).toEqual({ valid: true, keyid, signatureAgent: AGENT.directory });
+		expect(verdict).toEqual({ valid: true, keyid, signatureAgent: agent.directoryUrl });
 	});
 });

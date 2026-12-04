@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -31,11 +30,8 @@ func TestWriteReject_MountAnswerIsTheExportedWriterAnswer(t *testing.T) {
 	const capBytes = 64 << 10
 	srv := mountCatalog(t, &catalogEcho{}, foraserver.WithMaxRequestBytes(capBytes))
 
-	resp := postRaw(t, srv.URL+"/fora.v1.CatalogService/PushResources", oversizeJSON(capBytes*2))
-	mountBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read mount body: %v", err)
-	}
+	resp := postRaw(t, srv.Target, "/fora.v1.CatalogService/PushResources", oversizeJSON(capBytes*2))
+	mountBody := resp.Body
 
 	// The error the mount refused with: MaxBytesHandler caps the body, so the
 	// buffering ReadAll fails with exactly this, unwrapped.
@@ -43,9 +39,9 @@ func TestWriteReject_MountAnswerIsTheExportedWriterAnswer(t *testing.T) {
 	rec := httptest.NewRecorder()
 	foraserver.WriteReject(rec, foraserver.RejectCode(overCap), overCap)
 
-	if rec.Code != resp.StatusCode {
+	if rec.Code != resp.Status {
 		t.Errorf("status: writer = %d, mount = %d — the mount answers from a different writer",
-			rec.Code, resp.StatusCode)
+			rec.Code, resp.Status)
 	}
 	if got, want := rec.Header().Get("Content-Type"), resp.Header.Get("Content-Type"); got != want {
 		t.Errorf("content-type: writer = %q, mount = %q", got, want)

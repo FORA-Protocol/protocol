@@ -100,13 +100,12 @@ def _validator(name: str) -> Draft202012Validator:
 
 def _resolve(root: dict[str, Any], node: Any) -> tuple[dict[str, Any], str | None]:
     """Follow a ``$ref`` into ``$defs``; return the node and the message name it names."""
-    if isinstance(node, dict) and isinstance(node.get("$ref"), str):
-        ref: str = node["$ref"]
-        if ref.startswith(_DEFS_REF):
-            name = ref[len(_DEFS_REF) :]
-            target = root.get("$defs", {}).get(name)
-            if isinstance(target, dict):
-                return target, name
+    ref = node.get("$ref") if isinstance(node, dict) else None
+    if isinstance(ref, str) and ref.startswith(_DEFS_REF):
+        name = ref[len(_DEFS_REF) :]
+        target = root.get("$defs", {}).get(name)
+        if isinstance(target, dict):
+            return target, name
     return (node if isinstance(node, dict) else {}), None
 
 

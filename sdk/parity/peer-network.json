@@ -1,0 +1,13 @@
+{
+  "note": "The hosts of the peer network, written once. scripts/peer-suites.sh reads it: the run's leaf certificate names every host of the cast as a DNS name under domain, and the hosts file of the container maps each of them to the container's own address and each reserved name to its reserved address. The SDK harnesses read the cast from the leaf and the domain from here; each also reads agent (the fixture agent: the host that names it as a requester and publishes its key directory, which no peer serves, the keyid it signs under when a test does not sign under a thumbprint, and its requester id); the Python and TypeScript harnesses also read the reserved names. ADR-005 holds the rules.",
+  "domain": "fora.test",
+  "agent": { "host": "agent.test", "keyid": "agent.v1", "requester_id": "agent-1" },
+  "cast": ["peer", "exchange", "exchange-a", "exchange-b", "broker", "agent", "publisher"],
+  "reserved": [
+    { "name": "private-10", "label": "private IPv4 (10/8)", "address": "10.0.0.5" },
+    { "name": "private-192", "label": "private IPv4 (192.168/16)", "address": "192.168.1.10" },
+    { "name": "metadata", "label": "link-local IPv4 (cloud metadata)", "address": "169.254.169.254" },
+    { "name": "unique-local", "label": "unique-local IPv6", "address": "fd00::1" },
+    { "name": "link-local6", "label": "link-local IPv6", "address": "fe80::1" }
+  ]
+}

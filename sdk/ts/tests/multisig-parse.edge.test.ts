@@ -18,11 +18,12 @@
 //   core/multisig-parse.ts::algAccepted — whether a verifier accepts a signature's alg
 //     parameter: absent (undefined) is accepted, present must name ed25519.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { algAccepted, parseSignatureHeaders, rawInnerByLabel, splitTopLevelMembers } from "../core/multisig-parse.ts";
+import { expect, test } from "./harness/test.ts";
 
 describe("sdk/ts multi-member Signature-Input parse edges", () => {
-	it("splits on top-level commas into one member per label", () => {
+	test("splits on top-level commas into one member per label", () => {
 		const raw = 'sig1=("@method" "@target-uri"), sig2=("@method" "signature";key="sig1")';
 		expect(splitTopLevelMembers(raw)).toEqual([
 			'sig1=("@method" "@target-uri")',
@@ -30,7 +31,7 @@ describe("sdk/ts multi-member Signature-Input parse edges", () => {
 		]);
 	});
 
-	it("does NOT split on a comma inside a quoted string (quoted keyid)", () => {
+	test("does NOT split on a comma inside a quoted string (quoted keyid)", () => {
 		// A keyid may legally contain a comma inside its quotes; a naive comma split
 		// would tear the member in two and mis-slice both labels.
 		const raw = 'sig1=("@method");keyid="agent,demo.v1", sig2=("@method");keyid="broker.relay.a"';
@@ -40,7 +41,7 @@ describe("sdk/ts multi-member Signature-Input parse edges", () => {
 		expect(parts[1]).toContain('keyid="broker.relay.a"');
 	});
 
-	it("honors backslash escapes inside a quoted string", () => {
+	test("honors backslash escapes inside a quoted string", () => {
 		// The escaped quote (\") must NOT close the string, so the following comma
 		// stays inside quotes and does not split the member.
 		const raw = 'sig1=("@method");keyid="a\\",b", sig2=("@method");keyid="c"';
@@ -50,7 +51,7 @@ describe("sdk/ts multi-member Signature-Input parse edges", () => {
 		expect(parts[1]).toContain('keyid="c"');
 	});
 
-	it("preserves the VERBATIM inner value per label", () => {
+	test("preserves the VERBATIM inner value per label", () => {
 		// rawInnerByLabel returns everything after `label=` byte-for-byte — the
 		// signer's exact @signature-params tail the verify base must terminate with.
 		const raw =
@@ -60,14 +61,14 @@ describe("sdk/ts multi-member Signature-Input parse edges", () => {
 		expect(inner.sig2).toBe('("@method" "signature";key="sig1");keyid="broker.relay.a"');
 	});
 
-	it("cleanly rejects a malformed header (missing close paren) rather than mis-slicing", () => {
+	test("cleanly rejects a malformed header (missing close paren) rather than mis-slicing", () => {
 		// An unterminated inner list must be REJECTED, not partially sliced into a bogus
 		// covered set.
 		const malformed = 'sig1=("@method" "@target-uri";keyid="agent.v1"';
 		expect(parseSignatureHeaders(malformed, "sig1=:AAAA:")).toEqual({ ok: false, refusal: { kind: "malformed" } });
 	});
 
-	it("parses a quoted comma and an escaped quote inside a keyid into the right labels", () => {
+	test("parses a quoted comma and an escaped quote inside a keyid into the right labels", () => {
 		const input = 'sig1=("@method");created=1;keyid="a\\",b", sig2=("@method";key="x");keyid="c,d"';
 		const parsed = parseSignatureHeaders(input, "sig1=:AAAA:, sig2=:AAAA:");
 		expect(parsed.ok).toBe(true);
@@ -80,7 +81,7 @@ describe("sdk/ts multi-member Signature-Input parse edges", () => {
 		expect(parsed.value[0]?.rawInner).toBe('("@method");created=1;keyid="a\\",b"');
 	});
 
-	it('carries a Boolean component flag such as "@authority";req', () => {
+	test('carries a Boolean component flag such as "@authority";req', () => {
 		const parsed = parseSignatureHeaders('sig1=("@authority";req "content-digest");keyid="k"', "sig1=:AAAA:");
 		expect(parsed.ok && parsed.value[0]?.covered[0]).toEqual({
 			name: "@authority",
@@ -88,7 +89,7 @@ describe("sdk/ts multi-member Signature-Input parse edges", () => {
 		});
 	});
 
-	it("refuses a member with no keyid, a parameter of the wrong type, or a label missing from Signature", () => {
+	test("refuses a member with no keyid, a parameter of the wrong type, or a label missing from Signature", () => {
 		for (const [input, sig] of [
 			['sig1=("@method");created=1', "sig1=:AAAA:"],
 			['sig1=("@method");keyid="k";created="1"', "sig1=:AAAA:"],
@@ -101,7 +102,7 @@ describe("sdk/ts multi-member Signature-Input parse edges", () => {
 		}
 	});
 
-	it("answers a request missing either header as unsigned, distinct from malformed", () => {
+	test("answers a request missing either header as unsigned, distinct from malformed", () => {
 		expect(parseSignatureHeaders(undefined, "sig1=:AAAA:")).toEqual({ ok: false, refusal: { kind: "unsigned" } });
 		expect(parseSignatureHeaders('sig1=("@method");keyid="k"', undefined)).toEqual({
 			ok: false,
@@ -111,7 +112,7 @@ describe("sdk/ts multi-member Signature-Input parse edges", () => {
 
 	// An absent alg is accepted, because the Ed25519 key decides the algorithm; an alg
 	// that is present must name ed25519, so an empty one is refused.
-	it("tells an absent alg from an empty one, and accepts only absent or ed25519", () => {
+	test("tells an absent alg from an empty one, and accepts only absent or ed25519", () => {
 		for (const [params, alg, accepted] of [
 			["", undefined, true],
 			[';alg="ed25519"', "ed25519", true],

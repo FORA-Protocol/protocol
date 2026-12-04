@@ -20,11 +20,11 @@
 // `signed_url` — over URLs that stress host case, default port, and path
 // escaping — is the only assertion that catches it. A happy-ASCII vector would
 // pass while the contract is broken.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { ACCEPTED, casesWithOutcome } from "./harness/corpus.ts";
-import { importSigningKey } from "./harness/keys.ts";
+import { expect, test } from "./harness/test.ts";
 
 // For SIGN parity an accepted vector carries the SIGNER SEED (so TS can re-sign) and the
 // SOURCE inputs (raw URL, kid, agent_id, exp) so the port reconstructs the exact same
@@ -45,11 +45,11 @@ describe("sdk/ts signed-URL sign is byte-identical to the Go oracle", () => {
 	const vectors: readonly SignedUrlVector[] = signedUrlVectors;
 	const accepted = casesWithOutcome("signedurl", vectors, ACCEPTED);
 
-	it("vector file is non-empty", () => {
+	test("vector file is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
-	it("the tricky-URL vectors that expose the normalization divergence exist", () => {
+	test("the tricky-URL vectors that expose the normalization divergence exist", () => {
 		// These vectors — mixed-case host, explicit :443, space/percent in the PATH —
 		// are the cases a `new URL()`-normalizing sign face gets WRONG.
 		const names = new Set(vectors.map((v) => v.name));
@@ -61,8 +61,8 @@ describe("sdk/ts signed-URL sign is byte-identical to the Go oracle", () => {
 	// POSITIVE parity: re-sign the vector's SOURCE under its signer seed and assert
 	// the emitted string is byte-identical to the oracle's signed_url.
 	for (const { pointer, row: v } of accepted) {
-		it(`${pointer}: TS-emitted signed URL equals the Go oracle string`, async () => {
-			const priv = await importSigningKey(v.signer_seed_hex);
+		test(`${pointer}: TS-emitted signed URL equals the Go oracle string`, async ({ keys }) => {
+			const priv = (await keys.fromSeed(v.signer_seed_hex)).private;
 			const emitted = await signEd25519SignedUrl(
 				v.source_url,
 				{ kid: v.kid, agentId: v.agent_id, expUnix: v.exp_unix },
@@ -76,9 +76,9 @@ describe("sdk/ts signed-URL sign is byte-identical to the Go oracle", () => {
 	// WRONG seed MUST NOT reproduce the genuine signed_url. Ed25519 is deterministic,
 	// so a different key yields a different sig → a different string.
 	for (const { pointer, row: v } of accepted) {
-		it(`${pointer}: signing under a wrong seed does NOT match the oracle string`, async () => {
+		test(`${pointer}: signing under a wrong seed does NOT match the oracle string`, async ({ keys }) => {
 			const wrongSeedHex = `${"00".repeat(31)}01`;
-			const wrong = await importSigningKey(wrongSeedHex);
+			const wrong = (await keys.fromSeed(wrongSeedHex)).private;
 			const emitted = await signEd25519SignedUrl(
 				v.source_url,
 				{ kid: v.kid, agentId: v.agent_id, expUnix: v.exp_unix },

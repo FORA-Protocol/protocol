@@ -10,6 +10,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -27,14 +28,8 @@ type offerFixture struct {
 // KeyResolver will resolve for offer verification.
 func newOfferFixture(t *testing.T) offerFixture {
 	t.Helper()
-	exPub, exPriv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate exchange offer key: %v", err)
-	}
-	_, attackerPriv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate attacker key: %v", err)
-	}
+	exPriv, exPub := harness.Key(t, "exchange-offer-key").Pair()
+	attackerPriv := harness.Key(t, "attacker-offer-key").Private
 	good := signOffer(t, exPriv, sampleOffer("offer-good"))
 	doctored := signOffer(t, attackerPriv, sampleOffer("offer-doctored")) // wrong key
 	return offerFixture{exchangePub: exPub, good: good, doctored: doctored}
@@ -61,7 +56,7 @@ func sampleOffer(id string) *forav1.Offer {
 		// signs a request acceptance only for offers that do — leaving this
 		// empty would route every test around the production branch.
 		Exchange:  vectorio.ExchangeHost,
-		ExpiresAt: timestampProto(time.Now().Add(1 * time.Hour)),
+		ExpiresAt: timestampProto(harness.Wall().Add(1 * time.Hour)),
 		Pricing:   &forav1.Pricing{Rate: "0.05", Currency: "USD"},
 	}
 }

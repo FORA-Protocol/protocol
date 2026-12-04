@@ -4,19 +4,24 @@ agent-side MCP adapter's offer-key cache: per-domain TTL cache → WBA-directory
 (injected seam) → revocation-aware active-key selection → not_after clamp.
 
 The WBA fetch is injected as a fake per-domain table (no HTTP), the clock is the
-shared ``MutableClock``, and revocation is an injected thumbprint predicate — so the
+``clock`` fixture, and revocation is an injected thumbprint predicate — so the
 cache, clamp, and screening are exercised deterministically without a network.
 """
 
 from __future__ import annotations
 
-import asyncio
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from harness.origin import ANCHOR, HOUR, MutableClock, active_jwk, expired_jwk, make_key
+from harness.clocks import ANCHOR, HOUR
+from harness.faces import run_async
+from harness.origin import active_jwk, expired_jwk
 from wire.models import WBAFile
 
 from fora_sdk.resolvers import CachedOfferKeyResolver
+
+if TYPE_CHECKING:
+    from harness.clocks import Clock
+    from harness.keys import KeyPair, Keys
 
 
 def _directory(keys: list[dict[str, Any]]) -> WBAFile:
@@ -35,91 +40,93 @@ class _CountingFetch:
         return self._table.get(domain)
 
 
-def test_caches_within_ttl() -> None:
-    key = make_key()
+def _cached_directory(
+    keys: Keys, clock: Clock
+) -> tuple[KeyPair, _CountingFetch, CachedOfferKeyResolver]:
+    """A key, a counting fetch that serves its directory for ``ex``, and a 60 s cache over it."""
+    key = keys("key")
     fetch = _CountingFetch({"ex": _directory([active_jwk(key.x)])})
-    clock = MutableClock(ANCHOR)
-    cache = CachedOfferKeyResolver(fetch=fetch, now=clock, ttl_seconds=60)
+    return key, fetch, CachedOfferKeyResolver(fetch=fetch, now=clock.now, ttl_seconds=60)
 
-    first = asyncio.run(cache.prefetch(["ex"]))
-    assert first == {"ex": key.raw_pub}
+
+def test_caches_within_ttl(keys: Keys, clock: Clock) -> None:
+    key, fetch, cache = _cached_directory(keys, clock)
+
+    first = run_async(cache.prefetch(["ex"]))
+    assert first == {"ex": key.public}
     # A second prefetch at the same instant is a cache hit — no second fetch.
-    second = asyncio.run(cache.prefetch(["ex"]))
-    assert second == {"ex": key.raw_pub}
+    second = run_async(cache.prefetch(["ex"]))
+    assert second == {"ex": key.public}
     assert fetch.calls == 1
 
 
-def test_refetches_after_ttl() -> None:
-    key = make_key()
-    fetch = _CountingFetch({"ex": _directory([active_jwk(key.x)])})
-    clock = MutableClock(ANCHOR)
-    cache = CachedOfferKeyResolver(fetch=fetch, now=clock, ttl_seconds=60)
+def test_refetches_after_ttl(keys: Keys, clock: Clock) -> None:
+    _, fetch, cache = _cached_directory(keys, clock)
 
-    asyncio.run(cache.prefetch(["ex"]))
+    run_async(cache.prefetch(["ex"]))
     # Advance past the TTL (still inside the key window): the entry is stale → refetch.
-    clock.t = ANCHOR + 2 * HOUR / 60  # +2 minutes
-    asyncio.run(cache.prefetch(["ex"]))
+    clock.set(ANCHOR + 2 * HOUR / 60)  # +2 minutes
+    run_async(cache.prefetch(["ex"]))
     assert fetch.calls == 2
 
 
-def test_clamps_expiry_to_not_after() -> None:
+def test_clamps_expiry_to_not_after(keys: Keys, clock: Clock) -> None:
     # The TTL is far longer than the key's remaining window, so the entry must expire
     # at not_after (ANCHOR+1h), NOT at now+TTL — otherwise a key would keep verifying
     # up to a full TTL past its validity window.
-    key = make_key()
+    key = keys("key")
     fetch = _CountingFetch({"ex": _directory([active_jwk(key.x)])})  # not_after = ANCHOR+1h
-    clock = MutableClock(ANCHOR)
-    cache = CachedOfferKeyResolver(fetch=fetch, now=clock, ttl_seconds=1_000_000)
+    cache = CachedOfferKeyResolver(fetch=fetch, now=clock.now, ttl_seconds=1_000_000)
 
-    assert asyncio.run(cache.prefetch(["ex"])) == {"ex": key.raw_pub}
+    assert run_async(cache.prefetch(["ex"])) == {"ex": key.public}
     # Just before not_after: still a cache hit.
-    clock.t = ANCHOR + HOUR - HOUR / 60
-    asyncio.run(cache.prefetch(["ex"]))
+    clock.set(ANCHOR + HOUR - HOUR / 60)
+    run_async(cache.prefetch(["ex"]))
     assert fetch.calls == 1
     # At not_after the clamped entry expires → refetch; the key is now outside its
     # window, so it is absent from the result (fail-closed), proving the clamp evicted
     # at not_after rather than at the far-future now+TTL.
-    clock.t = ANCHOR + HOUR
-    assert asyncio.run(cache.prefetch(["ex"])) == {}
+    clock.set(ANCHOR + HOUR)
+    assert run_async(cache.prefetch(["ex"])) == {}
     assert fetch.calls == 2
 
 
-def test_skips_revoked_key() -> None:
+def test_skips_revoked_key(keys: Keys, clock: Clock) -> None:
     # The first window-active key is revoked; the cache must serve the next active,
     # non-revoked key — it is on a verification path, so it MUST screen revocation.
-    revoked_key = make_key()
-    live_key = make_key()
+    revoked_key = keys("revoked")
+    live_key = keys("live")
     directory = _directory([active_jwk(revoked_key.x), active_jwk(live_key.x)])
     fetch = _CountingFetch({"ex": directory})
     asked: list[str] = []
 
     def revoked(tp: str, exchange: str) -> bool:
         asked.append(exchange)
-        return tp == revoked_key.tp
+        return tp == revoked_key.thumbprint
 
-    cache = CachedOfferKeyResolver(fetch=fetch, now=MutableClock(ANCHOR), revoked=revoked)
-    assert asyncio.run(cache.prefetch(["ex"])) == {"ex": live_key.raw_pub}
+    cache = CachedOfferKeyResolver(fetch=fetch, now=clock.now, revoked=revoked)
+    assert run_async(cache.prefetch(["ex"])) == {"ex": live_key.public}
     # The predicate is asked about the exchange the key came from, so it can answer
     # from that exchange's own list and no other.
     assert asked
     assert set(asked) == {"ex"}
 
 
-def test_absent_when_no_active_key() -> None:
+def test_absent_when_no_active_key(keys: Keys, clock: Clock) -> None:
     # An all-retired directory yields no active key: the exchange is simply absent
     # (the Verifier then rejects its offers fail-closed).
-    key = make_key()
+    key = keys("key")
     fetch = _CountingFetch({"ex": _directory([expired_jwk(key.x)])})
-    cache = CachedOfferKeyResolver(fetch=fetch, now=MutableClock(ANCHOR))
-    assert asyncio.run(cache.prefetch(["ex"])) == {}
+    cache = CachedOfferKeyResolver(fetch=fetch, now=clock.now)
+    assert run_async(cache.prefetch(["ex"])) == {}
 
 
-def test_absent_when_fetch_unresolvable() -> None:
+def test_absent_when_fetch_unresolvable(clock: Clock) -> None:
     # A fetch that returns None (unreachable/malformed/blocked) leaves the exchange
     # absent rather than crashing the batch.
     fetch = _CountingFetch({})  # "ex" not in the table → None
-    cache = CachedOfferKeyResolver(fetch=fetch, now=MutableClock(ANCHOR))
-    assert asyncio.run(cache.prefetch(["ex"])) == {}
+    cache = CachedOfferKeyResolver(fetch=fetch, now=clock.now)
+    assert run_async(cache.prefetch(["ex"])) == {}
     assert fetch.calls == 1
 
 
@@ -136,7 +143,7 @@ class _RaisingFetch:
         return self._table.get(domain)
 
 
-def test_one_raising_exchange_does_not_cost_the_others_their_keys() -> None:
+def test_one_raising_exchange_does_not_cost_the_others_their_keys(keys: Keys, clock: Clock) -> None:
     """A raised fetch leaves that exchange absent and every other key intact.
 
     The domains in a batch come off UNVERIFIED offers, so a hostile Exchange or a
@@ -149,10 +156,10 @@ def test_one_raising_exchange_does_not_cost_the_others_their_keys() -> None:
     This asserts the batch survives an injected fetch that breaks that contract
     anyway, because one seam's bug must not become every exchange's outage.
     """
-    key = make_key()
+    key = keys("key")
     fetch = _RaisingFetch({"good": _directory([active_jwk(key.x)])}, explodes="bad")
-    cache = CachedOfferKeyResolver(fetch=fetch, now=MutableClock(ANCHOR), ttl_seconds=60)
+    cache = CachedOfferKeyResolver(fetch=fetch, now=clock.now, ttl_seconds=60)
 
-    out = asyncio.run(cache.prefetch(["bad", "good"]))
+    out = run_async(cache.prefetch(["bad", "good"]))
 
-    assert out == {"good": key.raw_pub}, "the raising exchange must be absent, not fatal"
+    assert out == {"good": key.public}, "the raising exchange must be absent, not fatal"

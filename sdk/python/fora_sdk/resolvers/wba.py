@@ -181,7 +181,7 @@ class WBAKeyResolver:
         self._inflight_lock = threading.Lock()
         self._inflight: dict[str, _Inflight] = {}
 
-    def resolve(self, keyid: str, directory: str) -> bytes:
+    def resolve(self, keyid: str | None, directory: str) -> bytes:
         """Resolve ``keyid`` (a thumbprint) against ``directory``.
 
         Returns the raw Ed25519 public key. Raises UnknownKeyError for an
@@ -192,7 +192,7 @@ class WBAKeyResolver:
         but no snapshot has landed (revocation could not be evaluated) — DISTINCT
         from KeyRevokedError ("evaluated and revoked").
         """
-        if directory == "" or keyid == "":
+        if directory == "" or not keyid:
             raise UnknownKeyError(f"no signature-agent directory for keyid={keyid!r}")
         parsed = _directory_base(directory)
         if parsed is None:

@@ -3275,8 +3275,8 @@ cap that answer was read under, and quoted with escapes, so it cannot break a lo
 
 **The gap left.** A keyword argument that a generated model's constructor does not declare
 is dropped by the model before the SDK sees it, so neither check can report it. A type
-checker does: the models are dataclass transforms, and mypy reports the unexpected keyword
-argument. A model built with `model_construct` skips validation and still drops an
+checker does: the models are dataclass transforms, so ty reports the unexpected keyword
+argument, and mypy reports it through its Pydantic plugin. A model built with `model_construct` skips validation and still drops an
 undeclared keyword, but it renders a nested value exactly as given. The check of the stamped
 message therefore refuses an unknown member inside such a value.
 

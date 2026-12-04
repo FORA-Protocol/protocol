@@ -12,107 +12,119 @@ domains used to escape as raw codec errors rather than as ``None``, and
 ``CachedOfferKeyResolver.prefetch`` gathers these calls, so one of them emptied the
 map for every other exchange in the batch.
 
-Driven against the real in-process origin from ``harness.origin``, never a mocked
-HTTP callable: the face under test is IO-bound and the doctrine is that its transport
-is the thing most likely to be wrong.
+Driven against the ``origin`` fixture, a real TLS peer on the peer network, through the
+SDK's guarded client, never a mocked HTTP callable: the face under test is IO-bound and the
+doctrine is that its transport is the thing most likely to be wrong.
 """
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.loopback import loopback_client
-from harness.origin import (
-    ANCHOR,
-    HOUR,
-    MutableClock,
-    Origin,
-    make_key,
-    wba_file_json,
-    wba_jwk,
-)
+from harness.answers import Answer
+from harness.clocks import ANCHOR, HOUR
+from harness.faces import run_async
+from harness.origin import wba_directory, wba_jwk
 
 from fora_sdk.resolvers import (
+    WBA_DIRECTORY_MEDIA_TYPE,
     WBA_DIRECTORY_PATH,
     CachedOfferKeyResolver,
     create_wba_offer_directory_fetch,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Awaitable, Callable
 
-    from harness.origin import TestKey
-
-
-@pytest.fixture
-def origin() -> Iterator[Origin]:
-    o = Origin()
-    yield o
-    o.close()
+    from harness.blocked import Blocked
+    from harness.clocks import Clock
+    from harness.keys import KeyPair, Keys
+    from harness.origin import Origin
+    from harness.peers import Peer
+    from wire.models import WBAFile
 
 
-def _serve_directory(o: Origin) -> str:
+def _serve_directory(o: Origin, keys: Keys, **options: Any) -> str:
     """Publish one window-active key and return its base64url ``x``."""
-    key = make_key()
-    o.set_wba(wba_file_json([wba_jwk(key.x, ANCHOR - HOUR, ANCHOR + HOUR)]))
+    key = keys("offer-directory-fetch")
+    o.directory(wba_directory([wba_jwk(key.x, ANCHOR - HOUR, ANCHOR + HOUR)]), **options)
     return key.x
 
 
-def _unregistered_x() -> str:
-    """A key no test registered with the harness signer, so nothing signs for it."""
-    return make_key(register=False).x
+def _run_fetch(fetch: Callable[[str], Awaitable[WBAFile | None]], host: str) -> WBAFile | None:
+    """Run one directory fetch to completion on its own event loop."""
+
+    async def _one() -> WBAFile | None:
+        return await fetch(host)
+
+    return run_async(_one())
 
 
-def _run(o: Origin, **kwargs: Any) -> Any:
-    """Fetch ``o``'s directory through the factory, injecting the loopback client.
+def _run(o: Origin, own_client: Callable[..., Any], **kwargs: Any) -> Any:
+    """Fetch ``o``'s directory through the factory, injecting the guarded client that
+    trusts the peer's test CA.
 
-    The origin listens on 127.0.0.1, which the guarded default refuses by design;
-    ``test_default_client_is_guarded`` below is what pins that default, so every
-    other case here injects past it exactly as the Go oracle's httptest suites do.
+    ``test_default_client_is_guarded`` below is what pins the default client, so every
+    other case here injects the SDK's guarded client, the way a user supplies one.
     """
-    kwargs.setdefault("http", loopback_client())
-    kwargs.setdefault("scheme", "http")
+    kwargs.setdefault("http", own_client(o))
     fetch = create_wba_offer_directory_fetch(**kwargs)
-    return asyncio.run(fetch(o.host))
+    return _run_fetch(fetch, o.host)
 
 
-def test_resolves_a_served_directory(origin: Origin) -> None:
+def test_resolves_a_served_directory(
+    origin: Origin, own_client: Callable[..., Any], keys: Keys
+) -> None:
     """A 200 carrying a directory decodes to the WBAFile the origin published."""
-    x = _serve_directory(origin)
-    wba = _run(origin)
+    x = _serve_directory(origin, keys)
+    wba = _run(origin, own_client)
     assert wba is not None
-    assert [k.x for k in wba.keys] == [x]
+    assert _keys(wba) == [x]
 
 
 @pytest.mark.parametrize(
     ("name", "arrange"),
     [
-        ("absent", lambda _o: None),
-        ("server_error", lambda o: o.set_wba_status(500)),
-        ("forbidden", lambda o: o.set_wba_status(403)),
-        ("not_json", lambda o: o.set_wba("this is not json")),
-        ("json_but_not_a_directory", lambda o: o.set_wba('{"keys": "not a list"}')),
+        ("absent", lambda _o, _k: None),
+        ("server_error", lambda o, _k: o.directory(Answer.bytes(status=500))),
+        ("forbidden", lambda o, _k: o.directory(Answer.bytes(status=403))),
+        (
+            "not_json",
+            lambda o, _k: o.directory(
+                Answer.bytes(
+                    b"this is not json", headers={"content-type": WBA_DIRECTORY_MEDIA_TYPE}
+                )
+            ),
+        ),
+        ("json_but_not_a_directory", lambda o, _k: o.directory({"keys": "not a list"})),
         # The Web Bot Auth profile's own refusals: a directory served under another
         # media type, one reached through a redirect, and one nobody signed.
         (
             "jwk_set_media_type",
-            lambda o: (
-                _serve_directory(o),
-                o.set_content_type(WBA_DIRECTORY_PATH, "application/jwk-set+json"),
-            ),
+            lambda o, k: _serve_directory(o, k, content_type="application/jwk-set+json"),
         ),
-        ("redirected", lambda o: o.set_redirect(WBA_DIRECTORY_PATH, o.url + "/elsewhere")),
+        (
+            "redirected",
+            lambda o, _k: o.route(WBA_DIRECTORY_PATH, Answer.redirect(o.url + "/elsewhere")),
+        ),
         (
             "unsigned",
-            lambda o: o.set_wba(wba_file_json([wba_jwk(_unregistered_x(), ANCHOR, ANCHOR + HOUR)])),
+            lambda o, k: o.directory(
+                wba_directory(
+                    [wba_jwk(k.unsigned("offer-directory-unsigned").x, ANCHOR, ANCHOR + HOUR)]
+                )
+            ),
         ),
     ],
 )
 def test_every_failure_is_contained_as_none(
-    origin: Origin, name: str, arrange: Callable[[Origin], None]
+    origin: Origin,
+    own_client: Callable[..., Any],
+    keys: Keys,
+    name: str,
+    arrange: Callable[[Origin, Keys], None],
 ) -> None:
     """Transport, status and decode failures all return None and none raises.
 
@@ -121,79 +133,69 @@ def test_every_failure_is_contained_as_none(
     is not JSON, and a body that is JSON and not a directory. The last three are the
     profile: the wrong media type, a redirect, and a response no listed key signed.
     """
-    arrange(origin)
-    assert _run(origin) is None, f"{name} should be contained as None"
+    arrange(origin, keys)
+    assert _run(origin, own_client) is None, f"{name} should be contained as None"
 
 
-def test_unreachable_origin_is_contained_as_none(origin: Origin) -> None:
+def test_unreachable_origin_is_contained_as_none(
+    origin: Origin, own_client: Callable[..., Any]
+) -> None:
     """A closed port is a transport failure, and it is contained like the rest."""
+    fetch = create_wba_offer_directory_fetch(http=own_client(origin))
     origin.close()
-    assert _run(origin) is None
+    assert _run_fetch(fetch, origin.host) is None
 
 
-def test_default_client_is_guarded(origin: Origin, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_default_client_is_guarded(blocked: Blocked) -> None:
     """With no injected client the fetch refuses a loopback target on ADDRESS alone.
 
     This is the assertion that the SSRF-guarded default was not quietly swapped for a
     plain one: the exchange domain arrives inside an offer, so the party choosing this
     address is not the party running the process.
 
-    Two independent gates can refuse this fetch. The scheme gate rejects plaintext
-    http, and the address guard rejects 127.0.0.1. An earlier version of this test
-    asked for ``scheme="http"`` and asserted None, which the scheme gate alone
-    satisfied — so the address guard, the half this test exists to pin, could have
-    been removed with the test still passing. Two things fix that. ALLOW_INSECURE is
-    SET, which opens the scheme gate and leaves the address guard as the only thing
-    that can refuse. And SKIP_SSRF is cleared rather than inherited, so a developer
-    with it exported does not see a pass that means nothing.
+    Two independent gates can refuse this fetch: the scheme gate, which rejects plaintext
+    http, and the address guard, which rejects 127.0.0.1. The fetch asks for ``https``, so
+    the scheme gate passes and the address guard is the only thing that can refuse it;
+    ``blocked`` fails the test if the guard let a connection through.
     """
-    for name in ("SKIP_SSRF", "HTTP_PROXY", "HTTPS_PROXY"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("ALLOW_INSECURE", "true")
-
-    _serve_directory(origin)
-    fetch = create_wba_offer_directory_fetch(scheme="http")
-    assert asyncio.run(fetch(origin.host)) is None
+    fetch = create_wba_offer_directory_fetch(scheme="https")
+    assert _run_fetch(fetch, blocked.host) is None
 
 
-def test_the_guarded_default_reaches_a_permitted_address(
-    origin: Origin, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The same wiring with the address guard OFF resolves the directory.
+def test_the_guarded_default_reaches_a_permitted_address(origin: Origin, keys: Keys) -> None:
+    """The same wiring, with the trust of the peer's CA, resolves the directory.
 
     Without this, ``test_default_client_is_guarded`` could pass because the fetch is
-    broken for some unrelated reason rather than because the guard refused. Turning
-    the one guard under test off and getting the directory back is what shows the
-    refusal above came from the address check and from nothing else.
+    broken for some unrelated reason rather than because the guard refused. The same
+    default client, pointed at an address the guard permits, getting the directory back
+    is what shows the refusal above came from the address check and from nothing else.
     """
-    x = _serve_directory(origin)
-    for name in ("HTTP_PROXY", "HTTPS_PROXY"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("ALLOW_INSECURE", "true")
-    monkeypatch.setenv("SKIP_SSRF", "true")
+    x = _serve_directory(origin, keys)
 
-    fetch = create_wba_offer_directory_fetch(scheme="http")
-    wba = asyncio.run(fetch(origin.host))
+    fetch = create_wba_offer_directory_fetch(scheme="https", verify=origin.trust)
+    wba = _run_fetch(fetch, origin.host)
 
     assert wba is not None
-    assert [k.x for k in wba.keys] == [x]
+    assert _keys(wba) == [x]
 
 
-def test_an_injected_port_is_joined_onto_a_bare_domain(origin: Origin) -> None:
+def test_an_injected_port_is_joined_onto_a_bare_domain(
+    origin: Origin, own_client: Callable[..., Any], keys: Keys
+) -> None:
     """A domain with no port plus an injected ``port`` reaches the same origin.
 
     The origin's host already carries its port, so this splits the two apart and
     hands them in separately. Resolving the directory is what proves the join
     happened: the wrong join dials a different address and returns None.
     """
-    x = _serve_directory(origin)
+    x = _serve_directory(origin, keys)
     address, port = origin.host.rsplit(":", 1)
 
-    fetch = create_wba_offer_directory_fetch(http=loopback_client(), scheme="http", port=port)
-    wba = asyncio.run(fetch(address))
+    fetch = create_wba_offer_directory_fetch(http=own_client(origin), scheme="https", port=port)
+    wba = _run_fetch(fetch, address)
 
     assert wba is not None
-    assert [k.x for k in wba.keys] == [x]
+    assert _keys(wba) == [x]
 
 
 @pytest.mark.parametrize(
@@ -225,10 +227,12 @@ def test_a_wire_valid_domain_httpx_cannot_encode_is_contained_as_none(
     default is the honest thing to run them against.
     """
     fetch = create_wba_offer_directory_fetch(scheme="https")
-    assert asyncio.run(fetch(domain)) is None, f"{name} should be contained as None"
+    assert _run_fetch(fetch, domain) is None, f"{name} should be contained as None"
 
 
-def test_an_injected_client_that_raises_is_contained_as_none() -> None:
+def test_an_injected_client_that_raises_is_contained_as_none(
+    peer: Peer, own_client: Callable[..., Any]
+) -> None:
     """The contract holds for an injected transport too, not only the default.
 
     The factory promises None and never raises, and ``prefetch`` batches on that
@@ -237,11 +241,11 @@ def test_an_injected_client_that_raises_is_contained_as_none() -> None:
     error, so the fold at ``fetch_strict`` does not see it. Containing it is the
     factory's own job.
     """
-    closed = loopback_client()
+    closed = own_client(peer)
     closed.close()
 
-    fetch = create_wba_offer_directory_fetch(http=closed, scheme="http")
-    assert asyncio.run(fetch("127.0.0.1:1")) is None
+    fetch = create_wba_offer_directory_fetch(http=closed, scheme="https")
+    assert _run_fetch(fetch, "127.0.0.1:1") is None
 
 
 # A response-signature window long before the wall clock, and an instant inside it.
@@ -250,12 +254,14 @@ _EXPIRES = _CREATED + 60
 _IN_WINDOW = datetime.fromtimestamp(_CREATED + 30, tz=UTC)
 
 
-def _serve_directory_signed_for_a_window(o: Origin) -> TestKey:
+def _serve_directory_signed_for_a_window(o: Origin, keys: Keys) -> KeyPair:
     """Publish one key, valid around ``_IN_WINDOW``, whose response signature is good
     only inside ``[_CREATED, _EXPIRES]``."""
-    key = make_key()
-    o.set_wba(wba_file_json([wba_jwk(key.x, _IN_WINDOW - HOUR, _IN_WINDOW + HOUR)]))
-    o.set_wba_signature_window(_CREATED, _EXPIRES)
+    key = keys("offer-directory-window")
+    o.directory(
+        wba_directory([wba_jwk(key.x, _IN_WINDOW - HOUR, _IN_WINDOW + HOUR)]),
+        window=(_CREATED, _EXPIRES),
+    )
     return key
 
 
@@ -263,40 +269,46 @@ def _keys(wba: Any) -> list[str]:
     return [k.x for k in wba.keys or []]
 
 
-def test_judges_response_signatures_at_its_clock_on_every_fetch(origin: Origin) -> None:
+def test_judges_response_signatures_at_its_clock_on_every_fetch(
+    origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
+) -> None:
     """The fetch judges the directory's response signatures at ``now``, read on every
     fetch; the default, the wall clock, is long past the window."""
-    key = _serve_directory_signed_for_a_window(origin)
-    assert _keys(_run(origin)) == []
-    clock = MutableClock(_IN_WINDOW)
-    fetch = create_wba_offer_directory_fetch(http=loopback_client(), scheme="http", now=clock)
-    assert _keys(asyncio.run(fetch(origin.host))) == [key.x]
-    clock.t = datetime.fromtimestamp(_EXPIRES + 1, tz=UTC)
-    assert _keys(asyncio.run(fetch(origin.host))) == []
+    key = _serve_directory_signed_for_a_window(origin, keys)
+    assert _keys(_run(origin, own_client)) == []
+    clock.set(_IN_WINDOW)
+    fetch = create_wba_offer_directory_fetch(http=own_client(origin), now=clock.now)
+    assert _keys(_run_fetch(fetch, origin.host)) == [key.x]
+    clock.set(datetime.fromtimestamp(_EXPIRES + 1, tz=UTC))
+    assert _keys(_run_fetch(fetch, origin.host)) == []
 
 
-def test_one_clock_serves_the_cache_and_its_fetch(origin: Origin) -> None:
+def test_one_clock_serves_the_cache_and_its_fetch(
+    origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
+) -> None:
     """The cache that selects keys and the fetch that checks the directory agree when
     they share a clock; a fetch on the wall clock leaves the cache nothing to select."""
-    key = _serve_directory_signed_for_a_window(origin)
-    clock = MutableClock(_IN_WINDOW)
+    key = _serve_directory_signed_for_a_window(origin, keys)
+    clock.set(_IN_WINDOW)
     shared = CachedOfferKeyResolver(
-        fetch=create_wba_offer_directory_fetch(http=loopback_client(), scheme="http", now=clock),
-        now=clock,
+        fetch=create_wba_offer_directory_fetch(http=own_client(origin), now=clock.now),
+        now=clock.now,
     )
-    assert asyncio.run(shared.prefetch([origin.host])) == {origin.host: key.raw_pub}
+    assert run_async(shared.prefetch([origin.host])) == {origin.host: key.public}
     split = CachedOfferKeyResolver(
-        fetch=create_wba_offer_directory_fetch(http=loopback_client(), scheme="http"),
-        now=clock,
+        fetch=create_wba_offer_directory_fetch(http=own_client(origin)),
+        now=clock.now,
     )
-    assert asyncio.run(split.prefetch([origin.host])) == {}
+    assert run_async(split.prefetch([origin.host])) == {}
 
 
-def test_a_clock_that_raises_is_contained_as_none(origin: Origin) -> None:
+def test_a_clock_that_raises_is_contained_as_none(
+    origin: Origin, own_client: Callable[..., Any], keys: Keys
+) -> None:
     """The seam contains every failure as None, the clock's own included."""
-    _serve_directory(origin)
+    _serve_directory(origin, keys)
 
     def broken() -> datetime:
         raise RuntimeError("no clock")
 
-    assert _run(origin, now=broken) is None
+    assert _run(origin, own_client, now=broken) is None

@@ -33,8 +33,6 @@ package resolvers
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
@@ -224,7 +222,7 @@ func buildURLRefusalVectors(t *testing.T) []urlRefusalVector {
 
 func buildContentFetchVectors(t *testing.T) []contentFetchVector {
 	t.Helper()
-	// The guard is stood down for the emitter alone: httptest binds loopback, which the
+	// The guard is stood down for the emitter alone: the origin binds loopback, which the
 	// dial guard refuses by design, and what is under test here is the READING of an
 	// answer rather than which addresses may be dialled. The address rule has its own
 	// corpus next door. Set before the fetcher is built, because the transport reads the
@@ -233,21 +231,9 @@ func buildContentFetchVectors(t *testing.T) []contentFetchVector {
 	t.Setenv("ALLOW_INSECURE", "true")
 	out := make([]contentFetchVector, 0, len(contentFetchCases()))
 	for _, c := range contentFetchCases() {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			if c.contentType != "" {
-				w.Header().Set("Content-Type", c.contentType)
-			} else {
-				// Suppressed rather than merely unset: net/http sniffs a type from the
-				// first bytes when the handler names none, which would make the
-				// no-header case record a header after all.
-				w.Header()["Content-Type"] = nil
-			}
-			w.WriteHeader(c.status)
-			_, _ = w.Write([]byte(c.body))
-		}))
+		srv := plainAnswering(t, c.status, c.body, c.contentType)
 		fetcher := NewContentFetcher(ContentFetchOptions{})
 		content, err := fetcher.Fetch(context.Background(), srv.URL+"/asset", stubProofSigner{})
-		srv.Close()
 
 		vector := contentFetchVector{
 			Name: c.name, Status: c.status, Body: c.body, ContentType: c.contentType,

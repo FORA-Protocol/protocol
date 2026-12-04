@@ -14,10 +14,11 @@
 // must not happen. connect-go already decides this by deriving the code from the HTTP
 // status, and the corpus is captured from a real client rather than transcribing that
 // table.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/connect/testdata/transport-failure-vectors.json";
 import { decodeResponse } from "../client/transport.ts";
 import { thrownCallError } from "./harness/client.ts";
+import { expect, test } from "./harness/test.ts";
 
 type TransportFailureVector = {
 	name: string;
@@ -31,17 +32,17 @@ type TransportFailureVector = {
 const vectors = (vectorsFile as { transport_failures: TransportFailureVector[] }).transport_failures;
 
 describe("an answer that did not come from the service", () => {
-	it("covers both sides of the distinction", () => {
+	test("covers both sides of the distinction", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 		expect(vectors.some((v) => v.kind === "unreachable")).toBe(true);
 		expect(vectors.some((v) => v.kind !== "unreachable")).toBe(true);
 	});
 
 	for (const v of vectors) {
-		it(`${v.name}: ${v.status} is ${v.kind}`, () => {
+		test(`${v.name}: ${v.status} is ${v.kind}`, () => {
 			const failure = thrownCallError(() => decodeResponse("discover", { status: v.status, body: v.body }));
 			expect(failure.kind, `${v.name}: oracle says ${v.kind}`).toBe(v.kind);
-			expect(failure.reason).toBe(v.reason);
+			expect(failure).toBeRefused(v.reason);
 			// The Connect code the status implies is the code of this answer: not an
 			// envelope, but still the peer's answer, classified the way connect-go does.
 			expect(failure.code).toBe(v.reason);

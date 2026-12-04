@@ -7,15 +7,14 @@
 // would in production, and the replay checks what ForaCallError.headers carries, the status
 // beside it, the failure's kind where the row records one, and the discovery hint a caller
 // parses from the two.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/connect/testdata/refusal-header-vectors.json";
 import type { ForaCallError } from "../client/errors.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
-import { callError, deliveryAt, discoverAt } from "./harness/client.ts";
-import { listenAnswering } from "./harness/loopback.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
+import { Answer } from "./harness/answers.ts";
+import { callError } from "./harness/client.ts";
+import type { Peer } from "./harness/peers.ts";
+import { expect, type Fixtures, test } from "./harness/test.ts";
 
 interface Row {
 	name: string;
@@ -34,23 +33,17 @@ interface Row {
 // own field names, so no one Row type overlaps them all; the replay reads rows generically.
 const rows = (vectorsFile as unknown as { refusals: Row[] }).refusals;
 
-async function failure(row: Row): Promise<ForaCallError> {
-	// Grouped by name, so a repeated name goes out as separate field lines.
-	const lines: Record<string, string[]> = {};
-	for (const [name, value] of row.headers) lines[name] = [...(lines[name] ?? []), value];
-	const { url, stop } = await listenAnswering(row.status, row.body, { "content-type": row.content_type, ...lines });
-	try {
-		if (row.leg === "rpc") return await callError(discoverAt(url, { strict: row.strict }));
-		return await callError(deliveryAt(`${url}/doc`));
-	} finally {
-		await stop();
-	}
+async function failure(row: Row, peer: Peer, client: Fixtures["client"]): Promise<ForaCallError> {
+	// One field line per pair, so a repeated name goes out as separate lines.
+	peer.answer(Answer.bytes(row.body, row.status, [["content-type", row.content_type], ...row.headers]));
+	if (row.leg === "rpc") return callError(client(peer, { strict: row.strict }).discover({ exchange: peer.host }));
+	return callError(client(peer).fetch(peer.urlFor("/doc")));
 }
 
 describe("refusal-header corpus", () => {
 	for (const row of rows) {
-		it(row.name, async () => {
-			const err = await failure(row);
+		test(row.name, async ({ peer, client }) => {
+			const err = await failure(row, peer, client);
 			if (Object.keys(row.carried).length === 0) {
 				// The whole set, not only the row's names: a failure that carries nothing
 				// carries nothing at all.
@@ -73,7 +66,7 @@ describe("refusal-header corpus", () => {
 		});
 	}
 
-	it("pins both outcomes on both legs", () => {
+	test("pins both outcomes on both legs", () => {
 		const seen = new Set(rows.map((r) => `${r.leg} ${Object.keys(r.carried).length > 0}`));
 		expect([...seen].sort()).toEqual(["content false", "content true", "rpc false", "rpc true"]);
 		// A strict row whose kind strict decoding decides, or no row needs the option.

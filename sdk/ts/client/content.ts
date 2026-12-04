@@ -101,9 +101,6 @@ export function createContentFetch(trust: TrustOptions): ContentFetch {
 	return (signedURL, opts) => deliver(signedURL, opts, opts.dispatcher ?? dispatcher());
 }
 
-/** The delivery fetch of a client that names no roots: see deliver. */
-export const fetchContent: ContentFetch = createContentFetch({});
-
 /**
  * deliver retrieves the content at signedURL through `dispatcher`, presenting the proof of
  * possession minted for it.

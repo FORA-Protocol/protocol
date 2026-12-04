@@ -17,7 +17,6 @@ package connect_test
 import (
 	"context"
 	"encoding/json"
-	"net/http/httptest"
 	"reflect"
 	"testing"
 
@@ -27,6 +26,7 @@ import (
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -113,7 +113,7 @@ func reasonProjection(detail *forav1.ErrorDetail) (string, string) {
 
 // servingEnvelope is a server that answers every request with the vector's recorded
 // envelope verbatim, at its recorded status. It is closed when the test ends.
-func servingEnvelope(t *testing.T, v connectErrorVector) *httptest.Server {
+func servingEnvelope(t *testing.T, v connectErrorVector) *harness.Peer {
 	t.Helper()
 	body, err := json.Marshal(v.Envelope)
 	if err != nil {
@@ -130,7 +130,7 @@ func callServing(t *testing.T, v connectErrorVector) error {
 
 	// The JSON codec is pinned: the corpus records a JSON envelope, and a client left on
 	// the default binary codec would ask for application/proto and never reach it.
-	client := forav1connect.NewExchangeServiceClient(srv.Client(), srv.URL,
+	client := forav1connect.NewExchangeServiceClient(harness.OwnClient(t, srv.Target), srv.URL,
 		connectrpc.WithProtoJSON())
 	_, err := client.ExecuteTransaction(context.Background(),
 		connectrpc.NewRequest(&forav1.TransactionRequest{}))
@@ -187,5 +187,5 @@ func clientFailureServing(t *testing.T, v connectErrorVector, opts ...foraconnec
 	t.Helper()
 	srv := servingEnvelope(t, v)
 
-	return callErrorFrom(t, discoverError(context.Background(), srv.URL, opts...))
+	return callErrorFrom(t, discoverError(context.Background(), srv, opts...))
 }

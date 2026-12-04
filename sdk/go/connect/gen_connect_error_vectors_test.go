@@ -66,7 +66,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -78,6 +77,7 @@ import (
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -442,8 +442,7 @@ func captureEnvelope(t *testing.T, c errorCase) (int, any, string) {
 	)
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	srv := harness.NewPeer(t, harness.Serving(mux))
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost,
 		srv.URL+"/fora.v1.ExchangeService/ExecuteTransaction", strings.NewReader("{}"))
@@ -452,7 +451,7 @@ func captureEnvelope(t *testing.T, c errorCase) (int, any, string) {
 	}
 	req.Header.Set("Content-Type", helpers.ContentTypeJSON)
 	req.Header.Set(helpers.ConnectProtocolVersionHeader, helpers.ConnectProtocolVersion)
-	resp, err := srv.Client().Do(req)
+	resp, err := harness.OwnClient(t, srv.Target).Do(req)
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
@@ -471,7 +470,7 @@ func captureEnvelope(t *testing.T, c errorCase) (int, any, string) {
 	// restate `expect.message` on every row and assert nothing; captured, it records
 	// what a caller actually reads — including on the row where the envelope carries a
 	// message and the client reports none.
-	derr := discoverError(context.Background(), srv.URL)
+	derr := discoverError(context.Background(), srv)
 	return resp.StatusCode, envelope, callErrorFrom(t, derr).PeerMessage
 }
 

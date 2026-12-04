@@ -24,6 +24,7 @@ How each tool's files are found:
   has no listing; it reads the same files, because ruff.toml has no format-only
   exclusion (checked here).
 - python-types: the sources `mypy -v` reports it found among the same files.
+- python-ty: the files `ty check -vv` reports it checked among the same files.
 - ts-format and ts-lint: the files biome reports processing (`--verbose`), run
   with the command the gate runs.
 - ts-types: the root files of each tsc project gate-ts-types.sh passes to
@@ -161,7 +162,7 @@ def golangci_list(section: str, key: str, config: Path = GOLANGCI) -> list[str]:
         refuse(target.number, f"`{key}: {target.value}` is not a block list")
     if not target.items:
         refuse(target.number, f"`{target.name}:` has no list items")
-    items = []
+    items: list[str] = []
     for number, line in target.items:
         item = _YAML_ITEM.match(line)
         if item is None:
@@ -237,7 +238,9 @@ def python_files() -> dict[str, set[str]]:
     ruff = {rel(line.strip()) for line in shown.splitlines() if line.strip()}
     log = run([f"{VENV}/mypy", "--config-file", "mypy.ini", "-v", *given]).stderr
     mypy = {rel(p) for p in re.findall(r"Found source:\s+BuildSource\(path='([^']+)'", log)}
-    return {"python-lint": ruff, "python-format": ruff, "python-types": mypy}
+    log = run([f"{VENV}/ty", "check", "--config-file", "ty.toml", "-vv", *given]).stderr
+    ty = {rel(p) for p in re.findall(r"DEBUG Checking file '([^']+)'", log)}
+    return {"python-lint": ruff, "python-format": ruff, "python-types": mypy, "python-ty": ty}
 
 
 def biome_files(argv: list[str]) -> set[str]:
@@ -290,7 +293,7 @@ def gate_files() -> dict[str, set[str]]:
 
 def problems(read: dict[str, set[str]]) -> list[str]:
     """Return each file a gate misses or reads that it should not, against the scope."""
-    out = []
+    out: list[str] = []
     languages = dict(gated_files())
     for path, language in sorted(languages.items()):
         listed = generated_by(path)

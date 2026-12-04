@@ -10,12 +10,10 @@ package connect_test
 // is pinned in the resolvers suite.
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"testing"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 )
 
@@ -51,14 +49,11 @@ func TestARefusedRedirectNeverNamesItsTarget(t *testing.T) {
 }
 
 // TestTheOfferDerivedLegNeverNamesARedirectsTarget covers the leg whose host
-// another party chose. Not parallel: the loopback posture is set in the environment.
+// another party chose.
 func TestTheOfferDerivedLegNeverNamesARedirectsTarget(t *testing.T) {
-	domain, _ := loopbackManifestServer(t,
-		refusalHandler(http.StatusFound, "text/plain", "", fieldLine{"Location", redirectTarget}))
-	err := reportUsage(context.Background(), t, &forav1.UsageReport{
-		Exchange:      domain,
-		TransactionId: "txn-1",
-		Usage:         &forav1.Usage{Function: []string{"ai-input"}},
-	})
+	err := reportUsageToAnswering(t, refusal{
+		status: http.StatusFound, contentType: "text/plain",
+		lines: []fieldLine{{"Location", redirectTarget}},
+	}.answer())
 	assertRedirectRedacted(t, err)
 }

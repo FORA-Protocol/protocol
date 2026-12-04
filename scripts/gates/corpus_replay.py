@@ -9,7 +9,9 @@ none of its columns, through two review rounds. So each language must also name 
 column of every top-level list of rows in the file, fixture tables included.
 
 The check is deliberately loose about how a replay reads a column (a quoted key, an
-index, an attribute), because the three languages spell the same read differently.
+index, an attribute), because the three languages spell the same read differently. It is
+strict about where: a comment and a Python docstring are prose about a replay, so a file or a
+column named there is not named (code).
 There is no exemption mechanism.
 
 The corpus-contract gate and scripts/gen-parity-matrix.py both read this module.
@@ -17,6 +19,7 @@ The corpus-contract gate and scripts/gen-parity-matrix.py both read this module.
 
 from __future__ import annotations
 
+import ast
 import re
 from typing import Any
 
@@ -30,17 +33,53 @@ LANGUAGES = {
 }
 
 
+# A comment of the C family, or a string, which is kept: the string is tried first at each
+# position, so a `//` inside one is not a comment.
+_C_TOKEN = re.compile(
+    r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`]*`)|//[^\n]*|/\*.*?\*/""", re.DOTALL
+)
+
+
+def code(text: str, language: str) -> str:
+    """Return `text` without its comments and, in Python, its docstrings.
+
+    Python is parsed and unparsed, which drops both; Go and TypeScript lose their `//` and
+    `/* */` comments to a scan that skips strings. A file that does not parse is kept whole.
+    """
+    if language == "python":
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            return text
+        for node in ast.walk(tree):
+            body = getattr(node, "body", None)
+            if isinstance(body, list) and body and _is_docstring(body[0]):
+                body[0] = ast.Pass()
+        return ast.unparse(tree)
+    return _C_TOKEN.sub(lambda m: m.group(1) or "", text)
+
+
+def _is_docstring(node: ast.stmt) -> bool:
+    return (
+        isinstance(node, ast.Expr)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+    )
+
+
 def replay_sources() -> dict[str, str]:
     """Return, per SDK, the text of its hand-written source files, joined.
 
-    A file under a testdata directory is a fixture, not a replay, and is left out.
+    A file under a testdata directory is a fixture, not a replay, and is left out. A comment
+    and a Python docstring are left out of each file (code): a mention of a corpus
+    file or of a column there is prose about a replay, not a replay.
     """
     out = {}
     for lang, (tree, language) in LANGUAGES.items():
         paths = [
             p for p in hand_written([language]) if p.startswith(tree) and "/testdata/" not in p
         ]
-        out[lang] = "\n".join(read(p) for p in paths)
+        out[lang] = "\n".join(code(read(p), language) for p in paths)
     return out
 
 
@@ -50,8 +89,7 @@ def languages_naming(file: str, sources: dict[str, str]) -> list[str]:
     The base name must be a whole path component that ends a string: preceded by a
     quote or a `/`, and followed by a quote. So request-acceptance-vectors.json does not
     count as acceptance-vectors.json, and a comment that mentions the file in passing
-    does not count as a replay. A quoted mention in a comment still does; a replay that
-    names its corpus by registry id instead closes that gap.
+    does not count as a replay: the sources are read without their comments and docstrings.
     """
     base = file.rsplit("/", 1)[-1]
     pattern = re.compile(r"""[\"'`/]""" + re.escape(base) + r"""[\"'`]""")

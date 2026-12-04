@@ -28,6 +28,20 @@
       ]
     },
     {
+      "path": "scripts/sdk-types/descriptor_names.py",
+      "rule": "PTH123",
+      "message": "`open()` should be replaced by `Path.open()`",
+      "source": "fds.ParseFromString(open(desc_path, \"rb\").read())",
+      "count": 1
+    },
+    {
+      "path": "scripts/sdk-types/descriptor_names.py",
+      "rule": "SIM115",
+      "message": "Use a context manager for opening files",
+      "source": "fds.ParseFromString(open(desc_path, \"rb\").read())",
+      "count": 1
+    },
+    {
       "path": "scripts/sdk-types/gen_jsonschema.py",
       "rule": "PLW2901",
       "message": "`for` loop variable `prop` overwritten by assignment target",
@@ -204,16 +218,6 @@
     },
     {
       "path": "scripts/sdk-types/merge_schema.py",
-      "rule": "C901",
-      "message": "`main` is too complex (N > 10)",
-      "source": "def main(src_dir, desc_path, out_file, required_path=None, unique_path=None, bytes_path=None):",
-      "count": 1,
-      "sizes": [
-        15
-      ]
-    },
-    {
-      "path": "scripts/sdk-types/merge_schema.py",
       "rule": "E501",
       "message": "Line too long (N > 100)",
       "source": "\"REQUIRED. Hex-encoded detached Ed25519 signature over the canonical serialization of the ENTIRE Offer\",",
@@ -255,13 +259,6 @@
       "rule": "PTH123",
       "message": "`open()` should be replaced by `Path.open()`",
       "source": "d = resolve_titles(json.load(open(f)), name, field_types.get(name, {}))",
-      "count": 1
-    },
-    {
-      "path": "scripts/sdk-types/merge_schema.py",
-      "rule": "PTH123",
-      "message": "`open()` should be replaced by `Path.open()`",
-      "source": "fds.ParseFromString(open(desc_path, \"rb\").read())",
       "count": 1
     },
     {
@@ -311,13 +308,6 @@
       "rule": "SIM115",
       "message": "Use a context manager for opening files",
       "source": "d = resolve_titles(json.load(open(f)), name, field_types.get(name, {}))",
-      "count": 1
-    },
-    {
-      "path": "scripts/sdk-types/merge_schema.py",
-      "rule": "SIM115",
-      "message": "Use a context manager for opening files",
-      "source": "fds.ParseFromString(open(desc_path, \"rb\").read())",
       "count": 1
     },
     {
@@ -701,13 +691,6 @@
     },
     {
       "path": "sdk/python/fora_sdk/resolvers/registration_requirements.py",
-      "rule": "PLR2004",
-      "message": "Magic value used in comparison, consider replacing `2` with a constant variable",
-      "source": "return role == \"ROLE_EXCHANGE\" or role == 2  # noqa: PLR1714 - two distinct wire forms",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/registration_requirements.py",
       "rule": "TC001",
       "message": "Move application import `fora_sdk.resolvers.wellknown.AllowFn` into a type-checking block",
       "source": "from fora_sdk.resolvers.wellknown import AllowFn",
@@ -819,36 +802,6 @@
       ]
     },
     {
-      "path": "sdk/python/tests/harness/exchange.py",
-      "rule": "C901",
-      "message": "`_make_handler` is too complex (N > 10)",
-      "source": "def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:",
-      "count": 1,
-      "sizes": [
-        19
-      ]
-    },
-    {
-      "path": "sdk/python/tests/harness/origin.py",
-      "rule": "C901",
-      "message": "`_resolve_route` is too complex (N > 10)",
-      "source": "def _resolve_route(state: _State, path: str) -> tuple[int, bytes] | None:  # noqa: PLR0911 \u2014 flat route table",
-      "count": 1,
-      "sizes": [
-        14
-      ]
-    },
-    {
-      "path": "sdk/python/tests/harness/origin.py",
-      "rule": "PLR0912",
-      "message": "Too many branches (N > 12)",
-      "source": "def _resolve_route(state: _State, path: str) -> tuple[int, bytes] | None:  # noqa: PLR0911 \u2014 flat route table",
-      "count": 1,
-      "sizes": [
-        13
-      ]
-    },
-    {
       "path": "sdk/python/tests/test_account.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
@@ -922,14 +875,14 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_client.py",
+      "path": "sdk/python/tests/test_client_execute.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk.core import verify_offer_acceptance_jcs",
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_client.py",
+      "path": "sdk/python/tests/test_client_execute.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk.core import verify_request_acceptance_jcs",
@@ -961,13 +914,6 @@
       "rule": "PERF401",
       "message": "Use `list.extend` to create a transformed list",
       "source": "out.append(f\"signing_transport.py: missing Window adoption {pat.pattern}\")",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_hostile_response_data.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "from fora_sdk import sync as blocking",
       "count": 1
     },
     {
@@ -1255,13 +1201,6 @@
     },
     {
       "path": "website/brand/source/generate.py",
-      "rule": "N803",
-      "message": "Argument name `R` should be lowercase",
-      "source": "def _puddle(R=26, lobes=1.0, drip=2.6, width=0.22, n=720):",
-      "count": 1
-    },
-    {
-      "path": "website/brand/source/generate.py",
       "rule": "PTH103",
       "message": "`os.makedirs()` should be replaced by `Path.mkdir(parents=True)`",
       "source": "os.makedirs(OUT, exist_ok=True)",
@@ -1332,33 +1271,9 @@
     },
     {
       "path": "website/brand/source/glyphs.py",
-      "rule": "C901",
-      "message": "`_pair_kern` is too complex (N > 10)",
-      "source": "def _pair_kern(font):",
-      "count": 1,
-      "sizes": [
-        13
-      ]
-    },
-    {
-      "path": "website/brand/source/glyphs.py",
       "rule": "PLR2004",
       "message": "Magic value used in comparison, consider replacing `2` with a constant variable",
       "source": "elif st.Format == 2:",
-      "count": 1
-    },
-    {
-      "path": "website/brand/source/glyphs.py",
-      "rule": "PLR2004",
-      "message": "Magic value used in comparison, consider replacing `2` with a constant variable",
-      "source": "if getattr(st, \"LookupType\", 2) != 2 and lk.LookupType not in (2, 9):",
-      "count": 1
-    },
-    {
-      "path": "website/brand/source/glyphs.py",
-      "rule": "PLR2004",
-      "message": "Magic value used in comparison, consider replacing `9` with a constant variable",
-      "source": "if lk.LookupType == 9:",
       "count": 1
     }
   ]

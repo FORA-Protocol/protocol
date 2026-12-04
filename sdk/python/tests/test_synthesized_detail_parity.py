@@ -18,26 +18,23 @@ so pinning it here would pin an accident.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import (
-    EXCHANGE_HOST,
-    FACE_IDS,
-    FACES,
-    Face,
-    FixedRequirements,
-    Recorder,
-    account_config,
-    call_fails,
-    fetch_fails,
-)
+from harness.answers import Answer
+from harness.clients import FixedRequirements
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.exchange import EXCHANGE_HOST
 from harness.replay import assert_recorded_reason
 
 from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.regschema import compile_registration_schema
 from fora_sdk.resolvers import RegistrationRequirements
+
+if TYPE_CHECKING:
+    from harness.clients import ClientFactory
+    from harness.faces import Face
+    from harness.peers import Peer
 
 _CORPUS = load_json(GO_CONNECT_TESTDATA / "synthesized-detail-vectors.json")
 _PRECHECK = _CORPUS["registration_precheck"]
@@ -57,38 +54,44 @@ def _assert_recorded_detail(err: CallError, vector: dict[str, Any]) -> None:
     assert (err.peer_message or "") == vector["peer_message"]
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _PRECHECK, ids=[v["name"] for v in _PRECHECK])
 def test_the_registration_pre_check_detail_matches_the_oracle(
-    vector: dict[str, Any], face: Face
+    vector: dict[str, Any], face: Face, peer: Peer, client: ClientFactory
 ) -> None:
     schema, verdict = compile_registration_schema(vector["schema"].encode())
     assert verdict == "accepted", "the row's own schema does not compile"
-    config = account_config(
-        FixedRequirements(RegistrationRequirements(schema=schema, verdict=verdict))
-    )
-    exchange = Recorder({})
-    client = face.client(config, exchange)
-
-    caught = call_fails(
-        lambda: client.register({"exchange": EXCHANGE_HOST, "registration_data": vector["data"]}),
-        face,
+    peer.answer(Answer.json({}))
+    sdk = client(
+        peer,
+        role="account",
+        registration_requirements=FixedRequirements(
+            RegistrationRequirements(schema=schema, verdict=verdict)
+        ),
     )
 
-    err = caught
+    with pytest.raises(CallError) as caught:
+        face.run(sdk.register({"exchange": EXCHANGE_HOST, "registration_data": vector["data"]}))
+
+    err = caught.value
     assert err.kind is CallErrorKind.MALFORMED
     _assert_recorded_detail(err, vector)
-    failure = err.detail.registration_failure  # type: ignore[union-attr]
+    assert err.detail is not None
+    failure = err.detail.registration_failure
+    assert failure is not None
     assert [f.path or "" for f in failure.field_errors or []] == vector["field_error_paths"]
-    assert exchange.seen == [], "the pre-check refusal reached the wire"
+    assert peer.requests == [], "the pre-check refusal reached the wire"
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _EDGE, ids=[v["name"] for v in _EDGE])
-def test_the_content_leg_detail_matches_the_oracle(vector: dict[str, Any], face: Face) -> None:
+def test_the_content_leg_detail_matches_the_oracle(
+    vector: dict[str, Any], face: Face, peer: Peer, client: ClientFactory
+) -> None:
     token = vector["reason_token"]
+    peer.answer(Answer.json({"error": "denied", "reason": token}, 403))
 
-    err = fetch_fails(face, Recorder({"error": "denied", "reason": token}, 403))
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).fetch(peer.url_for("/doc")))
+    err = caught.value
 
     # The raw token reaches the caller either way; only the typed reason is at stake, so a
     # row that records none must still carry the refusal.

@@ -20,6 +20,8 @@ collapse against regression.
 Run:  PYTHONPATH=gen/python python3 -m pytest gen/python/tests/test_numeric_wire_forms.py -q
 """
 
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
 from wire import models
@@ -57,7 +59,9 @@ CASES = [
 # Request and Response now share one ReportingPolicy payload, so the bound is defined once
 # on that message — validate it directly rather than through each envelope.
 @pytest.mark.parametrize("cls_name", ["ReportingPolicy"])
-def test_numeric_bounds_apply_to_the_wire_string_form(cls_name, field, value, accepted):
+def test_numeric_bounds_apply_to_the_wire_string_form(
+    cls_name: str, field: str, value: Any, accepted: bool
+) -> None:
     cls = getattr(models, cls_name)
     instance = {**BASE, field: value}
     if accepted:

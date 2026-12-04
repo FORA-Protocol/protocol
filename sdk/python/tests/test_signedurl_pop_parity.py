@@ -29,9 +29,8 @@ from typing import Any
 import pytest
 from harness.corpus import (
     GO_TESTDATA,
-    cases,
     expected_outcome,
-    load_json,
+    load_rows,
     outcome_of,
     own_result_applies,
     row_named,
@@ -43,8 +42,8 @@ from harness.wba01_pending import Wba01Observer, verify_outcome, wba01_cases
 from fora_sdk.pop import AGENT_KEY_HEADER, Ed25519Verify, PopResult, verify_agent_binding
 from fora_sdk.signedurl import verify_ed25519_signed_url
 
-_SIGNEDURL_VECTORS = load_json(GO_TESTDATA / "signedurl-vectors.json")
-_POP_VECTORS = load_json(GO_TESTDATA / "pop-vectors.json")
+_SIGNEDURL_VECTORS = load_rows(GO_TESTDATA / "signedurl-vectors.json")
+_POP_VECTORS = load_rows(GO_TESTDATA / "pop-vectors.json")
 
 
 # ---- signed-URL verify -----------------------------------------------------
@@ -52,10 +51,10 @@ def test_signedurl_vector_file_is_nonempty() -> None:
     assert len(_SIGNEDURL_VECTORS) > 0
 
 
-@pytest.mark.parametrize(("pointer", "vector"), cases("signedurl", _SIGNEDURL_VECTORS))
-def test_signedurl_verify_matches_go_oracle(pointer: str, vector: dict[str, Any]) -> None:
-    result = verify_signedurl_row(vector, int(vector["now_unix"]))
-    want = expected_outcome(pointer, str(vector["outcome"]))
+@pytest.mark.corpus("signedurl")
+def test_signedurl_verify_matches_go_oracle(pointer: str, row: dict[str, Any]) -> None:
+    result = verify_signedurl_row(row, int(row["now_unix"]))
+    want = expected_outcome(pointer, str(row["outcome"]))
     assert outcome_of(result.valid, result.reason) == want
 
 
@@ -76,7 +75,7 @@ def test_pop_vector_file_is_nonempty() -> None:
     assert len(_POP_VECTORS) > 0
 
 
-def _pop_headers(vector: dict[str, object]) -> dict[str, str]:
+def _pop_headers(vector: dict[str, Any]) -> dict[str, str]:
     """RFC 9421 PoP headers as the verifier receives them off the wire. An empty
     ``signature_agent``, ``signature_input`` or ``signature`` is a header the request
     does not carry at all."""
@@ -92,7 +91,7 @@ def _pop_headers(vector: dict[str, object]) -> dict[str, str]:
 
 
 def _assert_oracle_verdict(
-    pointer: str, result: PopResult, vector: dict[str, object], wba01: Wba01Observer
+    pointer: str, result: PopResult, vector: dict[str, Any], wba01: Wba01Observer
 ) -> None:
     """The outcome and the Accept-Signature value the Go VerifyAgentBinding reached
     for this vector, and the key directory an accepted proof names. The verdict is
@@ -109,7 +108,7 @@ def _assert_oracle_verdict(
 
 
 def _verify_pop_vector(
-    vector: dict[str, object], verify_ed25519: Ed25519Verify | None = None
+    vector: dict[str, Any], verify_ed25519: Ed25519Verify | None = None
 ) -> PopResult:
     """Verify the proof a pop vector carries, at the vector's own instant."""
     return verify_agent_binding(
@@ -128,7 +127,7 @@ _POP_VERIFY_CASES = wba01_cases("pop", _POP_VECTORS, "pop-vectors", "verify")
 
 @pytest.mark.parametrize(("pointer", "vector"), _POP_VERIFY_CASES)
 def test_pop_verify_default_primitive_matches_go_oracle(
-    pointer: str, vector: dict[str, object], wba01: Wba01Observer
+    pointer: str, vector: dict[str, Any], wba01: Wba01Observer
 ) -> None:
     # DEFAULT-primitive path: verify_agent_binding uses its built-in
     # `cryptography` Ed25519 verify. Observes byte-identical verdict on the
@@ -142,7 +141,7 @@ def test_pop_verify_default_primitive_matches_go_oracle(
 
 @pytest.mark.parametrize(("pointer", "vector"), _POP_VERIFY_CASES)
 def test_pop_verify_injected_primitive_matches_go_oracle(
-    pointer: str, vector: dict[str, object], wba01: Wba01Observer
+    pointer: str, vector: dict[str, Any], wba01: Wba01Observer
 ) -> None:
     # INJECTED-primitive path: same vectors verified through a caller-supplied
     # Ed25519 verify primitive (the non-default-crypto path). The verdict MUST

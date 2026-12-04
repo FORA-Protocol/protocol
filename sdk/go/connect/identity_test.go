@@ -2,7 +2,7 @@ package connect_test
 
 // Minting a fresh agent identity end to end: a key from helpers.GenerateKey, the
 // directory document helpers.DirectoryDocument builds for it, served by an
-// in-process origin, and a signing transport from core.SigningTransportFor. The
+// peer, and a signing transport from core.SigningTransportFor. The
 // verifier is the SDK's own server verify face resolving the key through the WBA
 // directory the covered Signature-Agent names — the lookup an Exchange runs — so the
 // test proves a verifier can find the minted key, not only that a request was signed.
@@ -11,7 +11,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -23,6 +22,7 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -37,7 +37,7 @@ func TestIdentityHelpers_MintAFreshAgent(t *testing.T) {
 		t.Fatalf("keyid = %q, want the key's thumbprint %q", keyID, want)
 	}
 
-	now := time.Now()
+	now := harness.Wall()
 	doc := helpers.DirectoryDocument([]ed25519.PublicKey{pub}, 0, now)
 	jwk := doc.GetKeys()[0]
 	if jwk.GetKty() != "OKP" || jwk.GetCrv() != "Ed25519" || jwk.GetAlg() != "EdDSA" || jwk.GetUse() != "sig" {
@@ -61,7 +61,8 @@ func TestIdentityHelpers_MintAFreshAgent(t *testing.T) {
 	}
 	// The directory answers as the profile requires: its own media type, and a
 	// response signed by the key it lists for the authority it was fetched from.
-	directory := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	directory := harness.NewPeer(t, harness.Named("agent"))
+	directory.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sig, err := helpers.SignDirectoryResponse(r.Context(), r.Host, body, []helpers.Signer{signer},
 			now.Unix(), now.Add(time.Hour).Unix())
 		if err != nil {
@@ -71,25 +72,24 @@ func TestIdentityHelpers_MintAFreshAgent(t *testing.T) {
 		w.Header().Set("Content-Type", resolvers.WBADirectoryMediaType)
 		_, _ = w.Write(body)
 	}))
-	t.Cleanup(directory.Close)
 	// The transport is given the directory's https origin and sends its well-known
 	// URL as the Signature-Agent member. The verifier reads the origin back from
-	// it, and the resolver reaches the TLS test server through that server's own
-	// client.
+	// it, and the resolver reaches the directory's peer with the roots it trusts.
 	origin := directory.URL
 
-	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{HTTP: directory.Client()})
+	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{RootCAs: directory.Trust})
 	path, h := foraserver.NewCatalogServiceHandler(&recordingCatalog{}, foraserver.WithKeyResolver(keys))
 	mux := http.NewServeMux()
 	mux.Handle(path, h)
-	exchange := httptest.NewServer(mux)
-	t.Cleanup(exchange.Close)
+	exchange := harness.NewPeer(t, harness.Serving(mux))
 
-	transport, err := core.SigningTransportFor(priv, origin, nil)
+	// The signing transport sits over the transport a user would bring, the one that
+	// trusts the exchange's peer.
+	transport, err := core.SigningTransportFor(priv, origin, harness.OwnTransport(t, exchange.Target))
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := forav1connect.NewCatalogServiceClient(&http.Client{Transport: transport}, exchange.URL)
+	client := forav1connect.NewCatalogServiceClient(harness.ClientOver(t, transport), exchange.URL)
 	resp, err := client.RefreshCatalog(context.Background(), connectrpc.NewRequest(&forav1.RefreshCatalogRequest{
 		Ver: helpers.ProtocolVersion, Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
 	}))

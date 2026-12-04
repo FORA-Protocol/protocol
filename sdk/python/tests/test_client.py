@@ -1,8 +1,9 @@
-"""The FORA client's verbs (Python side) — mirror of sdk/ts/tests/client.test.ts.
+"""The FORA client's broker face, outbound validation, fetch and rate limit (Python side) —
+mirror of sdk/ts/tests/client.test.ts.
 
-Driven through an INJECTED httpx transport rather than a socket: what is under test is the
-protocol behaviour — the URL, the envelope, the routing, the verification and the failure
-taxonomy — not httpx.
+Driven against a peer on the peer network, through the client the SDK builds: what is under
+test is the protocol behaviour — the path, the envelope, the routing, the verification and the
+failure taxonomy — not httpx.
 
 BOTH faces run every case. The async client is the core and the sync module is a facade
 over a blocking httpx client, and the whole point of that arrangement is that they cannot
@@ -11,618 +12,140 @@ disagree; parametrizing the suite over the two is what holds it.
 
 from __future__ import annotations
 
-import base64
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
-from harness.client import (
-    AGENT,
-    BROKER_URL,
-    EXCHANGE_HOST,
-    EXCHANGE_URL,
-    FACE_IDS,
-    FACES,
-    REQUESTER,
-    ApiSubdomain,
-    Face,
-    Recorder,
-    agent_config,
-    broker_config,
-    call_fails,
-    discover_fails,
-    discover_query,
-    fetch_fails,
-    offer_verifier,
-    signed_offer,
-    unaddressed_offer,
-    verified_offer,
-)
+from harness.answers import Answer
+from harness.clients import ClientFactory, client_config
 from harness.verbs import verb_answer
 
-from fora_sdk.client import NOT_CANONICAL_WIRE_NAMING
+from fora_sdk.client import CallError
 from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.pop import AGENT_KEY_HEADER
-from fora_sdk.resolvers.errors import ManifestVersionRefusedError, NoEndpointError
 from fora_sdk.wire import ProtocolVersion
 
-# ---------------------------------------------------------------------------
-# discover
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_addresses_the_connect_unary_path_and_stamps_the_envelope(face: Face) -> None:
-    rec = Recorder(verb_answer())
-    face.run(face.client(agent_config(), rec).discover(discover_query()))
-
-    request = rec.only()
-    assert str(request.url) == f"{EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources"
-    assert request.headers["content-type"] == "application/json"
-    assert request.headers["connect-protocol-version"] == "1"
-    # The signing face runs over the exact body bytes.
-    assert "signature-input" in request.headers
-    body = rec.body()
-    assert body["ver"] == "1.0"
-    assert body["requester"] == REQUESTER
-    # The recipient is the caller's to state. A value the transport filled in from the
-    # address it was already dialling would restate the dial target, not check it.
-    assert body["exchange"] == EXCHANGE_HOST
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_value_the_caller_set_wins_and_the_caller_message_is_untouched(face: Face) -> None:
-    rec = Recorder(verb_answer())
-    mine = {"id": "someone-else", "domain": "other.test", "type": "REQUESTER_TYPE_AGENT"}
-    query = {"ver": "9.9", "exchange": EXCHANGE_HOST, "requester": mine}
-    client = face.client(agent_config(), rec)
-
-    face.run(client.discover(query))
-
-    body = rec.body()
-    assert body["ver"] == "9.9"
-    assert body["requester"] == mine
-    assert query == {"ver": "9.9", "exchange": EXCHANGE_HOST, "requester": mine}
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_every_requested_uri_keeps_its_group_and_its_reason(face: Face) -> None:
-    offer, public = signed_offer()
-    rec = Recorder(
-        {
-            **verb_answer(),
-            "offer_groups": [
-                {"uri": "https://site.test/a", "offers": [offer]},
-                {
-                    "uri": "https://site.test/b",
-                    "absence_reason": "OFFER_ABSENCE_REASON_TEMPORARILY_UNAVAILABLE",
-                },
-            ],
-        }
-    )
-    client = face.client(agent_config(verifier=offer_verifier(public)), rec)
-
-    result = face.run(client.discover({"exchange": EXCHANGE_HOST}))
-
-    assert len(result.groups) == 2
-    assert len(result.groups[0].result.verified) == 1
-    # The reason is an ANSWER: the agent can tell "retry later" from "give up" only because
-    # the reason survived.
-    assert result.groups[1].absence_reason == "OFFER_ABSENCE_REASON_TEMPORARILY_UNAVAILABLE"
-    assert result.exchange == EXCHANGE_HOST
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_grouped_and_flat_lists_are_alternatives_never_both(face: Face) -> None:
-    offer, public = signed_offer()
-    rec = Recorder(
-        {
-            **verb_answer(),
-            "offer_groups": [{"uri": "https://site.test/a", "offers": [offer]}],
-            "offers": [offer],  # the same offer, mirrored
-        }
-    )
-    client = face.client(agent_config(verifier=offer_verifier(public)), rec)
-
-    result = face.run(client.discover({"exchange": EXCHANGE_HOST}))
-
-    assert len(result.groups) == 1
-    assert len(result.verified()) == 1
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_flat_answer_is_attributed_only_for_a_single_uri_query(face: Face) -> None:
-    offer, public = signed_offer()
-    answer = {**verb_answer(), "offers": [offer]}
-
-    client = face.client(agent_config(verifier=offer_verifier(public)), Recorder(answer))
-
-    single = face.run(client.discover(discover_query()))
-    assert single.groups[0].uri == discover_query()["uris"][0]
-
-    multi = face.run(
-        client.discover(
-            {"exchange": EXCHANGE_HOST, "uris": ["https://site.test/a", "https://site.test/b"]}
-        )
-    )
-    # The SDK does not invent an attribution the wire never made.
-    assert multi.groups[0].uri == ""
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_an_offer_whose_key_does_not_resolve_is_rejected_not_dropped(face: Face) -> None:
-    offer, _ = signed_offer()
-    rec = Recorder(
-        {
-            **verb_answer(),
-            "offer_groups": [{"uri": "https://site.test/a", "offers": [offer]}],
-        }
-    )
-    client = face.client(agent_config(), rec)
-
-    result = face.run(client.discover({"exchange": EXCHANGE_HOST}))
-
-    assert result.groups[0].result.verified == []
-    assert len(result.groups[0].result.rejected) == 1
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_wire_offer_carrying_emitted_zero_values_still_verifies(face: Face) -> None:
-    """The emitted wire form is NOT the signed form, and the client inverts it.
-
-    A FORA Exchange serves proto-JSON with EmitUnpopulated, so what arrives carries
-    zero-valued scalars and empty repeateds the signature never covered. Verifying the
-    wire object as-is fails every genuine offer.
-    """
-    offer, public = signed_offer()
-    wire = {**offer, "ext_critical": [], "attestations": [], "previews": []}
-    rec = Recorder(
-        {
-            **verb_answer(),
-            "offer_groups": [{"uri": "https://site.test/a", "offers": [wire]}],
-        }
-    )
-    client = face.client(agent_config(verifier=offer_verifier(public)), rec)
-
-    result = face.run(client.discover({"exchange": EXCHANGE_HOST}))
-
-    assert len(result.groups[0].result.verified) == 1, (
-        result.groups[0].result.rejected[0].reason if result.groups[0].result.rejected else ""
-    )
-
-
-# ---------------------------------------------------------------------------
-# the freshness window, on the wire
-# ---------------------------------------------------------------------------
-#
-# ``ClientConfig.sign_window`` is the knob the signing tier already had and the client
-# had no way to reach. It is asserted on the BYTES THE PEER SEES rather than on the
-# config field, because an assertion that the option was set would pass against a client
-# that then dropped it on the way to the signer — which is the defect this closes.
-#
-# It is the documented remedy for repeat ``get_account_status`` calls: that request
-# carries no varying field, so two calls to one Exchange inside a wall-clock second sign
-# identical bytes and a peer screening replays refuses the second. Driven here through
-# discover, because what is under test is that the window reaches the signature at all.
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_sign_window_reaches_the_emitted_signature(face: Face) -> None:
-    created, expires = 1_700_000_000, 1_700_000_030
-    rec = Recorder(verb_answer())
-    client = face.client(agent_config(sign_window=lambda: (created, expires)), rec)
-
-    face.run(client.discover(discover_query()))
-
-    emitted = rec.seen[0].headers["signature-input"]
-    assert f"created={created}" in emitted, emitted
-    assert f"expires={expires}" in emitted, emitted
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_sign_window_defaults_when_unset(face: Face) -> None:
-    """So the window is a default and not a requirement."""
-    rec = Recorder(verb_answer())
-    client = face.client(agent_config(), rec)
-
-    face.run(client.discover(discover_query()))
-
-    emitted = rec.seen[0].headers["signature-input"]
-    assert "created=" in emitted and "expires=" in emitted, emitted
-
-
-# ---------------------------------------------------------------------------
-# reading an answer
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_camel_case_body_is_refused_rather_than_parsed_away(face: Face) -> None:
-    # What a stock connect-go server serves: no snake_case codec registered. The generated
-    # model would ignore offerGroups and answer an empty, successful result.
-    rec = Recorder(
-        {
-            **verb_answer(),
-            "offerGroups": [{"uri": "https://site.test/a", "offers": []}],
-        }
-    )
-
-    failure = discover_fails(face, rec)
-
-    assert failure.kind is CallErrorKind.MALFORMED
-    assert failure.reason_of() == NOT_CANONICAL_WIRE_NAMING
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_connect_error_envelope_becomes_the_typed_failure(face: Face) -> None:
-    rec = Recorder(
-        {
-            "code": "permission_denied",
-            "message": "balance too low",
-            "details": [
-                {
-                    "type": "fora.v1.ErrorDetail",
-                    # The binary ErrorDetail the debug projection below describes.
-                    "value": "Cg9iYWxhbmNlIHRvbyBsb3cSF2ZvcmEudjEuRXhjaGFuZ2VTZXJ2aWNlUgIIAg",
-                    "debug": {
-                        "domain": "fora.v1.ExchangeService",
-                        "message": "balance too low",
-                        "transactionDenial": {"reason": "DENIAL_REASON_INSUFFICIENT_BALANCE"},
-                    },
-                }
-            ],
-        },
-        status=403,
-    )
-
-    err = discover_fails(face, rec)
-
-    assert err.kind is CallErrorKind.REFUSED
-    assert err.status == 403
-    assert err.reason_of() == "permission_denied"
-    assert err.detail is not None
-    assert err.detail.transaction_denial.reason.value == "DENIAL_REASON_INSUFFICIENT_BALANCE"
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_peer_that_never_reached_a_verdict_is_unreachable(face: Face) -> None:
-    rec = Recorder({"code": "unavailable", "message": "draining"}, status=503)
-
-    failure = discover_fails(face, rec)
-    assert failure.kind is CallErrorKind.UNREACHABLE
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_redirect_is_reported_rather_than_followed(face: Face) -> None:
-    rec = Recorder({"code": "unknown"}, status=302)
-
-    failure = discover_fails(face, rec)
-    # Unreachable, not refused: this client did not follow the hop, so the call never
-    # reached a server that could decline it — and a redirect body carries nothing to read
-    # as a verdict, even when it happens to look like a Connect envelope.
-    assert failure.kind is CallErrorKind.UNREACHABLE
-    assert failure.status == 302
-    # One request: the hop was not taken.
-    rec.only()
-
-
-# ---------------------------------------------------------------------------
-# execute
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_execute_sends_the_reflected_offer_and_a_verifying_acceptance(face: Face) -> None:
-    from fora_sdk.core import verify_offer_acceptance_jcs
-
-    offer, public = signed_offer()
-    rec = Recorder({"ver": ProtocolVersion})
-    client = face.client(agent_config(), rec)
-
-    face.run(client.execute(verified_offer(offer, public), idempotency_key="idem-1"))
-
-    body = rec.body()
-    assert str(rec.seen[0].url).endswith("/fora.v1.ExchangeService/ExecuteTransaction")
-    assert body["idempotency_key"] == "idem-1"
-    item = body["items"][0]
-    assert item["offer"] == offer
-    # An Exchange checks this, so a request without a verifying acceptance can only ever
-    # be refused — asserting it is what makes the verb useful rather than merely sent.
-    assert verify_offer_acceptance_jcs(
-        pubkey_b64=base64.b64encode(AGENT.key.raw_pub).decode(),
-        signature_hex=item["agent_acceptance"]["signature"],
-        offer_sig=offer["signature"],
-        requester_id=REQUESTER["id"],
-        requester_domain=REQUESTER["domain"],
-        idempotency_key="idem-1",
-    )
-    # The request-level acceptance travels beside the per-item one. The wire
-    # payload must spell exactly what was signed, and the signature must verify
-    # the way a receiving Exchange would check it.
-    from fora_sdk.core import verify_request_acceptance_jcs
-
-    request_acceptance = body["agent_request_acceptance"]
-    assert request_acceptance["payload"] == {
-        "items": [{"offer_sig": offer["signature"], "exchange": EXCHANGE_HOST}],
-        "requester_id": REQUESTER["id"],
-        "requester_domain": REQUESTER["domain"],
-        "idempotency_key": "idem-1",
-    }
-    assert request_acceptance["signature_algorithm"] == "EdDSA"
-    assert verify_request_acceptance_jcs(
-        pubkey_b64=base64.b64encode(AGENT.key.raw_pub).decode(),
-        signature_hex=request_acceptance["signature"],
-        items=[(offer["signature"], EXCHANGE_HOST)],
-        requester_id=REQUESTER["id"],
-        requester_domain=REQUESTER["domain"],
-        idempotency_key="idem-1",
-    )
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_execute_omits_request_acceptance_when_the_offer_names_no_exchange(face: Face) -> None:
-    # An offer with no exchange cannot appear in a request-acceptance item (the
-    # item requires a recipient), so the client sends the request without the
-    # field. A wire-valid offer always names its exchange, so this path exists
-    # only for offers that bypass the strict checks — surfaced here the same way
-    # the unsigned-offer test does, through a verification-off Verifier, with
-    # request validation off for the same reason.
-    surfaced = unaddressed_offer()
-    rec = Recorder({"ver": ProtocolVersion})
-    client = face.client(agent_config(validation="off"), rec)
-
-    face.run(client.execute(surfaced, idempotency_key="idem-1"))
-
-    assert "agent_request_acceptance" not in rec.body()
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_execute_mints_a_fresh_idempotency_key_when_none_is_pinned(face: Face) -> None:
-    offer, public = signed_offer()
-    rec = Recorder({"ver": ProtocolVersion})
-    client = face.client(agent_config(), rec)
-    verified = verified_offer(offer, public)
-
-    face.run(client.execute(verified))
-    face.run(client.execute(verified))
-
-    # A fresh key per call: reusing one would read to the server as a replay of the same
-    # purchase, which is a decision only the caller may make.
-    assert rec.body(0)["idempotency_key"] != rec.body(1)["idempotency_key"]
-
-
-# ---------------------------------------------------------------------------
-# the offer-derived leg
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_usage_report_goes_to_the_exchange_the_report_names(face: Face) -> None:
-    rec = Recorder({"ver": ProtocolVersion, "report_id": "r-1"})
-    client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
-
-    face.run(client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"}))
-
-    # Never the configured home Exchange: the destination came off the signed message.
-    assert str(rec.seen[0].url) == "https://api.issuer.test/fora.v1.ExchangeService/ReportUsage"
-    body = rec.body()
-    assert body["ver"] == "1.0"
-    assert isinstance(body["idempotency_key"], str)
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_an_idempotency_key_the_caller_already_set_is_kept(face: Face) -> None:
-    rec = Recorder({"ver": ProtocolVersion})
-    client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
-
-    face.run(client.report_usage({"exchange": "issuer.test", "idempotency_key": "mine"}))
-
-    # Discarding it would turn each of the caller's retries into a fresh report, which is
-    # the double-counting the field exists to prevent.
-    assert rec.body()["idempotency_key"] == "mine"
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_dispute_is_routed_the_same_way(face: Face) -> None:
-    rec = Recorder({"ver": ProtocolVersion, "dispute_id": "d-1"})
-    client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
-
-    face.run(
-        client.dispute(
-            {
-                "exchange": "issuer.test",
-                "transaction_id": "t-1",
-                "report_id": "r-1",
-                "reason": "DISPUTE_REASON_DELIVERY_FAILED",
-            }
-        )
-    )
-
-    assert str(rec.seen[0].url).endswith("/fora.v1.ExchangeService/DisputeTransaction")
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-@pytest.mark.parametrize("exchange", ["", "issuer.test/path", "https://issuer.test"])
-def test_only_a_bare_domain_is_resolved_and_nothing_is_sent(face: Face, exchange: str) -> None:
-    rec = Recorder({})
-    client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
-
-    err = call_fails(lambda: client.report_usage({"exchange": exchange}), face)
-
-    assert err.kind is CallErrorKind.NOT_SENT
-    assert rec.seen == []
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_resolver_verdict_is_final_and_its_transport_failure_is_not(face: Face) -> None:
-    class Verdict:
-        def resolve_endpoint(self, host: str) -> str:
-            raise NoEndpointError(f"{host} advertises no endpoint")
-
-    class Flaky:
-        def resolve_endpoint(self, host: str) -> str:  # noqa: ARG002
-            raise httpx.ConnectError("connection refused")
-
-    verdict = call_fails(
-        lambda: face.client(agent_config(endpoint_resolver=Verdict()), Recorder({})).report_usage(
-            {"exchange": "issuer.test"}
-        ),
-        face,
-    )
-    assert verdict.kind is CallErrorKind.NOT_SENT
-
-    # A momentary outage must not read as "we declined to send this, do not retry" — that
-    # would permanently drop a usage report.
-    flaky = call_fails(
-        lambda: face.client(agent_config(endpoint_resolver=Flaky()), Recorder({})).report_usage(
-            {"exchange": "issuer.test"}
-        ),
-        face,
-    )
-    assert flaky.kind is CallErrorKind.UNREACHABLE
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_an_unrelated_value_error_from_a_resolver_is_not_a_verdict(face: Face) -> None:
-    """The invalid-host refusal is a bare ValueError in this port, and the routing leg
-    once matched that TYPE. json.JSONDecodeError subclasses ValueError, so an injected
-    resolver that could not parse a document had its transport failure reported as a
-    permanent verdict — where the oracle and TypeScript both call it retryable. The
-    refusal is recognised by its wording now, through the one predicate the account leg
-    also uses.
-    """
-
-    class Unparsed:
-        def resolve_endpoint(self, host: str) -> str:  # noqa: ARG002
-            raise ValueError("expecting value: line 1 column 1 (char 0)")
-
-    caught = call_fails(
-        lambda: face.client(agent_config(endpoint_resolver=Unparsed()), Recorder({})).report_usage(
-            {"exchange": "issuer.test"}
-        ),
-        face,
-    )
-    assert caught.kind is CallErrorKind.UNREACHABLE
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_an_unaccepted_manifest_version_is_not_sent(face: Face) -> None:
-    """A manifest whose version the reader refuses is a VERDICT: the manifest was
-    fetched and parsed, and nothing about a retry changes the version served.
-    Mirrors the Go taxonomy test for the same refusal."""
-
-    class Refusing:
-        def resolve_endpoint(self, host: str) -> str:  # noqa: ARG002
-            raise ManifestVersionRefusedError("ver '2.0' has major 2, accept major 1")
-
-    rec = Recorder({})
-    err = call_fails(
-        lambda: face.client(agent_config(endpoint_resolver=Refusing()), rec).report_usage(
-            {"exchange": "issuer.test"}
-        ),
-        face,
-    )
-    assert err.kind is CallErrorKind.NOT_SENT
-    assert isinstance(err.__cause__, ManifestVersionRefusedError)
-    assert rec.seen == []
-
+if TYPE_CHECKING:
+    from harness.agent import Agent
+    from harness.faces import Face
+    from harness.peers import Peer
+    from harness.refusals import RefusedMatcher
 
 # ---------------------------------------------------------------------------
 # the broker face, outbound validation, fetch
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_the_broker_refuses_locally_with_no_requester(face: Face) -> None:
-    broker = face.build("BrokerClient", broker_config(requester=None), Recorder({}))
-    err = call_fails(lambda: broker.resolve({}), face)
+def test_the_broker_refuses_locally_with_no_requester(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    broker = client(peer, role="broker", requester=None)
+    with pytest.raises(CallError) as info:
+        face.run(broker.resolve({}))
+    err = info.value
     assert err.kind is CallErrorKind.MALFORMED
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_whole_call_absence_reason_is_an_answer_not_a_failure(face: Face) -> None:
-    rec = Recorder(
-        {"ver": ProtocolVersion, "absence_reason": "OFFER_ABSENCE_REASON_NOT_IN_CATALOG"}
+def test_a_whole_call_absence_reason_is_an_answer_not_a_failure(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    peer.answer(
+        Answer.json(
+            {"ver": ProtocolVersion, "absence_reason": "OFFER_ABSENCE_REASON_NOT_IN_CATALOG"}
+        )
     )
-    broker = face.build("BrokerClient", broker_config(), rec)
+    broker = client(peer, role="broker")
 
     result = face.run(broker.resolve({"uris": ["https://site.test/a"]}))
 
-    assert str(rec.seen[0].url) == f"{BROKER_URL}/fora.v1.BrokerService/Resolve"
+    assert peer.only().path == "/fora.v1.BrokerService/Resolve"
     assert result.absence_reason == "OFFER_ABSENCE_REASON_NOT_IN_CATALOG"
     assert result.groups == []
     # A DiscoveryResponse names no single Exchange; each offer carries its own.
     assert result.exchange == ""
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_request_the_server_could_only_reject_is_refused_before_it_is_sent(face: Face) -> None:
-    rec = Recorder(verb_answer())
+def test_a_request_the_server_could_only_reject_is_refused_before_it_is_sent(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    peer.answer(Answer.json(verb_answer()))
 
     # ResourceQuery.exchange is required: the contract makes every addressed request name
     # its recipient, so a query without one has exactly one possible answer.
-    assert discover_fails(face, rec, query={}).kind is CallErrorKind.MALFORMED
-    assert rec.seen == []
+    with pytest.raises(CallError) as info:
+        face.run(client(peer).discover({}))
+    assert info.value.kind is CallErrorKind.MALFORMED
+    assert peer.requests == []
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_validation_off_sends_it_anyway(face: Face) -> None:
-    rec = Recorder(verb_answer())
-    client = face.client(agent_config(validation="off"), rec)
+def test_validation_off_sends_it_anyway(face: Face, peer: Peer, client: ClientFactory) -> None:
+    peer.answer(Answer.json(verb_answer()))
+    sdk = client(peer, validation="off")
 
-    face.run(client.discover({}))
+    face.run(sdk.discover({}))
 
-    rec.only()
+    peer.only()
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_fetch_refuses_without_the_key_the_url_is_bound_to(face: Face) -> None:
+def test_fetch_refuses_without_the_key_the_url_is_bound_to(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
     # The delivery URL is bound to the thumbprint of the request-signing key, so the
     # signer IS the key a bound fetch proves possession of.
-    err = fetch_fails(face, Recorder({}), signer=None)
+    peer.answer(Answer.json({}))
+    with pytest.raises(CallError) as info:
+        face.run(client(peer, signer=None).fetch(peer.url_for("/doc")))
+    err = info.value
     assert err.kind is CallErrorKind.NOT_SIGNABLE
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_fetch_presents_the_proof_and_returns_the_bytes(face: Face) -> None:
-    edge = Recorder.raw(200, b"the bytes", {"content-type": "text/plain; charset=utf-8"})
-    client = face.client(agent_config(), edge)
+def test_fetch_presents_the_proof_and_returns_the_bytes(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    peer.answer(Answer.bytes(b"the bytes", 200, {"content-type": "text/plain; charset=utf-8"}))
+    sdk = client(peer)
+    url = peer.url_for("/x?sig=abc")
 
-    content = face.run(client.fetch("https://edge.test/x?sig=abc"))
+    content = face.run(sdk.fetch(url))
 
-    (request,) = edge.seen
-    assert request.headers[AGENT_KEY_HEADER]
-    assert request.headers["signature-input"].startswith("sig1=")
+    (request,) = peer.requests
+    assert request.header(AGENT_KEY_HEADER)
+    assert (request.header("signature-input") or "").startswith("sig1=")
 
     assert content.body == b"the bytes"
     # The charset belongs to whoever decodes the bytes; the content carries the media type.
     assert content.mime_type == "text/plain"
-    assert content.url == "https://edge.test/x?sig=abc"
+    assert content.url == url
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_an_edge_refusal_carries_its_typed_reason(face: Face) -> None:
-    err = fetch_fails(face, Recorder({"error": "denied", "reason": "expired"}, 403))
+def test_an_edge_refusal_carries_its_typed_reason(
+    face: Face, peer: Peer, client: ClientFactory, refused: RefusedMatcher
+) -> None:
+    peer.answer(Answer.json({"error": "denied", "reason": "expired"}, status=403))
+    with refused("expired") as info:
+        face.run(client(peer).fetch(peer.url_for("/doc")))
+    err = info.value
 
     assert err.kind is CallErrorKind.REFUSED
-    assert err.reason_of() == "expired"
-    assert err.detail is not None
+    assert err.detail is not None and err.detail.retrieval_auth_failure is not None
     assert (
         err.detail.retrieval_auth_failure.reason.value
         == "RETRIEVAL_AUTH_FAILURE_REASON_URL_EXPIRED"
     )
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_an_untokenlike_edge_reason_falls_back_to_the_failure_class(face: Face) -> None:
+def test_an_untokenlike_edge_reason_falls_back_to_the_failure_class(
+    face: Face, peer: Peer, client: ClientFactory, refused: RefusedMatcher
+) -> None:
     """The refusal body is written by the host just fetched from, so a value that is not
     token-shaped must not render as though the SDK had said it."""
 
     refusal = {"reason": "Access denied by our WAF. Contact support."}
-    err = fetch_fails(face, Recorder(refusal, 403))
+    peer.answer(Answer.json(refusal, status=403))
+    with refused("refused") as info:
+        face.run(client(peer).fetch(peer.url_for("/doc")))
+    err = info.value
 
-    assert err.reason_of() == "refused"
     assert err.detail is None
 
 
@@ -632,22 +155,23 @@ def test_an_untokenlike_edge_reason_falls_back_to_the_failure_class(face: Face) 
 # asserts the key the client actually proves possession of.
 #
 # Mirrors sdk/ts/tests/client.test.ts "proves possession of the SIGNER's key".
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_fetch_proves_possession_of_the_signers_key_not_a_second_one(face: Face) -> None:
-    expected = AGENT.key.x
+def test_fetch_proves_possession_of_the_signers_key_not_a_second_one(
+    face: Face, peer: Peer, client: ClientFactory, agent: Agent
+) -> None:
+    expected = agent.keys.x
 
-    recorder = Recorder({"https://edge.test/x": (200, "body", {"content-type": "text/plain"})})
-    client = face.client(agent_config(), recorder)
-    face.run(client.fetch("https://edge.test/x"))
+    peer.answer(Answer.bytes(b"body", headers={"content-type": "text/plain"}))
+    sdk = client(peer)
+    face.run(sdk.fetch(peer.url_for("/x")))
 
-    presented = recorder.seen[0].headers.get(AGENT_KEY_HEADER)
+    presented = peer.requests[0].header(AGENT_KEY_HEADER)
     assert presented, "no proof header reached the edge"
     assert presented == expected, (
         "the delivery proof was minted under a key other than the request signer's"
     )
 
 
-def _rate_limit_of(rate_limit: dict[str, Any]) -> dict[str, Any]:
+def _rate_limit_of(agent: Agent, rate_limit: dict[str, Any]) -> dict[str, Any]:
     """The rate_limit finish_discover hands back for a discover answer carrying ``rate_limit``."""
     from fora_sdk.client import _verbs
     from fora_sdk.client._call import Answer
@@ -656,7 +180,9 @@ def _rate_limit_of(rate_limit: dict[str, Any]) -> dict[str, Any]:
         op="discover", url="u", body=b"", headers={}, timeout=1.0, max_bytes=1 << 20, sent={}
     )
     body = json.dumps({**verb_answer(), "rate_limit": rate_limit})
-    result = _verbs.finish_discover(agent_config(), plan, Answer(200, body))
+    result = _verbs.finish_discover(
+        client_config(agent, "https://exchange.fora.test"), plan, Answer(200, body)
+    )
     assert result.rate_limit is not None
     return dict(result.rate_limit)
 
@@ -675,17 +201,17 @@ def _rate_limit_of(rate_limit: dict[str, Any]) -> dict[str, Any]:
         "2099-01-01T00:00:00+00:00",
     ],
 )
-def test_a_rate_limit_is_handed_back_as_the_peer_sent_it(reset_at: str) -> None:
-    assert _rate_limit_of({"reset_at": reset_at, "remaining": 5})["reset_at"] == reset_at
+def test_a_rate_limit_is_handed_back_as_the_peer_sent_it(reset_at: str, agent: Agent) -> None:
+    assert _rate_limit_of(agent, {"reset_at": reset_at, "remaining": 5})["reset_at"] == reset_at
 
 
 # Every OTHER member comes from the parse, which is what the other two SDKs answer with —
 # Go hands back the decoded message and TypeScript's schema coerces and strips the same two
 # ways. Answering from the wire made Python the odd one of the three: it said "300" where
 # they said 300, and kept a vendor key they both dropped.
-def test_a_rate_limits_other_members_are_the_decoded_ones() -> None:
+def test_a_rate_limits_other_members_are_the_decoded_ones(agent: Agent) -> None:
     # proto3 JSON lets an int32 travel as a string, so this needs no hostile peer.
-    rate_limit = _rate_limit_of({"limit": "300", "remaining": 299, "vendor_extra": "x"})
+    rate_limit = _rate_limit_of(agent, {"limit": "300", "remaining": 299, "vendor_extra": "x"})
     assert rate_limit["limit"] == 300, "a string-spelled int32 reached the caller"
     assert rate_limit["remaining"] == 299
     assert "vendor_extra" not in rate_limit, "an undeclared member reached the caller"

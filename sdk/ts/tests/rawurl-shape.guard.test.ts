@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { sourceText } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 // Structural guard for the raw-URL runtime-shape divergence, so a future edit
 // cannot silently re-introduce what the fix removed: a URL-consuming
@@ -89,7 +90,7 @@ const GUARDS: SiteGuard[] = [
 
 describe("raw-URL runtime-shape structural guard", () => {
 	for (const guard of GUARDS) {
-		it(`${guard.file} coerces its URL input at the boundary`, () => {
+		test(`${guard.file} coerces its URL input at the boundary`, () => {
 			expect(evalSite(sourceText(guard.file), guard)).toEqual([]);
 		});
 	}
@@ -97,12 +98,12 @@ describe("raw-URL runtime-shape structural guard", () => {
 	// --- meta-tests: exercise the detector against synthetic source ----------
 	const popGuard = GUARDS.find((g) => g.file === "src/pop.ts")!;
 
-	it("[meta positive] catches the raw input.url disease", () => {
+	test("[meta positive] catches the raw input.url disease", () => {
 		const bad = "requestComponentValue({ method: input.method, url: input.url, header })";
 		expect(evalSite(bad, popGuard).length).toBeGreaterThan(0);
 	});
 
-	it("[meta negative] passes the coerced-boundary form", () => {
+	test("[meta negative] passes the coerced-boundary form", () => {
 		const good = [
 			"const url = opaqueUrl(input.url);",
 			"requestComponentValue({ method: input.method, url, header })",
@@ -110,7 +111,7 @@ describe("raw-URL runtime-shape structural guard", () => {
 		expect(evalSite(good, popGuard)).toEqual([]);
 	});
 
-	it("[meta would-be-missed] catches the reformatted (multiline / no-space) variant a substring guard would slip", () => {
+	test("[meta would-be-missed] catches the reformatted (multiline / no-space) variant a substring guard would slip", () => {
 		const reformatted = [
 			"requestComponentValue({",
 			"  method: input.method,",

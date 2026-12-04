@@ -1,7 +1,7 @@
 {
-  "note": "The module scripts/gates/test_forbidigo_rule.py lints with this repository's .golangci.yml. findings are the reads forbidigo must report on it, each at its path, line and column with the forbid pattern it names as the one that matched. negatives are reads in files the rule does not apply to, in the same form. What each test checks is stated in its own header: scripts/gates/test_forbidigo_rule.py and sdk/go/internal/vectorio/forbidigo_rule_test.go.",
+  "note": "The module scripts/gates/test_forbidigo_rule.py lints with this repository's .golangci.yml. findings are the reads forbidigo must report on it, each at its path, line and column with the forbid pattern it names as the one that matched (an entry with a msg is reported by the identifier its msg starts with). exempt are the reads in the harness package's own test files and in the tests of the environment switches, which the rule's second and third exclusions leave out and which are reported once those exclusions are removed. depguard are the imports of the harness by production code that depguard must report. negatives are reads in files the rule does not apply to, in the same form. What each test checks is stated in its own header: scripts/gates/test_forbidigo_rule.py and sdk/go/internal/vectorio/forbidigo_rule_test.go.",
   "files": {
-    "go.mod": "module example.test/m\n\ngo 1.26\n",
+    "go.mod": "module github.com/FORA-Protocol/protocol\n\ngo 1.26\n",
     "sdk/go/p/gen_p_vectors_test.go": "package p\n\nimport (\n\t\"flag\"\n\t\"os\"\n\txos \"os\"\n\t\"syscall\"\n\t\"testing\"\n)\n\nvar update = flag.Bool(\"update\", false, \"\")\n\nfunc TestGenerateP(t *testing.T) {\n\t_ = os.Getenv(\"A\") + os.Getenv(\"A2\")\n\t_, _ = xos.LookupEnv(\"B\")\n\tenviron := os.Environ\n\t_ = os.ExpandEnv(\"$C\")\n\t_, _ = syscall.Getenv(\"D\")\n\t_ = flag.CommandLine\n\t_ = len(os.Args)\n\t_ = testing.Short()\n\t_ = testing.Verbose() || *update\n\t_ = environ()\n}\n\nfunc ExampleP() {\n\t_ = os.Getenv(\"E\")\n}\n",
     "sdk/go/p/helper_test.go": "package p\n\nimport \"os\"\n\nvar regen = os.Getenv(\"R\")\n",
     "sdk/go/internal/vectorio/vectorio.go": "package vectorio\n\nimport \"os\"\n\nvar Regen = os.Getenv(\"R\")\n",
@@ -9,7 +9,13 @@
     "sdk/go/internal/vectorio/corpusrows.go": "package vectorio\n\nimport \"os\"\n\nvar Rows = os.Getenv(\"C\")\n",
     "sdk/go/p/p.go": "package p\n\nimport \"os\"\n\nvar configured = os.Getenv(\"X\")\n",
     "conformance/c_test.go": "package conformance\n\nimport \"os\"\n\nvar x = os.Getenv(\"X\")\n",
-    "sdk/go/p/whole_example_test.go": "package p\n\nimport \"os\"\n\nvar whole = os.Getenv(\"W\")\n\nfunc Example() {}\n"
+    "sdk/go/p/whole_example_test.go": "package p\n\nimport \"os\"\n\nvar whole = os.Getenv(\"W\")\n\nfunc Example() {}\n",
+    "sdk/go/p/primitives_test.go": "package p\n\nimport (\n\t\"crypto/ecdsa\"\n\t\"crypto/ed25519\"\n\t\"crypto/rsa\"\n\t\"crypto/tls\"\n\t\"net\"\n\t\"net/http\"\n\t\"net/http/httptest\"\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestPrimitives(t *testing.T) {\n\t_ = httptest.NewServer(nil)\n\t_ = httptest.NewTLSServer(nil)\n\t_ = httptest.NewUnstartedServer(nil)\n\t_, _ = net.Listen(\"tcp\", \"\")\n\t_, _ = net.ListenTCP(\"tcp\", nil)\n\t_, _ = tls.Listen(\"tcp\", \"\", nil)\n\t_ = tls.NewListener(nil, nil)\n\t_ = http.Client{}\n\t_ = http.Transport{}\n\t_ = http.DefaultClient\n\t_ = http.DefaultTransport\n\tvar _ http.RoundTripper\n\tvar _ http.Response\n\t_, _, _ = ed25519.GenerateKey(nil)\n\t_ = ed25519.NewKeyFromSeed(nil)\n\tt.Setenv(\"A\", \"b\")\n\t_ = os.Setenv(\"A\", \"b\")\n\t_ = time.Now()\n\ttime.Sleep(0)\n\t_ = http.Server{}\n\t_ = httptest.Server{}\n\t_ = net.ListenConfig{}\n\t_, _ = ecdsa.GenerateKey(nil, nil)\n\t_, _ = rsa.GenerateKey(nil, 0)\n}\n\nfunc setenvOf(tb testing.TB) { tb.Setenv(\"A\", \"b\") }\n",
+    "sdk/go/internal/harness/harness.go": "package harness\n\n// NewThing is a stand-in for a harness constructor.\nvar NewThing = 1\n",
+    "sdk/go/internal/harness/primitives_test.go": "package harness\n\nimport (\n\t\"crypto/ecdsa\"\n\t\"crypto/ed25519\"\n\t\"crypto/rsa\"\n\t\"crypto/tls\"\n\t\"net\"\n\t\"net/http\"\n\t\"net/http/httptest\"\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestPrimitives(t *testing.T) {\n\t_ = httptest.NewServer(nil)\n\t_ = httptest.NewTLSServer(nil)\n\t_ = httptest.NewUnstartedServer(nil)\n\t_, _ = net.Listen(\"tcp\", \"\")\n\t_, _ = net.ListenTCP(\"tcp\", nil)\n\t_, _ = tls.Listen(\"tcp\", \"\", nil)\n\t_ = tls.NewListener(nil, nil)\n\t_ = http.Client{}\n\t_ = http.Transport{}\n\t_ = http.DefaultClient\n\t_ = http.DefaultTransport\n\tvar _ http.RoundTripper\n\tvar _ http.Response\n\t_, _, _ = ed25519.GenerateKey(nil)\n\t_ = ed25519.NewKeyFromSeed(nil)\n\tt.Setenv(\"A\", \"b\")\n\t_ = os.Setenv(\"A\", \"b\")\n\t_ = time.Now()\n\ttime.Sleep(0)\n\t_ = http.Server{}\n\t_ = httptest.Server{}\n\t_ = net.ListenConfig{}\n\t_, _ = ecdsa.GenerateKey(nil, nil)\n\t_, _ = rsa.GenerateKey(nil, 0)\n}\n\nfunc setenvOf(tb testing.TB) { tb.Setenv(\"A\", \"b\") }\n",
+    "sdk/go/p/ok_test.go": "package p\n\nimport (\n\t\"testing\"\n\n\t\"github.com/FORA-Protocol/protocol/sdk/go/internal/harness\"\n)\n\nfunc TestOK(t *testing.T) { _ = harness.NewThing }\n",
+    "sdk/go/p/imports_harness.go": "package p\n\nimport \"github.com/FORA-Protocol/protocol/sdk/go/internal/harness\"\n\nvar _ = harness.NewThing\n",
+    "sdk/go/resolvers/guardedclient_fromenv_internal_test.go": "package resolvers\n\nimport \"testing\"\n\nfunc TestSwitch(t *testing.T) {\n\tt.Setenv(\"SKIP_SSRF\", \"1\")\n}\n"
   },
   "findings": [
     {
@@ -125,6 +131,181 @@
       "pattern": "^os\\.Getenv$"
     },
     {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 17,
+      "column": 6,
+      "reported": "httptest.NewServer",
+      "pattern": "^httptest\\.NewServer$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 18,
+      "column": 6,
+      "reported": "httptest.NewTLSServer",
+      "pattern": "^httptest\\.NewTLSServer$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 19,
+      "column": 6,
+      "reported": "httptest.NewUnstartedServer",
+      "pattern": "^httptest\\.NewUnstartedServer$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 20,
+      "column": 9,
+      "reported": "net.Listen",
+      "pattern": "^net\\.Listen$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 21,
+      "column": 9,
+      "reported": "net.ListenTCP",
+      "pattern": "^net\\.ListenTCP$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 22,
+      "column": 9,
+      "reported": "tls.Listen",
+      "pattern": "^tls\\.Listen$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 23,
+      "column": 6,
+      "reported": "tls.NewListener",
+      "pattern": "^tls\\.NewListener$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 24,
+      "column": 6,
+      "reported": "http.Client",
+      "pattern": "^http\\.Client$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 25,
+      "column": 6,
+      "reported": "http.Transport",
+      "pattern": "^http\\.Transport$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 26,
+      "column": 6,
+      "reported": "http.DefaultClient",
+      "pattern": "^http\\.DefaultClient$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 27,
+      "column": 6,
+      "reported": "http.DefaultTransport",
+      "pattern": "^http\\.DefaultTransport$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 28,
+      "column": 8,
+      "reported": "http.RoundTripper",
+      "pattern": "^http\\.RoundTripper$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 29,
+      "column": 8,
+      "reported": "http.Response",
+      "pattern": "^http\\.Response$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 30,
+      "column": 12,
+      "reported": "ed25519.GenerateKey",
+      "pattern": "^ed25519\\.GenerateKey$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 31,
+      "column": 6,
+      "reported": "ed25519.NewKeyFromSeed",
+      "pattern": "^ed25519\\.NewKeyFromSeed$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 32,
+      "column": 2,
+      "reported": "t.Setenv",
+      "pattern": "^testing\\.T\\.Setenv$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 33,
+      "column": 6,
+      "reported": "os.Setenv",
+      "pattern": "^os\\.Setenv$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 34,
+      "column": 6,
+      "reported": "time.Now",
+      "pattern": "^time\\.Now$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 35,
+      "column": 2,
+      "reported": "time.Sleep",
+      "pattern": "^time\\.Sleep$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 36,
+      "column": 6,
+      "reported": "http.Server",
+      "pattern": "^http\\.Server$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 37,
+      "column": 6,
+      "reported": "httptest.Server",
+      "pattern": "^httptest\\.Server$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 38,
+      "column": 6,
+      "reported": "net.ListenConfig",
+      "pattern": "^net\\.ListenConfig$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 39,
+      "column": 9,
+      "reported": "ecdsa.GenerateKey",
+      "pattern": "^ecdsa\\.GenerateKey$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 40,
+      "column": 9,
+      "reported": "rsa.GenerateKey",
+      "pattern": "^rsa\\.GenerateKey$"
+    },
+    {
+      "path": "sdk/go/p/primitives_test.go",
+      "line": 43,
+      "column": 32,
+      "reported": "tb.Setenv",
+      "pattern": "^testing\\.TB\\.Setenv$"
+    },
+    {
       "path": "sdk/go/p/whole_example_test.go",
       "line": 5,
       "column": 13,
@@ -146,6 +327,197 @@
       "column": 18,
       "reported": "os.Getenv",
       "pattern": "^os\\.Getenv$"
+    }
+  ],
+  "exempt": [
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 17,
+      "column": 6,
+      "reported": "httptest.NewServer",
+      "pattern": "^httptest\\.NewServer$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 18,
+      "column": 6,
+      "reported": "httptest.NewTLSServer",
+      "pattern": "^httptest\\.NewTLSServer$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 19,
+      "column": 6,
+      "reported": "httptest.NewUnstartedServer",
+      "pattern": "^httptest\\.NewUnstartedServer$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 20,
+      "column": 9,
+      "reported": "net.Listen",
+      "pattern": "^net\\.Listen$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 21,
+      "column": 9,
+      "reported": "net.ListenTCP",
+      "pattern": "^net\\.ListenTCP$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 22,
+      "column": 9,
+      "reported": "tls.Listen",
+      "pattern": "^tls\\.Listen$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 23,
+      "column": 6,
+      "reported": "tls.NewListener",
+      "pattern": "^tls\\.NewListener$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 24,
+      "column": 6,
+      "reported": "http.Client",
+      "pattern": "^http\\.Client$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 25,
+      "column": 6,
+      "reported": "http.Transport",
+      "pattern": "^http\\.Transport$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 26,
+      "column": 6,
+      "reported": "http.DefaultClient",
+      "pattern": "^http\\.DefaultClient$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 27,
+      "column": 6,
+      "reported": "http.DefaultTransport",
+      "pattern": "^http\\.DefaultTransport$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 28,
+      "column": 8,
+      "reported": "http.RoundTripper",
+      "pattern": "^http\\.RoundTripper$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 29,
+      "column": 8,
+      "reported": "http.Response",
+      "pattern": "^http\\.Response$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 30,
+      "column": 12,
+      "reported": "ed25519.GenerateKey",
+      "pattern": "^ed25519\\.GenerateKey$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 31,
+      "column": 6,
+      "reported": "ed25519.NewKeyFromSeed",
+      "pattern": "^ed25519\\.NewKeyFromSeed$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 32,
+      "column": 2,
+      "reported": "t.Setenv",
+      "pattern": "^testing\\.T\\.Setenv$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 33,
+      "column": 6,
+      "reported": "os.Setenv",
+      "pattern": "^os\\.Setenv$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 34,
+      "column": 6,
+      "reported": "time.Now",
+      "pattern": "^time\\.Now$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 35,
+      "column": 2,
+      "reported": "time.Sleep",
+      "pattern": "^time\\.Sleep$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 36,
+      "column": 6,
+      "reported": "http.Server",
+      "pattern": "^http\\.Server$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 37,
+      "column": 6,
+      "reported": "httptest.Server",
+      "pattern": "^httptest\\.Server$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 38,
+      "column": 6,
+      "reported": "net.ListenConfig",
+      "pattern": "^net\\.ListenConfig$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 39,
+      "column": 9,
+      "reported": "ecdsa.GenerateKey",
+      "pattern": "^ecdsa\\.GenerateKey$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 40,
+      "column": 9,
+      "reported": "rsa.GenerateKey",
+      "pattern": "^rsa\\.GenerateKey$"
+    },
+    {
+      "path": "sdk/go/internal/harness/primitives_test.go",
+      "line": 43,
+      "column": 32,
+      "reported": "tb.Setenv",
+      "pattern": "^testing\\.TB\\.Setenv$"
+    },
+    {
+      "path": "sdk/go/resolvers/guardedclient_fromenv_internal_test.go",
+      "line": 6,
+      "column": 2,
+      "reported": "t.Setenv",
+      "pattern": "^testing\\.T\\.Setenv$"
+    }
+  ],
+  "depguard": [
+    {
+      "path": "sdk/go/p/imports_harness.go",
+      "line": 3,
+      "column": 8
     }
   ]
 }

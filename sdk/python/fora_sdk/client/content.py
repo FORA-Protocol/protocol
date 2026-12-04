@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import httpx
+from wire.models import RetrievalAuthFailureReason
 
 from fora_sdk._hostref import _BAD_ESCAPE
 from fora_sdk._jsondepth import _MAX_BODY_DEPTH, _raw_nesting_depth
@@ -329,7 +330,7 @@ def _typed_reason(token: str) -> Any:
         return retrieval_auth_failure_detail(
             _EDGE_ERROR_DOMAIN,
             f"delivery refused: {token}",
-            named,  # type: ignore[arg-type]
+            RetrievalAuthFailureReason(named),
         )
     except Exception:  # an unknown token is simply not one of ours
         return None

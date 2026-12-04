@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**The Python SDK's annotations match what its code accepts and returns (SDK API
+additions; no wire change).** The blocking clients' `__enter__` returns `Self`, so
+`with Client(...) as client` types `client` as the client, not as its base class, and
+`WBAKeyResolver.resolve` takes `keyid: str | None`, as the `KeyResolver` protocol
+declares: a missing keyid is an unknown key, as an empty one already was. No call that
+worked before changes. The repository now checks the Python code with two type checkers,
+mypy in `--strict` mode and ty, each held to zero findings.
+
 **Each SDK takes one trust parameter, and no SDK takes a proxy from the environment
 (SDK API additions; no wire change).** Go's `RootCAs` fields and `connect.WithRootCAs`,
 Python's `verify=` and TypeScript's `ca` replace the default certificate store (the
@@ -35,7 +43,9 @@ base under `SKIP_SSRF`) are now the SDK's own transport: `Proxy` is nil, and the
 connection-pool and timeout values are the ones net/http gives `http.DefaultTransport`,
 written out in the SDK instead of read from that global, `ForceAttemptHTTP2` included, so a
 guarded leg with no base of the caller's now offers HTTP/2 to a server that supports it, where it
-spoke HTTP/1.1 before. A change another package makes to
+spoke HTTP/1.1 before. The one exception is the signing transport's nil base: it is one transport
+shared by every such caller, so they share a connection pool, and it is built in `core`
+without a dialer, so it has no dial timeout of its own beyond the caller's context. A change another package makes to
 `http.DefaultTransport` (an `InsecureSkipVerify`, a root set, a proxy) no longer reaches any
 leg the SDK builds. The SDK's guarded default clients and `NewGuardedTransport(nil)`, on
 both of its paths, start from the same transport. A `Proxy` set on `ContentFetchOptions.BaseTransport`, on

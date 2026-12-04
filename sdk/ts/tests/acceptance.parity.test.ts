@@ -12,11 +12,12 @@
 // signature_hex byte-for-byte, not merely verify.
 //
 // RED until sdk/ts/src/acceptance.ts exists; the implement step adds it.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import acceptanceVectors from "../../go/helpers/testdata/acceptance-vectors.json";
 import { acceptancePayload, signOfferAcceptance, verifyOfferAcceptance } from "../src/acceptance.ts";
 import { expectTheRecordedSignatureVerifies, offerInput } from "./harness/acceptance.ts";
-import { importSigningKey, importVerifyKey } from "./harness/keys.ts";
+import { importVerifyKey } from "./harness/keys.ts";
+import { expect, test } from "./harness/test.ts";
 
 type AcceptanceVector = {
 	name: string;
@@ -36,7 +37,7 @@ describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical)"
 		vectors: AcceptanceVector[];
 	};
 
-	it("vector matrix is JCS-canonicalized and non-empty", () => {
+	test("vector matrix is JCS-canonicalized and non-empty", () => {
 		expect(doc.canonicalization).toBe("jcs");
 		expect(doc.vectors.length).toBeGreaterThan(0);
 	});
@@ -44,23 +45,23 @@ describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical)"
 	for (const v of doc.vectors) {
 		const input = offerInput(v);
 
-		it(`${v.name}: canonical payload equals the oracle JCS`, () => {
+		test(`${v.name}: canonical payload equals the oracle JCS`, () => {
 			const got = new TextDecoder().decode(acceptancePayload(input));
 			expect(got).toBe(v.canonical_jcs);
 		});
 
-		it(`${v.name}: TS signature is byte-identical to the Go oracle`, async () => {
-			const priv = await importSigningKey(v.seed_hex);
+		test(`${v.name}: TS signature is byte-identical to the Go oracle`, async ({ keys }) => {
+			const priv = (await keys.fromSeed(v.seed_hex)).private;
 			const sigHex = await signOfferAcceptance(input, priv);
 			expect(sigHex).toBe(v.signature_hex);
 		});
 
-		it(`${v.name}: oracle signature verifies through the TS face`, async () => {
+		test(`${v.name}: oracle signature verifies through the TS face`, async () => {
 			const pub = await importVerifyKey(v.pubkey_b64);
 			expect(await verifyOfferAcceptance(input, v.signature_hex, pub)).toBe(true);
 		});
 
-		it(`${v.name}: a tampered idempotency key fails verification`, async () => {
+		test(`${v.name}: a tampered idempotency key fails verification`, async () => {
 			const pub = await importVerifyKey(v.pubkey_b64);
 			const tampered = { ...input, idempotencyKey: `${input.idempotencyKey}-x` };
 			expect(await verifyOfferAcceptance(tampered, v.signature_hex, pub)).toBe(false);
@@ -74,27 +75,27 @@ describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical)"
 	// verifies over those bytes.
 	const refused = (acceptanceVectors as { refused: (AcceptanceVector & { empty: string })[] }).refused;
 
-	it("refused vectors cover each requester field", () => {
+	test("refused vectors cover each requester field", () => {
 		expect(refused.map((v) => v.empty).sort()).toEqual(["requester_domain", "requester_id"]);
 	});
 
 	for (const v of refused) {
 		const input = offerInput(v);
 
-		it(`${v.name}: an acceptance naming an empty requester is refused`, async () => {
+		test(`${v.name}: an acceptance naming an empty requester is refused`, async ({ keys }) => {
 			expect((v as Record<string, string>)[v.empty]).toBe("");
 			const pub = await importVerifyKey(v.pubkey_b64);
 			// The recorded signature is genuine over the recorded bytes, so the refusals
 			// below are about the empty requester, not about a bad signature.
 			await expectTheRecordedSignatureVerifies(v);
 			expect(() => acceptancePayload(input)).toThrow(/empty requester/);
-			const priv = await importSigningKey(v.seed_hex);
+			const priv = (await keys.fromSeed(v.seed_hex)).private;
 			await expect(signOfferAcceptance(input, priv)).rejects.toThrow(/empty requester/);
 			expect(await verifyOfferAcceptance(input, v.signature_hex, pub)).toBe(false);
 		});
 	}
 
-	it("an unsigned offer (empty offer_sig) is rejected fail-closed", () => {
+	test("an unsigned offer (empty offer_sig) is rejected fail-closed", () => {
 		expect(() =>
 			acceptancePayload({
 				offerSig: "",

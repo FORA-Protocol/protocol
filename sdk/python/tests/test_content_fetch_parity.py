@@ -18,19 +18,24 @@ rather than a divergence.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config, fetch_fails
+from harness.answers import Answer
 from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
 
-from fora_sdk.client.errors import CallErrorKind
+from fora_sdk.client.errors import CallError, CallErrorKind
+
+if TYPE_CHECKING:
+    from harness.clients import ClientFactory
+    from harness.faces import Face
+    from harness.peers import Peer
 
 _DOC = load_json(GO_RESOLVERS_TESTDATA / "content-fetch-vectors.json")
 _VECTORS = _DOC["vectors"]
 _URL_REFUSALS = _DOC["url_refusals"]
-#: The delivery URL each answered vector is fetched from.
-_ASSET = "https://edge.test/asset"
+#: The path each answered vector is fetched from, on the peer that answers it.
+_ASSET = "/asset"
 
 #: The Go failure classes this leg produces, and the shared kind each is spelled as.
 _FAILURE_KINDS = {
@@ -42,27 +47,31 @@ _FAILURE_KINDS = {
 }
 
 
-def _answer(vector: dict[str, Any]) -> Recorder:
+def _answer(vector: dict[str, Any]) -> Answer:
     headers = {"content-type": vector["content_type"]} if vector["content_type"] else {}
-    return Recorder.raw(vector["status"], vector["body"].encode(), headers)
+    return Answer.bytes(vector["body"].encode(), vector["status"], headers)
 
 
 def test_content_fetch_vector_set_nonempty() -> None:
     assert len(_VECTORS) > 0
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
-def test_fetch_returns_or_refuses_as_go_records(face: Face, vector: dict[str, Any]) -> None:
+def test_fetch_returns_or_refuses_as_go_records(
+    face: Face, peer: Peer, client: ClientFactory, vector: dict[str, Any]
+) -> None:
+    peer.answer(_answer(vector))
     if vector["ok"]:
-        content = face.run(face.client(agent_config(), _answer(vector)).fetch(_ASSET))
+        content = face.run(client(peer).fetch(peer.url_for(_ASSET)))
         assert content.body == vector["body"].encode()
         # The charset belongs to whoever decodes the bytes; the content carries the media
         # type alone, and a body with no usable header is labelled rather than sniffed.
         assert content.mime_type == vector["mime_type"]
         return
 
-    err = fetch_fails(face, _answer(vector), _ASSET)
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).fetch(peer.url_for(_ASSET)))
+    err = caught.value
     assert err.kind is _FAILURE_KINDS[vector["failure"]]
     # The empty token is the SDK declining to repeat what the publisher wrote.
     assert (err.reason or "") == vector["reason"]
@@ -77,13 +86,14 @@ def test_url_refusal_vector_set_nonempty() -> None:
 # VALUE's own permanent fault rather than a dial that did not happen. The three languages
 # each shipped a different answer here, in both directions — the rule is stated now rather
 # than left to whichever URL parser the language happens to ship, and this is where it is
-# held. No transport is injected: nothing on these paths reaches one.
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+# held. The client is built over a peer, and nothing on these paths reaches it.
 @pytest.mark.parametrize("vector", _URL_REFUSALS, ids=[v["name"] for v in _URL_REFUSALS])
 def test_a_url_the_leg_will_not_dial_is_classified_the_way_the_oracle_classifies_it(
-    face: Face, vector: dict[str, Any]
+    face: Face, peer: Peer, client: ClientFactory, vector: dict[str, Any]
 ) -> None:
-    err = fetch_fails(face, None, vector["url"])
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).fetch(vector["url"]))
+    err = caught.value
     assert err.kind is _FAILURE_KINDS[vector["failure"]]
     assert err.reason_of() == vector["reason_of"]
     # The refusal reaches a log, and a delivery URL's query is a live credential.

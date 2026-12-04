@@ -42,20 +42,44 @@ from typing import TYPE_CHECKING, Any
 import httpcore
 import httpx
 
+# Not httpcore.AnyIOBackend: httpcore defines that name twice, as the real class and as a
+# stub for a missing anyio, so a type checker cannot tell which one a subclass extends.
+# anyio is an httpx dependency, so the real class is always there.
+from httpcore._backends.anyio import AnyIOBackend
+
+from fora_sdk._trust import plain_client, tls_async_transport, tls_transport
 from fora_sdk.resolvers import _fetch, _ssrf
-from fora_sdk.resolvers._trust import plain_client, tls_async_transport, tls_transport
 
 if TYPE_CHECKING:
     import ssl
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
 
 _TIMEOUT_S = 10.0
+
+#: One ``getaddrinfo`` answer: family, type, proto, canonical name and the socket address.
+_AddrInfo = tuple[Any, Any, Any, Any, tuple[Any, ...]]
 
 # The two orthogonal env flags the ONE guarded-client factory reads. Both default
 # off (the guarded posture); an operator opts out of a guard by setting its flag.
 # Identical to the Go/TS SDK factories — no deployment-stack allow-list, no config error.
 _ENV_SKIP_SSRF = "SKIP_SSRF"  # truthy → drop the dial-time address guard
 _ENV_ALLOW_INSECURE = "ALLOW_INSECURE"  # truthy → permit plaintext http (else https-only)
+
+
+def _pinned_address(host: str, infos: Sequence[_AddrInfo]) -> str:
+    """The checked IP literal to dial, or the generic refusal.
+
+    Fails closed on an empty answer, on an address that is not an IP literal, and on a
+    MIXED public/reserved answer (the any-reserved rule): one reserved address refuses
+    the whole name.
+    """
+    addresses = [info[4][0] for info in infos]
+    literals = [a for a in addresses if isinstance(a, str)]
+    if not literals or len(literals) != len(addresses):
+        raise _ssrf.refusal(host)
+    if any(_ssrf.blocked_address(a) for a in literals):
+        raise _ssrf.refusal(host)
+    return literals[0]
 
 
 def _env_flag(name: str) -> bool:
@@ -110,10 +134,7 @@ class _GuardedBackend(httpcore.SyncBackend):
             # reaches here off an UNVERIFIED offer, and Offer.exchange puts no
             # per-label limit on it.
             raise _ssrf.refusal(host) from exc
-        if not infos or any(_ssrf.blocked_address(info[4][0]) for info in infos):
-            # Fail closed on a MIXED public/reserved answer too (any-reserved rule).
-            raise _ssrf.refusal(host)
-        pinned = infos[0][4][0]  # checked IP literal → no re-resolution at connect
+        pinned = _pinned_address(host, infos)  # checked IP literal → no re-resolution at connect
         return super().connect_tcp(pinned, port, timeout, local_address, socket_options)
 
 
@@ -217,7 +238,7 @@ def guarded_client(*, verify: ssl.SSLContext | None = None, **httpx_kwargs: Any)
     )
 
 
-class _AsyncGuardedBackend(httpcore.AnyIOBackend):
+class _AsyncGuardedBackend(AnyIOBackend):
     """Async twin of :class:`_GuardedBackend` — pins each dial to an SSRF-checked
     address on the asyncio event loop.
 
@@ -256,10 +277,7 @@ class _AsyncGuardedBackend(httpcore.AnyIOBackend):
             )
         except OSError as exc:  # OSError covers TimeoutError (asyncio.wait_for) too
             raise _ssrf.refusal(host) from exc
-        if not infos or any(_ssrf.blocked_address(info[4][0]) for info in infos):
-            # Fail closed on a MIXED public/reserved answer too (any-reserved rule).
-            raise _ssrf.refusal(host)
-        pinned = infos[0][4][0]  # checked IP literal → no re-resolution at connect
+        pinned = _pinned_address(host, infos)  # checked IP literal → no re-resolution at connect
         return await super().connect_tcp(pinned, port, timeout, local_address, socket_options)
 
 

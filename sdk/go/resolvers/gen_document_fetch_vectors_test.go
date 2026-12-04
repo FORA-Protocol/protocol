@@ -34,10 +34,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -132,21 +132,21 @@ func TestGenerateDocumentFetchVectors(t *testing.T) {
 	})
 }
 
-// readDocumentAnswer serves v's answer and reads it as v's read does.
+// readDocumentAnswer serves v's answer and reads it as v's read does, through the
+// client the readers build by default.
 func readDocumentAnswer(t *testing.T, v documentFetchVector) error {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if v.Location != "" {
-			w.Header().Set("Location", v.Location)
-		}
-		w.WriteHeader(v.Status)
-	}))
-	defer srv.Close()
+	peer := harness.NewPeer(t)
+	answer := harness.Bytes(nil).WithStatus(v.Status)
+	if v.Location != "" {
+		answer = answer.WithHeader("Location", v.Location)
+	}
+	peer.Answer(answer)
 	read := fetchDocument
 	if v.Read == "key_directory" {
 		read = fetchDocumentNoRedirect
 	}
-	_, err := read(context.Background(), srv.Client(), srv.URL+"/document")
+	_, err := read(context.Background(), guardedClient(peer.Trust), peer.URL+"/document")
 	return err
 }
 

@@ -26,8 +26,16 @@ import json
 import os
 import re
 import sys
+from typing import Any
 
-from google.protobuf import descriptor_pb2
+from descriptor_names import (
+    enum_names_from_descriptor,
+    field_type_names_from_descriptor,
+    load_descriptor,
+)
+
+# A JSON value as json.load returns it: the schemas are walked and rebuilt as plain data.
+Json = Any
 
 WKT = {
     "Struct": {"type": "object", "additionalProperties": True},
@@ -41,69 +49,7 @@ WKT = {
 }
 
 
-def load_descriptor(desc_path):
-    """The compiled FileDescriptorSet, read once and shared by every reader below."""
-    fds = descriptor_pb2.FileDescriptorSet()
-    fds.ParseFromString(open(desc_path, "rb").read())
-    return fds
-
-
-# proto field types whose `type_name` names an enum or a message; a scalar has none.
-_FIELD_TYPE_ENUM = descriptor_pb2.FieldDescriptorProto.TYPE_ENUM
-_FIELD_TYPE_MESSAGE = descriptor_pb2.FieldDescriptorProto.TYPE_MESSAGE
-
-
-def field_type_names_from_descriptor(fds):
-    """message simple name -> {proto field name -> the field's enum/message simple name}.
-
-    A scalar field maps to "", which never matches a title. Keyed by SIMPLE name because
-    that is what the merged $defs uses; the contract's only nested message is the
-    synthetic ErrorDetail.MetadataEntry map entry, which has no schema of its own.
-    """
-    out = {}
-
-    def walk(msgs):
-        for m in msgs:
-            out[m.name] = {
-                f.name: (
-                    f.type_name.rsplit(".", 1)[-1]
-                    if f.type in (_FIELD_TYPE_ENUM, _FIELD_TYPE_MESSAGE)
-                    else ""
-                )
-                for f in m.field
-            }
-            walk(m.nested_type)
-
-    for f in fds.file:
-        if f.package in ("fora.v1", "fora.admin.v1"):
-            walk(f.message_type)
-    return out
-
-
-def enum_names_from_descriptor(fds):
-    """frozenset(value names, sans *_UNSPECIFIED) -> proto enum simple name."""
-    out = {}
-
-    def take(enums):
-        for e in enums:
-            vals = [v.name for v in e.value if not v.name.endswith("_UNSPECIFIED")]
-            if vals:
-                out[frozenset(vals)] = e.name
-
-    def walk_msgs(msgs):
-        for m in msgs:
-            take(m.enum_type)
-            walk_msgs(m.nested_type)
-
-    for f in fds.file:
-        if f.package not in ("fora.v1", "fora.admin.v1"):
-            continue
-        take(f.enum_type)
-        walk_msgs(f.message_type)
-    return out
-
-
-def title_is_type_derived(title, type_name):
+def title_is_type_derived(title: str, type_name: str) -> bool:
     """Whether protoschema derived this `title` from the field's TYPE rather than its comment.
 
     When a field's comment supplies no first paragraph, protoschema fills the title in
@@ -116,7 +62,7 @@ def title_is_type_derived(title, type_name):
     return bool(type_name) and title.replace(" ", "").lower() == type_name.lower()
 
 
-def carry_title(node, type_name):
+def carry_title(node: Json, type_name: str) -> Json:
     """Fold a comment-derived `title` into `description`; drop a type-derived one.
 
     protoschema splits a multi-paragraph proto comment: paragraph one becomes `title`
@@ -141,7 +87,7 @@ def carry_title(node, type_name):
     return out
 
 
-def resolve_property_titles(prop, type_name):
+def resolve_property_titles(prop: Json, type_name: str) -> Json:
     """Apply carry_title to one property, and to the `items` of a repeated one.
 
     A repeated field's element schema carries the SAME type name one level down, which
@@ -157,7 +103,7 @@ def resolve_property_titles(prop, type_name):
     return prop
 
 
-def resolve_titles(schema, msg_name, field_types):
+def resolve_titles(schema: Json, msg_name: str, field_types: dict[str, str]) -> Json:
     """Resolve every title in one message schema: the root's, then each property's.
 
     The root title is compared against the MESSAGE's own name, on the same rule — so
@@ -180,7 +126,7 @@ def resolve_titles(schema, msg_name, field_types):
     return schema
 
 
-def fix_string_null_default(o):
+def fix_string_null_default(o: Json) -> Json:
     """A proto `bytes` field renders as {type: string, pattern: <base64>, default: null}.
     A JSON-Schema string node must never carry a non-string default: its proto3 zero is
     "" (an empty base64 string, which the pattern accepts). Left as null, json-schema-to-zod
@@ -196,7 +142,7 @@ def fix_string_null_default(o):
     return o
 
 
-def open_messages(o):
+def open_messages(o: Json) -> Json:
     """protoschema's non-strict variant STILL closes every message object two ways,
     both of which defeat forward-compat (an unknown top-level field from a newer
     protocol version must be ACCEPTED and dropped, governed once by the WireModel
@@ -234,7 +180,7 @@ NUMERIC_STR_PATTERNS = {INT_STR_PATTERN, FLOAT_STR_PATTERN}
 NUMERIC_TYPES = ("integer", "number")
 
 
-def collapse_numeric_strings(o):
+def collapse_numeric_strings(o: Json) -> Json:
     """proto-JSON accepts a number as a JSON number OR a string (and emits int64 as a
     string, to protect JS from >2^53 precision loss), so protoc-gen-jsonschema models
     every numeric field as anyOf[{integer|number}, {string, pattern <numeric>}]. Collapse
@@ -269,7 +215,7 @@ def collapse_numeric_strings(o):
     return o
 
 
-def assert_no_surviving_titles(combined):
+def assert_no_surviving_titles(combined: Json) -> None:
     """Loud guard for resolve_titles. Every `title` must have been either CARRIED into
     its description (comment-derived) or dropped (type-derived) before the write.
 
@@ -284,9 +230,9 @@ def assert_no_surviving_titles(combined):
     because the blanket key-strip this replaced deleted Offer.title, ResourceEntry.title
     and UsageAsset.title from both clients outright.
     """
-    bad = []
+    bad: list[str] = []
 
-    def walk(node, path):
+    def walk(node: Json, path: str) -> None:
         if isinstance(node, dict):
             if isinstance(node.get("title"), str):
                 bad.append(path)
@@ -304,7 +250,7 @@ def assert_no_surviving_titles(combined):
         )
 
 
-def assert_no_numeric_string_arms(combined):
+def assert_no_numeric_string_arms(combined: Json) -> None:
     """Loud guard for the collapse above. A surviving anyOf that pairs a numeric arm with
     a plain string arm means the field's bound (minimum/maximum) rides on ONE arm only:
     the generated clients accept an out-of-range value in proto-JSON's string form while
@@ -316,9 +262,9 @@ def assert_no_numeric_string_arms(combined):
     fields — standalone {type: string, pattern: <decimal>} nodes, not anyOf arms — are
     never touched. Enum unions legitimately pair an integer with a string, and always
     carry a $ref arm; they are exempt."""
-    bad = []
+    bad: list[str] = []
 
-    def walk(node, path):
+    def walk(node: Json, path: str) -> None:
         if isinstance(node, dict):
             aof = node.get("anyOf")
             if isinstance(aof, list):
@@ -343,7 +289,7 @@ def assert_no_numeric_string_arms(combined):
         )
 
 
-def close_enum_unions(o, enum_names):
+def close_enum_unions(o: Json, enum_names: set[str]) -> Json:
     """proto enum fields are emitted as anyOf[{$ref: Enum}, {type: integer}] to
     mirror proto-JSON's name-OR-number form. The open integer branch admits ANY
     int — including 0 (the UNSPECIFIED sentinel) and undefined values — which
@@ -389,7 +335,7 @@ def close_enum_unions(o, enum_names):
     return o
 
 
-def fix_refs(o):
+def fix_refs(o: Json) -> Json:
     if isinstance(o, dict):
         r = o.get("$ref")
         if isinstance(r, str):
@@ -410,7 +356,7 @@ def fix_refs(o):
     return o
 
 
-def mark_required(defs, required_fields):
+def mark_required(defs: Json, required_fields: Json) -> Json:
     """A field whose proto zero value is rejected by its own rule (enum not_in:[0],
     string min_len/non-empty pattern, numeric gte≥1, explicit required) is required
     on the wire, but protoschema leaves it optional. required_fields (from the Go
@@ -434,7 +380,7 @@ def mark_required(defs, required_fields):
     return defs
 
 
-def mark_unique(defs, unique_items):
+def mark_unique(defs: Json, unique_items: Json) -> Json:
     """A repeated field carrying (buf.validate.field).repeated.unique is a SET on the wire:
     Go protovalidate rejects a duplicate item. protoschema-plugins emits no `uniqueItems`
     keyword at all, so without this the rule reaches neither client while the proto declares
@@ -457,7 +403,7 @@ def mark_unique(defs, unique_items):
     return defs
 
 
-def mark_bytes_max_len(defs, bytes_max_len):
+def mark_bytes_max_len(defs: Json, bytes_max_len: Json) -> Json:
     """protoschema renders (buf.validate.field).bytes.max_len = n as a maxLength on the
     base64 string that counts the padding characters, which is not exact: 32768 bytes and
     32769 bytes both encode to 43692 characters, so a value one byte over the limit passes
@@ -478,40 +424,58 @@ def mark_bytes_max_len(defs, bytes_max_len):
     return defs
 
 
-def main(src_dir, desc_path, out_file, required_path=None, unique_path=None, bytes_path=None):
+PROTO_ENUM = re.compile(r"^[A-Z][A-Z0-9_]*$")  # proto enum value style
+
+
+def hoist_enums(
+    o: Json,
+    enum_name: dict[frozenset[str], str],
+    enum_defs: dict[str, Json],
+    unnamed: list[list[str]],
+) -> Json:
+    """Replace each inline proto enum value set with a $ref to a named enum in enum_defs.
+
+    A set with no name in the descriptor is left inline and recorded in unnamed.
+    """
+    if isinstance(o, dict):
+        vals = o.get("enum")
+        # Only hoist SCREAMING_SNAKE proto-enum value sets; leave non-proto string
+        # enums inline (e.g. the Infinity/-Infinity/NaN double-as-string set).
+        if (
+            isinstance(vals, list)
+            and vals
+            and all(isinstance(x, str) and PROTO_ENUM.match(x) for x in vals)
+        ):
+            clean = [v for v in vals if not v.endswith("_UNSPECIFIED")]
+            name = enum_name.get(frozenset(clean))
+            if name:
+                enum_defs.setdefault(name, {"type": "string", "enum": clean})
+                ref = {"$ref": "#/$defs/" + name}
+                if "description" in o:
+                    ref["description"] = o["description"]
+                return ref
+            unnamed.append(sorted(clean)[:3])
+        return {k: hoist_enums(v, enum_name, enum_defs, unnamed) for k, v in o.items()}
+    if isinstance(o, list):
+        return [hoist_enums(x, enum_name, enum_defs, unnamed) for x in o]
+    return o
+
+
+def main(
+    src_dir: str,
+    desc_path: str,
+    out_file: str,
+    required_path: str | None = None,
+    unique_path: str | None = None,
+    bytes_path: str | None = None,
+) -> None:
     fds = load_descriptor(desc_path)
     enum_name = enum_names_from_descriptor(fds)
     field_types = field_type_names_from_descriptor(fds)
-    enum_defs = {}  # name -> {"type":"string","enum":[...]}
-    unnamed = []
+    enum_defs: dict[str, Json] = {}  # name -> {"type":"string","enum":[...]}
+    unnamed: list[list[str]] = []
 
-    proto_enum = re.compile(r"^[A-Z][A-Z0-9_]*$")  # proto enum value style
-
-    def hoist_enums(o):
-        if isinstance(o, dict):
-            vals = o.get("enum")
-            # Only hoist SCREAMING_SNAKE proto-enum value sets; leave non-proto string
-            # enums inline (e.g. the Infinity/-Infinity/NaN double-as-string set).
-            if (
-                isinstance(vals, list)
-                and vals
-                and all(isinstance(x, str) and proto_enum.match(x) for x in vals)
-            ):
-                clean = [v for v in vals if not v.endswith("_UNSPECIFIED")]
-                name = enum_name.get(frozenset(clean))
-                if name:
-                    enum_defs.setdefault(name, {"type": "string", "enum": clean})
-                    ref = {"$ref": "#/$defs/" + name}
-                    if "description" in o:
-                        ref["description"] = o["description"]
-                    return ref
-                unnamed.append(sorted(clean)[:3])
-            return {k: hoist_enums(v) for k, v in o.items()}
-        if isinstance(o, list):
-            return [hoist_enums(x) for x in o]
-        return o
-
-    defs = {}
+    defs: dict[str, Json] = {}
     # sorted() so the $defs order — and therefore the generated class order — is
     # deterministic across machines (glob order is filesystem-dependent: macOS vs CI).
     # The `.schema.json` variant carries the proto (snake_case) field names as primary
@@ -546,7 +510,9 @@ def main(src_dir, desc_path, out_file, required_path=None, unique_path=None, byt
         d.pop("$schema", None)
         defs[name] = d
     defs = fix_string_null_default(
-        open_messages(collapse_numeric_strings(hoist_enums(fix_refs(defs))))
+        open_messages(
+            collapse_numeric_strings(hoist_enums(fix_refs(defs), enum_name, enum_defs, unnamed))
+        )
     )
     # hoist_enums has now populated enum_defs, so their names are known; close the
     # open name-OR-integer enum unions down to the closed string enum.

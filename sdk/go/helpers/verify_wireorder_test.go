@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 // wireOrderSignedRequest hand-rolls a cryptographically valid signature whose
@@ -25,10 +25,7 @@ import (
 // tag;keyid;alg;expires;created over the full FORA RPC covered set.
 func wireOrderSignedRequest(t *testing.T, body []byte) (*http.Request, ed25519.PublicKey) {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	priv, pub := harness.Key(t, "helpers/wireOrderSignedRequest/1").Pair()
 	req, err := http.NewRequest(
 		http.MethodPost,
 		"https://exchange.example/fora.v1.ExchangeService/Execute",
@@ -44,7 +41,7 @@ func wireOrderSignedRequest(t *testing.T, body []byte) (*http.Request, ed25519.P
 	// Foreign param order: tag;keyid;alg;expires;created (NOT this SDK's order).
 	inner := fmt.Sprintf(
 		`("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");tag="web-bot-auth";keyid=%q;alg=%q;expires=%d;created=%d`,
-		vectorio.AgentKeyID,
+		harness.AgentKeyID,
 		helpers.AlgEd25519,
 		tExpires,
 		tCreated,
@@ -74,7 +71,7 @@ func TestVerifyRequest_honorsWireParamOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyRequest must honor the wire param order (RFC 9421 §2.5 verbatim inner); got %v", err)
 	}
-	if vr.KeyID != vectorio.AgentKeyID || vr.Created != tCreated || vr.Expires != tExpires {
+	if vr.KeyID != harness.AgentKeyID || vr.Created != tCreated || vr.Expires != tExpires {
 		t.Errorf("verified metadata mismatch: keyid=%q created=%d expires=%d", vr.KeyID, vr.Created, vr.Expires)
 	}
 }

@@ -10,10 +10,11 @@
 //
 // sdk/ts/src/thumbprint.ts started as the edge worker's implementation, and these
 // assertions were written before the move.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/thumbprint-vectors.json";
 import { thumbprint } from "../src/thumbprint.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
+import { expect, test } from "./harness/test.ts";
 
 type ThumbVector = { public_key_b64url: string; thumbprint: string };
 type ThumbVectorsFile = { vectors: ThumbVector[] };
@@ -21,12 +22,12 @@ type ThumbVectorsFile = { vectors: ThumbVector[] };
 describe("sdk/ts thumbprint matches the sdk/go oracle vectors", () => {
 	const vectors = (vectorsFile as ThumbVectorsFile).vectors;
 
-	it("vector file is non-empty", () => {
+	test("vector file is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
 	for (const v of vectors) {
-		it(`thumbprint(${v.public_key_b64url}) === ${v.thumbprint}`, async () => {
+		test(`thumbprint(${v.public_key_b64url}) === ${v.thumbprint}`, async () => {
 			const pub = b64urlToBytes(v.public_key_b64url);
 			expect(pub.length).toBe(32);
 			const got = await thumbprint(pub);

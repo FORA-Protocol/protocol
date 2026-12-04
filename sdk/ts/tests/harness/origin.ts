@@ -1,20 +1,19 @@
-// A real in-process origin for the resolver suites, and the keys and documents it serves.
+// The keys and documents the resolver suites serve.
 
 import { WBAFileSchema } from "../../../../gen/ts/wire/schemas.ts";
 import { type DirectoryResponseSigner, signDirectoryResponse } from "../../core/directory-response.ts";
 import { MANIFEST_MEDIA_TYPE, WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH } from "../../resolvers/documents.ts";
-import type { FetchLike } from "../../resolvers/fetch.ts";
-import { createWBAKeyResolver, type WBAKeyResolver, type WBAKeyResolverOptions } from "../../resolvers/wba.ts";
+import { SsrfBlockedError } from "../../resolvers/http.ts";
 import { encodeBase64Url } from "../../src/base64url.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../../src/wire.ts";
-import { type Settled, settle } from "./client.ts";
-import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
-import { countConnections, fetchAnswering, JSON_TYPE, listenLoopback, requestPath } from "./loopback.ts";
-import { fixedClock } from "./requests.ts";
+import { Answer } from "./answers.ts";
+import type { Ed25519Identity, KeyPair } from "./keys.ts";
+import type { CastName } from "./peer-material.ts";
+import { bind, Peer, type Responder } from "./peers.ts";
 
-// Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
-// WellKnownPath. The JWKS key doc sits apart from the endpoint manifest so the key
-// face (fixed URL) and endpoint face (host-keyed fora.json) never collide.
+// Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and WellKnownPath.
+// The JWKS key doc sits apart from the endpoint manifest so the key face (fixed URL)
+// and endpoint face (host-keyed fora.json) never collide.
 export const REVOCATION_PATH = "/.well-known/fora-key-revocations.json";
 export const JWKS_PATH = "/keys.json";
 
@@ -37,15 +36,9 @@ function register({ keyPair, pub, thumbprint }: Ed25519Identity): TestKey {
 	return key;
 }
 
-/** Mint a fresh Ed25519 key and register it. */
-export async function makeKey(): Promise<TestKey> {
-	return register(await ed25519Identity());
-}
-
-/** Register the key a 32-byte Ed25519 seed derives, for a directory another oracle
- * minted from a fixed seed. */
-export async function registerSeed(seed: Uint8Array): Promise<TestKey> {
-	return register(await ed25519Identity(seed));
+/** Register `key`, so a directory listing it is served signed by it. */
+export function registerKey(key: KeyPair): void {
+	register(key);
 }
 
 // The response-signature window: wide enough to contain every injected test clock.
@@ -159,154 +152,6 @@ export function manifestJson(
 /** The headers a manifest is served with: the SDK's manifest media type. */
 export const MANIFEST_HEADERS: Readonly<Record<string, string>> = { "content-type": MANIFEST_MEDIA_TYPE };
 
-/** A fetch that answers every request with the manifest manifestJson renders for `endpoint`
- * and `ver`, under MANIFEST_HEADERS. */
-export function manifestFetch(endpoint?: string, ver: string | null = WellKnownManifestVersion): FetchLike {
-	return fetchAnswering(200, manifestJson(endpoint, ver), MANIFEST_HEADERS).fetch;
-}
-
-interface OriginState {
-	wba?: string;
-	wbaSignedBy?: readonly string[] | undefined;
-	wbaStatus: number;
-	wbaHits: number;
-	rev?: string;
-	jwks?: string;
-	jwksStatus: number;
-	jwksHits: number;
-	manifest?: string;
-	manifestStatus: number;
-	manifestHits: number;
-}
-
-/** A real in-process origin serving the WBA directory, revocation snapshot,
- * JWKS key doc, and fora.json manifest. Each doc is independently settable so a
- * test can rotate keys, publish a new revocation snapshot, or force a 500. */
-export interface Origin {
-	url: string;
-	host: string;
-	/** Serve `body` as the key directory, signed by every listed registered key, or only
-	 * by those whose `x` is in `signedBy`. */
-	setWBA(body: string, signedBy?: readonly string[]): void;
-	setWBAStatus(code: number): void;
-	wbaHits(): number;
-	setRevocation(body: string): void;
-	setJwks(body: string): void;
-	setJwksStatus(code: number): void;
-	jwksHits(): number;
-	setManifest(body: string): void;
-	setManifestStatus(code: number): void;
-	manifestHits(): number;
-	/** How many TCP connections the origin has accepted. A refusal before the dial makes
-	 * none, so this, not a request count, tells a refused fetch from one that reached the
-	 * origin and then failed (on a TLS handshake, say). */
-	connections(): number;
-	revocationURL(): string;
-	close(): Promise<void>;
-}
-
-function route(state: OriginState, path: string): { code: number; body: string } | undefined {
-	if (path === WBA_DIRECTORY_PATH) {
-		state.wbaHits += 1;
-		if (state.wbaStatus !== 0) return { code: state.wbaStatus, body: "" };
-		if (state.wba === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.wba };
-	}
-	if (path === REVOCATION_PATH) {
-		if (state.rev === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.rev };
-	}
-	if (path === JWKS_PATH) {
-		state.jwksHits += 1;
-		if (state.jwksStatus !== 0) return { code: state.jwksStatus, body: "" };
-		if (state.jwks === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.jwks };
-	}
-	if (path === WellKnownPath) {
-		state.manifestHits += 1;
-		if (state.manifestStatus !== 0) return { code: state.manifestStatus, body: "" };
-		if (state.manifest === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.manifest };
-	}
-	return undefined;
-}
-
-/** Start a real origin on 127.0.0.1:0. */
-export async function startOrigin(): Promise<Origin> {
-	const state: OriginState = {
-		wbaStatus: 0,
-		wbaHits: 0,
-		jwksStatus: 0,
-		jwksHits: 0,
-		manifestStatus: 0,
-		manifestHits: 0,
-	};
-	const { server, host, url, stop } = await listenLoopback((req, res) => {
-		const path = requestPath(req);
-		const hit = route(state, path);
-		if (hit === undefined) {
-			res.writeHead(404);
-			res.end();
-			return;
-		}
-		if (path !== WBA_DIRECTORY_PATH || hit.code !== 200) {
-			res.writeHead(hit.code, JSON_TYPE);
-			res.end(hit.body);
-			return;
-		}
-		void signedDirectoryHeaders(req.headers.host ?? "", hit.body, state.wbaSignedBy).then((headers) => {
-			res.writeHead(200, headers);
-			res.end(hit.body);
-		});
-	});
-	const connections = countConnections(server);
-	return {
-		url,
-		host,
-		setWBA: (b, signedBy) => {
-			state.wba = b;
-			state.wbaSignedBy = signedBy;
-		},
-		setWBAStatus: (c) => {
-			state.wbaStatus = c;
-		},
-		wbaHits: () => state.wbaHits,
-		setRevocation: (b) => {
-			state.rev = b;
-		},
-		setJwks: (b) => {
-			state.jwks = b;
-		},
-		setJwksStatus: (c) => {
-			state.jwksStatus = c;
-		},
-		jwksHits: () => state.jwksHits,
-		setManifest: (b) => {
-			state.manifest = b;
-		},
-		setManifestStatus: (c) => {
-			state.manifestStatus = c;
-		},
-		manifestHits: () => state.manifestHits,
-		connections,
-		revocationURL: () => url + REVOCATION_PATH,
-		close: stop,
-	};
-}
-
-/** Drives `run` against a fresh origin, closed once the call has settled, and reports what
- * the call came to and how many connections the origin accepted. */
-export async function atOrigin<T>(
-	run: (origin: Origin) => Promise<T>,
-): Promise<{ outcome: Settled<T>; connections: number }> {
-	const origin = await startOrigin();
-	try {
-		return { outcome: await settle(() => run(origin)), connections: origin.connections() };
-	} finally {
-		await origin.close();
-	}
-}
-
 // Time constants shared by the suites. The anchor sits well inside the validity
 // windows the active-key builders emit.
 export const HOUR_MS = 3_600_000;
@@ -317,35 +162,26 @@ export function iso(ms: number): string {
 	return new Date(ms).toISOString();
 }
 
-/** The unguarded transport the integration suites inject to reach the in-process
- * 127.0.0.1 origin. The SDK's DEFAULT transport is now SSRF-guarded (it refuses
- * loopback / private targets — see resolvers/ssrf.ts), which is exactly the
- * pre-auth SSRF lever these faces close. A test origin is loopback, so — like
- * the Go oracle's tests, which inject an httptest client — the suites inject
- * this bare global-fetch transport as the escape hatch, keeping the guard on the
- * production default while still exercising the resolver logic against a real
- * server. It is a REAL fetch, never a mock; only the clock/poll seams are stubbed. */
-export const loopbackFetch = (url: string): Promise<{ status: number; text(): Promise<string> }> =>
-	fetch(url) as unknown as Promise<{ status: number; text(): Promise<string> }>;
-
-/** A real fetch for the WBA key resolver, which always requests a directory over
- * https: a bare host is prefixed with https:// and there is no option to fetch an https
- * origin any other way. The in-process origins listen in plaintext, so this routes an
- * https request for a 127.0.0.1 origin to that origin's plaintext listener, leaving the
- * host (and so the response signatures' @authority) unchanged. Every other URL is
- * fetched as given. A redirect: "manual" request is passed on, so the global fetch
- * answers a 3xx itself. Only the test dials plaintext; the resolver never builds an
- * http URL for an https reference. */
-export const httpsToLoopback: FetchLike = (url, init) =>
-	fetch(
-		url.replace(/^https:\/\/127\.0\.0\.1:/, "http://127.0.0.1:"),
-		init?.redirect === "manual" ? { redirect: "manual" } : {},
-	);
-
-/** A WBA key resolver over httpsToLoopback whose clock reads ANCHOR_MS, with `opts`
- * on top. */
-export function anchoredResolver(opts: Partial<WBAKeyResolverOptions> = {}): WBAKeyResolver {
-	return createWBAKeyResolver({ fetch: httpsToLoopback, now: fixedClock(ANCHOR_MS), ...opts });
+/** A served body that yields `first`, when given, and then never another chunk, recording
+ * whether its reader cancelled it: what a document read meets from an origin that stops
+ * sending, before or after its first bytes. */
+export function stalledBody(first?: Uint8Array): { stream: ReadableStream<Uint8Array>; cancelled: () => boolean } {
+	let cancelled = false;
+	let sent = false;
+	const stream = new ReadableStream<Uint8Array>({
+		pull(controller) {
+			if (first !== undefined && !sent) {
+				sent = true;
+				controller.enqueue(first);
+				return;
+			}
+			return new Promise<void>(() => undefined);
+		},
+		cancel() {
+			cancelled = true;
+		},
+	});
+	return { stream, cancelled: () => cancelled };
 }
 
 // Parsed-WBAFile builders. These mirror the inline helpers the active-key
@@ -376,7 +212,101 @@ export function expiredJwk(x: string): Record<string, unknown> {
 	return wbaJwk(x, iso(ANCHOR_MS - 2 * HOUR_MS), iso(ANCHOR_MS - HOUR_MS));
 }
 
+/** The first error in `err`'s cause chain, `err` included, that `match` accepts, or
+ * undefined. The chain follows `cause` while it holds an Error, and stops at a link it
+ * has seen, so a cycle ends it: the rule of Python's `caused_by`
+ * (sdk/python/tests/resolvers_harness.py). */
+export function causedBy(err: unknown, match: (e: Error) => boolean): Error | undefined {
+	const seen = new Set<Error>();
+	for (let e: unknown = err; e instanceof Error && !seen.has(e); e = e.cause) {
+		if (match(e)) return e;
+		seen.add(e);
+	}
+	return undefined;
+}
+
+/** The guard's refusal, as the delivery leg keeps it: that leg redacts its cause to a plain
+ * Error carrying the message alone, because a delivery URL holds a credential. */
+const GUARD_REFUSAL = /^SSRF guard: refusing to dial /;
+
+/** Reports whether `err`, or an error in its cause chain, is the guard's refusal. */
+export function refusedByGuard(err: unknown): boolean {
+	return causedBy(err, (e) => e instanceof SsrfBlockedError || GUARD_REFUSAL.test(e.message)) !== undefined;
+}
+
 /** A long-window JWK member: active at ANCHOR with a far `not_after` (ANCHOR+1000h). */
 export function longJwk(x: string): Record<string, unknown> {
 	return wbaJwk(x, iso(ANCHOR_MS - HOUR_MS), iso(ANCHOR_MS + 1000 * HOUR_MS));
+}
+
+/** The parsed Web Bot Auth directory listing `keys`, each as `member` builds it (valid at ANCHOR
+ * by default), with the revocation list's URL when given. The keys are registered, so an Origin
+ * signs the directory it serves with them. */
+export function wbaDirectory(
+	keys: readonly KeyPair[],
+	revocationUrl?: string,
+	member: (x: string) => Record<string, unknown> = activeJwk,
+): Record<string, unknown> {
+	const members = keys.map((k) => {
+		register(k);
+		return member(encodeBase64Url(k.pub));
+	});
+	return JSON.parse(wbaFileJson(members, revocationUrl)) as Record<string, unknown>;
+}
+
+/** The parsed JWKS key document of `entries`. */
+export function jwks(entries: Record<string, unknown>[]): Record<string, unknown> {
+	return JSON.parse(jwksKeyDocJson(entries)) as Record<string, unknown>;
+}
+
+/** The parsed revocation list. */
+export function revocations(asOf: string, revoked: string[]): Record<string, unknown> {
+	return JSON.parse(revocationJson(asOf, revoked)) as Record<string, unknown>;
+}
+
+/** The parsed manifest of an Exchange at `endpoint`. */
+export function manifest(endpoint?: string, ver: string | null = WellKnownManifestVersion): Record<string, unknown> {
+	return JSON.parse(manifestJson(endpoint, ver)) as Record<string, unknown>;
+}
+
+/** A document the Origin serves: its value, or an Answer to serve a malformed one. */
+type Doc = Record<string, unknown> | Answer | Responder;
+
+/** A peer that serves the well-known documents (ADR-005 `origin`). */
+export class Origin extends Peer {
+	static async startOrigin(name: CastName = "publisher"): Promise<Origin> {
+		return new Origin(await bind(name));
+	}
+
+	private serve(path: string, doc: Doc, headers: Record<string, string>): this {
+		const served = doc instanceof Answer || typeof doc === "function" ? doc : Answer.json(doc, 200, headers);
+		this.route(path, served);
+		return this;
+	}
+
+	/** Serves the key directory, its response signed by every listed key a builder registered, or
+	 * only by those whose `x` is in `signedBy` (none, for an unsigned response). */
+	directory(doc: Doc, signedBy?: readonly string[]): this {
+		if (doc instanceof Answer || typeof doc === "function") return this.serve(WBA_DIRECTORY_PATH, doc, {});
+		const body = JSON.stringify(doc);
+		this.route(WBA_DIRECTORY_PATH, async (req) =>
+			Answer.bytes(body, 200, await signedDirectoryHeaders(req.header("host") ?? this.host, body, signedBy)),
+		);
+		return this;
+	}
+
+	/** Serves the endpoint manifest at the well-known path. */
+	manifest(doc: Doc): this {
+		return this.serve(WellKnownPath, doc, MANIFEST_HEADERS);
+	}
+
+	/** Serves the revocation list. */
+	revocations(doc: Doc): this {
+		return this.serve(REVOCATION_PATH, doc, {});
+	}
+
+	/** Serves the JWKS key document. */
+	jwks(doc: Doc): this {
+		return this.serve(JWKS_PATH, doc, {});
+	}
 }

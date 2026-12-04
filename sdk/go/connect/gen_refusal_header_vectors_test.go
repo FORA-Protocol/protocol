@@ -31,7 +31,6 @@ package connect_test
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -176,8 +175,7 @@ func refusalHeaderFailure(t *testing.T, v refusalHeaderVector) *foraconnect.Call
 	for _, h := range v.Headers {
 		lines = append(lines, fieldLine{h[0], h[1]})
 	}
-	srv := httptest.NewServer(refusalHandler(v.Status, v.ContentType, v.Body, lines...))
-	defer srv.Close()
+	srv := refusalAnswer(t, v.Status, v.ContentType, v.Body, lines...)
 
 	ctx := context.Background()
 	switch v.Leg {
@@ -186,9 +184,9 @@ func refusalHeaderFailure(t *testing.T, v refusalHeaderVector) *foraconnect.Call
 		if v.Strict {
 			opts = append(opts, foraconnect.WithStrictDecoding())
 		}
-		return callErrorFrom(t, discoverError(ctx, srv.URL, opts...))
+		return callErrorFrom(t, discoverError(ctx, srv, opts...))
 	case "content":
-		_, err := signedContentClient(t).Fetch(ctx, srv.URL+"/doc?agent_id=tp")
+		_, err := newSigningFixture(t).fetchClient(srv).Fetch(ctx, srv.URL+"/doc?agent_id=tp")
 		return callErrorFrom(t, err)
 	}
 	t.Fatalf("%s: unknown leg %q", v.Name, v.Leg)

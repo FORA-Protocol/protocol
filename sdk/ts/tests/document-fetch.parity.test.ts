@@ -11,12 +11,15 @@
 // otherwise. Each failure is also checked for what every vector shares: it is a
 // DirectoryUnavailable and never an UnknownKey, and it never carries the Location the
 // server chose.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/document-fetch-vectors.json";
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused, UnknownKey } from "../resolvers/errors.ts";
-import { type FetchLike, fetchDocument } from "../resolvers/fetch.ts";
+import { fetchDocument } from "../resolvers/fetch.ts";
+import { Answer } from "./harness/answers.ts";
 import { rejection } from "./harness/client.ts";
-import { fetchAnswering } from "./harness/loopback.ts";
+import type { OwnClient } from "./harness/clients.ts";
+import type { Peer } from "./harness/peers.ts";
+import { expect, test } from "./harness/test.ts";
 
 type DocumentFetchVector = {
 	name: string;
@@ -27,27 +30,25 @@ type DocumentFetchVector = {
 };
 const vectors = (vectorsFile as { vectors: DocumentFetchVector[] }).vectors;
 
-const URL_READ = "https://publisher.example/.well-known/http-message-signatures-directory";
+const READ_PATH = "/.well-known/http-message-signatures-directory";
 
-/** A fetch that answers the vector's status to every request, with its Location when it
- * carries one. */
-function answering(v: DocumentFetchVector): FetchLike {
-	return fetchAnswering(v.status, "", v.location !== "" ? { location: v.location } : {}).fetch;
-}
-
-function read(v: DocumentFetchVector): Promise<unknown> {
+/** The peer answers the vector's status to every request, with its Location when it carries
+ * one, and the read goes through a user's own fetch pointed at it. */
+function read(v: DocumentFetchVector, peer: Peer, own: OwnClient): Promise<unknown> {
 	expect(["key_directory", "document"]).toContain(v.read);
-	return rejection(fetchDocument(answering(v), URL_READ, { noRedirect: v.read === "key_directory" }));
+	peer.answer(Answer.bytes("", v.status, v.location !== "" ? { location: v.location } : {}));
+	return rejection(fetchDocument(own.fetch, peer.urlFor(READ_PATH), { noRedirect: v.read === "key_directory" }));
 }
 
 describe("document-fetch corpus", () => {
-	it("carries a control for each read", () => {
+	test("carries a control for each read", () => {
 		const reads = new Set(vectors.filter((v) => v.verdict === "ok").map((v) => v.read));
 		expect([...reads].sort()).toEqual(["document", "key_directory"]);
 	});
 
-	it.each(vectors.map((v) => [v.name, v] as const))("%s", async (_name, v) => {
-		const failure = await read(v);
+	test.for(vectors.map((v) => [v.name, v] as const))("%s", async ([_name, v], { peer, ownClient }) => {
+		const failure = await read(v, peer, ownClient(peer));
+		expect(peer.requests.length, "the read reached the peer").toBeGreaterThan(0);
 		if (v.verdict === "ok") {
 			expect(failure).toBeUndefined();
 			return;

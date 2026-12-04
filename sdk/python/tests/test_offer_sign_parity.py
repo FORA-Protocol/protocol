@@ -26,11 +26,13 @@ RED now for TWO expected reasons, both intended:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.corpus import GO_TESTDATA, load_json
-from harness.origin import make_key
+
+if TYPE_CHECKING:
+    from harness.keys import Keys
 
 # Reused, NOT reinvented: the verify-side canonical builder is the byte source of
 # truth (disease-scan ALLOWLIST #4). The sign face must produce the same bytes.
@@ -62,13 +64,14 @@ def test_offer_sign_matches_embedded_go_signature(vector: dict[str, Any]) -> Non
 
 
 @pytest.mark.parametrize("vector", _POSITIVE, ids=[v["name"] for v in _POSITIVE])
-def test_offer_sign_uses_the_same_canonical_bytes_as_verify(vector: dict[str, Any]) -> None:
+def test_offer_sign_uses_the_same_canonical_bytes_as_verify(
+    vector: dict[str, Any], keys: Keys
+) -> None:
     # The sign face must sign exactly canonical_offer_payload(offer) — no re-derived
     # canonicalization. Signing those bytes directly must reproduce the embedded sig.
-    seed = bytes.fromhex(str(vector["exchange_seed_hex"]))
     offer = vector["offer_json"]
     payload = canonical_offer_payload(offer)
-    direct = make_key(seed, register=False).sign(payload).hex()
+    direct = keys.from_seed(str(vector["exchange_seed_hex"])).sign(payload).hex()
     assert direct == str(offer["signature"])
 
 

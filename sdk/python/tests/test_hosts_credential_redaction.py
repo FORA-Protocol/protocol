@@ -20,11 +20,23 @@ the same property in their own words.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
-from harness.client import EXCHANGE_HOST, Recorder, manifest_client
+from harness.exchange import EXCHANGE_HOST
+from harness.origin import manifest
 
 from fora_sdk.hosts import host_anchored, host_of
-from fora_sdk.resolvers import EndpointRefusedError, WellKnownEndpointResolver
+from fora_sdk.resolvers import (
+    DirectoryUnavailableError,
+    EndpointRefusedError,
+    WellKnownEndpointResolver,
+)
+from fora_sdk.wire import WellKnownPath
+
+if TYPE_CHECKING:
+    from harness.origin import Origin
+    from harness.peers import Peer
 
 _SECRET = "s3cr3t"  # noqa: S105 - a test fixture, not a credential
 
@@ -60,10 +72,11 @@ _CREDENTIAL_REFS = [
 # still pass while the credential re-leaked. That is the regression this file exists
 # to prevent, so it is asserted where it would happen.
 @pytest.mark.parametrize("ref", _CREDENTIAL_REFS)
-def test_the_endpoint_rule_never_echoes_a_credential(ref: str) -> None:
-    r = WellKnownEndpointResolver(http=manifest_client(ref))
+def test_the_endpoint_rule_never_echoes_a_credential(ref: str, origin: Origin) -> None:
+    origin.manifest(manifest(endpoint=ref))
+    r = WellKnownEndpointResolver(verify=origin.trust)
     with pytest.raises(EndpointRefusedError) as caught:
-        r.resolve_endpoint(EXCHANGE_HOST)
+        r.resolve_endpoint(origin.host)
     assert _SECRET not in str(caught.value)
 
 
@@ -77,17 +90,18 @@ def test_the_exported_predicates_never_echo_a_credential(ref: str) -> None:
             assert _SECRET not in str(exc)
 
 
-def test_a_well_formed_credential_still_gets_the_rules_own_message() -> None:
+def test_a_well_formed_credential_still_gets_the_rules_own_message(origin: Origin) -> None:
     """Redaction must not flatten every refusal into one shape.
 
     A value that PARSES and carries userinfo is refused by the rule, and its message
     names the reason rather than the reference — which is what it did before, and
     what the parse-failure path was quietly bypassing.
     """
-    r = WellKnownEndpointResolver(http=manifest_client(f"https://u:{_SECRET}@{EXCHANGE_HOST}/v1"))
+    origin.manifest(manifest(endpoint=f"https://u:{_SECRET}@{EXCHANGE_HOST}/v1"))
+    r = WellKnownEndpointResolver(verify=origin.trust)
     with pytest.raises(EndpointRefusedError) as caught:
-        r.resolve_endpoint(EXCHANGE_HOST)
-    assert str(caught.value) == f"host='{EXCHANGE_HOST}' advertises an endpoint carrying userinfo"
+        r.resolve_endpoint(origin.host)
+    assert str(caught.value) == f"host='{origin.host}' advertises an endpoint carrying userinfo"
 
 
 # The SERVING HOST, not the advertised endpoint. Every case above feeds the
@@ -99,14 +113,18 @@ def test_a_well_formed_credential_still_gets_the_rules_own_message() -> None:
     "host",
     [f"user:{_SECRET}@{EXCHANGE_HOST}", f"u:{_SECRET}@{EXCHANGE_HOST}:8443"],
 )
-def test_a_credential_in_the_serving_host_is_not_echoed(host: str) -> None:
-    rec = Recorder({})
-    r = WellKnownEndpointResolver(http=rec.sync())
+def test_a_credential_in_the_serving_host_is_not_echoed(host: str, peer: Peer) -> None:
+    r = WellKnownEndpointResolver(verify=peer.trust)
     with pytest.raises(ValueError) as caught:
         r.resolve_endpoint(host)
     assert _SECRET not in str(caught.value)
     assert "not a bare host" in str(caught.value)
-    assert rec.seen == [], "refused before the network, so the transport is never reached"
+    assert peer.requests == [], "refused before the network, so the peer is never reached"
+    # The control: a bare host is fetched from this peer, so the empty list above is the
+    # refusal's doing and not a peer that records nothing.
+    with pytest.raises(DirectoryUnavailableError):
+        r.resolve_endpoint(peer.host)
+    assert peer.hits(WellKnownPath) == 1
 
 
 def test_an_at_sign_outside_the_authority_is_not_redacted() -> None:

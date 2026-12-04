@@ -27,9 +27,11 @@ sibling's use of the FUNCTION token vocabulary.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
-from harness.client import EXCHANGE_HOST, EXCHANGE_URL
-from harness.corpus import CONFORMANCE_CORPUS, load_json
+from harness.corpus import CONFORMANCE_CORPUS, load_rows
+from harness.exchange import EXCHANGE_HOST
 from harness.verbs import TERMS_DIGEST
 
 # Reference generated vocabulary tokens rather than string literals for the
@@ -41,7 +43,7 @@ from vocab.functiontokens import AI_INPUT, AI_TRAIN
 from fora_sdk import cross_field_rule_ids
 from fora_sdk.wire import ProtocolVersion, WellKnownManifestVersion
 
-_CASES = load_json(CONFORMANCE_CORPUS / "crossfield.json")
+_CASES = load_rows(CONFORMANCE_CORPUS / "crossfield.json")
 
 _EXPECTED_MESSAGES = {
     "GetAccountStatusResponse",
@@ -64,7 +66,7 @@ def test_crossfield_corpus_shape() -> None:
 
 
 @pytest.mark.parametrize("case", _CASES, ids=[c["id"] for c in _CASES])
-def test_crossfield_mutant_rejected_with_matching_rule_ids(case: dict[str, object]) -> None:
+def test_crossfield_mutant_rejected_with_matching_rule_ids(case: dict[str, Any]) -> None:
     assert case["valid"] is False, f"corpus case {case['id']} must be invalid"
 
     got = cross_field_rule_ids(str(case["message"]), case["json"])
@@ -280,7 +282,7 @@ _VALID_INSTANCES: list[dict[str, object]] = [
             "ver": WellKnownManifestVersion,
             "role": "ROLE_EXCHANGE",
             "domain": EXCHANGE_HOST,
-            "terms_uri": f"{EXCHANGE_URL}/terms",
+            "terms_uri": f"https://{EXCHANGE_HOST}/terms",
             "terms_digest": TERMS_DIGEST,
         },
     },
@@ -385,6 +387,6 @@ def test_the_composed_model_actually_refuses_a_corpus_mutant() -> None:
     _VALID_INSTANCES,
     ids=[str(i["name"]) for i in _VALID_INSTANCES],
 )
-def test_crossfield_does_not_over_reject_valid_instances(instance: dict[str, object]) -> None:
+def test_crossfield_does_not_over_reject_valid_instances(instance: dict[str, Any]) -> None:
     got = cross_field_rule_ids(str(instance["message"]), instance["json"])
     assert got == [], f"{instance['name']}: unexpected cross-field rule-ids {got}"

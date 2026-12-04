@@ -17,9 +17,12 @@ changes the window, the assertions below fail.
 
 from __future__ import annotations
 
-from harness.client import BROKER_URL, agent_signer
+from typing import TYPE_CHECKING
 
-_URL = f"{BROKER_URL}/fora.v1/Discover"
+if TYPE_CHECKING:
+    from harness.agent import Agent
+
+_URL = "https://broker.fora.test/fora.v1/Discover"
 _BODY = b'{"query":"x"}'
 # A fractional-second now: int(1_700_000_000.987) == 1_700_000_000.
 _NOW = 1_700_000_000.987
@@ -28,19 +31,19 @@ _EXPECT_CREATED = 1_700_000_000
 _EXPECT_EXPIRES = 1_700_000_300
 
 
-def _sign() -> dict[str, str]:
-    transport = agent_signer(now=lambda: _NOW, ttl_sec=_TTL)
+def _sign(agent: Agent) -> dict[str, str]:
+    transport = agent.signer(now=lambda: _NOW, ttl_sec=_TTL)
     # The nonce is random per signature; pin it so the bytes are comparable.
     transport._nonce = lambda: "AAECAwQFBgcICQoLDA0ODw"
     return transport.sign_outbound(method="POST", url=_URL, body=_BODY, authorization="").headers
 
 
-def test_signing_transport_truncates_created_in_signature_input() -> None:
-    headers = _sign()
+def test_signing_transport_truncates_created_in_signature_input(agent: Agent) -> None:
+    headers = _sign(agent)
     sig_input = headers["signature-input"]
     assert f"created={_EXPECT_CREATED}" in sig_input  # truncated, not .987
     assert f"expires={_EXPECT_EXPIRES}" in sig_input
 
 
-def test_signing_transport_byte_deterministic_for_fixed_seed_and_now() -> None:
-    assert _sign() == _sign()
+def test_signing_transport_byte_deterministic_for_fixed_seed_and_now(agent: Agent) -> None:
+    assert _sign(agent) == _sign(agent)

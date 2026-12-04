@@ -11,8 +11,7 @@
 //
 // Mirrors sdk/python/tests/test_wire_null_parity.py.
 
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
 import { parseWire } from "../../../gen/ts/wire/base.ts";
 import {
 	RateLimitInfoSchema,
@@ -21,6 +20,7 @@ import {
 } from "../../../gen/ts/wire/schemas.ts";
 import vectorsFile from "../../go/helpers/testdata/wire-null-vectors.json";
 import { ProtocolVersion } from "../src/wire.ts";
+import { expect, test } from "./harness/test.ts";
 
 interface WireNullVector {
 	name: string;
@@ -42,12 +42,12 @@ const schemaFor: Record<string, { safeParse: (v: unknown) => { success: boolean 
 };
 
 describe("the TypeScript wire policy reads what the wire may carry", () => {
-	it("vector set is not empty", () => {
+	test("vector set is not empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
 	for (const v of vectors) {
-		it(v.name, () => {
+		test(v.name, () => {
 			const schema = schemaFor[v.message];
 			expect(schema, `no schema wired for ${v.message}`).toBeDefined();
 			const parsed = parseWire<Record<string, unknown>>(schema as NonNullable<typeof schema>, v.wire_json);
@@ -59,7 +59,7 @@ describe("the TypeScript wire policy reads what the wire may carry", () => {
 	// that took the null and left the field holding anything at all; Go reads it as the
 	// field's default, and dropping the null is what lets the schema's own default supply
 	// exactly that.
-	it("a null on a defaulted field reads as that default, as it does in Go", () => {
+	test("a null on a defaulted field reads as that default, as it does in Go", () => {
 		const parsed = parseWire<{ keyid?: unknown }>(ResourceAttestationSchema, {
 			keyid: null,
 			verifier: "v.test",
@@ -70,7 +70,7 @@ describe("the TypeScript wire policy reads what the wire may carry", () => {
 
 	// The rule is about presence, not about permissiveness: a field the schema requires
 	// still refuses a null, which is what keeps this from being "accept anything".
-	it("but a null on a field the schema requires is still refused", () => {
+	test("but a null on a field the schema requires is still refused", () => {
 		expect(parseWire(ResourceResponseSchema, { ver: ProtocolVersion, exchange: null }).success).toBe(false);
 	});
 });

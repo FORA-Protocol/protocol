@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 const (
@@ -63,7 +63,7 @@ func signResolvedFixture(t *testing.T, body []byte, keyID, signatureAgent string
 
 func signFixture(t *testing.T, body []byte, mutate func(*http.Request)) (*http.Request, ed25519.PublicKey) {
 	t.Helper()
-	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
+	signer, pub, _ := mustSigner(t, harness.AgentKeyID)
 	req, err := http.NewRequest(
 		http.MethodPost,
 		"https://exchange.example/fora.v1.ExchangeService/Execute",
@@ -89,7 +89,7 @@ func TestVerifyRequest_roundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyRequest: %v", err)
 	}
-	if vr.KeyID != vectorio.AgentKeyID || vr.Algorithm != helpers.AlgEd25519 {
+	if vr.KeyID != harness.AgentKeyID || vr.Algorithm != helpers.AlgEd25519 {
 		t.Errorf("metadata = %q %q", vr.KeyID, vr.Algorithm)
 	}
 	if vr.Created != tCreated || vr.Expires != tExpires {
@@ -125,7 +125,7 @@ func TestVerifyRequest_tamperedBody(t *testing.T) {
 func TestVerifyRequest_wrongKey(t *testing.T) {
 	body := []byte("x")
 	req, _ := signFixture(t, body, nil)
-	otherPub, _, _ := ed25519.GenerateKey(nil)
+	_, otherPub := harness.Key(t, "helpers/TestVerifyRequest_wrongKey/1").Pair()
 	_, err := helpers.VerifyRequest(req, body, otherPub, helpers.VerifyOptions{Now: tNow})
 	if !errors.Is(err, helpers.ErrSignatureVerify) {
 		t.Errorf("err = %v, want ErrSignatureVerify", err)
@@ -195,7 +195,7 @@ func TestVerifyRequest_missingHeaders(t *testing.T) {
 	if err0 != nil {
 		t.Fatal(err0)
 	}
-	pub, _, _ := ed25519.GenerateKey(nil)
+	_, pub := harness.Key(t, "helpers/TestVerifyRequest_missingHeaders/1").Pair()
 	_, err := helpers.VerifyRequest(req, body, pub, helpers.VerifyOptions{Now: tNow})
 	if !errors.Is(err, helpers.ErrMissingSignatureInput) {
 		t.Errorf("err = %v, want ErrMissingSignatureInput", err)

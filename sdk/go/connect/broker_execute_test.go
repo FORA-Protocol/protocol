@@ -10,10 +10,7 @@ package connect_test
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,6 +25,7 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -65,25 +63,12 @@ func (b *relayBroker) received() *forav1.TransactionRequest {
 	return b.got
 }
 
-func serveBroker(t *testing.T, sig signingFixture, svc forav1connect.BrokerServiceHandler) *httptest.Server {
-	t.Helper()
-	path, h := foraserver.NewBrokerServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
-}
-
 // signedOfferAt mints an offer issued by exchange, priced in currency, signed by
 // that Exchange's key, and hands it over as a VerifiedOffer the way a verifier
 // that resolved that key would.
 func signedOfferAt(t *testing.T, id, exchange, currency string) core.VerifiedOffer {
 	t.Helper()
-	_, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	priv := harness.Key(t, "exchange-key-"+exchange).Private
 	offer := sampleOffer(id)
 	offer.Exchange = exchange
 	offer.Pricing = &forav1.Pricing{Rate: "1.25", Currency: currency}
@@ -94,11 +79,6 @@ func signedOfferAt(t *testing.T, id, exchange, currency string) core.VerifiedOff
 	offer.Signature = sigHex
 	offer.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
 	return core.RejectedOffer{Offer: offer}.Unsafe()
-}
-
-// brokerClient is a Broker client of srvURL built with sig's agent options, then extra.
-func brokerClient(srvURL string, sig signingFixture) *foraconnect.BrokerClient {
-	return foraconnect.NewBrokerClient(srvURL, sig.agentOptions()...)
 }
 
 // A purchase across two Exchanges is one request whose every item carries a
@@ -134,7 +114,7 @@ func TestBrokerExecute_RelaysAMixedBatchAndDecodesTheCombinedAnswer(t *testing.T
 	}}
 	srv := serveBroker(t, sig, origin)
 
-	resp, err := brokerClient(srv.URL, sig).Execute(context.Background(), offers,
+	resp, err := brokerClient(srv, sig).Execute(context.Background(), offers,
 		foraconnect.WithIdempotencyKey("relay-key"))
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -144,7 +124,7 @@ func TestBrokerExecute_RelaysAMixedBatchAndDecodesTheCombinedAnswer(t *testing.T
 	if got.GetVer() != helpers.ProtocolVersion || got.GetIdempotencyKey() != "relay-key" {
 		t.Errorf("envelope ver=%q key=%q", got.GetVer(), got.GetIdempotencyKey())
 	}
-	if !proto.Equal(got.GetRequester(), vectorio.Requester()) {
+	if !proto.Equal(got.GetRequester(), harness.Requester()) {
 		t.Errorf("requester = %+v, want the configured identity", got.GetRequester())
 	}
 	if len(got.GetItems()) != len(offers) {
@@ -203,7 +183,7 @@ func TestBrokerExecute_SingleOffer(t *testing.T) {
 	srv := serveBroker(t, sig, origin)
 
 	offer := signedOfferAt(t, "offer-one", "exchange-a.test", "USD")
-	if _, err := brokerClient(srv.URL, sig).Execute(context.Background(),
+	if _, err := brokerClient(srv, sig).Execute(context.Background(),
 		[]core.VerifiedOffer{offer}); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -222,7 +202,7 @@ func TestBrokerExecute_BrokerRefusalIsAnError(t *testing.T) {
 			forav1.RequestAuthFailureReason_REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID))
 	srv := serveBroker(t, sig, &relayBroker{refusal: refusal})
 
-	_, err := brokerClient(srv.URL, sig).Execute(context.Background(),
+	_, err := brokerClient(srv, sig).Execute(context.Background(),
 		[]core.VerifiedOffer{signedOfferAt(t, "offer-a", "exchange-a.test", "USD")})
 	detail, ok := foraconnect.ErrorDetailFrom(err)
 	if !ok || detail.GetRequestAuthFailure().GetReason() !=
@@ -238,7 +218,7 @@ func TestExecuteBatch_BuysSeveralOffersFromOneExchange(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingExecute{}
 	srv := serveExchange(t, sig, origin)
-	client := sig.agentClient(srv.URL)
+	client := sig.agentClient(srv)
 
 	same := []core.VerifiedOffer{
 		signedOfferAt(t, "offer-1", vectorio.ExchangeHost, "USD"),
@@ -265,7 +245,7 @@ func brokerSignatureAgentRefusal(t *testing.T, name, signatureAgent string) (pur
 	broker := &relayBroker{answer: &forav1.BrokerTransactionResponse{}}
 	c := purchaseRefusalCase{
 		name, "broker_execute",
-		&purchaseRequester{ID: vectorio.AgentRequesterID, Domain: vectorio.AgentHost}, true, signatureAgent,
+		&purchaseRequester{ID: harness.AgentRequesterID, Domain: harness.AgentHost}, true, signatureAgent,
 		[]*purchaseOffer{{OfferID: "offer-a", Exchange: "exchange-a.test", Signature: "sig"}},
 	}
 	_, err := foraconnect.NewBrokerClient(serveBroker(t, sig, broker).URL, purchaseClientOptions(sig, c)...).
@@ -283,7 +263,7 @@ func brokerSignatureAgentRefusal(t *testing.T, name, signatureAgent string) (pur
 // Python and TypeScript signers refuse any path as signature_agent_not_origin.
 func TestBrokerExecute_RefusesASignatureAgentThatIsNotAKeyDirectory(t *testing.T) {
 	v, err := brokerSignatureAgentRefusal(t, "broker_execute_signature_agent_not_key_directory",
-		"https://"+vectorio.AgentHost+"/")
+		"https://"+harness.AgentHost+"/")
 
 	if v.Outcome != "refused:signature_agent_not_key_directory" {
 		t.Errorf("outcome = %q, want refused:signature_agent_not_key_directory", v.Outcome)
@@ -299,7 +279,7 @@ func TestBrokerExecute_RefusesASignatureAgentWithCredentialsWithoutNamingThem(t 
 	for _, scheme := range []string{"https", "http"} {
 		t.Run(scheme, func(t *testing.T) {
 			v, err := brokerSignatureAgentRefusal(t, "broker_execute_signature_agent_credentials",
-				scheme+"://user:pw@"+vectorio.AgentHost)
+				scheme+"://user:pw@"+harness.AgentHost)
 
 			if v.Outcome != "refused:signature_agent_not_origin" {
 				t.Errorf("outcome = %q, want refused:signature_agent_not_origin", v.Outcome)

@@ -4,15 +4,13 @@ package resolvers
 // unexported constructor, so it is exercised from inside the package.
 
 import (
-	"context"
-	"crypto/tls"
-	"net"
+	"crypto/x509"
 	"net/http"
-	"net/http/httptest"
 	"net/netip"
-	"net/url"
-	"strings"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 // TestSSRFBlocked_ReservedRanges pins the reserved/non-public classification,
@@ -56,51 +54,51 @@ func TestSSRFBlocked_ReservedRanges(t *testing.T) {
 	}
 }
 
+// guardedWBAStatus GETs target through the WBA resolver's default client, whose only
+// roots are pool, and returns the final status, closing the body.
+func guardedWBAStatus(t *testing.T, pool *x509.CertPool, target string) (int, error) {
+	t.Helper()
+	return harness.Status(t, newGuardedWBAClient(pool), target)
+}
+
 // TestGuardedWBAClientBlocksLoopback: the default (caller-injected-none) client
 // must refuse to dial a loopback/private target. The WBA directory host is a
 // caller-supplied Signature-Agent fetched BEFORE the ed25519 check, so an
-// unguarded default is a pre-auth SSRF lever. httptest servers listen on
-// 127.0.0.1, so a successful GET here would prove the guard is absent.
+// unguarded default is a pre-auth SSRF lever. The blocked address is a loopback
+// server that counts the connections it is sent, so a successful GET here, or a
+// connection, would prove the guard is absent.
 func TestGuardedWBAClientBlocksLoopback(t *testing.T) {
-	origin := plaintextOKOrigin(t)
+	blocked := harness.NewBlocked(t)
 
-	_, err := GetStatusForTest(t, newGuardedWBAClient(nil), origin) // origin is http://127.0.0.1:<port>
-	if err == nil {
-		t.Fatal("guarded client dialed a loopback target — the SSRF guard did not fire")
-	}
-	if !strings.Contains(err.Error(), "SSRF guard") {
-		t.Fatalf("dial failed for the wrong reason (want SSRF guard): %v", err)
-	}
+	_, err := guardedWBAStatus(t, blocked.Trust, blocked.URL)
+	harness.RequireGuardRefusal(t, err, blocked)
 }
 
 // TestNewWBAKeyResolverDefaultsToGuardedClient: constructing without opts.HTTP
-// installs the guarded client (not http.DefaultClient), so the SSRF default is
-// on unless the caller opts out by injecting their own client.
+// installs the guarded client, so the SSRF default is on unless the caller opts out by
+// injecting their own client: a directory at a blocked address is refused by the guard
+// and never dialled.
 func TestNewWBAKeyResolverDefaultsToGuardedClient(t *testing.T) {
-	r := NewWBAKeyResolver(WBAKeyResolverOptions{})
-	if r.http == http.DefaultClient {
-		t.Fatal("WBAKeyResolver fell back to http.DefaultClient — the SSRF guard is bypassed by default")
-	}
-	if r.http == nil {
-		t.Fatal("WBAKeyResolver has no HTTP client")
-	}
+	blocked := harness.NewBlocked(t)
+	r := NewWBAKeyResolver(WBAKeyResolverOptions{RootCAs: blocked.Trust})
+
+	_, err := r.Resolve(helpers.WithSignatureAgent(t.Context(), blocked.URL), "thumbprint")
+	harness.RequireGuardRefusal(t, err, nil)
 }
 
 // TestNewWellKnownEndpointResolverDefaultsToGuardedClient: the endpoint resolver's
 // host is request-derived (a per-request Offer.exchange), so constructing without
 // opts.HTTP must install the SSRF-guarded client — a guarded client refuses a
-// loopback target, so a loopback GET through the default must fail with an SSRF
-// error (never reach the httptest origin).
+// loopback target, so a GET through the default must fail with an SSRF error (never
+// reach the blocked origin).
 func TestNewWellKnownEndpointResolverDefaultsToGuardedClient(t *testing.T) {
-	origin := plaintextOKOrigin(t)
-	u, _ := url.Parse(origin)
-	// Scheme "http" so the scheme guard is not the refuser; the ADDRESS guard must
-	// refuse the loopback host on its own.
-	t.Setenv("ALLOW_INSECURE", "true")
-	r := NewWellKnownEndpointResolver(WellKnownOptions{Scheme: "http"})
-	if _, err := r.ResolveEndpoint(t.Context(), u.Host); err == nil {
-		t.Fatal("endpoint resolver default reached a loopback target — it did not install the SSRF-guarded client")
-	}
+	blocked := harness.NewBlocked(t)
+	// The scheme is https, so the scheme guard is not the refuser; the ADDRESS guard
+	// must refuse the loopback host on its own.
+	r := NewWellKnownEndpointResolver(WellKnownOptions{RootCAs: blocked.Trust})
+
+	_, err := r.ResolveEndpoint(t.Context(), blocked.Host)
+	harness.RequireGuardRefusal(t, err, nil)
 }
 
 // TestSSRFGuardNilsProxy: a base transport carrying a Proxy would tunnel the dial
@@ -109,20 +107,14 @@ func TestNewWellKnownEndpointResolverDefaultsToGuardedClient(t *testing.T) {
 // client built over a proxied base still refuses a loopback (internal) target at
 // the dial seam rather than tunneling to the proxy.
 func TestSSRFGuardNilsProxy(t *testing.T) {
-	proxyURL, _ := url.Parse("http://127.0.0.1:9") // a proxy that must never be used
-	base := &http.Transport{Proxy: http.ProxyURL(proxyURL)}
-	guarded := SSRFGuard(base)
+	// A proxy that must never be used.
+	guarded := SSRFGuard(harness.GuardedBase(t, harness.BaseProxy("http://127.0.0.1:9")))
 	if guarded.Proxy != nil {
 		t.Fatal("SSRFGuard did not nil the base transport's Proxy — a proxied CONNECT could tunnel past the dial guard")
 	}
-	origin := plaintextOKOrigin(t)
-	if _, err := GetStatusForTest(t, &http.Client{Transport: guarded}, origin); err == nil { // origin is loopback
-		t.Fatal(
-			"guarded client over a proxied base reached a loopback target — Proxy was honored, bypassing the dial guard",
-		)
-	} else if !strings.Contains(err.Error(), "SSRF guard") {
-		t.Fatalf("dial refused for the wrong reason (want SSRF guard): %v", err)
-	}
+	blocked := harness.NewBlocked(t)
+	_, err := harness.StatusOver(t, guarded, blocked.URL)
+	harness.RequireGuardRefusal(t, err, blocked)
 }
 
 // TestSSRFGuardNilsCustomTLSDialers: net/http prefers a transport's own TLS
@@ -136,20 +128,8 @@ func TestSSRFGuardNilsProxy(t *testing.T) {
 // customising TLS legitimately supplies: that must keep working, and only the
 // dialer is dropped.
 func TestSSRFGuardNilsCustomTLSDialers(t *testing.T) {
-	srv := httptest.NewTLSServer(answerOK)
-	defer srv.Close()
-	tlsCfg := srv.Client().Transport.(*http.Transport).TLSClientConfig
-
-	base := &http.Transport{
-		TLSClientConfig: tlsCfg,
-		DialTLSContext: func(_ context.Context, network, addr string) (net.Conn, error) {
-			return tls.Dial(network, addr, tlsCfg)
-		},
-		DialTLS: func(network, addr string) (net.Conn, error) {
-			return tls.Dial(network, addr, tlsCfg)
-		},
-	}
-	guarded := SSRFGuard(base)
+	blocked := harness.NewBlocked(t)
+	guarded := SSRFGuard(harness.DialingBase(blocked.Trust))
 	if guarded.DialTLSContext != nil || guarded.DialTLS != nil {
 		t.Fatal(
 			"SSRFGuard left a custom TLS dialer installed — net/http prefers it over DialContext on https, so the address pin never runs",
@@ -158,13 +138,8 @@ func TestSSRFGuardNilsCustomTLSDialers(t *testing.T) {
 	if guarded.TLSClientConfig == nil {
 		t.Error("SSRFGuard dropped the caller's TLS config; only the dialer is mutually exclusive with the pin")
 	}
-	if _, err := GetStatusForTest(t, &http.Client{Transport: guarded}, srv.URL); err == nil { // srv.URL is loopback
-		t.Fatal(
-			"guarded client over a base with a custom TLS dialer reached a loopback target — the dial guard was bypassed",
-		)
-	} else if !strings.Contains(err.Error(), "SSRF guard") {
-		t.Fatalf("dial refused for the wrong reason (want SSRF guard): %v", err)
-	}
+	_, err := harness.StatusOver(t, guarded, blocked.URL)
+	harness.RequireGuardRefusal(t, err, blocked)
 }
 
 // TestGuardedClientRedirectDepthCap: the guarded client follows at most
@@ -173,15 +148,10 @@ func TestSSRFGuardNilsCustomTLSDialers(t *testing.T) {
 // followed to its 200 terminal; one hop over is refused with an SSRF error). This
 // pins the cap so no future change silently inherits net/http's larger default.
 func TestGuardedClientRedirectDepthCap(t *testing.T) {
-	allowLoopbackForWiringTest(t)
-	// The chain is plaintext http on loopback; opt out of the scheme guard so the
-	// refusal under test is the depth cap. The scheme decision is pinned separately
-	// by TestGuardedWBAClientRefusesPlaintextByDefault.
-	t.Setenv(envAllowInsecure, "1")
-	chain := RedirectChainForTest(t, answerOK)
+	srv, chain := RedirectChainForTest(t, harness.Bytes(nil))
 
 	// Exactly at the cap: all maxWBARedirects hops followed to the 200 terminal.
-	status, err := GetStatusForTest(t, newGuardedWBAClient(nil), chain(maxWBARedirects))
+	status, err := guardedWBAStatus(t, srv.Trust, chain(maxWBARedirects))
 	if err != nil {
 		t.Fatalf("a chain of %d redirects (at the cap) was refused, want followed: %v", maxWBARedirects, err)
 	}
@@ -190,25 +160,8 @@ func TestGuardedClientRedirectDepthCap(t *testing.T) {
 	}
 
 	// One hop over the cap: refused.
-	if _, err := GetStatusForTest(t, newGuardedWBAClient(nil), chain(maxWBARedirects+1)); err == nil {
-		t.Fatalf("a chain of %d redirects (one over the cap) was followed, want refused", maxWBARedirects+1)
-	} else if !strings.Contains(err.Error(), "SSRF guard") {
-		t.Fatalf("over-cap chain refused for the wrong reason (want SSRF guard): %v", err)
-	}
-}
-
-// allowLoopbackForWiringTest temporarily empties the reserved-prefix table so a
-// wiring test can reach a 127.0.0.1 httptest origin THROUGH the real guarded
-// client (whose dialer would otherwise refuse loopback — see
-// TestGuardedWBAClientBlocksLoopback). It restores the table on cleanup. This is
-// the transport-wiring seam the cross-language behavioral tests share: the
-// address decision is corpus-locked elsewhere; here we prove the client's
-// non-address wiring (status surfacing, redirect scheme re-vet) behaves.
-func allowLoopbackForWiringTest(t *testing.T) {
-	t.Helper()
-	saved := ssrfBlockedPrefixes
-	ssrfBlockedPrefixes = nil
-	t.Cleanup(func() { ssrfBlockedPrefixes = saved })
+	_, err = guardedWBAStatus(t, srv.Trust, chain(maxWBARedirects+1))
+	harness.RequireGuardRefusal(t, err, nil)
 }
 
 // TestGuardedWBAClientSurfacesNon2xx: a non-2xx directory response must surface
@@ -220,18 +173,10 @@ func allowLoopbackForWiringTest(t *testing.T) {
 // net/http, so this locks the contract rather than guarding custom wiring (the
 // non-2xx crash that motivated this suite was Python's hand-built opener).
 func TestGuardedClientSurfacesNon2xx(t *testing.T) {
-	allowLoopbackForWiringTest(t)
-	// The httptest origin is plaintext http, which the client refuses unless
-	// ALLOW_INSECURE is set. Opt out of the guard that is not under test, the same
-	// way allowLoopbackForWiringTest opts out of the address table: what this test
-	// proves is status surfacing, and either guard would mask it.
-	t.Setenv(envAllowInsecure, "1")
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer srv.Close()
+	srv := harness.NewPeer(t)
+	srv.Answer(harness.Bytes(nil).WithStatus(http.StatusNotFound))
 
-	status, err := GetStatusForTest(t, newGuardedWBAClient(nil), srv.URL)
+	status, err := guardedWBAStatus(t, srv.Trust, srv.URL)
 	if err != nil {
 		t.Fatalf("non-2xx surfaced as a transport error, want a 404 response: %v", err)
 	}
@@ -247,21 +192,16 @@ func TestGuardedClientSurfacesNon2xx(t *testing.T) {
 // test_guarded_fetch_refuses_redirect_to_ftp behavioral test. Exercises the real
 // newGuardedWBAClient CheckRedirect; the ftp target is never contacted.
 func TestGuardedClientRefusesRedirectScheme(t *testing.T) {
-	allowLoopbackForWiringTest(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "ftp://ftp.internal.example/secret", http.StatusFound)
-	}))
-	defer srv.Close()
+	srv := harness.NewPeer(t)
+	srv.Answer(harness.Redirect("ftp://ftp.internal.example/secret"))
 
-	// The initial hop is plaintext http on loopback; newGuardedWBAClient allows
-	// http+https so the request reaches the redirect. ftp is denied on EVERY hop
-	// regardless, so this proves redirect scheme re-vetting.
-	_, err := GetStatusForTest(t, newGuardedWBAClient(nil), srv.URL)
-	if err == nil {
-		t.Fatal("guarded client followed a redirect into a non-http(s) scheme — CheckRedirect did not fire")
-	}
-	if !strings.Contains(err.Error(), "SSRF guard") {
-		t.Fatalf("redirect refused for the wrong reason (want SSRF guard): %v", err)
+	// The initial hop is https on the peer, which the client reaches, so the refusal
+	// is the redirect's: ftp is denied on EVERY hop regardless, which proves redirect
+	// scheme re-vetting.
+	_, err := guardedWBAStatus(t, srv.Trust, srv.URL)
+	harness.RequireGuardRefusal(t, err, nil)
+	if n := len(srv.Requests()); n != 1 {
+		t.Fatalf("the peer received %d requests, want only the first hop", n)
 	}
 }
 
@@ -273,47 +213,23 @@ func TestGuardedClientRefusesRedirectScheme(t *testing.T) {
 // header and the GET runs before the signature check — so it was the one place
 // the documented "https unless opted out" posture did not hold.
 //
-// The address table is emptied so the refusal under test is the scheme one, not
-// loopback being blocked.
+// The origin is a peer, whose address the guard passes, so the refusal under test is
+// the scheme one, not an address being blocked.
 func TestGuardedWBAClientRefusesPlaintextByDefault(t *testing.T) {
-	allowLoopbackForWiringTest(t)
-	origin := plaintextOKOrigin(t)
+	peer := harness.NewPeer(t)
 
-	if _, err := GetStatusForTest(t, newGuardedWBAClient(nil), origin); err == nil {
+	if _, err := guardedWBAStatus(t, peer.Trust, "http://"+peer.Host); err == nil {
 		t.Fatal("plaintext http directory fetched in the default posture; want a refusal")
 	}
-}
-
-// TestGuardedWBAClientAllowsPlaintextWhenOptedIn is the other half: a deployment
-// serving directories over plaintext — a compose stack, an on-prem lab — sets the
-// same flag it already sets for every other fetch, and the fetch proceeds. Without
-// this the refusal above could be satisfied by a client that never fetches at all.
-func TestGuardedWBAClientAllowsPlaintextWhenOptedIn(t *testing.T) {
-	allowLoopbackForWiringTest(t)
-	t.Setenv(envAllowInsecure, "1")
-	origin := plaintextOKOrigin(t)
-
-	status, err := GetStatusForTest(t, newGuardedWBAClient(nil), origin)
-	if err != nil {
-		t.Fatalf("ALLOW_INSECURE set but the fetch was still refused: %v", err)
+	if n := peer.Connections(); n != 0 {
+		t.Fatalf("the plaintext fetch opened %d connections to the peer, want none", n)
 	}
-	if status != http.StatusOK {
-		t.Fatalf("StatusCode = %d, want 200", status)
+	// The control: the same address over https is reached, so the refusal above is
+	// the scheme's.
+	if _, err := guardedWBAStatus(t, peer.Trust, peer.URL); err != nil {
+		t.Fatalf("the https fetch of the same peer: %v", err)
 	}
-}
-
-// TestGuardedWBAClientAddressGuardIsNotOptOutable pins the deliberate asymmetry
-// with NewGuardedClientFromEnv. That client lets SKIP_SSRF switch its dial-time
-// address pin off; this one must not, because the host it dials is attacker-chosen
-// and unauthenticated. Adopting the scheme half of the env policy must not have
-// dragged the address escape hatch along with it.
-func TestGuardedWBAClientAddressGuardIsNotOptOutable(t *testing.T) {
-	t.Setenv(envSkipSSRF, "1")
-	t.Setenv(envAllowInsecure, "1")
-	// No allowLoopbackForWiringTest: the address table stays in force.
-	origin := plaintextOKOrigin(t)
-
-	if _, err := GetStatusForTest(t, newGuardedWBAClient(nil), origin); err == nil {
-		t.Fatal("SKIP_SSRF disabled the address guard on the directory fetch; it must not be opt-outable here")
+	if len(peer.Requests()) != 1 {
+		t.Fatal("the control fetch did not reach the peer")
 	}
 }

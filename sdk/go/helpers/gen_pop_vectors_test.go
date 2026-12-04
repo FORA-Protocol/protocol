@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
@@ -128,7 +129,7 @@ func buildPopVectors(t *testing.T) []popVector {
 		nonce     = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw"
 	)
 	agentSeed := fixedSeed(0x33)
-	_, agentPub := vectorio.KeyFromSeed(agentSeed)
+	_, agentPub := harness.KeyFromSeedBytes(agentSeed).Pair()
 	agentTP, err := Thumbprint(agentPub)
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +238,7 @@ func popProfileSpecs(base popSpec, wbaCovered []CoveredComponent, staleNow int64
 // covered set) and records the vector.
 func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 	t.Helper()
-	priv, _ := vectorio.KeyFromSeed(sp.seed)
+	priv, _ := harness.KeyFromSeedBytes(sp.seed).Pair()
 	presented := sp.presented
 	if presented == nil {
 		presented = priv.Public().(ed25519.PublicKey)

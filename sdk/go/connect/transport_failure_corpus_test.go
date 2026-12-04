@@ -13,11 +13,10 @@ package connect
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -77,13 +76,12 @@ func TestTransportFailureCorpusReplay(t *testing.T) {
 func transportFailureCallError(t *testing.T, i int) *CallError {
 	t.Helper()
 	c := transportFailureCases[i]
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", c.contentType)
-		w.WriteHeader(c.status)
-		_, _ = w.Write([]byte(c.body))
-	}))
-	defer srv.Close()
-	_, err := NewClient(srv.URL).Discover(context.Background(), &forav1.ResourceQuery{Exchange: vectorio.ExchangeHost})
+	srv := harness.NewPeer(t)
+	srv.Answer(harness.Bytes([]byte(c.body)).WithStatus(c.status).WithHeader("Content-Type", c.contentType))
+	_, err := NewClient(
+		srv.URL,
+		WithRootCAs(srv.Trust),
+	).Discover(context.Background(), &forav1.ResourceQuery{Exchange: vectorio.ExchangeHost})
 	var callErr *CallError
 	if !errors.As(err, &callErr) {
 		t.Fatalf("%s: not a typed failure: %v", c.name, err)

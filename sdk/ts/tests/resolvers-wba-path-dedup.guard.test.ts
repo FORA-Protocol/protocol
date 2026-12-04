@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import * as edgeEntry from "../resolvers/edge.ts";
 import * as nodeEntry from "../resolvers/index.ts";
+import { expect, test } from "./harness/test.ts";
 
 // Structural dedup guard for the WBA directory-path constant.
 //
@@ -29,22 +30,22 @@ const REQUIRED_CONST = /\bWBA_DIRECTORY_PATH\b/;
 
 describe("WBA directory-path constant is deduplicated onto one public export", () => {
 	for (const [name, entry] of Object.entries(ENTRIES)) {
-		it(`${name} no longer exports the duplicate WBA_OFFER_DIRECTORY_PATH`, () => {
+		test(`${name} no longer exports the duplicate WBA_OFFER_DIRECTORY_PATH`, () => {
 			expect(Object.keys(entry).some((k) => FORBIDDEN_DUP.test(k))).toBe(false);
 		});
 
-		it(`${name} exports the single public WBA_DIRECTORY_PATH`, () => {
+		test(`${name} exports the single public WBA_DIRECTORY_PATH`, () => {
 			expect(entry.WBA_DIRECTORY_PATH).toBe("/.well-known/http-message-signatures-directory");
 		});
 	}
 
 	// --- meta-tests: exercise the detector against synthetic barrel source ----
-	it("[meta positive] catches a lingering WBA_OFFER_DIRECTORY_PATH export", () => {
+	test("[meta positive] catches a lingering WBA_OFFER_DIRECTORY_PATH export", () => {
 		const bad = "export { WBA_OFFER_DIRECTORY_PATH } from './offer-key-cache.ts';";
 		expect(FORBIDDEN_DUP.test(bad)).toBe(true);
 	});
 
-	it("[meta negative] passes the deduped single-constant export", () => {
+	test("[meta negative] passes the deduped single-constant export", () => {
 		const good = "export { WBA_DIRECTORY_PATH } from './wba.ts';";
 		expect(FORBIDDEN_DUP.test(good)).toBe(false);
 		expect(REQUIRED_CONST.test(good)).toBe(true);

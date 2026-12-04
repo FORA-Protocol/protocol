@@ -10,11 +10,12 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 func TestGenerateRequestAcceptanceVectors(t *testing.T) {
-	priv, pub := vectorio.SeedKey(t, acceptanceSeedHex)
+	priv, pub := harness.KeyFromSeed(t, acceptanceSeedHex).Pair()
 	specs := []vectorio.RequestAcceptanceRow{
 		{
 			Name: "mixed_exchange_order",

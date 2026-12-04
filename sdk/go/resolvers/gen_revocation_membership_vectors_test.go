@@ -10,7 +10,7 @@ package resolvers_test
 // with their expected `revoked()` verdict. One directory lists no key and its list
 // names the other's key, so the corpus pins that a list answers only for its own
 // directory. The verdicts are produced by
-// RUNNING the real Go resolver against a real httptest origin — Go is the oracle,
+// RUNNING the real Go resolver against a peer — Go is the oracle,
 // never a hand-authored table.
 //
 // DETERMINISM: every key is derived from a FIXED seed and every instant is a FIXED
@@ -27,6 +27,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -99,19 +100,17 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 	unknownPriv, _ := newSigningKey("unknown.v1", windowStart, windowEnd)
 	tpUnknown := mustThumbprint(t, unknownPriv.Public().(ed25519.PublicKey))
 
-	originA := newWBAOrigin(nil)
-	defer originA.close()
+	originA := newWBAOrigin(t)
 	originA.setWBA(marshalWBAWithRevocation(presentJWK, originA.revocationURL()))
 	originA.setRevocation(marshalRevocation(revMembershipAnchor, tpAbsentRevoked))
 
-	originB := newWBAOrigin(nil)
-	defer originB.close()
+	originB := newWBAOrigin(t, harness.Named("exchange"))
 	originB.setWBA(marshalKeylessWBAWithRevocation(originB.revocationURL()))
 	originB.setRevocation(marshalRevocation(revMembershipAnchor, tpPresent))
 
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: originA.Client(),
-		Now:  func() time.Time { return revMembershipAnchor },
+		RootCAs: originA.Trust,
+		Now:     func() time.Time { return revMembershipAnchor },
 	})
 	// B first, so A's key is resolved against A after B's list naming it has loaded.
 	if _, err := r.Resolve(

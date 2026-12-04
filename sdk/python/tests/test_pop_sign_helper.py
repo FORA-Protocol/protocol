@@ -8,9 +8,9 @@ the four header values against the stored ones (Ed25519 is deterministic).
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import AGENT
 from harness.corpus import GO_TESTDATA, load_json, row_named
 from harness.wba01_pending import Wba01Observer, sign_outcome, wba01_pending
 
@@ -28,10 +28,13 @@ from fora_sdk.wba import (
     SignatureLifetimeError,
 )
 
+if TYPE_CHECKING:
+    from harness.agent import Agent
+
 _POP_VECTORS = load_json(GO_TESTDATA / "pop-vectors.json")
 
 
-def _seed_of(v: dict[str, object]) -> bytes:
+def _seed_of(v: dict[str, Any]) -> bytes:
     """The raw Ed25519 seed that produced the vector's signature."""
     return bytes.fromhex(str(v["signer_seed_hex"]))
 
@@ -48,7 +51,7 @@ def _parse_created_expires(signature_input: str) -> tuple[int, int]:
 def _sign_valid(**overrides: object) -> AgentBinding:
     v = row_named(_POP_VECTORS, "valid")
     created, expires = _parse_created_expires(str(v["signature_input"]))
-    kwargs: dict[str, object] = {
+    kwargs: dict[str, Any] = {
         "url": str(v["url"]),
         "signer_seed": _seed_of(v),
         "created": created,
@@ -57,7 +60,7 @@ def _sign_valid(**overrides: object) -> AgentBinding:
         "nonce": str(v["nonce"]),
     }
     kwargs.update(overrides)
-    return sign_agent_binding(**kwargs)  # type: ignore[arg-type]
+    return sign_agent_binding(**kwargs)
 
 
 def _verify_valid(headers: dict[str, str], *, now: int) -> PopResult:
@@ -156,7 +159,7 @@ def test_sign_agent_binding_in_fora_sdk_all() -> None:
     ],
     ids=["newline", "carriage_return", "nul", "delete"],
 )
-def test_sign_agent_binding_refuses_control_bytes_in_the_url(url: str) -> None:
+def test_sign_agent_binding_refuses_control_bytes_in_the_url(url: str, agent: Agent) -> None:
     """A control byte in the URL must be refused, not signed.
 
     The signature base is line-delimited and the URL is written into it verbatim,
@@ -166,7 +169,11 @@ def test_sign_agent_binding_refuses_control_bytes_in_the_url(url: str) -> None:
     """
     with pytest.raises(ValueError, match="control byte"):
         sign_agent_binding(
-            url=url, signer_seed=AGENT.seed, created=1, expires=2, signature_agent=AGENT.directory
+            url=url,
+            signer_seed=agent.keys.seed,
+            created=1,
+            expires=2,
+            signature_agent=agent.directory_url,
         )
 
 
@@ -183,19 +190,23 @@ def test_sign_agent_binding_refuses_control_bytes_in_the_url(url: str) -> None:
     ids=["no_directory", "directory_with_path", "plain_http", "too_long", "empty", "bad_nonce"],
 )
 def test_sign_agent_binding_refuses_what_no_profile_proof_carries(
-    overrides: dict[str, object], error: type[Exception]
+    overrides: dict[str, Any], error: type[Exception]
 ) -> None:
     with pytest.raises(error):
         _sign_valid(**overrides)
 
 
-def test_sign_agent_binding_still_signs_an_ordinary_url() -> None:
+def test_sign_agent_binding_still_signs_an_ordinary_url(agent: Agent) -> None:
     """The refusals are narrow: a normal URL, and a percent-encoded one, still sign."""
     for url in ("https://cdn.test/a?agent_id=x", "https://cdn.test/a%20b%2Fc"):
         binding = sign_agent_binding(
-            url=url, signer_seed=AGENT.seed, created=1, expires=2, signature_agent=AGENT.directory
+            url=url,
+            signer_seed=agent.keys.seed,
+            created=1,
+            expires=2,
+            signature_agent=agent.directory_url,
         )
         assert binding.agent_key
         assert binding.signature_input.startswith("sig1=")
         assert binding.signature.startswith("sig1=:")
-        assert binding.signature_agent == f'sig1="{AGENT.directory}"'
+        assert binding.signature_agent == f'sig1="{agent.directory_url}"'

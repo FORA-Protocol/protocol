@@ -1,4 +1,4 @@
-"""Tests for the golangci-lint formats in formats.py, run through ratchet.py.
+"""Tests for the golangci-lint formats in golangci_formats.py, run through ratchet.py.
 
 The samples are the pinned golangci-lint's output with this repository's
 .golangci.yml, over the package in testdata/planted/planted/, which holds one

@@ -23,7 +23,7 @@
 // against what the wire does rather than against a description of it. Each row is also
 // decoded with strict decoding on, which must refuse exactly the rows marked
 // `strict_malformed` and read every other row as the lenient client does.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { ErrorDetailSchema } from "../../../gen/ts/wire/schemas.ts";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
 import type { ForaCallError } from "../client/errors.ts";
@@ -31,6 +31,7 @@ import { decodeResponse } from "../client/transport.ts";
 import { errorDetailFrom, reason } from "../src/errordetail.ts";
 import { jsonAnswer, thrownCallError } from "./harness/client.ts";
 import { expectRecordedReason } from "./harness/corpus.ts";
+import { expect, test } from "./harness/test.ts";
 
 type ConnectErrorVector = {
 	name: string;
@@ -71,11 +72,11 @@ function assertStrictRead(v: ConnectErrorVector, lenient: ForaCallError): void {
 }
 
 describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does", () => {
-	it("connect-error vector set is non-empty", () => {
+	test("connect-error vector set is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
-	it("every vector records the status connect-go maps its code onto", () => {
+	test("every vector records the status connect-go maps its code onto", () => {
 		// Recorded by the emitter and, until now, read by nobody — so the corpus carried a
 		// column that asserted nothing. It matters because this reader is reached from a
 		// non-2xx, and which non-2xx decides the failure CLASS when an envelope names no
@@ -88,7 +89,7 @@ describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does",
 	});
 
 	for (const v of vectors) {
-		it(`extracts the Go projection: ${v.name}`, () => {
+		test(`extracts the Go projection: ${v.name}`, () => {
 			const detail = errorDetailFrom(v.envelope);
 
 			// BEFORE the early return, because the row that carries no detail is the one
@@ -136,7 +137,7 @@ describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does",
 	// snake-only read of this envelope parses successfully and reports no reason — which
 	// is why nothing caught it before the corpus existed. The entry carries no `value`,
 	// which is the one case the projection is read at all.
-	it("decodes the lowerCamelCase debug projection when no value is present", () => {
+	test("decodes the lowerCamelCase debug projection when no value is present", () => {
 		const detail = errorDetailFrom({
 			code: "permission_denied",
 			message: "balance too low",

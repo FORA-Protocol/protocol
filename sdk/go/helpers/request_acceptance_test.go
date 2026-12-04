@@ -11,11 +11,12 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 func requestAcceptanceFixture() *forav1.TransactionRequest {
-	return vectorio.TransactionRequest(vectorio.Requester(), "idem-1",
+	return vectorio.TransactionRequest(harness.Requester(), "idem-1",
 		&forav1.Offer{Signature: "sig-a", Exchange: "one.example"},
 		&forav1.Offer{Signature: "sig-b", Exchange: "two.example"},
 		&forav1.Offer{Signature: "sig-c", Exchange: "one.example"},
@@ -31,7 +32,7 @@ type signedRequestAcceptance struct {
 // signedFixture is the acceptance a fresh key signs for req.
 func signedFixture(t *testing.T, req *forav1.TransactionRequest) signedRequestAcceptance {
 	t.Helper()
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/signedFixture/1").Pair()
 	acceptance, err := helpers.SignRequestAcceptance(priv, req)
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +133,7 @@ func TestRequestAcceptanceProjection_emptySubrequestRejected(t *testing.T) {
 // as equal — bare, upper-cased, and with the HTTPS-default port written out —
 // plus one genuinely different party.
 func mixedSpellingFixture() *forav1.TransactionRequest {
-	return vectorio.TransactionRequest(vectorio.Requester(), "idem-1",
+	return vectorio.TransactionRequest(harness.Requester(), "idem-1",
 		&forav1.Offer{Signature: "sig-a", Exchange: "one.example"},
 		&forav1.Offer{Signature: "sig-b", Exchange: "ONE.EXAMPLE"},
 		&forav1.Offer{Signature: "sig-c", Exchange: "one.example:443"},
@@ -184,7 +185,7 @@ func TestRequestAcceptanceProjection_equivalentSpellingRemovalRejected(t *testin
 // a bare domain names nobody — neither may fail open.
 func TestRequestAcceptanceProjection_portsAndMalformedValuesStayClosed(t *testing.T) {
 	t.Run("port 80 is a different identity", func(t *testing.T) {
-		original := vectorio.TransactionRequest(vectorio.Requester(), "idem-1",
+		original := vectorio.TransactionRequest(harness.Requester(), "idem-1",
 			&forav1.Offer{Signature: "sig-a", Exchange: "one.example"},
 			&forav1.Offer{Signature: "sig-b", Exchange: "one.example:80"},
 		)
@@ -222,7 +223,7 @@ func oversizedFixture(n int) *forav1.TransactionRequest {
 	for i := range offers {
 		offers[i] = &forav1.Offer{Signature: "sig", Exchange: "one.example"}
 	}
-	return vectorio.TransactionRequest(vectorio.Requester(), "idem-1", offers...)
+	return vectorio.TransactionRequest(harness.Requester(), "idem-1", offers...)
 }
 
 // The canonicalization cap: a payload at the maximum still signs and verifies,
@@ -351,7 +352,7 @@ func (notEd25519Signer) Sign(context.Context, []byte) ([]byte, error) {
 // algorithm is not Ed25519 before asking it to sign anything.
 func TestSignRequestAcceptanceWith_roundTripAndAlgorithmGate(t *testing.T) {
 	req := requestAcceptanceFixture()
-	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
+	signer, pub, _ := mustSigner(t, harness.AgentKeyID)
 	acceptance, err := helpers.SignRequestAcceptanceWith(context.Background(), signer, req)
 	if err != nil {
 		t.Fatalf("SignRequestAcceptanceWith: %v", err)

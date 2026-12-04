@@ -12,51 +12,49 @@ only ``now``, which builds its own window with the default TTL.
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import EXCHANGE_URL, agent_signer
 from harness.corpus import GO_CORE_TESTDATA, load_json
+from harness.exchange import EXCHANGE_HOST
 
 from fora_sdk.wba import MAX_SIGNATURE_LIFETIME, SignatureLifetimeError
 from fora_sdk.window import clock_window, monotonic_window
 
 if TYPE_CHECKING:
+    from harness.agent import Agent
+    from harness.clocks import Clock
+
     from fora_sdk.signing_transport import SigningTransport
 
 _CORPUS: dict[str, Any] = load_json(GO_CORE_TESTDATA / "signing-window-vectors.json")
 _VECTORS: list[dict[str, Any]] = _CORPUS["vectors"]
 
-_URL = f"{EXCHANGE_URL}/fora.exchange.v1.ExchangeService/DiscoverResources"
+_URL = f"https://{EXCHANGE_HOST}/fora.exchange.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"test":true}'
 _CREATED_EXPIRES = re.compile(r";created=(\d+);expires=(\d+)")
 # The corpus token for a window the signer refuses, and the error this SDK raises for it.
 _REFUSALS: dict[str, type[Exception]] = {"signature_lifetime": SignatureLifetimeError}
 
 
-class _Clock:
-    """A test clock in seconds, set to each reading before its request."""
-
-    def __init__(self) -> None:
-        self.at = 0.0
-
-    def __call__(self) -> float:
-        return self.at
-
-
-def _transport(vector: dict[str, Any], clock: _Clock) -> SigningTransport:
+def _transport(vector: dict[str, Any], clock: Clock, agent: Agent) -> SigningTransport:
     kwargs: dict[str, Any] = {}
+
+    def seconds() -> float:
+        return clock.now().timestamp()
+
     kind, ttl = vector["window"], vector["ttl_sec"]
     if kind == "clock":
-        kwargs["window"] = clock_window(clock, ttl)
+        kwargs["window"] = clock_window(seconds, ttl)
     elif kind == "monotonic":
-        kwargs["window"] = monotonic_window(clock, ttl)
+        kwargs["window"] = monotonic_window(seconds, ttl)
     elif kind == "default":
         assert ttl == MAX_SIGNATURE_LIFETIME, "a default row records the default TTL"
-        kwargs["now"] = clock
+        kwargs["now"] = seconds
     else:
         pytest.fail(f"unknown window kind {kind!r}")
-    return agent_signer(**kwargs)
+    return agent.signer(**kwargs)
 
 
 def test_the_corpus_limit_is_this_sdks_limit() -> None:
@@ -64,11 +62,10 @@ def test_the_corpus_limit_is_this_sdks_limit() -> None:
 
 
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
-def test_signing_window_vector(vector: dict[str, Any]) -> None:
-    clock = _Clock()
-    transport = _transport(vector, clock)
+def test_signing_window_vector(vector: dict[str, Any], clock: Clock, agent: Agent) -> None:
+    transport = _transport(vector, clock, agent)
     for i, (ms, want) in enumerate(zip(vector["clock_ms"], vector["expected"], strict=True)):
-        clock.at = ms / 1000
+        clock.set(datetime.fromtimestamp(ms / 1000, UTC))
         if want["expected_reason"]:
             with pytest.raises(_REFUSALS[want["expected_reason"]]):
                 transport.sign_outbound(method="POST", url=_URL, body=_BODY, authorization="")

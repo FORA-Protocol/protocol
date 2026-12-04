@@ -11,15 +11,16 @@ package resolvers
 // permissive value to isolate the dimension under test. These are the reference
 // pillars the Python and TS SDK suites mirror 1:1.
 //
-// Real-dial ONLY (httptest on 127.0.0.1) — a transport mock replaces the very
+// Real-dial ONLY (a plaintext server on 127.0.0.1) — a transport mock replaces the very
 // dial seam the guard runs in, so a success against a mock would prove the guard
-// is absent.
+// is absent. The server counts the connections it is sent and fails its test if it
+// was dialled when the test did not say it would be, so a refusal is a count of none.
 
 import (
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 // TestGuardedClientBlocksLoopbackByDefault: with the address guard on (SKIP_SSRF
@@ -29,15 +30,12 @@ func TestGuardedClientBlocksLoopbackByDefault(t *testing.T) {
 	t.Setenv("SKIP_SSRF", "")
 	t.Setenv("ALLOW_INSECURE", "true")
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
+	srv := plainOrigin(t)
 
 	if _, gerr := NewGuardedClientFromEnv().Get(srv.URL); gerr == nil {
-		t.Fatal("guarded client dialed a loopback target — the SSRF guard did not fire")
-	} else if !strings.Contains(gerr.Error(), "SSRF guard") {
-		t.Fatalf("dial failed for the wrong reason (want SSRF guard): %v", gerr)
+		t.Fatal("the guarded client reached a loopback target")
+	} else {
+		harness.RequireGuardRefusal(t, gerr, srv)
 	}
 }
 
@@ -48,10 +46,8 @@ func TestSkipSSRFReachesLoopback(t *testing.T) {
 	t.Setenv("SKIP_SSRF", "true")
 	t.Setenv("ALLOW_INSECURE", "true")
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
+	srv := plainOrigin(t)
+	srv.Dialled()
 
 	resp, gerr := NewGuardedClientFromEnv().Get(srv.URL) // srv.URL == http://127.0.0.1:<port>
 	if gerr != nil {
@@ -71,15 +67,12 @@ func TestRefusesHTTPByDefault(t *testing.T) {
 	t.Setenv("SKIP_SSRF", "true")
 	t.Setenv("ALLOW_INSECURE", "")
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
+	srv := plainOrigin(t)
 
 	if _, gerr := NewGuardedClientFromEnv().Get(srv.URL); gerr == nil { // srv.URL is http://
-		t.Fatal("default-posture client dialed a plaintext http:// target — the https-only scheme policy did not fire")
-	} else if !strings.Contains(gerr.Error(), "SSRF guard") {
-		t.Fatalf("http refused for the wrong reason (want SSRF guard): %v", gerr)
+		t.Fatal("the default-posture client reached a plaintext http:// target")
+	} else {
+		harness.RequireGuardRefusal(t, gerr, srv)
 	}
 }
 
@@ -90,10 +83,8 @@ func TestAllowInsecurePermitsHTTP(t *testing.T) {
 	t.Setenv("SKIP_SSRF", "true")
 	t.Setenv("ALLOW_INSECURE", "true")
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
+	srv := plainOrigin(t)
+	srv.Dialled()
 
 	resp, gerr := NewGuardedClientFromEnv().Get(srv.URL) // srv.URL is http://
 	if gerr != nil {
@@ -115,14 +106,11 @@ func TestGuardedClientNoProxyTunnel(t *testing.T) {
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:9")
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9")
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
+	srv := plainOrigin(t)
 
 	if _, gerr := NewGuardedClientFromEnv().Get(srv.URL); gerr == nil {
-		t.Fatal("a set HTTP(S)_PROXY tunneled a loopback target past the dial guard")
-	} else if !strings.Contains(gerr.Error(), "SSRF guard") {
-		t.Fatalf("dial refused for the wrong reason (want SSRF guard): %v", gerr)
+		t.Fatal("the guarded client reached a loopback target")
+	} else {
+		harness.RequireGuardRefusal(t, gerr, srv)
 	}
 }

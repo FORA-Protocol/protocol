@@ -120,7 +120,7 @@ def entry_points(manifest: str) -> list[dict[str, str]]:
     The published export map is composed of the maps the SDK's `manifest` lists in
     config.exportMaps, which sdk/ts/scripts/build.mjs reads too.
     """
-    found = []
+    found: list[dict[str, str]] = []
     sdk = json.loads((REPO_ROOT / manifest).read_text(encoding="utf-8"))
     for root in sdk["config"]["exportMaps"]:
         exports = json.loads((REPO_ROOT / root / "package.json").read_text(encoding="utf-8"))

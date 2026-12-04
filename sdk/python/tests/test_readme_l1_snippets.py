@@ -52,7 +52,8 @@ def _python_snippets() -> list[tuple[int, str]]:
     start = 0
     for number, line in enumerate(lines, 1):
         if line.startswith(_FENCE) and not inside:
-            inside, lang, body, start = True, line.strip(), [], number
+            inside, lang, start = True, line.strip(), number
+            body = []
             continue
         if line.startswith(_FENCE) and inside:
             inside = False

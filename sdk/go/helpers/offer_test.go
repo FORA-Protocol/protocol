@@ -10,6 +10,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -29,7 +30,7 @@ func sampleOffer() *forav1.Offer {
 }
 
 func TestSignVerifyOffer_roundTrip(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestSignVerifyOffer_roundTrip/1").Pair()
 	offer := sampleOffer()
 	sig, err := helpers.SignOffer(priv, offer)
 	if err != nil {
@@ -44,7 +45,7 @@ func TestSignVerifyOffer_roundTrip(t *testing.T) {
 }
 
 func TestVerifyOffer_tamperedPricing(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestVerifyOffer_tamperedPricing/1").Pair()
 	offer := sampleOffer()
 	sig, _ := helpers.SignOffer(priv, offer)
 	offer.Pricing.Rate = "0.01" // Broker tries to undercut the price
@@ -55,7 +56,7 @@ func TestVerifyOffer_tamperedPricing(t *testing.T) {
 
 func TestVerifyOffer_tamperedExpiry(t *testing.T) {
 	// The protocol covers expires_at so a relaying Broker cannot extend the TTL.
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestVerifyOffer_tamperedExpiry/1").Pair()
 	offer := sampleOffer()
 	sig, _ := helpers.SignOffer(priv, offer)
 	offer.ExpiresAt = timestamppb.New(time.Unix(1799999999, 0)) // extend the window
@@ -68,7 +69,7 @@ func TestVerifyOffer_tamperedExchange(t *testing.T) {
 	// Offer.exchange is the signature-covered routing target: a
 	// relaying Broker must not be able to redirect a signed offer to a different
 	// Exchange. This is the anti-redirect property the relay routing depends on.
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestVerifyOffer_tamperedExchange/1").Pair()
 	offer := sampleOffer()
 	offer.Exchange = "ex.alpha.example"
 	sig, _ := helpers.SignOffer(priv, offer)
@@ -79,8 +80,8 @@ func TestVerifyOffer_tamperedExchange(t *testing.T) {
 }
 
 func TestVerifyOffer_wrongKey(t *testing.T) {
-	_, priv, _ := ed25519.GenerateKey(nil)
-	other, _, _ := ed25519.GenerateKey(nil)
+	priv, _ := harness.Key(t, "helpers/TestVerifyOffer_wrongKey/1").Pair()
+	_, other := harness.Key(t, "helpers/TestVerifyOffer_wrongKey/2").Pair()
 	offer := sampleOffer()
 	sig, _ := helpers.SignOffer(priv, offer)
 	if err := helpers.VerifyOffer(offer, sig, other); !errors.Is(err, helpers.ErrOfferSignatureInvalid) {
@@ -91,14 +92,14 @@ func TestVerifyOffer_wrongKey(t *testing.T) {
 func TestVerifyOffer_malformedHex(t *testing.T) {
 	// A garbage (non-hex) signature is a verification failure like a forged
 	// one: errors.Is-branching callers must land on the same rejected path.
-	pub, _, _ := ed25519.GenerateKey(nil)
+	_, pub := harness.Key(t, "helpers/TestVerifyOffer_malformedHex/1").Pair()
 	if err := helpers.VerifyOffer(sampleOffer(), "not-hex!", pub); !errors.Is(err, helpers.ErrOfferSignatureInvalid) {
 		t.Errorf("err = %v, want ErrOfferSignatureInvalid", err)
 	}
 }
 
 func TestVerifyOffer_nil(t *testing.T) {
-	pub, _, _ := ed25519.GenerateKey(nil)
+	_, pub := harness.Key(t, "helpers/TestVerifyOffer_nil/1").Pair()
 	if err := helpers.VerifyOffer(nil, "00", pub); err == nil {
 		t.Error("nil offer should error")
 	}
@@ -129,7 +130,7 @@ func TestCanonicalOfferBytes_matchesSignOffer(t *testing.T) {
 	// The bytes CanonicalOfferBytes returns are exactly what SignOffer signed:
 	// verifying the SignOffer signature directly over them must hold. This is the
 	// property a caller relies on to persist verbatim, re-verifiable offer evidence.
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestCanonicalOfferBytes_matchesSignOffer/1").Pair()
 	offer := sampleOffer()
 	if !verifiesOver(t, pub,
 		func() (string, error) { return helpers.SignOffer(priv, offer) },
@@ -303,7 +304,7 @@ func TestVerifyOffer_rejectsInjectedUnknownFields(t *testing.T) {
 	// only the refusal above stops it from verifying. It must land on the signature
 	// sentinel — callers map that to a signature-invalid denial, and an appended
 	// payload is a tampered offer, not an internal fault.
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestVerifyOffer_rejectsInjectedUnknownFields/1").Pair()
 	for name, c := range unknownFieldCases(t) {
 		t.Run(name, func(t *testing.T) {
 			// Sign the CLEAN offer, then verify the tampered one. The signature is
@@ -412,7 +413,7 @@ func TestVerifyOffer_rejectsANewerCanonicalFormWhicheverCheckFires(t *testing.T)
 	// plain signature mismatch, so the test passes with the unknown-field guard
 	// removed. The guard is gated by the injected-unknown tests above, where clean
 	// and tampered render identically and only the guard can reject.
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestVerifyOffer_rejectsANewerCanonicalFormWhicheverCheckFires/1").Pair()
 	base := sampleOffer()
 	baseCanon, err := helpers.CanonicalOfferBytes(base)
 	if err != nil {

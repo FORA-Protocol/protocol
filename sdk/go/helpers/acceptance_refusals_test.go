@@ -13,6 +13,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -53,9 +54,9 @@ func (offAlgSigner) Sign(context.Context, []byte) ([]byte, error) { return nil, 
 var (
 	signedOffer   = &forav1.Offer{Signature: "sig", Exchange: "one.example"}
 	unsignedOffer = &forav1.Offer{Exchange: "one.example"}
-	named         = vectorio.Requester()
-	noID          = &forav1.Requester{Domain: vectorio.AgentHost}
-	noDomain      = &forav1.Requester{Id: vectorio.AgentRequesterID}
+	named         = harness.Requester()
+	noID          = &forav1.Requester{Domain: harness.AgentHost}
+	noDomain      = &forav1.Requester{Id: harness.AgentRequesterID}
 )
 
 const (
@@ -177,42 +178,42 @@ func TestRequestAcceptanceRefusals(t *testing.T) {
 		{"canonical: nil payload", canonical(nil), "helpers: request-acceptance payload is nil", nil},
 		{
 			"canonical: no requester id",
-			canonical(payload("", vectorio.AgentHost, signedItem)),
+			canonical(payload("", harness.AgentHost, signedItem)),
 			msgNoID,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
 		{
 			"canonical: no requester domain",
-			canonical(payload(vectorio.AgentRequesterID, "", signedItem)),
+			canonical(payload(harness.AgentRequesterID, "", signedItem)),
 			msgNoDomain,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
 		{
 			"canonical: no items",
-			canonical(payload(vectorio.AgentRequesterID, vectorio.AgentHost)),
+			canonical(payload(harness.AgentRequesterID, harness.AgentHost)),
 			"helpers: request-acceptance payload has no items",
 			nil,
 		},
 		{
 			"canonical: an empty requester before no items",
-			canonical(payload("", vectorio.AgentHost)),
+			canonical(payload("", harness.AgentHost)),
 			msgNoID,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
 		{
-			"canonical: too many items", canonical(payload(vectorio.AgentRequesterID, vectorio.AgentHost, tooMany...)),
+			"canonical: too many items", canonical(payload(harness.AgentRequesterID, harness.AgentHost, tooMany...)),
 			"helpers: request-acceptance payload has 257 items, the maximum is 256", nil,
 		},
 		{
 			"canonical: an item with no offer signature",
-			canonical(payload(vectorio.AgentRequesterID, vectorio.AgentHost,
+			canonical(payload(harness.AgentRequesterID, harness.AgentHost,
 				vectorio.RequestAcceptanceItem{Exchange: "one.example"})),
 			"helpers: request-acceptance item 0 offer signature is empty",
 			nil,
 		},
 		{
 			"canonical: an item naming no exchange",
-			canonical(payload(vectorio.AgentRequesterID, vectorio.AgentHost,
+			canonical(payload(harness.AgentRequesterID, harness.AgentHost,
 				vectorio.RequestAcceptanceItem{OfferSig: "sig"})),
 			"helpers: request-acceptance item 0 exchange is empty",
 			nil,

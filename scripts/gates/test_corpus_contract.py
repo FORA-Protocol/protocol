@@ -18,8 +18,8 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from formats import row
 from ratchet_harness import RatchetRepo
+from scan_formats import row
 
 MODULES = ("corpora.py", "corpus_contract.py", "corpus_replay.py", "corpus_vocabulary.py")
 REGISTRY = "sdk/parity/corpora.json"
@@ -28,12 +28,13 @@ CORPUS = "sdk/go/thing/testdata/thing-vectors.json"
 PY_FAILURES = "sdk/python/tests/expected-failures.json"
 TS_FAILURES = "sdk/ts/tests/expected-failures.json"
 
-# A replay in each language that names the corpus file and reads each of its columns.
+# A replay in each language that names the corpus file and reads each of its columns, in
+# code: a comment is not a replay.
 READS = '"thing-vectors.json" .name .input .outcome .supersedes'
 REPLAYS = {
-    "sdk/go/thing/gen_thing_test.go": f"package thing // {READS}\n",
-    "sdk/python/tests/test_thing.py": f"# {READS}\n",
-    "sdk/ts/tests/thing.test.ts": f"// {READS}\n",
+    "sdk/go/thing/gen_thing_test.go": f"package thing\n\nvar x = {READS}\n",
+    "sdk/python/tests/test_thing.py": f"x = {READS}\n",
+    "sdk/ts/tests/thing.test.ts": f"const x = {READS};\n",
 }
 
 
@@ -279,7 +280,7 @@ class CorpusContractTest(unittest.TestCase):
         )
 
     def test_an_expected_failure_for_a_row_with_no_outcome_is_reported(self) -> None:
-        self.write_json(CORPUS, rows_of([{"name": "bare", "input": "", "outcome": "?"}]))
+        self.write_json(CORPUS, rows_of([{"name": "bare", "input": ""}]))
         self.write_json(REASONS, {"note": "n", "reasons": {}})
         self.write_failures(PY_FAILURES, [{"row": "thing#bare", "outcome": "accepted", "why": "w"}])
         self.assertIn(
@@ -288,9 +289,13 @@ class CorpusContractTest(unittest.TestCase):
         )
 
     def test_a_corpus_a_language_never_names_or_never_reads_is_reported(self) -> None:
-        self.repo.write("sdk/python/tests/test_thing.py", "# .name .input .outcome .supersedes\n")
-        self.repo.write("sdk/ts/tests/thing.test.ts", '// "thing-vectors.json" .name .input\n')
-        self.repo.write("sdk/ts/testdata/thing.ts", "// .outcome .supersedes\n")
+        self.repo.write(
+            "sdk/python/tests/test_thing.py", 'x = "" .name .input .outcome .supersedes\n'
+        )
+        self.repo.write(
+            "sdk/ts/tests/thing.test.ts", 'const x = "thing-vectors.json" .name .input;\n'
+        )
+        self.repo.write("sdk/ts/testdata/thing.ts", 'const x = "" .outcome .supersedes;\n')
         self.assertEqual(
             self.rows(),
             [
@@ -367,7 +372,7 @@ class CorpusContractTest(unittest.TestCase):
             ),
         )
         for path in REPLAYS:
-            self.repo.write(path, f"// {READS} .valid .reason\n")
+            self.repo.write(path, f"x = {READS} .valid .reason\n")
         again = "thing: column {} states the outcome a second time"
         self.assertEqual(
             self.rows(),
@@ -384,7 +389,7 @@ class CorpusContractTest(unittest.TestCase):
         self.write_json(CORPUS, doc)
         self.write_json(REASONS, {"note": "n", "reasons": {}})
         for path in REPLAYS:
-            self.repo.write(path, f"// {READS} .strict_malformed\n")
+            self.repo.write(path, f"x = {READS} .strict_malformed\n")
         again = "thing: column strict_malformed states the outcome a second time"
         self.assertEqual(self.rows(), [row(CORPUS, "corpus-outcome", again)])
 
@@ -405,7 +410,7 @@ class CorpusContractTest(unittest.TestCase):
             ),
         )
         for path in REPLAYS:
-            self.repo.write(path, f"// {READS} .rules\n")
+            self.repo.write(path, f"x = {READS} .rules\n")
         listed = "thing#listed: an accepted row lists rules"
         self.assertEqual(self.rows(), [row(CORPUS, "corpus-outcome", listed)])
 
@@ -418,7 +423,7 @@ class CorpusContractTest(unittest.TestCase):
         )
         self.write_json(CORPUS, doc)
         for path in REPLAYS:
-            self.repo.write(path, f"// {READS} .structural\n")
+            self.repo.write(path, f"x = {READS} .structural\n")
         again = "thing: column structural states the outcome a second time"
         self.assertEqual(self.rows(), [row(CORPUS, "corpus-outcome", again)])
 
@@ -431,7 +436,7 @@ class CorpusContractTest(unittest.TestCase):
         )
         self.write_json(CORPUS, doc)
         for path in REPLAYS:
-            self.repo.write(path, f"// {READS} .rules\n")
+            self.repo.write(path, f"x = {READS} .rules\n")
         self.assertEqual(
             self.rows(),
             [
@@ -444,7 +449,7 @@ class CorpusContractTest(unittest.TestCase):
         self.write_json(CORPUS, rows_of([{"name": "old", "input": "", "valid": True}]))
         self.write_json(REASONS, {"note": "n", "reasons": {}})
         for path in REPLAYS:
-            self.repo.write(path, f"// {READS} .valid\n")
+            self.repo.write(path, f"x = {READS} .valid\n")
         message = "thing: rows without an outcome, accepted or refused:<token>"
         self.assertEqual(self.rows(), [row(CORPUS, "corpus-outcome", message, 1)])
 
@@ -453,15 +458,23 @@ class CorpusContractTest(unittest.TestCase):
         self.repo.write(
             "sdk/python/tests/test_thing.py",
             f'GO / "request-thing-vectors.json"\n'
-            f"# sdk/go/thing/testdata/thing-vectors.json, {columns}\n",
+            f'# sdk/go/thing/testdata/thing-vectors.json\nx = "" {columns}\n',
         )
         self.repo.write(
             "sdk/ts/tests/thing.test.ts",
-            f'import c from "../thing/testdata/thing-vectors.json"; // {columns}\n',
+            f'import c from "../thing/testdata/thing-vectors.json"; const x = "" {columns};\n',
         )
         self.assertEqual(
             self.rows(), [row(CORPUS, "corpus-replay", "no python replay names this file")]
         )
+
+    def test_a_mention_in_a_comment_or_a_docstring_is_not_a_replay(self) -> None:
+        mention = '"thing-vectors.json" .name .input .outcome .supersedes'
+        self.repo.write("sdk/python/tests/test_thing.py", f'"""{mention}"""\n# {mention}\n')
+        self.repo.write("sdk/ts/tests/thing.test.ts", f"/* {mention} */\n// {mention}\n")
+        self.repo.write("sdk/go/thing/gen_thing_test.go", f"package thing // {mention}\n")
+        found = [line for line in self.rows() if "corpus-replay" in line]
+        self.assertEqual(len(found), 3)
 
     def test_the_gate_fails_on_a_new_row_without_an_outcome_and_on_a_stale_entry(self) -> None:
         self.write_json(CORPUS, rows_of([{"name": "old", "input": ""}]))

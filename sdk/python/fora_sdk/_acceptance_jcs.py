@@ -210,7 +210,7 @@ def _request_acceptance_payload(
         if exchange == "":
             raise ValueError(f"request acceptance item {index} has an empty exchange")
         refs.append({"offer_sig": offer_sig, "exchange": exchange})
-    payload: dict[str, object] = {
+    payload: dict[str, str | list[dict[str, str]]] = {
         "items": refs,
         "requester_id": requester_id,
         "requester_domain": requester_domain,

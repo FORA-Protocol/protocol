@@ -35,6 +35,12 @@ include = ["*.py", "*.pyi", "**/pyproject.toml", "**/ruff.toml"]
 select = [
   "E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "PERF", "FURB", "RUF",
   "PL", "ASYNC", "S", "TCH", "ARG", "RET", "PTH", "TID", "C90",
+  # The annotation rules: every parameter, return and special method is annotated.
+  # mypy --strict requires the same, and ty, which has no strict mode, does not; ruff
+  # reports it at the definition for both. ANN401 (an explicit Any) is not selected:
+  # mypy --strict allows one too
+  # (docs/architecture/adr-001-agent-instructions-and-quality-gates.md).
+  "ANN001", "ANN002", "ANN003", "ANN201", "ANN202", "ANN204", "ANN205", "ANN206",
 ]
 
 # Size and complexity limits. They apply to tests as to any other file. The size
@@ -52,6 +58,11 @@ max-returns = 6
 max-statements = 50
 
 [lint.per-file-ignores]
+# The stubs of the part of fontTools the brand-kit generators use (website/brand/stubs).
+# N802, N803: a stub spells each method and parameter as the library does (getGlyphSet,
+# glyphSet), a camelCase API we cannot rename, and a stub that spelled it otherwise would
+# describe a library that does not exist. Nothing else in the tree is excused.
+"website/brand/stubs/**" = ["N802", "N803"]
 # Test modules, in every tree. S101: pytest's assertion is the plain `assert`
 # statement, so the rule against asserts cannot apply to a pytest suite. PLR2004: an
 # assertion compares against the literal value the corpus or the specification
@@ -67,3 +78,8 @@ max-statements = 50
 # elsewhere is held to both rules.
 "scripts/gates/ratchet_harness.py" = ["S603", "S607"]
 "scripts/gates/scope.py" = ["S603", "S607"]
+# scripts/assertion-counts.py reads each test file at two git refs: it runs git (ls-tree and
+# cat-file, with the refs its caller names) and nothing else, so each call is one S603 and S607
+# flag at its one purpose. cat-file runs once for all blobs, with the object ids ls-tree
+# printed on its stdin, which scope.run cannot pass.
+"scripts/assertion-counts.py" = ["S603", "S607"]

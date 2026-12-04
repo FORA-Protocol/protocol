@@ -16,20 +16,19 @@ captured from a real connect-go client and handler.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import (
-    FACE_IDS,
-    FACES,
-    Face,
-    Recorder,
-    discover_fails,
-    fetch_fails,
-)
+from harness.answers import Answer
+from harness.clients import ClientFactory, discover_query
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
 
 from fora_sdk.client import CallError, CallErrorKind
+
+if TYPE_CHECKING:
+    from harness.faces import Face
+    from harness.peers import Peer
+    from harness.refusals import RefusedMatcher
 
 _ENVELOPES = load_json(GO_CONNECT_TESTDATA / "connect-error-vectors.json")["vectors"]
 _GATEWAYS = load_json(GO_CONNECT_TESTDATA / "transport-failure-vectors.json")["transport_failures"]
@@ -40,18 +39,21 @@ _GATEWAYS = load_json(GO_CONNECT_TESTDATA / "transport-failure-vectors.json")["t
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _ENVELOPES, ids=[v["name"] for v in _ENVELOPES])
 def test_a_connect_envelope_sets_code_to_its_connect_code(
-    face: Face, vector: dict[str, Any]
+    face: Face, peer: Peer, client: ClientFactory, vector: dict[str, Any]
 ) -> None:
-    answer = Recorder.raw(
-        vector["http_status"],
-        json.dumps(vector["envelope"]).encode(),
-        {"content-type": "application/json"},
+    peer.answer(
+        Answer.bytes(
+            json.dumps(vector["envelope"]).encode(),
+            vector["http_status"],
+            {"content-type": "application/json"},
+        )
     )
 
-    failure = discover_fails(face, answer)
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).discover(discover_query()))
+    failure = caught.value
 
     assert failure.code == vector["code"]
     # ``reason`` is unchanged by the new field: still the peer's token.
@@ -59,16 +61,17 @@ def test_a_connect_envelope_sets_code_to_its_connect_code(
     assert failure.status == vector["http_status"]
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _GATEWAYS, ids=[v["name"] for v in _GATEWAYS])
 def test_an_answer_not_from_the_service_sets_the_code_its_status_implies(
-    face: Face, vector: dict[str, Any]
+    face: Face, peer: Peer, client: ClientFactory, vector: dict[str, Any]
 ) -> None:
     """A gateway's HTML page, an empty body, an envelope with no code: connect-go derives
     the code from the status in each case, and so does this client."""
-    answer = Recorder.raw(vector["status"], vector["body"].encode())
+    peer.answer(Answer.bytes(vector["body"].encode(), vector["status"]))
 
-    failure = discover_fails(face, answer)
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).discover(discover_query()))
+    failure = caught.value
 
     assert failure.code == vector["reason"]
     assert failure.reason == vector["reason"]
@@ -80,40 +83,53 @@ def test_an_answer_not_from_the_service_sets_the_code_its_status_implies(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
-def test_a_refused_redirect_carries_no_code(face: Face, status: int) -> None:
-    answer = Recorder.raw(
-        status,
-        json.dumps({"code": "permission_denied"}).encode(),
-        {"location": "https://elsewhere.test/"},
+def test_a_refused_redirect_carries_no_code(
+    face: Face, peer: Peer, client: ClientFactory, status: int
+) -> None:
+    peer.answer(
+        Answer.bytes(
+            json.dumps({"code": "permission_denied"}).encode(),
+            status,
+            {"location": "https://elsewhere.test/"},
+        )
     )
 
-    failure = discover_fails(face, answer)
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).discover(discover_query()))
+    failure = caught.value
 
     assert failure.kind is CallErrorKind.UNREACHABLE
     assert failure.status == status
     assert failure.code is None
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_2xx_that_is_not_json_carries_no_code(face: Face) -> None:
-    failure = discover_fails(face, Recorder.raw(200, b"<html>not json</html>"))
+def test_a_2xx_that_is_not_json_carries_no_code(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    peer.answer(Answer.bytes(b"<html>not json</html>"))
+
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).discover(discover_query()))
+    failure = caught.value
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert failure.code is None
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_request_refused_before_sending_carries_no_code(face: Face) -> None:
-    answer = Recorder.raw(200, b"{}")
+def test_a_request_refused_before_sending_carries_no_code(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    peer.answer(Answer.bytes(b"{}"))
 
     # No recipient: the generated schema refuses the message before it is signed.
-    failure = discover_fails(face, answer, query={})
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).discover({}))
+    failure = caught.value
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert failure.code is None
-    assert answer.seen == []
+    assert peer.requests == []
 
 
 class _FailingSigner:
@@ -121,30 +137,37 @@ class _FailingSigner:
         raise RuntimeError("custody declined")
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_signature_that_could_not_be_made_carries_no_code(face: Face) -> None:
-    answer = Recorder.raw(200, b"{}")
+def test_a_signature_that_could_not_be_made_carries_no_code(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    peer.answer(Answer.bytes(b"{}"))
 
-    failure = discover_fails(face, answer, signer=_FailingSigner())
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer, signer=_FailingSigner()).discover(discover_query()))
+    failure = caught.value
 
     assert failure.kind is CallErrorKind.NOT_SIGNABLE
     assert failure.code is None
-    assert answer.seen == []
+    assert peer.requests == []
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_an_edge_refusal_on_the_content_leg_carries_no_code(face: Face) -> None:
+def test_an_edge_refusal_on_the_content_leg_carries_no_code(
+    face: Face, peer: Peer, client: ClientFactory, refused: RefusedMatcher
+) -> None:
     """The edge answers in its own vocabulary. "expired" is its token, carried in
     ``reason``; it is not a Connect code and must not appear as one."""
-    answer = Recorder.raw(
-        403,
-        json.dumps({"error": "denied", "reason": "expired"}).encode(),
-        {"content-type": "application/json"},
+    peer.answer(
+        Answer.bytes(
+            json.dumps({"error": "denied", "reason": "expired"}).encode(),
+            403,
+            {"content-type": "application/json"},
+        )
     )
-    caught = fetch_fails(face, answer)
+    with refused("expired") as info:
+        face.run(client(peer).fetch(peer.url_for("/doc")))
+    caught = info.value
 
     assert caught.kind is CallErrorKind.REFUSED
-    assert caught.reason == "expired"
     assert caught.code is None
 
 

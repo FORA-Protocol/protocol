@@ -7,20 +7,13 @@
 // offer exactly as it was minted. A minted one cannot be changed in place. execute refuses
 // as no_offer, sending nothing, a copy of a VerifiedOffer (a spread, a structured clone, or
 // a clone that keeps its prototype) and an object given its prototype.
-import { describe, expect, it } from "vitest";
-import type { UnaryRequest } from "../client/index.ts";
+import { describe } from "vitest";
 import type { VerifiedOffer } from "../core/verifier.ts";
 import { RefusalError } from "../src/refusal.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import {
-	bodyOf,
-	callError,
-	signedOffer,
-	signingClient,
-	strictVerifier,
-	surfacedBy,
-	unverifiedOffer,
-} from "./harness/client.ts";
+import { Answer } from "./harness/answers.ts";
+import { callError, signedOffer, strictVerifier, surfacedBy, unverifiedOffer } from "./harness/client.ts";
+import { expect, test } from "./harness/test.ts";
 
 type Offer = Record<string, unknown> & { pricing: { rate: string } };
 const pricing = { model: "PRICING_MODEL_FLAT", rate: "0.05", currency: "USD" };
@@ -42,7 +35,7 @@ const mints: Record<string, (source: Offer, publicKey: Uint8Array<ArrayBuffer>) 
 
 describe("a verified offer", () => {
 	for (const [name, mint] of Object.entries(mints)) {
-		it(`sends the offer as it was minted, nested fields included: ${name}`, async () => {
+		test(`sends the offer as it was minted, nested fields included: ${name}`, async ({ peer, client }) => {
 			const signed = await signedOffer("offer-1", undefined, { pricing: { ...pricing } });
 			const source = signed.offer as Offer;
 			const verified = await mint(source, signed.publicKey);
@@ -55,15 +48,14 @@ describe("a verified offer", () => {
 			read.pricing.rate = "0.02";
 			expect(verified.offer).toMatchObject({ offer_id: "offer-1", pricing: { rate: "0.05" } });
 
-			const { client, seen } = await signingClient({ ver: ProtocolVersion });
-			await client.execute(verified);
-			expect(seen).toHaveLength(1);
-			const items = bodyOf(seen[0] as UnaryRequest).items as Array<{ offer: Offer }>;
+			peer.answer(Answer.json({ ver: ProtocolVersion }));
+			await client(peer).execute(verified);
+			const items = peer.only().json().items as Array<{ offer: Offer }>;
 			expect(items[0]?.offer).toMatchObject({ offer_id: "offer-1", pricing: { rate: "0.05" } });
 		});
 	}
 
-	it("cannot be changed in place", async () => {
+	test("cannot be changed in place", async () => {
 		const minted = await unverifiedOffer((await signedOffer()).offer);
 		expect(() => Object.defineProperty(minted, "offer", { value: { offer_id: "forged" } })).toThrow(TypeError);
 	});
@@ -80,16 +72,16 @@ const notMinted: Record<string, (minted: VerifiedOffer, offer: Record<string, un
 
 describe("an item that is not a VerifiedOffer the core minted", () => {
 	for (const [name, make] of Object.entries(notMinted)) {
-		it(`is refused as no_offer, with nothing sent: ${name}`, async () => {
+		test(`is refused as no_offer, with nothing sent: ${name}`, async ({ peer, client }) => {
 			const { offer } = await signedOffer();
-			const { client, seen } = await signingClient({ ver: ProtocolVersion });
+			peer.answer(Answer.json({ ver: ProtocolVersion }));
 
-			const err = await callError(client.execute(make(await unverifiedOffer(offer), offer)));
+			const err = await callError(client(peer).execute(make(await unverifiedOffer(offer), offer)));
 
 			expect(err.kind).toBe("malformed");
 			expect(err.cause).toBeInstanceOf(RefusalError);
 			expect((err.cause as RefusalError).reason).toBe("no_offer");
-			expect(seen).toEqual([]);
+			expect(peer.requests).toEqual([]);
 		});
 	}
 });

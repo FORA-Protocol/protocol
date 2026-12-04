@@ -18,12 +18,10 @@ package resolvers_test
 import (
 	"context"
 	"errors"
-	"io"
-	"net/http"
 	"path/filepath"
-	"strings"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -46,22 +44,6 @@ var requiredJoinLabels = []string{
 	"bracketed-ipv6",       // an already-bracketed literal is bracketed AGAIN
 	"domain-with-port",     // a domain already carrying a port is bracketed as a colon-bearing host
 	"empty-port-bare-ipv6", // an empty port wins over the colon rule
-}
-
-// recordingTransport captures the URL of every request that reaches a transport and
-// answers each one with an empty directory.
-type recordingTransport struct {
-	urls []string
-}
-
-func (t *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	t.urls = append(t.urls, req.URL.String())
-	return &http.Response{
-		StatusCode: http.StatusOK,
-		Body:       io.NopCloser(strings.NewReader(`{"keys":[]}`)),
-		Header:     http.Header{"Content-Type": {resolvers.WBADirectoryMediaType}},
-		Request:    req,
-	}, nil
 }
 
 func TestWBADirectoryFetcherReplaysJoinCorpus(t *testing.T) {
@@ -91,8 +73,13 @@ func TestWBADirectoryFetcherReplaysJoinCorpus(t *testing.T) {
 	for _, v := range doc.Vectors {
 		t.Run(v.Label, func(t *testing.T) {
 			t.Parallel()
-			rec := &recordingTransport{}
-			fetch := resolvers.NewWBADirectoryFetcher(&http.Client{Transport: rec}, "https", v.Port)
+			// A client that dials nothing: it records the URL of every request it is
+			// asked to send and answers each one with an empty directory.
+			var rec harness.Recorder
+			emptyDirectory := harness.Bytes([]byte(`{"keys":[]}`)).
+				WithHeader("Content-Type", resolvers.WBADirectoryMediaType)
+			client := harness.OwnClient(t, harness.Target{}, harness.Recording(&rec, emptyDirectory))
+			fetch := resolvers.NewWBADirectoryFetcher(client, "https", v.Port)
 
 			got, err := fetch(context.Background(), v.Domain)
 
@@ -101,14 +88,14 @@ func TestWBADirectoryFetcherReplaysJoinCorpus(t *testing.T) {
 				// refuses it, so no request reaches the transport and the failure is
 				// contained as ErrDirectoryUnavailable — the same outcome the Python
 				// and TypeScript replays assert for this vector.
-				if len(rec.urls) != 0 {
+				if len(rec.URLs()) != 0 {
 					t.Fatalf(
 						"%s: the oracle joins domain=%q port=%q to %q, which is not a valid authority — the fetcher must dial nothing, but it dialled %v",
 						v.Label,
 						v.Domain,
 						v.Port,
 						v.ExpectedHost,
-						rec.urls,
+						rec.URLs(),
 					)
 				}
 				if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
@@ -124,9 +111,9 @@ func TestWBADirectoryFetcherReplaysJoinCorpus(t *testing.T) {
 				t.Fatalf("%s: fetch returned no directory", v.Label)
 			}
 			wantURL := resolvers.WBADirectoryURL("https", v.ExpectedHost)
-			if len(rec.urls) != 1 || rec.urls[0] != wantURL {
+			if len(rec.URLs()) != 1 || rec.URLs()[0] != wantURL {
 				t.Fatalf("%s: the fetcher dialled %v for domain=%q port=%q, but the oracle joins that to %q (URL %q)",
-					v.Label, rec.urls, v.Domain, v.Port, v.ExpectedHost, wantURL)
+					v.Label, rec.URLs(), v.Domain, v.Port, v.ExpectedHost, wantURL)
 			}
 		})
 	}

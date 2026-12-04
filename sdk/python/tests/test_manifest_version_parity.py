@@ -13,41 +13,49 @@ resolver reads ``doc.get("ver")`` and gets ``None``, which is the path the
 
 from __future__ import annotations
 
-import json
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import EXCHANGE_HOST, EXCHANGE_URL, Recorder, manifest_client
 from harness.corpus import GO_TESTDATA, load_json
-from harness.origin import manifest_json
+from harness.origin import manifest
 
 from fora_sdk.resolvers import ManifestVersionRefusedError, WellKnownEndpointResolver
 from fora_sdk.wire import WellKnownManifestVersion, manifest_version_refusal
 
 if TYPE_CHECKING:
-    import httpx
+    from harness.clients import ClientFactory
+    from harness.origin import Origin
 
 _VECTORS = load_json(GO_TESTDATA / "manifest-version-vectors.json")["manifest_version"]
 _ACCEPTED = [v for v in _VECTORS if v["accepted"]]
 _REFUSED = [v for v in _VECTORS if not v["accepted"]]
 _ABSENT = [v for v in _VECTORS if not v["present"]]
 
-_ENDPOINT = f"{EXCHANGE_URL}/fora.v1.ExchangeService"
+
+def _endpoint(origin: Origin) -> str:
+    """An endpoint the manifest may advertise: on the host that serves it."""
+    return f"{origin.url}/fora.v1.ExchangeService"
 
 
 def _ver_of(vector: dict[str, Any]) -> str | None:
     """The value the resolver sees: the string when present, None when absent."""
-    return vector["ver"] if vector["present"] else None
+    if not vector["present"]:
+        return None
+    ver = vector["ver"]
+    assert isinstance(ver, str)
+    return ver
 
 
-def _serving(vector: dict[str, Any]) -> httpx.Client:
-    """A manifest server that answers with the vector's ver and a usable endpoint."""
-    return manifest_client(_ENDPOINT, ver=_ver_of(vector))
+def _serving(vector: dict[str, Any], origin: Origin) -> None:
+    """Make the origin answer with the vector's ver and a usable endpoint."""
+    origin.manifest(manifest(_endpoint(origin), ver=_ver_of(vector)))
 
 
-def _resolver(client: httpx.Client) -> WellKnownEndpointResolver:
-    return WellKnownEndpointResolver(http=client, ttl=timedelta(hours=1), scheme="https")
+def _resolver(origin: Origin, own_client: ClientFactory) -> WellKnownEndpointResolver:
+    return WellKnownEndpointResolver(
+        http=own_client(origin), ttl=timedelta(hours=1), scheme="https"
+    )
 
 
 def test_corpus_partitions_are_nonempty() -> None:
@@ -67,34 +75,42 @@ def test_pure_rule_matches_go_oracle(vector: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize("vector", _ACCEPTED, ids=[v["name"] for v in _ACCEPTED])
-def test_resolver_accepts_and_reads_the_endpoint(vector: dict[str, Any]) -> None:
-    assert _resolver(_serving(vector)).resolve_endpoint(EXCHANGE_HOST) == _ENDPOINT
+def test_resolver_accepts_and_reads_the_endpoint(
+    vector: dict[str, Any], origin: Origin, own_client: ClientFactory
+) -> None:
+    _serving(vector, origin)
+    assert _resolver(origin, own_client).resolve_endpoint(origin.host) == _endpoint(origin)
 
 
 @pytest.mark.parametrize("vector", _REFUSED, ids=[v["name"] for v in _REFUSED])
-def test_resolver_refuses_with_the_version_verdict(vector: dict[str, Any]) -> None:
+def test_resolver_refuses_with_the_version_verdict(
+    vector: dict[str, Any], origin: Origin, own_client: ClientFactory
+) -> None:
     # A refused document's endpoint is usable, so the refusal can only be the
     # version gate — and ManifestVersionRefusedError is its own class, not a
     # subclass of any other verdict, so the raises() is the whole assertion.
+    _serving(vector, origin)
     with pytest.raises(ManifestVersionRefusedError):
-        _resolver(_serving(vector)).resolve_endpoint(EXCHANGE_HOST)
+        _resolver(origin, own_client).resolve_endpoint(origin.host)
 
 
-def test_version_gate_precedes_the_endpoint_gate() -> None:
+def test_version_gate_precedes_the_endpoint_gate(origin: Origin, own_client: ClientFactory) -> None:
     """A wrong-version manifest that ALSO advertises nothing reports the version."""
+    origin.manifest(manifest(None, ver="2.0"))
 
-    r = _resolver(manifest_client(None, ver="2.0"))
+    r = _resolver(origin, own_client)
     with pytest.raises(ManifestVersionRefusedError):
-        r.resolve_endpoint(EXCHANGE_HOST)
+        r.resolve_endpoint(origin.host)
 
 
-def test_a_refusal_is_not_cached() -> None:
+def test_a_refusal_is_not_cached(origin: Origin, own_client: ClientFactory) -> None:
     """Once the origin serves an acceptable document the next resolve succeeds."""
-    origin = Recorder(json.loads(manifest_json(_ENDPOINT, ver="2.0")))
+    endpoint = _endpoint(origin)
+    origin.manifest(manifest(endpoint, ver="2.0"))
 
-    r = _resolver(origin.sync())
+    r = _resolver(origin, own_client)
     with pytest.raises(ManifestVersionRefusedError):
-        r.resolve_endpoint(EXCHANGE_HOST)
-    origin.answer = json.loads(manifest_json(_ENDPOINT))
-    assert r.resolve_endpoint(EXCHANGE_HOST) == _ENDPOINT
-    assert len(origin.seen) == 2
+        r.resolve_endpoint(origin.host)
+    origin.manifest(manifest(endpoint))
+    assert r.resolve_endpoint(origin.host) == endpoint
+    assert len(origin.requests) == 2

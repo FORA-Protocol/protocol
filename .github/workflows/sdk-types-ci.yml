@@ -160,24 +160,34 @@ jobs:
       # sdk/ts L1 helpers PLUS the L2 core + Hono server-verify binding
       # (offer-verify over JCS, the branded VerifiedOffer guard, the server-verify
       # seam). `npm install` pulls the `canonicalize` JCS dep declared in
-      # sdk/ts/package.json; the new core/hono suites run under the same `npm test`.
-      - name: TypeScript L1 + L2 core parity
+      # sdk/ts/package.json. The typecheck runs here; the suite runs on the peer
+      # network, because a test that sends a request runs nowhere else (the next step).
+      - name: TypeScript typecheck
         working-directory: sdk/ts
         run: |
           npm install
-          npm test
+          npm run typecheck
+
+      # The SDK suites, which run only on the peer network because a test that sends a
+      # request runs nowhere else: all of the TypeScript suite, all of the Go SDK's and all
+      # of the Python SDK's (scripts/peer-suites.sh says why). None runs on the host.
+      - name: SDK peer suites
+        run: scripts/peer-suites.sh
 
       # The peer range is zod ^3.23.0 || ^4.0.0 and the lockfile pins Zod 3, so the
-      # same typecheck and suite run again under Zod 4. sdk/ts/vitest.config.ts keeps
-      # the whole process on this one Zod copy. The published package's own
-      # dual-major check is scripts/release/smoke-npm.sh.
+      # same typecheck and suite run again under Zod 4 (PEER_TS_ZOD=4 installs it in the
+      # peer container and checks the version). sdk/ts/vitest.config.ts keeps the whole
+      # process on this one Zod copy. The published package's own dual-major check is
+      # scripts/release/smoke-npm.sh.
       - name: TypeScript typecheck + suite under Zod 4
-        working-directory: sdk/ts
         run: |
+          cd sdk/ts
           npm install --no-save zod@4
           v=$(node -p "require('zod/package.json').version")
           case "$v" in 4.*) echo "zod $v" ;; *) echo "::error::zod@4 requested, installed $v"; exit 1 ;; esac
-          npm test
+          npm run typecheck
+          cd ../..
+          PEER_TS_ZOD=4 scripts/peer-suites.sh ts
 
       # The release version gate, on the pull request: every released manifest
       # and the fora-protocol pin must agree, so a release-preparation change
@@ -215,17 +225,3 @@ jobs:
       # The tag run only ever takes the happy path.
       - name: release script decisions against stub registries
         run: scripts/release/test-decisions.sh
-
-      # sdk/python L1 helpers (thumbprint, signed-URL verify, RFC 9421 sign/verify +
-      # PoP, offer-acceptance, cross-field Pydantic) byte-parity against the same
-      # Go-signed vectors + shared crossfield corpus, PLUS the L2 core + the outbound
-      # sign face (offer-verify over JCS, VerifiedOffer guard, acceptance JCS
-      # re-pin, SigningTransport). Consumes the generated Pydantic types from
-      # gen/python (PYTHONPATH) + sdk/python on the path so fora_sdk.core /
-      # fora_sdk.signing_transport resolve. rfc8785 = the vetted JCS lib the core
-      # composes; jsonschema = the vetted draft 2020-12 engine fora_sdk.regschema runs
-      # over an Exchange-published registration schema.
-      - name: Python L1 + L2 core parity
-        run: |
-          python -m pip install -q "cryptography>=44" "httpx>=0.27" "httpcore>=1.0" "pydantic>=2.9" "rfc8785>=0.1.2" "jsonschema>=4.23" pytest
-          PYTHONPATH=gen/python:sdk/python python -m pytest sdk/python/tests -q

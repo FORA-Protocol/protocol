@@ -6,13 +6,12 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -65,7 +64,7 @@ func verifyProofLikeTheEdge(t *testing.T, r *http.Request) {
 		t.Errorf("Signature-Agent = %q, want the agent's member", got)
 	}
 	// The edge rebuilds @target-uri from the raw request line it received.
-	target := "http://" + r.Host + r.URL.RequestURI()
+	target := "https://" + r.Host + r.URL.RequestURI()
 	base := `"@method": ` + r.Method + "\n" +
 		`"@target-uri": ` + target + "\n" +
 		`"signature-agent";key="sig1": "` + directory + `"` + "\n" +
@@ -87,26 +86,36 @@ func betweenQuotes(s, key string) string {
 	return rest[:end]
 }
 
-// plainFetcher builds a fetcher that may reach a loopback httptest server. The
-// guard is not removable by option — a caller supplies what sits UNDER it — so a
-// test opts out the way a deployment does, through the two documented env flags.
-func plainFetcher(t *testing.T, opts resolvers.ContentFetchOptions) *resolvers.ContentFetcher {
-	t.Helper()
-	t.Setenv("SKIP_SSRF", "1")
-	t.Setenv("ALLOW_INSECURE", "1")
+// fetcherFor builds a content fetcher that trusts the peer's test CA through the SDK's trust
+// parameter, and reaches the peer through the guarded client the SDK builds.
+func fetcherFor(p *harness.Peer, opts resolvers.ContentFetchOptions) *resolvers.ContentFetcher {
+	opts.RootCAs = p.Trust
 	return resolvers.NewContentFetcher(opts)
+}
+
+// fetchRefused fetches /doc from srv and returns the FetchError it must end in, a
+// FetchRefused one.
+func fetchRefused(t *testing.T, srv *harness.Peer) *resolvers.FetchError {
+	t.Helper()
+	_, err := fetcherFor(srv, resolvers.ContentFetchOptions{}).
+		Fetch(context.Background(), srv.URL+"/doc", newPopSigner(t))
+	var ferr *resolvers.FetchError
+	if !errors.As(err, &ferr) || ferr.Failure != resolvers.FetchRefused {
+		t.Fatalf("error = %v, want a FetchRefused FetchError", err)
+	}
+	return ferr
 }
 
 func TestContentFetcher_PresentsAVerifiableProof(t *testing.T) {
 	signer := newPopSigner(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := harness.NewPeer(t)
+	srv.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		verifyProofLikeTheEdge(t, r)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte("<html>licensed</html>"))
 	}))
-	defer srv.Close()
 
-	got, err := plainFetcher(t, resolvers.ContentFetchOptions{}).
+	got, err := fetcherFor(srv, resolvers.ContentFetchOptions{}).
 		Fetch(context.Background(), srv.URL+"/doc?agent_id=tp", signer)
 	if err != nil {
 		t.Fatalf("fetch: %v", err)
@@ -131,20 +140,17 @@ func TestContentFetcher_MIMEFallback(t *testing.T) {
 	for header, want := range tests {
 		t.Run("content-type "+header, func(t *testing.T) {
 			signer := newPopSigner(t)
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				if header != "" {
-					w.Header().Set("Content-Type", header)
-				} else {
-					// net/http sniffs a type on write unless the header is
-					// explicitly suppressed, and an absent Content-Type is the case
-					// under test.
-					w.Header()["Content-Type"] = nil
-				}
-				_, _ = w.Write([]byte("bytes"))
-			}))
-			defer srv.Close()
+			answer := harness.Bytes([]byte("bytes"))
+			if header != "" {
+				answer = answer.WithHeader("Content-Type", header)
+			} else {
+				// An absent Content-Type is the case under test, so the answer
+				// carries none and the server sniffs none.
+				answer = answer.WithoutContentType()
+			}
+			srv := servedBy(t, answer)
 
-			got, err := plainFetcher(t, resolvers.ContentFetchOptions{}).
+			got, err := fetcherFor(srv, resolvers.ContentFetchOptions{}).
 				Fetch(context.Background(), srv.URL+"/doc", signer)
 			if err != nil {
 				t.Fatalf("fetch: %v", err)
@@ -160,19 +166,11 @@ func TestContentFetcher_MIMEFallback(t *testing.T) {
 // is never contacted: following one would hand a fresh proof of possession of the
 // agent's key to whatever host the first hop named.
 func TestContentFetcher_RefusesRedirectsAndNeverContactsTheTarget(t *testing.T) {
-	var targetHits atomic.Int64
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		targetHits.Add(1)
-		_, _ = w.Write([]byte("attacker content"))
-	}))
-	defer target.Close()
+	target := servedBy(t, harness.Bytes([]byte("attacker content")))
+	origin := harness.NewPeer(t, harness.Named("exchange"))
+	origin.Answer(harness.Redirect(target.URL + "/stolen"))
 
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL+"/stolen", http.StatusFound)
-	}))
-	defer origin.Close()
-
-	_, err := plainFetcher(t, resolvers.ContentFetchOptions{}).
+	_, err := fetcherFor(origin, resolvers.ContentFetchOptions{}).
 		Fetch(context.Background(), origin.URL+"/doc", newPopSigner(t))
 	if err == nil {
 		t.Fatal("expected the redirect to be refused")
@@ -181,7 +179,7 @@ func TestContentFetcher_RefusesRedirectsAndNeverContactsTheTarget(t *testing.T) 
 	if !errors.As(err, &ferr) || ferr.Failure != resolvers.FetchUnreachable {
 		t.Errorf("error = %v, want a FetchUnreachable FetchError", err)
 	}
-	if n := targetHits.Load(); n != 0 {
+	if n := len(target.Requests()); n != 0 {
 		t.Errorf("redirect target was contacted %d times; it must never be reached", n)
 	}
 }
@@ -190,18 +188,13 @@ func TestContentFetcher_RefusesRedirectsAndNeverContactsTheTarget(t *testing.T) 
 // signed or sent, because the proof covers the verbatim string and a mismatch
 // would surface at the edge as an undifferentiated 403.
 func TestContentFetcher_RefusesANonRoundTripStableURLWithoutSending(t *testing.T) {
-	var hits atomic.Int64
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		hits.Add(1)
-		_, _ = w.Write([]byte("never served"))
-	}))
-	defer srv.Close()
+	srv := servedBy(t, harness.Bytes([]byte("never served")))
 
 	// A RAW space in the path. The signed-URL contract covers scheme/host/path as
 	// opaque bytes, so an Exchange can mint exactly this — but the request line
 	// escapes it to %20, so the bytes sent would not be the bytes the proof covers.
 	// (A percent-escape does NOT trip this: the URL value preserves the raw path.)
-	_, err := plainFetcher(t, resolvers.ContentFetchOptions{}).
+	_, err := fetcherFor(srv, resolvers.ContentFetchOptions{}).
 		Fetch(context.Background(), srv.URL+"/a b/doc", newPopSigner(t))
 	if err == nil {
 		t.Fatal("expected the unstable URL to be refused")
@@ -210,7 +203,7 @@ func TestContentFetcher_RefusesANonRoundTripStableURLWithoutSending(t *testing.T
 	if !errors.As(err, &ferr) || ferr.Failure != resolvers.FetchMalformed {
 		t.Errorf("error = %v, want a FetchMalformed FetchError", err)
 	}
-	if n := hits.Load(); n != 0 {
+	if n := len(srv.Requests()); n != 0 {
 		t.Errorf("server was contacted %d times; the refusal must be local", n)
 	}
 }
@@ -218,17 +211,13 @@ func TestContentFetcher_RefusesANonRoundTripStableURLWithoutSending(t *testing.T
 // The proof is minted after the URL check, so a signer failure means nothing left
 // the process.
 func TestContentFetcher_UnsignableProofSendsNothing(t *testing.T) {
-	var hits atomic.Int64
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		hits.Add(1)
-	}))
-	defer srv.Close()
+	srv := harness.NewPeer(t)
 
 	custodyDown := errors.New("custody backend unavailable")
 	signer := newPopSigner(t)
 	signer.err = custodyDown
 
-	_, err := plainFetcher(t, resolvers.ContentFetchOptions{}).
+	_, err := fetcherFor(srv, resolvers.ContentFetchOptions{}).
 		Fetch(context.Background(), srv.URL+"/doc", signer)
 	var ferr *resolvers.FetchError
 	if !errors.As(err, &ferr) || ferr.Failure != resolvers.FetchNotSignable {
@@ -237,7 +226,7 @@ func TestContentFetcher_UnsignableProofSendsNothing(t *testing.T) {
 	if !errors.Is(err, custodyDown) {
 		t.Error("the custody cause must stay reachable through errors.Is")
 	}
-	if n := hits.Load(); n != 0 {
+	if n := len(srv.Requests()); n != 0 {
 		t.Errorf("server was contacted %d times; an unsignable fetch must send nothing", n)
 	}
 }
@@ -245,10 +234,9 @@ func TestContentFetcher_UnsignableProofSendsNothing(t *testing.T) {
 // An oversized body is DETECTED, not truncated: content that looks whole but is
 // not is worse than a refusal, because it has been paid for.
 func TestContentFetcher_OversizedBodyIsDetectedNotTruncated(t *testing.T) {
-	srv := httptest.NewServer(writing(string(make([]byte, 64))))
-	defer srv.Close()
+	srv := servedBy(t, harness.Bytes(make([]byte, 64)))
 
-	_, err := plainFetcher(t, resolvers.ContentFetchOptions{MaxBytes: 16}).
+	_, err := fetcherFor(srv, resolvers.ContentFetchOptions{MaxBytes: 16}).
 		Fetch(context.Background(), srv.URL+"/doc", newPopSigner(t))
 	var ferr *resolvers.FetchError
 	if !errors.As(err, &ferr) || ferr.Failure != resolvers.FetchTooLarge {
@@ -258,10 +246,9 @@ func TestContentFetcher_OversizedBodyIsDetectedNotTruncated(t *testing.T) {
 
 // A body exactly at the cap is served, so the boundary is inclusive.
 func TestContentFetcher_BodyAtTheCapIsServed(t *testing.T) {
-	srv := httptest.NewServer(writing(string(make([]byte, 16))))
-	defer srv.Close()
+	srv := servedBy(t, harness.Bytes(make([]byte, 16)))
 
-	got, err := plainFetcher(t, resolvers.ContentFetchOptions{MaxBytes: 16}).
+	got, err := fetcherFor(srv, resolvers.ContentFetchOptions{MaxBytes: 16}).
 		Fetch(context.Background(), srv.URL+"/doc", newPopSigner(t))
 	if err != nil {
 		t.Fatalf("a body exactly at the cap must be served: %v", err)
@@ -284,18 +271,9 @@ func TestContentFetcher_EdgeRefusal(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(http.StatusForbidden)
-				_, _ = w.Write([]byte(tc.body))
-			}))
-			defer srv.Close()
+			srv := servedBy(t, harness.Bytes([]byte(tc.body)).WithStatus(http.StatusForbidden))
 
-			_, err := plainFetcher(t, resolvers.ContentFetchOptions{}).
-				Fetch(context.Background(), srv.URL+"/doc", newPopSigner(t))
-			var ferr *resolvers.FetchError
-			if !errors.As(err, &ferr) || ferr.Failure != resolvers.FetchRefused {
-				t.Fatalf("error = %v, want a FetchRefused FetchError", err)
-			}
+			ferr := fetchRefused(t, srv)
 			if ferr.Status != http.StatusForbidden {
 				t.Errorf("Status = %d, want 403", ferr.Status)
 			}
@@ -328,18 +306,10 @@ func TestContentFetcher_ARefusalCarriesItsHeaderFields(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set(helpers.AcceptSignatureHeader, helpers.PoPAcceptSignature)
-				w.WriteHeader(tc.status)
-			}))
-			defer srv.Close()
+			srv := servedBy(t, harness.Bytes(nil).WithStatus(tc.status).
+				WithHeader(helpers.AcceptSignatureHeader, helpers.PoPAcceptSignature))
 
-			_, err := plainFetcher(t, resolvers.ContentFetchOptions{}).
-				Fetch(context.Background(), srv.URL+"/doc", newPopSigner(t))
-			var ferr *resolvers.FetchError
-			if !errors.As(err, &ferr) || ferr.Failure != resolvers.FetchRefused {
-				t.Fatalf("error = %v, want a FetchRefused FetchError", err)
-			}
+			ferr := fetchRefused(t, srv)
 			if ferr.Status != tc.status {
 				t.Errorf("Status = %d, want %d", ferr.Status, tc.status)
 			}
@@ -362,14 +332,11 @@ func TestContentFetcher_ARefusalCarriesItsHeaderFields(t *testing.T) {
 // No credential may reach a log or an error string: the signed URL carries sig,
 // kid, exp and agent_id in its query.
 func TestContentFetcher_ErrorsCarryNoCredential(t *testing.T) {
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
-	defer target.Close()
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL+"/stolen?sig=REDIRECTSECRET", http.StatusFound)
-	}))
-	defer origin.Close()
+	target := harness.NewPeer(t)
+	origin := harness.NewPeer(t, harness.Named("exchange"))
+	origin.Answer(harness.Redirect(target.URL + "/stolen?sig=REDIRECTSECRET"))
 
-	_, err := plainFetcher(t, resolvers.ContentFetchOptions{}).
+	_, err := fetcherFor(origin, resolvers.ContentFetchOptions{}).
 		Fetch(context.Background(), origin.URL+"/doc?sig=ORIGINSECRET&agent_id=tp", newPopSigner(t))
 	if err == nil {
 		t.Fatal("expected a refusal")
@@ -391,13 +358,13 @@ func TestContentFetcher_ErrorsCarryNoCredential(t *testing.T) {
 func TestContentFetcher_StampsTheCorrelationHeader(t *testing.T) {
 	signer := newPopSigner(t)
 	var got string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get(helpers.RequestIDHeader)
-		_, _ = w.Write([]byte("ok"))
-	}))
-	defer srv.Close()
+	srv := harness.NewPeer(t)
+	srv.AnswerFunc(func(r harness.Request) harness.Answer {
+		got, _ = r.Header(helpers.RequestIDHeader)
+		return harness.Bytes([]byte("ok"))
+	})
 
-	f := plainFetcher(t, resolvers.ContentFetchOptions{
+	f := fetcherFor(srv, resolvers.ContentFetchOptions{
 		RequestID: func() string { return "req-abc123" },
 	})
 	if _, err := f.Fetch(context.Background(), srv.URL+"/doc?agent_id=tp", signer); err != nil {
@@ -414,13 +381,13 @@ func TestContentFetcher_StampsTheCorrelationHeader(t *testing.T) {
 func TestContentFetcher_SendsNoCorrelationHeaderWithoutAMint(t *testing.T) {
 	signer := newPopSigner(t)
 	present := true
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, present = r.Header[http.CanonicalHeaderKey(helpers.RequestIDHeader)]
-		_, _ = w.Write([]byte("ok"))
-	}))
-	defer srv.Close()
+	srv := harness.NewPeer(t)
+	srv.AnswerFunc(func(r harness.Request) harness.Answer {
+		_, present = r.Header(helpers.RequestIDHeader)
+		return harness.Bytes([]byte("ok"))
+	})
 
-	f := plainFetcher(t, resolvers.ContentFetchOptions{})
+	f := fetcherFor(srv, resolvers.ContentFetchOptions{})
 	if _, err := f.Fetch(context.Background(), srv.URL+"/doc?agent_id=tp", signer); err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
@@ -451,14 +418,9 @@ func (hangingSigner) SignFetch(ctx context.Context, _ string) (helpers.AgentBind
 // already handles — it stays green if the ordering here is reversed. This one
 // blocks in the signer, which is the only place that tells the two apart.
 func TestContentFetcher_TheDeadlineCoversProofMinting(t *testing.T) {
-	var hits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		hits.Add(1)
-		_, _ = w.Write([]byte("must never be reached"))
-	}))
-	defer srv.Close()
+	srv := servedBy(t, harness.Bytes([]byte("must never be reached")))
 
-	f := plainFetcher(t, resolvers.ContentFetchOptions{Timeout: 50 * time.Millisecond})
+	f := fetcherFor(srv, resolvers.ContentFetchOptions{Timeout: 50 * time.Millisecond})
 
 	// Run off the test goroutine and give up on our own terms. The failure this
 	// guards against is not a slow fetch, it is one that NEVER RETURNS: the signer
@@ -499,7 +461,7 @@ func TestContentFetcher_TheDeadlineCoversProofMinting(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("error = %v, want the configured deadline to be the cause", err)
 	}
-	if n := hits.Load(); n != 0 {
+	if n := len(srv.Requests()); n != 0 {
 		t.Errorf("the edge was contacted %d time(s); no request leaves on this path", n)
 	}
 }

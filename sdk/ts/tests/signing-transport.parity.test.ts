@@ -27,7 +27,7 @@
 // transport's plumbing rather than byte-parity, are in signing-transport.options.test.ts.
 
 import { stdBase64 } from "@fora-protocol/sdk-l1/base64url";
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import multisigVectors from "../../go/helpers/testdata/multisig-chain-vectors.json";
 import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.json";
 // The append path reuses the already-landed primitives to arrange the upstream sig1
@@ -37,7 +37,7 @@ import { createSigningTransport, signOutbound } from "../core/signing-transport.
 // Use the EXPORTED header constant (do NOT string-literal "signature-agent").
 import { SignatureAgentHeader } from "../src/wire.ts";
 import { namedCases } from "./harness/corpus.ts";
-import { bytesEqual, hexToBytes, importSigningKey } from "./harness/keys.ts";
+import { bytesEqual, hexToBytes, sha256Bytes } from "./harness/keys.ts";
 import {
 	type Captured,
 	capturingSend,
@@ -45,6 +45,7 @@ import {
 	type MultisigHop,
 	SIGNATURE_AGENT_EMITTED,
 } from "./harness/requests.ts";
+import { expect, test } from "./harness/test.ts";
 import { type Observe, signOutcome, wba01It } from "./harness/wba01-pending.ts";
 
 // ---------------------------------------------------------------------------
@@ -111,7 +112,7 @@ async function expectForwardedAsVector(fwd: Captured, v: SignRequestVector, body
 	expect(bytesEqual(fwd.init.body, body)).toBe(true);
 	// Recompute the digest over the FORWARDED body to double-lock (b): a body
 	// swap that preserved length would still be caught here.
-	const fwdDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", fwd.init.body ?? new Uint8Array()));
+	const fwdDigest = await sha256Bytes((fwd.init.body ?? new Uint8Array()) as Uint8Array<ArrayBuffer>);
 	expect(h["content-digest"]).toBe(`sha-256=:${stdBase64(fwdDigest)}:`);
 }
 
@@ -136,7 +137,7 @@ function forwardedOnce(calls: Captured[], observe: Observe): { fwd: Captured; h:
 describe("createSigningTransport replays the shared Go sign-request vectors byte-identically", () => {
 	const doc = signRequestVectors as { vectors: SignRequestVector[] };
 
-	it("vector matrix is non-empty and every vector names a directory origin", () => {
+	test("vector matrix is non-empty and every vector names a directory origin", () => {
 		expect(doc.vectors.length).toBeGreaterThan(0);
 		for (const v of doc.vectors) expect(v.signature_agent).toMatch(/^https:\/\//);
 	});
@@ -146,9 +147,9 @@ describe("createSigningTransport replays the shared Go sign-request vectors byte
 	for (const v of doc.vectors.filter((x) => x.nonce !== undefined)) {
 		signRequestRow(v.name)(
 			`${v.name}: transport stamps Content-Digest/Signature-Input/Signature === Go oracle AND forwards the body unmodified`,
-			async (observe) => {
+			async (observe, { keys }) => {
 				const { send, calls } = capturingSend();
-				const priv = await importSigningKey(v.signer_seed_hex);
+				const priv = (await keys.fromSeed(v.signer_seed_hex)).private;
 
 				// FIXED window per vector: reproduce the vector's created/expires;
 				// the default clockWindow(now) would drift the base.
@@ -191,44 +192,47 @@ describe("signOutbound returns the RFC 9421 header set byte-identical to the Go 
 	// The transport refuses to sign without a nonce, so it replays only the
 	// vectors signed with one; the signRequest parity tests replay every vector.
 	for (const v of doc.vectors.filter((x) => x.nonce !== undefined)) {
-		signRequestRow(v.name)(`${v.name}: header core matches the oracle, body returned unchanged`, async (observe) => {
-			const priv = await importSigningKey(v.signer_seed_hex);
-			const body = hexToBytes(v.body_hex);
-			const out = await signOutbound({
-				privKey: priv,
-				keyid: v.keyid,
-				method: v.method,
-				url: v.url,
-				body,
-				authorization: v.authorization,
-				signatureAgent: v.signature_agent,
-				window: () => [v.created, v.expires] as [number, number],
-				nonce: () => v.nonce ?? "",
-				appendOnly: v.append_only ?? false,
-			});
-			observe(signOutcome(out.headers[SIGNATURE_AGENT_EMITTED]));
+		signRequestRow(v.name)(
+			`${v.name}: header core matches the oracle, body returned unchanged`,
+			async (observe, { keys }) => {
+				const priv = (await keys.fromSeed(v.signer_seed_hex)).private;
+				const body = hexToBytes(v.body_hex);
+				const out = await signOutbound({
+					privKey: priv,
+					keyid: v.keyid,
+					method: v.method,
+					url: v.url,
+					body,
+					authorization: v.authorization,
+					signatureAgent: v.signature_agent,
+					window: () => [v.created, v.expires] as [number, number],
+					nonce: () => v.nonce ?? "",
+					appendOnly: v.append_only ?? false,
+				});
+				observe(signOutcome(out.headers[SIGNATURE_AGENT_EMITTED]));
 
-			expect(out.headers["content-digest"]).toBe(v.content_digest);
-			expect(out.headers["signature-input"]).toBe(v.signature_input);
-			expect(out.headers.signature).toBe(v.signature);
+				expect(out.headers["content-digest"]).toBe(v.content_digest);
+				expect(out.headers["signature-input"]).toBe(v.signature_input);
+				expect(out.headers.signature).toBe(v.signature);
 
-			// The WHOLE emitted set, compared as a map rather than key by key.
-			//
-			// Every assertion above says what was SIGNED; emitted_headers says what is
-			// SENT, and the two are different claims. A verifier rebuilds the base from
-			// the request it received, so a covered value bound but never sent is not
-			// bound: it reads the covered names off signature-input, finds nothing under
-			// one of them, and refuses. A port that bound authorization and signature-agent
-			// and attached neither matched the oracle byte-for-byte on all three fields above
-			// and could not complete a single signed call.
-			//
-			// Membership assertions are what let that ship. A map comparison is what
-			// notices the next header to go missing.
-			expect(asEmitted(out.headers)).toEqual(v.emitted_headers);
+				// The WHOLE emitted set, compared as a map rather than key by key.
+				//
+				// Every assertion above says what was SIGNED; emitted_headers says what is
+				// SENT, and the two are different claims. A verifier rebuilds the base from
+				// the request it received, so a covered value bound but never sent is not
+				// bound: it reads the covered names off signature-input, finds nothing under
+				// one of them, and refuses. A port that bound authorization and signature-agent
+				// and attached neither matched the oracle byte-for-byte on all three fields above
+				// and could not complete a single signed call.
+				//
+				// Membership assertions are what let that ship. A map comparison is what
+				// notices the next header to go missing.
+				expect(asEmitted(out.headers)).toEqual(v.emitted_headers);
 
-			// Transport-neutral core forwards the body untouched.
-			expect(bytesEqual(out.body, body)).toBe(true);
-		});
+				// Transport-neutral core forwards the body untouched.
+				expect(bytesEqual(out.body, body)).toBe(true);
+			},
+		);
 	}
 });
 
@@ -245,13 +249,13 @@ describe("createSigningTransport append path mirrors the Go multi-signature vect
 	for (const { pointer, row: v } of namedCases("multisig-chain", doc.vectors, ["positive_covering_two_nonce"])) {
 		multisigRow(v.name)(
 			`${pointer}: the second signer's appendOnly transport matches the Go headers`,
-			async (observe) => {
+			async (observe, { keys }) => {
 				const h1 = v.hops[0] as MultisigHop;
 				const h2 = v.hops[1] as MultisigHop;
 				const body = hexToBytes(v.body_hex);
 
 				// Arrange the incoming request state: the agent's sig1 and its member.
-				const sig1 = await signRequest(await importSigningKey(h1.seed_hex), {
+				const sig1 = await signRequest((await keys.fromSeed(h1.seed_hex)).private, {
 					method: v.method,
 					url: v.url,
 					body,
@@ -265,7 +269,7 @@ describe("createSigningTransport append path mirrors the Go multi-signature vect
 
 				const { send, calls } = capturingSend();
 				const signing = createSigningTransport(send, {
-					privKey: await importSigningKey(h2.seed_hex),
+					privKey: (await keys.fromSeed(h2.seed_hex)).private,
 					keyid: h2.keyid,
 					window: () => [v.created, v.expires] as [number, number],
 					nonce: () => h2.nonce ?? "",

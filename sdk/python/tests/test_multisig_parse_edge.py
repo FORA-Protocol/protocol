@@ -22,10 +22,15 @@ Faces under test:
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from fora_sdk._sigbase import SignatureCheckError, SigParams, alg_accepted, parse_all_signatures
 from fora_sdk.multisig_parse import raw_inner_by_label, split_top_level_members
+
+if TYPE_CHECKING:
+    from harness.refusals import RefusedMatcher
 
 
 def test_splits_on_top_level_commas_into_one_member_per_label() -> None:
@@ -68,13 +73,14 @@ def test_preserves_the_verbatim_inner_value_per_label() -> None:
     assert inner["sig2"] == '("@method" "signature";key="sig1");keyid="broker.relay.a"'
 
 
-def test_cleanly_rejects_a_malformed_header_rather_than_mis_slicing() -> None:
+def test_cleanly_rejects_a_malformed_header_rather_than_mis_slicing(
+    refused: RefusedMatcher,
+) -> None:
     # An unterminated inner list must be REFUSED, not partially sliced into a bogus
     # covered set.
     malformed = 'sig1=("@method" "@target-uri";keyid="agent.v1"'
-    with pytest.raises(SignatureCheckError) as caught:
+    with refused("malformed_sig_input", SignatureCheckError):
         parse_all_signatures({"signature-input": malformed, "signature": "sig1=:AA==:"})
-    assert caught.value.reason == "malformed_sig_input"
 
 
 def test_a_comma_inside_a_quoted_keyid_parses_to_two_signatures() -> None:

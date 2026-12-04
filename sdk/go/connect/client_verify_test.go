@@ -8,7 +8,7 @@ package connect_test
 //
 // TESTING DOCTRINE: these tests drive behavior through the OUTERMOST public
 // surface — a real Connect ExchangeService client built by the SDK, talking over
-// real HTTP (net/http/httptest) to a real Connect handler that runs the SDK's
+// real HTTP (the peer network) to a real Connect handler that runs the SDK's
 // server verify face — and assert back through that same surface. The transport
 // is never mocked. The only injected app dependencies are the L1 Signer, the L1
 // KeyResolver, and (server-side) an in-memory ReplayStore test-double: those are
@@ -20,7 +20,6 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
-	"net/http"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
@@ -30,6 +29,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -44,12 +44,8 @@ func (f signingFixture) discoverServed(
 	t *testing.T, offers []*forav1.Offer, opts ...foraconnect.ClientOption,
 ) (*foraconnect.Client, core.DiscoveryResult) {
 	t.Helper()
-	client := f.agentClient(newVerifyingServer(t, f, newMemReplayStore(), offers).URL, opts...)
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
-	return client, res
+	client := f.agentClient(newVerifyingServer(t, f, newMemReplayStore(), offers), opts...)
+	return client, discoverAll(t, client)
 }
 
 // signedMeteredOffer is sampleOffer priced PER_UNIT per token with the given
@@ -97,7 +93,7 @@ func TestClientSign_NakedClientRejected(t *testing.T) {
 
 	// A naked Connect client built directly over the generated stub — no SDK sign
 	// face, so the request carries no RFC 9421 signature.
-	naked := forav1connect.NewExchangeServiceClient(http.DefaultClient, srv.URL)
+	naked := forav1connect.NewExchangeServiceClient(harness.OwnClient(t, srv.Target), srv.URL)
 	_, err := naked.DiscoverResources(context.Background(), connectrpc.NewRequest(&forav1.ResourceQuery{}))
 	if err == nil {
 		t.Fatal("unsigned request must be rejected by the verify face")
@@ -153,10 +149,7 @@ func TestDiscover_SortsVerifiedAndRejected(t *testing.T) {
 func TestDiscover_MeteredOfferEstimateOptionalButPositive(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
-	exPub, exPriv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate exchange offer key: %v", err)
-	}
+	exPriv, exPub := harness.Key(t, "exchange-metered-offers").Pair()
 	_, res := sig.discoverServed(t, []*forav1.Offer{
 		signedMeteredOffer(t, exPriv, "offer-estimated", proto.Int32(2500)),
 		signedMeteredOffer(t, exPriv, "offer-unestimated", nil),
@@ -186,10 +179,7 @@ func TestDiscover_MeteredOfferEstimateOptionalButPositive(t *testing.T) {
 func TestDiscover_RejectsOfferWhoseTermCarriesPricing(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
-	exPub, exPriv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate exchange offer key: %v", err)
-	}
+	exPriv, exPub := harness.Key(t, "exchange-priced-term").Pair()
 	unpriced := sampleOffer("offer-unpriced-term")
 	unpriced.Terms = []*forav1.LicenseTerm{{Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED}}
 	unpriced = signOffer(t, exPriv, unpriced)
@@ -254,7 +244,7 @@ func TestExecute_StampsProtocolVersion(t *testing.T) {
 	off := newOfferFixture(t)
 	srv, origin := newVerifyingServerStub(t, sig, newMemReplayStore(), []*forav1.Offer{off.good})
 
-	client := sig.agentClient(srv.URL, foraconnect.WithOfferKey(off.exchangePub))
+	client := sig.agentClient(srv, foraconnect.WithOfferKey(off.exchangePub))
 
 	// Discover sends the caller's query unmodified, so this test is the sender for
 	// the discovery leg and stamps ver from the constant, as the contract requires.

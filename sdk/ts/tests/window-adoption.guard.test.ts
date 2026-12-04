@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { sourceText } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 // Structural guard for the injectable-Window adoption.
 //
@@ -41,28 +42,28 @@ const SIGN_GUARD: SiteGuard = {
 };
 
 describe("injectable-Window adoption structural guard", () => {
-	it("signInbound sources (created, expires) from the Window, not an inline now+ttl mint", () => {
+	test("signInbound sources (created, expires) from the Window, not an inline now+ttl mint", () => {
 		expect(evalSite(sourceText("core/sign.ts"), SIGN_GUARD)).toEqual([]);
 	});
 
-	it("window.ts exports both clockWindow and monotonicWindow", () => {
+	test("window.ts exports both clockWindow and monotonicWindow", () => {
 		const src = sourceText("core/window.ts");
 		expect(/export\s+function\s+clockWindow/.test(src)).toBe(true);
 		expect(/export\s+function\s+monotonicWindow/.test(src)).toBe(true);
 	});
 
 	// --- meta-tests -----------------------------------------------------------
-	it("[meta positive] catches an inline now+ttl mint", () => {
+	test("[meta positive] catches an inline now+ttl mint", () => {
 		const bad = "const expires = nowSec + (opts.ttlSec ?? DEFAULT_POP_TTL_SEC);\nconst window = null;";
 		expect(evalSite(bad, SIGN_GUARD).length).toBeGreaterThan(0);
 	});
 
-	it("[meta negative] passes the Window-sourced form", () => {
+	test("[meta negative] passes the Window-sourced form", () => {
 		const good = ['import { clockWindow } from "./window.ts";', "const [created, expires] = window();"].join("\n");
 		expect(evalSite(good, SIGN_GUARD)).toEqual([]);
 	});
 
-	it("[meta would-be-missed] catches a reformatted inline mint a naive substring would slip", () => {
+	test("[meta would-be-missed] catches a reformatted inline mint a naive substring would slip", () => {
 		const reformatted = [
 			'import { clockWindow } from "./window.ts";',
 			"const window2 = () => 0;",

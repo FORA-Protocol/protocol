@@ -16,9 +16,10 @@
 // case carries `error` alongside its value and this suite branches on it. Without
 // that field a port could answer "not anchored" where the oracle says "not a
 // reference" and still look green.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/host-rule-vectors.json";
 import { hostAnchored, hostOf, isBareHost } from "../src/hosts.ts";
+import { expect, test } from "./harness/test.ts";
 
 type HostOfVector = { name: string; ref: string; host: string; error: boolean };
 type IsBareHostVector = { name: string; ref: string; bare: boolean; error: boolean };
@@ -49,7 +50,7 @@ const anchorFaults = doc.host_anchored.filter((v) => v.error);
 const anchorValues = doc.host_anchored.filter((v) => !v.error);
 
 describe("sdk/ts host predicates match the sdk/go oracle vectors", () => {
-	it("every partition of the corpus is non-empty", () => {
+	test("every partition of the corpus is non-empty", () => {
 		expect(hostOfFaults.length).toBeGreaterThan(0);
 		expect(hostOfValues.length).toBeGreaterThan(0);
 		expect(bareHostFaults.length).toBeGreaterThan(0);
@@ -59,34 +60,34 @@ describe("sdk/ts host predicates match the sdk/go oracle vectors", () => {
 	});
 
 	for (const v of hostOfValues) {
-		it(`hostOf ${v.name}`, () => {
+		test(`hostOf ${v.name}`, () => {
 			expect(hostOf(v.ref)).toBe(v.host);
 		});
 	}
 	for (const v of hostOfFaults) {
-		it(`hostOf ${v.name} is not a usable host`, () => {
+		test(`hostOf ${v.name} is not a usable host`, () => {
 			expect(() => hostOf(v.ref)).toThrow(/not a usable host/);
 		});
 	}
 
 	for (const v of bareHostValues) {
-		it(`isBareHost ${v.name} -> ${v.bare}`, () => {
+		test(`isBareHost ${v.name} -> ${v.bare}`, () => {
 			expect(isBareHost(v.ref)).toBe(v.bare);
 		});
 	}
 	for (const v of bareHostFaults) {
-		it(`isBareHost ${v.name} is not a usable host`, () => {
+		test(`isBareHost ${v.name} is not a usable host`, () => {
 			expect(() => isBareHost(v.ref)).toThrow(/not a usable host/);
 		});
 	}
 
 	for (const v of anchorValues) {
-		it(`hostAnchored ${v.name} -> ${v.anchored}`, () => {
+		test(`hostAnchored ${v.name} -> ${v.anchored}`, () => {
 			expect(hostAnchored(v.anchor, v.candidate)).toBe(v.anchored);
 		});
 	}
 	for (const v of anchorFaults) {
-		it(`hostAnchored ${v.name} is not a usable host`, () => {
+		test(`hostAnchored ${v.name} is not a usable host`, () => {
 			expect(() => hostAnchored(v.anchor, v.candidate)).toThrow(/not a usable host/);
 		});
 	}

@@ -1,184 +1,187 @@
-// The WBA key resolver's resolve face, driven against a real loopback origin with an injected clock.
+// The WBA key resolver's resolve face, driven against an origin on the peer network with an injected clock.
 
-import { afterEach, describe, expect, it } from "vitest";
-// RED: the WBA face and its typed sentinels do not exist yet.
+import { describe } from "vitest";
 import {
+	createWBAKeyResolver,
 	DirectoryUnavailable,
 	DocumentNotFound,
 	KeyExpired,
 	KeyRevoked,
 	RevocationUnevaluated,
 	type WBAKeyResolver,
+	type WBAKeyResolverOptions,
 } from "../resolvers/index.ts";
+import { Answer } from "./harness/answers.ts";
 import { rejection } from "./harness/client.ts";
+import type { Clock } from "./harness/clocks.ts";
+import type { KeyPair } from "./harness/keys.ts";
 import {
 	ANCHOR_MS,
 	activeJwk,
-	anchoredResolver,
 	expiredJwk,
 	HOUR_MS,
 	iso,
 	longJwk,
-	makeKey,
 	type Origin,
-	revocationJson,
-	startOrigin,
-	type TestKey,
-	wbaFileJson,
+	REVOCATION_PATH,
+	revocations,
+	wbaDirectory,
 	wbaJwk,
 } from "./harness/origin.ts";
+import { expect, test } from "./harness/test.ts";
 
-// An anchoredResolver with a one-hour cache TTL whose clock starts at ANCHOR_MS, and the
-// step that moves that clock two hours on, past the TTL.
-function hourResolverAtAnchor(): { r: WBAKeyResolver; expireTtl: () => void } {
-	let now = ANCHOR_MS;
-	const r = anchoredResolver({ ttlMs: HOUR_MS, now: () => now });
-	const expireTtl = () => {
-		now = ANCHOR_MS + 2 * HOUR_MS;
-	};
-	return { r, expireTtl };
+/** A resolver of `origin`'s peer network, reading `clock`, with `opts` on top. */
+function resolverOf(origin: Origin, clock: Clock, opts: Partial<WBAKeyResolverOptions> = {}): WBAKeyResolver {
+	return createWBAKeyResolver({ ca: origin.trust, now: clock.now, ...opts });
+}
+
+/** Moves `clock` two hours on, past a one-hour cache TTL. */
+function expireTtl(clock: Clock): void {
+	clock.advance(2 * HOUR_MS);
 }
 
 describe("createWBAKeyResolver.resolve", () => {
-	let origin: Origin | undefined;
-	let extra: Origin | undefined;
-	afterEach(async () => {
-		await origin?.close();
-		await extra?.close();
-		extra = undefined;
-	});
-
-	// A fresh key, listed by `jwk` in the directory a new origin serves, and that origin's URL.
-	async function servedKey(jwk: (x: string) => Record<string, unknown>): Promise<{ k: TestKey; url: string }> {
-		const k = await makeKey();
-		origin = await startOrigin();
-		origin.setWBA(wbaFileJson([jwk(k.x)]));
-		return { k, url: origin.url };
+	// A fresh key, listed by `jwk` in the directory the origin serves.
+	async function servedKey(
+		origin: Origin,
+		keys: (name: string) => Promise<KeyPair>,
+		jwk: (x: string) => Record<string, unknown>,
+	): Promise<KeyPair> {
+		const k = await keys("k");
+		origin.directory(wbaDirectory([k], undefined, jwk));
+		return k;
 	}
 
 	// Test 1 — Active happy path.
-	it("resolves an active key by thumbprint", async () => {
-		const { k, url } = await servedKey(activeJwk);
-		const r = anchoredResolver();
-		expect(await r.resolve(k.tp, url)).toEqual(k.rawPub);
+	test("resolves an active key by thumbprint", async ({ origin, keys, clock }) => {
+		const k = await servedKey(origin, keys, activeJwk);
+		const r = resolverOf(origin, clock());
+		expect(await r.resolve(k.thumbprint, origin.url)).toEqual(k.pub);
 	});
 
 	// Test 2 — key outside its validity window → KeyExpired.
-	it("throws KeyExpired for a key outside its validity window", async () => {
-		const { k, url } = await servedKey(expiredJwk);
-		const r = anchoredResolver();
-		await expect(r.resolve(k.tp, url)).rejects.toBeInstanceOf(KeyExpired);
+	test("throws KeyExpired for a key outside its validity window", async ({ origin, keys, clock }) => {
+		const k = await servedKey(origin, keys, expiredJwk);
+		const r = resolverOf(origin, clock());
+		await expect(r.resolve(k.thumbprint, origin.url)).rejects.toBeInstanceOf(KeyExpired);
 	});
 
 	// Test 3 — thumbprint absent from the directory → unknown (undefined).
-	it("returns undefined for a thumbprint absent from the directory", async () => {
-		const { url } = await servedKey(activeJwk);
-		const r = anchoredResolver();
-		expect(await r.resolve("absent-thumbprint", url)).toBeUndefined();
+	test("returns undefined for a thumbprint absent from the directory", async ({ origin, keys, clock }) => {
+		await servedKey(origin, keys, activeJwk);
+		const r = resolverOf(origin, clock());
+		expect(await r.resolve("absent-thumbprint", origin.url)).toBeUndefined();
 	});
 
 	// Test 4 — thumbprint in the revocation snapshot → KeyRevoked.
-	it("throws KeyRevoked for a revoked thumbprint", async () => {
-		const k = await makeKey();
-		origin = await startOrigin();
-		origin.setWBA(wbaFileJson([activeJwk(k.x)], origin.revocationURL()));
-		origin.setRevocation(revocationJson(iso(ANCHOR_MS), [k.tp]));
+	test("throws KeyRevoked for a revoked thumbprint", async ({ origin, keys, clock }) => {
+		const k = await keys("k");
+		origin.directory(wbaDirectory([k], origin.urlFor(REVOCATION_PATH)));
+		origin.revocations(revocations(iso(ANCHOR_MS), [k.thumbprint]));
 
-		const r = anchoredResolver();
-		await expect(r.resolve(k.tp, origin.url)).rejects.toBeInstanceOf(KeyRevoked);
+		const r = resolverOf(origin, clock());
+		await expect(r.resolve(k.thumbprint, origin.url)).rejects.toBeInstanceOf(KeyRevoked);
 	});
+});
 
+describe("createWBAKeyResolver.resolve", () => {
 	// Test 5 — a key rotated in after the prime is found by a single sync refresh.
-	it("self-heals: a key added after the cache prime is found on refresh", async () => {
-		const k1 = await makeKey();
-		const k2 = await makeKey();
-		origin = await startOrigin();
-		origin.setWBA(wbaFileJson([activeJwk(k1.x)])); // prime: only k1
+	test("self-heals: a key added after the cache prime is found on refresh", async ({ origin, keys, clock }) => {
+		const k1 = await keys("k1");
+		const k2 = await keys("k2");
+		origin.directory(wbaDirectory([k1])); // prime: only k1
 
-		const r = anchoredResolver({ ttlMs: HOUR_MS });
-		expect(await r.resolve(k1.tp, origin.url)).toEqual(k1.rawPub);
+		const r = resolverOf(origin, clock(), { ttlMs: HOUR_MS });
+		expect(await r.resolve(k1.thumbprint, origin.url)).toEqual(k1.pub);
 
-		origin.setWBA(wbaFileJson([activeJwk(k1.x), activeJwk(k2.x)])); // rotate k2 in
+		origin.directory(wbaDirectory([k1, k2])); // rotate k2 in
 		// Cache still holds k1-only, so the k2 lookup must trigger a self-heal
 		// re-fetch even before the TTL expires.
-		expect(await r.resolve(k2.tp, origin.url)).toEqual(k2.rawPub);
+		expect(await r.resolve(k2.thumbprint, origin.url)).toEqual(k2.pub);
 	});
 
-	/** A key revoked as of ANCHOR_MS on a fresh origin, and a resolver that has refused it
-	 * once, whose clock reads ANCHOR_MS until expireTtl moves it two hours on. */
-	async function revokedAtAnchor() {
-		const k = await makeKey();
-		const served = await startOrigin();
-		origin = served;
-		served.setWBA(wbaFileJson([longJwk(k.x)], served.revocationURL()));
-		served.setRevocation(revocationJson(iso(ANCHOR_MS), [k.tp]));
-		const { r, expireTtl } = hourResolverAtAnchor();
-		await expect(r.resolve(k.tp, served.url)).rejects.toBeInstanceOf(KeyRevoked);
-		return { k, r, served, expireTtl };
+	/** A key revoked as of ANCHOR_MS on the origin, and a resolver that has refused it once,
+	 * whose clock reads ANCHOR_MS until expireTtl moves it two hours on. */
+	async function revokedAtAnchor(origin: Origin, keys: (name: string) => Promise<KeyPair>, c: Clock) {
+		const k = await keys("k");
+		origin.directory(wbaDirectory([k], origin.urlFor(REVOCATION_PATH), longJwk));
+		origin.revocations(revocations(iso(ANCHOR_MS), [k.thumbprint]));
+		const r = resolverOf(origin, c, { ttlMs: HOUR_MS });
+		await expect(r.resolve(k.thumbprint, origin.url)).rejects.toBeInstanceOf(KeyRevoked);
+		return { k, r };
 	}
 
 	// Test 6 — monotonic guard: an older-as_of snapshot must NOT un-revoke.
 	// Runs via Resolve + TTL-expiry (no poller).
-	it("ignores a rolled-back (older as_of) revocation snapshot", async () => {
-		const { k, r, served, expireTtl } = await revokedAtAnchor();
+	test("ignores a rolled-back (older as_of) revocation snapshot", async ({ origin, keys, clock }) => {
+		const c = clock();
+		const { k, r } = await revokedAtAnchor(origin, keys, c);
 		// Publish a rolled-back (older as_of) snapshot that drops the revocation.
-		served.setRevocation(revocationJson(iso(ANCHOR_MS - HOUR_MS), []));
-		expireTtl(); // → re-fetch + revocation refresh
-		await expect(r.resolve(k.tp, served.url)).rejects.toBeInstanceOf(KeyRevoked);
+		origin.revocations(revocations(iso(ANCHOR_MS - HOUR_MS), []));
+		expireTtl(c); // → re-fetch + revocation refresh
+		await expect(r.resolve(k.thumbprint, origin.url)).rejects.toBeInstanceOf(KeyRevoked);
 	});
 
 	// Test 7 — forward progress: a strictly-newer empty snapshot DOES un-revoke.
-	it("applies a strictly-newer empty snapshot and un-revokes the key", async () => {
-		const { k, r, served, expireTtl } = await revokedAtAnchor();
-		served.setRevocation(revocationJson(iso(ANCHOR_MS + HOUR_MS), []));
-		expireTtl();
-		expect(await r.resolve(k.tp, served.url)).toEqual(k.rawPub);
+	test("applies a strictly-newer empty snapshot and un-revokes the key", async ({ origin, keys, clock }) => {
+		const c = clock();
+		const { k, r } = await revokedAtAnchor(origin, keys, c);
+		origin.revocations(revocations(iso(ANCHOR_MS + HOUR_MS), []));
+		expireTtl(c);
+		expect(await r.resolve(k.thumbprint, origin.url)).toEqual(k.pub);
 	});
 
 	// Test 8 — a far-future first as_of is clamped to now+skew so a later honest
 	// snapshot still applies (first-poll integrity).
-	it("clamps a far-future first as_of so later revocations still apply", async () => {
-		const k = await makeKey();
-		origin = await startOrigin();
-		origin.setWBA(wbaFileJson([longJwk(k.x)], origin.revocationURL()));
-		origin.setRevocation(revocationJson(iso(ANCHOR_MS + 10000 * HOUR_MS), []));
+	test("clamps a far-future first as_of so later revocations still apply", async ({ origin, keys, clock }) => {
+		const k = await keys("k");
+		origin.directory(wbaDirectory([k], origin.urlFor(REVOCATION_PATH), longJwk));
+		origin.revocations(revocations(iso(ANCHOR_MS + 10000 * HOUR_MS), []));
 
-		const { r, expireTtl } = hourResolverAtAnchor();
-		expect(await r.resolve(k.tp, origin.url)).toEqual(k.rawPub); // prime
+		const c = clock();
+		const r = resolverOf(origin, c, { ttlMs: HOUR_MS });
+		expect(await r.resolve(k.thumbprint, origin.url)).toEqual(k.pub); // prime
 
-		expireTtl();
-		origin.setRevocation(revocationJson(iso(ANCHOR_MS + 2 * HOUR_MS), [k.tp]));
-		await expect(r.resolve(k.tp, origin.url)).rejects.toBeInstanceOf(KeyRevoked);
+		expireTtl(c);
+		origin.revocations(revocations(iso(ANCHOR_MS + 2 * HOUR_MS), [k.thumbprint]));
+		await expect(r.resolve(k.thumbprint, origin.url)).rejects.toBeInstanceOf(KeyRevoked);
 	});
+});
 
+describe("createWBAKeyResolver.resolve", () => {
 	// Test 9 — a key dropped from the directory is unknown (undefined), NOT revoked.
-	it("treats directory removal as unknown, not revocation", async () => {
-		const k1 = await makeKey();
-		const k2 = await makeKey();
-		origin = await startOrigin();
-		origin.setWBA(wbaFileJson([longJwk(k1.x)]));
+	test("treats directory removal as unknown, not revocation", async ({ origin, keys, clock }) => {
+		const k1 = await keys("k1");
+		const k2 = await keys("k2");
+		origin.directory(wbaDirectory([k1], undefined, longJwk));
 
-		const { r, expireTtl } = hourResolverAtAnchor();
-		expect(await r.resolve(k1.tp, origin.url)).toEqual(k1.rawPub);
+		const c = clock();
+		const r = resolverOf(origin, c, { ttlMs: HOUR_MS });
+		expect(await r.resolve(k1.thumbprint, origin.url)).toEqual(k1.pub);
 
-		origin.setWBA(wbaFileJson([longJwk(k2.x)])); // drop k1
-		expireTtl(); // re-fetch the k1-less directory
+		origin.directory(wbaDirectory([k2], undefined, longJwk)); // drop k1
+		expireTtl(c); // re-fetch the k1-less directory
 		// Removal is fall-through (undefined), never a thrown KeyRevoked.
-		expect(await r.resolve(k1.tp, origin.url)).toBeUndefined();
+		expect(await r.resolve(k1.thumbprint, origin.url)).toBeUndefined();
 	});
 
 	// Test 10 — a cross-host revocation_url is skipped; the key stays valid.
-	it("skips a revocation_url whose host is not anchored to the directory", async () => {
-		const k = await makeKey();
-		extra = await startOrigin(); // evil origin that would revoke if polled
-		extra.setRevocation(revocationJson(iso(ANCHOR_MS), [k.tp]));
+	test("skips a revocation_url whose host is not anchored to the directory", async ({
+		origin,
+		origins,
+		keys,
+		clock,
+	}) => {
+		const k = await keys("k");
+		const extra = await origins("exchange"); // evil origin that would revoke if polled
+		extra.revocations(revocations(iso(ANCHOR_MS), [k.thumbprint]));
 
-		origin = await startOrigin();
-		origin.setWBA(wbaFileJson([activeJwk(k.x)], extra.revocationURL())); // cross-host
+		origin.directory(wbaDirectory([k], extra.urlFor(REVOCATION_PATH))); // cross-host
 
-		const r = anchoredResolver();
+		const r = resolverOf(origin, clock());
 		// Not anchored → not polled → key resolves.
-		expect(await r.resolve(k.tp, origin.url)).toEqual(k.rawPub);
+		expect(await r.resolve(k.thumbprint, origin.url)).toEqual(k.pub);
+		expect(extra.hits(REVOCATION_PATH)).toBe(0);
 	});
 
 	// A directory that declares a revocation_url whose snapshot never lands
@@ -186,71 +189,81 @@ describe("createWBAKeyResolver.resolve", () => {
 	// default best-effort mode still resolves the key; requireRevocation makes
 	// resolve fail closed with RevocationUnevaluated — DISTINCT from KeyRevoked
 	// ("evaluated, revoked").
-	it("fails closed with RevocationUnevaluated when requireRevocation and the snapshot never landed", async () => {
-		const k = await makeKey();
-		extra = await startOrigin(); // a revocation host the resolver must not follow
-		extra.setRevocation(revocationJson(iso(ANCHOR_MS), [k.tp]));
+	test("fails closed with RevocationUnevaluated when requireRevocation and the snapshot never landed", async ({
+		origin,
+		origins,
+		keys,
+		clock,
+	}) => {
+		const k = await keys("k");
+		const extra = await origins("exchange"); // a revocation host the resolver must not follow
+		extra.revocations(revocations(iso(ANCHOR_MS), [k.thumbprint]));
 
-		origin = await startOrigin();
 		// Declares a revocation_url, but cross-host → never anchored → no snapshot.
-		origin.setWBA(wbaFileJson([activeJwk(k.x)], extra.revocationURL()));
+		origin.directory(wbaDirectory([k], extra.urlFor(REVOCATION_PATH)));
 
 		// Default (best-effort): resolves despite the unevaluated revocation channel.
-		const best = anchoredResolver();
-		expect(await best.resolve(k.tp, origin.url)).toEqual(k.rawPub);
+		const best = resolverOf(origin, clock());
+		expect(await best.resolve(k.thumbprint, origin.url)).toEqual(k.pub);
 
 		// requireRevocation: fail closed — revocation_url declared, no snapshot.
-		const strict = anchoredResolver({ requireRevocation: true });
-		const rejects = expect(strict.resolve(k.tp, origin.url)).rejects;
+		const strict = resolverOf(origin, clock(), { requireRevocation: true });
+		const rejects = expect(strict.resolve(k.thumbprint, origin.url)).rejects;
 		await rejects.toBeInstanceOf(RevocationUnevaluated);
 		// Unevaluated must be distinct from revoked.
 		await rejects.not.toBeInstanceOf(KeyRevoked);
 	});
+});
 
+describe("createWBAKeyResolver.resolve", () => {
 	// Test 12 — no directory (empty Signature-Agent) → unknown (undefined).
-	it("returns undefined when no directory is supplied", async () => {
-		const r = anchoredResolver();
+	test("returns undefined when no directory is supplied", async ({ origin, clock }) => {
+		const r = resolverOf(origin, clock());
 		expect(await r.resolve("any-thumbprint", "")).toBeUndefined();
+		expect(origin.requests).toEqual([]);
 	});
 
 	// A malformed (non-empty, unparseable) directory ref → unknown
 	// (undefined), DISTINCT from a fetch failure. Malformed cannot name a
 	// directory, so it is fall-through, not a fail-closed halt.
-	it("returns undefined for a malformed directory reference", async () => {
-		const r = anchoredResolver();
+	test("returns undefined for a malformed directory reference", async ({ origin, clock }) => {
+		const r = resolverOf(origin, clock());
 		expect(await r.resolve("any-thumbprint", "http://")).toBeUndefined();
+		expect(origin.requests).toEqual([]);
 	});
 
 	// Test 13 — a cache hit resolves within TTL even after the origin starts 500ing.
-	it("serves a cached directory within TTL even when the origin fails", async () => {
-		const k = await makeKey();
-		origin = await startOrigin();
-		origin.setWBA(wbaFileJson([wbaJwk(k.x, iso(ANCHOR_MS - HOUR_MS), iso(ANCHOR_MS + 10 * HOUR_MS))]));
+	test("serves a cached directory within TTL even when the origin fails", async ({ origin, keys, clock }) => {
+		const k = await keys("k");
+		origin.directory(
+			wbaDirectory([k], undefined, (x) => wbaJwk(x, iso(ANCHOR_MS - HOUR_MS), iso(ANCHOR_MS + 10 * HOUR_MS))),
+		);
 
-		const r = anchoredResolver({ ttlMs: HOUR_MS });
-		expect(await r.resolve(k.tp, origin.url)).toEqual(k.rawPub);
+		const r = resolverOf(origin, clock(), { ttlMs: HOUR_MS });
+		expect(await r.resolve(k.thumbprint, origin.url)).toEqual(k.pub);
 
-		origin.setWBAStatus(500); // origin now fails; cached hit must still succeed
-		expect(await r.resolve(k.tp, origin.url)).toEqual(k.rawPub);
+		origin.directory(Answer.bytes("", 500)); // origin now fails; cached hit must still succeed
+		expect(await r.resolve(k.thumbprint, origin.url)).toEqual(k.pub);
 	});
 
 	// Test 14 — a fetch/500 failure throws DirectoryUnavailable, which MUST be
 	// distinct from an unknown key (undefined) so a composite fails closed.
-	it("throws DirectoryUnavailable on a fetch failure, distinct from an unknown key", async () => {
-		origin = await startOrigin();
-		origin.setWBAStatus(500);
+	test("throws DirectoryUnavailable on a fetch failure, distinct from an unknown key", async ({ origin, clock }) => {
+		origin.directory(Answer.bytes("", 500));
 
-		const r = anchoredResolver();
+		const r = resolverOf(origin, clock());
 		// Directory outage is a thrown halt, never an undefined fall-through.
 		const outage = await rejection(r.resolve("any-thumbprint", origin.url), DirectoryUnavailable);
 		expect(outage).not.toBeInstanceOf(DocumentNotFound);
 	});
 
-	it("throws DocumentNotFound for a directory that is not there, still a DirectoryUnavailable", async () => {
-		origin = await startOrigin();
-		origin.setWBAStatus(404);
+	test("throws DocumentNotFound for a directory that is not there, still a DirectoryUnavailable", async ({
+		origin,
+		clock,
+	}) => {
+		origin.directory(Answer.bytes("", 404));
 
-		const r = anchoredResolver();
+		const r = resolverOf(origin, clock());
 		const missing = await rejection(r.resolve("any-thumbprint", origin.url), DocumentNotFound);
 		expect(missing).toBeInstanceOf(DirectoryUnavailable);
 	});

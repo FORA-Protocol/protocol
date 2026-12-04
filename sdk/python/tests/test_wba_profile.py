@@ -11,8 +11,10 @@ the pure verifier returns for each profile refusal.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 import pytest
-from harness.client import AGENT, EXCHANGE_URL
+from harness.exchange import EXCHANGE_HOST
 
 from fora_sdk import (
     MAX_SIGNATURE_LIFETIME,
@@ -27,7 +29,12 @@ from fora_sdk import (
 )
 from fora_sdk.httpsig import SignedRequest, VerifiedRequest, sign_request, verify_request
 
-_URL = f"{EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources"
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from harness.agent import Agent
+
+_URL = f"https://{EXCHANGE_HOST}/fora.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"ver":"1.0"}'
 _CREATED = 1_700_000_000
 
@@ -82,20 +89,20 @@ def test_check_https_origin_refuses_anything_else(origin: str) -> None:
 # --- sign-side refusals -------------------------------------------------------------
 
 
-def _sign(**overrides: object) -> SignedRequest:
-    kwargs: dict[str, object] = {
+def _sign(agent: Agent, **overrides: object) -> SignedRequest:
+    kwargs: dict[str, Any] = {
         "method": "POST",
         "url": _URL,
         "body": _BODY,
         "authorization": "",
-        "signer_seed": AGENT.seed,
-        "keyid": AGENT.keyid,
+        "signer_seed": agent.keys.seed,
+        "keyid": agent.key_id,
         "created": _CREATED,
         "expires": _CREATED + MAX_SIGNATURE_LIFETIME,
-        "signature_agent": AGENT.directory,
+        "signature_agent": agent.directory_url,
     }
     kwargs.update(overrides)
-    return sign_request(**kwargs)  # type: ignore[arg-type]
+    return sign_request(**kwargs)
 
 
 @pytest.mark.parametrize(
@@ -126,34 +133,34 @@ def _sign(**overrides: object) -> SignedRequest:
     ],
 )
 def test_sign_request_refuses_what_no_profile_signature_carries(
-    overrides: dict[str, object], error: type[Exception]
+    overrides: dict[str, object], error: type[Exception], agent: Agent
 ) -> None:
     with pytest.raises(error):
-        _sign(**overrides)
+        _sign(agent, **overrides)
 
 
-def test_every_sign_side_refusal_is_a_profile_error_and_a_value_error() -> None:
+def test_every_sign_side_refusal_is_a_profile_error_and_a_value_error(agent: Agent) -> None:
     # One except catches them all, and a caller that caught ValueError before still does.
     with pytest.raises(SignatureProfileError):
-        _sign(signature_agent="")
+        _sign(agent, signature_agent="")
     with pytest.raises(ValueError, match="Signature-Agent"):
-        _sign(signature_agent="")
+        _sign(agent, signature_agent="")
 
 
-def test_sign_request_emits_the_profile() -> None:
-    signed = _sign(nonce="abc", label="agent")
-    assert signed.signature_agent == f'agent="{AGENT.directory}"'
+def test_sign_request_emits_the_profile(agent: Agent) -> None:
+    signed = _sign(agent, nonce="abc", label="agent")
+    assert signed.signature_agent == f'agent="{agent.directory_url}"'
     assert signed.signature_input == (
         'agent=("@method" "@target-uri" "content-digest" "authorization" '
         f'"signature-agent";key="agent");created={_CREATED};'
-        f'expires={_CREATED + MAX_SIGNATURE_LIFETIME};keyid="{AGENT.keyid}";alg="ed25519";'
+        f'expires={_CREATED + MAX_SIGNATURE_LIFETIME};keyid="{agent.key_id}";alg="ed25519";'
         'nonce="abc";tag="web-bot-auth"'
     )
     assert signed.signature.startswith("agent=:")
 
 
-def test_a_window_of_exactly_five_minutes_is_accepted() -> None:
-    assert _sign(expires=_CREATED + MAX_SIGNATURE_LIFETIME).signature
+def test_a_window_of_exactly_five_minutes_is_accepted(agent: Agent) -> None:
+    assert _sign(agent, expires=_CREATED + MAX_SIGNATURE_LIFETIME).signature
 
 
 # --- Accept-Signature ---------------------------------------------------------------
@@ -174,7 +181,7 @@ def test_accept_signature_value() -> None:
 # --- the pure verifier --------------------------------------------------------------
 
 
-def _verify(signed: SignedRequest, **overrides: str) -> VerifiedRequest:
+def _verify(agent: Agent, signed: SignedRequest, **overrides: str) -> VerifiedRequest:
     fields = {
         "signature_input": signed.signature_input,
         "signature": signed.signature,
@@ -184,14 +191,14 @@ def _verify(signed: SignedRequest, **overrides: str) -> VerifiedRequest:
     }
     fields.update(overrides)
     return verify_request(
-        method="POST", url=_URL, body=_BODY, pubkey=AGENT.key.raw_pub, now=_CREATED + 10, **fields
+        method="POST", url=_URL, body=_BODY, pubkey=agent.keys.public, now=_CREATED + 10, **fields
     )
 
 
-def test_verify_request_reports_the_directory_the_member_names() -> None:
-    verdict = _verify(_sign())
+def test_verify_request_reports_the_directory_the_member_names(agent: Agent) -> None:
+    verdict = _verify(agent, _sign(agent))
     assert verdict.valid is True
-    assert verdict.signature_agent == AGENT.directory
+    assert verdict.signature_agent == agent.directory_url
     assert verdict.accept_signature is None
 
 
@@ -208,10 +215,10 @@ def test_verify_request_reports_the_directory_the_member_names() -> None:
     ids=["no_tag", "authorization_uncovered", "member_uncovered"],
 )
 def test_verify_request_refusals_of_the_form_carry_accept_signature(
-    edit: object, reason: str, answers_with_accept_signature: bool
+    edit: Callable[[str], str], reason: str, answers_with_accept_signature: bool, agent: Agent
 ) -> None:
-    signed = _sign()
-    verdict = _verify(signed, signature_input=edit(signed.signature_input))  # type: ignore[operator]
+    signed = _sign(agent)
+    verdict = _verify(agent, signed, signature_input=edit(signed.signature_input))
     assert verdict.valid is False
     assert verdict.reason == reason
     assert (verdict.accept_signature == accept_signature(False)) is answers_with_accept_signature
@@ -229,18 +236,18 @@ def test_verify_request_refusals_of_the_form_carry_accept_signature(
     ids=["legacy_string_for_a_keyed_member", "bare", "member_absent", "not_https", "absent"],
 )
 def test_verify_request_refuses_a_signature_agent_the_profile_does_not_accept(
-    signature_agent: str, reason: str, accept: bool
+    signature_agent: str, reason: str, accept: bool, agent: Agent
 ) -> None:
-    verdict = _verify(_sign(), signature_agent=signature_agent)
+    verdict = _verify(agent, _sign(agent), signature_agent=signature_agent)
     assert verdict.valid is False
     assert verdict.reason == reason
     assert (verdict.accept_signature is not None) is accept
 
 
-def test_verify_request_a_repointed_member_breaks_the_signature() -> None:
+def test_verify_request_a_repointed_member_breaks_the_signature(agent: Agent) -> None:
     # The member is covered: pointing it at another origin is a bad signature, not a
     # form error, so nothing is answered with Accept-Signature.
-    verdict = _verify(_sign(), signature_agent='sig1="https://evil.example"')
+    verdict = _verify(agent, _sign(agent), signature_agent='sig1="https://evil.example"')
     assert verdict.valid is False
     assert verdict.reason == "signature_verify"
     assert verdict.accept_signature is None

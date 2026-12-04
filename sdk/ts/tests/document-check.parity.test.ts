@@ -6,8 +6,7 @@
 // accept and verifyDigest to the same verdict for the same bytes and Content-Type, so a
 // harness reading a party's documents through any of the three SDKs reports the same
 // finding.
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
 import documents from "../../go/resolvers/testdata/document-check-vectors.json";
 import digests from "../../go/resolvers/testdata/license-digest-vectors.json";
 import {
@@ -21,6 +20,7 @@ import {
 import { DigestMismatch, DirectoryUnavailable, ManifestVersionRefused, MediaTypeRefused } from "../resolvers/errors.ts";
 import { mediaTypeEssence } from "../resolvers/http.ts";
 import { StrictViolation } from "../src/strict.ts";
+import { expect, test } from "./harness/test.ts";
 
 interface DocumentVector {
 	label: string;
@@ -66,20 +66,20 @@ const documentVectors = (documents as { vectors: DocumentVector[] }).vectors;
 const digestVectors = (digests as { vectors: DigestVector[] }).vectors;
 
 describe("document-check corpus", () => {
-	it("is not empty", () => {
+	test("is not empty", () => {
 		expect(documentVectors.length).toBeGreaterThan(0);
 		expect(digestVectors.length).toBeGreaterThan(0);
 	});
 
 	for (const v of documentVectors) {
-		it(v.label, () => {
+		test(v.label, () => {
 			expect(verdictOf(v)).toBe(v.verdict);
 		});
 	}
 });
 
 describe("license-digest corpus", () => {
-	it("refuses a digest of the right length that differs only in its last character", async () => {
+	test("refuses a digest of the right length that differs only in its last character", async () => {
 		const ok = digestVectors.find((x) => x.verdict === "ok") as (typeof digestVectors)[number];
 		const last = ok.uri_digest.slice(-1);
 		const altered = ok.uri_digest.slice(0, -1) + (last === "0" ? "1" : "0");
@@ -92,7 +92,7 @@ describe("license-digest corpus", () => {
 	});
 
 	for (const v of digestVectors) {
-		it(v.label, async () => {
+		test(v.label, async () => {
 			const fetched = {
 				url: "https://publisher.example/terms",
 				body: new TextEncoder().encode(v.body),

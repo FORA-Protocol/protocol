@@ -30,9 +30,11 @@ single happy path: minimal / struct_ext_multi_key (forces recursive JCS key-sort
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
-from harness.client import offer_verifier
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import GO_TESTDATA, load_vectors
+from harness.exchange import offer_verifier
 
 from fora_sdk.b64 import b64url_decode
 
@@ -40,7 +42,7 @@ from fora_sdk.b64 import b64url_decode
 # implement step's Go emitter (JCS canonicalization) produces it; referencing it by
 # its planned path keeps this suite RED now.
 _OFFER_VERIFY_VECTORS_PATH = GO_TESTDATA / "offer-verify-vectors.json"
-_VECTORS = load_json(_OFFER_VERIFY_VECTORS_PATH)["vectors"]
+_VECTORS = load_vectors(_OFFER_VERIFY_VECTORS_PATH)
 
 # The required matrix names: the hard JCS encodings, not a
 # single happy path.
@@ -100,10 +102,10 @@ def test_offer_verify_matrix_covers_the_metered_estimate_dimension() -> None:
 
 
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
-def test_verifier_sorts_offer_by_jcs_signature(vector: dict[str, object]) -> None:
+def test_verifier_sorts_offer_by_jcs_signature(vector: dict[str, Any]) -> None:
     exchange = str(vector["exchange"])
     exchange_pub = b64url_decode(str(vector["exchange_pub_b64url"]))
-    now_unix = int(vector["now_unix"])  # type: ignore[call-overload]
+    now_unix = int(vector["now_unix"])
     expected_verified = bool(vector["expected_verified"])
 
     # Strict mode (fail-closed default): resolver knows exactly this exchange's

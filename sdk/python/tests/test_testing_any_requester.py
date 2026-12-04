@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from harness.acceptance import assert_recorded_signature_verifies, offer_input, request_input
-from harness.client import REQUESTER
+from harness.agent import the_agent
 from harness.corpus import GO_TESTDATA, load_json
 
 import fora_sdk
@@ -102,8 +102,8 @@ def test_the_request_twins_are_the_signers_on_a_named_requester(row: dict[str, A
 
 
 _NAMED = {
-    "requester_id": REQUESTER["id"],
-    "requester_domain": REQUESTER["domain"],
+    "requester_id": the_agent().requester["id"],
+    "requester_domain": the_agent().requester["domain"],
     "idempotency_key": "i",
 }
 

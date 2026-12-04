@@ -11,17 +11,16 @@ and (2) that the guarded default transport refuses a loopback target.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from harness.client import ASYNC_FACE, SYNC_FACE, Recorder
+from harness.answers import Answer
 from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
-from harness.loopback import LOOPBACK_REFUSAL
+from harness.faces import run_async
 
-from fora_sdk.resolvers import _ssrf
 from fora_sdk.resolvers._fetch import fetch_soft, fetch_strict
-from fora_sdk.resolvers._http import guarded_async_client, guarded_client, ssrf_guard
+from fora_sdk.resolvers._http import guarded_async_client, guarded_client
 from fora_sdk.resolvers._ssrf import (
     SsrfError,
     allowed_scheme,
@@ -29,6 +28,12 @@ from fora_sdk.resolvers._ssrf import (
     redirect_chain_refused,
 )
 from fora_sdk.resolvers.errors import DirectoryUnavailableError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from harness.blocked import Blocked
+    from harness.peers import Peer
 
 # The shared adversarial corpora (Go emits, all SDKs consume — never edited here).
 _ADDRESS_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-address-vectors.json")["vectors"]
@@ -131,92 +136,87 @@ def test_blocked_address_accepts_ipaddress_object() -> None:
     assert blocked_address(ipaddress.ip_address("8.8.8.8")) is False
 
 
-def test_guarded_client_refuses_loopback() -> None:
+def test_guarded_client_refuses_loopback(blocked: Blocked) -> None:
     """The guarded default transport must refuse a loopback target.
 
     Port of TestGuardedWBAClientBlocksLoopback. The URL is https, so the scheme guard
     lets it through and the refusal is the address guard's: an ``SsrfError`` (an
     ``OSError``) raised at the dial seam.
     """
-    with pytest.raises(SsrfError) as excinfo:
-        SYNC_FACE.closing(guarded_client(), lambda c: c.get("https://127.0.0.1/"))
-    assert str(excinfo.value) == LOOPBACK_REFUSAL
+    with guarded_client() as client, pytest.raises(SsrfError) as excinfo:
+        client.get(f"{blocked.https_url}/")
+    assert str(excinfo.value) == blocked.refusal
 
 
-def test_guarded_async_client_refuses_loopback() -> None:
+def test_guarded_async_client_refuses_loopback(blocked: Blocked) -> None:
     """The guarded ASYNC transport must refuse a loopback target at the dial seam.
 
     Async twin of test_guarded_client_refuses_loopback, over https for the same reason.
     The refusal is an ``SsrfError`` raised at the connect seam — the connect-time
     closure of the DNS-rebinding window the async path previously lacked. Driven
-    through the async face's ``closing``, which runs it under ``asyncio.run``, so the
-    suite needs no async-test plugin.
+    via ``run_async`` so the suite needs no async-test plugin.
     """
+
+    async def _attempt() -> None:
+        client = guarded_async_client()
+        try:
+            await client.get(f"{blocked.https_url}/")
+        finally:
+            await client.aclose()
+
     with pytest.raises(SsrfError) as excinfo:
-        ASYNC_FACE.closing(guarded_async_client(), lambda c: c.get("https://127.0.0.1/"))
-    assert str(excinfo.value) == LOOPBACK_REFUSAL
+        run_async(_attempt())
+    assert str(excinfo.value) == blocked.refusal
 
 
-def test_guarded_client_refuses_redirect_to_ftp(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_guarded_client_refuses_redirect_to_ftp(
+    peer: Peer, guard_client: Callable[..., Any]
+) -> None:
     """A 302 into a non-http(s) scheme must be refused deny-by-default.
 
     httpx has no transport for ftp/telnet/gopher/…, so following such a redirect
     raises ``httpx.UnsupportedProtocol`` — the maintained-client form of the
     deny-by-default scheme allowlist, no hand-rolled redirect handler needed. The
     ftp target is never dialed; ``fetch_strict`` maps it to a directory outage.
-    Allow loopback so the initial hop reaches the in-process origin that redirects.
+    The peer answers the initial hop with the redirect.
     """
-    monkeypatch.setattr(_ssrf, "blocked_address", lambda _ip: False)
-
     # The scheme+address re-vetting on each redirect hop is a property of the
-    # guard-ALWAYS transport (ssrf_guard), not the env-gated public factory (which
-    # is https-only in secure mode and would refuse this plaintext-http initial
-    # hop). Exercise the transport primitive directly so the http-loopback wiring
-    # this test asserts is reachable.
-    with (
-        Recorder.raw(302, headers={"location": "ftp://ftp.example.com/secret"}).serve() as server,
-        httpx.Client(transport=ssrf_guard(), follow_redirects=True) as client,
-    ):
-        url = f"{server.url}/"
-        with pytest.raises(httpx.UnsupportedProtocol):
-            client.get(url)
-        with pytest.raises(DirectoryUnavailableError):
-            fetch_strict(client, url)
+    # guard-ALWAYS transport (ssrf_guard), which ``guard_client`` builds a client over,
+    # not of the public factory, whose own scheme gate would refuse the ftp hop with its
+    # own error before httpx looked for a transport.
+    peer.answer(Answer.redirect("ftp://ftp.example.com/secret"))
+    client = guard_client(peer)
+    url = peer.url_for("/")
+    with pytest.raises(httpx.UnsupportedProtocol):
+        client.get(url)
+    with pytest.raises(DirectoryUnavailableError):
+        fetch_strict(client, url)
 
 
 def test_guarded_client_refuses_redirect_to_internal_address(
-    monkeypatch: pytest.MonkeyPatch,
+    peer: Peer, guard_client: Callable[..., Any]
 ) -> None:
     """A 302 to an internal address must be refused because EACH redirect hop is
     re-vetted at the dial seam.
 
-    Allow the loopback origin but block only 169.254.0.0/16, so the refusal can
-    ONLY come from re-checking the redirect target (not the initial hop): httpx
-    follows the 302 and re-dials through the same guarded backend, which rejects
-    the IMDS address. This proves the rebinding window is closed on the redirect
-    host too — a stronger claim than the old test, which really only exercised the
-    initial loopback block.
+    The peer is on an address the guard passes, so the refusal can ONLY come from
+    re-checking the redirect target (not the initial hop): httpx follows the 302 and
+    re-dials through the same guarded backend, which rejects the IMDS address
+    169.254.169.254. This proves the rebinding window is closed on the redirect
+    host too.
     """
-    monkeypatch.setattr(_ssrf, "blocked_address", lambda ip: str(ip).startswith("169.254"))
-
     # Redirect-hop ADDRESS re-vetting is a property of the guard-ALWAYS transport
-    # (ssrf_guard re-dials every hop through the pinning backend), not the env-gated
-    # public factory (https-only in secure mode would refuse this http initial hop
-    # for scheme, never reaching the redirect). Exercise the transport directly so
-    # the refusal provably comes from re-checking the 169.254 REDIRECT target.
-    with (
-        Recorder.raw(
-            302, headers={"location": "http://169.254.169.254/latest/meta-data/"}
-        ).serve() as server,
-        httpx.Client(transport=ssrf_guard(), follow_redirects=True) as client,
-    ):
-        with pytest.raises(SsrfError) as excinfo:
-            client.get(f"{server.url}/")
-        assert "SSRF" in str(excinfo.value)
+    # (ssrf_guard re-dials every hop through the pinning backend), which
+    # ``guard_client`` builds a client over.
+    peer.answer(Answer.redirect("http://169.254.169.254/latest/meta-data/"))
+    client = guard_client(peer)
+    with pytest.raises(SsrfError) as excinfo:
+        client.get(peer.url_for("/"))
+    assert "SSRF" in str(excinfo.value)
 
 
 def test_guarded_client_non_2xx_returns_status_not_crash(
-    monkeypatch: pytest.MonkeyPatch,
+    peer: Peer, guard_client: Callable[..., Any]
 ) -> None:
     """A non-2xx from the guarded client must be an ordinary status — never a crash.
 
@@ -224,24 +224,19 @@ def test_guarded_client_non_2xx_returns_status_not_crash(
     (no hand-rolled handler chain to forget, unlike the old urllib opener). The
     fail-closed taxonomy still holds: fetch_soft drops the refresh (None, keeping
     the poller's soft-fail intact) and fetch_strict classifies it as an outage.
-    Allow loopback for this one test to exercise the real non-2xx path.
+    The peer answers 404 to exercise the real non-2xx path.
     """
-    monkeypatch.setattr(_ssrf, "blocked_address", lambda _ip: False)
-
-    # Non-2xx surfacing is a property of the guard-ALWAYS transport (ssrf_guard);
-    # the env-gated public factory is https-only in secure mode and would refuse
-    # this plaintext-http loopback hop for scheme. Exercise the transport directly.
-    with (
-        Recorder.raw(404).serve() as server,
-        httpx.Client(transport=ssrf_guard(), follow_redirects=True) as client,
-    ):
-        url = f"{server.url}/"
-        # Transport level: httpx returns the status; no crash.
-        assert client.get(url).status_code == 404
-        # Taxonomy level: soft-fail → None (poller safe), strict → outage.
-        assert fetch_soft(client, url) is None
-        with pytest.raises(DirectoryUnavailableError):
-            fetch_strict(client, url)
+    # Non-2xx surfacing is a property of the guard-ALWAYS transport (ssrf_guard), which
+    # ``guard_client`` builds a client over.
+    peer.answer(Answer.bytes(status=404))
+    client = guard_client(peer)
+    url = peer.url_for("/")
+    # Transport level: httpx returns the status; no crash.
+    assert client.get(url).status_code == 404
+    # Taxonomy level: soft-fail → None (poller safe), strict → outage.
+    assert fetch_soft(client, url) is None
+    with pytest.raises(DirectoryUnavailableError):
+        fetch_strict(client, url)
 
 
 @pytest.mark.parametrize(

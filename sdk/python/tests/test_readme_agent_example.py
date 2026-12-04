@@ -11,35 +11,30 @@ the imports and nothing else: not ``client.discover``, not the attributes of the
 that come back, and not a keyword-argument rename on a dataclass, which fails only when
 it is called.
 
-The origin listens on 127.0.0.1 and speaks http, which the SDK's guarded transports and
-its scheme gate both refuse by default. The two documented environment flags are what
-open that, and they are set here rather than injecting an unguarded client, for two
-reasons. The scheme gate sits ABOVE the transport on the offer-derived legs and reads
-ALLOW_INSECURE at call time, so an injected client would not reach the origin anyway.
-And the README must show the production wiring: an injected escape hatch in the one
-example a reader copies is the wrong thing to teach.
-
-Both flags are process-global, so this module must not be run under in-process test
-parallelism. pytest-xdist forks processes, so it is fine today.
+The Exchange is the ``exchange`` fixture: a peer on the peer network, speaking TLS under a
+certificate only the run's test CA signed. The README block stays verbatim, so the one thing the
+test adds is the SDK's own trust parameter: every call in the block that builds a client is
+wrapped to pass ``verify=`` the test CA, which is how a user with a private CA runs it too.
+No environment variable is set.
 """
 
 from __future__ import annotations
 
 import ast
+import functools
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import AGENT, call_fails
-from harness.exchange import fake_exchange
 
-from fora_sdk.client import CallErrorKind
+from fora_sdk.client import CallError, CallErrorKind
+from fora_sdk.resolvers import WellKnownEndpointResolver, create_wba_offer_directory_fetch
+from fora_sdk.sync import Client
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from harness.exchange import FakeExchange
+    from harness.agent import Agent
+    from harness.exchange import Exchange
 
 _README = Path(__file__).resolve().parents[1] / "README.md"
 _MARKER = "<!-- fora:agent-example"
@@ -109,37 +104,35 @@ def test_the_example_is_shaped_so_that_exec_runs_nothing() -> None:
     assert not entry.args.args, "the example's entry point takes keyword arguments only"
 
 
-def _load(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """Execute the README block and hand back its namespace."""
-    monkeypatch.setenv("FORA_WELLKNOWN_SCHEME", "http")
-    monkeypatch.setenv("ALLOW_INSECURE", "true")
-    monkeypatch.setenv("SKIP_SSRF", "true")
+def _load(exchange: Exchange) -> dict[str, Any]:
+    """Execute the README block and hand back its namespace, with each call that builds a
+    client given the Exchange's test CA through the SDK's own trust parameter."""
     namespace: dict[str, Any] = {"__name__": "fora_readme_example"}
     source = _example_source()
     compiled = compile(source, "sdk/python/README.md#fora:agent-example", "exec")
     exec(compiled, namespace)  # noqa: S102 — running the README IS the assertion
+    trust = exchange.trust
+    namespace["WellKnownEndpointResolver"] = functools.partial(
+        WellKnownEndpointResolver, verify=trust
+    )
+    namespace["create_wba_offer_directory_fetch"] = functools.partial(
+        create_wba_offer_directory_fetch, verify=trust
+    )
+    namespace["Client"] = functools.partial(Client, verify=trust)
+    exchange.trust_directory(_AGENT_DIRECTORY)
     return namespace
 
 
-@pytest.fixture
-def exchange() -> Iterator[FakeExchange]:
-    ex = fake_exchange(agent_seed=AGENT.seed, agent_directory=_AGENT_DIRECTORY)
-    yield ex
-    ex.close()
-
-
-def test_the_readme_example_buys_and_fetches(
-    exchange: FakeExchange, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_readme_example_buys_and_fetches(exchange: Exchange, agent: Agent) -> None:
     """The block runs end to end and returns the licensed bytes.
 
     Every leg is real HTTP over a socket: the manifest read that discovers the endpoint,
     the Web Bot Auth directory the offer key comes from, the three RPCs, and the delivery
     fetch whose proof of possession the edge verifies before serving anything.
     """
-    namespace = _load(monkeypatch)
+    namespace = _load(exchange)
 
-    body = namespace["buy_and_fetch"](exchange=exchange.domain, uri=_URI, seed=AGENT.seed)
+    body = namespace["buy_and_fetch"](exchange=exchange.host, uri=_URI, seed=agent.keys.seed)
 
     assert body == exchange.content
     assert [path for path, _ in exchange.seen] == [
@@ -149,7 +142,7 @@ def test_the_readme_example_buys_and_fetches(
     ], "the example did not drive all three verbs, in order"
 
     report = exchange.seen[-1][1]
-    assert report["exchange"] == exchange.domain
+    assert report["exchange"] == exchange.host
     assert report["transaction_id"] == "tx-1"
     assert report["usage"]["consumed_quantity"] == len(exchange.content)
 
@@ -162,7 +155,7 @@ def test_the_readme_example_buys_and_fetches(
     ],
 )
 def test_the_example_fails_closed(
-    monkeypatch: pytest.MonkeyPatch, flag: str, expected_reason: str
+    exchange: Exchange, agent: Agent, flag: str, expected_reason: str
 ) -> None:
     """A success-only test would pass against a client that verified nothing.
 
@@ -176,23 +169,16 @@ def test_the_example_fails_closed(
     Both surface through the example's own error branch, so this also exercises the
     handling the README documents rather than only the SDK underneath it.
     """
-    ex = fake_exchange(
-        agent_seed=AGENT.seed,
-        agent_directory=_AGENT_DIRECTORY,
-        tamper_offer=flag == "tamper_offer",
-        serve_directory=flag != "serve_directory",
-    )
-    try:
-        namespace = _load(monkeypatch)
-        with pytest.raises(RuntimeError) as excinfo:
-            namespace["buy_and_fetch"](exchange=ex.domain, uri=_URI, seed=AGENT.seed)
-    finally:
-        ex.close()
+    exchange.tamper_offer = flag == "tamper_offer"
+    exchange.serve_directory = flag != "serve_directory"
+    namespace = _load(exchange)
+    with pytest.raises(RuntimeError) as excinfo:
+        namespace["buy_and_fetch"](exchange=exchange.host, uri=_URI, seed=agent.keys.seed)
 
     message = str(excinfo.value)
     assert f"no verifiable offer for {_URI}" in message
     assert expected_reason in message, f"expected {expected_reason!r} in {message!r}"
-    assert [path for path, _ in ex.seen] == ["/fora.v1.ExchangeService/DiscoverResources"], (
+    assert [path for path, _ in exchange.seen] == ["/fora.v1.ExchangeService/DiscoverResources"], (
         "nothing may be purchased after an offer fails to verify"
     )
 
@@ -258,7 +244,7 @@ def test_every_l1_face_the_readme_names_in_prose_exists() -> None:
 
 
 def test_the_readme_names_the_directory_the_exchange_resolves_against(
-    monkeypatch: pytest.MonkeyPatch,
+    exchange: Exchange,
 ) -> None:
     """The README's AGENT_DIRECTORY is the origin the fake Exchange trusts.
 
@@ -267,14 +253,12 @@ def test_the_readme_names_the_directory_the_exchange_resolves_against(
     would be refused and the failure would look like a broken harness rather than a
     README that changed.
     """
-    namespace = _load(monkeypatch)
+    namespace = _load(exchange)
 
     assert namespace["AGENT_DIRECTORY"] == _AGENT_DIRECTORY
 
 
-def test_an_agent_that_names_no_directory_is_refused(
-    exchange: FakeExchange, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_an_agent_that_names_no_directory_is_refused(exchange: Exchange, agent: Agent) -> None:
     """Drop signature_agent and the first RPC is refused locally, with nothing sent.
 
     This is the negative path for the whole identity step, and it is the failure a
@@ -287,7 +271,7 @@ def test_an_agent_that_names_no_directory_is_refused(
     removed, rather than by driving the transport directly, so it fails if the README
     stops passing the argument at all.
     """
-    namespace = _load(monkeypatch)
+    namespace = _load(exchange)
     transport = namespace["SigningTransport"]
 
     def unnamed(*, signer_seed: bytes, keyid: str, signature_agent: str = "") -> Any:
@@ -297,9 +281,9 @@ def test_an_agent_that_names_no_directory_is_refused(
 
     namespace["SigningTransport"] = unnamed
 
-    caught = call_fails(
-        lambda: namespace["buy_and_fetch"](exchange=exchange.domain, uri=_URI, seed=AGENT.seed)
-    )
+    with pytest.raises(CallError) as info:
+        namespace["buy_and_fetch"](exchange=exchange.host, uri=_URI, seed=agent.keys.seed)
+    caught = info.value
 
     assert caught.kind is CallErrorKind.MALFORMED
     assert "Signature-Agent" in str(caught)

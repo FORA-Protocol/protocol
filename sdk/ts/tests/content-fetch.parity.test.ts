@@ -15,12 +15,13 @@
 // projection the corpus records is the same either way, which is what makes the fold a
 // spelling difference rather than a divergence.
 
-import { MockAgent, setGlobalDispatcher } from "undici";
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/content-fetch-vectors.json";
 import { mimeTypeOf } from "../client/content.ts";
 import type { CallErrorKind } from "../client/errors.ts";
-import { callError, deliveryAt } from "./harness/client.ts";
+import { Answer } from "./harness/answers.ts";
+import { callError } from "./harness/client.ts";
+import { expect, test } from "./harness/test.ts";
 
 type ContentFetchVector = {
 	name: string;
@@ -55,29 +56,19 @@ const FAILURE_KINDS: Record<string, CallErrorKind> = {
 	malformed: "malformed",
 };
 
-const ORIGIN = "https://edge.test";
 const PATH = "/asset";
 
 describe("sdk/ts reads a delivery answer the way the sdk/go oracle does", () => {
-	it("content-fetch vector set is non-empty", () => {
+	test("content-fetch vector set is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
 	for (const v of vectors) {
-		it(`extracts the Go projection: ${v.name}`, async () => {
-			// An intercepted dispatcher rather than a socket: what is under test is the
-			// READING of an answer, and the address rule has its own corpus.
-			const agent = new MockAgent();
-			agent.disableNetConnect();
-			setGlobalDispatcher(agent);
-			agent
-				.get(ORIGIN)
-				.intercept({ path: PATH, method: "GET" })
-				.reply(v.status, v.body, {
-					headers: v.content_type !== "" ? { "content-type": v.content_type } : {},
-				});
+		test(`extracts the Go projection: ${v.name}`, async ({ peer, client }) => {
+			// What is under test is the READING of an answer; the address rule has its own corpus.
+			peer.answer(Answer.bytes(v.body, v.status, v.content_type !== "" ? { "content-type": v.content_type } : {}));
 
-			const call = deliveryAt(`${ORIGIN}${PATH}`, { dispatcher: agent }, []);
+			const call = client(peer).fetch(peer.urlFor(PATH));
 
 			if (v.ok) {
 				const content = await call;
@@ -100,7 +91,7 @@ describe("sdk/ts reads a delivery answer the way the sdk/go oracle does", () => 
 	// The media-type rule, exercised directly as well as through a fetch: it is the one
 	// part of this leg a caller can reach without a socket, and the corpus's own edges are
 	// what made it worth stating rather than delegating to a parser.
-	it("reduces a Content-Type by the stated rule", () => {
+	test("reduces a Content-Type by the stated rule", () => {
 		for (const v of vectors.filter((x) => x.ok)) {
 			expect(mimeTypeOf(v.content_type === "" ? undefined : v.content_type)).toBe(v.mime_type);
 		}
@@ -111,15 +102,15 @@ describe("sdk/ts reads a delivery answer the way the sdk/go oracle does", () => 
 // VALUE's own permanent fault rather than a dial that did not happen. The three languages
 // each shipped a different answer here, in both directions — the rule is stated now rather
 // than left to whichever URL parser the language happens to ship, and this is where it is
-// held. No dispatcher is injected: nothing on these paths reaches one.
+// held.
 describe("sdk/ts declines a URL the way the sdk/go oracle declines it", () => {
-	it("url-refusal vector set is non-empty", () => {
+	test("url-refusal vector set is non-empty", () => {
 		expect(urlRefusals.length).toBeGreaterThan(0);
 	});
 
 	for (const v of urlRefusals) {
-		it(`${v.name}: ${v.failure}`, async () => {
-			const err = await callError(deliveryAt(v.url, {}, []));
+		test(`${v.name}: ${v.failure}`, async ({ peer, client }) => {
+			const err = await callError(client(peer).fetch(v.url));
 
 			expect(err.kind).toBe(FAILURE_KINDS[v.failure]);
 			expect(err.reasonOf()).toBe(v.reason_of);

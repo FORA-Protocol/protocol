@@ -1,121 +1,227 @@
-"""An in-process Exchange that signs what it answers and verifies what an agent sends."""
+"""Signed offers, and the ``Exchange`` peer that signs what it answers and verifies what an
+agent sends."""
 
 from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 
+from fora_sdk.core import (
+    Mode,
+    OfferKeyResolver,
+    StaticOfferKeyResolver,
+    VerifiedOffer,
+    Verifier,
+    sign_offer_jcs,
+)
 from fora_sdk.pop import verify_agent_binding
 from fora_sdk.resolvers import WBA_DIRECTORY_PATH
 from fora_sdk.signedurl import sign_ed25519_signed_url, verify_ed25519_signed_url
 from fora_sdk.wire import ProtocolVersion, WellKnownPath
 
-from .client import signed_offer
-from .loopback import serve
-from .origin import (
-    make_key,
-    manifest_json,
-    rfc3339,
-    send_directory,
-    wba_file_json,
-    wba_jwk,
-)
-from .signed_peer import server_verdict, unauthenticated
+from .answers import Answer
+from .keys import KeyPair, key_named
+from .origin import manifest, rfc3339, signed_directory, wba_directory, wba_jwk
+from .peers import Peer, server_verdict, unauthenticated
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from .agent import Agent
+    from .answers import Request
+
+#: The Exchange a test addresses by name, in a message field: a bare host.
+EXCHANGE_HOST = "exchange.fora.test"
+#: ``EXCHANGE_HOST`` with a path: not a bare host, so an exchange field refuses it.
+EXCHANGE_WITH_PATH = f"{EXCHANGE_HOST}/path"
+#: Two other Exchanges, for a request that a broker splits across Exchanges.
+EXCHANGE_A = "exchange-a.fora.test"
+EXCHANGE_B = "exchange-b.fora.test"
 
 DISCOVER_PATH = "/fora.v1.ExchangeService/DiscoverResources"
 EXECUTE_PATH = "/fora.v1.ExchangeService/ExecuteTransaction"
 REPORT_PATH = "/fora.v1.ExchangeService/ReportUsage"
 CONTENT_PATH = "/content/asset-1"
 
+#: The clock an offer verifier reads when a test gives none.
+OFFER_NOW = 1_700_000_000
+
 #: How far the published key window and the delivery URL's expiry sit from now. Every
-#: clock in this harness is the REAL one — nothing injects a clock into the example
-#: under test — so the windows are generous enough that a slow run cannot cross them.
+#: clock in the Exchange is the REAL one: nothing injects a clock into the example under
+#: test, so the windows are generous enough that a slow run cannot cross them.
 _SLACK = timedelta(minutes=30)
 
 
-@dataclass
-class FakeExchange:
-    """One running Exchange. ``domain`` is what an agent addresses it as."""
+def signed_offer(
+    exchange: str = EXCHANGE_HOST,
+    offer_id: str = "offer-1",
+    *,
+    key: KeyPair | None = None,
+    **extra: Any,
+) -> tuple[dict[str, Any], bytes]:
+    """An offer ``offer_id`` of ``exchange``, signed by ``key`` (by default the key of the
+    cast name ``offer``) with any ``extra`` members inside the signature, and the raw public
+    key that verifies it."""
+    signer = key if key is not None else key_named("offer")
+    offer: dict[str, Any] = {
+        "offer_id": offer_id,
+        "exchange": exchange,
+        "expires_at": "2099-01-01T00:00:00Z",
+        **extra,
+    }
+    signature, algorithm = sign_offer_jcs(seed=signer.seed, offer=offer)
+    return {**offer, "signature": signature, "signature_algorithm": algorithm}, signer.public
 
-    domain: str
-    url: str
-    content: bytes
-    #: Stops the origin's server thread. Set by `fake_exchange`, which is the only
-    #: constructor — typed as a required callable rather than `Any = None`, so a
-    #: FakeExchange built without one is a type error here instead of "NoneType is not
-    #: callable" raised from `close()` at the end of a test.
-    _shutdown: Callable[[], None]
-    seen: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
 
-    def close(self) -> None:
-        self._shutdown()
+def offer_verifier(
+    public: bytes | None = None,
+    exchange: str = EXCHANGE_HOST,
+    mode: Mode = Mode.STRICT,
+    *,
+    resolver: OfferKeyResolver | None = None,
+    now: int = OFFER_NOW,
+) -> Verifier:
+    """A verifier in ``mode`` at ``now`` that reads offer keys from ``resolver``, or else
+    resolves ``public``, when given, as ``exchange``'s offer key."""
+    if resolver is None:
+        resolver = StaticOfferKeyResolver({exchange: public} if public is not None else {})
+    return Verifier(mode=mode, resolver=resolver, now=lambda: now)
 
 
-class _Exchange:
-    """The mutable state one running origin serves."""
+def verified_offer(
+    offer: dict[str, Any],
+    public: bytes | None = None,
+    mode: Mode = Mode.STRICT,
+    *,
+    resolver: OfferKeyResolver | None = None,
+) -> VerifiedOffer:
+    """``offer`` as ``offer_verifier`` in ``mode`` accepts it under ``public``, or reading its
+    key from ``resolver``; fails the test when it does not."""
+    verifier = offer_verifier(public, str(offer.get("exchange", "")), mode, resolver=resolver)
+    result = verifier.sort([offer])
+    assert result.verified, result.rejected[0].reason if result.rejected else "no offer"
+    return result.verified[0]
 
-    def __init__(
-        self,
-        *,
-        agent_thumbprint: str,
-        agent_public: bytes,
-        agent_directory: str,
-        content: bytes,
-        tamper_offer: bool,
-    ) -> None:
-        self.offer_key = make_key()
-        self.delivery_key = make_key()
-        self.agent_thumbprint = agent_thumbprint
-        self.agent_public = agent_public
-        self.agent_directory = agent_directory
-        self.content = content
-        self.tamper_offer = tamper_offer
-        self.serve_directory = True
-        self.domain = ""
-        self.url = ""
-        self.seen: list[tuple[str, dict[str, Any]]] = []
+
+def unaddressed_offer() -> VerifiedOffer:
+    """A signed offer that names no Exchange, as a verifier with verification off accepts
+    it: no wire-valid offer has this shape."""
+    return verified_offer(signed_offer(exchange="")[0], mode=Mode.OFF)
+
+
+@dataclass(frozen=True)
+class IssuedOffer:
+    """An offer an Exchange issued: the wire offer, its verified form, and the public key
+    that signed it."""
+
+    offer: dict[str, Any]
+    verified: VerifiedOffer
+    public_key: bytes
+
+
+def issue(cast: str, offer_id: str) -> IssuedOffer:
+    """An offer issued by the cast member ``cast`` and verified, signed with that member's
+    own key, so two Exchanges never share one."""
+    key = key_named(cast)
+    offer, public = signed_offer(f"{cast}.fora.test", offer_id, key=key)
+    return IssuedOffer(offer, verified_offer(offer, public), public)
+
+
+class _AgentResolver:
+    """The key resolver of an Exchange's RPC verification: it resolves the keyid of the one
+    agent it trusts, and only in the one directory it was told to trust."""
+
+    def __init__(self, agent: Agent, directory: str) -> None:
+        self.agent = agent
+        self.directory = directory
 
     def resolve(self, keyid: str | None, directory: str) -> bytes | None:
-        """The key this Exchange resolves for ``keyid`` in ``directory``, the origin the
-        signature's own covered Signature-Agent member names.
+        """The agent's key for ``keyid`` in ``directory``, or ``None``.
 
-        A real Exchange fetches the key directory at that origin and selects the key
-        whose RFC 7638 thumbprint matches the keyid. This is that lookup with the fetch
-        collapsed, because the agent's directory is not dialable from an in-process
-        test: the ONE directory this Exchange knows about is the one it was told to
-        trust.
-
-        Any other directory therefore resolves NOTHING, which is the point: an agent
-        that names no directory, or names one that does not publish its key, has no key
-        an Exchange can find, and the reference Exchange answers 401. Before the harness
-        verified RPC signatures at all, the README could ship that exact mistake and the
-        suite stayed silent.
-        """
-        if directory != self.agent_directory or keyid != self.agent_thumbprint:
+        A real Exchange fetches the key directory at that origin and selects the key whose
+        RFC 7638 thumbprint matches the keyid. Any other directory resolves nothing: an
+        agent that names no directory, or one that does not publish its key, has no key an
+        Exchange can find, and the reference Exchange answers 401."""
+        if directory != self.directory or keyid != self.agent.keys.thumbprint:
             return None
-        return self.agent_public
+        return self.agent.keys.public
 
-    def directory(self) -> str:
-        now = datetime.now(UTC)
-        key = make_key()  # a second, inactive key so selection is doing real work
-        return wba_file_json(
-            [
-                wba_jwk(key.x, now - 2 * _SLACK, now - _SLACK),
-                wba_jwk(self.offer_key.x, now - _SLACK, now + _SLACK),
-                # The delivery-URL key. A URL names it by thumbprint in kid, and a
-                # client verifying a delivery resolves it from this same directory.
-                wba_jwk(self.delivery_key.x, now - _SLACK, now + _SLACK),
-            ]
+
+class Exchange(Peer):
+    """A peer with the discover, execute, report and content routes of the SDK's exchange
+    service, signing under the keys of its cast name and verifying every RPC with the
+    agent it trusts. ``seen`` holds the path and decoded body of each RPC that verified."""
+
+    def __init__(self, cast: str, agent: Agent) -> None:
+        super().__init__(cast)
+        self.agent = agent
+        self.content = b"the licensed bytes"
+        #: Corrupt the offer signature.
+        self.tamper_offer = False
+        #: Whether the WBA directory is served; off makes it a 404.
+        self.serve_directory = True
+        self.seen: list[tuple[str, dict[str, Any]]] = []
+        self.trust_directory(agent.directory_url)
+        self._offer_key = key_named(f"{cast}-offer")
+        self._delivery_key = key_named(f"{cast}-delivery")
+        self.route(WBA_DIRECTORY_PATH, self._directory)
+        self.route(WellKnownPath, lambda _r: Answer.json(manifest(endpoint=self.url)))
+        self.route(CONTENT_PATH, self._deliver)
+        self.route(DISCOVER_PATH, self._rpc(self._discover))
+        self.route(EXECUTE_PATH, self._rpc(self._execute))
+        self.route(
+            REPORT_PATH, self._rpc(lambda _b: {"ver": ProtocolVersion, "report_id": "report-1"})
         )
 
-    def discover(self, body: dict[str, Any]) -> dict[str, Any]:
+    def trust_directory(self, directory: str) -> None:
+        """Resolve the agent's key only for a signature whose Signature-Agent is ``directory``."""
+        self._resolver = _AgentResolver(self.agent, directory)
+
+    def offer(self, offer_id: str = "offer-1") -> IssuedOffer:
+        """An offer of this Exchange, signed under its offer key, verified, with the key."""
+        offer, public = signed_offer(self.host, offer_id, key=self._offer_key)
+        return IssuedOffer(offer, verified_offer(offer, public), public)
+
+    def _directory(self, request: Request) -> Answer:
+        if not self.serve_directory:
+            return Answer.bytes(status=404, headers={"content-type": "application/json"})
+        now = datetime.now(UTC)
+        spare = key_named(f"{self.cast}-inactive")  # a second, inactive key: selection is real
+        document = wba_directory(
+            [
+                wba_jwk(spare.x, now - 2 * _SLACK, now - _SLACK),
+                wba_jwk(self._offer_key.x, now - _SLACK, now + _SLACK),
+                # The delivery-URL key. A URL names it by thumbprint in kid, and a client
+                # verifying a delivery resolves it from this same directory.
+                wba_jwk(self._delivery_key.x, now - _SLACK, now + _SLACK),
+            ]
+        )
+        return signed_directory(document)(request)
+
+    def _rpc(self, build: Any) -> Any:
+        def handle(request: Request) -> Answer:
+            verdict = server_verdict(
+                request.method, request.url, request.body, dict(request.headers), self._resolver
+            )
+            request.verdict = verdict
+            if not verdict.valid:
+                # The reference Exchange answers 401 here, and the SDK's own WithSignatureAgent
+                # doc predicts the symptom: "a 401 from a healthy Exchange" for a client that
+                # never named its directory.
+                return Answer.json(unauthenticated(verdict.reason), status=401)
+            try:
+                body = json.loads(request.body or b"{}")
+            except ValueError:
+                return Answer.json(
+                    {"code": "invalid_argument", "message": "body is not JSON"}, status=400
+                )
+            self.seen.append((request.path, body))
+            return Answer.json(build(body))
+
+        return handle
+
+    def _discover(self, body: dict[str, Any]) -> dict[str, Any]:
         uri = (body.get("uris") or ["https://publisher.example/article"])[0]
         # The offer goes out in wire form, signed over its canonical form, as a real
         # Exchange signs it: the client verifies the signature over the canonical
@@ -123,9 +229,9 @@ class _Exchange:
         # `identity.canonical_url` (`uri` belongs to the OfferGroup below), and must state
         # its mutability explicitly.
         offer, _ = signed_offer(
-            self.domain,
+            self.host,
             "offer-1",
-            seed=self.offer_key.seed,
+            key=self._offer_key,
             identity={"canonical_url": uri, "resource_mutability": "RESOURCE_MUTABILITY_STATIC"},
             expires_at=rfc3339(datetime.now(UTC) + _SLACK),
         )
@@ -133,21 +239,21 @@ class _Exchange:
             offer["signature"] = _flip_one_nibble(offer["signature"])
         return {
             "ver": ProtocolVersion,
-            "exchange": self.domain,
+            "exchange": self.host,
             "offer_groups": [{"uri": uri, "offers": [offer]}],
         }
 
-    def execute(self, _body: dict[str, Any]) -> dict[str, Any]:
+    def _execute(self, _body: dict[str, Any]) -> dict[str, Any]:
         signed = sign_ed25519_signed_url(
             self.url + CONTENT_PATH,
-            seed=self.delivery_key.seed,
-            kid=self.delivery_key.tp,
-            agent_id=self.agent_thumbprint,
+            seed=self._delivery_key.seed,
+            kid=self._delivery_key.thumbprint,
+            agent_id=self.agent.keys.thumbprint,
             exp=int(time.time() + _SLACK.total_seconds()),
         )
         return {
             "ver": ProtocolVersion,
-            "agent_identity_hash": self.agent_thumbprint,
+            "agent_identity_hash": self.agent.keys.thumbprint,
             "items": [
                 {
                     "offer_id": "offer-1",
@@ -159,160 +265,41 @@ class _Exchange:
             ],
         }
 
+    def _deliver(self, request: Request) -> Answer:
+        """The delivery edge: verify the signed URL, then the proof of possession.
+
+        Both halves run, because each answers a different question. The signed URL proves
+        the Exchange authorised this fetch; the proof proves the fetcher holds the key the
+        URL was bound to. An edge checking only the first serves content to whoever copied
+        the link. A refusal is ``{"error": ..., "reason": ...}`` with the SHORT token the
+        checkers emit, the edge's own vocabulary, which ``fora_sdk.client.content`` maps onto
+        the protocol's RetrievalAuthFailureReason."""
+        now = int(time.time())
+        verdict = verify_ed25519_signed_url(
+            request.url, now=now, resolve_key=lambda _kid: self._delivery_key.public
+        )
+        if not verdict.valid or verdict.expired:
+            return _refusal(verdict.reason or "signature_mismatch")
+        proof = verify_agent_binding(
+            method="GET",
+            url=request.url,
+            headers=dict(request.headers),
+            agent_id=verdict.agent_id or "",
+            now=now,
+        )
+        if not proof.ok:
+            return _refusal(proof.reason or "pop_sig_invalid")
+        return Answer.bytes(self.content, headers={"content-type": "text/plain; charset=utf-8"})
+
+
+def _refusal(token: str) -> Answer:
+    return Answer.json({"error": "delivery refused", "reason": token}, status=403)
+
 
 def _flip_one_nibble(signature_hex: str) -> str:
     """Corrupt a signature by one nibble, leaving its length and alphabet intact.
 
-    A truncated or non-hex value would be refused as malformed before any key was
-    resolved, which is a different rejection from the one under test.
-    """
+    A truncated or non-hex value would be refused as malformed before any key was resolved,
+    which is a different rejection from the one under test."""
     swapped = "0" if signature_hex[0] != "0" else "1"
     return swapped + signature_hex[1:]
-
-
-def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:
-    class _Handler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-
-        def _send(self, code: int, body: bytes, content_type: str) -> None:
-            self.send_response(code)
-            self.send_header("content-type", content_type)
-            self.send_header("content-length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def _json(self, code: int, payload: dict[str, Any]) -> None:
-            self._send(code, json.dumps(payload).encode(), "application/json")
-
-        def do_GET(self) -> None:
-            path = self.path.split("?")[0]
-            if path == WBA_DIRECTORY_PATH:
-                if not state.serve_directory:
-                    self._send(404, b"", "application/json")
-                    return
-                send_directory(self, state.directory().encode())
-                return
-            if path == WellKnownPath:
-                self._send(200, manifest_json(endpoint=state.url).encode(), "application/json")
-                return
-            if path == CONTENT_PATH:
-                self._deliver()
-                return
-            self._send(404, b"", "application/json")
-
-        def _refuse(self, token: str) -> None:
-            """Answer a delivery refusal the way the edge protocol defines it.
-
-            The body is ``{"error": ..., "reason": ...}`` and the reason is the SHORT
-            token the checkers themselves emit — "expired", "thumbprint_mismatch",
-            "pop_sig_invalid". That is the edge's own vocabulary, and
-            ``fora_sdk.client.content`` is what maps it onto the protocol's
-            RetrievalAuthFailureReason. Passing the verifier's own reason through is
-            also what a real edge does, so a refusal here is one the SDK can read
-            instead of a string invented for the test.
-            """
-            self._json(403, {"error": "delivery refused", "reason": token})
-
-        def _deliver(self) -> None:
-            """The delivery edge: verify the signed URL, then the proof of possession.
-
-            Both halves run, because each answers a different question. The signed URL
-            proves the Exchange authorised this fetch; the proof proves the fetcher holds
-            the key the URL was bound to. An edge checking only the first serves content
-            to whoever copied the link.
-            """
-            target = f"http://{self.headers['host']}{self.path}"
-            now = int(time.time())
-            verdict = verify_ed25519_signed_url(
-                target, now=now, resolve_key=lambda _kid: state.delivery_key.raw_pub
-            )
-            if not verdict.valid or verdict.expired:
-                self._refuse(verdict.reason or "signature_mismatch")
-                return
-            headers = {k.lower(): v for k, v in self.headers.items()}
-            proof = verify_agent_binding(
-                method="GET",
-                url=target,
-                headers=headers,
-                agent_id=verdict.agent_id or "",
-                now=now,
-            )
-            if not proof.ok:
-                self._refuse(proof.reason or "pop_sig_invalid")
-                return
-            self._send(200, state.content, "text/plain; charset=utf-8")
-
-        def do_POST(self) -> None:
-            raw = self.rfile.read(int(self.headers.get("content-length") or 0))
-            url = f"http://{self.headers.get('host', state.domain)}{self.path}"
-            verdict = server_verdict("POST", url, raw, dict(self.headers.items()), state)
-            if not verdict.valid:
-                # The reference Exchange answers 401 here, and the SDK's own
-                # WithSignatureAgent doc predicts the symptom: "a 401 from a healthy
-                # Exchange" for a client that never named its directory.
-                self._json(401, unauthenticated(verdict.reason))
-                return
-            try:
-                body = json.loads(raw or b"{}")
-            except ValueError:
-                self._json(400, {"code": "invalid_argument", "message": "body is not JSON"})
-                return
-            path = self.path.split("?")[0]
-            state.seen.append((path, body))
-            if path == DISCOVER_PATH:
-                self._json(200, state.discover(body))
-            elif path == EXECUTE_PATH:
-                self._json(200, state.execute(body))
-            elif path == REPORT_PATH:
-                self._json(200, {"ver": ProtocolVersion, "report_id": "report-1"})
-            else:
-                self._json(404, {"code": "unimplemented", "message": path})
-
-        def log_message(self, *_args: Any) -> None:  # silence the test server
-            return
-
-    return _Handler
-
-
-def fake_exchange(
-    *,
-    agent_seed: bytes,
-    agent_directory: str,
-    content: bytes = b"the licensed bytes",
-    tamper_offer: bool = False,
-    serve_directory: bool = True,
-) -> FakeExchange:
-    """Start one Exchange bound to ``agent_seed``'s identity. Call ``close()`` when done.
-
-    The agent's thumbprint is needed up front because the delivery URL is BOUND to it:
-    an Exchange issues a URL for the agent that bought the offer, and the edge refuses a
-    proof presenting any other key.
-
-    ``tamper_offer`` corrupts the offer signature, and ``serve_directory=False`` makes
-    the WBA directory a 404. Both drive the fail-closed paths, and they fail closed for
-    DIFFERENT reasons: one is an offer whose signature does not check out, the other an
-    exchange whose key never resolved.
-    """
-    agent = make_key(agent_seed, register=False)
-    state = _Exchange(
-        agent_thumbprint=agent.tp,
-        agent_public=agent.raw_pub,
-        agent_directory=agent_directory,
-        content=content,
-        tamper_offer=tamper_offer,
-    )
-    state.serve_directory = serve_directory
-
-    server = serve(_make_handler(state))
-    # The domain is the origin string: the wire fields take a bare host:port, and the
-    # manifest advertises this origin as its own endpoint, port included.
-    state.domain = server.host
-    state.url = server.url
-
-    return FakeExchange(
-        domain=state.domain,
-        url=state.url,
-        content=state.content,
-        seen=state.seen,
-        _shutdown=server.stop,
-    )

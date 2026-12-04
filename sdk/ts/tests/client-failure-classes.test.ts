@@ -4,17 +4,11 @@
 // changes what a caller does next: a verdict is final and a transport failure is worth
 // retrying, so collapsing them either strands a usage report or retries a refusal forever.
 
-import { randomBytes } from "node:crypto";
-
-import { Agent } from "undici";
-import { describe, expect, it } from "vitest";
-import type { ForaCallError } from "../client/errors.ts";
+import { describe } from "vitest";
 import { decodeResponse } from "../client/transport.ts";
-import { callError, deliveryAt, thrownCallError } from "./harness/client.ts";
-import { listenAnswering, listenLoopback } from "./harness/loopback.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
+import { Answer } from "./harness/answers.ts";
+import { callError, thrownCallError } from "./harness/client.ts";
+import { expect, test } from "./harness/test.ts";
 
 describe("a redirect this client refused to follow", () => {
 	// Every leg refuses redirects, so a 3xx reaching the decode means the server did not
@@ -22,7 +16,7 @@ describe("a redirect this client refused to follow", () => {
 	// taxonomies already document a redirect as. connect-go maps these to CodeUnknown but
 	// never sees one, because its transport follows them.
 	for (const status of [301, 302, 303, 307, 308]) {
-		it(`${status} is unreachable, not refused`, () => {
+		test(`${status} is unreachable, not refused`, () => {
 			expect(thrownCallError(() => decodeResponse("discover", { status, body: "" })).kind).toBe("unreachable");
 		});
 	}
@@ -33,28 +27,17 @@ describe("the DELIVERY leg's own failures", () => {
 	// or the connection resets. Both raise the dialing library's own error, and this leg
 	// used to have no catch, so it escaped past every caller branching on the contract this
 	// package states. Measured before the fix: a bare DOMException.
-	it("classify a mid-body deadline instead of raising the dialer's own error", async () => {
-		const body = randomBytes(8 << 20);
-		const { url, stop } = await listenLoopback((_req, res) => {
-			res.writeHead(200, {
-				"content-type": "text/plain",
-				"content-length": String(body.length),
-			});
-			// Headers and a first chunk, then nothing: the read is still open when the
-			// client's own deadline fires.
-			res.write(body.subarray(0, 1024));
-		});
+	test("classify a mid-body deadline instead of raising the dialer's own error", async ({ peer, client }) => {
+		// Headers and a first chunk, then nothing: the read is still open when the
+		// client's own deadline fires.
+		peer.answer(
+			Answer.stall(new Uint8Array(1024), { "content-type": "text/plain", "content-length": String(8 << 20) }),
+		);
+		const c = client(peer, { contentTimeoutMs: 400, maxContentBytes: 64 << 20 });
 
 		// callError fails the test when the dialer's own error escapes a verb that promises
 		// ForaCallError and nothing else.
-		let failure: ForaCallError;
-		try {
-			failure = await callError(
-				deliveryAt(`${url}/x`, { dispatcher: new Agent(), timeoutMs: 400, maxBytes: 64 << 20 }, ["ALLOW_INSECURE"]),
-			);
-		} finally {
-			await stop();
-		}
+		const failure = await callError(c.fetch(peer.urlFor("/x")));
 
 		expect(failure.kind).toBe("unreachable");
 		// The refusal reaches a log, and a delivery URL's query is the credential.
@@ -66,18 +49,15 @@ describe("a redirect on the DELIVERY leg", () => {
 	// The RPC leg was fixed and this one was not, in both ports. Worse than a wrong class:
 	// the refusal reader ran first and promoted a token out of the redirect body, so a 302
 	// carrying {"reason":"moved"} surfaced as though the edge had named a typed refusal.
-	it("is unreachable, and no token is promoted out of its body", async () => {
-		const { url, stop } = await listenAnswering(302, '{"reason":"moved"}', {
-			location: "https://elsewhere.test/x",
-			"content-type": "application/json",
-		});
+	test("is unreachable, and no token is promoted out of its body", async ({ peer, client }) => {
+		peer.answer(
+			Answer.bytes('{"reason":"moved"}', 302, {
+				location: "https://elsewhere.test/x",
+				"content-type": "application/json",
+			}),
+		);
 
-		// An explicit dispatcher rather than SKIP_SSRF: the shared one is built once per
-		// process and caches whatever the flag said at first use, so setting it here would
-		// leave every later test in this file dialing unguarded. ALLOW_INSECURE is still
-		// needed — the scheme pre-flight above the dial reads it, not the dispatcher.
-		const failure = await callError(deliveryAt(`${url}/x`, { dispatcher: new Agent() }, ["ALLOW_INSECURE"]));
-		await stop();
+		const failure = await callError(client(peer).fetch(peer.urlFor("/x")));
 
 		expect(failure.kind).toBe("unreachable");
 		expect(failure.reason, "a token was promoted out of a redirect body").toBeUndefined();
@@ -95,9 +75,13 @@ describe("a dial the guard refused", () => {
 	// it was. No SDK of the three distinguishes them, so the answer is the same everywhere
 	// rather than better in one — telling them apart means adding a value to the shared
 	// taxonomy, not a token in one language.
-	it("is unreachable and carries no token, and still does not echo the credential", async () => {
+	test("is unreachable and carries no token, and still does not echo the credential", async ({
+		blocked,
+		client,
+		peer,
+	}) => {
 		// Loopback is what the address pin refuses; the scheme gate is satisfied by https.
-		const failure = await callError(deliveryAt("https://localhost/a?token=live-credential-value", {}, []));
+		const failure = await callError(client(peer).fetch(`https://${blocked.host}/a?token=live-credential-value`));
 
 		expect(failure.kind).toBe("unreachable");
 		expect(failure.reason, "an SDK verdict was put in the field that carries the peer's token").toBeUndefined();

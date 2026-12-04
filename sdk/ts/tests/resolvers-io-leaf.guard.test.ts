@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { sourcesUnder, sourceText } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 // Structural guard for the IO-leaf invariant.
 //
@@ -47,7 +48,7 @@ function importsIo(source: string): boolean {
 }
 
 describe("resolver IO-leaf structural guard", () => {
-	it("no file in the pure IO-free tree (core/src) imports the IO resolvers module or undici", () => {
+	test("no file in the pure IO-free tree (core/src) imports the IO resolvers module or undici", () => {
 		const offenders: string[] = [];
 		for (const dir of PURE_DIRS) {
 			for (const rel of sourcesUnder(dir)) {
@@ -57,7 +58,7 @@ describe("resolver IO-leaf structural guard", () => {
 		expect(offenders).toEqual([]);
 	});
 
-	it("the resolvers reuse the pure-tree primitives (one-directional dependency)", () => {
+	test("the resolvers reuse the pure-tree primitives (one-directional dependency)", () => {
 		const wba = sourceText("resolvers/wba.ts");
 		expect(/from\s+["'][^"']*\/src\/thumbprint/.test(wba)).toBe(true);
 		const jwks = sourceText("resolvers/jwks.ts");
@@ -65,15 +66,15 @@ describe("resolver IO-leaf structural guard", () => {
 	});
 
 	// --- meta-tests: exercise the detector against synthetic source ------------
-	it("[meta positive] catches a pure-tree file importing resolvers", () => {
+	test("[meta positive] catches a pure-tree file importing resolvers", () => {
 		expect(importsIo('import { createWBAKeyResolver } from "../resolvers/index.ts";')).toBe(true);
 	});
 
-	it("[meta positive] catches a pure-tree file importing the undici client", () => {
+	test("[meta positive] catches a pure-tree file importing the undici client", () => {
 		expect(importsIo('import { fetch } from "undici";')).toBe(true);
 	});
 
-	it("[meta positive] catches the node dial modules (http/https/net/dns), prefixed or not", () => {
+	test("[meta positive] catches the node dial modules (http/https/net/dns), prefixed or not", () => {
 		expect(importsIo('import http from "node:http";')).toBe(true);
 		expect(importsIo('import https from "https";')).toBe(true);
 		expect(importsIo('import net from "node:net";')).toBe(true);
@@ -85,22 +86,22 @@ describe("resolver IO-leaf structural guard", () => {
 	// sees only one of them reports zero offenders while the leak is right there — and the
 	// extensionless directory form is the one the package export map publishes, so it is
 	// the spelling a consumer is told to use.
-	it("[meta positive] catches the extensionless directory spelling", () => {
+	test("[meta positive] catches the extensionless directory spelling", () => {
 		expect(importsIo('import { createClient } from "../client";')).toBe(true);
 		expect(importsIo('import { ssrfGuard } from "../resolvers";')).toBe(true);
 	});
 
-	it("[meta positive] catches a side-effect import and a dynamic one", () => {
+	test("[meta positive] catches a side-effect import and a dynamic one", () => {
 		expect(importsIo('import "undici";')).toBe(true);
 		expect(importsIo('const { request } = await import("undici");')).toBe(true);
 		expect(importsIo('const net = require("node:net");')).toBe(true);
 	});
 
-	it("[meta negative] passes a pure-tree file importing only pure primitives", () => {
+	test("[meta negative] passes a pure-tree file importing only pure primitives", () => {
 		expect(importsIo('import { thumbprint } from "../src/thumbprint.ts";')).toBe(false);
 	});
 
-	it("[meta would-be-missed] catches a reformatted import a naive substring would slip", () => {
+	test("[meta would-be-missed] catches a reformatted import a naive substring would slip", () => {
 		const reformatted = 'import {\n  createWBAKeyResolver,\n}\n  from   "../resolvers/wba.ts";';
 		expect(importsIo(reformatted)).toBe(true);
 	});

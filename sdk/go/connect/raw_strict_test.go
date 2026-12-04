@@ -8,7 +8,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -22,7 +21,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 // bodyRecorder records the request body every call carried, then hands the request
@@ -67,8 +66,7 @@ func TestRawBody_SendsTheBodyUnchanged(t *testing.T) {
 	rec := &bodyRecorder{next: h}
 	mux := http.NewServeMux()
 	mux.Handle(path, rec)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
+	srv := harness.NewPeer(t, harness.Serving(mux))
 
 	// No exchange and no ver: both are what the built path refuses or fills in.
 	msg, err := proto.Marshal(
@@ -81,8 +79,9 @@ func TestRawBody_SendsTheBodyUnchanged(t *testing.T) {
 
 	client := foraconnect.NewCatalogClient(
 		srv.URL,
+		foraconnect.WithRootCAs(srv.Trust),
 		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		foraconnect.WithSignatureAgent(harness.AgentDirectory),
 	)
 	resp, err := client.PushResources(context.Background(), nil, foraconnect.WithRawBody(raw))
 	if err != nil {
@@ -107,16 +106,10 @@ func TestRawBody_SendsTheBodyUnchanged(t *testing.T) {
 func TestRawBody_RoutesOnTheBodysExchange(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &groupExchange{}
-	domain, _ := selfAdvertisingExchange(t, sig, origin)
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	ex := selfAdvertisingExchange(t, sig, origin)
+	client := sig.agentClient(ex.Peer)
 
-	body, _ := proto.Marshal(&forav1.UsageReport{Exchange: domain, TransactionId: "txn-raw"})
+	body, _ := proto.Marshal(&forav1.UsageReport{Exchange: ex.Host, TransactionId: "txn-raw"})
 	if _, err := client.ReportUsage(context.Background(), nil, foraconnect.WithRawBody(body)); err != nil {
 		t.Fatalf("raw report: %v", err)
 	}
@@ -151,18 +144,20 @@ func TestStrictDecoding_RefusesAnUnknownField(t *testing.T) {
 
 	lenient := foraconnect.NewCatalogClient(
 		srv.URL,
+		foraconnect.WithRootCAs(srv.Trust),
 		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		foraconnect.WithSignatureAgent(harness.AgentDirectory),
 	)
 	if _, err := lenient.PushResources(context.Background(), validPush()); err != nil {
 		t.Fatalf("default decode refused the answer: %v", err)
 	}
 	strict := foraconnect.NewCatalogClient(
 		srv.URL,
+		foraconnect.WithRootCAs(srv.Trust),
 		foraconnect.WithSigner(
 			sig.signer,
 		),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		foraconnect.WithSignatureAgent(harness.AgentDirectory),
 		foraconnect.WithStrictDecoding(),
 	)
 	_, err := strict.PushResources(context.Background(), validPush())
@@ -192,27 +187,14 @@ func (statusAccount) GetAccountStatus(
 // Strict decoding applies the proto's cross-field rules to the answer.
 func TestStrictDecoding_RefusesACrossFieldViolation(t *testing.T) {
 	sig := newSigningFixture(t)
-	domain, _ := selfAdvertisingExchange(t, sig, statusAccount{})
-	req := &forav1.GetAccountStatusRequest{Exchange: domain}
+	ex := selfAdvertisingExchange(t, sig, statusAccount{})
+	req := &forav1.GetAccountStatusRequest{Exchange: ex.Host}
 
-	lenient := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		)...)
+	lenient := sig.agentClient(ex.Peer)
 	if _, err := lenient.GetAccountStatus(context.Background(), req); err != nil {
 		t.Fatalf("default decode refused the answer: %v", err)
 	}
-	strict := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-			foraconnect.WithStrictDecoding(),
-		)...)
+	strict := sig.agentClient(ex.Peer, foraconnect.WithStrictDecoding())
 	_, err := strict.GetAccountStatus(context.Background(), req)
 	wantCallError(t, err, foraconnect.CallMalformed)
 	if !strings.Contains(err.Error(), "billing_ref") {
@@ -223,10 +205,9 @@ func TestStrictDecoding_RefusesACrossFieldViolation(t *testing.T) {
 // A peer that never answered has no Connect code, whatever connect-go synthesized
 // for the dial failure.
 func TestCallErrorCode_NoAnswerCarriesNoCode(t *testing.T) {
-	srv := httptest.NewServer(http.NotFoundHandler())
-	url := srv.URL
+	srv := harness.NewPeer(t)
 	srv.Close()
-	err := discoverError(context.Background(), url)
+	err := discoverError(context.Background(), srv)
 	wantCallError(t, err, foraconnect.CallUnreachable)
 	cerr := callErrorFrom(t, err)
 	if cerr.Code != 0 {

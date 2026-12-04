@@ -5,9 +5,9 @@ package connect_test
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -18,10 +18,12 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
-	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -70,30 +72,50 @@ func timestampProto(t time.Time) *timestamppb.Timestamp {
 func (f signingFixture) agentOptions(opts ...foraconnect.ClientOption) []foraconnect.ClientOption {
 	return append([]foraconnect.ClientOption{
 		foraconnect.WithSigner(f.signer),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		foraconnect.WithRequester(vectorio.Requester()),
+		foraconnect.WithSignatureAgent(harness.AgentDirectory),
+		foraconnect.WithRequester(harness.Requester()),
 	}, opts...)
 }
 
-// agentClient is a client of baseURL built with f's agent options, then opts.
-func (f signingFixture) agentClient(baseURL string, opts ...foraconnect.ClientOption) *foraconnect.Client {
-	return foraconnect.NewClient(baseURL, f.agentOptions(opts...)...)
+// agentClient is a client of the peer p, trusting it, built with f's agent options, then
+// opts.
+func (f signingFixture) agentClient(p *harness.Peer, opts ...foraconnect.ClientOption) *foraconnect.Client {
+	return foraconnect.NewClient(p.URL, f.agentOptions(append(
+		[]foraconnect.ClientOption{foraconnect.WithRootCAs(p.Trust)}, opts...)...)...)
+}
+
+// trusting is the options of a client that trusts the peer p, for a test that builds the
+// rest of its client's options itself.
+func trusting(p *harness.Peer) []foraconnect.ClientOption {
+	return []foraconnect.ClientOption{foraconnect.WithRootCAs(p.Trust)}
+}
+
+// fetchClient is a client that fetches from the peer content: it trusts content, signs as
+// the test agent with f's key and holds the public half of that key, which a bound fetch
+// presents a proof from, then opts.
+func (f signingFixture) fetchClient(content *harness.Peer, opts ...foraconnect.ClientOption) *foraconnect.Client {
+	return foraconnect.NewClient("https://home.invalid", append([]foraconnect.ClientOption{
+		foraconnect.WithRootCAs(content.Trust),
+		foraconnect.WithSigner(f.signer),
+		foraconnect.WithSignatureAgent(harness.AgentDirectory),
+		foraconnect.WithAgentKey(f.pub),
+	}, opts...)...)
 }
 
 // reportUsage is the error a client that signs as the test agent, built with opts
-// after its own options, gets back for report, sent under ctx.
+// after its own options, gets back for report, sent under ctx. A report routed to a peer
+// needs the option that trusts it (foraconnect.WithRootCAs).
 func reportUsage(
 	ctx context.Context, t *testing.T, report *forav1.UsageReport, opts ...foraconnect.ClientOption,
 ) error {
 	t.Helper()
 	sig := newSigningFixture(t)
 	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(append(
-			allowLoopback(t),
+		"https://home.invalid",
+		append([]foraconnect.ClientOption{
 			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		), opts...)...)
+			foraconnect.WithSignatureAgent(harness.AgentDirectory),
+		}, opts...)...)
 	_, err := client.ReportUsage(ctx, report)
 	return err
 }
@@ -120,11 +142,11 @@ type rpcFace struct {
 // the Broker's resolve, the catalog's push and the operator plane's fee-rate call.
 func homeFaces() []rpcFace {
 	return []rpcFace{
-		{"Exchange", forav1connect.ExchangeServiceDiscoverResourcesProcedure, discoverError},
+		{"Exchange", forav1connect.ExchangeServiceDiscoverResourcesProcedure, discoverAt},
 		{
 			"Broker", forav1connect.BrokerServiceResolveProcedure,
 			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
-				opts = append([]foraconnect.ClientOption{foraconnect.WithRequester(vectorio.Requester())}, opts...)
+				opts = append([]foraconnect.ClientOption{foraconnect.WithRequester(harness.Requester())}, opts...)
 				_, err := foraconnect.NewBrokerClient(baseURL, opts...).Resolve(ctx, &forav1.DiscoveryRequest{})
 				return err
 			},
@@ -155,24 +177,18 @@ func onEachRPCFace(t *testing.T, r refusal, check func(t *testing.T, err error))
 	t.Helper()
 	rawBody := rpcFace{
 		name: "a raw body",
-		call: func(ctx context.Context, baseURL string, _ ...foraconnect.ClientOption) error {
-			_, err := foraconnect.NewClient(baseURL).Discover(ctx, nil, foraconnect.WithRawBody([]byte{}))
+		call: func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
+			_, err := foraconnect.NewClient(baseURL, opts...).Discover(ctx, nil, foraconnect.WithRawBody([]byte{}))
 			return err
 		},
 	}
 	for _, face := range append(homeFaces(), rawBody) {
 		t.Run(face.name, func(t *testing.T) {
 			t.Parallel()
-			check(t, face.call(context.Background(), r.serve(t).URL))
+			p := r.serve(t)
+			check(t, face.call(context.Background(), p.URL, foraconnect.WithRootCAs(p.Trust)))
 		})
 	}
-}
-
-// discoverError is the error a discover of the test Exchange ends in, on a client of
-// baseURL built with opts.
-func discoverError(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
-	_, err := foraconnect.NewClient(baseURL, opts...).Discover(ctx, &forav1.ResourceQuery{Exchange: vectorio.ExchangeHost})
-	return err
 }
 
 // wantCallError fails the test unless err is a CallError of kind want.
@@ -181,16 +197,6 @@ func wantCallError(t *testing.T, err error, want foraconnect.CallErrorKind) {
 	if got := callErrorFrom(t, err).Kind; got != want {
 		t.Fatalf("error = %v, want a CallError of kind %v", err, want)
 	}
-}
-
-// reportUsageError is the CallError a usage report addressed to exchange fails
-// with, and the error it wraps, from reportUsage; it fails the test when the
-// report does not fail with a CallError.
-func reportUsageError(ctx context.Context, t *testing.T, exchange string) (*foraconnect.CallError, error) {
-	t.Helper()
-	err := reportUsage(ctx, t, &forav1.UsageReport{Exchange: exchange, TransactionId: "txn-1"})
-	cerr := callErrorFrom(t, err)
-	return cerr, err
 }
 
 // fixedEndpoint is an EndpointResolver that answers with one endpoint, so a test
@@ -223,7 +229,9 @@ func newSigningFixture(t *testing.T) signingFixture {
 	// keyid IS the RFC 7638 thumbprint: it is the anchor of the three-way identity
 	// an edge checks on a bound fetch, and the value an Exchange binds a delivery
 	// URL to. A fixture that used an opaque label could never mint a fetch proof.
-	signer, keyID, _, pub := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
+	k := harness.Key(t, "signing-fixture")
+	signer, keyID := stack.Signer(t, k)
+	pub := k.Public
 	return signingFixture{
 		signer:   signer,
 		resolver: helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub}),
@@ -232,38 +240,39 @@ func newSigningFixture(t *testing.T) signingFixture {
 	}
 }
 
-// allowLoopback opts this test out of the production dial posture the way a
-// deployment does — through the two documented env flags, read when the client is
-// built. There is deliberately no option that removes the guard: injecting a
-// transport puts it UNDER the guard, never in place of it, so a test that wants a
-// loopback Exchange has to say so the same way an on-prem deployment would.
-//
-// The well-known resolver is still injected, because reading a manifest over http
-// is a scheme choice rather than a guard opt-out.
-func allowLoopback(t *testing.T) []foraconnect.ClientOption {
+// discoverError is the error a discover of the test Exchange ends in, on a client of the
+// peer p that trusts it and is built with opts.
+func discoverError(ctx context.Context, p *harness.Peer, opts ...foraconnect.ClientOption) error {
+	return discoverAt(ctx, p.URL, append([]foraconnect.ClientOption{foraconnect.WithRootCAs(p.Trust)}, opts...)...)
+}
+
+// discoverAt is the error a discover of the test Exchange ends in, on a client of baseURL
+// built with opts.
+func discoverAt(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
+	_, err := foraconnect.NewClient(baseURL, opts...).Discover(ctx, &forav1.ResourceQuery{Exchange: vectorio.ExchangeHost})
+	return err
+}
+
+// reportUsageError is the CallError a usage report addressed to the Exchange at exchange
+// fails with, and the error it wraps, from reportUsage, which trusts exchange; it
+// fails the test when the report does not fail with a CallError.
+func reportUsageError(ctx context.Context, t *testing.T, exchange *harness.Peer) (*foraconnect.CallError, error) {
 	t.Helper()
-	t.Setenv("SKIP_SSRF", "1")
-	t.Setenv("ALLOW_INSECURE", "1")
-	return []foraconnect.ClientOption{
-		foraconnect.WithEndpointResolver(resolvers.NewWellKnownEndpointResolver(
-			resolvers.WellKnownOptions{Scheme: "http", HTTP: http.DefaultClient})),
-		// The registration reader dials the same manifest over the same scheme, so
-		// it takes the same loopback posture. Inert for every verb but Register.
-		foraconnect.WithRegistrationRequirements(resolvers.NewWellKnownRequirementsReader(
-			resolvers.WellKnownOptions{Scheme: "http", HTTP: http.DefaultClient})),
-	}
+	err := reportUsage(ctx, t, &forav1.UsageReport{Exchange: exchange.Host, TransactionId: "txn-1"},
+		foraconnect.WithRootCAs(exchange.Trust))
+	cerr := callErrorFrom(t, err)
+	return cerr, err
 }
 
 // fieldLine is one header line an answer is served with.
 type fieldLine struct{ name, value string }
 
-// refusalAnswer serves one fixed answer to every request: the status, the content
-// type, the body and each header line in order, a repeated name as repeated lines.
-func refusalAnswer(t *testing.T, status int, contentType, body string, lines ...fieldLine) *httptest.Server {
+// refusalAnswer starts a peer that serves one fixed answer to every request: the status,
+// the content type, the body and each header line in order, a repeated name as repeated
+// lines.
+func refusalAnswer(t *testing.T, status int, contentType, body string, lines ...fieldLine) *harness.Peer {
 	t.Helper()
-	srv := httptest.NewServer(refusalHandler(status, contentType, body, lines...))
-	t.Cleanup(srv.Close)
-	return srv
+	return refusal{status, contentType, body, lines}.serve(t)
 }
 
 // refusal is one fixed answer, as refusalAnswer serves it.
@@ -274,27 +283,92 @@ type refusal struct {
 	lines       []fieldLine
 }
 
-// serve is a server that answers r to every request.
-func (r refusal) serve(t *testing.T) *httptest.Server {
-	t.Helper()
-	return refusalAnswer(t, r.status, r.contentType, r.body, r.lines...)
+// answer is r as the answer a peer sends.
+func (r refusal) answer() harness.Answer {
+	a := harness.Bytes([]byte(r.body)).WithStatus(r.status).WithHeader("Content-Type", r.contentType)
+	for _, line := range r.lines {
+		a = a.WithHeader(line.name, line.value)
+	}
+	return a
 }
 
-// discover is the error a discover ends in against a server that answers r; opts
-// build the client.
+// serve is a peer that answers r to every request.
+func (r refusal) serve(t *testing.T) *harness.Peer {
+	t.Helper()
+	peer := harness.NewPeer(t)
+	peer.Answer(r.answer())
+	return peer
+}
+
+// discover is the error a discover ends in against a peer that answers r; opts build the
+// client.
 func (r refusal) discover(t *testing.T, opts ...foraconnect.ClientOption) error {
 	t.Helper()
-	return discoverError(context.Background(), r.serve(t).URL, opts...)
+	return discoverError(context.Background(), r.serve(t), opts...)
 }
 
-func refusalHandler(status int, contentType, body string, lines ...fieldLine) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", contentType)
-		for _, line := range lines {
-			w.Header().Add(line.name, line.value)
+func serveBroker(t *testing.T, sig signingFixture, svc forav1connect.BrokerServiceHandler) *harness.Peer {
+	t.Helper()
+	path, h := foraserver.NewBrokerServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
+	mux := http.NewServeMux()
+	mux.Handle(path, h)
+	return harness.NewPeer(t, harness.Serving(mux), harness.Named("broker"))
+}
+
+// brokerClient is a Broker client of the peer srv, trusting it, built with sig's agent
+// options, then extra.
+func brokerClient(srv *harness.Peer, sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.BrokerClient {
+	return foraconnect.NewBrokerClient(srv.URL, sig.agentOptions(append(
+		[]foraconnect.ClientOption{foraconnect.WithRootCAs(srv.Trust)}, extra...)...)...)
+}
+
+// discoverAll is what client's discover of every resource returns; it fails the test when the
+// discover fails.
+func discoverAll(t *testing.T, client *foraconnect.Client) core.DiscoveryResult {
+	t.Helper()
+	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	return res
+}
+
+// fetchedRequestID is the request ID that client's fetch of a document from the peer content
+// sent to it; it fails the test when the fetch fails.
+func fetchedRequestID(t *testing.T, client *foraconnect.Client, content *harness.Peer) string {
+	t.Helper()
+	if _, err := client.Fetch(context.Background(), content.URL+"/doc?agent_id=tp"); err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	got, _ := content.Only(t).Header(helpers.RequestIDHeader)
+	return got
+}
+
+// reportUsageToAnswering is the error a usage report fails with when it is routed, as the
+// leg an offer names, to an Exchange that serves answer to every request.
+func reportUsageToAnswering(t *testing.T, answer harness.Answer) error {
+	t.Helper()
+	ex := stack.NewExchange(t)
+	ex.Answer(answer)
+	return reportUsage(context.Background(), t, &forav1.UsageReport{
+		Exchange:      ex.Host,
+		TransactionId: "txn-1",
+		Usage:         &forav1.Usage{Function: []string{"ai-input"}},
+	}, foraconnect.WithRootCAs(ex.Trust))
+}
+
+// exchangePublishingSchema is an Exchange serving svc that publishes schema as its
+// registration data_schema, in the manifest that advertises its endpoint.
+func exchangePublishingSchema(
+	t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler, schema string,
+) *stack.Exchange {
+	t.Helper()
+	return selfAdvertisingExchangeWith(t, sig, svc, func() map[string]any {
+		return map[string]any{
+			"account_registration": map[string]any{
+				"data_schema": json.RawMessage(schema),
+			},
 		}
-		w.WriteHeader(status)
-		_, _ = w.Write([]byte(body))
 	})
 }
 
@@ -313,7 +387,7 @@ var acceptSignatureLine = fieldLine{helpers.AcceptSignatureHeader, helpers.Accep
 // verified.
 func sortOne(t *testing.T, mode core.Mode, keys helpers.KeyResolver, o *forav1.Offer) core.VerifiedOffer {
 	t.Helper()
-	sorted := core.NewVerifier(mode, keys, time.Now).Sort(context.Background(), []*forav1.Offer{o})
+	sorted := core.NewVerifier(mode, keys, harness.Wall).Sort(context.Background(), []*forav1.Offer{o})
 	if len(sorted.Verified) != 1 {
 		t.Fatalf("the offer did not verify: %+v", sorted.Rejected)
 	}

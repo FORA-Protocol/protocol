@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
 import { bundleSource, FASTLY_GLOBAL_NAMES, WORKERS_CONDITIONS } from "./harness/edge-sandbox.ts";
 import { here, sourcesUnder, sourceText } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 // Structural guard for the edge-safe surface.
 //
@@ -134,29 +134,29 @@ function edgeSafeSurface(): string {
 }
 
 describe("edge-safe import graph", () => {
-	it("the edge resolvers entry reaches no undici, Node built-in or Node global", () => {
+	test("the edge resolvers entry reaches no undici, Node built-in or Node global", () => {
 		expect(walk("resolvers/edge.ts")).toEqual([]);
 	});
 
 	for (const dir of ["src", "core", "hono"]) {
-		it(`no file under ${dir}/ reaches undici, a Node built-in or a Node global`, () => {
+		test(`no file under ${dir}/ reaches undici, a Node built-in or a Node global`, () => {
 			const files = sourcesUnder(dir);
 			expect(files.length).toBeGreaterThan(0);
 			expect(files.flatMap(walk)).toEqual([]);
 		});
 	}
 
-	it("the edge-safe surface reaches no global Fastly Compute lacks, unless it checks for it first", async () => {
+	test("the edge-safe surface reaches no global Fastly Compute lacks, unless it checks for it first", async () => {
 		expect(await fastlyAbsentGlobals(edgeSafeSurface())).toEqual([]);
 	}, 60_000);
 
-	it("the edge entry is published as ./resolvers/edge", () => {
+	test("the edge entry is published as ./resolvers/edge", () => {
 		const pkg = JSON.parse(sourceText("package.json")) as { exports: Record<string, string> };
 		expect(pkg.exports["./resolvers/edge"]).toBe("./resolvers/edge.ts");
 	});
 
 	// --- meta-tests -------------------------------------------------------------
-	it("[meta positive] flags undici and Node built-ins in every import spelling", () => {
+	test("[meta positive] flags undici and Node built-ins in every import spelling", () => {
 		for (const src of [
 			'import { request } from "undici";',
 			'import { createHash } from "node:crypto";',
@@ -170,13 +170,13 @@ describe("edge-safe import graph", () => {
 		}
 	});
 
-	it("[meta positive] flags a Node global used in code", () => {
+	test("[meta positive] flags a Node global used in code", () => {
 		for (const src of ['const b = Buffer.from("x");', "const v = process.env.X;", 'const m = require("x");']) {
 			expect(usesNodeGlobal(src), src).toBe(true);
 		}
 	});
 
-	it("[meta negative] passes a Node global named only in a comment or as a word", () => {
+	test("[meta negative] passes a Node global named only in a comment or as a word", () => {
 		for (const src of [
 			"// decodes as Buffer.toString does",
 			"/* process.env is not read */ const x = 1;",
@@ -186,7 +186,7 @@ describe("edge-safe import graph", () => {
 		}
 	});
 
-	it("[meta negative] passes relative imports and edge-safe packages", () => {
+	test("[meta negative] passes relative imports and edge-safe packages", () => {
 		for (const src of [
 			'import { z } from "zod";',
 			'import canonicalize from "canonicalize";',
@@ -196,7 +196,7 @@ describe("edge-safe import graph", () => {
 		}
 	});
 
-	it("[meta] the marked globals are the Workers globals Fastly Compute lacks, and none it has", () => {
+	test("[meta] the marked globals are the Workers globals Fastly Compute lacks, and none it has", () => {
 		expect(FASTLY_ABSENT).toEqual(
 			expect.arrayContaining(["AbortController", "AbortSignal", "DOMException", "HTMLRewriter"]),
 		);
@@ -205,7 +205,7 @@ describe("edge-safe import graph", () => {
 		}
 	});
 
-	it("[meta positive] flags a global Fastly Compute lacks, however the code reaches it", async () => {
+	test("[meta positive] flags a global Fastly Compute lacks, however the code reaches it", async () => {
 		for (const src of [
 			"export const c = new AbortController();",
 			"export const isSignal = (x: unknown): boolean => x instanceof AbortSignal;",
@@ -219,7 +219,7 @@ describe("edge-safe import graph", () => {
 		}
 	});
 
-	it("[meta negative] passes the feature-detected form, a shadowing binding, a member and a string", async () => {
+	test("[meta negative] passes the feature-detected form, a shadowing binding, a member and a string", async () => {
 		for (const src of [
 			'export const c = typeof AbortController === "function" ? new AbortController() : undefined;',
 			"export const f = (AbortController: new () => object): object => new AbortController();",
@@ -231,7 +231,7 @@ describe("edge-safe import graph", () => {
 		}
 	});
 
-	it("[meta would-be-missed] the walk follows re-exports: the Node entry reaches undici", () => {
+	test("[meta would-be-missed] the walk follows re-exports: the Node entry reaches undici", () => {
 		const reached = walk("resolvers/index.ts");
 		expect(reached.some((o) => o.endsWith("-> undici"))).toBe(true);
 		expect(reached.some((o) => o.endsWith("-> node:dns/promises"))).toBe(true);

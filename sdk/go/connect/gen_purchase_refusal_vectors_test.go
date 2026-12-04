@@ -42,6 +42,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -108,10 +109,10 @@ type purchaseRefusalCase struct {
 }
 
 func purchaseRefusalCases() []purchaseRefusalCase {
-	agent := &purchaseRequester{ID: vectorio.AgentRequesterID, Domain: vectorio.AgentHost}
-	unnamed := &purchaseRequester{Domain: vectorio.AgentHost}
-	noDomain := &purchaseRequester{ID: vectorio.AgentRequesterID}
-	elsewhere := &purchaseRequester{ID: vectorio.AgentRequesterID, Domain: "someone-else.test"}
+	agent := &purchaseRequester{ID: harness.AgentRequesterID, Domain: harness.AgentHost}
+	unnamed := &purchaseRequester{Domain: harness.AgentHost}
+	noDomain := &purchaseRequester{ID: harness.AgentRequesterID}
+	elsewhere := &purchaseRequester{ID: harness.AgentRequesterID, Domain: "someone-else.test"}
 	offerA := &purchaseOffer{OfferID: "offer-a", Exchange: "exchange-a.test", Signature: "sig-offer-a"}
 	offerA2 := &purchaseOffer{OfferID: "offer-a2", Exchange: "exchange-a.test", Signature: "sig-offer-a2"}
 	offerB := &purchaseOffer{OfferID: "offer-b", Exchange: "exchange-b.test", Signature: "sig-offer-b"}
@@ -119,23 +120,23 @@ func purchaseRefusalCases() []purchaseRefusalCase {
 	unaddressed := &purchaseOffer{OfferID: "offer-unaddressed", Signature: "sig-offer-unaddressed"}
 	one := []*purchaseOffer{offerA}
 	ok := func(name, verb string, offers []*purchaseOffer) purchaseRefusalCase {
-		return purchaseRefusalCase{name, verb, agent, true, vectorio.AgentDirectory, offers}
+		return purchaseRefusalCase{name, verb, agent, true, harness.AgentDirectory, offers}
 	}
 	return []purchaseRefusalCase{
 		// One fault each, except the row that pins a dependency.
 		{"execute_no_signer", "execute", agent, false, "", one},
-		{"execute_no_requester", "execute", nil, true, vectorio.AgentDirectory, one},
-		{"execute_requester_no_id", "execute", unnamed, true, vectorio.AgentDirectory, one},
-		{"execute_requester_no_domain", "execute", noDomain, true, vectorio.AgentDirectory, one},
+		{"execute_no_requester", "execute", nil, true, harness.AgentDirectory, one},
+		{"execute_requester_no_id", "execute", unnamed, true, harness.AgentDirectory, one},
+		{"execute_requester_no_domain", "execute", noDomain, true, harness.AgentDirectory, one},
 		ok("execute_zero_offer", "execute", []*purchaseOffer{nil}),
 		ok("execute_unsigned_offer", "execute", []*purchaseOffer{unsigned}),
 		ok("execute_batch_no_offers", "execute_batch", []*purchaseOffer{}),
 		ok("execute_batch_zero_offer_between", "execute_batch", []*purchaseOffer{offerA, nil, offerA2}),
 		ok("execute_batch_two_exchanges", "execute_batch", []*purchaseOffer{offerA, offerB}),
 		ok("execute_batch_unsigned_offer", "execute_batch", []*purchaseOffer{offerA, unsigned}),
-		{"broker_execute_no_signer", "broker_execute", agent, false, vectorio.AgentDirectory, one},
-		{"broker_execute_no_requester", "broker_execute", nil, true, vectorio.AgentDirectory, one},
-		{"broker_execute_requester_no_id", "broker_execute", unnamed, true, vectorio.AgentDirectory, one},
+		{"broker_execute_no_signer", "broker_execute", agent, false, harness.AgentDirectory, one},
+		{"broker_execute_no_requester", "broker_execute", nil, true, harness.AgentDirectory, one},
+		{"broker_execute_requester_no_id", "broker_execute", unnamed, true, harness.AgentDirectory, one},
 		{"broker_execute_no_signature_agent", "broker_execute", agent, true, "", one},
 		{"broker_execute_signature_agent_no_host", "broker_execute", agent, true, "https://", one},
 		// Two faults, pinning a dependency: requester.domain is not this host either, but
@@ -143,7 +144,7 @@ func purchaseRefusalCases() []purchaseRefusalCase {
 		// domain, so the host is refused whatever requester.domain says.
 		{"broker_execute_signature_agent_host_not_bare", "broker_execute", agent, true, "https://agent_x.test", one},
 		{"broker_execute_signature_agent_not_https", "broker_execute", agent, true, "http://agent.test", one},
-		{"broker_execute_requester_not_signer", "broker_execute", elsewhere, true, vectorio.AgentDirectory, one},
+		{"broker_execute_requester_not_signer", "broker_execute", elsewhere, true, harness.AgentDirectory, one},
 		ok("broker_execute_no_offers", "broker_execute", []*purchaseOffer{}),
 		ok("broker_execute_zero_offer_between", "broker_execute", []*purchaseOffer{offerA, nil, offerB}),
 		ok("broker_execute_offer_names_no_exchange", "broker_execute", []*purchaseOffer{offerA, unaddressed}),
@@ -186,7 +187,7 @@ func buildPurchaseRefusalVectors(t *testing.T) []purchaseRefusalVector {
 func purchaseClientOptions(sig signingFixture, c purchaseRefusalCase) []foraconnect.ClientOption {
 	var opts []foraconnect.ClientOption
 	if c.requester != nil {
-		requester := vectorio.Requester()
+		requester := harness.Requester()
 		requester.Id, requester.Domain = c.requester.ID, c.requester.Domain
 		opts = append(opts, foraconnect.WithRequester(requester))
 	}

@@ -53,6 +53,7 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -133,7 +134,7 @@ type appendixESource struct {
 // appendixEdPub is the RFC 9421 Appendix B.1.4 Ed25519 public key, the key the
 // draft's Ed25519 vectors are signed with, base64url without padding.
 func appendixEdPub() string {
-	return seedPublicB64(vectorio.SeedBytes(vectorio.RFC9421SeedHex))
+	return seedPublicB64(harness.SeedBytes(vectorio.RFC9421SeedHex))
 }
 
 // withEd25519Outcome states what an Ed25519 request vector must reach: its

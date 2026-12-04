@@ -23,11 +23,14 @@ if TYPE_CHECKING:
 
 CORPORA = ("sdk/go/a/testdata/a-vectors.json", "sdk/go/b/testdata/b-vectors.json")
 # The commands vectors.sh runs, in order: corpusgen, the run that writes the .got
-# files, and the last run, which adds the conformance tests.
+# files, and the last run, which adds the conformance tests. The Go SDK's emitters are
+# the tests named TestGenerate...: its other tests send requests, which only the peer
+# network runs (scripts/peer-suites.sh).
 CALLS = [
     "run ./conformance/corpusgen",
-    "test -count=1 ./sdk/go/...",
-    "test -count=1 ./sdk/go/... ./conformance/...",
+    "test -count=1 ./sdk/go/... -run TestGenerate",
+    "test -count=1 ./sdk/go/... -run TestGenerate",
+    "test -count=1 ./conformance/...",
 ]
 
 # The stub `go`. It logs its calls in calls.log and reads its scenario from

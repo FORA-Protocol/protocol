@@ -30,7 +30,7 @@ func (r changingResolver) Resolve(context.Context, string) (ed25519.PublicKey, e
 func TestVerifiedOffer_IsNotChangedThroughTheOffersItWasMintedFromOrHandsOut(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingExecute{}
-	client := sig.agentClient(serveExchange(t, sig, origin).URL)
+	client := sig.agentClient(serveExchange(t, sig, origin))
 
 	type mintFunc = func(*testing.T, *forav1.Offer, ed25519.PublicKey) core.VerifiedOffer
 	mints := map[string]mintFunc{

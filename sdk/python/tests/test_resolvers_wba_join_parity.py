@@ -14,8 +14,10 @@ vector is ``{label, domain, port, expected_host, dialable}``.
 Asserted through ``create_wba_offer_directory_fetch``, never through the private
 join helper. Two things are proved that way instead of one: the join agrees with Go,
 AND the fetch really builds its URL from the shared ``wba_directory_url`` builder
-rather than from a string of its own. The transport records the URL httpx actually
-constructed, so the assertion is on a dialed request rather than on a return value.
+rather than from a string of its own. A request hook of the SDK's guarded client records
+the URL httpx actually constructed, so the assertion is on a request httpx built rather
+than on a return value. No name of the corpus is a peer, so the guard refuses every one
+that is dialled, and the fetch contains that as None.
 
 Three of the oracle's answers do not form a URL at all, and which vectors those are
 comes from the corpus's ``dialable`` field rather than from asking httpx here. The
@@ -27,19 +29,19 @@ split carried two answers.
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import Recorder
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json, missing_labels
+from harness.corpus import GO_RESOLVERS_TESTDATA, assert_labels_covered, labelled_params, load_json
+from harness.faces import run_async
 
 from fora_sdk.resolvers import create_wba_offer_directory_fetch, wba_directory_url
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable
 
     import httpx
+    from harness.peers import Peer
     from wire.models import WBAFile
 
     from fora_sdk.resolvers import DirectoryFetch
@@ -56,7 +58,7 @@ def _run(fetch: DirectoryFetch, domain: str) -> WBAFile | None:
     async def go() -> WBAFile | None:
         return await fetch(domain)
 
-    return asyncio.run(go())
+    return run_async(go())
 
 
 _CORPUS = load_json(GO_RESOLVERS_TESTDATA / "wba-join-vectors.json")
@@ -91,27 +93,12 @@ def test_wba_join_corpus_nonempty() -> None:
 
 
 def test_wba_join_corpus_covers_required_behaviors() -> None:
-    missing = missing_labels(_CORPUS["vectors"], sorted(_REQUIRED_LABELS))
-    assert not missing, f"corpus is missing required vectors: {missing}"
+    assert_labels_covered(_CORPUS["vectors"], _REQUIRED_LABELS)
 
 
-@pytest.fixture
-def recorder() -> Iterator[tuple[Recorder, httpx.Client]]:
-    # An empty body is enough: the fetch's decode arm turns it into None, and this
-    # module asserts on the URL rather than on the decoded directory.
-    rec = Recorder.raw(200)
-    client = rec.sync()
-    yield rec, client
-    client.close()
-
-
-@pytest.mark.parametrize(
-    "vec",
-    _CORPUS["vectors"],
-    ids=[v["label"] for v in _CORPUS["vectors"]],
-)
+@pytest.mark.parametrize("vec", labelled_params(_CORPUS["vectors"]))
 def test_the_fetch_dials_the_host_the_go_oracle_joins(
-    vec: dict[str, Any], recorder: tuple[Recorder, httpx.Client]
+    vec: dict[str, Any], peer: Peer, own_client: Callable[..., Any]
 ) -> None:
     """The URL the fetch dials is the shared builder applied to Go's joined host.
 
@@ -129,25 +116,31 @@ def test_the_fetch_dials_the_host_the_go_oracle_joins(
     TypeScript one drift onto different expectations, and would let a future httpx
     that accepts ``https://[[::1]]:8443/`` quietly move the expectation with it.
     """
-    rec, client = recorder
+    urls: list[str] = []
+
+    def record(request: httpx.Request) -> None:
+        urls.append(str(request.url))
+
+    client = own_client(peer, event_hooks={"request": [record]})
     expected_url = wba_directory_url("https", vec["expected_host"])
-    dialable: bool = vec["dialable"]
+    dialable = vec["dialable"]
+    assert isinstance(dialable, bool)
 
     fetch = create_wba_offer_directory_fetch(http=client, scheme="https", port=vec["port"])
     result = _run(fetch, vec["domain"])
 
     if not dialable:
-        assert rec.urls == [], (
+        assert urls == [], (
             f"{vec['label']}: the Go oracle joins domain={vec['domain']!r} "
             f"port={vec['port']!r} to {vec['expected_host']!r}, which is not a valid "
-            f"authority — the fetch must dial nothing, but it dialled {rec.urls}"
+            f"authority — the fetch must dial nothing, but it dialled {urls}"
         )
         assert result is None, (
             f"{vec['label']}: an unformable URL must be contained as None, got {result!r}"
         )
         return
 
-    assert rec.urls == [expected_url], (
-        f"{vec['label']}: the fetch dialled {rec.urls} for domain={vec['domain']!r} "
+    assert urls == [expected_url], (
+        f"{vec['label']}: the fetch dialled {urls} for domain={vec['domain']!r} "
         f"port={vec['port']!r}, but the Go oracle joins that to {vec['expected_host']!r}"
     )

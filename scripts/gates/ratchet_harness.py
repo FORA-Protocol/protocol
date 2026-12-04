@@ -23,8 +23,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any, cast
 
-from formats import row
+from scan_formats import row
 from scope import REPO_ROOT, lines
 from toolfiles import declared
 
@@ -36,8 +37,12 @@ MODULES = (
     "baseline.py",
     "carry.py",
     "exclusions.py",
+    "format_model.py",
     "formats.py",
     "golangci_formats.py",
+    "python_formats.py",
+    "ts_formats.py",
+    "scan_formats.py",
     "history.py",
     "lockfiles.py",
     "api_diff.py",
@@ -299,9 +304,8 @@ class RatchetRepo(GateRepo):
         """
         return (TESTDATA / name).read_text().replace("{root}", str(self.root.resolve()))
 
-    def entries(self) -> list[dict[str, object]]:
-        findings: list[dict[str, object]] = json.loads(self.baseline.read_text())["findings"]
-        return findings
+    def entries(self) -> list[dict[str, Any]]:
+        return cast("list[dict[str, Any]]", json.loads(self.baseline.read_text())["findings"])
 
     def write_entries(self, entries: list[dict[str, object]]) -> None:
         self.baseline.parent.mkdir(parents=True, exist_ok=True)
@@ -362,7 +366,10 @@ class RepoTestCase(ProcessTestCase):
 CHANGED = "the gate's tool changed since main (tool.cfg)"
 NOT_REKEYED = "so nothing is re-keyed"
 NEW = "findings not in the baseline"
-FORMATS = "scripts/gates/formats.py"
+# The reader module of the `lines` format, which the tool-change tests gate on, and the
+# finding model it reads together with.
+FORMATS = "scripts/gates/scan_formats.py"
+MODEL = "scripts/gates/format_model.py"
 
 
 def names_tools(*tool_files: str) -> str:
@@ -448,6 +455,7 @@ class ToolChangeCase(RepoTestCase):
         self.repo.git("checkout", "-q", "topic")
         self.repo.git("merge", "-q", "main")
 
-    def edit_formats(self, old: str, new: str) -> None:
-        """Replace `old` by `new` in the copy of formats.py, which must hold it once."""
-        self.repo.replace(FORMATS, old, new)
+    def edit_formats(self, old: str, new: str, path: str = FORMATS) -> None:
+        """Replace `old` by `new` in the copy of the reader module `path` (the `lines`
+        format's by default), which must hold it once."""
+        self.repo.replace(path, old, new)

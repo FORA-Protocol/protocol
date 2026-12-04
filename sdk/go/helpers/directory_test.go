@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -17,7 +18,7 @@ import (
 // RFC 7638 thumbprint, and the key's public half.
 func seedSigner(t *testing.T, seedHex string) (helpers.Signer, ed25519.PublicKey) {
 	t.Helper()
-	_, pub := vectorio.SeedKey(t, seedHex)
+	_, pub := harness.KeyFromSeed(t, seedHex).Pair()
 	tp, err := helpers.Thumbprint(pub)
 	if err != nil {
 		t.Fatal(err)
@@ -114,12 +115,12 @@ func TestVerifyDirectoryResponse_judgesEachSignature(t *testing.T) {
 // response signed by only one verifies only that one.
 func TestVerifyDirectoryResponse_eachKeySignsForItself(t *testing.T) {
 	a, aPub := seedSigner(t, vectorio.RFC8037SeedHex)
-	_, bPriv, _ := ed25519.GenerateKey(nil)
+	bPriv, _ := harness.Key(t, "helpers/TestVerifyDirectoryResponse_eachKeySignsForItself/1").Pair()
 	bPub := bPriv.Public().(ed25519.PublicKey)
 	body := []byte(`{"keys":[]}`)
 	d, err := helpers.SignDirectoryResponse(
 		context.Background(),
-		vectorio.AgentHost,
+		harness.AgentHost,
 		body,
 		[]helpers.Signer{a},
 		1790812200,
@@ -131,7 +132,7 @@ func TestVerifyDirectoryResponse_eachKeySignsForItself(t *testing.T) {
 	h := http.Header{}
 	d.Apply(h)
 	verified, err := helpers.VerifyDirectoryResponse(
-		vectorio.AgentHost,
+		harness.AgentHost,
 		h,
 		body,
 		[]ed25519.PublicKey{aPub, bPub},

@@ -30,10 +30,9 @@ Faces under test:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import AGENT
 from harness.corpus import GO_TESTDATA, load_json, row_named, row_refusal
 from harness.replay import RecordingResolver, vector_headers
 from harness.wba01_pending import (
@@ -47,6 +46,9 @@ from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import append_signature, sign_request
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
 from fora_sdk.wba import SignatureAgentFormError, SignatureLabelError
+
+if TYPE_CHECKING:
+    from harness.agent import Agent
 
 _FILE = "multisig-chain-vectors.json"
 _CORPUS = _FILE.removesuffix(".json")
@@ -63,7 +65,7 @@ _RESIGNABLE = [
 ]
 
 
-def _hop_resolver(v: dict[str, object]) -> RecordingResolver:
+def _hop_resolver(v: dict[str, Any]) -> RecordingResolver:
     """A resolver that answers only for the directory each hop's key is published in."""
     hops: Any = v["hops"]
     return RecordingResolver(
@@ -109,19 +111,19 @@ def test_vector_set_covers_the_positive_and_every_negative_case() -> None:
     } <= names
 
 
-def _verify(v: dict[str, object], **overrides: object) -> MultisigVerdict:
-    now = (int(v["created"]) + int(v["expires"])) // 2  # type: ignore[call-overload]
-    kwargs: dict[str, object] = {
+def _verify(v: dict[str, Any], **overrides: object) -> MultisigVerdict:
+    now = (int(v["created"]) + int(v["expires"])) // 2
+    kwargs: dict[str, Any] = {
         "method": str(v["method"]),
         "url": str(v["url"]),
         "body": bytes.fromhex(str(v["body_hex"])),
         "headers": vector_headers(v),
         "resolver": _hop_resolver(v),
         "now": now,
-        "max_signatures": int(v["max_signatures"]),  # type: ignore[call-overload]
+        "max_signatures": int(v["max_signatures"]),
     }
     kwargs.update(overrides)
-    return verify_multisig_request_server(**kwargs)  # type: ignore[arg-type]
+    return verify_multisig_request_server(**kwargs)
 
 
 _NEGATIVE = wba01_cases(
@@ -195,7 +197,7 @@ def test_each_key_is_resolved_in_its_own_signers_directory(
     assert resolver.calls == [(str(h["directory"]), str(h["keyid"])) for h in v["hops"]]
 
 
-def _resign(v: dict[str, object]) -> tuple[str, str, str]:
+def _resign(v: dict[str, Any]) -> tuple[str, str, str]:
     """Replay the vector's hops in order through append_signature, with each hop's own
     directory, nonce and cover_previous, under the vector's window and Authorization.
 
@@ -204,7 +206,7 @@ def _resign(v: dict[str, object]) -> tuple[str, str, str]:
     reads them. On a set it refuses, the extra line was slipped in after signing."""
     lines = [str(v["authorization"])]
     extra = (v.get("extra_headers") or {}).get("Authorization")
-    omitted = "Authorization" in (v.get("omit_headers") or [])  # type: ignore[operator]
+    omitted = "Authorization" in (v.get("omit_headers") or [])
     if v["expected_verified"] and extra is not None and not omitted:
         lines.append(str(extra))
     authorization = ", ".join(lines)
@@ -217,8 +219,8 @@ def _resign(v: dict[str, object]) -> tuple[str, str, str]:
             authorization=authorization,
             signer_seed=bytes.fromhex(str(hop["seed_hex"])),
             keyid=str(hop["keyid"]),
-            created=int(v["created"]),  # type: ignore[call-overload]
-            expires=int(v["expires"]),  # type: ignore[call-overload]
+            created=int(v["created"]),
+            expires=int(v["expires"]),
             signature_agent=str(hop["directory"]),
             prev_signature_input=signature_input,
             prev_signature=signature,
@@ -264,8 +266,8 @@ def test_append_to_unsigned_request_equals_sign_request_n1() -> None:
         assert appended.signature_agent == signed.signature_agent
 
 
-def _first_hop(v: dict[str, object]) -> dict[str, Any]:
-    h1 = v["hops"][0]  # type: ignore[index]
+def _first_hop(v: dict[str, Any]) -> dict[str, Any]:
+    h1 = v["hops"][0]
     return {
         "method": str(v["method"]),
         "url": str(v["url"]),
@@ -273,16 +275,16 @@ def _first_hop(v: dict[str, object]) -> dict[str, Any]:
         "authorization": str(v["authorization"]),
         "signer_seed": bytes.fromhex(str(h1["seed_hex"])),
         "keyid": str(h1["keyid"]),
-        "created": int(v["created"]),  # type: ignore[call-overload]
-        "expires": int(v["expires"]),  # type: ignore[call-overload]
+        "created": int(v["created"]),
+        "expires": int(v["expires"]),
     }
 
 
-def test_append_takes_the_first_label_no_signature_or_member_uses() -> None:
+def test_append_takes_the_first_label_no_signature_or_member_uses(agent: Agent) -> None:
     # The label is the first sigN not used by Signature-Input, Signature, or a
     # Signature-Agent member: a member "sig2" already present pushes the new one to sig3.
     common = _first_hop(row_named(_VECTORS, "positive_covering_two"))
-    first = sign_request(signature_agent=AGENT.directory, **common)
+    first = sign_request(signature_agent=agent.directory_url, **common)
     appended = append_signature(
         signature_agent="https://broker.example",
         prev_signature_input=first.signature_input,
@@ -294,9 +296,9 @@ def test_append_takes_the_first_label_no_signature_or_member_uses() -> None:
     assert appended.signature_agent.endswith('sig3="https://broker.example"')
 
 
-def test_append_refuses_a_label_already_in_use() -> None:
+def test_append_refuses_a_label_already_in_use(agent: Agent) -> None:
     common = _first_hop(row_named(_VECTORS, "positive_covering_two"))
-    first = sign_request(signature_agent=AGENT.directory, **common)
+    first = sign_request(signature_agent=agent.directory_url, **common)
     with pytest.raises(SignatureLabelError):
         append_signature(
             signature_agent="https://broker.example",

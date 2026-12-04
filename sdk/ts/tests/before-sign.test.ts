@@ -6,20 +6,21 @@
 // signed, and returns the request to sign instead. The SDK still signs exactly the bytes
 // it sends and decodes the reply with its own decoder.
 //
-// Every case drives the real client through its injected send, against a peer that
+// Every case drives the real client against a peer that
 // verifies the RFC 9421 signature with the SDK's own server-side verifier — which is what
 // proves the signature covers the PATCHED bytes. The refusals are local and nothing is
 // sent for any of them.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
-import { type ClientOptions, createCatalogClient } from "../client/index.ts";
+import type { ClientOptions } from "../client/index.ts";
 import { reason } from "../src/errordetail.ts";
-import { callError, EXCHANGE_HOST, EXCHANGE_URL, jsonAnswer, recordingFace, samplePush } from "./harness/client.ts";
+import { Answer } from "./harness/answers.ts";
+import { callError, EXCHANGE_HOST, samplePush, VERB_ANSWER } from "./harness/client.ts";
 import { namedCases } from "./harness/corpus.ts";
-import { agentPeer } from "./harness/signed-peer.ts";
+import { expect, type Fixtures, test } from "./harness/test.ts";
 
-const PUSH_URL = `${EXCHANGE_URL}/fora.v1.CatalogService/PushResources`;
+const PUSH_PATH = "/fora.v1.CatalogService/PushResources";
 
 const [{ row: CATALOG_REJECTION }] = namedCases(
 	"connect-error",
@@ -27,11 +28,22 @@ const [{ row: CATALOG_REJECTION }] = namedCases(
 	["catalog_rejection"],
 );
 
-async function fixture(answer?: Parameters<typeof agentPeer>[0]) {
-	const { peer, signing } = await agentPeer(answer);
-	const client = (opts: ClientOptions = {}) =>
-		createCatalogClient(EXCHANGE_URL, { ...signing, send: peer.send, ...opts });
-	return { peer, client };
+/** The catalog client of `peer`, which verifies each request against the agent's key and
+ * answers with `answer`. */
+function fixture({ peer, agent, client }: Pick<Fixtures, "peer" | "agent" | "client">, answer?: Answer) {
+	agent.verifiedOn(peer);
+	peer.answer(answer ?? Answer.json(VERB_ANSWER));
+	return (opts: ClientOptions = {}) => client(peer, { role: "catalog", ...opts });
+}
+
+/** A beforeSign hook that sets the header `name` on a copy of the request's headers and returns
+ * what `rebuild` makes of the request and those headers. */
+function withHeader(name: string, value: string, rebuild: (req: Request, headers: Headers) => Request) {
+	return (req: Request) => {
+		const headers = new Headers(req.headers);
+		headers.set(name, value);
+		return rebuild(req, headers);
+	};
 }
 
 /** A request like `req` with its body replaced, headers carried over verbatim. */
@@ -39,9 +51,45 @@ async function withBody(req: Request, body: string): Promise<Request> {
 	return new Request(req.url, { method: req.method, headers: req.headers, body });
 }
 
+function refusesLocally() {
+	const cases: [string, ClientOptions["beforeSign"]][] = [
+		[
+			"a hook that throws",
+			() => {
+				throw new Error("boom");
+			},
+		],
+		["a hook that returns something else", () => ({}) as Request],
+		["a hook that changes the method", (req) => new Request(req.url, { method: "PUT", headers: req.headers })],
+		[
+			"a hook that changes the URL",
+			async (req) => new Request("https://elsewhere.test/x", { method: "POST", body: await req.text() }),
+		],
+	];
+	for (const name of ["Signature", "signature-input", "Content-Digest", "Signature-Agent", "AUTHORIZATION"]) {
+		cases.push([
+			`a hook that sets ${name}`,
+			async (req) => {
+				const headers = new Headers(req.headers);
+				headers.set(name, "forged");
+				return new Request(req.url, { method: "POST", headers, body: await req.text() });
+			},
+		]);
+	}
+	for (const [label, hook] of cases) {
+		test(label, async ({ peer, agent, client: build }) => {
+			const client = fixture({ peer, agent, client: build });
+			const failure = await callError(client(hook && { beforeSign: hook }).pushResources(samplePush()));
+			expect(failure.kind).toBe("malformed");
+			expect(failure.code).toBeUndefined();
+			expect(peer.requests).toHaveLength(0);
+		});
+	}
+}
+
 describe("beforeSign", () => {
-	it("is handed the stamped request, before it is signed", async () => {
-		const { peer, client } = await fixture();
+	test("is handed the stamped request, before it is signed", async ({ peer, agent, client: build }) => {
+		const client = fixture({ peer, agent, client: build });
 		let seen: Request | undefined;
 		await client({
 			beforeSign: (req) => {
@@ -50,15 +98,21 @@ describe("beforeSign", () => {
 			},
 		}).pushResources(samplePush());
 		expect(seen?.method).toBe("POST");
-		expect(seen?.url).toBe(PUSH_URL);
+		expect(seen?.url).toBe(peer.urlFor(PUSH_PATH));
 		expect(seen?.headers.get("signature")).toBeNull();
-		const sent = JSON.parse(peer.only().body) as Record<string, unknown>;
-		expect(sent.ver).toBe("1.0");
-		expect(peer.only().valid).toBe(true);
+		expect(peer.only().json().ver).toBe("1.0");
+		expect(peer.only().verdict?.valid).toBe(true);
 	});
 
-	it("signs the patched bytes, and a malformed patch comes back as the typed refusal", async () => {
-		const { peer, client } = await fixture(() => jsonAnswer(CATALOG_REJECTION.envelope, CATALOG_REJECTION.http_status));
+	test("signs the patched bytes, and a malformed patch comes back as the typed refusal", async ({
+		peer,
+		agent,
+		client: build,
+	}) => {
+		const client = fixture(
+			{ peer, agent, client: build },
+			Answer.json(CATALOG_REJECTION.envelope, CATALOG_REJECTION.http_status),
+		);
 		// A valid push, made malformed after validation: the recipient is removed, which the
 		// client itself would have refused to send.
 		const failure = await callError(
@@ -71,8 +125,8 @@ describe("beforeSign", () => {
 			}).pushResources(samplePush()),
 		);
 		const received = peer.only();
-		expect(received.valid, "the signature does not cover the patched body").toBe(true);
-		expect(JSON.parse(received.body)).not.toHaveProperty("exchange");
+		expect(received.verdict?.valid, "the signature does not cover the patched body").toBe(true);
+		expect(received.json()).not.toHaveProperty("exchange");
 		expect(failure.kind).toBe("refused");
 		expect(failure.code).toBe("invalid_argument");
 		expect(failure.status).toBe(400);
@@ -83,75 +137,40 @@ describe("beforeSign", () => {
 		});
 	});
 
-	it("drops host and content-length from the returned request", async () => {
-		const { peer, client } = await fixture();
+	test("drops host and content-length from the returned request", async ({ peer, agent, client: build }) => {
+		const client = fixture({ peer, agent, client: build });
 		await client({
-			beforeSign: (req) => {
-				const headers = new Headers(req.headers);
-				headers.set("content-length", "3");
+			beforeSign: withHeader("content-length", "3", (req, headers) => {
 				return new Request(req.url, { method: "POST", headers, body: JSON.stringify({ exchange: EXCHANGE_HOST }) });
-			},
+			}),
 		}).pushResources(samplePush());
-		const names = Object.keys(peer.only().request.headers).map((n) => n.toLowerCase());
-		expect(names).not.toContain("content-length");
-		expect(names).not.toContain("host");
-		expect(peer.only().valid).toBe(true);
+		// The wire carries its own host and content-length: the hook's "3" is not among them.
+		const received = peer.only();
+		expect(received.headerAll("content-length")).toEqual([String(received.body.length)]);
+		expect(received.headerAll("host")).toEqual([peer.host]);
+		expect(received.verdict?.valid).toBe(true);
 	});
 
-	it("keeps a header the hook adds, outside the signature", async () => {
-		const { peer, client } = await fixture();
+	test("keeps a header the hook adds, outside the signature", async ({ peer, agent, client: build }) => {
+		const client = fixture({ peer, agent, client: build });
 		await client({
-			beforeSign: (req) => {
-				const headers = new Headers(req.headers);
-				headers.set("x-probe", "1");
+			beforeSign: withHeader("x-probe", "1", (req, headers) => {
 				return new Request(req.url, { method: "POST", headers, body: req.body, duplex: "half" } as RequestInit);
-			},
+			}),
 		}).pushResources(samplePush());
-		expect(peer.only().request.headers["x-probe"]).toBe("1");
-		expect(peer.only().valid).toBe(true);
+		expect(peer.only().header("x-probe")).toBe("1");
+		expect(peer.only().verdict?.valid).toBe(true);
 	});
 
-	describe("refuses locally, with nothing sent", () => {
-		const cases: [string, ClientOptions["beforeSign"]][] = [
-			[
-				"a hook that throws",
-				() => {
-					throw new Error("boom");
-				},
-			],
-			["a hook that returns something else", () => ({}) as Request],
-			["a hook that changes the method", (req) => new Request(req.url, { method: "PUT", headers: req.headers })],
-			[
-				"a hook that changes the URL",
-				async (req) => new Request("https://elsewhere.test/x", { method: "POST", body: await req.text() }),
-			],
-		];
-		for (const name of ["Signature", "signature-input", "Content-Digest", "Signature-Agent", "AUTHORIZATION"]) {
-			cases.push([
-				`a hook that sets ${name}`,
-				async (req) => {
-					const headers = new Headers(req.headers);
-					headers.set(name, "forged");
-					return new Request(req.url, { method: "POST", headers, body: await req.text() });
-				},
-			]);
-		}
-		for (const [label, hook] of cases) {
-			it(label, async () => {
-				const { peer, client } = await fixture();
-				const failure = await callError(client(hook && { beforeSign: hook }).pushResources(samplePush()));
-				expect(failure.kind).toBe("malformed");
-				expect(failure.code).toBeUndefined();
-				expect(peer.seen).toHaveLength(0);
-			});
-		}
-	});
+	describe("refuses locally, with nothing sent", refusesLocally);
 
-	it("runs without a signer, and the patched body is what goes out", async () => {
-		const { client, seen } = recordingFace(createCatalogClient, EXCHANGE_URL, {}, 200, {
+	test("runs without a signer, and the patched body is what goes out", async ({ peer, client }) => {
+		peer.answer(Answer.json({}));
+		await client(peer, {
+			role: "catalog",
+			signer: undefined,
 			beforeSign: (req: Request) => withBody(req, '{"patched":true}'),
-		});
-		await client.pushResources(samplePush());
-		expect(seen.map((req) => new TextDecoder().decode(req.body))).toEqual(['{"patched":true}']);
+		}).pushResources(samplePush());
+		expect(peer.requests.map((req) => req.text())).toEqual(['{"patched":true}']);
 	});
 });

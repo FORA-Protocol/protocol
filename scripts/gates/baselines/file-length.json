@@ -33,7 +33,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        585
+        551
       ]
     },
     {
@@ -42,7 +42,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        731
+        639
       ]
     },
     {
@@ -60,7 +60,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        511
+        510
       ]
     },
     {
@@ -69,7 +69,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        734
+        594
       ]
     },
     {
@@ -82,21 +82,12 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/delegation_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        525
-      ]
-    },
-    {
       "path": "sdk/go/helpers/gen_delegation_chains_test.go",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        966
+        697
       ]
     },
     {
@@ -123,7 +114,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1362
+        1245
       ]
     },
     {
@@ -154,15 +145,6 @@
       ]
     },
     {
-      "path": "sdk/go/resolvers/contentfetch_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        505
-      ]
-    },
-    {
       "path": "sdk/go/resolvers/documents.go",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
@@ -177,7 +159,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        563
+        529
       ]
     },
     {
@@ -195,7 +177,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        761
+        697
       ]
     },
     {
@@ -222,7 +204,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        961
+        958
       ]
     },
     {
@@ -240,16 +222,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        829
-      ]
-    },
-    {
-      "path": "sdk/python/tests/test_client.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        691
+        824
       ]
     },
     {
@@ -258,7 +231,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        410
+        407
       ]
     },
     {
@@ -375,25 +348,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        516
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/crossfield.parity.test.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        464
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/wba-profile.test.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        409
+        484
       ]
     },
     {

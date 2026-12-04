@@ -27,17 +27,18 @@
 // registered without one can have its predicate inverted while every test here
 // stays green, which is why the instance list is pinned to the registered rule
 // set rather than merely being long enough.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import crossfield from "../../../conformance/corpus/crossfield.json";
 // Reference generated vocabulary tokens rather than string literals for the
 // axis-value fields (restriction terms use the FUNCTION token vocabulary).
-import { AiInput, AiTrain } from "../../../gen/ts/vocab/functiontokens.ts";
 import { parseWire, underWirePolicy, WireNamingError } from "../../../gen/ts/wire/base.ts";
 import * as baseSchemas from "../../../gen/ts/wire/schemas.ts";
 import * as crossfieldModule from "../src/crossfield.ts";
 import { crossFieldRuleIds } from "../src/crossfield.ts";
-import { ProtocolVersion, WellKnownManifestVersion } from "../src/wire.ts";
-import { EXCHANGE_HOST, EXCHANGE_URL, TERMS_DIGEST } from "./harness/client.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import { TERMS_DIGEST } from "./harness/client.ts";
+import { ACCOUNT, validInstances } from "./harness/crossfield-instances.ts";
+import { expect, test } from "./harness/test.ts";
 
 // Contract mirrored from the Go oracle's ValidationRuleIDs(err): given a message
 // name and a proto-JSON instance, return the cross-field rule-ids the SDK's
@@ -74,14 +75,14 @@ const expectedMessages = new Set([
 describe("sdk/ts cross-field refinements reject the Go crossfield mutants with matching rule-ids", () => {
 	const cases = crossfield as CorpusCase[];
 
-	it("crossfield corpus has the expected shape (>=8 mutants / every cross-field message)", () => {
+	test("crossfield corpus has the expected shape (>=8 mutants / every cross-field message)", () => {
 		expect(cases.length).toBeGreaterThanOrEqual(8);
 		const messages = new Set(cases.map((c) => c.message));
 		expect(messages).toEqual(expectedMessages);
 	});
 
 	for (const c of cases) {
-		it(`${c.id} rejected with rule-ids ${JSON.stringify(c.rules)}`, () => {
+		test(`${c.id} rejected with rule-ids ${JSON.stringify(c.rules)}`, () => {
 			expect(c.valid, `corpus case ${c.id} must be invalid`).toBe(false);
 			const got = check(c.message, c.json);
 			// rejected at all
@@ -98,217 +99,12 @@ describe("sdk/ts cross-field refinements reject the Go crossfield mutants with m
 	}
 });
 
-// VALID instances (one per message) — invert each mutant's single violated
-// predicate so the instance is legitimately cross-field-clean. These catch
-// OVER-rejection: the SDK must report NO cross-field rule-ids for them.
-// The account status every GetAccountStatusResponse instance below starts from.
-const ACCOUNT = { ver: ProtocolVersion, billing_ref: "acct-1", active: true };
-
-const validInstances: { name: string; message: string; json: unknown }[] = [
-	{
-		// License.digest_required_with_uri: a uri present WITH a digest satisfies it.
-		name: "License with uri+digest",
-		message: "License",
-		json: {
-			id: "CC-BY-4.0",
-			uri: "https://example.com/license",
-			digest: {
-				algorithm: "DIGEST_ALGORITHM_SHA256",
-				value: "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
-			},
-		},
-	},
-	{
-		// LicenseTerm.one_restriction_per_kind: one restriction per kind is fine.
-		name: "LicenseTerm with one restriction per kind",
-		message: "LicenseTerm",
-		json: {
-			pricing: { model: "PRICING_MODEL_FREE", rate: "0" },
-			restrictions: [{ kind: "RESTRICTION_KIND_FUNCTION", permitted: [AiTrain] }],
-			semantics: "TERM_SEMANTICS_ENUMERATED",
-		},
-	},
-	{
-		// Obligation.share_alike.requires_scope_license: SHARE_ALIKE WITH a
-		// scope_license satisfies the implication.
-		name: "Obligation SHARE_ALIKE with scope_license",
-		message: "Obligation",
-		json: {
-			kind: "OBLIGATION_KIND_SHARE_ALIKE",
-			trigger: "OBLIGATION_TRIGGER_ON_USE",
-			scope_license: "CC-BY-SA-4.0",
-		},
-	},
-	{
-		// Pricing.free.zero_rate: FREE with rate "0" satisfies it.
-		name: "Pricing FREE with zero rate",
-		message: "Pricing",
-		json: { model: "PRICING_MODEL_FREE", rate: "0" },
-	},
-	{
-		// Offer.metered.estimate_positive: a metered offer with a positive estimate on its
-		// own pricing satisfies it, even when the pushed term carries none.
-		name: "Offer metered with estimate",
-		message: "Offer",
-		json: {
-			offer_id: "offer-metered",
-			exchange: EXCHANGE_HOST,
-			pricing: {
-				model: "PRICING_MODEL_PER_UNIT",
-				rate: "0.00002",
-				unit: "tokens",
-				estimated_quantity: 2500,
-			},
-			// Offer.terms.pricing_unset: the term carries no pricing, because the offer's
-			// price is Offer.pricing.
-			terms: [{ semantics: "TERM_SEMANTICS_ENUMERATED" }],
-		},
-	},
-	{
-		// ResourceEntry.terms.pricing_required: every catalog term carries its price.
-		name: "ResourceEntry with a priced term",
-		message: "ResourceEntry",
-		json: {
-			domain: "publisher.example",
-			path: "/article",
-			terms: [{ semantics: "TERM_SEMANTICS_ENUMERATED", pricing: { model: "PRICING_MODEL_FREE", rate: "0" } }],
-		},
-	},
-	{
-		// An entry with no terms has no term to price.
-		name: "ResourceEntry without terms",
-		message: "ResourceEntry",
-		json: { domain: "publisher.example", path: "/article" },
-	},
-	{
-		// Offer.metered.estimate_positive: a non-metered offer needs no estimate.
-		name: "Offer flat without estimate",
-		message: "Offer",
-		json: {
-			offer_id: "offer-flat",
-			exchange: EXCHANGE_HOST,
-			pricing: { model: "PRICING_MODEL_FLAT", rate: "1" },
-		},
-	},
-	{
-		// Offer.metered.estimate_positive: a metered offer may state no estimate at all;
-		// the purchase then charges one unit.
-		name: "Offer metered without estimate",
-		message: "Offer",
-		json: {
-			offer_id: "offer-metered-unestimated",
-			exchange: EXCHANGE_HOST,
-			pricing: { model: "PRICING_MODEL_PER_UNIT", rate: "0.00002", unit: "tokens" },
-			terms: [{ semantics: "TERM_SEMANTICS_ENUMERATED" }],
-		},
-	},
-	{
-		// Restriction.permitted_prohibited_disjoint: disjoint permitted/prohibited
-		// sets satisfy it.
-		name: "Restriction with disjoint permitted/prohibited",
-		message: "Restriction",
-		json: {
-			kind: "RESTRICTION_KIND_FUNCTION",
-			permitted: [AiTrain],
-			prohibited: [AiInput],
-		},
-	},
-	{
-		// field_errors_scoped_to_invalid_data: the member list WITH the one reason
-		// it belongs to.
-		name: "RegistrationFailure INVALID_REGISTRATION_DATA with field_errors",
-		message: "RegistrationFailure",
-		json: {
-			reason: "REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA",
-			field_errors: [{ path: "/vat_id", error: "required" }],
-		},
-	},
-	{
-		// The other side: any other reason, carrying no member list.
-		name: "RegistrationFailure TERMS_DIGEST_STALE without field_errors",
-		message: "RegistrationFailure",
-		json: { reason: "REGISTRATION_FAILURE_REASON_TERMS_DIGEST_STALE" },
-	},
-	{
-		// terms_digest_requires_billing_ref: a digest WITH the account it hangs on.
-		name: "GetAccountStatusResponse with billing_ref+terms_digest",
-		message: "GetAccountStatusResponse",
-		json: { ...ACCOUNT, terms_digest: TERMS_DIGEST },
-	},
-	{
-		// An account whose Exchange publishes no terms digest, so none was recorded.
-		// This is the instance that catches a predicate inverted to fire on a MISSING
-		// terms_digest rather than on an accountless one.
-		name: "GetAccountStatusResponse with an account and no digest",
-		message: "GetAccountStatusResponse",
-		json: ACCOUNT,
-	},
-	{
-		// The answer to an agent that has not registered: no account, so no digest
-		// either. Catches a predicate that fires on a missing billing_ref alone.
-		name: "GetAccountStatusResponse with no account at all",
-		message: "GetAccountStatusResponse",
-		json: { ver: ProtocolVersion, billing_ref: "", active: false },
-	},
-	{
-		// balances: one complete entry per currency, with the account it belongs to.
-		name: "GetAccountStatusResponse with balances in two currencies",
-		message: "GetAccountStatusResponse",
-		json: {
-			...ACCOUNT,
-			balances: [
-				{ amount: "10.00", currency: "EUR" },
-				{ amount: "12.50", currency: "USD" },
-			],
-		},
-	},
-	{
-		// A reported zero is an entry with amount "0", not an empty amount.
-		name: "GetAccountStatusResponse with a zero balance",
-		message: "GetAccountStatusResponse",
-		json: { ...ACCOUNT, balances: [{ amount: "0", currency: "EUR" }] },
-	},
-	{
-		// An empty list means "not reported" and is always allowed.
-		name: "GetAccountStatusResponse with an empty balances list",
-		message: "GetAccountStatusResponse",
-		json: { ...ACCOUNT, balances: [] },
-	},
-	{
-		// An inactive account can still report its balance.
-		name: "GetAccountStatusResponse inactive account with balances",
-		message: "GetAccountStatusResponse",
-		json: { ...ACCOUNT, active: false, balances: [{ amount: "10.00", currency: "EUR" }] },
-	},
-	{
-		// terms_digest_requires_terms_uri: a digest WITH the address it pins.
-		name: "WellKnownManifest with terms_uri+terms_digest",
-		message: "WellKnownManifest",
-		json: {
-			ver: WellKnownManifestVersion,
-			role: "ROLE_EXCHANGE",
-			domain: EXCHANGE_HOST,
-			terms_uri: `${EXCHANGE_URL}/terms`,
-			terms_digest: TERMS_DIGEST,
-		},
-	},
-	{
-		// The common case the rule must NOT reject: no terms document at all. Both
-		// members are optional, so a manifest publishing neither is clean — this is
-		// the instance that catches a predicate inverted to fire on a missing
-		// terms_uri rather than on an unpinned digest.
-		name: "WellKnownManifest with neither terms member",
-		message: "WellKnownManifest",
-		json: { ver: WellKnownManifestVersion, role: "ROLE_EXCHANGE", domain: EXCHANGE_HOST },
-	},
-];
-
 // Pins the two lists together. A cross-field rule registered without a valid
 // instance is a rule whose predicate can be inverted while the suite stays
 // green: the corpus mutants only prove OVER-acceptance is caught, never
 // over-rejection.
 describe("sdk/ts every registered cross-field message has a valid instance", () => {
-	it("valid-instance coverage matches the registered rule set", () => {
+	test("valid-instance coverage matches the registered rule set", () => {
 		const covered = new Set(validInstances.map((v) => v.message));
 		expect(covered).toEqual(expectedMessages);
 	});
@@ -316,7 +112,7 @@ describe("sdk/ts every registered cross-field message has a valid instance", () 
 
 describe("sdk/ts cross-field refinements do not over-reject valid instances", () => {
 	for (const v of validInstances) {
-		it(`${v.name} passes cross-field with no rule-ids`, () => {
+		test(`${v.name} passes cross-field with no rule-ids`, () => {
 			const got = check(v.message, v.json);
 			expect(got, `${v.name}: unexpected cross-field rule-ids ${JSON.stringify(got)}`).toEqual([]);
 		});
@@ -333,7 +129,7 @@ describe("sdk/ts cross-field refinements do not over-reject valid instances", ()
 // failure being guarded is a MISSING schema: a check that iterates over the schemas
 // that exist can never see the one that was never created.
 describe("sdk/ts every registered cross-field rule has a composed schema", () => {
-	it("composed schema exports match the registered rule set", () => {
+	test("composed schema exports match the registered rule set", () => {
 		const composed = new Set(
 			Object.keys(crossfieldModule)
 				.filter((n) => n.endsWith("CrossFieldSchema"))
@@ -354,7 +150,7 @@ describe("sdk/ts every registered cross-field rule has a composed schema", () =>
 // about the layer under test. Those are skipped, and the count is asserted so the skip
 // cannot quietly become "all of them".
 describe("sdk/ts composed schemas actually run the cross-field layer", () => {
-	it("every field-valid mutant is refused, naming its rule", () => {
+	test("every field-valid mutant is refused, naming its rule", () => {
 		let checked = 0;
 		for (const c of crossfield as CorpusCase[]) {
 			if (c.valid) continue;
@@ -397,7 +193,7 @@ describe("sdk/ts composed schemas actually run the cross-field layer", () => {
 describe("sdk/ts composed schemas parse under the same wire policy as their base", () => {
 	const camel = (k: string): string => k.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());
 
-	it("a lowerCamelCase alias is refused on the composed schema", () => {
+	test("a lowerCamelCase alias is refused on the composed schema", () => {
 		const composed = crossfieldModule.GetAccountStatusResponseCrossFieldSchema;
 		expect(() =>
 			parseWire(composed, {
@@ -408,7 +204,7 @@ describe("sdk/ts composed schemas parse under the same wire policy as their base
 		).toThrow(WireNamingError);
 	});
 
-	it("a null still means unset, so a valid message is accepted", () => {
+	test("a null still means unset, so a valid message is accepted", () => {
 		const composed = crossfieldModule.GetAccountStatusResponseCrossFieldSchema;
 		const got = parseWire(composed, {
 			...ACCOUNT,
@@ -417,7 +213,7 @@ describe("sdk/ts composed schemas parse under the same wire policy as their base
 		expect(got.success, "a null on an unset field must not be a refusal").toBe(true);
 	});
 
-	it("a field-valid snake_case mutant is refused", () => {
+	test("a field-valid snake_case mutant is refused", () => {
 		// The rule id is NOT asserted here: parseWire answers { success: false } and discards
 		// the issues. The block above owns rule-id coverage, through a direct safeParse.
 		const composed = crossfieldModule.GetAccountStatusResponseCrossFieldSchema;
@@ -430,7 +226,7 @@ describe("sdk/ts composed schemas parse under the same wire policy as their base
 
 	// Every composed export, not only the one the branch added: the defect was in the seam,
 	// so it applied to all of them at once and a fix that closes one closes all.
-	it("every composed export applies the policy its base applies", () => {
+	test("every composed export applies the policy its base applies", () => {
 		let aliased = 0;
 		for (const c of crossfield as CorpusCase[]) {
 			const composed = (crossfieldModule as Record<string, unknown>)[`${c.message}CrossFieldSchema`];

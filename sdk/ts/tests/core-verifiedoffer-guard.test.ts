@@ -4,23 +4,24 @@
 // like one, a value that is not an object, or a rejected offer, which becomes executable
 // only through the explicit .unsafe() escape. verified-offer-copy.test.ts checks that a
 // copy of a minted one is refused.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { isVerifiedOffer } from "../core/verifier.ts";
 import { strictVerifier } from "./harness/client.ts";
+import { expect, test } from "./harness/test.ts";
 
 describe("sdk/ts/core isVerifiedOffer recognizes only a minted VerifiedOffer, and rejected offers need .unsafe()", () => {
-	it("a hand-built VerifiedOffer-shaped object is NOT recognized", () => {
+	test("a hand-built VerifiedOffer-shaped object is NOT recognized", () => {
 		const forged = { offer: { offer_id: "forged" } };
 		expect(isVerifiedOffer(forged)).toBe(false);
 	});
 
-	it("a value that is not an object is NOT recognized", () => {
+	test("a value that is not an object is NOT recognized", () => {
 		for (const value of [undefined, null, 0, "offer", Symbol("offer")]) {
 			expect(isVerifiedOffer(value), String(value)).toBe(false);
 		}
 	});
 
-	it("a rejected offer requires explicit .unsafe() to yield an executable VerifiedOffer", async () => {
+	test("a rejected offer requires explicit .unsafe() to yield an executable VerifiedOffer", async () => {
 		// A doctored offer (no resolvable key) lands in rejected under Strict. It is
 		// visible but NOT directly executable; only .unsafe() mints a VerifiedOffer.
 		const verifier = strictVerifier(undefined); // no key → fail-closed reject

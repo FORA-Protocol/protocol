@@ -212,15 +212,17 @@ def test_a_str_schema_is_refused_rather_than_silently_uncapped() -> None:
     """
     deep = '{"not":' * 100 + "{}" + "}" * 100
     assert compile_registration_schema(deep.encode("utf8"))[1] == "too_deep"
+    str_not_bytes: Any = deep
     with pytest.raises(TypeError, match="BYTES"):
-        compile_registration_schema(deep)  # type: ignore[arg-type]
+        compile_registration_schema(str_not_bytes)
 
     # And the size cap, where a multi-byte document is far longer in bytes than in
     # characters — 6,037 characters, 18,037 bytes, against a 16,384-byte cap.
     oversize = json.dumps({"type": "object", "description": "€" * 6000}, ensure_ascii=False)
     assert compile_registration_schema(oversize.encode("utf8"))[1] == "too_large"
+    oversize_text: Any = oversize
     with pytest.raises(TypeError, match="BYTES"):
-        compile_registration_schema(oversize)  # type: ignore[arg-type]
+        compile_registration_schema(oversize_text)
 
 
 def test_the_refusing_registry_blocks_a_reference_the_scan_did_not_catch() -> None:

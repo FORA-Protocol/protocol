@@ -6,11 +6,13 @@
 // hinted Exchange against the domains the publisher manifest lists. Pinned to
 // discovery-hint-vectors.json.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/discovery-hint-vectors.json";
 import { type DiscoveryHint, parseDiscoveryHint, reconcileDiscoveryHint } from "../src/discovery-hint.ts";
 import { ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
+import { Answer } from "./harness/answers.ts";
 import { EXCHANGE_HOST } from "./harness/client.ts";
+import { expect, test } from "./harness/test.ts";
 
 type Expected = {
 	content_rules: string;
@@ -59,11 +61,11 @@ function asExpected(hint: DiscoveryHint): Expected {
 }
 
 describe("discovery-hint corpus", () => {
-	it("names the headers the constants name", () => {
+	test("names the headers the constants name", () => {
 		expect(doc.header_names).toEqual({ content_rules: ContentRulesHeader, exchange: ExchangeHeader });
 	});
 
-	it("exercises every state and every agreement", () => {
+	test("exercises every state and every agreement", () => {
 		const states = new Set(doc.parse.flatMap((v) => [v.expected.content_rules_state, v.expected.exchange_state]));
 		expect([...states].sort()).toEqual(["absent", "malformed", "valid"]);
 		const agreements = new Set(doc.reconcile.map((v) => v.expected_agreement));
@@ -71,26 +73,23 @@ describe("discovery-hint corpus", () => {
 	});
 
 	for (const v of doc.parse) {
-		it(`parse: ${v.name}`, () => {
+		test(`parse: ${v.name}`, () => {
 			expect(asExpected(parseDiscoveryHint(v.status, headersOf(v.headers)))).toEqual(v.expected);
 		});
 	}
 
 	for (const v of doc.reconcile) {
-		it(`reconcile: ${v.name} → ${v.expected_agreement}`, () => {
+		test(`reconcile: ${v.name} → ${v.expected_agreement}`, () => {
 			const hint = parseDiscoveryHint(v.status, headersOf(v.headers));
 			expect(reconcileDiscoveryHint(hint, v.listed)).toBe(v.expected_agreement);
 		});
 	}
 
-	it("reads the headers of a real 403 Response", () => {
-		const resp = new Response(null, {
-			status: 403,
-			headers: {
-				"X-Content-Rules": "https://publisher.example/.well-known/fora.json",
-				"X-FORA-Exchange": EXCHANGE_HOST,
-			},
-		});
+	test("reads the headers of a real 403 Response", () => {
+		const resp = Answer.bytes("", 403, {
+			"X-Content-Rules": "https://publisher.example/.well-known/fora.json",
+			"X-FORA-Exchange": EXCHANGE_HOST,
+		}).response();
 		const hint = parseDiscoveryHint(resp.status, resp.headers);
 		expect(hint).toEqual({
 			contentRules: "https://publisher.example/.well-known/fora.json",
@@ -102,7 +101,7 @@ describe("discovery-hint corpus", () => {
 		expect(reconcileDiscoveryHint(hint, ["other-exchange.example"])).toBe("unlisted");
 	});
 
-	it("trims a hand-written reader's value the way Headers does", () => {
+	test("trims a hand-written reader's value the way Headers does", () => {
 		const reader = { get: (n: string) => (n.toLowerCase() === "x-fora-exchange" ? ` ${EXCHANGE_HOST}\t` : null) };
 		const hint = parseDiscoveryHint(403, reader);
 		expect(hint.exchange).toBe(EXCHANGE_HOST);

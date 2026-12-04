@@ -50,7 +50,6 @@ package resolvers
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -59,7 +58,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -156,16 +155,17 @@ var targets = map[string]targetSpec{
 // startDefaultsListener starts the loopback origin, in plaintext. It counts accepted
 // connections, which is the observable that separates a refusal before the dial from
 // everything else. It serves nothing: no row's outcome depends on a body.
-func startDefaultsListener(t *testing.T) *loopback.Origin {
+func startDefaultsListener(t *testing.T) *harness.Blocked {
 	t.Helper()
-	l := loopback.Start(loopback.Options{})
-	t.Cleanup(l.Close)
+	l := harness.NewBlocked(t, harness.Plain())
+	l.Dialled()
 	return l
 }
 
 // exerciseFace runs one face against scheme://host, the way a caller would: with its
-// default transport when client is nil, else with client injected.
-func exerciseFace(ctx context.Context, face, scheme, host string, client *http.Client) error {
+// default transport when own supplies no client, else with its client injected.
+func exerciseFace(ctx context.Context, face, scheme, host string, own harness.Supplied) error {
+	client := own.Client()
 	base := scheme + "://" + host
 	switch face {
 	case faceKeyResolver:
@@ -231,19 +231,16 @@ func runDefaultsRow(t *testing.T, v resolverDefaultVector) string {
 	if v.AllowInsecure {
 		t.Setenv("ALLOW_INSECURE", "1")
 	}
-	var client *http.Client
-	if v.Transport == transportPlain {
-		client = &http.Client{}
-	}
+	own := harness.Supply(t, harness.Target{}, v.Transport == transportPlain)
 	ctx := context.Background()
 	if v.Host != "" {
-		return classifyRefusal(exerciseFace(ctx, v.Face, v.Scheme, v.Host, client))
+		return classifyRefusal(exerciseFace(ctx, v.Face, v.Scheme, v.Host, own))
 	}
 	l := startDefaultsListener(t)
-	err := exerciseFace(ctx, v.Face, v.Scheme, l.Listener.Addr().String(), client)
+	err := exerciseFace(ctx, v.Face, v.Scheme, l.Host, own)
 	got := classifyRefusal(err)
 	switch {
-	case l.Accepted() > 0:
+	case l.Connections() > 0:
 		return outcomeReached
 	case faceContainsFailures[v.Face] && got == outcomeRefusedAddress:
 		return outcomeNotReached

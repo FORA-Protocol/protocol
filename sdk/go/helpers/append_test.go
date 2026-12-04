@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -32,15 +34,16 @@ func appendReq(t *testing.T, target string, body []byte, auth string) *http.Requ
 // and private halves.
 func mustSigner(t *testing.T, keyID string) (helpers.Signer, ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
-	s, _, priv, pub := vectorio.FreshSigner(t, vectorio.KeyUnder(keyID), helpers.NewEd25519Signer)
-	return s, pub, priv
+	k := harness.Key(t, "append-"+keyID)
+	s := stack.SignerUnder(t, k, keyID)
+	return s, k.Public, k.Private
 }
 
 // TestAppendSignature_EmptyHeaders: appending to a request with no existing
 // signatures behaves exactly like SignRequest (a sig1) — the N=1 hard guard.
 func TestAppendSignature_EmptyHeaders(t *testing.T) {
 	ctx := context.Background()
-	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
+	signer, pub, _ := mustSigner(t, harness.AgentKeyID)
 	body := []byte(`{"hello":"world"}`)
 	req := appendReq(t, "https://broker.example/fora.v1.BrokerService/Resolve", body, "Bearer token123")
 
@@ -57,13 +60,13 @@ func TestAppendSignature_EmptyHeaders(t *testing.T) {
 		t.Fatalf("want Signature starting with sig1=, got %q", sig)
 	}
 
-	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{vectorio.AgentKeyID: pub})
+	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{harness.AgentKeyID: pub})
 	v, err := helpers.VerifyRequestResolved(ctx, req, body, resolver, helpers.VerifyOptions{Now: now})
 	if err != nil {
 		t.Fatalf("VerifyRequestResolved: %v", err)
 	}
-	if v.KeyID != vectorio.AgentKeyID || v.Label != "sig1" {
-		t.Fatalf("verified = (%q,%q), want (agent.test, sig1)", v.KeyID, v.Label)
+	if v.KeyID != harness.AgentKeyID || v.Label != "sig1" {
+		t.Fatalf("verified = (%q,%q), want (%q, sig1)", v.KeyID, v.Label, harness.AgentKeyID)
 	}
 }
 
@@ -76,11 +79,11 @@ func TestAppendSignature_ByteIdenticalToSignRequest(t *testing.T) {
 	for i := range seed {
 		seed[i] = 0x42
 	}
-	signerA, err := helpers.NewEd25519SignerFromSeed(vectorio.AgentKeyID, seed)
+	signerA, err := helpers.NewEd25519SignerFromSeed(harness.AgentKeyID, seed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signerB, err := helpers.NewEd25519SignerFromSeed(vectorio.AgentKeyID, seed)
+	signerB, err := helpers.NewEd25519SignerFromSeed(harness.AgentKeyID, seed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +112,7 @@ func TestAppendSignature_ByteIdenticalToSignRequest(t *testing.T) {
 // sig2, and both verify.
 func TestAppendSignature_ExistingSig1(t *testing.T) {
 	ctx := context.Background()
-	agentSigner, agentPub, _ := mustSigner(t, vectorio.AgentKeyID)
+	agentSigner, agentPub, _ := mustSigner(t, harness.AgentKeyID)
 	brokerSigner, brokerPub, _ := mustSigner(t, "broker.test")
 	body := []byte(`{"url":"https://publisher.example/content"}`)
 	req := appendReq(t, "https://broker.example/fora.v1.BrokerService/Resolve", body, "Bearer agent-token")
@@ -134,8 +137,8 @@ func TestAppendSignature_ExistingSig1(t *testing.T) {
 	}
 
 	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{
-		vectorio.AgentKeyID: agentPub,
-		"broker.test":       brokerPub,
+		harness.AgentKeyID: agentPub,
+		"broker.test":      brokerPub,
 	})
 	verified, err := helpers.VerifyMultisigRequestResolved(
 		ctx,

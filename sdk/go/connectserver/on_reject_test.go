@@ -10,14 +10,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"sync"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
-	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 // capturedReject records the last (request, error) the gate observer received.
@@ -43,7 +42,7 @@ func (c *capturedReject) last() error {
 
 func serveWithOnReject(
 	t *testing.T, f serverFixture, replay core.ReplayStore, obs *capturedReject,
-) *httptest.Server {
+) *harness.Peer {
 	t.Helper()
 	path, h := foraserver.NewExchangeServiceHandler(
 		f.origin,
@@ -53,9 +52,7 @@ func serveWithOnReject(
 	)
 	mux := http.NewServeMux()
 	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
+	return harness.NewPeer(t, harness.Serving(mux))
 }
 
 // TestOnReject_ReplayIsObservedAsErrReplayed pins that a replay rejection reaches
@@ -67,8 +64,7 @@ func TestOnReject_ReplayIsObservedAsErrReplayed(t *testing.T) {
 	obs := &capturedReject{}
 	srv := serveWithOnReject(t, f, alwaysReplayStore{}, obs)
 
-	if _, err := foraconnect.NewClient(srv.URL, f.clientOptions()...).Discover(
-		context.Background(), &forav1.ResourceQuery{}); err == nil {
+	if _, err := f.client(srv).Discover(context.Background(), &forav1.ResourceQuery{}); err == nil {
 		t.Fatal("a replayed request must be rejected")
 	}
 
@@ -95,8 +91,7 @@ func TestOnReject_SignatureFailureIsObservedNotAsReplay(t *testing.T) {
 
 	// A client with NO signer: the request carries no RFC 9421 signature, so the
 	// verify face rejects it before any replay check.
-	client := foraconnect.NewClient(srv.URL)
-	if _, err := client.Discover(context.Background(), &forav1.ResourceQuery{}); err == nil {
+	if _, err := unsignedClient(srv).Discover(context.Background(), &forav1.ResourceQuery{}); err == nil {
 		t.Fatal("an unsigned request must be rejected")
 	}
 

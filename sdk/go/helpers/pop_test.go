@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
@@ -80,7 +81,7 @@ func popOptions(t *testing.T, v popVector) helpers.PoPOptions {
 // signerFor rebuilds the keypair a vector was produced with.
 func signerFor(t *testing.T, seedHex, keyID string) (helpers.Signer, ed25519.PublicKey) {
 	t.Helper()
-	priv, pub := vectorio.SeedKey(t, seedHex)
+	priv, pub := harness.KeyFromSeed(t, seedHex).Pair()
 	signer, err := helpers.NewEd25519Signer(keyID, priv)
 	if err != nil {
 		t.Fatalf("build signer: %v", err)

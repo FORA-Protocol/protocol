@@ -14,10 +14,11 @@
 //
 // A refusal must be not_sent, not unreachable: it is a verdict, and reporting it as a
 // transport failure would tell a caller to retry something that can never succeed.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/endpoint-vet-vectors.json";
 import { vetExchangeEndpoint } from "../client/route.ts";
 import { callError } from "./harness/client.ts";
+import { expect, test } from "./harness/test.ts";
 
 type EndpointVetVector = {
 	name: string;
@@ -33,7 +34,7 @@ const answering = (endpoint: string) => ({
 });
 
 describe("an injected endpoint resolver does not get to skip the rule", () => {
-	it("endpoint-vet vector set is non-empty", () => {
+	test("endpoint-vet vector set is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 		expect(vectors.some((v) => v.refused)).toBe(true);
 	});
@@ -43,7 +44,7 @@ describe("an injected endpoint resolver does not get to skip the rule", () => {
 		// is reached, by the bare-host check; that path is covered by the resolver replay.
 		if (v.host === "") continue;
 
-		it(`${v.refused ? "refuses" : "accepts"}: ${v.name}`, async () => {
+		test(`${v.refused ? "refuses" : "accepts"}: ${v.name}`, async () => {
 			const call = vetExchangeEndpoint(answering(v.endpoint), v.host, "report usage");
 			if (!v.refused) {
 				await expect(call).resolves.toBe(v.endpoint);

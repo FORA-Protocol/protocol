@@ -1,35 +1,30 @@
 // The edge resolvers entry (package export "./resolvers/edge") reads through the fetch a
-// runtime passes, answered with plain WHATWG Responses as a Workers or Deno fetch answers,
-// and carries none of the Node entry's transports. The Node entry ("./resolvers") is the
-// same surface with the transport defaulted, and passes an injected fetch through
-// unchanged.
+// runtime passes, here a user's own fetch pointed at a peer, and carries none of the Node
+// entry's transports. The Node entry ("./resolvers") is the same surface with the transport
+// defaulted, and passes an injected fetch through unchanged.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import * as edge from "../resolvers/edge.ts";
 import * as node from "../resolvers/index.ts";
 import { WellKnownPath } from "../src/wire.ts";
-import { EXCHANGE_HOST, EXCHANGE_URL } from "./harness/client.ts";
+import { Answer } from "./harness/answers.ts";
 import { sha256Digest } from "./harness/keys.ts";
-import { fetchServing } from "./harness/loopback.ts";
-import { MANIFEST_HEADERS, manifestJson } from "./harness/origin.ts";
+import { manifest } from "./harness/origin.ts";
+import { expect, test } from "./harness/test.ts";
 
-const MANIFEST = manifestJson(`${EXCHANGE_URL}/rpc`);
-const MANIFEST_URL = `${EXCHANGE_URL}${WellKnownPath}`;
-/** The test Exchange's manifest at its well-known URL, as fetchServing serves it. */
-const SERVING_MANIFEST = { [MANIFEST_URL]: { body: MANIFEST, headers: MANIFEST_HEADERS } };
 const LICENSE_TEXT = "Licensed for retrieval-augmented answers, attribution required.\n";
 
 describe("the edge resolvers entry", () => {
-	it("reads a manifest through the injected fetch", async () => {
-		const { fetch, seen } = fetchServing(SERVING_MANIFEST);
-		const doc = await edge.readManifest(EXCHANGE_HOST, { fetch });
-		expect(doc.message.endpoint).toBe(`${EXCHANGE_URL}/rpc`);
-		expect(seen).toEqual([MANIFEST_URL]);
+	test("reads a manifest through the injected fetch", async ({ origin, ownClient }) => {
+		origin.manifest(manifest(`${origin.url}/rpc`));
+		const doc = await edge.readManifest(origin.host, { fetch: ownClient(origin).fetch });
+		expect(doc.message.endpoint).toBe(`${origin.url}/rpc`);
+		expect(origin.requests.map((r) => r.path)).toEqual([WellKnownPath]);
 	});
 
-	it("names a missing document and a refused redirect on both entries, each still an unavailable document", () => {
+	test("names a missing document and a refused redirect on both entries, each still an unavailable document", () => {
 		for (const entry of [edge, node]) {
-			const notFound = new entry.DocumentNotFound(`status 404 for ${EXCHANGE_URL}/d`);
+			const notFound = new entry.DocumentNotFound("status 404 for https://exchange.fora.test/d");
 			const refused = new entry.RedirectRefused("a key directory is never fetched through a redirect");
 			expect(notFound).toBeInstanceOf(edge.DirectoryUnavailable);
 			expect(refused).toBeInstanceOf(edge.DirectoryUnavailable);
@@ -43,16 +38,21 @@ describe("the edge resolvers entry", () => {
 		expect(node.RedirectRefused).toBe(edge.RedirectRefused);
 	});
 
-	it("refuses a manifest the injected fetch serves under the wrong media type", async () => {
-		const { fetch } = fetchServing({
-			[MANIFEST_URL]: { body: MANIFEST, headers: { "content-type": "text/plain" } },
-		});
-		await expect(edge.readManifest(EXCHANGE_HOST, { fetch })).rejects.toBeInstanceOf(edge.MediaTypeRefused);
+	test("refuses a manifest the injected fetch serves under the wrong media type", async ({ origin, ownClient }) => {
+		origin.manifest(Answer.json(manifest(`${origin.url}/rpc`), 200, { "content-type": "text/plain" }));
+		await expect(edge.readManifest(origin.host, { fetch: ownClient(origin).fetch })).rejects.toBeInstanceOf(
+			edge.MediaTypeRefused,
+		);
+		expect(origin.requests, "the manifest was read").toHaveLength(1);
 	});
 
-	it("verifies a license document's digest with WebCrypto, and refuses bytes that do not match it", async () => {
-		const uri = "https://publisher.example/terms";
-		const { fetch } = fetchServing({ [uri]: { body: LICENSE_TEXT } });
+	test("verifies a license document's digest with WebCrypto, and refuses bytes that do not match it", async ({
+		origin,
+		ownClient,
+	}) => {
+		origin.route("/terms", Answer.bytes(LICENSE_TEXT));
+		const uri = origin.urlFor("/terms");
+		const { fetch } = ownClient(origin);
 		const ok = await edge.readLicenseDocument({ uri, uri_digest: await sha256Digest(LICENSE_TEXT) }, { fetch });
 		expect(ok.digest).toBe(await sha256Digest(LICENSE_TEXT));
 		await expect(
@@ -60,17 +60,20 @@ describe("the edge resolvers entry", () => {
 		).rejects.toBeInstanceOf(edge.DigestMismatch);
 	});
 
-	it("resolves an Exchange endpoint through the injected fetch, and reports an outage when it fails", async () => {
-		const { fetch } = fetchServing(SERVING_MANIFEST);
-		expect(await edge.createWellKnownEndpointResolver({ fetch }).resolveEndpoint(EXCHANGE_HOST)).toBe(
-			`${EXCHANGE_URL}/rpc`,
-		);
-		await expect(
-			edge.createWellKnownEndpointResolver({ fetch }).resolveEndpoint("unknown.example"),
-		).rejects.toBeInstanceOf(edge.DirectoryUnavailable);
+	test("resolves an Exchange endpoint through the injected fetch, and reports an outage when it fails", async ({
+		origin,
+		peers,
+		ownClient,
+	}) => {
+		origin.manifest(manifest(`${origin.url}/rpc`));
+		const unknown = await peers("exchange-b"); // serves no manifest
+		const resolver = edge.createWellKnownEndpointResolver({ fetch: ownClient(origin).fetch });
+		expect(await resolver.resolveEndpoint(origin.host)).toBe(`${origin.url}/rpc`);
+		await expect(resolver.resolveEndpoint(unknown.host)).rejects.toBeInstanceOf(edge.DirectoryUnavailable);
+		expect(unknown.requests, "the unknown host was asked").toHaveLength(1);
 	});
 
-	it("exports none of the Node entry's transports", () => {
+	test("exports none of the Node entry's transports", () => {
 		for (const name of ["guardedFetchFromEnv", "ssrfGuard", "SsrfBlockedError"]) {
 			expect(name in edge, name).toBe(false);
 			expect(name in node, name).toBe(true);
@@ -79,10 +82,10 @@ describe("the edge resolvers entry", () => {
 });
 
 describe("the Node resolvers entry", () => {
-	it("passes an injected fetch through to the edge-safe reader", async () => {
-		const { fetch, seen } = fetchServing(SERVING_MANIFEST);
-		const doc = await node.readManifest(EXCHANGE_HOST, { fetch });
+	test("passes an injected fetch through to the edge-safe reader", async ({ origin, ownClient }) => {
+		origin.manifest(manifest(`${origin.url}/rpc`));
+		const doc = await node.readManifest(origin.host, { fetch: ownClient(origin).fetch });
 		expect(doc.message.role).toBe("ROLE_EXCHANGE");
-		expect(seen).toEqual([MANIFEST_URL]);
+		expect(origin.requests.map((r) => r.path)).toEqual([WellKnownPath]);
 	});
 });

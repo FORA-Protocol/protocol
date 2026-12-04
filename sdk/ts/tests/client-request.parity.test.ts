@@ -15,20 +15,15 @@
 // client builds the object directly, so the same message legitimately renders
 // differently. What the corpus records is the envelope PROJECTION, which is the part that
 // is a decision rather than an encoding.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/connect/testdata/client-request-vectors.json";
-import { createBrokerClient, createCatalogClient, type UnaryRequest } from "../client/index.ts";
+import type { BrokerClient, CatalogClient, Client } from "../client/index.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
-import {
-	BROKER_URL,
-	bodyOf,
-	EXCHANGE_HOST,
-	EXCHANGE_URL,
-	samplePush,
-	signingClient,
-	VERB_ANSWER,
-	verifiedOffer,
-} from "./harness/client.ts";
+import { Answer } from "./harness/answers.ts";
+import { EXCHANGE_HOST, samplePush, VERB_ANSWER } from "./harness/client.ts";
+import type { Exchange } from "./harness/exchange.ts";
+import type { Request } from "./harness/peers.ts";
+import { expect, type Fixtures, test } from "./harness/test.ts";
 
 type ClientRequestVector = {
 	name: string;
@@ -41,15 +36,69 @@ type ClientRequestVector = {
 };
 const vectors = (vectorsFile as { vectors: ClientRequestVector[] }).vectors;
 
-const ISSUER = "issuer.test";
 /** The one key the corpus records verbatim; a minted key is fresh per call. */
 const PINNED = "idem-pinned-1";
 
-const endpointResolver = { resolveEndpoint: async (host: string) => `https://api.${host}` };
+/** The agent verbs: true when `name` is one of them and it ran. */
+async function callAgent(exchange: Exchange, client: Client, name: string): Promise<boolean> {
+	const ISSUER = exchange.host;
+	if (name.startsWith("discover")) {
+		const query: Record<string, unknown> = { exchange: EXCHANGE_HOST };
+		if (name === "discover_caller_ver_wins") query.ver = "9.9";
+		await client.discover(query);
+	} else if (name.startsWith("report_usage")) {
+		const report: Record<string, unknown> = { exchange: ISSUER, transaction_id: "t-1" };
+		if (name === "report_usage_caller_key_wins") report.idempotency_key = PINNED;
+		await client.reportUsage(report);
+	} else if (name.startsWith("dispute")) {
+		const dispute = { exchange: ISSUER, transaction_id: "t-1", report_id: "r-1" };
+		await client.dispute({ ...dispute, reason: "DISPUTE_REASON_DELIVERY_FAILED" }, { idempotencyKey: PINNED });
+	} else if (name.startsWith("execute")) {
+		await client.execute((await exchange.offer("offer-good")).verified, { idempotencyKey: PINNED });
+	} else if (name.startsWith("register")) {
+		const req: Record<string, unknown> = { exchange: ISSUER };
+		if (name === "register_caller_ver_wins") req.ver = "9.9";
+		await client.register(req);
+	} else if (name === "get_account_status") {
+		await client.getAccountStatus({ exchange: ISSUER });
+	} else {
+		return false;
+	}
+	return true;
+}
 
-/** Run the verb a vector names and return what went on the wire. */
-async function call(name: string): Promise<UnaryRequest> {
-	const { client, options, seen, routed } = await signingClient(VERB_ANSWER, 200, {
+/** The Broker verbs: true when `name` is one of them and it ran. */
+async function callBroker(exchange: Exchange, broker: BrokerClient, name: string): Promise<boolean> {
+	if (name === "resolve") {
+		await broker.resolve({});
+	} else if (name.startsWith("broker_execute")) {
+		await broker.execute([(await exchange.offer("offer-good")).verified], { idempotencyKey: PINNED });
+	} else {
+		return false;
+	}
+	return true;
+}
+
+/** The catalog verbs: true when `name` is one of them and it ran. */
+async function callCatalog(catalog: CatalogClient, name: string): Promise<boolean> {
+	if (name.startsWith("push_resources")) {
+		const push = samplePush();
+		if (name === "push_resources_caller_ver_wins") push.ver = "9.9";
+		await catalog.pushResources(push);
+	} else if (name === "remove_resources") {
+		await catalog.removeResources({ exchange: EXCHANGE_HOST, tenant_id: "tenant-1", paths: ["/x"] });
+	} else if (name === "refresh_catalog") {
+		await catalog.refreshCatalog({ exchange: EXCHANGE_HOST, tenant_id: "tenant-1" });
+	} else {
+		return false;
+	}
+	return true;
+}
+
+/** Run the verb a vector names against `exchange` and return what went on the wire. */
+async function call(exchange: Exchange, build: Fixtures["client"], name: string): Promise<Request> {
+	exchange.answer(Answer.json({ ...VERB_ANSWER, exchange: exchange.host }));
+	const options = {
 		// Register reads an Exchange's published requirements before it signs. What
 		// this corpus records is the path and the envelope, so the read is stubbed to
 		// an Exchange that publishes neither a digest nor a schema — the ordinary
@@ -61,77 +110,30 @@ async function call(name: string): Promise<UnaryRequest> {
 				verdict: "not_published" as const,
 			}),
 		},
-		endpointResolver,
-	});
-
-	if (name.startsWith("discover")) {
-		const query: Record<string, unknown> = { exchange: EXCHANGE_HOST };
-		if (name === "discover_caller_ver_wins") query.ver = "9.9";
-		await client.discover(query);
-	} else if (name.startsWith("report_usage")) {
-		const report: Record<string, unknown> = { exchange: ISSUER, transaction_id: "t-1" };
-		if (name === "report_usage_caller_key_wins") report.idempotency_key = PINNED;
-		await client.reportUsage(report);
-	} else if (name.startsWith("dispute")) {
-		await client.dispute(
-			{
-				exchange: ISSUER,
-				transaction_id: "t-1",
-				report_id: "r-1",
-				reason: "DISPUTE_REASON_DELIVERY_FAILED",
-			},
-			{ idempotencyKey: PINNED },
-		);
-	} else if (name.startsWith("execute")) {
-		await client.execute(await verifiedOffer(), { idempotencyKey: PINNED });
-	} else if (name.startsWith("register")) {
-		const req: Record<string, unknown> = { exchange: ISSUER };
-		if (name === "register_caller_ver_wins") req.ver = "9.9";
-		await client.register(req);
-	} else if (name === "get_account_status") {
-		await client.getAccountStatus({ exchange: ISSUER });
-	} else if (name === "resolve") {
-		await createBrokerClient(BROKER_URL, options).resolve({});
-	} else if (name.startsWith("broker_execute")) {
-		await createBrokerClient(BROKER_URL, options).execute([await verifiedOffer()], {
-			idempotencyKey: PINNED,
-		});
-	} else if (name.startsWith("push_resources")) {
-		const push = samplePush();
-		if (name === "push_resources_caller_ver_wins") push.ver = "9.9";
-		await createCatalogClient(EXCHANGE_URL, options).pushResources(push);
-	} else if (name === "remove_resources") {
-		await createCatalogClient(EXCHANGE_URL, options).removeResources({
-			exchange: EXCHANGE_HOST,
-			tenant_id: "tenant-1",
-			paths: ["/x"],
-		});
-	} else if (name === "refresh_catalog") {
-		await createCatalogClient(EXCHANGE_URL, options).refreshCatalog({
-			exchange: EXCHANGE_HOST,
-			tenant_id: "tenant-1",
-		});
-	} else {
-		throw new Error(`no TypeScript driver for vector ${name}`);
-	}
-	// A verb that routes by the message's own exchange sends on the guarded leg.
-	const first = [...seen, ...routed][0];
+		endpointResolver: { resolveEndpoint: async () => exchange.url },
+	};
+	const ran =
+		(await callAgent(exchange, build(exchange, options), name)) ||
+		(await callBroker(exchange, build(exchange, { ...options, role: "broker" }), name)) ||
+		(await callCatalog(build(exchange, { ...options, role: "catalog" }), name));
+	if (!ran) throw new Error(`no TypeScript driver for vector ${name}`);
+	const first = exchange.requests[0];
 	if (first === undefined) throw new Error(`${name} sent nothing`);
 	return first;
 }
 
 describe("sdk/ts addresses the same RPCs and stamps the same envelope as the oracle", () => {
-	it("client-request vector set is non-empty", () => {
+	test("client-request vector set is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
 	for (const v of vectors) {
-		it(`${v.verb}: ${v.name}`, async () => {
-			const request = await call(v.name);
-			const body = bodyOf(request);
+		test(`${v.verb}: ${v.name}`, async ({ exchange, client }) => {
+			const request = await call(exchange, client, v.name);
+			const body = request.json();
 
 			// A different method name reaches a different RPC, or none.
-			expect(new URL(request.url).pathname).toBe(v.path);
+			expect(request.path).toBe(v.path);
 			expect(body.ver).toBe(v.ver);
 			expect((body.requester as { id?: string })?.id ?? "").toBe(v.requester_id);
 

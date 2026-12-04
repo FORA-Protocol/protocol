@@ -17,11 +17,18 @@ Neither message may echo the URL: its query IS a live credential.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
-from harness.client import FACE_IDS, FACES, Face, Recorder, call_fails, fetch_fails
+from harness.answers import Answer
 
 from fora_sdk.client.content import vet_signed_url
-from fora_sdk.client.errors import CallErrorKind
+from fora_sdk.client.errors import CallError, CallErrorKind
+
+if TYPE_CHECKING:
+    from harness.clients import ClientFactory
+    from harness.faces import Face
+    from harness.peers import Peer
 
 _CREDENTIAL = "live-credential-value"
 
@@ -42,7 +49,9 @@ def test_a_usable_url_passes() -> None:
     ],
 )
 def test_an_unusable_url_is_refused_without_echoing_it(name: str, url: str) -> None:
-    caught = call_fails(lambda: vet_signed_url(url))
+    with pytest.raises(CallError) as info:
+        vet_signed_url(url)
+    caught = info.value
     assert caught.kind is CallErrorKind.MALFORMED, name
     assert _CREDENTIAL not in str(caught), f"{name}: the refusal echoed the credential"
 
@@ -50,15 +59,20 @@ def test_an_unusable_url_is_refused_without_echoing_it(name: str, url: str) -> N
 # The DELIVERY leg's redirect class, which was fixed on the RPC leg only. Worse than a wrong
 # class: the refusal reader ran first and promoted a token out of the redirect body, so a 302
 # carrying {"reason":"moved"} surfaced as though the edge had named a typed refusal.
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
-def test_a_delivery_redirect_is_unreachable_and_promotes_no_token(face: Face, status: int) -> None:
-    moved = Recorder(
-        {"reason": "moved"},
-        status,
-        {"location": "https://elsewhere.test/x", "content-type": "application/json"},
+def test_a_delivery_redirect_is_unreachable_and_promotes_no_token(
+    face: Face, peer: Peer, client: ClientFactory, status: int
+) -> None:
+    peer.answer(
+        Answer.json(
+            {"reason": "moved"},
+            status,
+            {"location": "https://elsewhere.test/x", "content-type": "application/json"},
+        )
     )
 
-    caught = fetch_fails(face, moved)
+    with pytest.raises(CallError) as info:
+        face.run(client(peer).fetch(peer.url_for("/doc")))
+    caught = info.value
     assert caught.kind is CallErrorKind.UNREACHABLE
     assert caught.reason is None, "a token was promoted out of a redirect body"

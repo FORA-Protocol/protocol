@@ -27,9 +27,10 @@ each written to the grammar of the tool that reads it:
   which ruff reads; the isort action comments (`# isort: skip` anywhere in a
   comment, `skip_file` and `off`), which ruff's import sorting reads;
   `# fmt: off`, `# fmt: skip` and `# yapf: disable`, which ruff's formatter
-  reads; and `# type: ignore`, a `# mypy:` inline config line, and
-  `no_type_check` on any line of code that names it, which takes in the
-  decorator under any name and the import that binds it, which mypy reads.
+  reads; and `# type: ignore` and `# ty: ignore`, which mypy and ty read, a
+  `# mypy:` inline config line, and `no_type_check` on any line of code that
+  names it, which takes in the decorator under any name and the import that
+  binds it, which mypy and ty read.
 - TypeScript and JavaScript: `biome-ignore`, which biome reads; `@ts-ignore`,
   `@ts-expect-error` and `@ts-nocheck` (in any letter case), which tsc reads;
   and `eslint-disable`. Each is found in a line or a block comment, and at the
@@ -69,8 +70,8 @@ import re
 import sys
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from formats import row
 from lexers import lex
+from scan_formats import row
 from scope import ToolError, lines, sources
 
 if TYPE_CHECKING:
@@ -125,6 +126,7 @@ KINDS: dict[str, tuple[Form, ...]] = {
         Form("yapf-disable", re.compile(HASH + r"yapf:\s*disable\b")),
         Form("type-ignore", re.compile(HASH + r"type:\s*ignore\b")),
         Form("mypy-config", re.compile(HASH + r"mypy:")),
+        Form("ty-ignore", re.compile(HASH + r"ty:\s*ignore\b")),
         Form("no-type-check", re.compile(r"\bno_type_check\b"), "code"),
     ),
     "typescript": (*JS_KINDS, UNKNOWN_ASSERTION),

@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"sync"
 	"testing"
 
@@ -22,6 +21,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -60,14 +60,12 @@ func mountCatalog(
 	t *testing.T,
 	origin forav1connect.CatalogServiceHandler,
 	opts ...foraserver.ServerOption,
-) *httptest.Server {
+) *harness.Peer {
 	t.Helper()
 	path, h := foraserver.NewCatalogServiceHandler(origin, opts...)
 	mux := http.NewServeMux()
 	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
+	return harness.NewPeer(t, harness.Serving(mux))
 }
 
 // catalogClient is a client that signs with f's key, followed by clientOpts, for a
@@ -80,7 +78,7 @@ func (f serverFixture) catalogClient(
 	srv := mountCatalog(t, origin, append([]foraserver.ServerOption{
 		foraserver.WithKeyResolver(f.resolver), foraserver.WithReplayStore(newCountingReplayStore()),
 	}, serverOpts...)...)
-	return foraconnect.NewCatalogClient(srv.URL, f.clientOptions(clientOpts...)...)
+	return foraconnect.NewCatalogClient(srv.URL, f.clientOptions(srv, clientOpts...)...)
 }
 
 func validPush() *forav1.PushResourcesRequest {
@@ -104,8 +102,8 @@ func TestServerVerify_CatalogHandlerRejectsUnsigned(t *testing.T) {
 		foraserver.WithReplayStore(alwaysReplayStore{}),
 	)
 
-	raw := forav1connect.NewCatalogServiceClient(&http.Client{}, srv.URL)
-	_, err := raw.PushResources(context.Background(), connectrpc.NewRequest(validPush()))
+	unsigned := foraconnect.NewCatalogClient(srv.URL, foraconnect.WithRootCAs(srv.Trust))
+	_, err := unsigned.PushResources(context.Background(), validPush())
 	if err == nil {
 		t.Fatal("unsigned push must be rejected by the catalog server face")
 	}

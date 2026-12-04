@@ -25,7 +25,6 @@ package core_test
 
 import (
 	"errors"
-	"net/http"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -34,6 +33,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -158,28 +158,29 @@ func windowOption(t *testing.T, kind string, now func() time.Time, ttlSec int64)
 
 var createdExpiresRe = regexp.MustCompile(`;created=(\d+);expires=(\d+)`)
 
-// signOnce sends one bodied request through tr and returns what the base transport
-// saw: created and expires, or the refusal token when the transport refused and sent
-// nothing.
-func signOnce(t *testing.T, tr http.RoundTripper, base *captureTransport) windowExpectation {
+// signOnce sends one bodied request through tr to peer and returns what the peer
+// received: created and expires, or the refusal token when the transport refused and
+// sent nothing.
+func signOnce(t *testing.T, tr harness.Sender, peer *harness.Peer) windowExpectation {
 	t.Helper()
-	base.req = nil
-	resp, err := tr.RoundTrip(bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources"))
+	before := len(peer.Requests())
+	err := sendBodied(t, tr, peer, discoverPath)
 	if err != nil {
 		if !errors.Is(err, helpers.ErrSignatureLifetime) {
 			t.Fatalf("RoundTrip: %v; want success or helpers.ErrSignatureLifetime", err)
 		}
-		if base.req != nil {
-			t.Fatal("a refused signature still reached the base transport")
+		if got := len(peer.Requests()); got != before {
+			t.Fatal("a refused signature still reached the peer")
 		}
 		return windowExpectation{ExpectedReason: refusedSignatureLifetime}
 	}
-	if err := resp.Body.Close(); err != nil {
-		t.Fatalf("close the response body: %v", err)
+	if got := len(peer.Requests()); got != before+1 {
+		t.Fatalf("the peer received %d requests of the one sent", got-before)
 	}
-	m := createdExpiresRe.FindStringSubmatch(base.req.Header.Get("Signature-Input"))
+	input := lastSent(t, peer).Get("Signature-Input")
+	m := createdExpiresRe.FindStringSubmatch(input)
 	if m == nil {
-		t.Fatalf("Signature-Input carries no created/expires pair: %q", base.req.Header.Get("Signature-Input"))
+		t.Fatalf("Signature-Input carries no created/expires pair: %q", input)
 	}
 	created, _ := strconv.ParseInt(m[1], 10, 64)
 	expires, _ := strconv.ParseInt(m[2], 10, 64)
@@ -189,16 +190,16 @@ func signOnce(t *testing.T, tr http.RoundTripper, base *captureTransport) window
 func buildSigningWindowVectors(t *testing.T) []signingWindowVector {
 	t.Helper()
 	signer := testSigner(t)
+	peer := harness.NewPeer(t)
 	out := make([]signingWindowVector, 0, len(signingWindowScenarios()))
 	for _, s := range signingWindowScenarios() {
 		clk := &steppedClock{}
-		base := &captureTransport{}
-		tr := core.NewSigningTransport(signer, base, core.WithSignatureAgent(testDir),
+		tr := newTransport(t, peer, signer, core.WithSignatureAgent(testDir),
 			windowOption(t, s.window, clk.now, s.ttlSec))
 		v := signingWindowVector{Name: s.name, Window: s.window, TTLSec: s.ttlSec, ClockMS: s.clockMS}
 		for _, ms := range s.clockMS {
 			clk.at = time.UnixMilli(ms)
-			v.Expected = append(v.Expected, signOnce(t, tr, base))
+			v.Expected = append(v.Expected, signOnce(t, tr, peer))
 		}
 		out = append(out, v)
 	}
@@ -247,19 +248,19 @@ func TestGenerateSigningWindowVectors(t *testing.T) {
 
 // TestSigningWindow_NoClockReadsTheRealClock covers the one default-path case the
 // corpus cannot: a transport built with neither WithWindow nor WithClock reads
-// time.Now. On that forward-moving clock it checks that every signature lives exactly
+// the wall clock. On that forward-moving clock it checks that every signature lives exactly
 // helpers.MaxSignatureLifetime and is stamped within the clock's readings around it.
 // A clock that steps back is covered by the corpus's default rows, which inject the
 // clock with WithClock.
 func TestSigningWindow_NoClockReadsTheRealClock(t *testing.T) {
 	t.Parallel()
-	base := &captureTransport{}
-	tr := core.NewSigningTransport(testSigner(t), base, core.WithSignatureAgent(testDir))
+	peer := harness.NewPeer(t)
+	tr := newTransport(t, peer, testSigner(t), core.WithSignatureAgent(testDir))
 	limit := int64(helpers.MaxSignatureLifetime.Seconds())
-	before := time.Now().Unix()
+	before := harness.Wall().Unix()
 	for i := range 200 {
-		got := signOnce(t, tr, base)
-		if after := time.Now().Unix(); got.Expires-got.Created != limit || got.Created < before || got.Created > after {
+		got := signOnce(t, tr, peer)
+		if after := harness.Wall().Unix(); got.Expires-got.Created != limit || got.Created < before || got.Created > after {
 			t.Fatalf("request %d: %+v; want a %ds lifetime created within [%d, %d]", i, got, limit, before, after)
 		}
 	}

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { sourcesUnder, sourceText } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 // Structural guard for the "forked signature-base builder" disease.
 //
@@ -44,19 +45,19 @@ function baseRenderers(): string[] {
 }
 
 describe("signature-base builder reuse structural guard", () => {
-	it("the RFC 9421 signature base is rendered in exactly one file (no fork)", () => {
+	test("the RFC 9421 signature base is rendered in exactly one file (no fork)", () => {
 		expect(baseRenderers()).toEqual([CANONICAL_RENDERER]);
 	});
 
 	for (const rel of COMPOSERS) {
-		it(`${rel} composes the shared builder, never a forked base`, () => {
+		test(`${rel} composes the shared builder, never a forked base`, () => {
 			const src = sourceText(rel);
 			expect(rendersBase(src)).toBe(false);
 			expect(/buildSignatureBase\(/.test(src)).toBe(true);
 		});
 	}
 
-	it("the append face and the multisig verifier compose the shared helpers", () => {
+	test("the append face and the multisig verifier compose the shared helpers", () => {
 		const sign = sourceText("core/sign-request.ts");
 		const appendBody = sign.slice(sign.indexOf("function appendSignature"));
 		expect(/buildSignatureBase\(/.test(appendBody)).toBe(true);
@@ -66,7 +67,7 @@ describe("signature-base builder reuse structural guard", () => {
 	});
 
 	// --- meta-tests: exercise the detector against synthetic source ------------
-	it("[meta positive] catches a forked base template", () => {
+	test("[meta positive] catches a forked base template", () => {
 		const fork = [
 			"const base = [",
 			'  `"@method": ${m}`,',
@@ -77,12 +78,12 @@ describe("signature-base builder reuse structural guard", () => {
 		expect(rendersBase(fork)).toBe(true);
 	});
 
-	it("[meta negative] does NOT flag a caller of the shared builder", () => {
+	test("[meta negative] does NOT flag a caller of the shared builder", () => {
 		const caller = "const base = buildSignatureBase(covered, requestComponentValue(req), sig.rawInner);";
 		expect(rendersBase(caller)).toBe(false);
 	});
 
-	it("[meta would-be-missed] catches a reformatted fork (extra whitespace) a naive substring would slip", () => {
+	test("[meta would-be-missed] catches a reformatted fork (extra whitespace) a naive substring would slip", () => {
 		const reformatted = ["const lines = [", '  `"@signature-params":\t   ${rawParams}`,', "];"].join("\n");
 		expect(rendersBase(reformatted)).toBe(true);
 	});

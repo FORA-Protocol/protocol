@@ -63,14 +63,16 @@ import json
 import os
 import re
 import sys
+from collections.abc import Iterable
 
 from google.protobuf import descriptor_pb2
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from descriptor_names import load_descriptor
 from merge_schema import (
     FLOAT_STR_PATTERN,
     INT_STR_PATTERN,
-    load_descriptor,
+    Json,
     mark_bytes_max_len,
     mark_required,
     mark_unique,
@@ -96,19 +98,21 @@ NARROW_KINDS = {
 
 REF_RE = re.compile(r"^((?:fora|google)\.[A-Za-z0-9_.]+)\.schema\.json$")
 
+Schemas = dict[str, Json]
 
-def field_kinds(fds):
+
+def field_kinds(fds: descriptor_pb2.FileDescriptorSet) -> dict[str, dict[str, int]]:
     """fully-qualified message name -> {proto field name -> scalar kind}.
 
     The kind of a map field is its VALUE's kind (the value schema is where a number sits).
     """
-    out = {}
+    out: dict[str, dict[str, int]] = {}
 
-    def walk(prefix, msgs):
+    def walk(prefix: str, msgs: Iterable[descriptor_pb2.DescriptorProto]) -> None:
         for m in msgs:
             fqn = f"{prefix}.{m.name}"
             entries = {f"{fqn}.{n.name}": n for n in m.nested_type if n.options.map_entry}
-            kinds = {}
+            kinds: dict[str, int] = {}
             for f in m.field:
                 entry = entries.get(f.type_name.lstrip("."))
                 if entry is not None:
@@ -124,7 +128,7 @@ def field_kinds(fds):
     return out
 
 
-def int64_string_pattern(num, where):
+def int64_string_pattern(num: Json, where: str) -> str:
     """The decimal-string pattern that admits exactly the integers `num` admits.
 
     Covers the bounds the contract uses. Anything else stops the build: emitting the
@@ -148,7 +152,7 @@ def int64_string_pattern(num, where):
     )
 
 
-def canonical_numbers(node, kind, where):
+def canonical_numbers(node: Json, kind: int, where: str) -> Json:
     """Reduce one numeric field's anyOf to the canonical proto-JSON forms (see header)."""
     if kind not in INT64_KINDS | NARROW_KINDS:
         return node  # an enum's name-or-number union is not a numeric field
@@ -175,7 +179,7 @@ def canonical_numbers(node, kind, where):
     return out
 
 
-def shape_message(schema, fqn, kinds):
+def shape_message(schema: Json, fqn: str, kinds: dict[str, int]) -> Json:
     """Field names, numbers and refs for one message schema, shared by both variants."""
     schema = {
         k: v
@@ -201,7 +205,7 @@ def shape_message(schema, fqn, kinds):
     return schema
 
 
-def resolve_refs(o, wkt, refs):
+def resolve_refs(o: Json, wkt: Schemas, refs: set[str]) -> Json:
     """Rewrite protoschema's file refs: a message becomes `#/$defs/<fqn>` (recorded in
     `refs`), a google.protobuf type is inlined from protoschema's own rendering of it."""
     if isinstance(o, dict):
@@ -224,8 +228,9 @@ def resolve_refs(o, wkt, refs):
     return o
 
 
-def closure(root, deps):
-    seen, todo = set(), [root]
+def closure(root: str, deps: dict[str, set[str]]) -> list[str]:
+    seen: set[str] = set()
+    todo = [root]
     while todo:
         n = todo.pop()
         for d in deps[n]:
@@ -235,7 +240,7 @@ def closure(root, deps):
     return sorted(seen)
 
 
-def root_refs(o, root):
+def root_refs(o: Json, root: str) -> Json:
     """Inside a file whose root IS `root`, a reference to it points at the document root."""
     if isinstance(o, dict):
         if o.get("$ref") == f"#/$defs/{root}":
@@ -246,8 +251,8 @@ def root_refs(o, root):
     return o
 
 
-def variant(messages, deps, fqn, strict):
-    def close(schema):
+def variant(messages: Schemas, deps: dict[str, set[str]], fqn: str, strict: bool) -> Json:
+    def close(schema: Json) -> Json:
         return {**schema, "additionalProperties": False} if strict else schema
 
     suffix = ".schema.strict.json" if strict else ".schema.json"
@@ -258,11 +263,11 @@ def variant(messages, deps, fqn, strict):
     return root_refs(doc, fqn)
 
 
-def assert_no_string_bypass(doc, name):
+def assert_no_string_bypass(doc: Json, name: str) -> None:
     """No number arm may keep a string sibling that skips its bound (see header)."""
-    bad = []
+    bad: list[str] = []
 
-    def walk(node, path):
+    def walk(node: Json, path: str) -> None:
         if isinstance(node, dict):
             arms = node.get("anyOf")
             if isinstance(arms, list):
@@ -289,9 +294,16 @@ def assert_no_string_bypass(doc, name):
         sys.exit(f"gen_jsonschema: {name}: a string form bypasses a numeric bound at {bad}")
 
 
-def main(src_dir, desc_path, required_path, unique_path, bytes_path, out_dir):
+def main(
+    src_dir: str,
+    desc_path: str,
+    required_path: str,
+    unique_path: str,
+    bytes_path: str,
+    out_dir: str,
+) -> None:
     kinds = field_kinds(load_descriptor(desc_path))
-    raw = {}
+    raw: Schemas = {}
     for f in sorted(glob.glob(os.path.join(src_dir, "*.schema.json"))):
         name = os.path.basename(f)[: -len(".schema.json")]
         raw[name] = json.load(open(f))
@@ -307,9 +319,10 @@ def main(src_dir, desc_path, required_path, unique_path, bytes_path, out_dir):
             "not match the descriptor's contract messages"
         )
 
-    messages, deps = {}, {}
+    messages: Schemas = {}
+    deps: dict[str, set[str]] = {}
     for fqn in fqns:
-        refs = set()
+        refs: set[str] = set()
         messages[fqn] = resolve_refs(shape_message(raw[fqn], fqn, kinds[fqn]), wkt, refs)
         deps[fqn] = refs
 

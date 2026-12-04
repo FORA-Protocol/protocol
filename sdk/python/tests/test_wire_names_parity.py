@@ -19,13 +19,16 @@ language read a signature where two read garbage.
 from __future__ import annotations
 
 import base64
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import AGENT, EXCHANGE_HOST, REQUESTER, offer_verifier
 from harness.corpus import GO_TESTDATA, load_json
+from harness.exchange import EXCHANGE_HOST, offer_verifier
 
 from fora_sdk._wire_names import snake_from_json_name
+
+if TYPE_CHECKING:
+    from harness.agent import Agent
 
 _DOC = load_json(GO_TESTDATA / "wire-names-vectors.json")
 _SNAKE: list[dict[str, Any]] = _DOC["snake_from_json_name"]
@@ -73,7 +76,7 @@ def test_hex_decode(vector: dict[str, Any]) -> None:
     )
 
 
-def test_a_value_only_a_lenient_decoder_would_accept_does_not_verify() -> None:
+def test_a_value_only_a_lenient_decoder_would_accept_does_not_verify(agent: Agent) -> None:
     """The ACCEPTANCE decoder is a second copy of the rule, on a face answering a boolean.
 
     A refused decode and a signature that merely does not match both read ``False``, so no
@@ -88,14 +91,14 @@ def test_a_value_only_a_lenient_decoder_would_accept_does_not_verify() -> None:
 
     from fora_sdk.core import sign_offer_acceptance_jcs, verify_offer_acceptance_jcs
 
-    public = base64.b64encode(AGENT.key.raw_pub).decode()
+    public = base64.b64encode(agent.keys.public).decode()
     fields = {
         "offer_sig": "abcd",
-        "requester_id": REQUESTER["id"],
-        "requester_domain": REQUESTER["domain"],
+        "requester_id": agent.requester["id"],
+        "requester_domain": agent.requester["domain"],
         "idempotency_key": "idem-1",
     }
-    genuine, _algorithm = sign_offer_acceptance_jcs(seed=AGENT.seed, **fields)
+    genuine, _algorithm = sign_offer_acceptance_jcs(seed=agent.keys.seed, **fields)
 
     # The control: it verifies as issued.
     assert verify_offer_acceptance_jcs(**fields, signature_hex=genuine, pubkey_b64=public)

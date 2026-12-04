@@ -1,4 +1,4 @@
-"""Tests for the astro-check format in formats.py, run through ratchet.py.
+"""Tests for the astro-check format in ts_formats.py, run through ratchet.py.
 
 The sample is website/scripts/astro-check.mjs's report, run with the site's
 tsconfig.json and the pinned checker, over

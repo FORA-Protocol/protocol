@@ -3,8 +3,6 @@ package connect_test
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -90,16 +88,6 @@ func (c *recordingCatalog) hitCount() int {
 }
 
 // serveCatalog mounts the origin behind the SDK's own Catalog server binding.
-func serveCatalog(t *testing.T, sig signingFixture, svc forav1connect.CatalogServiceHandler) *httptest.Server {
-	t.Helper()
-	path, h := foraserver.NewCatalogServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
-}
-
 func catalogEntry() *forav1.ResourceEntry {
 	return &forav1.ResourceEntry{
 		Domain: "publisher.test",
@@ -117,14 +105,7 @@ func catalogEntry() *forav1.ResourceEntry {
 func TestCatalog_PushIsSignedStampedAndAnswered(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingCatalog{}
-	srv := serveCatalog(t, sig, origin)
-	client := foraconnect.NewCatalogClient(
-		srv.URL,
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := signedCatalogClient(t, sig, origin)
 
 	req := validPush()
 	resp, err := client.PushResources(context.Background(), req)
@@ -150,14 +131,7 @@ func TestCatalog_PushIsSignedStampedAndAnswered(t *testing.T) {
 func TestCatalog_RemoveAndRefreshKeepTheCallersVersion(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingCatalog{}
-	srv := serveCatalog(t, sig, origin)
-	client := foraconnect.NewCatalogClient(
-		srv.URL,
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := signedCatalogClient(t, sig, origin)
 
 	if _, err := client.RemoveResources(context.Background(), &forav1.RemoveResourcesRequest{
 		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1", Ver: "9.9",
@@ -188,14 +162,7 @@ func TestCatalog_RemoveAndRefreshKeepTheCallersVersion(t *testing.T) {
 func TestCatalog_RefusesAnUnaddressedRequestBeforeSending(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingCatalog{}
-	srv := serveCatalog(t, sig, origin)
-	client := foraconnect.NewCatalogClient(
-		srv.URL,
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := signedCatalogClient(t, sig, origin)
 
 	// The last three are the reason this preflight uses the wire-domain rule rather
 	// than the routing one: every one of them is a perfectly usable HOST, so the
@@ -250,7 +217,7 @@ func TestCatalog_UnsignedPushNeverReachesTheOrigin(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingCatalog{}
 	srv := serveCatalog(t, sig, origin)
-	client := foraconnect.NewCatalogClient(srv.URL, allowLoopback(t)...)
+	client := foraconnect.NewCatalogClient(srv.URL, trusting(srv)...)
 
 	_, err := client.PushResources(context.Background(), validPush())
 	if err == nil {
@@ -268,14 +235,7 @@ func TestCatalog_TypedRejectionIsReadable(t *testing.T) {
 	origin := &recordingCatalog{reject: helpers.CatalogRejectionDetail(
 		"fora.v1.CatalogService", "caller is not a contributor for publisher.test",
 		forav1.CatalogRejectionReason_CATALOG_REJECTION_REASON_NOT_CATALOG_CONTRIBUTOR)}
-	srv := serveCatalog(t, sig, origin)
-	client := foraconnect.NewCatalogClient(
-		srv.URL,
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		)...)
+	client := catalogClientOf(serveCatalog(t, sig, origin), sig)
 
 	_, err := client.PushResources(context.Background(), validPush())
 	if err == nil {

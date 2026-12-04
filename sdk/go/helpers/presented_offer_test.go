@@ -1,12 +1,12 @@
 package helpers_test
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 // Fixed timestamps (no time.Now()). sampleOffer() expires_at is 1700000300.
@@ -22,7 +22,7 @@ const (
 // parameter (no wall-clock reads).
 
 func TestVerifyPresentedOffer_valid(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestVerifyPresentedOffer_valid/1").Pair()
 	offer := sampleOffer() // ExpiresAt = 1700000300
 	sig, err := helpers.SignOffer(priv, offer)
 	if err != nil {
@@ -38,7 +38,7 @@ func TestVerifyPresentedOffer_valid(t *testing.T) {
 }
 
 func TestVerifyPresentedOffer_tamperedPrice(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestVerifyPresentedOffer_tamperedPrice/1").Pair()
 	offer := sampleOffer()
 	sig, _ := helpers.SignOffer(priv, offer)
 	offer.Signature = sig
@@ -52,8 +52,8 @@ func TestVerifyPresentedOffer_tamperedPrice(t *testing.T) {
 }
 
 func TestVerifyPresentedOffer_wrongKey(t *testing.T) {
-	_, priv, _ := ed25519.GenerateKey(nil)
-	other, _, _ := ed25519.GenerateKey(nil)
+	priv, _ := harness.Key(t, "helpers/TestVerifyPresentedOffer_wrongKey/1").Pair()
+	_, other := harness.Key(t, "helpers/TestVerifyPresentedOffer_wrongKey/2").Pair()
 	offer := sampleOffer()
 	sig, _ := helpers.SignOffer(priv, offer)
 	offer.Signature = sig
@@ -68,7 +68,7 @@ func TestVerifyPresentedOffer_wrongKey(t *testing.T) {
 func TestVerifyPresentedOffer_expired(t *testing.T) {
 	// expires_at is SET before signing (the signature covers it); verify with an
 	// injected now strictly after that signed expiry.
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestVerifyPresentedOffer_expired/1").Pair()
 	offer := sampleOffer() // ExpiresAt = 1700000300
 	sig, _ := helpers.SignOffer(priv, offer)
 	offer.Signature = sig
@@ -83,7 +83,7 @@ func TestVerifyPresentedOffer_expired(t *testing.T) {
 func TestVerifyPresentedOffer_absentExpiry_failClosed(t *testing.T) {
 	// DECISION (fail-closed): an offer with NO expires_at is treated as expired.
 	// A self-contained bearer token with no expiry is a forever-token and unsafe.
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestVerifyPresentedOffer_absentExpiry_failClosed/1").Pair()
 	offer := sampleOffer()
 	offer.ExpiresAt = nil // sign an offer that carries no expiry
 	sig, _ := helpers.SignOffer(priv, offer)
@@ -99,7 +99,7 @@ func TestVerifyPresentedOffer_absentExpiry_failClosed(t *testing.T) {
 func TestVerifyPresentedOffer_boundaryNowEqualsExpiry(t *testing.T) {
 	// Core Invariant: usable while expires_at >= now. now == expires_at is the
 	// inclusive boundary and is NOT expired (mirrors expiry.Before(now) semantics).
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestVerifyPresentedOffer_boundaryNowEqualsExpiry/1").Pair()
 	offer := sampleOffer() // ExpiresAt = 1700000300
 	sig, _ := helpers.SignOffer(priv, offer)
 	offer.Signature = sig

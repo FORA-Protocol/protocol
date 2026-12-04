@@ -12,11 +12,11 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 func TestSignHelpers_RejectNonceOutsideBase64url(t *testing.T) {
-	signer, _, _ := mustSigner(t, vectorio.AgentKeyID)
+	signer, _, _ := mustSigner(t, harness.AgentKeyID)
 	sign := map[string]func(context.Context, *http.Request, []byte, helpers.Signer, helpers.SignOptions) error{
 		"SignRequest":     helpers.SignRequest,
 		"AppendSignature": helpers.AppendSignature,

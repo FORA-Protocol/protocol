@@ -13,8 +13,7 @@
 // boundaries), plus the max_scan DoS cap. Replaying it here proves the TS selector
 // picks the SAME key the Go oracle did — the divergence the byte-parity contract
 // exists to forbid.
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
 import corpus from "../../go/resolvers/testdata/active-ed25519-key-vectors.json";
 import {
 	activeEd25519Key,
@@ -25,6 +24,7 @@ import {
 import { decodeBase64UrlStrict } from "../src/base64url.ts";
 import { rowRefusal } from "./harness/corpus.ts";
 import { directory, type WBAFile } from "./harness/origin.ts";
+import { expect, test } from "./harness/test.ts";
 
 interface ActiveKeyJwk {
 	kty: string;
@@ -81,12 +81,12 @@ function selectWithExpiryScreened(dir: WBAFile, v: ActiveKeyVector) {
 }
 
 describe("sdk/ts activeEd25519Key matches the sdk/go active-key oracle", () => {
-	it("has a non-empty vector corpus", () => {
+	test("has a non-empty vector corpus", () => {
 		expect(c.vectors.length).toBeGreaterThan(0);
 	});
 
 	for (const v of c.vectors) {
-		it(v.label, async () => {
+		test(v.label, async () => {
 			const dir = directory(v.keys);
 			// The corpus verdict is produced by the Go REVOCATION-AWARE oracle, so replay
 			// the screened faces with the vector's revoked set.
@@ -124,7 +124,7 @@ describe("sdk/ts activeEd25519Key matches the sdk/go active-key oracle", () => {
 		});
 	}
 
-	it("every vector says what it is for", () => {
+	test("every vector says what it is for", () => {
 		// The `note` column, which explains what each case is testing. Read here rather than
 		// left to a human: an unread column is one a later emitter can stop filling without
 		// anything noticing, and this one is what makes a failure legible — the label says

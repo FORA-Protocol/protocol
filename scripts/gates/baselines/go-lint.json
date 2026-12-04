@@ -1555,62 +1555,6 @@
     },
     {
       "path": "sdk/go/connect/answer_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "answerWith(http.StatusUnauthorized, header, io.NopCloser(strings.NewReader(envelope))), nil)}.RoundTrip(req)",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/connect/answer_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "got, err := answerRecorder{next: answering(want, nil)}.RoundTrip(req)",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/answer_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := (answerRecorder{next: answering(ok, nil)}).RoundTrip(req); err != nil {",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/answer_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "next: answering(answerWith(http.StatusServiceUnavailable, c.header, c.body), nil),",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/answer_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "ok := answerWith(http.StatusOK, http.Header{\"Content-Type\": {\"application/json\"}},",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/answer_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "resp, err := answerRecorder{next: answering(nil, reset)}.RoundTrip(req)",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/answer_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "want := answerWith(http.StatusServiceUnavailable, http.Header{\"Retry-After\": {\"1\"}}, body)",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/answer_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "}.RoundTrip(",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/answer_internal_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestARoundTripRecordsOnlyWhatItReceived is N, max is 10",
       "source": "func TestARoundTripRecordsOnlyWhatItReceived(t *testing.T) {",
@@ -1755,16 +1699,6 @@
     },
     {
       "path": "sdk/go/connect/gen_client_request_vectors_test.go",
-      "rule": "funlen",
-      "message": "Function 'buildClientRequestVectors' is too long (N > 80)",
-      "source": "func buildClientRequestVectors(t *testing.T) []clientRequestVector {",
-      "count": 1,
-      "sizes": [
-        83
-      ]
-    },
-    {
-      "path": "sdk/go/connect/gen_client_request_vectors_test.go",
       "rule": "unparam",
       "message": "pinnedOrMinted - name is unused",
       "source": "func pinnedOrMinted(name, key string) string {",
@@ -1822,20 +1756,6 @@
       "rule": "staticcheck",
       "message": "SA1019: forav1.DenialReason_DENIAL_REASON_RESTRICTION_NOT_SATISFIED is deprecated: Marked as deprecated in fora/v1/fora.proto. ",
       "source": "denial = protowire.AppendVarint(denial, uint64(forav1.DenialReason_DENIAL_REASON_RESTRICTION_NOT_SATISFIED))",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/guards_test.go",
-      "rule": "noctx",
-      "message": "crypto/tls.Dial must not be called. use (*crypto/tls.Dialer).DialContext",
-      "source": "return tls.Dial(",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/connect/guards_test.go",
-      "rule": "noctx",
-      "message": "crypto/tls.Dial must not be called. use (*crypto/tls.Dialer).DialContext",
-      "source": "return tls.Dial(network, addr, tlsCfg)",
       "count": 1
     },
     {
@@ -2092,7 +2012,7 @@
       "source": "func TestFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {",
       "count": 1,
       "sizes": [
-        12
+        11
       ]
     },
     {
@@ -2102,7 +2022,7 @@
       "source": "func TestFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {",
       "count": 1,
       "sizes": [
-        12
+        11
       ]
     },
     {
@@ -2139,7 +2059,7 @@
       "source": "func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {",
       "count": 1,
       "sizes": [
-        138
+        126
       ]
     },
     {
@@ -2149,7 +2069,7 @@
       "source": "func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {",
       "count": 1,
       "sizes": [
-        36
+        35
       ]
     },
     {
@@ -2161,48 +2081,6 @@
       "sizes": [
         23
       ]
-    },
-    {
-      "path": "sdk/go/connectserver/read_cap_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "resp := postRaw(t, srv.URL+\"/fora.v1.CatalogService/PushResources\",",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connectserver/read_cap_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "resp := postRaw(t, srv.URL+\"/fora.v1.CatalogService/PushResources\", oversizeJSON(128))",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connectserver/read_cap_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "resp := postRaw(t, srv.URL+\"/fora.v1.CatalogService/PushResources\", oversizeJSON(capBytes*2))",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connectserver/read_cap_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "resp := postRaw(t, srv.URL+tc.procedure, oversizeJSON(capBytes*2))",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connectserver/read_cap_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connectserver/reject_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "resp := postRaw(t, srv.URL+\"/fora.v1.CatalogService/PushResources\", oversizeJSON(capBytes*2))",
-      "count": 1
     },
     {
       "path": "sdk/go/connectserver/reject_test.go",
@@ -2236,108 +2114,10 @@
     },
     {
       "path": "sdk/go/connectserver/request_auth_failure_test.go",
-      "rule": "funlen",
-      "message": "Function 'TestRequestAuthFailure_EachReasonFromARealRefusal' is too long (N > 80)",
-      "source": "func TestRequestAuthFailure_EachReasonFromARealRefusal(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        91
-      ]
-    },
-    {
-      "path": "sdk/go/connectserver/request_auth_failure_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "_, err := foraconnect.NewClient(srv.URL, foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent(\"https://agent.example\")).",
-      "count": 1,
-      "sizes": [
-        133
-      ]
-    },
-    {
-      "path": "sdk/go/connectserver/request_auth_failure_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "_, err := foraconnect.NewClient(u, foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent(\"https://agent.example\")).",
-      "count": 1,
-      "sizes": [
-        130
-      ]
-    },
-    {
-      "path": "sdk/go/connectserver/request_auth_failure_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "_, err := foraconnect.NewClient(u, foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent(\"https://agent.example\"), window(now.Add(-time.Hour))).",
-      "count": 1,
-      "sizes": [
-        159
-      ]
-    },
-    {
-      "path": "sdk/go/connectserver/request_auth_failure_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "_, err := foraconnect.NewClient(u, foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent(\"https://agent.example\"), window(now.Add(time.Hour))).",
-      "count": 1,
-      "sizes": [
-        158
-      ]
-    },
-    {
-      "path": "sdk/go/connectserver/request_auth_failure_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "_, err := foraconnect.NewClient(u, foraconnect.WithSigner(stranger.signer), foraconnect.WithSignatureAgent(\"https://agent.example\")).",
-      "count": 1,
-      "sizes": [
-        137
-      ]
-    },
-    {
-      "path": "sdk/go/connectserver/request_auth_failure_test.go",
       "rule": "noctx",
       "message": "net/http/httptest.NewRequest must not be called. use net/http/httptest.NewRequestWithContext",
       "source": "req := httptest.NewRequest(http.MethodPost, \"/fora.v1.ExchangeService/DiscoverResources\", strings.NewReader(\"{}\"))",
       "count": 1
-    },
-    {
-      "path": "sdk/go/connectserver/verify_semantics_test.go",
-      "rule": "errcheck",
-      "message": "Error return value of `resp.Body.Close` is not checked",
-      "source": "defer resp.Body.Close()",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/connectserver/verify_semantics_test.go",
-      "rule": "errcheck",
-      "message": "Error return value of `resp1.Body.Close` is not checked",
-      "source": "defer resp1.Body.Close()",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connectserver/verify_semantics_test.go",
-      "rule": "errcheck",
-      "message": "Error return value of `resp2.Body.Close` is not checked",
-      "source": "defer resp2.Body.Close()",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connectserver/verify_semantics_test.go",
-      "rule": "errcheck",
-      "message": "Error return value of `resp3.Body.Close` is not checked",
-      "source": "defer resp3.Body.Close()",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connectserver/verify_semantics_test.go",
-      "rule": "revive",
-      "message": "argument-limit: maximum number of arguments per function exceeded; max 5 but got N",
-      "source": "func signedDiscover(t *testing.T, srvURL string, f serverFixture, body []byte, created, expires int64) *http.Request {",
-      "count": 1,
-      "sizes": [
-        6
-      ]
     },
     {
       "path": "sdk/go/core/library_adoption_guard_test.go",
@@ -2398,41 +2178,6 @@
       "sizes": [
         167
       ]
-    },
-    {
-      "path": "sdk/go/core/transport_options_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := agent.RoundTrip(bodiedRequest(t, \"/fora.exchange.v1.ExchangeService/DiscoverResources\")); err != nil {",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/core/transport_options_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := fwd.RoundTrip(signed); err != nil {",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/core/transport_options_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := tr.RoundTrip(bodiedRequest(t, \"/fora.exchange.v1.ExchangeService/DiscoverResources\")); err != nil {",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/core/transport_options_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := tr.RoundTrip(bodiedRequest(t, \"/fora.exchange.v1.ExchangeService/DiscoverResources\")); err == nil {",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/core/transport_options_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := tr.RoundTrip(req); err != nil {",
-      "count": 7
     },
     {
       "path": "sdk/go/core/transport_options_test.go",
@@ -2781,16 +2526,6 @@
     },
     {
       "path": "sdk/go/helpers/gen_delegation_chains_test.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function TestDelegationChainsReplay is N, max is 10",
-      "source": "func TestDelegationChainsReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        19
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_delegation_chains_test.go",
       "rule": "funlen",
       "message": "Function 'buildDelegationChains' has too many statements (N > 50)",
       "source": "func buildDelegationChains(t *testing.T) []chainCase {",
@@ -2801,40 +2536,10 @@
     },
     {
       "path": "sdk/go/helpers/gen_delegation_chains_test.go",
-      "rule": "funlen",
-      "message": "Function 'documentedChains' is too long (N > 80)",
-      "source": "func documentedChains(t *testing.T) []chainCase {",
-      "count": 1,
-      "sizes": [
-        181
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_delegation_chains_test.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `TestDelegationChainsReplay` is high (> 15)",
-      "source": "func TestDelegationChainsReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        37
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_delegation_chains_test.go",
       "rule": "gocritic",
       "message": "appendAssign: append result not assigned to the same slice",
       "source": "trustedBoth := append(trusted, chainTrust{Identity: iss, KeyX: base64.RawURLEncoding.EncodeToString(issuer2Pub)})",
       "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/gen_delegation_chains_test.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `TestDelegationChainsReplay` is high (> 10)",
-      "source": "func TestDelegationChainsReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        19
-      ]
     },
     {
       "path": "sdk/go/helpers/gen_delegation_chains_test.go",
@@ -2874,16 +2579,6 @@
       "count": 1,
       "sizes": [
         130
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_delegation_chains_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "Note: \"authentication page, Delegated Sub-Agent example: the legal agent narrows the IAM grant to credit:read for a sub-agent, one hour shorter\",",
-      "count": 1,
-      "sizes": [
-        148
       ]
     },
     {
@@ -2959,6 +2654,56 @@
       "count": 1,
       "sizes": [
         215
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/gen_documented_chains_test.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function TestDelegationChainsReplay is N, max is 10",
+      "source": "func TestDelegationChainsReplay(t *testing.T) {",
+      "count": 1,
+      "sizes": [
+        16
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/gen_documented_chains_test.go",
+      "rule": "funlen",
+      "message": "Function 'documentedChains' is too long (N > 80)",
+      "source": "func documentedChains(t *testing.T) []chainCase {",
+      "count": 1,
+      "sizes": [
+        181
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/gen_documented_chains_test.go",
+      "rule": "gocognit",
+      "message": "cognitive complexity N of func `TestDelegationChainsReplay` is high (> 15)",
+      "source": "func TestDelegationChainsReplay(t *testing.T) {",
+      "count": 1,
+      "sizes": [
+        27
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/gen_documented_chains_test.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `TestDelegationChainsReplay` is high (> 10)",
+      "source": "func TestDelegationChainsReplay(t *testing.T) {",
+      "count": 1,
+      "sizes": [
+        16
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/gen_documented_chains_test.go",
+      "rule": "lll",
+      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
+      "source": "Note: \"authentication page, Delegated Sub-Agent example: the legal agent narrows the IAM grant to credit:read for a sub-agent, one hour shorter\",",
+      "count": 1,
+      "sizes": [
+        148
       ]
     },
     {
@@ -4194,7 +3939,7 @@
       "source": "func TestEveryOtherRefusalIsKept(t *testing.T) {",
       "count": 1,
       "sizes": [
-        95
+        92
       ]
     },
     {
@@ -4518,7 +4263,7 @@
       "source": "func TestContentFetchCorpusReplay(t *testing.T) {",
       "count": 1,
       "sizes": [
-        17
+        16
       ]
     },
     {
@@ -4528,7 +4273,7 @@
       "source": "func TestContentFetchCorpusReplay(t *testing.T) {",
       "count": 1,
       "sizes": [
-        46
+        41
       ]
     },
     {
@@ -4538,7 +4283,7 @@
       "source": "func TestContentFetchCorpusReplay(t *testing.T) {",
       "count": 1,
       "sizes": [
-        17
+        16
       ]
     },
     {
@@ -4566,16 +4311,6 @@
       "rule": "gocognit",
       "message": "cognitive complexity N of func `TestContentFetcher_ARefusalCarriesItsHeaderFields` is high (> 15)",
       "source": "func TestContentFetcher_ARefusalCarriesItsHeaderFields(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        21
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/contentfetch_test.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `TestContentFetcher_EdgeRefusal` is high (> 15)",
-      "source": "func TestContentFetcher_EdgeRefusal(t *testing.T) {",
       "count": 1,
       "sizes": [
         17
@@ -4662,7 +4397,7 @@
       "source": "func TestReadWBADirectoryRefusesARedirect(t *testing.T) {",
       "count": 1,
       "sizes": [
-        23
+        22
       ]
     },
     {
@@ -4832,7 +4567,7 @@
       "source": "func buildRevocationMembershipVector(t *testing.T) revMembershipVector {",
       "count": 1,
       "sizes": [
-        86
+        84
       ]
     },
     {
@@ -4990,16 +4725,6 @@
     },
     {
       "path": "sdk/go/resolvers/wbadirectoryfetcher_test.go",
-      "rule": "funlen",
-      "message": "Function 'TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered' is too long (N > 80)",
-      "source": "func TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        82
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/wbadirectoryfetcher_test.go",
       "rule": "gocognit",
       "message": "cognitive complexity N of func `TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered` is high (> 15)",
       "source": "func TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered(t *testing.T) {",
@@ -5118,13 +4843,6 @@
       "sizes": [
         129
       ]
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "crypto/tls.Dial must not be called. use (*crypto/tls.Dialer).DialContext",
-      "source": "return tls.Dial(network, addr, tlsCfg)",
-      "count": 2
     },
     {
       "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",

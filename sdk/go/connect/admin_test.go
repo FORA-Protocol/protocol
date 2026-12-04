@@ -8,7 +8,6 @@ package connect_test
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"sync"
 	"testing"
@@ -25,6 +24,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -80,16 +80,22 @@ func (o *operatorPlane) ConfirmDomainVerification(
 	return connectrpc.NewResponse(&forav1.DomainVerificationResult{Ver: helpers.ProtocolVersion, KeyId: &keyID}), nil
 }
 
-func serveOperatorPlane(t *testing.T, sig signingFixture, plane *operatorPlane) string {
+func serveOperatorPlane(t *testing.T, sig signingFixture, plane *operatorPlane) *harness.Peer {
 	t.Helper()
 	mux := http.NewServeMux()
 	adminPath, admin := foraadminv1connect.NewAdminServiceHandler(plane)
 	mux.Handle(adminPath, admin)
 	exPath, ex := foraserver.NewExchangeServiceHandler(plane, foraserver.WithKeyResolver(sig.resolver))
 	mux.Handle(exPath, ex)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv.URL
+	return harness.NewPeer(t, harness.Serving(mux))
+}
+
+// signedAdminClient is an admin client of a peer serving plane, trusting it and signing as the
+// Signature-Agent directory agent with sig's key.
+func signedAdminClient(t *testing.T, sig signingFixture, plane *operatorPlane, agent string) *foraconnect.AdminClient {
+	t.Helper()
+	srv := serveOperatorPlane(t, sig, plane)
+	return foraconnect.NewAdminClient(srv.URL, sig.signedOptions(srv, agent)...)
 }
 
 // Every AdminService RPC — enumerated from the compiled descriptor, so a new one
@@ -98,11 +104,7 @@ func serveOperatorPlane(t *testing.T, sig signingFixture, plane *operatorPlane) 
 func TestAdminClient_CoversEveryAdminRPC(t *testing.T) {
 	sig := newSigningFixture(t)
 	plane := &operatorPlane{}
-	client := foraconnect.NewAdminClient(
-		serveOperatorPlane(t, sig, plane),
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-	)
+	client := signedAdminClient(t, sig, plane, harness.AgentDirectory)
 
 	methods := foraadminv1.File_fora_admin_v1_admin_proto.Services().ByName("AdminService").Methods()
 	if methods.Len() == 0 {
@@ -153,11 +155,7 @@ func callByName(
 func TestAdminClient_DomainVerification(t *testing.T) {
 	sig := newSigningFixture(t)
 	plane := &operatorPlane{}
-	client := foraconnect.NewAdminClient(
-		serveOperatorPlane(t, sig, plane),
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-	)
+	client := signedAdminClient(t, sig, plane, harness.AgentDirectory)
 	ctx := context.Background()
 
 	challenge, err := client.RequestDomainVerification(ctx, &forav1.DomainVerificationRequest{

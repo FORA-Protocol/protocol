@@ -19,7 +19,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -94,7 +94,7 @@ func verifyAll(
 // signatures that do not cover each other both verify, each resolved through its
 // own member, and the result carries each signer's directory.
 func TestMultisig_independentSignaturesEachResolveInTheirOwnDirectory(t *testing.T) {
-	agent, broker := newHop(t, vectorio.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
+	agent, broker := newHop(t, harness.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
 	req, body := profileRequest(t, []byte(`{"q":1}`), ""), []byte(`{"q":1}`)
 	signHops(t, req, body, false, agent, broker)
 
@@ -120,7 +120,7 @@ func TestMultisig_independentSignaturesEachResolveInTheirOwnDirectory(t *testing
 // AGENT's member is resolved in the agent's directory, does not find the key there,
 // and the request is refused.
 func TestMultisig_aSignatureIsNotResolvedThroughAnotherMember(t *testing.T) {
-	agent, broker := newHop(t, vectorio.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
+	agent, broker := newHop(t, harness.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
 	body := []byte(`{"q":1}`)
 	req := profileRequest(t, body, "")
 	signHops(t, req, body, false, agent)
@@ -188,7 +188,7 @@ func TestMultisig_coverPreviousCoversTheEarlierSignatureCompletely(t *testing.T)
 // earlier one partially, or name one that is not earlier, is refused before any
 // crypto as ErrBrokenSignatureChain.
 func TestMultisig_incompleteCoverageIsRefused(t *testing.T) {
-	agent, broker := newHop(t, vectorio.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
+	agent, broker := newHop(t, harness.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
 	link := func(name, key string) helpers.CoveredComponent {
 		return helpers.CoveredComponent{Name: name, Params: []helpers.ComponentParam{{Key: "key", Val: key}}}
 	}
@@ -239,7 +239,7 @@ func TestMultisig_incompleteCoverageIsRefused(t *testing.T) {
 // ErrBrokenSignatureChain before any signature is checked, so the edit to
 // Signature-Input that produces it is reported as the coverage it breaks.
 func TestMultisig_coverageMustNameAnEarlierSignature(t *testing.T) {
-	agent, broker := newHop(t, vectorio.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
+	agent, broker := newHop(t, harness.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
 	for _, tc := range []struct{ name, to string }{{"a label not on the request", "sig9"}, {"itself", "sig2"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := []byte(`{"q":8}`)
@@ -274,7 +274,7 @@ func TestMultisig_coverageMustNameAnEarlierSignature(t *testing.T) {
 // TestMultisig_coverageMustPointBackwards: swapping the order of a covering pair
 // puts the covered signature after the one covering it, which is refused.
 func TestMultisig_coverageMustPointBackwards(t *testing.T) {
-	agent, broker := newHop(t, vectorio.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
+	agent, broker := newHop(t, harness.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
 	body := []byte(`{"q":4}`)
 	req := profileRequest(t, body, "")
 	signHops(t, req, body, true, agent, broker)
@@ -331,7 +331,7 @@ func TestMultisig_hopBudgetCountsEverySignature(t *testing.T) {
 // directory and cannot take a second member. A verifier refuses it on a request
 // carrying two signatures, and a forwarder refuses to append to it.
 func TestMultisig_legacyFormOnlyOnASingleSignature(t *testing.T) {
-	agent, broker := newHop(t, vectorio.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
+	agent, broker := newHop(t, harness.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
 	body := []byte(`{"q":6}`)
 	req := profileRequest(t, body, `"`+tAgent+`"`)
 	rawSign(t, req, agent.signer, func(r *helpers.RawSignature) {
@@ -368,7 +368,7 @@ func TestMultisig_legacyFormOnlyOnASingleSignature(t *testing.T) {
 // sigN no signature and no Signature-Agent member uses, and a caller's label that
 // collides is refused.
 func TestAppendSignature_labelsAvoidEveryUsedName(t *testing.T) {
-	agent, broker := newHop(t, vectorio.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
+	agent, broker := newHop(t, harness.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
 	body := []byte(`{"q":7}`)
 	req := profileRequest(t, body, `sig2="https://other.example"`)
 	rawSign(t, req, agent.signer, func(r *helpers.RawSignature) {

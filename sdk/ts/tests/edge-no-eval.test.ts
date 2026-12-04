@@ -13,10 +13,10 @@
 // build and the context come from harness/edge-sandbox.ts, which the Fastly Compute probe shares.
 
 import vm from "node:vm";
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
 import { bundleProbe, sandbox, WORKERS_CONDITIONS, workersGlobals } from "./harness/edge-sandbox.ts";
 import { here } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 // The probe a Worker would run: each reader against a fetch answering one document.
 const PROBE = `
@@ -90,7 +90,7 @@ const buildProbe = (): Promise<string> => bundleProbe(PROBE, WORKERS_CONDITIONS)
 const noEvalContext = (): vm.Context => sandbox(workersGlobals());
 
 describe("the edge entry in a context that refuses code generation from strings", () => {
-	it("refuses eval and new Function, as Workers does", () => {
+	test("refuses eval and new Function, as Workers does", () => {
 		const context = noEvalContext();
 		const refused = vm.runInContext(
 			"(() => { try { new Function('return 1')(); return 'allowed'; } catch (e) { return e.name + ': ' + e.message; } })()",
@@ -99,7 +99,7 @@ describe("the edge entry in a context that refuses code generation from strings"
 		expect(refused).toMatch(/^EvalError: Code generation from strings disallowed/);
 	});
 
-	it("runs every strict reader and the check by name without generating code", async () => {
+	test("runs every strict reader and the check by name without generating code", async () => {
 		const context = noEvalContext();
 		vm.runInContext(await buildProbe(), context);
 		const results = await (context as { probe: () => Promise<Record<string, string>> }).probe();

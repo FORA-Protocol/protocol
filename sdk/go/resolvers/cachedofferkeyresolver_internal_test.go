@@ -8,23 +8,20 @@ package resolvers
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/base64"
 	"fmt"
 	"testing"
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 // oneKeyDirectory returns a fetcher that answers every domain with a directory
 // carrying one window-active key, so a Resolve reaches the cache write.
 func oneKeyDirectory(t *testing.T, now time.Time) OfferDirectoryFetcher {
 	t.Helper()
-	pub, _, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate key: %v", err)
-	}
+	pub := harness.Key(t, "offer-key-cache").Public
 	dir := &forav1.WBAFile{Keys: []*forav1.JsonWebKey{{
 		Kty:       "OKP",
 		Crv:       "Ed25519",

@@ -8,10 +8,10 @@ the order and the wording are part of what must not move; downstream suites matc
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import AGENT, REQUESTER
+from harness.agent import AGENT_HOST, AGENT_REQUESTER_ID
 
 from fora_sdk.core import (
     jcs_acceptance_payload,
@@ -22,9 +22,12 @@ from fora_sdk.core import (
     verify_request_acceptance_jcs,
 )
 
+if TYPE_CHECKING:
+    from harness.agent import Agent
+
 _NAMED = {
-    "requester_id": REQUESTER["id"],
-    "requester_domain": REQUESTER["domain"],
+    "requester_id": AGENT_REQUESTER_ID,
+    "requester_domain": AGENT_HOST,
     "idempotency_key": "idem",
 }
 _UNSIGNED = "cannot accept an unsigned offer (empty offer signature)"
@@ -48,10 +51,10 @@ def _with(**changes: Any) -> dict[str, Any]:
         (_with(offer_sig="sig", requester_id="", requester_domain=""), _NO_ID),
     ],
 )
-def test_the_offer_acceptance_refusals(fields: dict[str, Any], message: str) -> None:
+def test_the_offer_acceptance_refusals(fields: dict[str, Any], message: str, agent: Agent) -> None:
     for call in (
         lambda: jcs_acceptance_payload(**fields),
-        lambda: sign_offer_acceptance_jcs(seed=AGENT.seed, **fields),
+        lambda: sign_offer_acceptance_jcs(seed=agent.keys.seed, **fields),
         lambda: verify_offer_acceptance_jcs(pubkey_b64="AA==", signature_hex="00", **fields),
     ):
         with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
@@ -82,11 +85,11 @@ _ITEM = ("sig", "one.example")
     ],
 )
 def test_the_request_acceptance_refusals(
-    items: list[tuple[str, str]], fields: dict[str, Any], message: str
+    items: list[tuple[str, str]], fields: dict[str, Any], message: str, agent: Agent
 ) -> None:
     for call in (
         lambda: jcs_request_acceptance_payload(items=items, **fields),
-        lambda: sign_request_acceptance_jcs(seed=AGENT.seed, items=items, **fields),
+        lambda: sign_request_acceptance_jcs(seed=agent.keys.seed, items=items, **fields),
     ):
         with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
             call()

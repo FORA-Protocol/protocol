@@ -21,14 +21,14 @@ PRESERVED = ["007.50", "19.90", "0.0001234", "0", "", "100", "0.10"]
 
 
 @pytest.mark.parametrize("value", PRESERVED)
-def test_cost_amount_roundtrips_byte_exact(value):
+def test_cost_amount_roundtrips_byte_exact(value: str) -> None:
     model = Cost.model_validate({"amount": value, "currency": "USD"})
     assert model.model_dump()["amount"] == value
     assert f'"amount":"{value}"' in model.model_dump_json()
 
 
 @pytest.mark.parametrize("value", PRESERVED)
-def test_pricing_rate_roundtrips_byte_exact(value):
+def test_pricing_rate_roundtrips_byte_exact(value: str) -> None:
     model = Pricing.model_validate({"model": "PRICING_MODEL_PER_UNIT", "rate": value})
     assert model.model_dump()["rate"] == value
     assert f'"rate":"{value}"' in model.model_dump_json()

@@ -1,6 +1,6 @@
 """Carrying a baseline entry to the identity its finding has after its code moved.
 
-A finding's identity names its file (formats.Finding), so a finding whose code
+A finding's identity names its file (format_model.Finding), so a finding whose code
 moved to another file reads as a new finding, and its old entry as one that no
 longer occurs. `carry` restates what a reference baseline allows in the
 identities another state has now, by these rules, none of which lets the count of
@@ -48,12 +48,12 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from baseline import State, describe, partition
-from formats import CLONE_FRAGMENT
+from scan_formats import CLONE_FRAGMENT
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Hashable, Mapping
 
-    from formats import Finding
+    from format_model import Finding
 
     MoveKey = Callable[[Finding], Hashable | None]
     # (badness, finding) pairs: a size as State holds it, and the finding it is of.
@@ -95,12 +95,12 @@ def clone_move_key(f: Finding) -> tuple[str, str] | None:
     A clone names both its files, so moving a copy to another file changes the
     clone's path or its message, and its entry moves to the clone jscpd reports
     with the same hash. jscpd reports the same hash only while it gives the same
-    fragment (formats.parse_jscpd): a move that changes the order it reads the two
+    fragment (scan_formats.parse_jscpd): a move that changes the order it reads the two
     files in, or the token after the copy, gives a new hash, and nothing carries
     the entry.
     """
     m = CLONE_FRAGMENT.search(f.message)
-    return (f.rule, m["digest"]) if m else None
+    return (f.rule, str(m["digest"])) if m else None
 
 
 # The Policy of each format that does not carry by the default, by its --format name.
@@ -231,7 +231,8 @@ def _match(ref: State, now: State, allowed: State) -> tuple[Unmatched, Unmatched
     The reference's leftover entries are spare, and the findings now that it does
     not hold at their identity need one.
     """
-    spare, need = {}, {}
+    spare: Unmatched = {}
+    need: Unmatched = {}
     for f, n in ref.counts.items():
         kept = min(n, now.counts.get(f, 0))
         sizes = ref.sizes_of(f)
@@ -296,7 +297,7 @@ def _moved(
     for f, sizes in need.items():
         if (key := move_key(f)) is not None:
             wanted[key] += [(s, f) for s in sizes]
-    carried = []
+    carried: list[Carried] = []
     for key in sorted(wanted, key=repr):
         carried += _pair(offered.get(key, []), wanted[key], allowed, ref)
     return carried

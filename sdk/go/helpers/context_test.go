@@ -2,17 +2,17 @@ package helpers_test
 
 import (
 	"context"
-	"crypto/ed25519"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 // The pure context slot and its accessors over verified signatures. L1 has no
 // middleware, so these tests serve no HTTP request.
 
-func ctxVerified(keyID, label string) helpers.VerifiedRequest {
-	pub, _, _ := ed25519.GenerateKey(nil)
+func ctxVerified(tb testing.TB, keyID, label string) helpers.VerifiedRequest {
+	_, pub := harness.Key(tb, "helpers/ctxVerified/"+keyID).Pair()
 	return helpers.VerifiedRequest{
 		KeyID:     keyID,
 		Algorithm: helpers.AlgEd25519,
@@ -31,7 +31,7 @@ func TestAllSignaturesFromContext_NilContext(t *testing.T) {
 }
 
 func TestAllSignaturesFromContext_SingleSignature(t *testing.T) {
-	v := ctxVerified("key1", "sig1")
+	v := ctxVerified(t, "key1", "sig1")
 	ctx := helpers.NewMultisigContext(context.Background(), []helpers.VerifiedRequest{v})
 	sigs := helpers.AllSignaturesFromContext(ctx)
 	if len(sigs) != 1 {
@@ -43,8 +43,8 @@ func TestAllSignaturesFromContext_SingleSignature(t *testing.T) {
 }
 
 func TestAllSignaturesFromContext_MultipleSignatures(t *testing.T) {
-	v1 := ctxVerified("key1", "sig1")
-	v2 := ctxVerified("key2", "sig2")
+	v1 := ctxVerified(t, "key1", "sig1")
+	v2 := ctxVerified(t, "key2", "sig2")
 	ctx := helpers.NewMultisigContext(context.Background(), []helpers.VerifiedRequest{v1, v2})
 	sigs := helpers.AllSignaturesFromContext(ctx)
 	if len(sigs) != 2 {
@@ -56,7 +56,7 @@ func TestAllSignaturesFromContext_MultipleSignatures(t *testing.T) {
 }
 
 func TestFromContext_BackwardCompatWithMultisig(t *testing.T) {
-	v := ctxVerified("key1", "sig1")
+	v := ctxVerified(t, "key1", "sig1")
 	ctx := helpers.NewMultisigContext(context.Background(), []helpers.VerifiedRequest{v})
 	sig := helpers.FromContext(ctx)
 	if sig == nil || sig.KeyID != "key1" {
@@ -65,7 +65,7 @@ func TestFromContext_BackwardCompatWithMultisig(t *testing.T) {
 }
 
 func TestFromContext_BackwardCompatWithSingleSlot(t *testing.T) {
-	v := ctxVerified("key1", "sig1")
+	v := ctxVerified(t, "key1", "sig1")
 	ctx := helpers.NewContext(context.Background(), &v)
 	sig := helpers.FromContext(ctx)
 	if sig == nil || sig.KeyID != "key1" {

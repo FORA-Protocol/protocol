@@ -2,11 +2,8 @@ package connect_test
 
 import (
 	"context"
-	"crypto/ed25519"
 	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
@@ -14,9 +11,10 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
-	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -68,19 +66,9 @@ func TestDiscover_KeepsPerURIGroupsAndReasons(t *testing.T) {
 			RestrictionFilters: []forav1.RestrictionKind{forav1.RestrictionKind_RESTRICTION_KIND_GEOGRAPHY},
 		},
 	}})
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithOfferKey(offers.exchangePub),
-	)
+	client := sig.agentClient(srv, foraconnect.WithOfferKey(offers.exchangePub))
 
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
+	res := discoverAll(t, client)
 	if len(res.Groups) != 3 {
 		t.Fatalf("want a group per requested URI, got %d", len(res.Groups))
 	}
@@ -113,19 +101,9 @@ func TestDiscover_GroupsWinOverTheFlatMirrorWithoutDoubleCounting(t *testing.T) 
 		groups: []*forav1.OfferGroup{{Uri: "https://site.test/a", Offers: []*forav1.Offer{offers.good}}},
 		flat:   []*forav1.Offer{offers.good}, // the same offer, mirrored
 	})
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithOfferKey(offers.exchangePub),
-	)
+	client := sig.agentClient(srv, foraconnect.WithOfferKey(offers.exchangePub))
 
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
+	res := discoverAll(t, client)
 	if n := len(res.Verified()); n != 1 {
 		t.Fatalf("the mirrored offer must be counted once, got %d", n)
 	}
@@ -141,14 +119,7 @@ func TestDiscover_FlatFallback(t *testing.T) {
 	sig := newSigningFixture(t)
 	offers := newOfferFixture(t)
 	srv := serveExchange(t, sig, &groupExchange{flat: []*forav1.Offer{offers.good}})
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithOfferKey(offers.exchangePub),
-	)
+	client := sig.agentClient(srv, foraconnect.WithOfferKey(offers.exchangePub))
 
 	single, err := client.Discover(context.Background(),
 		&forav1.ResourceQuery{Uris: []string{"https://site.test/a"}})
@@ -185,30 +156,27 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 	// One key signs the transport, the acceptance and any later fetch proof — the
 	// protocol carries a single agent identity, so the test uses a single key and
 	// verifies the acceptance against its public half.
-	client := sig.agentClient(srv.URL, foraconnect.WithOfferKey(offers.exchangePub))
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
+	client := sig.agentClient(srv, foraconnect.WithOfferKey(offers.exchangePub))
+	res := discoverAll(t, client)
 	verified := res.Verified()[0]
 
 	execOrigin := &recordingExecute{}
 	execSrv := serveExchange(t, sig, execOrigin)
-	execClient := sig.agentClient(execSrv.URL)
-	if _, err = execClient.Execute(context.Background(), verified,
+	execClient := sig.agentClient(execSrv)
+	if _, err := execClient.Execute(context.Background(), verified,
 		foraconnect.WithIdempotencyKey("pinned-key")); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 
 	got := execOrigin.req
-	if got.GetRequester().GetId() != vectorio.Requester().GetId() {
+	if got.GetRequester().GetId() != harness.Requester().GetId() {
 		t.Errorf("requester = %+v, want the configured identity", got.GetRequester())
 	}
 	item := got.GetItems()[0]
 	if item.GetAgentAcceptance().GetSignatureAlgorithm() != helpers.AcceptanceSignatureAlgorithm {
 		t.Errorf("acceptance algorithm = %q", item.GetAgentAcceptance().GetSignatureAlgorithm())
 	}
-	if err = helpers.VerifyOfferAcceptance(
+	if err := helpers.VerifyOfferAcceptance(
 		item.GetOffer(), got.GetRequester(), got.GetIdempotencyKey(),
 		item.GetAgentAcceptance().GetSignature(), sig.pub,
 	); err != nil {
@@ -221,7 +189,7 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 	if ra.GetSignatureAlgorithm() != helpers.AcceptanceSignatureAlgorithm {
 		t.Errorf("request-acceptance algorithm = %q", ra.GetSignatureAlgorithm())
 	}
-	if _, err = helpers.VerifyRequestAcceptanceProjection(got, ra, vectorio.ExchangeHost, sig.pub); err != nil {
+	if _, err := helpers.VerifyRequestAcceptanceProjection(got, ra, vectorio.ExchangeHost, sig.pub); err != nil {
 		t.Errorf("the request acceptance an Exchange would check does not verify: %v", err)
 	}
 }
@@ -234,15 +202,12 @@ func TestExecute_SkipsRequestAcceptanceWhenTheOfferNamesNoExchange(t *testing.T)
 	origin := &recordingExecute{}
 	srv := serveExchange(t, sig, origin)
 
-	_, exchangePriv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	exchangePriv := harness.Key(t, "exchange-offer-without-exchange").Private
 	offer := sampleOffer("offer-no-exchange")
 	offer.Exchange = ""
 	offer = signOffer(t, exchangePriv, offer)
 
-	client := sig.agentClient(srv.URL)
+	client := sig.agentClient(srv)
 	if _, err := client.Execute(context.Background(),
 		core.RejectedOffer{Offer: offer}.Unsafe()); err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -259,27 +224,12 @@ func TestExecute_SkipsRequestAcceptanceWhenTheOfferNamesNoExchange(t *testing.T)
 func TestBrokerResolve_SplitsThroughTheSameVerifier(t *testing.T) {
 	sig := newSigningFixture(t)
 	offers := newOfferFixture(t)
-	path, h := foraserver.NewBrokerServiceHandler(
-		&stubBroker{groups: []*forav1.OfferGroup{{
-			Uri:    "https://site.test/a",
-			Offers: []*forav1.Offer{offers.good, offers.doctored},
-		}}},
-		foraserver.WithKeyResolver(sig.resolver),
-	)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	srv := serveBroker(t, sig, &stubBroker{groups: []*forav1.OfferGroup{{
+		Uri:    "https://site.test/a",
+		Offers: []*forav1.Offer{offers.good, offers.doctored},
+	}}})
 
-	broker := foraconnect.NewBrokerClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithOfferKey(offers.exchangePub),
-		foraconnect.WithRequester(vectorio.Requester()),
-	)
+	broker := brokerClient(srv, sig, foraconnect.WithOfferKey(offers.exchangePub))
 	res, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
 	if err != nil {
@@ -300,21 +250,9 @@ func TestBrokerResolve_SplitsThroughTheSameVerifier(t *testing.T) {
 // never an error.
 func TestBrokerResolve_WholeCallRefusalIsAnAnswer(t *testing.T) {
 	sig := newSigningFixture(t)
-	path, h := foraserver.NewBrokerServiceHandler(
-		&stubBroker{absence: absenceReason(forav1.OfferAbsenceReason_OFFER_ABSENCE_REASON_NOT_AUTHORIZED)},
-		foraserver.WithKeyResolver(sig.resolver),
-	)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	broker := foraconnect.NewBrokerClient(
-		srv.URL,
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(vectorio.Requester()),
-	)
+	srv := serveBroker(t, sig,
+		&stubBroker{absence: absenceReason(forav1.OfferAbsenceReason_OFFER_ABSENCE_REASON_NOT_AUTHORIZED)})
+	broker := brokerClient(srv, sig)
 	res, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
 	if err != nil {
@@ -336,22 +274,14 @@ func TestBrokerResolve_WholeCallRefusalIsAnAnswer(t *testing.T) {
 // whole check could be deleted with every test still green.
 func TestBrokerResolve_RefusesARequesterlessRequestLocally(t *testing.T) {
 	sig := newSigningFixture(t)
-	var hits atomic.Int64
-	path, h := foraserver.NewBrokerServiceHandler(
-		&stubBroker{}, foraserver.WithKeyResolver(sig.resolver))
-	mux := http.NewServeMux()
-	mux.Handle(path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
-		h.ServeHTTP(w, r)
-	}))
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	srv := serveBroker(t, sig, &stubBroker{})
 
 	// Every option the face uses EXCEPT WithRequester.
 	broker := foraconnect.NewBrokerClient(
 		srv.URL,
+		foraconnect.WithRootCAs(srv.Trust),
 		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(harness.AgentDirectory),
 	)
 	_, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
@@ -361,8 +291,8 @@ func TestBrokerResolve_RefusesARequesterlessRequestLocally(t *testing.T) {
 	if !strings.Contains(err.Error(), "WithRequester") {
 		t.Errorf("the refusal must name the remedy, got %q", err)
 	}
-	if n := hits.Load(); n != 0 {
-		t.Errorf("the Broker was contacted %d time(s); this refusal must be local", n)
+	if n := srv.Connections(); n != 0 {
+		t.Errorf("the Broker accepted %d connection(s); this refusal must be local", n)
 	}
 }
 
@@ -373,33 +303,24 @@ func TestBrokerResolve_RefusesARequesterlessRequestLocally(t *testing.T) {
 // crossHost serves a manifest advertising SOMEONE ELSE's origin — the case the
 // same-host check exists to refuse.
 //
-// The advertised name is a foreign hostname rather than another loopback server:
-// anchoring compares hostnames, and every httptest server shares 127.0.0.1, so
-// two local servers are the same host by the rule under test. A refusal must be
-// driven by a genuinely different NAME, which is also the production shape.
-func crossHost(t *testing.T) string {
+// The advertised name is a foreign hostname rather than a second peer of the cast:
+// anchoring compares hostnames, so a refusal must be driven by a genuinely different
+// NAME, which is also the production shape.
+func crossHost(t *testing.T) *stack.Exchange {
 	t.Helper()
-	domain, _ := loopbackManifestServerWith(t, http.NotFoundHandler(), func() map[string]any {
-		return map[string]any{"endpoint": "http://evil.invalid/v1"}
-	})
-	return domain
+	ex := stack.NewExchange(t)
+	ex.ManifestMembers(func() map[string]any { return map[string]any{"endpoint": "https://evil.invalid/v1"} })
+	return ex
 }
 
 func TestReportUsage_RoutesThroughTheIssuingExchangesOwnManifest(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &groupExchange{}
-	domain, wkHits := selfAdvertisingExchange(t, sig, origin)
-
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	ex := selfAdvertisingExchange(t, sig, origin)
+	client := sig.agentClient(ex.Peer)
 
 	report := &forav1.UsageReport{
-		Exchange:      domain,
+		Exchange:      ex.Host,
 		TransactionId: "txn-1",
 		Usage:         &forav1.Usage{Function: []string{"ai-input"}},
 	}
@@ -424,7 +345,7 @@ func TestReportUsage_RoutesThroughTheIssuingExchangesOwnManifest(t *testing.T) {
 	if _, err = client.ReportUsage(context.Background(), report); err != nil {
 		t.Fatalf("second ReportUsage: %v", err)
 	}
-	if n := wkHits.Load(); n != 1 {
+	if n := ex.ManifestHits(); n != 1 {
 		t.Errorf("well-known fetched %d times, want it cached per host", n)
 	}
 }
@@ -432,6 +353,7 @@ func TestReportUsage_RoutesThroughTheIssuingExchangesOwnManifest(t *testing.T) {
 // Every routing refusal happens before anything is sent, and says so: a caller
 // must be able to tell "we refused to dial it" from "it did not answer".
 func TestReportUsage_RefusesUnroutableAddressesWithoutSending(t *testing.T) {
+	cross := crossHost(t)
 	tests := map[string]string{
 		"no exchange on the report": "",
 		"scheme is not a bare host": "https://exchange.test",
@@ -439,11 +361,12 @@ func TestReportUsage_RefusesUnroutableAddressesWithoutSending(t *testing.T) {
 		"query is not a bare host":  "exchange.test?x=1",
 		"trailing colon":            "exchange.test:",
 		// A manifest advertising an unrelated host — the case anchoring exists for.
-		"endpoint on another host": crossHost(t),
+		"endpoint on another host": cross.Host,
 	}
 	for name, domain := range tests {
 		t.Run(name, func(t *testing.T) {
-			err := reportUsage(context.Background(), t, &forav1.UsageReport{Exchange: domain, TransactionId: "txn-1"})
+			err := reportUsage(context.Background(), t,
+				&forav1.UsageReport{Exchange: domain, TransactionId: "txn-1"}, foraconnect.WithRootCAs(cross.Trust))
 			if err == nil {
 				t.Fatal("expected a refusal")
 			}
@@ -459,20 +382,13 @@ func TestReportUsage_RefusesUnroutableAddressesWithoutSending(t *testing.T) {
 func TestDispute_RoutesLikeAReportAndStampsTheEnvelope(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &groupExchange{}
-	domain, _ := selfAdvertisingExchange(t, sig, origin)
-
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	ex := selfAdvertisingExchange(t, sig, origin)
+	client := sig.agentClient(ex.Peer)
 
 	req := &forav1.DisputeRequest{
 		TransactionId: "txn-1",
 		ReportId:      "report-1",
-		Exchange:      domain,
+		Exchange:      ex.Host,
 		Reason:        forav1.DisputeReason_DISPUTE_REASON_DELIVERY_FAILED,
 	}
 	resp, err := client.Dispute(context.Background(), req,
@@ -500,13 +416,8 @@ func TestDispute_RoutesLikeAReportAndStampsTheEnvelope(t *testing.T) {
 // is signed or sent, the same shape ReportUsage has.
 func TestDispute_RefusesWhatItCannotRoute(t *testing.T) {
 	sig := newSigningFixture(t)
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := foraconnect.NewClient("https://home.invalid",
+		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(harness.AgentDirectory))
 
 	for name, req := range map[string]*forav1.DisputeRequest{
 		"an unroutable address": {TransactionId: "txn-1", Exchange: "https://exchange.test"},
@@ -526,26 +437,15 @@ func TestDispute_RefusesWhatItCannotRoute(t *testing.T) {
 func TestFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {
 	sig := newSigningFixture(t)
 
-	var sawProof atomic.Bool
-	content := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get(helpers.AgentKeyHeader) != "" && r.Header.Get("Signature") != "" {
-			sawProof.Store(true)
+	content := harness.NewPeer(t, harness.Named("publisher"))
+	content.AnswerFunc(func(req harness.Request) harness.Answer {
+		if strings.Contains(req.RawQuery, "refuse=1") {
+			return harness.Bytes([]byte(`{"reason":"pop_expired"}`)).WithStatus(http.StatusForbidden)
 		}
-		if r.URL.Query().Get("refuse") == "1" {
-			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"reason":"pop_expired"}`))
-			return
-		}
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte("licensed bytes"))
-	}))
-	defer content.Close()
+		return harness.Bytes([]byte("licensed bytes")).WithHeader("Content-Type", "text/plain")
+	})
 
-	client := foraconnect.NewClient("http://home.invalid",
-		append(allowLoopback(t),
-			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-			foraconnect.WithAgentKey(sig.pub),
-		)...)
+	client := sig.fetchClient(content)
 
 	got, err := client.Fetch(context.Background(), content.URL+"/doc?agent_id=tp")
 	if err != nil {
@@ -554,7 +454,10 @@ func TestFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {
 	if string(got.Body) != "licensed bytes" || got.MIMEType != "text/plain" {
 		t.Errorf("content = %+v", got)
 	}
-	if !sawProof.Load() {
+	first := content.Only(t)
+	_, keyed := first.Header(helpers.AgentKeyHeader)
+	_, signed := first.Header("Signature")
+	if !keyed || !signed {
 		t.Error("the fetch presented no proof of possession")
 	}
 
@@ -585,15 +488,10 @@ func TestFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {
 // cannot fetch, and says so rather than presenting a proof the edge will refuse.
 func TestFetch_RefusesWithoutTheAgentPublicKey(t *testing.T) {
 	sig := newSigningFixture(t)
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := foraconnect.NewClient("https://home.invalid",
+		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(harness.AgentDirectory))
 
-	_, err := client.Fetch(context.Background(), "http://cdn.invalid/doc")
+	_, err := client.Fetch(context.Background(), "https://cdn.invalid/doc")
 	wantCallError(t, err, foraconnect.CallNotSignable)
 }
 
@@ -609,17 +507,11 @@ func TestWithSignatureAgent_ReachesTheWireCovered(t *testing.T) {
 	const dir = "https://agent.example"
 	sig := newSigningFixture(t)
 
-	var gotAgent, gotSigInput string
-	exchange := verifyingExchange(sig, &groupExchange{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAgent, gotSigInput = r.Header.Get("Signature-Agent"), r.Header.Get("Signature-Input")
-		exchange.ServeHTTP(w, r)
-	}))
-	defer srv.Close()
+	srv := serveExchange(t, sig, &groupExchange{})
 
-	client := foraconnect.NewClient(srv.URL,
+	client := foraconnect.NewClient(srv.URL, foraconnect.WithRootCAs(srv.Trust),
 		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(dir),
-		foraconnect.WithRequester(vectorio.Requester()))
+		foraconnect.WithRequester(harness.Requester()))
 
 	// The call must SUCCEED: the header participates in the signature, so a value
 	// that reached the wire without being covered correctly would fail here.
@@ -628,6 +520,9 @@ func TestWithSignatureAgent_ReachesTheWireCovered(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
+	req := srv.Only(t)
+	gotAgent, _ := req.Header("Signature-Agent")
+	gotSigInput, _ := req.Header("Signature-Input")
 	if want := `sig1="` + resolvers.WBADirectoryURL("https", "agent.example") + `"`; gotAgent != want {
 		t.Errorf("Signature-Agent = %q, want %q", gotAgent, want)
 	}
@@ -645,24 +540,14 @@ func TestWithSignatureAgent_BrokerClientStampsItToo(t *testing.T) {
 	const dir = "https://agent.example"
 	sig := newSigningFixture(t)
 
-	var gotAgent string
-	path, h := foraserver.NewBrokerServiceHandler(
-		&stubBroker{}, foraserver.WithKeyResolver(sig.resolver))
-	mux := http.NewServeMux()
-	mux.Handle(path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAgent = r.Header.Get("Signature-Agent")
-		h.ServeHTTP(w, r)
-	}))
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	srv := serveBroker(t, sig, &stubBroker{})
 
-	broker := foraconnect.NewBrokerClient(srv.URL,
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(dir),
-		foraconnect.WithRequester(vectorio.Requester()))
+	broker := brokerClient(srv, sig, foraconnect.WithSignatureAgent(dir))
 	if _, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion}); err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
+	gotAgent, _ := srv.Only(t).Header("Signature-Agent")
 	if want := `sig1="` + resolvers.WBADirectoryURL("https", "agent.example") + `"`; gotAgent != want {
 		t.Errorf("Signature-Agent = %q, want %q", gotAgent, want)
 	}
@@ -679,24 +564,13 @@ func TestWithSignatureAgent_BrokerClientStampsItToo(t *testing.T) {
 func TestFetch_CarriesTheClientsCorrelationID(t *testing.T) {
 	sig := newSigningFixture(t)
 
-	var got string
-	content := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get(helpers.RequestIDHeader)
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte("licensed bytes"))
-	}))
-	defer content.Close()
+	content := harness.NewPeer(t, harness.Named("publisher"))
+	content.Answer(harness.Bytes([]byte("licensed bytes")).WithHeader("Content-Type", "text/plain"))
 
-	client := foraconnect.NewClient("http://home.invalid",
-		append(allowLoopback(t),
-			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-			foraconnect.WithAgentKey(sig.pub),
-			foraconnect.WithRequestIDFunc(func() string { return "req-from-the-caller" }),
-		)...)
+	client := sig.fetchClient(content,
+		foraconnect.WithRequestIDFunc(func() string { return "req-from-the-caller" }))
 
-	if _, err := client.Fetch(context.Background(), content.URL+"/doc?agent_id=tp"); err != nil {
-		t.Fatalf("Fetch: %v", err)
-	}
+	got := fetchedRequestID(t, client, content)
 	if got != "req-from-the-caller" {
 		t.Errorf("%s = %q, want the client's own mint", helpers.RequestIDHeader, got)
 	}
@@ -708,26 +582,12 @@ func TestFetch_CarriesTheClientsCorrelationID(t *testing.T) {
 func TestFetch_CorrelatesEvenWithNoMintConfigured(t *testing.T) {
 	sig := newSigningFixture(t)
 
-	var got string
-	content := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get(helpers.RequestIDHeader)
-		_, _ = w.Write([]byte("bytes"))
-	}))
-	defer content.Close()
+	content := harness.NewPeer(t, harness.Named("publisher"))
+	content.Answer(harness.Bytes([]byte("bytes")))
 
-	client := foraconnect.NewClient("http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(
-				sig.signer,
-			),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-			foraconnect.WithAgentKey(sig.pub),
-		)...)
+	client := sig.fetchClient(content)
 
-	if _, err := client.Fetch(context.Background(), content.URL+"/doc?agent_id=tp"); err != nil {
-		t.Fatalf("Fetch: %v", err)
-	}
+	got := fetchedRequestID(t, client, content)
 	if got == "" {
 		t.Errorf("%s is empty; the client must fall back to the default mint", helpers.RequestIDHeader)
 	}

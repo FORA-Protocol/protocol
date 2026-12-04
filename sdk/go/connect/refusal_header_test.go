@@ -12,15 +12,14 @@ package connect_test
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -196,15 +195,9 @@ func TestEveryRPCFaceCarriesARefusalsHeaderFields(t *testing.T) {
 
 // TestTheOfferDerivedLegCarriesARefusalsHeaderFields covers the leg a usage report
 // takes: an Exchange the offer named, resolved from its own manifest, over the
-// guarded transport. Not parallel: the loopback posture is set in the environment.
+// guarded transport.
 func TestTheOfferDerivedLegCarriesARefusalsHeaderFields(t *testing.T) {
-	domain, _ := loopbackManifestServer(t,
-		refusalHandler(http.StatusUnauthorized, "application/json", unauthenticatedEnvelope, acceptSignatureLine))
-	err := reportUsage(context.Background(), t, &forav1.UsageReport{
-		Exchange:      domain,
-		TransactionId: "txn-1",
-		Usage:         &forav1.Usage{Function: []string{"ai-input"}},
-	})
+	err := reportUsageToAnswering(t, unauthenticated.answer())
 	wantSignatureAsked(t, err)
 }
 
@@ -216,7 +209,7 @@ func TestTheSDKsOwnServerRefusalIsReadable(t *testing.T) {
 	sig := newSigningFixture(t)
 	srv := serveExchange(t, sig, &stubExchange{})
 
-	err := discoverError(context.Background(), srv.URL)
+	err := discoverError(context.Background(), srv)
 	wantCallError(t, err, foraconnect.CallRefused)
 	wantSignatureAsked(t, err)
 }
@@ -224,17 +217,12 @@ func TestTheSDKsOwnServerRefusalIsReadable(t *testing.T) {
 // TestTheDeliveryFetchCarriesTheEdgesRefusalFields covers the content leg: a refused
 // proof is answered with the Accept-Signature that asks for the right one, a 403
 // carries the discovery headers helpers.ParseDiscoveryHint reads, and a redirect
-// carries nothing. Not parallel: the loopback posture is set in the environment.
+// carries nothing.
 func TestTheDeliveryFetchCarriesTheEdgesRefusalFields(t *testing.T) {
 	sig := newSigningFixture(t)
-	client := foraconnect.NewClient("http://home.invalid",
-		append(allowLoopback(t),
-			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-			foraconnect.WithAgentKey(sig.pub),
-		)...)
-	fetch := func(t *testing.T, srv *httptest.Server) *foraconnect.CallError {
+	fetch := func(t *testing.T, srv *harness.Peer) *foraconnect.CallError {
 		t.Helper()
-		_, err := client.Fetch(context.Background(), srv.URL+"/doc?agent_id=tp")
+		_, err := sig.fetchClient(srv).Fetch(context.Background(), srv.URL+"/doc?agent_id=tp")
 		return callErrorFrom(t, err)
 	}
 

@@ -19,6 +19,11 @@ export function bytesToHex(bytes: Uint8Array): string {
 	return out;
 }
 
+/** The SHA-256 digest of `bytes`. */
+export async function sha256Bytes(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+	return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+}
+
 /** The sha256 digest of `text`, spelled `sha256:<hex>` as License.uri_digest carries it. */
 export async function sha256Digest(text: string): Promise<string> {
 	return `sha256:${bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", utf8Bytes(text))))}`;
@@ -84,4 +89,57 @@ export function bytesEqual(a: Uint8Array | undefined, b: Uint8Array | undefined)
 	if (a.length !== b.length) return false;
 	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
 	return true;
+}
+
+/** An Ed25519 key a test signs with or verifies against (ADR-005 `keys`): the identity, the
+ * names the vocabulary gives its halves, its public JWK and the signer options a client
+ * takes. */
+export interface KeyPair extends Ed25519Identity {
+	/** The name the key was seeded from, or the seed's hex for `keys.fromSeed`. */
+	name: string;
+	private: CryptoKey;
+	public: CryptoKey;
+	jwk: JsonWebKey;
+	/** The 32-byte seed the key derives from, for a signer that takes the private JWK. */
+	seed: Uint8Array<ArrayBuffer>;
+	/** The `signer` option of a client or a signing transport, signing under `keyid`. */
+	signer(keyid: string): { privKey: CryptoKey; keyid: string };
+	/** The raw Ed25519 signature over `data`. */
+	sign(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>>;
+}
+
+async function keyPairOf(name: string, id: Ed25519Identity, seed: Uint8Array<ArrayBuffer>): Promise<KeyPair> {
+	return {
+		...id,
+		name,
+		seed,
+		private: id.keyPair.privateKey,
+		public: id.keyPair.publicKey,
+		jwk: await crypto.subtle.exportKey("jwk", id.keyPair.publicKey),
+		signer: (keyid) => ({ privKey: id.keyPair.privateKey, keyid }),
+		sign: async (data) => new Uint8Array(await crypto.subtle.sign("Ed25519", id.keyPair.privateKey, data)),
+	};
+}
+
+const named = new Map<string, Promise<KeyPair>>();
+
+/** The key `name` seeds: its seed is the SHA-256 of the name, so two names never share a
+ * key. Cached for the run. */
+export function namedKey(name: string): Promise<KeyPair> {
+	let key = named.get(name);
+	if (key === undefined) {
+		key = crypto.subtle.digest("SHA-256", utf8Bytes(name)).then((seed) => seedKey(name, new Uint8Array(seed)));
+		named.set(name, key);
+	}
+	return key;
+}
+
+async function seedKey(name: string, seed: Uint8Array): Promise<KeyPair> {
+	return keyPairOf(name, await ed25519Identity(seed), new Uint8Array(seed));
+}
+
+/** The key a 32-byte Ed25519 seed (hex) derives: the one place a seed becomes a key. A
+ * corpus row that pins a key uses it. */
+export async function keyFromSeed(seedHex: string): Promise<KeyPair> {
+	return keyPairOf(seedHex, await ed25519Identity(seedHex), hexToBytes(seedHex));
 }

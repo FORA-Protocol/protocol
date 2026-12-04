@@ -6,13 +6,15 @@ package resolvers_test
 
 import (
 	"crypto/ed25519"
+	"crypto/x509"
 	"encoding/base64"
 	"testing"
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // wbaAnchor is the reference instant all tests use, chosen well within the
@@ -26,7 +28,7 @@ var wbaAnchor = time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 func newSigningKey(seed string, notBefore, notAfter time.Time) (ed25519.PrivateKey, *forav1.JsonWebKey) {
 	raw := make([]byte, ed25519.SeedSize)
 	copy(raw, []byte(seed))
-	priv, pub := vectorio.KeyFromSeed(raw)
+	priv, pub := harness.KeyFromSeedBytes(raw).Pair()
 	registerDirectoryKey(priv)
 	jwk := &forav1.JsonWebKey{
 		Kty:       "OKP",
@@ -41,8 +43,24 @@ func newSigningKey(seed string, notBefore, notAfter time.Time) (ed25519.PrivateK
 }
 
 // mustThumbprint is the RFC 7638 thumbprint of pub, the SDK's (helpers.Thumbprint),
-// through vectorio.Thumbprint, which fails the test on error.
+// through stack.Thumbprint, which fails the test on error.
 func mustThumbprint(t *testing.T, pub ed25519.PublicKey) string {
 	t.Helper()
-	return vectorio.Thumbprint(t, helpers.Thumbprint, pub)
+	return stack.Thumbprint(t, harness.KeyPair{Public: pub})
+}
+
+// wbaResolver builds the key resolver every WBA test starts from: it trusts the
+// trusted roots and reads the clock as wbaAnchor.
+func wbaResolver(trust *x509.CertPool) *resolvers.WBAKeyResolver {
+	return wbaResolverTTL(trust, 0, func() time.Time { return wbaAnchor })
+}
+
+// wbaResolverTTL is wbaResolver with its own directory cache TTL and clock; a zero
+// ttl keeps the SDK's default.
+func wbaResolverTTL(trust *x509.CertPool, ttl time.Duration, now func() time.Time) *resolvers.WBAKeyResolver {
+	return resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
+		RootCAs: trust,
+		TTL:     ttl,
+		Now:     now,
+	})
 }

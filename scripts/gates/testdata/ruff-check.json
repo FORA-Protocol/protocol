@@ -128,6 +128,82 @@
   },
   {
     "cell": null,
+    "code": "ANN201",
+    "end_location": {
+      "column": 14,
+      "row": 18
+    },
+    "filename": "{root}/scripts/zz_planted.py",
+    "fix": null,
+    "location": {
+      "column": 5,
+      "row": 18
+    },
+    "message": "Missing return type annotation for public function `untyped_a`",
+    "name": "missing-return-type-undocumented-public-function",
+    "noqa_row": 18,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/missing-return-type-undocumented-public-function"
+  },
+  {
+    "cell": null,
+    "code": "ANN001",
+    "end_location": {
+      "column": 16,
+      "row": 18
+    },
+    "filename": "{root}/scripts/zz_planted.py",
+    "fix": null,
+    "location": {
+      "column": 15,
+      "row": 18
+    },
+    "message": "Missing type annotation for function argument `x`",
+    "name": "missing-type-function-argument",
+    "noqa_row": 18,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/missing-type-function-argument"
+  },
+  {
+    "cell": null,
+    "code": "ANN201",
+    "end_location": {
+      "column": 14,
+      "row": 22
+    },
+    "filename": "{root}/scripts/zz_planted.py",
+    "fix": null,
+    "location": {
+      "column": 5,
+      "row": 22
+    },
+    "message": "Missing return type annotation for public function `untyped_b`",
+    "name": "missing-return-type-undocumented-public-function",
+    "noqa_row": 22,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/missing-return-type-undocumented-public-function"
+  },
+  {
+    "cell": null,
+    "code": "ANN001",
+    "end_location": {
+      "column": 16,
+      "row": 22
+    },
+    "filename": "{root}/scripts/zz_planted.py",
+    "fix": null,
+    "location": {
+      "column": 15,
+      "row": 22
+    },
+    "message": "Missing type annotation for function argument `y`",
+    "name": "missing-type-function-argument",
+    "noqa_row": 22,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/missing-type-function-argument"
+  },
+  {
+    "cell": null,
     "code": "F821",
     "end_location": {
       "column": 34,

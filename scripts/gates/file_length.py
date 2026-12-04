@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import sys
 
-from formats import row
+from scan_formats import row
 from scope import sources
 
 # An Astro component takes the TypeScript limit: its frontmatter is TypeScript.

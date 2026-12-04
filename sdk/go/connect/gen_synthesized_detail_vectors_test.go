@@ -35,12 +35,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -205,13 +205,10 @@ func buildEdgeRefusalVectors(t *testing.T) []edgeRefusalVector {
 // and returns the client's typed failure.
 func refusedByTheEdge(t *testing.T, token string) *foraconnect.CallError {
 	t.Helper()
-	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = fmt.Fprintf(w, `{"reason":%q}`, token)
-	}))
-	defer edge.Close()
+	edge := harness.NewPeer(t, harness.Named("publisher"))
+	edge.Answer(harness.Bytes(fmt.Appendf(nil, `{"reason":%q}`, token)).WithStatus(http.StatusForbidden))
 
-	_, err := signedContentClient(t).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
+	_, err := newSigningFixture(t).fetchClient(edge).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
 
 	return callErrorFrom(t, err)
 }

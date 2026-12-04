@@ -12,10 +12,11 @@
 //
 // RED now purely because sdk/ts/src/money.ts does not exist yet (the import
 // below cannot resolve). The implement step adds that module.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/money-vectors.json";
 // RED: sdk/ts/src/money.ts does not exist yet (TDD red — missing face).
 import { canonicalizeMoney } from "../src/money.ts";
+import { expect, test } from "./harness/test.ts";
 
 type MoneyVector = {
 	name: string;
@@ -28,17 +29,17 @@ type MoneyVectorsFile = { vectors: MoneyVector[] };
 const vectors = (vectorsFile as MoneyVectorsFile).vectors;
 
 describe("sdk/ts canonicalizeMoney matches the sdk/go oracle vectors", () => {
-	it("money vector set is non-empty", () => {
+	test("money vector set is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
 	for (const v of vectors) {
 		if (v.valid) {
-			it(`canonicalizeMoney(${JSON.stringify(v.input)}) === ${JSON.stringify(v.canonical)}`, () => {
+			test(`canonicalizeMoney(${JSON.stringify(v.input)}) === ${JSON.stringify(v.canonical)}`, () => {
 				expect(canonicalizeMoney(v.input)).toBe(v.canonical);
 			});
 		} else {
-			it(`canonicalizeMoney(${JSON.stringify(v.input)}) rejects (invalid wire money)`, () => {
+			test(`canonicalizeMoney(${JSON.stringify(v.input)}) rejects (invalid wire money)`, () => {
 				expect(() => canonicalizeMoney(v.input)).toThrow();
 			});
 		}

@@ -1,4 +1,4 @@
-"""Tests for the biome and tsc formats in formats.py, run through ratchet.py.
+"""Tests for the biome and tsc formats in ts_formats.py, run through ratchet.py.
 
 The samples are the pinned biome's and tsc's output with this repository's biome.jsonc and
 sdk/ts/tsconfig.json, over testdata/planted/sdk/ts/tests/zz-sample.ts, which

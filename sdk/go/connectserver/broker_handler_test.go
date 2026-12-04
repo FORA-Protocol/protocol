@@ -10,7 +10,6 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"sync"
 	"testing"
 
@@ -21,6 +20,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 // ---------------------------------------------------------------------------
@@ -105,8 +105,7 @@ func TestServerVerify_ContextPopulated(t *testing.T) {
 
 	origin := &contextCapturingExchange{}
 	srv := serveHandler(t, origin, f.resolver, newCountingReplayStore())
-	if _, err := foraconnect.NewClient(srv.URL, f.clientOptions()...).Discover(
-		context.Background(), &forav1.ResourceQuery{}); err != nil {
+	if _, err := f.client(srv).Discover(context.Background(), &forav1.ResourceQuery{}); err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
 
@@ -141,10 +140,7 @@ func TestServerVerify_ContextPopulated(t *testing.T) {
 func TestServerVerify_BrokerHandlerRejectsUnsigned(t *testing.T) {
 	t.Parallel()
 
-	pub, _, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("keygen: %v", err)
-	}
+	pub := harness.Key(t, "broker-handler").Public
 	const keyID = "agent.broker.v1"
 	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub})
 
@@ -158,15 +154,15 @@ func TestServerVerify_BrokerHandlerRejectsUnsigned(t *testing.T) {
 	)
 	mux := http.NewServeMux()
 	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
+	srv := harness.NewPeer(t, harness.Serving(mux))
 
-	// Send an UNSIGNED request directly via an unadorned HTTP client (no signing
+	// Send an UNSIGNED request through a client that has no signer (so no signing
 	// transport). The seam passes an unsigned request through (typed-fault
 	// contract); the ORIGIN rejects it with CodeUnauthenticated before acting, so
 	// its business side effects (hits) stay absent.
-	brokerClient := forav1connect.NewBrokerServiceClient(&http.Client{}, srv.URL)
-	_, err = brokerClient.Resolve(context.Background(), connectrpc.NewRequest(&forav1.DiscoveryRequest{}))
+	brokerClient := foraconnect.NewBrokerClient(srv.URL, foraconnect.WithRootCAs(srv.Trust),
+		foraconnect.WithRequester(harness.Requester()))
+	_, err := brokerClient.Resolve(context.Background(), &forav1.DiscoveryRequest{})
 	if err == nil {
 		t.Fatal("unsigned request must be rejected by broker server face")
 	}

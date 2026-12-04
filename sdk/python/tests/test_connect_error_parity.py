@@ -29,7 +29,6 @@ import json
 from typing import Any
 
 import pytest
-from harness.client import call_fails
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
 from harness.replay import assert_recorded_reason
 from wire.models import ResourceResponse
@@ -70,11 +69,9 @@ def test_reader_extracts_go_projection_from_the_envelope(vector: dict[str, Any])
     # transport's synthesized text is not that — connect-go writes a status line where
     # this client writes nothing — so filling the field from the envelope would make its
     # value a property of the language rather than of the answer.
-    caught = call_fails(
-        lambda: decode(
-            "discover", vector["http_status"], json.dumps(vector["envelope"]), ResourceResponse
-        )
-    )
+    with pytest.raises(CallError) as refusal:
+        decode("discover", vector["http_status"], json.dumps(vector["envelope"]), ResourceResponse)
+    caught = refusal.value
     assert (caught.peer_message or "") == vector["peer_message"], vector["name"]
     # The Connect code the server classified the failure as, on its own field: the class a
     # caller branches on when it needs more than refused-or-unreachable.
@@ -109,16 +106,15 @@ def test_reader_extracts_go_projection_from_the_envelope(vector: dict[str, Any])
 def _assert_strict_read(vector: dict[str, Any], lenient: CallError) -> None:
     """The row through a strict decode: refused as MALFORMED with the code kept and no
     detail when the corpus marks it ``strict_malformed``, otherwise the lenient read."""
-    caught = call_fails(
-        lambda: decode(
+    with pytest.raises(CallError) as refusal:
+        decode(
             "discover",
             vector["http_status"],
             json.dumps(vector["envelope"]),
             ResourceResponse,
             strict=True,
         )
-    )
-    strict = caught
+    strict = refusal.value
     assert strict.code == vector["code"], vector["name"]
     assert strict.status == vector["http_status"], vector["name"]
     if vector["strict_malformed"]:

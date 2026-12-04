@@ -13,7 +13,7 @@
 // directory-response-vectors.json, replayed with its base by
 // directory-response.parity.test.ts.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import directoryVectors from "../../go/helpers/testdata/directory-response-vectors.json";
 import appendixE from "../../go/helpers/testdata/wba-appendix-e-vectors.json";
 import { algAccepted, type ParsedSignature, parseSignatureHeaders } from "../core/multisig-parse.ts";
@@ -21,7 +21,8 @@ import { buildSignatureBase, requestComponentValue } from "../core/sign-request.
 import { ed25519Verify, verifiableRequest, verifyRequestServer } from "../core/verify-request.ts";
 import { utf8Bytes } from "../src/base64url.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
-import { fixedClock, headersFor } from "./harness/requests.ts";
+import { headersFor } from "./harness/requests.ts";
+import { expect, test } from "./harness/test.ts";
 
 type RequestVector = {
 	name: string;
@@ -51,7 +52,7 @@ function firstSignature(v: RequestVector): ParsedSignature {
 }
 
 describe("the Appendix E and directory-response corpora", () => {
-	it("carry every Appendix E vector and the F.3 file", () => {
+	test("carry every Appendix E vector and the F.3 file", () => {
 		const sections = new Set([...corpus.request_vectors, ...directories].map((v) => v.section));
 		for (const want of ["E.1.1", "E.1.2", "E.2.1", "E.2.2", "E.2.3", "F.3"]) {
 			expect(sections.has(want), want).toBe(true);
@@ -62,7 +63,7 @@ describe("the Appendix E and directory-response corpora", () => {
 describe("request vectors replay against the Go oracle", () => {
 	for (const v of corpus.request_vectors) {
 		const title = `${v.name} (${v.section}): base, ${v.expected_signature}, refused ${v.expected_verify_request_refusal}`;
-		it(title, async () => {
+		test(title, async ({ clock }) => {
 			const req = verifiableRequest(v.method, v.url, EMPTY, headersFor(v));
 			const sig = firstSignature(v);
 			const base = buildSignatureBase(sig.covered, requestComponentValue(req), sig.rawInner);
@@ -84,10 +85,10 @@ describe("request vectors replay against the Go oracle", () => {
 				body: EMPTY,
 				headers: headersFor(v),
 				resolve: { resolve: () => pub },
-				now: fixedClock(v.now),
+				now: clock(v.now * 1000).unix,
 			});
 			expect(verdict.valid).toBe(false);
-			expect(verdict.reason).toBe("signature");
+			expect(verdict).toBeRefused("signature");
 			expect(verdict.refusal).toBe(v.expected_verify_request_refusal);
 			expect(verdict.missingComponent).toBe(v.expected_missing_component);
 			// A missing component is answered with Accept-Signature; an unsupported alg is not.

@@ -18,19 +18,22 @@ the one-member dictionary ``sig1="<origin>"`` the signature covers.
 from __future__ import annotations
 
 import pathlib
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from harness.corpus import GO_TESTDATA, load_json
-from harness.origin import make_key
+from harness.corpus import GO_TESTDATA, load_vectors
 from harness.wba01_pending import Wba01Observer, sign_outcome, verify_outcome, wba01_param
 
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import append_signature, sign_request, verify_request
 
 #: The shared Go-emitted oracle every port replays.
+if TYPE_CHECKING:
+    from harness.keys import Keys
+
 _SIGN_REQUEST_VECTORS_PATH = GO_TESTDATA / "sign-request-vectors.json"
-_VECTORS = load_json(_SIGN_REQUEST_VECTORS_PATH)["vectors"]
+_VECTORS = load_vectors(_SIGN_REQUEST_VECTORS_PATH)
 # The transport refuses to sign without a nonce, so it replays only the vectors
 # signed with one. The helper tests below replay every vector.
 _NONCE_VECTORS = [v for v in _VECTORS if v.get("nonce")]
@@ -56,13 +59,13 @@ def test_sign_request_vector_file_exists_and_covers_empty_authorization() -> Non
     )
 
 
-def _params(face: str, vectors: list[dict[str, object]]) -> list[object]:
+def _params(face: str, vectors: list[dict[str, Any]]) -> list[object]:
     return [wba01_param(v, "sign-request-vectors", str(v["name"]), face) for v in vectors]
 
 
 @pytest.mark.parametrize("vector", _params("sign", _NONCE_VECTORS))
 def test_sign_outbound_emits_the_header_set_the_oracle_emits(
-    vector: dict[str, object], wba01: Wba01Observer
+    vector: dict[str, Any], wba01: Wba01Observer
 ) -> None:
     """The headers a signed request CARRIES, compared as a whole map.
 
@@ -84,7 +87,7 @@ def test_sign_outbound_emits_the_header_set_the_oracle_emits(
     """
     from fora_sdk.signing_transport import SigningTransport
 
-    created, expires = int(vector["created"]), int(vector["expires"])  # type: ignore[call-overload]
+    created, expires = int(vector["created"]), int(vector["expires"])
     transport = SigningTransport(
         signer_seed=bytes.fromhex(str(vector["signer_seed_hex"])),
         keyid=str(vector["keyid"]),
@@ -111,7 +114,7 @@ def test_sign_outbound_emits_the_header_set_the_oracle_emits(
 
 @pytest.mark.parametrize("vector", _params("sign", _VECTORS))
 def test_sign_request_produces_byte_identical_signature(
-    vector: dict[str, object], wba01: Wba01Observer
+    vector: dict[str, Any], wba01: Wba01Observer
 ) -> None:
     # Enumerated fixed request: method, absolute URL,
     # body→content-digest, authorization value, created, expires. created/expires
@@ -142,22 +145,22 @@ def test_sign_request_produces_byte_identical_signature(
     assert result.signature_input == str(vector["signature_input"])
     assert result.signature == str(vector["signature"])
     emitted = vector["emitted_headers"]
-    assert [result.signature_agent] == emitted["signature-agent"]  # type: ignore[index]
+    assert [result.signature_agent] == emitted["signature-agent"]
 
 
 @pytest.mark.parametrize("vector", _params("verify", _VECTORS))
 def test_sign_request_roundtrips_through_verify(
-    vector: dict[str, object], wba01: Wba01Observer
+    vector: dict[str, Any], wba01: Wba01Observer, keys: Keys
 ) -> None:
     # Each vector round-trips: verify the recorded headers at a pinned `now`
     # inside the created/expires window against the recorded public key.
     pub = b64url_decode(str(vector["pubkey_b64url"]))
     body = bytes.fromhex(str(vector["body_hex"]))
-    now = (int(vector["created"]) + int(vector["expires"])) // 2  # type: ignore[call-overload]
+    now = (int(vector["created"]) + int(vector["expires"])) // 2
 
     # Sanity: the recorded pubkey matches the recorded seed (guards a mis-authored
     # vector without reaching past the public surface).
-    derived = make_key(bytes.fromhex(str(vector["signer_seed_hex"])), register=False).raw_pub
+    derived = keys.from_seed(str(vector["signer_seed_hex"])).public
     assert derived == pub
     Ed25519PublicKey.from_public_bytes(pub)  # well-formed key
 
@@ -171,7 +174,7 @@ def test_sign_request_roundtrips_through_verify(
         authorization=str(vector["authorization"]),
         pubkey=pub,
         now=now,
-        signature_agent=str(vector["emitted_headers"]["signature-agent"][0]),  # type: ignore[index]
+        signature_agent=str(vector["emitted_headers"]["signature-agent"][0]),
     )
     wba01.observe(verify_outcome(result.valid, result.reason))
     assert result.valid is True

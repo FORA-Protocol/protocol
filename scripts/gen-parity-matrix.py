@@ -32,7 +32,7 @@ import importlib
 import json
 import pathlib
 import sys
-from typing import Any
+from typing import Any, cast
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -68,7 +68,7 @@ _PKG_TITLE = {
 
 
 def _load_map() -> dict[str, Any]:
-    return json.loads(_SYMBOL_MAP.read_text(encoding="utf8"))
+    return cast("dict[str, Any]", json.loads(_SYMBOL_MAP.read_text(encoding="utf8")))
 
 
 def _pkg_of(symbol: str) -> str:
@@ -81,7 +81,7 @@ def _cell(name: str | None) -> str:
 
 def _render(parity_map: dict[str, Any]) -> str:
     symbols: dict[str, dict[str, Any]] = parity_map["symbols"]
-    exclusions: dict[str, str] = parity_map["go_exclusions"]
+    exclusions = cast("dict[str, str]", parity_map["go_exclusions"])
 
     mapped = {k: v for k, v in symbols.items() if not v.get("allowlist_reason")}
     diverged = {k: v for k, v in symbols.items() if v.get("allowlist_reason")}

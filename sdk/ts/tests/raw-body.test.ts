@@ -2,152 +2,128 @@
 //
 // Nothing is stamped, nothing is validated, none of the local refusals about the message
 // run — and the body is still signed, still subject to the pre-signing hook, and its
-// answer is still decoded into the verb's response schema. Driven through the injected
-// send against a peer that verifies the signature, so "signed" means a server accepted it.
+// answer is still decoded into the verb's response schema. Driven against a peer that
+// verifies the signature, so "signed" means a server accepted it.
 
-import { describe, expect, it } from "vitest";
-import {
-	type ClientOptions,
-	createBrokerClient,
-	createCatalogClient,
-	createClient,
-	RawBody,
-	type ResourceQuery,
-	type UnaryResponse,
-} from "../client/index.ts";
+import { describe } from "vitest";
+import { RawBody, type ResourceQuery } from "../client/index.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import {
-	BROKER_URL,
-	callError,
-	EXCHANGE_HOST,
-	EXCHANGE_URL,
-	HOME_URL,
-	jsonAnswer,
-	REQUESTER,
-} from "./harness/client.ts";
-import { agentPeer } from "./harness/signed-peer.ts";
-
-const ENDPOINTS = { resolveEndpoint: async (host: string) => `https://${host}` };
-
-async function fixture(answer?: () => UnaryResponse, opts: ClientOptions = {}) {
-	const { peer, signing } = await agentPeer(answer);
-	const options: ClientOptions = {
-		...signing,
-		send: peer.send,
-		guardedSend: peer.send,
-		endpointResolver: ENDPOINTS,
-		...opts,
-	};
-	return { peer, options };
-}
+import { Answer } from "./harness/answers.ts";
+import { callError } from "./harness/client.ts";
+import { verbAnswer, verifyAgent } from "./harness/exchange.ts";
+import { expect, test } from "./harness/test.ts";
 
 describe("RawBody", () => {
-	it("sends bytes verbatim, signed, and decodes the answer", async () => {
+	test("sends bytes verbatim, signed, and decodes the answer", async ({ peer, client, agent }) => {
 		// Not canonical JSON and missing everything the client would stamp.
 		const bytes = new TextEncoder().encode('{ "uris" : ["https://site.test/a"] }');
-		const { peer, options } = await fixture();
-		const result = await createClient(EXCHANGE_URL, options).discover(new RawBody(bytes));
+		const resolver = verifyAgent(peer, agent);
+		const result = await client(peer).discover(new RawBody(bytes));
 		const received = peer.only();
-		expect(peer.keyidsAsked).toEqual([options.signer?.keyid]);
-		expect(Array.from(received.request.body)).toEqual(Array.from(bytes));
-		expect(received.valid).toBe(true);
-		expect(result.exchange).toBe(EXCHANGE_HOST);
+		expect(resolver.calls).toEqual([agent.keyId]);
+		expect(Array.from(received.body)).toEqual(Array.from(bytes));
+		expect(received.verdict?.valid).toBe(true);
+		expect(result.exchange).toBe(peer.host);
 	});
 
-	it("sends a string as its UTF-8 bytes and any other value as one JSON serialization", async () => {
-		const { peer, options } = await fixture(() => jsonAnswer({}));
-		const catalog = createCatalogClient(EXCHANGE_URL, options);
+	test("sends a string as its UTF-8 bytes and any other value as one JSON serialization", async ({
+		peer,
+		client,
+		agent,
+	}) => {
+		verifyAgent(peer, agent, Answer.json({}));
+		const catalog = client(peer, { role: "catalog" });
 		await catalog.pushResources(new RawBody("not json at all"));
 		await catalog.removeResources(new RawBody({ resources: [{ domain: "publisher.test", path: "/x" }] }));
-		expect(peer.seen.map((s) => s.body)).toEqual([
+		expect(peer.requests.map((s) => s.text())).toEqual([
 			"not json at all",
 			'{"resources":[{"domain":"publisher.test","path":"/x"}]}',
 		]);
 	});
 
-	it("skips the validation and the local refusals a built request gets", async () => {
-		const { peer, options } = await fixture();
-		const client = createCatalogClient(EXCHANGE_URL, options);
+	test("skips the validation and the local refusals a built request gets", async ({ peer, client, agent }) => {
+		verifyAgent(peer, agent);
+		const catalog = client(peer, { role: "catalog" });
 		// No exchange: built, this is refused as not_sent before anything is signed.
-		await expect(client.refreshCatalog({ tenant_id: "t" })).rejects.toMatchObject({ kind: "not_sent" });
-		expect(peer.seen).toHaveLength(0);
-		await client.refreshCatalog(new RawBody({ tenant_id: "t" }));
-		expect(JSON.parse(peer.only().body)).toEqual({ tenant_id: "t" });
+		await expect(catalog.refreshCatalog({ tenant_id: "t" })).rejects.toMatchObject({ kind: "not_sent" });
+		expect(peer.requests).toHaveLength(0);
+		await catalog.refreshCatalog(new RawBody({ tenant_id: "t" }));
+		expect(JSON.parse(peer.only().text())).toEqual({ tenant_id: "t" });
 	});
 
-	it("does not stamp ver, idempotency_key or requester", async () => {
-		const { peer, options } = await fixture(() => jsonAnswer({ ver: ProtocolVersion, report_id: "r-1" }), {
-			requester: REQUESTER,
-		});
-		const client = createClient(EXCHANGE_URL, options);
-		const answer = await client.reportUsage(new RawBody({ exchange: EXCHANGE_HOST }));
-		expect(JSON.parse(peer.only().body)).toEqual({ exchange: EXCHANGE_HOST });
+	test("does not stamp ver, idempotency_key or requester", async ({ peer, client, agent }) => {
+		verifyAgent(peer, agent, Answer.json({ ver: ProtocolVersion, report_id: "r-1" }));
+		const endpointResolver = { resolveEndpoint: async () => peer.url };
+		const answer = await client(peer, { endpointResolver }).reportUsage(new RawBody({ exchange: peer.host }));
+		expect(JSON.parse(peer.only().text())).toEqual({ exchange: peer.host });
 		expect(answer.report_id).toBe("r-1");
 	});
+});
 
-	it("still routes a manifest-addressed verb by the body's exchange", async () => {
+describe("RawBody", () => {
+	test("still routes a manifest-addressed verb by the body's exchange", async ({ peer, peers, client, agent }) => {
+		const other = await peers("exchange-a");
+		verifyAgent(other, agent);
 		const dialled: string[] = [];
-		const { options } = await fixture(undefined, {
+		const home = client(peer, {
 			endpointResolver: {
 				resolveEndpoint: async (host) => {
 					dialled.push(host);
-					return `https://${host}`;
+					return other.url;
 				},
 			},
 		});
-		const client = createClient(HOME_URL, options);
-		await client.getAccountStatus(new RawBody('{"exchange":"other.test"}'));
-		expect(dialled).toEqual(["other.test"]);
-		const failure = await callError(client.register(new RawBody("{}")));
+		await home.getAccountStatus(new RawBody(`{"exchange":"${other.host}"}`));
+		expect(dialled).toEqual([other.host]);
+		const failure = await callError(home.register(new RawBody("{}")));
 		expect(failure.kind).toBe("not_sent");
 	});
 
-	it("replaces the offers of a purchase", async () => {
+	test("replaces the offers of a purchase", async ({ peer, client, agent }) => {
 		const answer = {
 			ver: ProtocolVersion,
 			items: [{ offer_id: "o-1", transaction_id: "tx-1", retrieval_endpoint: "https://edge.test/x" }],
 		};
-		const { peer, options } = await fixture(() => jsonAnswer(answer), {
-			requester: REQUESTER,
-		});
-		const result = await createClient(EXCHANGE_URL, options).execute(new RawBody({ items: [] }));
-		expect(peer.only().body).toBe('{"items":[]}');
+		verifyAgent(peer, agent, Answer.json(answer));
+		const endpointResolver = { resolveEndpoint: async () => peer.url };
+		const result = await client(peer, { endpointResolver }).execute(new RawBody({ items: [] }));
+		expect(peer.only().text()).toBe('{"items":[]}');
 		expect(result.items?.[0]?.transaction_id).toBe("tx-1");
-		const broker = await createBrokerClient(BROKER_URL, options).execute(new RawBody("{}"));
+		const broker = await client(peer, { role: "broker", endpointResolver }).execute(new RawBody("{}"));
 		expect(broker.ver).toBe("1.0");
 	});
 
-	it("passes through the pre-signing hook", async () => {
-		const { peer, options } = await fixture(() => jsonAnswer({}), {
+	test("passes through the pre-signing hook", async ({ peer, client, agent }) => {
+		verifyAgent(peer, agent, Answer.json({}));
+		const catalog = client(peer, {
+			role: "catalog",
 			beforeSign: async (req) =>
 				new Request(req.url, { method: "POST", headers: req.headers, body: `${await req.text()} ` }),
 		});
-		await createCatalogClient(EXCHANGE_URL, options).pushResources(new RawBody("x"));
-		expect(peer.only().body).toBe("x ");
-		expect(peer.only().valid).toBe(true);
+		await catalog.pushResources(new RawBody("x"));
+		expect(peer.only().text()).toBe("x ");
+		expect(peer.only().verdict?.valid).toBe(true);
 	});
 
-	it("is decoded under strict decoding like any answer", async () => {
-		const { options } = await fixture(() => jsonAnswer({ ver: ProtocolVersion, surprise: 1 }), { strict: true });
-		await expect(createCatalogClient(EXCHANGE_URL, options).pushResources(new RawBody("{}"))).rejects.toMatchObject({
-			kind: "malformed",
-		});
+	test("is decoded under strict decoding like any answer", async ({ peer, client }) => {
+		peer.answer(Answer.json({ ver: ProtocolVersion, surprise: 1 }));
+		const catalog = client(peer, { role: "catalog", strict: true });
+		await expect(catalog.pushResources(new RawBody("{}"))).rejects.toMatchObject({ kind: "malformed" });
 	});
 });
 
 describe("typed request inputs", () => {
-	it("accept the generated request type as well as a plain record", async () => {
-		const { peer, options } = await fixture();
-		const client = createClient(EXCHANGE_URL, options);
-		const typed: ResourceQuery = { exchange: EXCHANGE_HOST, requester: REQUESTER, uris: ["https://site.test/a"] };
+	test("accept the generated request type as well as a plain record", async ({ peer, client, agent }) => {
+		peer.answer(verbAnswer(peer.host));
+		const typed: ResourceQuery = { exchange: peer.host, requester: agent.requester, uris: ["https://site.test/a"] };
 		const loose: Record<string, unknown> = {
-			exchange: EXCHANGE_HOST,
-			requester: REQUESTER,
+			exchange: peer.host,
+			requester: agent.requester,
 			uris: ["https://site.test/a"],
 		};
-		await client.discover(typed);
-		await client.discover(loose);
-		const [a, b] = peer.seen;
-		expect(a?.body).toBe(b?.body);
+		await client(peer).discover(typed);
+		await client(peer).discover(loose);
+		const [a, b] = peer.requests;
+		expect(a?.text()).toBe(b?.text());
 	});
 });

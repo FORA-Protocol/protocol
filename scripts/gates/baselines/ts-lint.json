@@ -459,43 +459,13 @@
       ]
     },
     {
-      "path": "sdk/ts/tests/account.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"register\", () => {",
-      "count": 1,
-      "sizes": [
-        142
-      ]
-    },
-    {
       "path": "sdk/ts/tests/before-sign.test.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
       "source": "describe(\"beforeSign\", () => {",
       "count": 1,
       "sizes": [
-        93
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/broker-execute.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"BrokerClient.execute\", () => {",
-      "count": 1,
-      "sizes": [
-        113
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/client-request.parity.test.ts",
-      "rule": "lint/complexity/noExcessiveCognitiveComplexity",
-      "message": "Excessive complexity of N detected (max: 15).",
-      "source": "async function call(name: string): Promise<UnaryRequest> {",
-      "count": 1,
-      "sizes": [
-        21
+        68
       ]
     },
     {
@@ -505,7 +475,7 @@
       "source": "describe(\"discover\", () => {",
       "count": 1,
       "sizes": [
-        118
+        104
       ]
     },
     {
@@ -555,7 +525,7 @@
       "source": "describe(\"the edge entry where only Fastly Compute's globals exist\", () => {",
       "count": 1,
       "sizes": [
-        74
+        62
       ]
     },
     {
@@ -576,26 +546,6 @@
       "count": 1,
       "sizes": [
         82
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/harness/origin.ts",
-      "rule": "lint/complexity/noExcessiveCognitiveComplexity",
-      "message": "Excessive complexity of N detected (max: 15).",
-      "source": "function route(state: OriginState, path: string): { code: number; body: string } | undefined {",
-      "count": 1,
-      "sizes": [
-        18
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/identity.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"identity helpers\", () => {",
-      "count": 1,
-      "sizes": [
-        70
       ]
     },
     {
@@ -632,16 +582,6 @@
       "message": "Unexpected template string placeholder.",
       "source": "const reformatted = [\"const lines = [\", '  `\"@signature-params\":\\t   ${rawParams}`,', \"];\"].join(\"\\n\");",
       "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/multisig-chain.parity.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"sdk/ts multi-signature append+verify mirrors the Go oracle\", () => {",
-      "count": 1,
-      "sizes": [
-        141
-      ]
     },
     {
       "path": "sdk/ts/tests/multisig-parse.edge.test.ts",
@@ -682,16 +622,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/raw-body.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"RawBody\", () => {",
-      "count": 1,
-      "sizes": [
-        75
-      ]
-    },
-    {
       "path": "sdk/ts/tests/rawurl-shape.guard.test.ts",
       "rule": "lint/style/noNonNullAssertion",
       "message": "Forbidden non-null assertion.",
@@ -704,16 +634,6 @@
       "message": "Forbidden non-null assertion.",
       "source": "expect(Array.from(captured[1]!)).toEqual(Array.from(captured[0]!));",
       "count": 2
-    },
-    {
-      "path": "sdk/ts/tests/registration-requirements.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"the registration-requirements reader\", () => {",
-      "count": 1,
-      "sizes": [
-        94
-      ]
     },
     {
       "path": "sdk/ts/tests/registration-schema.parity.test.ts",
@@ -733,23 +653,13 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/resolvers-active-ed25519-key.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"activeEd25519Key\", () => {",
-      "count": 1,
-      "sizes": [
-        101
-      ]
-    },
-    {
       "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
       "source": "describe(\"the document read follows redirects itself\", () => {",
       "count": 1,
       "sizes": [
-        89
+        86
       ]
     },
     {
@@ -759,7 +669,7 @@
       "source": "describe.each(RUNTIMES)(\"on $name\", ({ abort }) => {",
       "count": 1,
       "sizes": [
-        176
+        163
       ]
     },
     {
@@ -769,7 +679,7 @@
       "source": "describe(\"CachedOfferKeyResolver\", () => {",
       "count": 1,
       "sizes": [
-        162
+        158
       ]
     },
     {
@@ -783,23 +693,13 @@
       ]
     },
     {
-      "path": "sdk/ts/tests/resolvers-wba.integration.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"createWBAKeyResolver.resolve\", () => {",
-      "count": 1,
-      "sizes": [
-        194
-      ]
-    },
-    {
       "path": "sdk/ts/tests/resolvers-wellknown.integration.test.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
       "source": "describe(\"createWellKnownEndpointResolver\", () => {",
       "count": 1,
       "sizes": [
-        163
+        132
       ]
     },
     {
@@ -809,17 +709,7 @@
       "source": "describe(\"createWellKnownKeyResolver\", () => {",
       "count": 1,
       "sizes": [
-        96
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/signature-nonce.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"signing transport nonce\", () => {",
-      "count": 1,
-      "sizes": [
-        86
+        82
       ]
     },
     {
@@ -828,16 +718,6 @@
       "message": "Forbidden non-null assertion.",
       "source": "const prefix = source.split(\"?\")[0]!;",
       "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/strict-decoding.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"strict decoding\", () => {",
-      "count": 1,
-      "sizes": [
-        64
-      ]
     },
     {
       "path": "sdk/ts/tests/testing.parity.test.ts",
@@ -855,26 +735,6 @@
       "message": "Forbidden non-null assertion.",
       "source": "expect(sawSig!.length).toBe(64); // decoded Ed25519 signature",
       "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/verify-request.parity.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"sdk/ts single-sig server-verify mirrors the Go connectserver oracle\", () => {",
-      "count": 1,
-      "sizes": [
-        147
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/wba-profile.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"verifyAgentBinding accepts a covered set that includes the profile's\", () => {",
-      "count": 1,
-      "sizes": [
-        67
-      ]
     },
     {
       "path": "sdk/ts/tests/wire-names.parity.test.ts",

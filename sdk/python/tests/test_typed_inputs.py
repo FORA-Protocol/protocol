@@ -7,7 +7,7 @@ to the proto-JSON object with proto field names, leaving out every field the cal
 not set, and every verb runs a model through it before the envelope is stamped.
 
 The property this suite pins is byte-identity: a verb given the model sends exactly the
-bytes it sends for the equivalent dict. That is captured at the injected transport, on
+bytes it sends for the equivalent dict. That is captured at the peer, on
 both faces, for every verb that takes a request message.
 
 ``execute`` is outside this clause: it takes a ``VerifiedOffer`` (a token only the offer
@@ -18,10 +18,10 @@ message for a caller to pass. ``fetch`` takes a signed delivery URL, not a messa
 from __future__ import annotations
 
 import copy
-from functools import partial
+from typing import TYPE_CHECKING
 
 import pytest
-from harness.client import EXCHANGE_HOST, FACE_IDS, FACES, Face, account_config, call_fails
+from harness.exchange import EXCHANGE_HOST
 from harness.verbs import NO_MESSAGE_VERBS, VERB_CASE_IDS, VERB_CASES, VerbCase, public_verbs
 from wire.models import (
     GetAccountStatusRequest,
@@ -30,20 +30,30 @@ from wire.models import (
 )
 
 import fora_sdk
-from fora_sdk.client import CallErrorKind
+from fora_sdk.client import CallError, CallErrorKind
+
+if TYPE_CHECKING:
+    from harness.clients import ClientFactory
+    from harness.faces import Face
+    from harness.peers import Peer
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
-def test_the_model_and_the_equivalent_dict_send_the_same_bytes(face: Face, case: VerbCase) -> None:
-    from_dict = case.send(face, account_config(), copy.deepcopy(case.message))
-    model = case.model.model_validate(case.message)
+def test_the_model_and_the_equivalent_dict_send_the_same_bytes(
+    face: Face, peer: Peer, client: ClientFactory, case: VerbCase
+) -> None:
+    peer.answer(case.answer())
+    sdk = client(peer, role=case.role)
+    addressed = case.at(peer)
+    case.send(face, sdk, copy.deepcopy(addressed.message))
+    model = case.model.model_validate(addressed.message)
     before = model.model_copy(deep=True)
 
-    from_model = case.send(face, account_config(), model)
+    case.send(face, sdk, model)
 
-    assert from_model.only().url == from_dict.only().url
-    assert from_model.only().content == from_dict.only().content
+    from_dict, from_model = peer.requests
+    assert from_model.url == from_dict.url
+    assert from_model.body == from_dict.body
     # The caller's model crossed a boundary as an argument, not as a buffer to stamp.
     assert model == before
     assert model.model_fields_set == before.model_fields_set
@@ -65,7 +75,6 @@ def test_to_wire_leaves_declared_defaults_off_the_wire() -> None:
     }
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize(
     ("case", "kind"),
     [
@@ -87,23 +96,24 @@ def test_to_wire_leaves_declared_defaults_off_the_wire() -> None:
     ids=["account-no-recipient", "discover-no-recipient", "catalog-no-recipient"],
 )
 def test_a_model_is_refused_exactly_where_its_dict_is_and_nothing_is_sent(
-    face: Face, case: VerbCase, kind: CallErrorKind
+    face: Face, peer: Peer, client: ClientFactory, case: VerbCase, kind: CallErrorKind
 ) -> None:
     """``model_construct`` builds a model that skips validation, so the required
     recipient can be missing. The verb refuses it with the same class it gives the
     equivalent dict, before anything is signed."""
+    peer.answer(case.answer())
+    sdk = client(peer, role=case.role)
     refusals = []
     for message in (dict(case.message), case.model.model_construct(**case.message)):
-        rec = case.recorder()
-        caught = call_fails(partial(case.send, face, account_config(), message, rec))
-        assert rec.seen == []
-        refusals.append((caught.kind, caught.op))
+        with pytest.raises(CallError) as caught:
+            case.send(face, sdk, message)
+        assert peer.requests == []
+        refusals.append((caught.value.kind, caught.value.op))
 
     assert refusals[0] == refusals[1]
     assert refusals[0][0] is kind
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_every_verb_that_takes_a_request_message_is_covered(face: Face) -> None:
     """A verb added to a client face without a case in VERB_CASES would accept a model
     untested. Each (client class, public verb) pair of the client classes the SDK exports

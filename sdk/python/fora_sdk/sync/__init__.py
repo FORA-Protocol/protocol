@@ -13,10 +13,11 @@ the send, and nothing else. That is what keeps the two faces from becoming two d
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 import httpx
 
+from fora_sdk._trust import plain_client
 from fora_sdk.client import _admin, _catalog, _defaults, _fetch_inputs, _verbs
 from fora_sdk.client._call import Answer, as_call_error
 from fora_sdk.client._read import (
@@ -37,7 +38,6 @@ from fora_sdk.client.content import (
 )
 from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.resolvers import _ssrf, guarded_client
-from fora_sdk.resolvers._trust import plain_client
 
 if TYPE_CHECKING:
     import ssl
@@ -106,7 +106,7 @@ class _Face:
         if self._guarded is not self._http:
             self._guarded.close()
 
-    def __enter__(self) -> _Face:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_exc: object) -> None:

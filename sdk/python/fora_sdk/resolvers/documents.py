@@ -237,12 +237,12 @@ def fetch_revocation_list(http: httpx.Client, url: str) -> KeyRevocationList:
 
 
 @dataclass(frozen=True)
-class _Kind:
+class _Kind(Generic[M]):
     """What the contract says about one document: its message, and the media type it is
     served under when the protocol names one."""
 
     message_name: str
-    model: type[BaseModel]
+    model: type[M]
     media_type: str | None
     #: Whether ``ver`` is read before any other member (the manifest's rule).
     version_gate: bool = False
@@ -253,7 +253,7 @@ WBA_DIRECTORY = _Kind(_WBA_FILE, WBAFile, WBA_DIRECTORY_MEDIA_TYPE)
 REVOCATION_LIST = _Kind(_REVOCATION_LIST, KeyRevocationList, None)
 
 
-def accept(kind: _Kind, fetched: Fetched) -> Document[Any]:
+def accept(kind: _Kind[M], fetched: Fetched) -> Document[M]:
     """Check a fetched document as ``kind`` and parse it, or raise.
 
     The checks run in the order the contract reads a document: the media type, when the

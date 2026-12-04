@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, NoReturn, cast
 
 from history import release_tags
 from scope import REPO_ROOT
@@ -32,7 +32,7 @@ from scope import REPO_ROOT
 if TYPE_CHECKING:
     from types import ModuleType
 
-    from formats import Reported
+    from format_model import Reported
     from version import Spellings
 
 FETCH_TAGS = "git fetch --tags REMOTE (the remote of the FORA-Protocol/protocol repository)"
@@ -83,8 +83,7 @@ def parse_version(version: str) -> Spellings:
     """Return a release version spelled as a tag, or as npm spells it, as
     scripts/release/version.py reads it; raise ValueError for any other text. major()
     reads the PEP 440 spelling too."""
-    spellings: Spellings = _release_version().parse(version)
-    return spellings
+    return cast("Spellings", _release_version().parse(version))
 
 
 def last_release() -> str:
@@ -105,7 +104,7 @@ def last_release() -> str:
 def major(version: str) -> int:
     """Return the major of a release version, spelled as a tag, npm or PEP 440 spell it."""
     try:
-        found: int = _release_version().major(version)
+        found = cast("int", _release_version().major(version))
     except ValueError as exc:
         raise ReleaseError(str(exc)) from exc
     return found
@@ -114,7 +113,7 @@ def major(version: str) -> int:
 def manifest_version(manifest: str) -> str:
     """Return the release version in the release manifest `manifest` in the tree."""
     try:
-        version: str = _release_version().manifest_version(REPO_ROOT / manifest)
+        version = cast("str", _release_version().manifest_version(REPO_ROOT / manifest))
     except (OSError, KeyError, ValueError) as exc:
         raise ReleaseError(f"cannot read the release version in {manifest}: {exc}") from exc
     return version

@@ -121,7 +121,7 @@ def derive(text: str, spans: Spans) -> Lexed:
 
     def numbered(found: list[Span]) -> list[tuple[int, str]]:
         """Return the text of `found`, one entry per line, each with its line number."""
-        out = []
+        out: list[tuple[int, str]] = []
         for start, end in sorted(found):
             first = bisect.bisect_right(starts, start)
             out += [(first + i, part) for i, part in enumerate(text[start:end].split("\n"))]

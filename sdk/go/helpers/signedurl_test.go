@@ -1,18 +1,18 @@
 package helpers_test
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"net/url"
 	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 func TestSignURL_roundTrip(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestSignURL_roundTrip/1").Pair()
 	exp := time.Unix(1700000300, 0)
 	su, err := helpers.SignURLEd25519(priv, "ex.v1", "https://cdn.example/a?doc=1", "", exp)
 	if err != nil {
@@ -31,8 +31,8 @@ func TestSignURL_roundTrip(t *testing.T) {
 }
 
 func TestSignURL_agentBoundPoP(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
-	agentPub, _, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestSignURL_agentBoundPoP/1").Pair()
+	_, agentPub := harness.Key(t, "helpers/TestSignURL_agentBoundPoP/2").Pair()
 	agentTP, _ := helpers.Thumbprint(agentPub)
 
 	su, err := helpers.SignURLEd25519(priv, "ex.v1", "https://cdn.example/a", agentTP, time.Unix(1700000300, 0))
@@ -51,24 +51,24 @@ func TestSignURL_agentBoundPoP(t *testing.T) {
 		t.Errorf("PoP with bound key: %v", err)
 	}
 	// A different key fails PoP.
-	otherPub, _, _ := ed25519.GenerateKey(nil)
+	_, otherPub := harness.Key(t, "helpers/TestSignURL_agentBoundPoP/3").Pair()
 	if err := v.CheckProofOfPossession(otherPub); !errors.Is(err, helpers.ErrProofOfPossessionMismatch) {
 		t.Errorf("PoP mismatch err = %v", err)
 	}
 }
 
 func TestVerifyURL_bearerPoP(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestVerifyURL_bearerPoP/1").Pair()
 	su, _ := helpers.SignURLEd25519(priv, "ex.v1", "https://cdn.example/a", "", time.Unix(1700000300, 0))
 	v, _ := helpers.VerifyURLEd25519(su.URL, pub, time.Unix(1700000100, 0))
-	somePub, _, _ := ed25519.GenerateKey(nil)
+	_, somePub := harness.Key(t, "helpers/TestVerifyURL_bearerPoP/2").Pair()
 	if err := v.CheckProofOfPossession(somePub); !errors.Is(err, helpers.ErrURLNotAgentBound) {
 		t.Errorf("bearer PoP err = %v, want ErrURLNotAgentBound", err)
 	}
 }
 
 func TestVerifyURL_tamperedAgentID(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestVerifyURL_tamperedAgentID/1").Pair()
 	su, _ := helpers.SignURLEd25519(priv, "", "https://cdn.example/a", "AAAA", time.Unix(1700000300, 0))
 	// Tamper the agent_id after signing.
 	parsed, _ := url.Parse(su.URL)
@@ -82,8 +82,8 @@ func TestVerifyURL_tamperedAgentID(t *testing.T) {
 }
 
 func TestVerifyURL_wrongKey(t *testing.T) {
-	_, priv, _ := ed25519.GenerateKey(nil)
-	other, _, _ := ed25519.GenerateKey(nil)
+	priv, _ := harness.Key(t, "helpers/TestVerifyURL_wrongKey/1").Pair()
+	_, other := harness.Key(t, "helpers/TestVerifyURL_wrongKey/2").Pair()
 	su, _ := helpers.SignURLEd25519(priv, "", "https://cdn.example/a", "", time.Unix(1700000300, 0))
 	if _, err := helpers.VerifyURLEd25519(
 		su.URL,
@@ -100,7 +100,7 @@ func TestVerifyURL_wrongKey(t *testing.T) {
 // TestVerifyURL_anExpWithASignIsBadExpEncoding refuses an exp written with a sign, "-"
 // or a percent-encoded "+", as bad_exp_encoding, before the signature is checked.
 func TestVerifyURL_anExpWithASignIsBadExpEncoding(t *testing.T) {
-	pub, _, _ := ed25519.GenerateKey(nil)
+	_, pub := harness.Key(t, "helpers/TestVerifyURL_anExpWithASignIsBadExpEncoding/1").Pair()
 	for _, exp := range []string{"-5", "%2B1700000300"} {
 		_, err := helpers.VerifyURLEd25519(
 			"https://cdn.example/d?exp="+exp+"&kid=k&sig=AAAA", pub, time.Unix(1700000100, 0))

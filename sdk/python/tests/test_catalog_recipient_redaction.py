@@ -12,44 +12,47 @@ signed and sent a request the recipient could only refuse.
 Mirrors sdk/ts/tests/catalog-recipient-redaction.test.ts.
 """
 
-from typing import Any
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import (
-    EXCHANGE_HOST,
-    EXCHANGE_URL,
-    EXCHANGE_WITH_PATH,
-    FACE_IDS,
-    FACES,
-    Face,
-    Recorder,
-    agent_config,
-    call_fails,
-)
+from harness.answers import Answer
+from harness.exchange import EXCHANGE_HOST, EXCHANGE_WITH_PATH
 from harness.verbs import sample_push, verb_answer
 
+from fora_sdk.client import CallError
+
+if TYPE_CHECKING:
+    from harness.clients import ClientFactory
+    from harness.faces import Face
+    from harness.peers import Peer
+
+#: ``EXCHANGE_HOST`` as a URL: not a bare domain, so a recipient field refuses it.
+EXCHANGE_URL = f"https://{EXCHANGE_HOST}"
 CREDENTIAL = "s3cr3t"
 WITH_USERINFO = f"publisher:{CREDENTIAL}@{EXCHANGE_HOST}"
 
 
-def _push(face: Face, exchange: str, rec: Recorder) -> Any:
-    """The push of a resource to ``exchange`` on ``face``, through ``rec``."""
-    client = face.build("CatalogClient", agent_config(), rec)
-    return client.push_resources({**sample_push(), "exchange": exchange})
+def _push(client: ClientFactory, peer: Peer, exchange: str) -> Any:
+    """The push of a resource to ``exchange`` through a catalog client of ``peer``."""
+    return client(peer, role="catalog").push_resources({**sample_push(), "exchange": exchange})
 
 
-def _refusal(face: Face, exchange: str) -> str:
+def _refusal(face: Face, client: ClientFactory, peer: Peer, exchange: str) -> str:
     """The CallError a push to ``exchange`` ends in, as text; fails the test when the
     push sends anything."""
-    rec = Recorder(verb_answer())
-    err = call_fails(lambda: _push(face, exchange, rec), face)
-    assert rec.seen == [], "the request was sent before it was refused"
-    return str(err)
+    peer.answer(Answer.json(verb_answer()))
+    with pytest.raises(CallError) as err:
+        face.run(_push(client, peer, exchange))
+    assert peer.requests == [], "the request was sent before it was refused"
+    return str(err.value)
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_recipient_refusal_redacts_a_credential(face: Face) -> None:
-    text = _refusal(face, WITH_USERINFO)
+def test_recipient_refusal_redacts_a_credential(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    text = _refusal(face, client, peer, WITH_USERINFO)
 
     assert CREDENTIAL not in text, f"the refusal repeats the credential: {text}"
     assert "[redacted]" in text, f"the refusal does not name the redaction: {text}"
@@ -59,18 +62,20 @@ def test_recipient_refusal_redacts_a_credential(face: Face) -> None:
     "exchange",
     [f"_x.{EXCHANGE_HOST}", f"{EXCHANGE_HOST}.", "[::1]:443", EXCHANGE_URL, EXCHANGE_WITH_PATH],
 )
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_recipient_the_wire_refuses_is_refused_before_signing(face: Face, exchange: str) -> None:
-    assert "is not a bare domain" in _refusal(face, exchange)
+def test_a_recipient_the_wire_refuses_is_refused_before_signing(
+    face: Face, peer: Peer, client: ClientFactory, exchange: str
+) -> None:
+    assert "is not a bare domain" in _refusal(face, client, peer, exchange)
 
 
 @pytest.mark.parametrize("exchange", [EXCHANGE_HOST, f"{EXCHANGE_HOST}:8443", "edge"])
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_conformant_recipient_is_not_refused(face: Face, exchange: str) -> None:
+def test_a_conformant_recipient_is_not_refused(
+    face: Face, peer: Peer, client: ClientFactory, exchange: str
+) -> None:
     """The other half, or the check above would pass on a predicate that refuses all.
 
     A port is part of a bare domain and a single-label host is one.
     """
-    rec = Recorder(verb_answer())
-    face.run(_push(face, exchange, rec))
-    rec.only()
+    peer.answer(Answer.json(verb_answer()))
+    face.run(_push(client, peer, exchange))
+    peer.only()

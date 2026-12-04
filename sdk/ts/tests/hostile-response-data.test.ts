@@ -7,15 +7,18 @@
 // not decode (read on EVERY non-2xx, which is where a hostile peer operates), an offer-key
 // resolver that throws, and a wire key naming an inherited object member.
 
-import { MockAgent } from "undici";
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { ResourceResponseSchema } from "../../../gen/ts/wire/schemas.ts";
 import { decodeResponse, parseMessage } from "../client/transport.ts";
 import { fromWireOffer } from "../core/wire-canon.ts";
 import { errorDetailFrom } from "../src/errordetail.ts";
 import { MAX_BODY_DEPTH } from "../src/jsondepth.ts";
-import { callError, deliveryAt, strictVerifier, thrownCallError, VERB_ANSWER } from "./harness/client.ts";
+import { Answer } from "./harness/answers.ts";
+import { callError, strictVerifier, thrownCallError } from "./harness/client.ts";
+import { verbMembers } from "./harness/exchange.ts";
+import { expect, test } from "./harness/test.ts";
 
+const VERB_ANSWER = verbMembers("exchange.fora.test");
 const HOSTILE = { domain: 123, message: ["not", "a", "string"] };
 const GOOD = {
 	domain: "d",
@@ -28,11 +31,11 @@ const envelope = (...debugs: unknown[]) => ({
 });
 
 describe("a debug projection a peer chose", () => {
-	it("does not decode into an answer", () => {
+	test("does not decode into an answer", () => {
 		expect(errorDetailFrom(envelope(HOSTILE) as never)).toBeNull();
 	});
 
-	it("and does not stop the scan of the entries after it", () => {
+	test("and does not stop the scan of the entries after it", () => {
 		// `details` is a list; an entry that does not decode says nothing about the next.
 		const detail = errorDetailFrom(envelope(HOSTILE, GOOD) as never);
 		expect(detail).not.toBeNull();
@@ -49,7 +52,7 @@ describe("a debug projection deeper than the reader's bound", () => {
 		[4000, false],
 		[50_000, false],
 	] as Array<[number, boolean]>) {
-		it(`depth ${depth} is ${readable ? "read" : "not an answer"}`, () => {
+		test(`depth ${depth} is ${readable ? "read" : "not an answer"}`, () => {
 			const nested: Record<string, unknown> = {};
 			let cursor = nested;
 			for (let i = 0; i < depth; i += 1) {
@@ -63,7 +66,7 @@ describe("a debug projection deeper than the reader's bound", () => {
 		});
 	}
 
-	it("a key named __proto__ inside one is a member, not a prototype", () => {
+	test("a key named __proto__ inside one is a member, not a prototype", () => {
 		const payload = JSON.parse(
 			'{"details":[{"type":"fora.v1.ErrorDetail","debug":{"domain":"d","message":"m","__proto__":{"x":1}}}]}',
 		) as unknown;
@@ -91,7 +94,7 @@ describe("a response body deeper than the bound", () => {
 		return JSON.stringify({ ...VERB_ANSWER, ext: nested });
 	};
 
-	it("is read AT the bound", () => {
+	test("is read AT the bound", () => {
 		const raw = decodeResponse("discover", {
 			status: 200,
 			body: responseNesting(MAX_BODY_DEPTH),
@@ -105,7 +108,7 @@ describe("a response body deeper than the bound", () => {
 	// before the status is consulted: this is reachable on the SUCCESS path too, not only
 	// where a hostile peer is expected.
 	for (const status of [200, 500]) {
-		it(`is refused one past the bound, status ${status}`, () => {
+		test(`is refused one past the bound, status ${status}`, () => {
 			const read = () =>
 				decodeResponse("discover", {
 					status,
@@ -120,7 +123,7 @@ describe("a response body deeper than the bound", () => {
 // FULL verb rather than the reader, because what a deep body broke in the sibling was the
 // contract the verb states: every one of them throws ForaCallError and nothing else.
 describe("a deeply nested delivery refusal body", () => {
-	it("yields no token, and the SDK's own class instead", async () => {
+	test("yields no token, and the SDK's own class instead", async ({ peer, client }) => {
 		// A WELL-FORMED refusal carrying a token the SDK would otherwise repeat, with the
 		// nesting beside it. That is what separates the guard from the absence of one: drop
 		// the guard and this body still parses, and the token comes back.
@@ -129,14 +132,9 @@ describe("a deeply nested delivery refusal body", () => {
 		// The point is that the size cap does not bound the nesting.
 		expect(hostile.length).toBeLessThan(4 << 10);
 
-		const agent = new MockAgent();
-		agent.disableNetConnect();
-		agent
-			.get("https://edge.test")
-			.intercept({ path: "/x", method: "GET" })
-			.reply(403, hostile, { headers: { "content-type": "application/json" } });
+		peer.answer(Answer.bytes(hostile, 403, { "content-type": "application/json" }));
 
-		const err = await callError(deliveryAt("https://edge.test/x", { dispatcher: agent }, []));
+		const err = await callError(client(peer).fetch(peer.urlFor("/x")));
 
 		// The edge said no, so the class is the SDK's own — and the token, which is the one
 		// part of a refusal the SDK does not own, is absent rather than invented.
@@ -146,7 +144,7 @@ describe("a deeply nested delivery refusal body", () => {
 });
 
 describe("an offer-key resolver that throws", () => {
-	it("rejects one offer, not the whole answer", async () => {
+	test("rejects one offer, not the whole answer", async () => {
 		// On a Broker fan-out the exchange comes off a relayed offer, so one Exchange whose
 		// key endpoint hangs would otherwise deny the agent every offer in the response.
 		const verifier = strictVerifier(async (exchange: string) => {
@@ -167,7 +165,7 @@ describe("a wire key naming an inherited object member", () => {
 	// hands the walk something that is not a schema. An offer arrives from a peer, so the
 	// key is attacker-chosen.
 	for (const key of ["__proto__", "constructor", "toString", "valueOf"]) {
-		it(`is treated as an unknown field: ${key}`, () => {
+		test(`is treated as an unknown field: ${key}`, () => {
 			const wire = JSON.parse(`{"offer_id":"o","exchange":"e.test","${key}":{"x":1}}`) as Record<string, unknown>;
 			expect(fromWireOffer(wire).offer_id).toBe("o");
 		});

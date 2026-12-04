@@ -15,9 +15,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -28,26 +26,23 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// postRaw sends bytes straight at a procedure, bypassing the Connect client, so the
-// test controls the body size exactly. Unsigned on purpose: the raw-body bound must
+// postRaw sends bytes straight at a procedure of target, bypassing the Connect client, so
+// the test controls the body size exactly. Unsigned on purpose: the raw-body bound must
 // bite before verification can, which is the whole point of where it sits.
-func postRaw(t *testing.T, url string, body []byte) *http.Response {
+func postRaw(t *testing.T, target harness.Target, procedure string, body []byte) harness.Reply {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(
+		t.Context(), http.MethodPost, target.URLFor(procedure), bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("build request: %v", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Connect-Protocol-Version", "1")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("post: %v", err)
-	}
-	t.Cleanup(func() { _ = resp.Body.Close() })
-	return resp
+	return target.Do(t, req)
 }
 
 // oversizeJSON builds a syntactically valid PushResources body of at least n bytes.
@@ -63,15 +58,15 @@ func TestReadCap_OversizeBodyIsRefusedBeforeTheOriginRuns(t *testing.T) {
 	const capBytes = 64 << 10
 	srv := mountCatalog(t, origin, foraserver.WithMaxRequestBytes(capBytes))
 
-	resp := postRaw(t, srv.URL+"/fora.v1.CatalogService/PushResources", oversizeJSON(capBytes*2))
+	resp := postRaw(t, srv.Target, "/fora.v1.CatalogService/PushResources", oversizeJSON(capBytes*2))
 
 	// Assert the SPECIFIC refusal, not merely "not 200": an unsigned request is
 	// refused anyway, so a status check alone would pass with no cap at all.
-	if resp.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Fatalf("over-cap body: status = %d, want 413 — the read cap did not bite", resp.StatusCode)
+	if resp.Status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("over-cap body: status = %d, want 413 — the read cap did not bite", resp.Status)
 	}
-	if body, _ := io.ReadAll(resp.Body); !strings.Contains(string(body), "resource_exhausted") {
-		t.Errorf("over-cap body was not classified resource_exhausted: %s", body)
+	if !strings.Contains(string(resp.Body), "resource_exhausted") {
+		t.Errorf("over-cap body was not classified resource_exhausted: %s", resp.Body)
 	}
 	if hits, _ := origin.snapshot(); hits != 0 {
 		t.Errorf("origin ran %d times on an over-cap body — the cap must refuse before the origin", hits)
@@ -91,14 +86,14 @@ func TestReadCap_BodyWithinTheCapStillReachesVerification(t *testing.T) {
 
 	// Comfortably under the cap, and unsigned: it must get PAST the size gate and
 	// be refused by verification instead. Proves the cap is not refusing everything.
-	resp := postRaw(t, srv.URL+"/fora.v1.CatalogService/PushResources", oversizeJSON(128))
+	resp := postRaw(t, srv.Target, "/fora.v1.CatalogService/PushResources", oversizeJSON(128))
 
-	if resp.StatusCode != http.StatusUnauthorized {
+	if resp.Status != http.StatusUnauthorized {
 		t.Fatalf("under-cap unsigned push: status = %d, want 401 — it must reach verification, "+
-			"not be refused by the size gate", resp.StatusCode)
+			"not be refused by the size gate", resp.Status)
 	}
-	if body, _ := io.ReadAll(resp.Body); !strings.Contains(string(body), "unauthenticated") {
-		t.Errorf("an unsigned push was not refused by verification: %s", body)
+	if !strings.Contains(string(resp.Body), "unauthenticated") {
+		t.Errorf("an unsigned push was not refused by verification: %s", resp.Body)
 	}
 	if hits, _ := origin.snapshot(); hits != 0 {
 		t.Errorf("origin ran %d times on an unsigned push", hits)
@@ -198,12 +193,12 @@ func TestReadCap_DefaultIsAppliedAndNonPositiveRestoresIt(t *testing.T) {
 	// a handler reading without a bound is the state the option exists to prevent.
 	srv := mountCatalog(t, origin, foraserver.WithMaxRequestBytes(0))
 
-	resp := postRaw(t, srv.URL+"/fora.v1.CatalogService/PushResources",
+	resp := postRaw(t, srv.Target, "/fora.v1.CatalogService/PushResources",
 		oversizeJSON(foraserver.DefaultMaxRequestBytes+(1<<20)))
 
-	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+	if resp.Status != http.StatusRequestEntityTooLarge {
 		t.Fatalf("WithMaxRequestBytes(0): status = %d, want 413 — a non-positive value must "+
-			"restore the default, never disable the cap", resp.StatusCode)
+			"restore the default, never disable the cap", resp.Status)
 	}
 	if hits, _ := origin.snapshot(); hits != 0 {
 		t.Errorf("origin ran %d times past the default cap", hits)
@@ -237,12 +232,11 @@ func TestReadCap_AppliesToEveryHandlerBinding(t *testing.T) {
 			t.Parallel()
 			mux := http.NewServeMux()
 			mux.Handle(tc.mountPath, tc.handler)
-			srv := httptest.NewServer(mux)
-			t.Cleanup(srv.Close)
+			srv := harness.NewPeer(t, harness.Serving(mux))
 
-			resp := postRaw(t, srv.URL+tc.procedure, oversizeJSON(capBytes*2))
-			if resp.StatusCode != http.StatusRequestEntityTooLarge {
-				t.Errorf("%s: status = %d, want 413 — this binding has no read cap", tc.name, resp.StatusCode)
+			resp := postRaw(t, srv.Target, tc.procedure, oversizeJSON(capBytes*2))
+			if resp.Status != http.StatusRequestEntityTooLarge {
+				t.Errorf("%s: status = %d, want 413 — this binding has no read cap", tc.name, resp.Status)
 			}
 		})
 	}

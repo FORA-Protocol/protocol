@@ -10,25 +10,16 @@
 // Field errors are compared by PATH and never by text. The constraint prose comes from a
 // different validator library in each language and the contract calls it
 // non-authoritative, so pinning it here would pin an accident.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/connect/testdata/synthesized-detail-vectors.json";
-import { createClient, type ForaCallError } from "../client/index.ts";
+import type { ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import {
-	agentOptions,
-	agentSigner,
-	callError,
-	EXCHANGE_HOST,
-	EXCHANGE_URL,
-	HOME_URL,
-	recordingClient,
-} from "./harness/client.ts";
+import { Answer } from "./harness/answers.ts";
+import { callError } from "./harness/client.ts";
 import { expectRecordedReason } from "./harness/corpus.ts";
-import { listenAnswering } from "./harness/loopback.ts";
-import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
+import type { Peer } from "./harness/peers.ts";
+import { expect, type Fixtures, test } from "./harness/test.ts";
 
 interface PrecheckVector {
 	name: string;
@@ -81,7 +72,7 @@ function expectsRecordedDetail(
 
 describe("the registration pre-check's synthesized detail", () => {
 	for (const v of precheckVectors) {
-		it(v.name, async () => {
+		test(v.name, async ({ peer, client }) => {
 			const { schema, verdict } = compileRegistrationSchema(v.schema);
 			expect(verdict, "the row's own schema does not compile").toBe("accepted");
 			const requirements: RegistrationRequirements = {
@@ -89,22 +80,17 @@ describe("the registration pre-check's synthesized detail", () => {
 				schema,
 				verdict,
 			};
-			const { client, seen, routed } = recordingClient(
-				{},
-				200,
-				{
-					endpointResolver: { resolveEndpoint: async () => EXCHANGE_URL },
-					registrationRequirements: {
-						resolveRegistrationRequirements: async () => requirements,
-					},
+			const account = client(peer, {
+				endpointResolver: { resolveEndpoint: async () => peer.url },
+				registrationRequirements: {
+					resolveRegistrationRequirements: async () => requirements,
 				},
-				HOME_URL,
-			);
+			});
 
-			const err = await callError(client.register({ exchange: EXCHANGE_HOST, registration_data: v.data }));
+			const err = await callError(account.register({ exchange: peer.host, registration_data: v.data }));
 
 			expect(err.kind).toBe("malformed");
-			expect([...seen, ...routed], "the pre-check refusal must never reach the wire").toEqual([]);
+			expect(peer.requests, "the pre-check refusal must never reach the wire").toEqual([]);
 			expectsRecordedDetail(err, v);
 			const paths = (err.detail?.registration_failure?.field_errors ?? []).map((f) => f.path ?? "");
 			expect(paths).toEqual(v.field_error_paths);
@@ -113,27 +99,15 @@ describe("the registration pre-check's synthesized detail", () => {
 });
 
 describe("the content leg's synthesized detail", () => {
-	/** One loopback edge that refuses with whatever token the path asks for. A real
-	 * socket, because this port has no seam to inject the content fetch through — the
-	 * guard and the scheme gate both refuse loopback and plaintext by default, which is
-	 * what the two flags are for. */
-	async function refusedByTheEdge(token: string): Promise<ForaCallError> {
-		const { url, stop } = await listenAnswering(403, JSON.stringify({ error: "denied", reason: token }), {
-			"content-type": "application/json",
-		});
-		try {
-			return await withLoopback(async () => {
-				const client = createClient(EXCHANGE_URL, agentOptions(await agentSigner()));
-				return await callError(client.fetch(`${url}/doc`));
-			});
-		} finally {
-			await stop();
-		}
+	/** The refusal of an edge that refuses with `token`. */
+	async function refusedByTheEdge(peer: Peer, client: Fixtures["client"], token: string): Promise<ForaCallError> {
+		peer.answer(Answer.json({ error: "denied", reason: token }, 403));
+		return callError(client(peer).fetch(peer.urlFor("/doc")));
 	}
 
 	for (const v of edgeVectors) {
-		it(v.name, async () => {
-			const err = await refusedByTheEdge(v.reason_token);
+		test(v.name, async ({ peer, client }) => {
+			const err = await refusedByTheEdge(peer, client, v.reason_token);
 
 			// The raw token reaches the caller either way; only the typed reason is at
 			// stake, so a row that records none must still carry the refusal.

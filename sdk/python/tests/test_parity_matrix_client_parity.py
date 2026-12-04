@@ -23,7 +23,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
 from harness.corpus import PARITY_MATRIX, SYMBOL_MAP, load_json
 
 #: The client symbols that must carry a face in BOTH languages. Not the whole client
@@ -40,19 +39,8 @@ _MUST_BE_MAPPED = (
 )
 
 
-@pytest.fixture(scope="module")
-def symbols() -> dict[str, Any]:
+def test_the_client_carries_a_face_in_both_languages() -> None:
     symbols: dict[str, Any] = load_json(SYMBOL_MAP)["symbols"]
-    return symbols
-
-
-@pytest.fixture(scope="module")
-def exclusions() -> dict[str, Any]:
-    exclusions: dict[str, Any] = load_json(SYMBOL_MAP)["go_exclusions"]
-    return exclusions
-
-
-def test_the_client_carries_a_face_in_both_languages(symbols: dict[str, Any]) -> None:
     for name in _MUST_BE_MAPPED:
         entry = symbols.get(name)
         assert entry is not None, (
@@ -67,7 +55,8 @@ def test_the_client_carries_a_face_in_both_languages(symbols: dict[str, Any]) ->
         )
 
 
-def test_the_client_is_not_recorded_as_a_go_only_exclusion(exclusions: dict[str, Any]) -> None:
+def test_the_client_is_not_recorded_as_a_go_only_exclusion() -> None:
+    exclusions: dict[str, Any] = load_json(SYMBOL_MAP)["go_exclusions"]
     present = [name for name in _MUST_BE_MAPPED if name in exclusions]
     assert not present, (
         "client symbols moved back into go_exclusions, which reads as 'Go has this and the "

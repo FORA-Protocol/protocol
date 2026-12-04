@@ -16,20 +16,21 @@
 // (order-independent — metadata is an unordered map, which is why the multi-key
 // vector exists), and the same typed reason (oneof field + enum NAME) via `reason`.
 // A divergence in TS's ErrorDetail decoding fails here, at the replay boundary.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/error-detail-vectors.json";
 import { errorDetailFrom, parseErrorDetail } from "../src/errordetail.ts";
 import { type ErrorDetailVectorsFile, expectRecordedReason } from "./harness/corpus.ts";
+import { expect, test } from "./harness/test.ts";
 
 const vectors = (vectorsFile as ErrorDetailVectorsFile).vectors;
 
 describe("sdk/ts ErrorDetail reader matches the sdk/go oracle vectors", () => {
-	it("error-detail vector set is non-empty", () => {
+	test("error-detail vector set is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
 	for (const v of vectors) {
-		it(`reader extracts the Go projection for ${v.name}`, () => {
+		test(`reader extracts the Go projection for ${v.name}`, () => {
 			const detail = parseErrorDetail(v.wire_json);
 
 			expect(detail.domain ?? "").toBe(v.domain);
@@ -52,7 +53,7 @@ describe("sdk/ts ErrorDetail reader matches the sdk/go oracle vectors", () => {
 		});
 	}
 
-	it("errorDetailFrom locates the fora.v1.ErrorDetail among a Connect error's details", () => {
+	test("errorDetailFrom locates the fora.v1.ErrorDetail among a Connect error's details", () => {
 		const v = vectors.find((x) => x.reason_field === "transaction_denial");
 		expect(v).toBeDefined();
 		const connectError = {
@@ -69,7 +70,7 @@ describe("sdk/ts ErrorDetail reader matches the sdk/go oracle vectors", () => {
 		expectRecordedReason(detail as NonNullable<typeof detail>, v as NonNullable<typeof v>);
 	});
 
-	it("errorDetailFrom returns null when no FORA detail is present", () => {
+	test("errorDetailFrom returns null when no FORA detail is present", () => {
 		expect(errorDetailFrom({ code: "internal", details: [] })).toBeNull();
 		expect(errorDetailFrom([{ type: "google.rpc.RetryInfo", debug: {} }])).toBeNull();
 	});

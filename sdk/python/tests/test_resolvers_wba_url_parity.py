@@ -27,7 +27,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json, missing_labels
+from harness.corpus import GO_RESOLVERS_TESTDATA, assert_labels_covered, labelled_params, load_json
 
 # RED: `wba_directory_url` is not defined/exported from fora_sdk.resolvers yet.
 from fora_sdk.resolvers import wba_directory_url
@@ -52,14 +52,9 @@ def test_wba_url_corpus_nonempty() -> None:
 
 
 def test_wba_url_corpus_covers_required_behaviors() -> None:
-    missing = missing_labels(_CORPUS["vectors"], sorted(_REQUIRED_LABELS))
-    assert not missing, f"corpus is missing required vectors: {missing}"
+    assert_labels_covered(_CORPUS["vectors"], _REQUIRED_LABELS)
 
 
-@pytest.mark.parametrize(
-    "vec",
-    _CORPUS["vectors"],
-    ids=[v["label"] for v in _CORPUS["vectors"]],
-)
+@pytest.mark.parametrize("vec", labelled_params(_CORPUS["vectors"]))
 def test_wba_url_matches_go_oracle(vec: dict[str, Any]) -> None:
     assert wba_directory_url(vec["scheme"], vec["host"]) == vec["expected_url"]

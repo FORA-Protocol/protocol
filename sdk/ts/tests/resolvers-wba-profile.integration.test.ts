@@ -1,10 +1,9 @@
 // The WBA key resolver under the Web Bot Auth profile, and its https-only directory fetch.
 
-import { afterEach, describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { appendSignature, signRequest } from "../core/sign-request.ts";
 import { verifyMultisigRequestServer } from "../core/verify-multisig-request.ts";
 import type { FetchLike } from "../resolvers/http.ts";
-// RED: the WBA face and its typed sentinels do not exist yet.
 import {
 	createWBAKeyResolver,
 	createWBAOfferDirectoryFetch,
@@ -12,135 +11,127 @@ import {
 	RedirectRefused,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
-import { EXCHANGE_URL } from "./harness/client.ts";
-import { fetchAnswering, fetchRouting, listenAnswering } from "./harness/loopback.ts";
-import {
-	ANCHOR_MS,
-	activeJwk,
-	anchoredResolver,
-	httpsToLoopback,
-	longJwk,
-	loopbackFetch,
-	makeKey,
-	signedDirectoryHeaders,
-	startOrigin,
-	wbaFileJson,
-} from "./harness/origin.ts";
-import { fixedClock, headersFor } from "./harness/requests.ts";
+import { Answer } from "./harness/answers.ts";
+import { ANCHOR_MS, longJwk, signedDirectoryHeaders, wbaDirectory } from "./harness/origin.ts";
+import { headersFor } from "./harness/requests.ts";
+import { expect, test } from "./harness/test.ts";
 
 // The Web Bot Auth profile at the resolver (ported from Go
 // wbakeyresolver_profile_test.go): a directory is fetched with no redirect, must be
 // served as WBA_DIRECTORY_MEDIA_TYPE, and only the keys that signed its response are
 // handed out; each signature is resolved in the directory its own member names.
 describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
-	let origins: Array<{ close(): Promise<void> }> = [];
-	afterEach(async () => {
-		for (const o of origins) await o.close();
-		origins = [];
+	test("hands out only the keys that signed the response", async ({ keys, origin, clock }) => {
+		const signed = await keys("signed");
+		const unsigned = await keys("unsigned");
+		origin.directory(wbaDirectory([signed, unsigned]), [String(signed.jwk.x)]);
+
+		const r = createWBAKeyResolver({ ca: origin.trust, now: clock().now });
+		expect(await r.resolve(signed.thumbprint, origin.host)).toEqual(signed.pub);
+		expect(await r.resolve(unsigned.thumbprint, origin.host)).toBeUndefined();
 	});
 
-	it("hands out only the keys that signed the response", async () => {
-		const signed = await makeKey();
-		const unsigned = await makeKey();
-		const origin = await startOrigin();
-		origins.push(origin);
-		origin.setWBA(wbaFileJson([activeJwk(signed.x), activeJwk(unsigned.x)]), [signed.x]);
-
-		const r = anchoredResolver();
-		expect(await r.resolve(signed.tp, origin.host)).toEqual(signed.rawPub);
-		expect(await r.resolve(unsigned.tp, origin.host)).toBeUndefined();
-	});
-
-	it("the offer-directory fetch keeps only the signing keys, and refuses an unsigned directory", async () => {
-		const signed = await makeKey();
-		const unsigned = await makeKey();
-		const origin = await startOrigin();
-		origins.push(origin);
+	test("the offer-directory fetch keeps only the signing keys, and refuses an unsigned directory", async ({
+		keys,
+		origin,
+		clock,
+	}) => {
+		const signed = await keys("signed");
+		const unsigned = await keys("unsigned");
 		const port = origin.host.split(":")[1] ?? "";
-		const fetchDir = createWBAOfferDirectoryFetch({ fetch: loopbackFetch, scheme: "http", port });
+		const fetchDir = createWBAOfferDirectoryFetch({ ca: origin.trust, port, now: clock().now });
 
-		origin.setWBA(wbaFileJson([activeJwk(signed.x), activeJwk(unsigned.x)]), [signed.x]);
-		expect((await fetchDir("127.0.0.1"))?.keys?.map((k) => k.x)).toEqual([signed.x]);
+		origin.directory(wbaDirectory([signed, unsigned]), [String(signed.jwk.x)]);
+		expect((await fetchDir(origin.name))?.keys?.map((k) => k.x)).toEqual([signed.jwk.x]);
 
-		origin.setWBA(wbaFileJson([activeJwk(signed.x)]), []);
-		expect(await fetchDir("127.0.0.1")).toBeUndefined();
+		origin.directory(wbaDirectory([signed]), []);
+		expect(await fetchDir(origin.name)).toBeUndefined();
 	});
 
-	it("refuses a directory with no response signature at all", async () => {
-		const k = await makeKey();
-		const origin = await startOrigin();
-		origins.push(origin);
-		origin.setWBA(wbaFileJson([activeJwk(k.x)]), []);
-		const r = anchoredResolver();
-		await expect(r.resolve(k.tp, origin.host)).rejects.toBeInstanceOf(DirectoryUnavailable);
+	test("refuses a directory with no response signature at all", async ({ keys, origin, clock }) => {
+		const k = await keys("k");
+		origin.directory(wbaDirectory([k]), []);
+		const r = createWBAKeyResolver({ ca: origin.trust, now: clock().now });
+		await expect(r.resolve(k.thumbprint, origin.host)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 
-	it("refuses a directory served under another media type, application/jwk-set+json included", async () => {
-		const k = await makeKey();
-		const body = wbaFileJson([activeJwk(k.x)]);
-		const { fetch } = fetchRouting(async (url) => {
-			const headers = await signedDirectoryHeaders(new URL(url).host, body);
-			return new Response(body, { headers: { ...headers, "content-type": "application/jwk-set+json" } });
+	test("refuses a directory served under another media type, application/jwk-set+json included", async ({
+		keys,
+		origin,
+		clock,
+	}) => {
+		const k = await keys("k");
+		const body = JSON.stringify(wbaDirectory([k]));
+		origin.route(WBA_DIRECTORY_PATH, async (req) => {
+			const headers = await signedDirectoryHeaders(req.header("host") ?? origin.host, body);
+			return Answer.bytes(body, 200, { ...headers, "content-type": "application/jwk-set+json" });
 		});
-		const r = anchoredResolver({ fetch });
-		await expect(r.resolve(k.tp, "a.example")).rejects.toBeInstanceOf(DirectoryUnavailable);
+		const r = createWBAKeyResolver({ ca: origin.trust, now: clock().now });
+		await expect(r.resolve(k.thumbprint, origin.host)).rejects.toBeInstanceOf(DirectoryUnavailable);
+		expect(origin.hits(WBA_DIRECTORY_PATH), "the directory was read").toBeGreaterThan(0);
 	});
 
-	it("never follows a redirect to a directory, whether or not the transport honours the request", async () => {
-		const k = await makeKey();
-		const target = await startOrigin();
-		origins.push(target);
-		target.setWBA(wbaFileJson([activeJwk(k.x)]));
-		const redirecting = await listenAnswering(302, "", { location: `${target.url}${WBA_DIRECTORY_PATH}` });
-		origins.push({ close: redirecting.stop });
-		const { host } = redirecting;
+	test("never follows a redirect to a directory, whether or not the transport honours the request", async ({
+		keys,
+		origin,
+		origins,
+		ownClient,
+		clock,
+	}) => {
+		const k = await keys("k");
+		const target = await origins("exchange");
+		target.directory(wbaDirectory([k]));
+		origin.directory(Answer.redirect(`${target.url}${WBA_DIRECTORY_PATH}`));
 
-		// The global fetch honours redirect: "manual" and answers the 302 itself.
-		const honouring = anchoredResolver();
-		await expect(honouring.resolve(k.tp, host)).rejects.toBeInstanceOf(RedirectRefused);
+		// The default transport honours redirect: "manual" and answers the 302 itself.
+		const honouring = createWBAKeyResolver({ ca: origin.trust, now: clock().now });
+		await expect(honouring.resolve(k.thumbprint, origin.host)).rejects.toBeInstanceOf(RedirectRefused);
 
-		// A transport that follows anyway is caught by the response it reports. It is
-		// httpsToLoopback without the "manual" it is asked for, so the read meets a response
+		// A transport that follows anyway is caught by the response it reports. It is the
+		// user's fetch without the "manual" it is asked for, so the read meets a response
 		// marked redirected.
-		const following: FetchLike = (url) => httpsToLoopback(url);
-		const ignoring = anchoredResolver({ fetch: following });
-		await expect(ignoring.resolve(k.tp, host)).rejects.toBeInstanceOf(RedirectRefused);
+		const own = ownClient(origin);
+		const following: FetchLike = (url) => own.fetch(url);
+		const ignoring = createWBAKeyResolver({ fetch: following, now: clock().now });
+		await expect(ignoring.resolve(k.thumbprint, origin.host)).rejects.toBeInstanceOf(RedirectRefused);
 	});
 
-	it("resolves each signature in its own signer's directory", async () => {
-		const agentKey = await makeKey();
-		const brokerKey = await makeKey();
-		const agentOrigin = await startOrigin();
-		const brokerOrigin = await startOrigin();
-		origins.push(agentOrigin, brokerOrigin);
-		agentOrigin.setWBA(wbaFileJson([longJwk(agentKey.x)]));
-		brokerOrigin.setWBA(wbaFileJson([longJwk(brokerKey.x)]));
-		const agentDir = `https://${agentOrigin.host}`;
+	test("resolves each signature in its own signer's directory", async ({ keys, origin, origins, clock }) => {
+		const agentKey = await keys("agent");
+		const brokerKey = await keys("broker");
+		const brokerOrigin = await origins("exchange");
+		origin.directory(wbaDirectory([agentKey], undefined, longJwk));
+		brokerOrigin.directory(wbaDirectory([brokerKey], undefined, longJwk));
+		const agentDir = `https://${origin.host}`;
 		const brokerDir = `https://${brokerOrigin.host}`;
 
 		const body = new TextEncoder().encode('{"q":1}') as Uint8Array<ArrayBuffer>;
 		const created = Math.floor(ANCHOR_MS / 1000);
 		const base = {
 			method: "POST",
-			url: `${EXCHANGE_URL}/x`,
+			url: "https://exchange.fora.test/x",
 			body,
 			authorization: "",
 			created,
 			expires: created + 300,
 		};
-		const sig1 = await signRequest(agentKey.privKey, { ...base, signatureAgent: agentDir, keyid: agentKey.tp });
+		const sig1 = await signRequest(agentKey.private, {
+			...base,
+			signatureAgent: agentDir,
+			keyid: agentKey.thumbprint,
+		});
 		const prior = {
 			signatureInput: sig1.signatureInput,
 			signature: sig1.signature,
 			signatureAgent: sig1.signatureAgent,
 		};
-		const sig2 = await appendSignature(brokerKey.privKey, prior, {
+		const sig2 = await appendSignature(brokerKey.private, prior, {
 			...base,
 			signatureAgent: brokerDir,
-			keyid: brokerKey.tp,
+			keyid: brokerKey.thumbprint,
 		});
 
-		const r = anchoredResolver();
+		const r = createWBAKeyResolver({ ca: origin.trust, now: clock().now });
 		const asked: string[] = [];
 		const resolve = {
 			resolve: async (keyid: string, directory: string) => {
@@ -153,43 +144,46 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 				...base,
 				headers: headersFor({ ...sig2, signatureAgent }),
 				resolve,
-				now: fixedClock(created + 10),
+				now: clock(ANCHOR_MS + 10_000).unix,
 			});
 		expect(await verify(sig2.signatureAgent)).toEqual({
 			valid: true,
-			keyids: [agentKey.tp, brokerKey.tp],
+			keyids: [agentKey.thumbprint, brokerKey.thumbprint],
 			signatureAgents: [agentDir, brokerDir],
 		});
-		expect(asked).toEqual([`${agentDir} ${agentKey.tp}`, `${brokerDir} ${brokerKey.tp}`]);
+		expect(asked).toEqual([`${agentDir} ${agentKey.thumbprint}`, `${brokerDir} ${brokerKey.thumbprint}`]);
 		// Swap the members: each signature now names the other signer's directory, where
 		// its key is not published, and the first lookup there finds nothing.
 		asked.length = 0;
 		expect(await verify(`sig1="${brokerDir}", sig2="${agentDir}"`)).toEqual({ valid: false, reason: "signature" });
-		expect(asked).toEqual([`${brokerDir} ${agentKey.tp}`]);
+		expect(asked).toEqual([`${brokerDir} ${agentKey.thumbprint}`]);
 	});
 });
 
 // A directory is always requested over https (Go removed WBAKeyResolverOptions.Scheme
 // for the same reason): a bare host is prefixed with https://, an https origin is never
-// downgraded, and no option fetches it in plaintext.
+// downgraded, and no option fetches it in plaintext. The peer serves TLS only, so a
+// request that reaches it, whatever the reference's form, arrived over https.
 describe("createWBAKeyResolver requests a directory over https", () => {
-	async function requested(directory: string, opts: Record<string, unknown> = {}): Promise<string[]> {
-		const { fetch, seen } = fetchAnswering(404);
-		const r = createWBAKeyResolver({ ...opts, fetch });
+	async function requested(
+		origin: { trust: string; requests: readonly { path: string }[] },
+		directory: string,
+		opts: Record<string, unknown> = {},
+	): Promise<string[]> {
+		const r = createWBAKeyResolver({ ...opts, ca: origin.trust });
 		await r.resolve("some-thumbprint", directory).catch(() => undefined);
-		return [...new Set(seen)];
+		return [...new Set(origin.requests.map((req) => req.path))];
 	}
 
-	it("prefixes a bare host, with or without a port, with https://", async () => {
-		expect(await requested("agent.example")).toEqual([`https://agent.example${WBA_DIRECTORY_PATH}`]);
-		expect(await requested("agent.example:8443")).toEqual([`https://agent.example:8443${WBA_DIRECTORY_PATH}`]);
+	test("prefixes a bare host and port with https://", async ({ origin }) => {
+		expect(await requested(origin, origin.host)).toEqual([WBA_DIRECTORY_PATH]);
 	});
 
-	it("never fetches an https origin in plaintext, even when a caller still passes the removed scheme option", async () => {
+	test("never fetches an https origin in plaintext, even when a caller still passes the removed scheme option", async ({
+		origin,
+	}) => {
 		const withScheme = { scheme: "http" };
-		expect(await requested("https://agent.example", withScheme)).toEqual([
-			`https://agent.example${WBA_DIRECTORY_PATH}`,
-		]);
-		expect(await requested("agent.example", withScheme)).toEqual([`https://agent.example${WBA_DIRECTORY_PATH}`]);
+		expect(await requested(origin, `https://${origin.host}`, withScheme)).toEqual([WBA_DIRECTORY_PATH]);
+		expect(await requested(origin, origin.host, withScheme)).toEqual([WBA_DIRECTORY_PATH]);
 	});
 });

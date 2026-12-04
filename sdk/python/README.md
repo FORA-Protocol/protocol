@@ -16,7 +16,7 @@ no I/O can be used on their own.
 pip install fora-protocol-sdk
 ```
 
-Python 3.11 or later. The package ships `py.typed`, so mypy reads its annotations.
+Python 3.11 or later. The package ships `py.typed`, so mypy, ty and other type checkers read its annotations.
 
 `httpx` and `httpcore` are installed with every consumer, including one that uses only
 the IO-free mechanics: keeping them non-optional is what makes their version ceilings,

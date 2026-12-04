@@ -184,7 +184,7 @@ def _describes_exchange(doc: dict[str, Any]) -> bool:
     """proto-JSON renders an enum as its name or its number, so both are accepted. An
     absent or unrecognised role is not an Exchange."""
     role = doc.get("role")
-    return role == "ROLE_EXCHANGE" or role == 2  # noqa: PLR1714 - two distinct wire forms
+    return role in {"ROLE_EXCHANGE", 2}  # two distinct wire forms
 
 
 _DECODER = json.JSONDecoder()
