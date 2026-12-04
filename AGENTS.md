@@ -314,7 +314,15 @@ it as it does to a comment.
   through a name an assignment binds to it; in TypeScript, `vi.mock` or
   `vi.doMock` of an SDK source path, resolved as Vitest resolves it (relative,
   root-relative or absolute), and `vi.spyOn`, an assignment or a reflective set
-  aimed at one of its modules. Each reads every test file except a path its
+  aimed at one of its modules. Each has known limits. Go's misses taking a
+  variable's address, calling a method on it, passing it to another function
+  (`slices.Sort`, for one), and reaching it through a dot import or reflect.
+  Python's misses a mutation through a method (`.update`, `.append`), a name
+  assembled at run time, and a module reached some other way (a loop variable, a
+  function's parameter, a destructured tuple). TypeScript's misses a mutation
+  through a method (`.set`, `.push`), a value a harness module re-exports, a
+  specifier assembled at run time, and an alias the Vitest config defines
+  (`resolve.alias`). Each reads every test file except a path its
   exemption table names with a reason, and fails on an exemption that matches
   no file. Where the language allows, the guard's own state is also out of a
   test's reach. Go's classifier is a function declaration that builds its prefix

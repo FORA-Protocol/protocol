@@ -21,9 +21,7 @@ attribute or an element of such a base; and a call of a function or method named
 that names ``fora_sdk``: the builtins, ``monkeypatch``'s methods and
 :mod:`unittest.mock`'s ``patch`` are among them. Binding a
 name the file imported from the SDK to something else changes only the file's own name,
-and is not a finding. A mutation through a method (``.update``, ``.append``), a name
-assembled at run time, and a module that reaches a name some other way (a loop variable, a
-function's parameter, a destructured tuple) are not caught.
+and is not a finding.
 """
 
 from __future__ import annotations

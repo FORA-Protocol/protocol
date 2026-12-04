@@ -20,9 +20,7 @@
 // reached from an SDK module when it is a name an import of an SDK source path binds, a
 // name a variable declaration binds to an `import()` of one, that `import()` itself, or a
 // member of any of these. Mocking a third-party or node: module, and spying on anything
-// else, is not a finding; a mutation through a method (`.set`, `.push`), a value a harness
-// module re-exports, a specifier assembled at run time and an alias the Vitest config
-// defines (`resolve.alias`) are not caught.
+// else, is not a finding.
 
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -279,7 +277,8 @@ const CAUGHT: ReadonlyArray<readonly [string, readonly string[]]> = [
 	],
 ];
 
-/** Forms the guard must not count: mentions, other modules, reads and local copies. */
+/** Forms the guard must not count: mentions, other modules, reads, local copies and a
+ * specifier assembled at run time. */
 const NOT_COUNTED: readonly string[] = [
 	'// vi.mock("../resolvers/ssrf.ts") is named here and not run\nconst x = 1;',
 	'const s = "vi.mock(\\"../resolvers/ssrf.ts\\")";',

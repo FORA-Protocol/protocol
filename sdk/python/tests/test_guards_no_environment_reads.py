@@ -10,7 +10,8 @@ In Python the SDK's root is the package directory ``fora_sdk`` (the suite lives 
 it), the files are read with :mod:`ast`, and the set (``_READERS``) is the members of
 ``os``, ``os.path`` and ``tempfile`` that read or write the environment, including the
 ones that read HOME or TMPDIR. A name counts as an identifier, an attribute, a name in an
-import, a definition's name, a parameter or a keyword argument.
+import, a definition's name, a parameter, a keyword argument, or a string literal whose
+whole value is the name.
 """
 
 from __future__ import annotations

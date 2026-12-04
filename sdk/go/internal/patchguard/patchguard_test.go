@@ -19,9 +19,6 @@
 // assignment (=, an assignment operator, ++, --, or a range clause with =) to the
 // target, or a call of the builtin clear, copy or append with the target as its first
 // argument, the three builtins that write a variable's elements without an assignment.
-// Taking a variable's address, calling a method on it, passing it to any other function
-// (slices.Sort, for one), or reaching it through a dot import or through reflect is not
-// caught.
 package patchguard
 
 import (
@@ -401,7 +398,7 @@ func f() { _ = Classifier; limit := 1; limit = 2; mine = limit }
 import "net/http"
 func f() { http.DefaultClient = nil }
 `, nil},
-	{"a mention in a comment, a method call and a taken address", "p/a_test.go", `package p
+	{"a mention in a comment, a field read and a taken address", "p/a_test.go", `package p
 // Classifier = nil is named here and not run.
 func f() { _ = conf.n; q := &limit; *q = 2 }
 `, nil},
