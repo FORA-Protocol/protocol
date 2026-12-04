@@ -1,6 +1,7 @@
 import { describe } from "vitest";
 import { sourceText } from "./harness/paths.ts";
 import { expect, test } from "./harness/test.ts";
+import { present } from "./harness/view.ts";
 
 // Structural guard for the raw-URL runtime-shape divergence, so a future edit
 // cannot silently re-introduce what the fix removed: a URL-consuming
@@ -96,7 +97,10 @@ describe("raw-URL runtime-shape structural guard", () => {
 	}
 
 	// --- meta-tests: exercise the detector against synthetic source ----------
-	const popGuard = GUARDS.find((g) => g.file === "src/pop.ts")!;
+	const popGuard = present(
+		GUARDS.find((g) => g.file === "src/pop.ts"),
+		"the guard for src/pop.ts",
+	);
 
 	test("[meta positive] catches the raw input.url disease", () => {
 		const bad = "requestComponentValue({ method: input.method, url: input.url, header })";

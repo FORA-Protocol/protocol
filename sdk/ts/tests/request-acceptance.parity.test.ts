@@ -4,6 +4,7 @@ import { requestAcceptancePayload, signRequestAcceptance, verifyRequestAcceptanc
 import { requestInput } from "./harness/acceptance.ts";
 import { importVerifyKey } from "./harness/keys.ts";
 import { expect, test } from "./harness/test.ts";
+import { present } from "./harness/view.ts";
 
 describe("request acceptance matches the Go oracle", () => {
 	for (const vector of vectors.vectors) {
@@ -43,7 +44,7 @@ describe("request acceptance matches the Go oracle", () => {
 	}
 
 	test("signs item order", async () => {
-		const vector = vectors.vectors[0]!;
+		const vector = present(vectors.vectors[0], "the first vector");
 		const input = requestInput({ ...vector, items: [...vector.items].reverse() });
 		expect(await verifyRequestAcceptance(input, vector.signature_hex, await importVerifyKey(vector.pubkey_b64))).toBe(
 			false,

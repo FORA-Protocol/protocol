@@ -151,7 +151,7 @@ export function signatureInputInner(p: SignatureParams): string {
 /**
  * buildSignatureBase assembles the RFC 9421 §2.5 signature base: one
  * `<component>: <value>` line per covered component, in covered order, terminated by
- * `"@signature-params": <rawInner>` with NO trailing newline. `valueOf` resolves each
+ * `"@signature-params": <rawInner>` with NO trailing newline. `componentValue` resolves each
  * component's canonical value and throws when the message does not carry it. `rawInner`
  * is the VERBATIM inner list and parameters — the signer's own on sign, the wire's on
  * verify. The ONE base builder in the SDK's request path: the request signer, both
@@ -159,10 +159,10 @@ export function signatureInputInner(p: SignatureParams): string {
  */
 export function buildSignatureBase(
 	covered: readonly CoveredComponent[],
-	valueOf: (c: CoveredComponent) => string,
+	componentValue: (c: CoveredComponent) => string,
 	rawInner: string,
 ): string {
-	const lines = covered.map((c) => `${renderComponent(c)}: ${valueOf(c)}`);
+	const lines = covered.map((c) => `${renderComponent(c)}: ${componentValue(c)}`);
 	lines.push(`"@signature-params": ${rawInner}`);
 	return lines.join("\n");
 }

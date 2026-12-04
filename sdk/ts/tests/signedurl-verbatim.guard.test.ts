@@ -23,6 +23,7 @@ import { describe } from "vitest";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { verifySignedUrlUnder } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
+import { present } from "./harness/view.ts";
 
 // TRICKY URLs — mixed-case host, explicit :443, space and percent in the PATH.
 // These are exactly the inputs a `new URL()`-normalizing canonicalizer mangles.
@@ -54,9 +55,7 @@ describe("sdk/ts signed-URL canonicalization is VERBATIM (no host/port/path norm
 			// The emitted URL must still carry the ORIGINAL host casing and the explicit
 			// :443 — a WHATWG round-trip would have dropped both. Split off the query we
 			// deterministically appended; the scheme+host+path prefix must be verbatim.
-			// split() always yields >=1 element, so [0] is defined (narrow for
-			// noUncheckedIndexedAccess without changing what is asserted).
-			const prefix = source.split("?")[0]!;
+			const prefix = present(source.split("?")[0], "the part before the query");
 			expect(signed.startsWith(prefix)).toBe(true);
 		});
 	}

@@ -167,7 +167,13 @@ export const escapePair = /%(?![0-9A-Fa-f]{2})/;
 // answers "not a host". The port is read textually below for the same kind of
 // reason — `new URL` folds a scheme's default port away at PARSE time, which is
 // earlier than this rule decides which scheme is even in play.
-const controlChar = /[\u0000-\u001F\u007F]/;
+/** Whether `text` holds a C0 control character or DEL. */
+function hasControlChar(text: string): boolean {
+	return Array.from(text).some((ch) => {
+		const code = ch.charCodeAt(0);
+		return code <= 0x1f || code === 0x7f;
+	});
+}
 const digitsOnly = /^[0-9]*$/;
 
 export interface ParsedRef {
@@ -198,7 +204,7 @@ export function parseRef(ref: string): ParsedRef {
 	if (ref.trim() === "") {
 		throw invalidHost(ref, "empty reference");
 	}
-	if (controlChar.test(ref)) {
+	if (hasControlChar(ref)) {
 		throw invalidHost(ref, "control character");
 	}
 	// `://` is a separator only behind a valid scheme at the front. A reference that

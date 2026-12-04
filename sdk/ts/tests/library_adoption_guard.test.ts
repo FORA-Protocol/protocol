@@ -27,7 +27,7 @@ interface SiteGuard {
 // evalSite is the pure predicate (extracted so the meta-tests can exercise the
 // guard logic against synthetic source without touching the real files). It
 // returns one message per violation.
-export function evalSite(src: string, g: SiteGuard): string[] {
+function evalSite(src: string, g: SiteGuard): string[] {
 	const violations: string[] = [];
 	for (const bad of g.forbidden) {
 		if (src.includes(bad)) {

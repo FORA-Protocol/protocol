@@ -21,6 +21,7 @@
 import { describe } from "vitest";
 import { algAccepted, parseSignatureHeaders, rawInnerByLabel, splitTopLevelMembers } from "../core/multisig-parse.ts";
 import { expect, test } from "./harness/test.ts";
+import { present } from "./harness/view.ts";
 
 describe("sdk/ts multi-member Signature-Input parse edges", () => {
 	test("splits on top-level commas into one member per label", () => {
@@ -123,7 +124,7 @@ describe("sdk/ts multi-member Signature-Input parse edges", () => {
 			const parsed = parseSignatureHeaders(`sig1=("@method");keyid="k"${params}`, "sig1=:AAAA:");
 			if (!parsed.ok) throw new Error(`parse failed: ${params}`);
 			expect(parsed.value[0]?.alg, params).toBe(alg);
-			expect(algAccepted(parsed.value[0]!), params).toBe(accepted);
+			expect(algAccepted(present(parsed.value[0], "the parsed signature")), params).toBe(accepted);
 		}
 	});
 });

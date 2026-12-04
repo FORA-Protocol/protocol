@@ -70,9 +70,9 @@ describe("signature-base builder reuse structural guard", () => {
 	test("[meta positive] catches a forked base template", () => {
 		const fork = [
 			"const base = [",
-			'  `"@method": ${m}`,',
-			'  `"@target-uri": ${u}`,',
-			'  `"@signature-params": ${p}`,',
+			`  \`"@method": \${m}\`,`,
+			`  \`"@target-uri": \${u}\`,`,
+			`  \`"@signature-params": \${p}\`,`,
 			'].join("\\n");',
 		].join("\n");
 		expect(rendersBase(fork)).toBe(true);
@@ -84,7 +84,7 @@ describe("signature-base builder reuse structural guard", () => {
 	});
 
 	test("[meta would-be-missed] catches a reformatted fork (extra whitespace) a naive substring would slip", () => {
-		const reformatted = ["const lines = [", '  `"@signature-params":\t   ${rawParams}`,', "];"].join("\n");
+		const reformatted = ["const lines = [", `  \`"@signature-params":\t   \${rawParams}\`,`, "];"].join("\n");
 		expect(rendersBase(reformatted)).toBe(true);
 	});
 });

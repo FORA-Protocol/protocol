@@ -113,13 +113,6 @@
       ]
     },
     {
-      "path": "sdk/ts/core/sign-request.ts",
-      "rule": "lint/suspicious/noShadowRestrictedNames",
-      "message": "Do not shadow the global \"valueOf\" property.",
-      "source": "valueOf: (c: CoveredComponent) => string,",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/core/sign.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
@@ -278,13 +271,6 @@
       "sizes": [
         89
       ]
-    },
-    {
-      "path": "sdk/ts/src/host-ref.ts",
-      "rule": "lint/suspicious/noControlCharactersInRegex",
-      "message": "Unexpected control character in a regular expression.",
-      "source": "const controlChar = /[\\u0000-\\u001F\\u007F]/;",
-      "count": 2
     },
     {
       "path": "sdk/ts/src/jsondepth.ts",
@@ -549,41 +535,6 @@
       ]
     },
     {
-      "path": "sdk/ts/tests/library_adoption_guard.test.ts",
-      "rule": "lint/suspicious/noExportsInTest",
-      "message": "Do not export from a test file.",
-      "source": "export function evalSite(src: string, g: SiteGuard): string[] {",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/multisig-base-reuse.guard.test.ts",
-      "rule": "lint/suspicious/noTemplateCurlyInString",
-      "message": "Unexpected template string placeholder.",
-      "source": "'  `\"@method\": ${m}`,',",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/multisig-base-reuse.guard.test.ts",
-      "rule": "lint/suspicious/noTemplateCurlyInString",
-      "message": "Unexpected template string placeholder.",
-      "source": "'  `\"@signature-params\": ${p}`,',",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/multisig-base-reuse.guard.test.ts",
-      "rule": "lint/suspicious/noTemplateCurlyInString",
-      "message": "Unexpected template string placeholder.",
-      "source": "'  `\"@target-uri\": ${u}`,',",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/multisig-base-reuse.guard.test.ts",
-      "rule": "lint/suspicious/noTemplateCurlyInString",
-      "message": "Unexpected template string placeholder.",
-      "source": "const reformatted = [\"const lines = [\", '  `\"@signature-params\":\\t   ${rawParams}`,', \"];\"].join(\"\\n\");",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/multisig-parse.edge.test.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
@@ -594,48 +545,6 @@
       ]
     },
     {
-      "path": "sdk/ts/tests/multisig-parse.edge.test.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "expect(algAccepted(parsed.value[0]!), params).toBe(accepted);",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/music.parity.test.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "expect(Object.keys(CONTRIBUTOR_FIELDS).sort()).toEqual(Object.keys(contributors[0]!).sort());",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/music.parity.test.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "expect(Object.keys(PUBLISHER_FIELDS).sort()).toEqual(Object.keys(publishers[0]!).sort());",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/music.parity.test.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "return all!;",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/rawurl-shape.guard.test.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "const popGuard = GUARDS.find((g) => g.file === \"src/pop.ts\")!;",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/rawurl-shape.regression.test.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "expect(Array.from(captured[1]!)).toEqual(Array.from(captured[0]!));",
-      "count": 2
-    },
-    {
       "path": "sdk/ts/tests/registration-schema.parity.test.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
@@ -644,13 +553,6 @@
       "sizes": [
         163
       ]
-    },
-    {
-      "path": "sdk/ts/tests/request-acceptance.parity.test.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "const vector = vectors.vectors[0]!;",
-      "count": 1
     },
     {
       "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
@@ -713,13 +615,6 @@
       ]
     },
     {
-      "path": "sdk/ts/tests/signedurl-verbatim.guard.test.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "const prefix = source.split(\"?\")[0]!;",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/testing.parity.test.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
@@ -728,13 +623,6 @@
       "sizes": [
         64
       ]
-    },
-    {
-      "path": "sdk/ts/tests/verify-injectable-verifier.test.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "expect(sawSig!.length).toBe(64); // decoded Ed25519 signature",
-      "count": 1
     },
     {
       "path": "sdk/ts/tests/wire-names.parity.test.ts",

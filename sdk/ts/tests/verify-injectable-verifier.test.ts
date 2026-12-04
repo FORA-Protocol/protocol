@@ -15,6 +15,7 @@ import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { canonicalMessage, verifyEd25519SignedUrl } from "../src/verify.ts";
 import { verifySignedUrlUnder } from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
+import { present } from "./harness/view.ts";
 
 const SEED_HEX = "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30";
 const SOURCE = "https://cdn.example.com/doc?z=9&a=2";
@@ -58,7 +59,7 @@ describe("sdk/ts verifyEd25519SignedUrl: injectable Ed25519 primitive", () => {
 		// The envelope handed the verifier the SAME canonical bytes the signer covered.
 		expect(sawMessage).toEqual(canonicalMessage(signed));
 		expect(sawSig).toBeInstanceOf(Uint8Array);
-		expect(sawSig!.length).toBe(64); // decoded Ed25519 signature
+		expect(present(sawSig, "the signature").length).toBe(64); // decoded Ed25519 signature
 	});
 
 	test("a false verdict from the injected verifier maps to signature_mismatch (envelope owns the reason)", async ({

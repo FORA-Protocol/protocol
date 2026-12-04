@@ -38,7 +38,7 @@ import { verifyEd25519SignedUrl } from "../src/verify.ts";
 import { importVerifyKey } from "./harness/keys.ts";
 import { headersFor, signedUrlDepsUnder, verifySignedUrlUnder } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
-import { viewAs } from "./harness/view.ts";
+import { present, viewAs } from "./harness/view.ts";
 
 // A "tricky" URL whose WHATWG-normalized form differs from its verbatim bytes:
 // mixed-case host, explicit default :443, and a %20 in the path. If the SDK ever
@@ -121,7 +121,9 @@ describe("delivery-proof verify accepts a Fastly-like URL-like object (verbatim 
 		// Both faces reconstructed the SAME @target-uri bytes. On a revert of the pop
 		// boundary coercion, the object shape's template-literal @target-uri diverges.
 		expect(captured).toHaveLength(2);
-		expect(Array.from(captured[1]!)).toEqual(Array.from(captured[0]!));
+		expect(Array.from(present(captured[1], "the second message"))).toEqual(
+			Array.from(present(captured[0], "the first message")),
+		);
 	});
 });
 
