@@ -118,10 +118,14 @@ its own conventions:
    under one name: `helpers.RefusalError` with a `Reason` field in Go,
    `fora_sdk.RefusalError` with a `reason` attribute in Python, and `RefusalError`
    with a `reason` property in TypeScript, exported as
-   `@fora-protocol/sdk-l1/refusal`. The refusal wraps the error the function refused with, so
-   `errors.Is` still matches a sentinel and `errors.As` still finds a typed error
-   such as Go's `PoPError`; `helpers.RefusalReason(err)` reads the token from an
-   error chain. A function whose public result is a verdict
+   `@fora-protocol/sdk/refusal`. In Go the refusal wraps the error the function
+   refused with, so `errors.Is` still matches a sentinel and `errors.As` still finds
+   a typed error such as Go's `PoPError`. In Python the refusal is the error itself,
+   a subclass of both when it is also another error (an `SsrfError` that is a
+   `RefusalError`), or the `__cause__` of the error a face raises; in TypeScript it
+   is in the thrown error's `cause` chain. `helpers.RefusalReason`,
+   `fora_sdk.refusal_reason` and `refusalReason` read the token from an error
+   chain. A function whose public result is a verdict
    reports the token in the verdict's `reason` field instead, as Python's and
    TypeScript's signed-URL and delivery-proof verifiers do. The change that
    migrates a group of corpora adds the refusals its SDK functions need. An
