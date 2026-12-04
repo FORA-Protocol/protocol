@@ -8,12 +8,13 @@
 # scripts/check-canonical.sh.
 import json
 import sys
+from pathlib import Path
 
 from wire import models
 
 
 def main(corpus_path: str) -> None:
-    cases = json.loads(open(corpus_path).read())
+    cases = json.loads(Path(corpus_path).read_text())
     out = []
     for c in cases:
         if not c["valid"]:

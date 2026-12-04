@@ -28,15 +28,6 @@
       ]
     },
     {
-      "path": "scripts/sdk-types/merge_schema.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        551
-      ]
-    },
-    {
       "path": "sdk/go/connect/account_test.go",
       "rule": "file-length",
       "message": "over the limit of 500 lines",

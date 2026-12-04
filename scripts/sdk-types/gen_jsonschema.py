@@ -58,30 +58,27 @@
 #
 # Run by scripts/gen-sdk-types.sh; byte-compared against the committed tree by the drift
 # gate (scripts/ci-local.sh, .github/workflows/sdk-types-ci.yml).
-import glob
 import json
-import os
 import re
 import sys
 from collections.abc import Iterable
+from pathlib import Path
 
-from google.protobuf import descriptor_pb2
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from descriptor_names import load_descriptor
-from merge_schema import (
+from google.protobuf import descriptor_pb2
+from manifest_marks import mark_bytes_max_len, mark_required, mark_unique
+from schema_common import (
     FLOAT_STR_PATTERN,
     INT_STR_PATTERN,
+    NUMERIC_TYPES,
     Json,
-    mark_bytes_max_len,
-    mark_required,
-    mark_unique,
+    find_paths,
+    read_json,
 )
 
 PACKAGES = ("fora.v1", "fora.admin.v1")
 SCHEMA = "https://json-schema.org/draft/2020-12/schema"
 UINT_STR_PATTERN = r"^[0-9]+$"
-NUMERIC_TYPES = ("integer", "number")
 BOUND_KEYS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "enum")
 
 FD = descriptor_pb2.FieldDescriptorProto
@@ -170,7 +167,7 @@ def canonical_numbers(node: Json, kind: int, where: str) -> Json:
     if kind in INT64_KINDS:
         if len(nums) != 1:
             sys.exit(f"gen_jsonschema: {where}: a split 64-bit range is not supported")
-        keep = keep + [{"type": "string", "pattern": int64_string_pattern(nums[0], where)}]
+        keep = [*keep, {"type": "string", "pattern": int64_string_pattern(nums[0], where)}]
     out = {k: v for k, v in node.items() if k != "anyOf"}
     if len(keep) == 1:
         out.update(keep[0])
@@ -192,17 +189,19 @@ def shape_message(schema: Json, fqn: str, kinds: dict[str, int]) -> Json:
             f"gen_jsonschema: {fqn}: schema properties {sorted(props)} differ from the "
             f"descriptor fields {sorted(kinds)}"
         )
-    shaped = {}
-    for name, prop in props.items():
-        where = f"{fqn}.{name}"
-        prop = canonical_numbers(prop, kinds[name], where)
-        for key in ("items", "additionalProperties"):
-            if isinstance(prop.get(key), dict):
-                prop = dict(prop)
-                prop[key] = canonical_numbers(prop[key], kinds[name], where)
-        shaped[name] = prop
-    schema["properties"] = shaped
+    schema["properties"] = {
+        name: shape_property(prop, kinds[name], f"{fqn}.{name}") for name, prop in props.items()
+    }
     return schema
+
+
+def shape_property(prop: Json, kind: int, where: str) -> Json:
+    """One property's numbers, and those of its `items` or map value."""
+    shaped = canonical_numbers(prop, kind, where)
+    for key in ("items", "additionalProperties"):
+        if isinstance(shaped.get(key), dict):
+            shaped = {**shaped, key: canonical_numbers(shaped[key], kind, where)}
+    return shaped
 
 
 def resolve_refs(o: Json, wkt: Schemas, refs: set[str]) -> Json:
@@ -265,31 +264,24 @@ def variant(messages: Schemas, deps: dict[str, set[str]], fqn: str, strict: bool
 
 def assert_no_string_bypass(doc: Json, name: str) -> None:
     """No number arm may keep a string sibling that skips its bound (see header)."""
-    bad: list[str] = []
 
-    def walk(node: Json, path: str) -> None:
-        if isinstance(node, dict):
-            arms = node.get("anyOf")
-            if isinstance(arms, list):
-                nums = [a for a in arms if isinstance(a, dict) and a.get("type") in NUMERIC_TYPES]
-                strs = [
-                    a.get("pattern")
-                    for a in arms
-                    if isinstance(a, dict) and a.get("type") == "string" and "enum" not in a
-                ]
-                if nums and FLOAT_STR_PATTERN in strs:
-                    bad.append(path)
-                if any(k in n for n in nums for k in BOUND_KEYS) and any(
-                    p in (INT_STR_PATTERN, None) for p in strs
-                ):
-                    bad.append(path)
-            for k, v in node.items():
-                walk(v, f"{path}/{k}")
-        elif isinstance(node, list):
-            for i, v in enumerate(node):
-                walk(v, f"{path}[{i}]")
+    def bypasses_bound(node: dict[str, Json]) -> bool:
+        arms = node.get("anyOf")
+        if not isinstance(arms, list):
+            return False
+        nums = [a for a in arms if isinstance(a, dict) and a.get("type") in NUMERIC_TYPES]
+        strs = [
+            a.get("pattern")
+            for a in arms
+            if isinstance(a, dict) and a.get("type") == "string" and "enum" not in a
+        ]
+        bounded = any(k in n for n in nums for k in BOUND_KEYS)
+        return bool(nums) and (
+            FLOAT_STR_PATTERN in strs
+            or (bounded and any(p in (INT_STR_PATTERN, None) for p in strs))
+        )
 
-    walk(doc, "")
+    bad = find_paths(doc, bypasses_bound)
     if bad:
         sys.exit(f"gen_jsonschema: {name}: a string form bypasses a numeric bound at {bad}")
 
@@ -303,10 +295,10 @@ def main(
     out_dir: str,
 ) -> None:
     kinds = field_kinds(load_descriptor(desc_path))
-    raw: Schemas = {}
-    for f in sorted(glob.glob(os.path.join(src_dir, "*.schema.json"))):
-        name = os.path.basename(f)[: -len(".schema.json")]
-        raw[name] = json.load(open(f))
+    raw: Schemas = {
+        f.name[: -len(".schema.json")]: read_json(f)
+        for f in sorted(Path(src_dir).glob("*.schema.json"))
+    }
     wkt = {
         n: {k: v for k, v in s.items() if k not in ("$id", "$schema", "title")}
         for n, s in raw.items()
@@ -329,20 +321,20 @@ def main(
     # mark_required / mark_unique key by bare message name, the manifests' scheme (the
     # Go generators refuse a cross-package bare-name collision, so the key is unique).
     bare = {fqn.rsplit(".", 1)[1]: messages[fqn] for fqn in fqns}
-    mark_required(bare, json.load(open(required_path)))
-    mark_unique(bare, json.load(open(unique_path)))
-    mark_bytes_max_len(bare, json.load(open(bytes_path)))
+    mark_required(bare, read_json(required_path))
+    mark_unique(bare, read_json(unique_path))
+    mark_bytes_max_len(bare, read_json(bytes_path))
 
-    os.makedirs(out_dir, exist_ok=True)
-    for stale in glob.glob(os.path.join(out_dir, "*.json")):
-        os.remove(stale)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    for stale in out.glob("*.json"):
+        stale.unlink()
     for fqn in fqns:
         for strict in (False, True):
             doc = variant(messages, deps, fqn, strict)
             assert_no_string_bypass(doc, doc["$id"])
-            with open(os.path.join(out_dir, doc["$id"]), "w", encoding="utf-8") as fh:
-                json.dump(doc, fh, indent=2, sort_keys=True, ensure_ascii=False)
-                fh.write("\n")
+            text = json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=False)
+            (out / doc["$id"]).write_text(text + "\n", encoding="utf-8")
     print(f"wrote {2 * len(fqns)} schemas ({len(fqns)} messages, default + strict) -> {out_dir}")
 
 

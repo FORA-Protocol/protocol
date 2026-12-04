@@ -21,21 +21,25 @@
 # rest), and fills `title` in from the field's own TYPE name when the comment has only
 # one paragraph. So a title is either the head of the documentation or a restatement of
 # the type, and the two need opposite handling — see resolve_titles / carry_title.
-import glob
 import json
-import os
 import re
 import sys
-from typing import Any
+from pathlib import Path
 
 from descriptor_names import (
     enum_names_from_descriptor,
     field_type_names_from_descriptor,
     load_descriptor,
 )
-
-# A JSON value as json.load returns it: the schemas are walked and rebuilt as plain data.
-Json = Any
+from manifest_marks import mark_bytes_max_len, mark_required, mark_unique
+from schema_common import (
+    FLOAT_STR_PATTERN,
+    INT_STR_PATTERN,
+    NUMERIC_TYPES,
+    Json,
+    find_paths,
+    read_json,
+)
 
 WKT = {
     "Struct": {"type": "object", "additionalProperties": True},
@@ -68,7 +72,8 @@ def carry_title(node: Json, type_name: str) -> Json:
     protoschema splits a multi-paragraph proto comment: paragraph one becomes `title`
     and the remainder becomes `description`. Dropping every title therefore deleted the
     FIRST paragraph of any comment carrying a blank line — `Offer.signature` lost
-    "REQUIRED. Hex-encoded detached Ed25519 signature over the canonical serialization of the ENTIRE Offer",
+    "REQUIRED. Hex-encoded detached Ed25519 signature over the canonical serialization
+    of the ENTIRE Offer",
     so the generated types stated the canonical-signing rules without ever saying the
     field is the signature or that it is required. Go was unaffected (fora.pb.go carries
     the whole comment), so the loss showed only in the Pydantic and Zod export.
@@ -172,12 +177,9 @@ def open_messages(o: Json) -> Json:
     return o
 
 
-# The string forms proto-JSON accepts for a numeric field, as protoschema emits them:
-# integers (int32/int64/…) and floating point (double/float).
-INT_STR_PATTERN = r"^-?[0-9]+$"
-FLOAT_STR_PATTERN = r"^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$"
 NUMERIC_STR_PATTERNS = {INT_STR_PATTERN, FLOAT_STR_PATTERN}
-NUMERIC_TYPES = ("integer", "number")
+# An enum field is anyOf[{$ref: Enum}, {type: integer}]: two arms.
+ENUM_UNION_ARMS = 2
 
 
 def collapse_numeric_strings(o: Json) -> Json:
@@ -230,19 +232,7 @@ def assert_no_surviving_titles(combined: Json) -> None:
     because the blanket key-strip this replaced deleted Offer.title, ResourceEntry.title
     and UsageAsset.title from both clients outright.
     """
-    bad: list[str] = []
-
-    def walk(node: Json, path: str) -> None:
-        if isinstance(node, dict):
-            if isinstance(node.get("title"), str):
-                bad.append(path)
-            for k, v in node.items():
-                walk(v, f"{path}/{k}")
-        elif isinstance(node, list):
-            for i, v in enumerate(node):
-                walk(v, f"{path}[{i}]")
-
-    walk(combined, "")
+    bad = find_paths(combined, lambda node: isinstance(node.get("title"), str))
     if bad:
         sys.exit(
             "JSON-Schema `title` survived the merge, so a comment's first paragraph "
@@ -262,26 +252,19 @@ def assert_no_numeric_string_arms(combined: Json) -> None:
     fields — standalone {type: string, pattern: <decimal>} nodes, not anyOf arms — are
     never touched. Enum unions legitimately pair an integer with a string, and always
     carry a $ref arm; they are exempt."""
-    bad: list[str] = []
 
-    def walk(node: Json, path: str) -> None:
-        if isinstance(node, dict):
-            aof = node.get("anyOf")
-            if isinstance(aof, list):
-                arms = [b for b in aof if isinstance(b, dict)]
-                if (
-                    not any("$ref" in b for b in arms)
-                    and any(b.get("type") in NUMERIC_TYPES for b in arms)
-                    and any(b.get("type") == "string" for b in arms)
-                ):
-                    bad.append(path)
-            for k, v in node.items():
-                walk(v, f"{path}/{k}")
-        elif isinstance(node, list):
-            for i, v in enumerate(node):
-                walk(v, f"{path}[{i}]")
+    def pairs_number_with_string(node: dict[str, Json]) -> bool:
+        aof = node.get("anyOf")
+        if not isinstance(aof, list):
+            return False
+        arms = [b for b in aof if isinstance(b, dict)]
+        return (
+            not any("$ref" in b for b in arms)
+            and any(b.get("type") in NUMERIC_TYPES for b in arms)
+            and any(b.get("type") == "string" for b in arms)
+        )
 
-    walk(combined, "")
+    bad = find_paths(combined, pairs_number_with_string)
     if bad:
         sys.exit(
             "numeric field(s) keep a proto-JSON string arm, so their bounds are "
@@ -310,7 +293,7 @@ def close_enum_unions(o: Json, enum_names: set[str]) -> Json:
     means the discriminators only, not every enum field."""
     if isinstance(o, dict):
         aof = o.get("anyOf")
-        if isinstance(aof, list) and len(aof) == 2:
+        if isinstance(aof, list) and len(aof) == ENUM_UNION_ARMS:
             ref = next(
                 (
                     b
@@ -354,74 +337,6 @@ def fix_refs(o: Json) -> Json:
     if isinstance(o, list):
         return [fix_refs(x) for x in o]
     return o
-
-
-def mark_required(defs: Json, required_fields: Json) -> Json:
-    """A field whose proto zero value is rejected by its own rule (enum not_in:[0],
-    string min_len/non-empty pattern, numeric gte≥1, explicit required) is required
-    on the wire, but protoschema leaves it optional. required_fields (from the Go
-    requiredgen manifest — the authoritative protovalidate view) names them per
-    message by JSON field name; add each to the message's `required` and drop its
-    zero default, so generated Pydantic/Zod reject omission like the Go server."""
-    for msg, names in required_fields.items():
-        d = defs.get(msg)
-        if not isinstance(d, dict) or "properties" not in d:
-            continue
-        req = set(d.get("required", []))
-        for jname in names:
-            prop = d["properties"].get(jname)
-            if prop is None:
-                continue
-            req.add(jname)
-            if isinstance(prop, dict):
-                prop.pop("default", None)
-        if req:
-            d["required"] = sorted(req)
-    return defs
-
-
-def mark_unique(defs: Json, unique_items: Json) -> Json:
-    """A repeated field carrying (buf.validate.field).repeated.unique is a SET on the wire:
-    Go protovalidate rejects a duplicate item. protoschema-plugins emits no `uniqueItems`
-    keyword at all, so without this the rule reaches neither client while the proto declares
-    it. unique_items (from the Go uniquegen manifest — the authoritative protovalidate view)
-    names them per message by JSON field name.
-
-    Downstream: json-schema-to-zod compiles `uniqueItems` into a `.refine(...)`, so Zod is
-    covered for free. datamodel-code-generator DROPS it for pydantic v2 (its only option,
-    --use-unique-items-as-set, would rewrite list[str] as set[str] and lose wire ordering),
-    so the Pydantic side is enforced by gen/python/wire/base.py from the generated
-    gen/python/wire/unique.py — emitted from this same manifest."""
-    for msg, names in unique_items.items():
-        d = defs.get(msg)
-        if not isinstance(d, dict) or "properties" not in d:
-            continue
-        for jname in names:
-            prop = d["properties"].get(jname)
-            if isinstance(prop, dict) and prop.get("type") == "array":
-                prop["uniqueItems"] = True
-    return defs
-
-
-def mark_bytes_max_len(defs: Json, bytes_max_len: Json) -> Json:
-    """protoschema renders (buf.validate.field).bytes.max_len = n as a maxLength on the
-    base64 string that counts the padding characters, which is not exact: 32768 bytes and
-    32769 bytes both encode to 43692 characters, so a value one byte over the limit passes
-    the schema while Go protovalidate rejects it. bytes_max_len (from the Go byteslengen
-    manifest) names the byte limit per field; rewrite the pattern to allow at most
-    ceil(4n/3) data characters, which is exact, and keep maxLength as the bound on the
-    whole string."""
-    for msg, fields in bytes_max_len.items():
-        d = defs.get(msg)
-        if not isinstance(d, dict) or "properties" not in d:
-            continue
-        for jname, n in fields.items():
-            prop = d["properties"].get(jname)
-            if not isinstance(prop, dict):
-                continue
-            data_chars = -(-4 * n // 3)
-            prop["pattern"] = f"^[A-Za-z0-9+/]{{0,{data_chars}}}={{0,2}}$"
-    return defs
 
 
 PROTO_ENUM = re.compile(r"^[A-Z][A-Z0-9_]*$")  # proto enum value style
@@ -482,10 +397,8 @@ def main(
     # (protoschema's default); the `.jsonschema.json` variant is the camelCase json_name
     # form. We consume snake_case: it is the one wire naming shared by the proto, the
     # docs, the corpus (protojson UseProtoNames=true), and both generated clients.
-    matched = sorted(
-        glob.glob(os.path.join(src_dir, "fora.v1.*.schema.json"))
-        + glob.glob(os.path.join(src_dir, "fora.admin.v1.*.schema.json"))
-    )
+    src = Path(src_dir)
+    matched = sorted([*src.glob("fora.v1.*.schema.json"), *src.glob("fora.admin.v1.*.schema.json")])
     # A package rename (or a moved src_dir) makes these globs match nothing. Every
     # guard downstream tolerates an empty set, so without this the pipeline runs to
     # completion on `defs = {}`, writes a valid-but-empty {"$defs": {}} and exits 0
@@ -501,11 +414,11 @@ def main(
             f"schemas (a package rename?), or protoschema did not run."
         )
     for f in matched:
-        base = os.path.basename(f)
+        base = f.name
         if "jsonschema" in base or ".strict." in base or ".bundle." in base:
             continue
         name = re.sub(r"^fora\.(?:admin\.)?v1\.", "", base.split(".schema")[0])
-        d = resolve_titles(json.load(open(f)), name, field_types.get(name, {}))
+        d = resolve_titles(read_json(f), name, field_types.get(name, {}))
         d.pop("$id", None)
         d.pop("$schema", None)
         defs[name] = d
@@ -518,11 +431,11 @@ def main(
     # open name-OR-integer enum unions down to the closed string enum.
     defs = close_enum_unions(defs, set(enum_defs))
     if required_path:
-        mark_required(defs, json.load(open(required_path)))
+        mark_required(defs, read_json(required_path))
     if unique_path:
-        mark_unique(defs, json.load(open(unique_path)))
+        mark_unique(defs, read_json(unique_path))
     if bytes_path:
-        mark_bytes_max_len(defs, json.load(open(bytes_path)))
+        mark_bytes_max_len(defs, read_json(bytes_path))
     defs.update(enum_defs)
 
     combined = {
@@ -540,7 +453,7 @@ def main(
     assert_no_numeric_string_arms(combined)
     assert_no_surviving_titles(combined)
 
-    json.dump(combined, open(out_file, "w"), indent=2)
+    Path(out_file).write_text(json.dumps(combined, indent=2), encoding="utf-8")
     print(
         f"merged {len([k for k in defs if k not in enum_defs])} messages + "
         f"{len(enum_defs)} enums -> {out_file}"

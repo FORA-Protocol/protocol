@@ -31,18 +31,6 @@
       "count": 1
     },
     {
-      "path": "scripts/sdk-types/gen_jsonschema.py",
-      "rule": "clone",
-      "message": "duplicated in scripts/sdk-types/merge_schema.py, fragment 76868eca1c8289a8",
-      "count": 1
-    },
-    {
-      "path": "scripts/sdk-types/merge_schema.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 6fcda2a7de6646f8",
-      "count": 1
-    },
-    {
       "path": "sdk/go/connect/account.go",
       "rule": "clone",
       "message": "duplicated in sdk/go/connect/catalog.go, fragment 2132a960b189315b",
