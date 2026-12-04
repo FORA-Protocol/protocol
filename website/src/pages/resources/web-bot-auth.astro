@@ -8,11 +8,12 @@
 // schemes, OAuth and MCP among them, are on /resources/agent-identity/.
 //
 // Shared texts (About FORA, the definitions, the search callout, the tagline)
-// come from src/data/content-marketplaces.ts. Copy is written with [N]
-// citation markers and passed through h(), which turns each into cite(N), a
-// link to entry N of the numbered SourceList; SOURCES is numbered as the copy
-// numbers it, so an entry's position is its number. Text with links is HTML
-// and goes through set:html.
+// come from src/data/content-marketplaces.ts; the page's own copy is in
+// src/data/web-bot-auth.ts. Copy is written with [N] citation markers and
+// passed through h(), which turns each into cite(N), a link to entry N of the
+// numbered SourceList; SOURCES (src/data/web-bot-auth-sources.ts) is numbered
+// as the copy numbers it, so an entry's position is its number. Text with
+// links is HTML and goes through set:html.
 
 import AudienceHero from "../../components/landing/AudienceHero.astro";
 import Band from "../../components/landing/Band.astro";

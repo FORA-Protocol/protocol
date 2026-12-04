@@ -7,10 +7,10 @@
 // anonymous credentials, the other schemes, how FORA answers the four
 // questions, the questions, and About FORA with the sources.
 //
-// Copy is written with [N] citation markers and passed through h(), which
-// turns each into cite(N), a link to entry N of the numbered SourceList;
-// SOURCES is numbered as the copy numbers it. Text with links is HTML and goes
-// through set:html.
+// The copy is in src/data/agent-identity.ts, written with [N] citation markers
+// and passed through h(), which turns each into cite(N), a link to entry N of
+// the numbered SourceList; SOURCES is numbered as the copy numbers it. Text
+// with links is HTML and goes through set:html.
 
 import AudienceHero from "../../components/landing/AudienceHero.astro";
 import Band from "../../components/landing/Band.astro";
@@ -42,7 +42,10 @@ import {
 import { ABOUT_FORA, TAGLINE } from "../../data/content-marketplaces";
 import { resourceUpdated } from "../../data/resources";
 import LandingLayout from "../../layouts/LandingLayout.astro";
-import { cites as h } from "../../lib/resource-markup";
+import { cites } from "../../lib/resource-markup";
+
+// A short name for the copy in the template below.
+const h = cites;
 ---
 
 <LandingLayout
