@@ -7,8 +7,8 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -26,6 +26,23 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+// undialledHome is the home Exchange of a client whose test never dials it: the verbs
+// such a test drives route to the Exchange the request names, or are refused before
+// anything is sent.
+const undialledHome = "https://home.invalid"
+
+// pushFails pushes validPush through a catalog client of the peer p that acts as the
+// fixture's agent and trusts p, with opts appended, and returns the CallError the push
+// must fail with.
+func pushFails(
+	t *testing.T, p *harness.Peer, sig signingFixture, opts ...foraconnect.ClientOption,
+) *foraconnect.CallError {
+	t.Helper()
+	_, err := foraconnect.NewCatalogClient(p.URL, sig.agentOptions(append(trusting(p), opts...)...)...).
+		PushResources(context.Background(), validPush())
+	return callErrorFrom(t, err)
+}
 
 // memReplayStore is a minimal in-memory nonce store: SeenOrAdd reports whether a
 // nonce has been observed and records it if not. It ignores TTL expiry (a test
@@ -67,13 +84,17 @@ func timestampProto(t time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(t)
 }
 
-// agentOptions are the options of a client that signs with f's key as the test agent
-// and names the test agent as its requester, followed by opts.
+// agentOptions are the options of a client that acts as the test agent with f's key,
+// followed by opts: it signs with the key, names the test agent's directory as its
+// Signature-Agent and the test agent as its requester, and presents the key's public
+// half on a delivery fetch. A test that needs one of these absent or different appends
+// the option that says so, such as WithRequester(nil).
 func (f signingFixture) agentOptions(opts ...foraconnect.ClientOption) []foraconnect.ClientOption {
 	return append([]foraconnect.ClientOption{
 		foraconnect.WithSigner(f.signer),
 		foraconnect.WithSignatureAgent(harness.AgentDirectory),
 		foraconnect.WithRequester(harness.Requester()),
+		foraconnect.WithAgentKey(f.pub),
 	}, opts...)
 }
 
@@ -82,6 +103,13 @@ func (f signingFixture) agentOptions(opts ...foraconnect.ClientOption) []foracon
 func (f signingFixture) agentClient(p *harness.Peer, opts ...foraconnect.ClientOption) *foraconnect.Client {
 	return foraconnect.NewClient(p.URL, f.agentOptions(append(
 		[]foraconnect.ClientOption{foraconnect.WithRootCAs(p.Trust)}, opts...)...)...)
+}
+
+// undialledClient is a client of the undialled home Exchange, built with f's agent options,
+// then opts. A test whose verbs route elsewhere, or are refused before anything is sent,
+// uses it; a client of a peer is agentClient.
+func (f signingFixture) undialledClient(opts ...foraconnect.ClientOption) *foraconnect.Client {
+	return foraconnect.NewClient(undialledHome, f.agentOptions(opts...)...)
 }
 
 // trusting is the options of a client that trusts the peer p, for a test that builds the
@@ -264,6 +292,26 @@ func reportUsageError(ctx context.Context, t *testing.T, exchange *harness.Peer)
 	return cerr, err
 }
 
+// catalogEntry is one resource entry a catalog push carries.
+func catalogEntry() *forav1.ResourceEntry {
+	return &forav1.ResourceEntry{
+		Domain: "publisher.test",
+		Path:   "/premium/article-42.html",
+		Terms: []*forav1.LicenseTerm{{
+			Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
+			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"},
+		}},
+	}
+}
+
+// validPush is a catalog push that passes every client-side check.
+func validPush() *forav1.PushResourcesRequest {
+	return &forav1.PushResourcesRequest{
+		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
+		Entries: []*forav1.ResourceEntry{catalogEntry()},
+	}
+}
+
 // fieldLine is one header line an answer is served with.
 type fieldLine struct{ name, value string }
 
@@ -298,6 +346,29 @@ func (r refusal) serve(t *testing.T) *harness.Peer {
 	peer := harness.NewPeer(t)
 	peer.Answer(r.answer())
 	return peer
+}
+
+// fetch is the failure a delivery fetch ends in against an edge that answers r: the client
+// acts as sig's agent and fetches /doc?agent_id=tp. The delivery leg dials https only,
+// through the SSRF guard, so the edge is a peer on the peer network. It fails the test
+// unless the edge received exactly the one request for /doc.
+func (r refusal) fetch(t *testing.T, sig signingFixture) *foraconnect.CallError {
+	t.Helper()
+	edge := r.serve(t)
+	_, err := sig.fetchClient(edge).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
+	if got := edge.Only(t).Path; got != "/doc" {
+		t.Fatalf("the edge received a request for %s, want /doc", got)
+	}
+	return callErrorFrom(t, err)
+}
+
+// edgeReason is the answer a delivery edge refuses with in its own vocabulary: a 403
+// whose JSON body names the refusal token.
+func edgeReason(token string) refusal {
+	return refusal{
+		status: http.StatusForbidden, contentType: "application/json",
+		body: fmt.Sprintf(`{"reason":%q}`, token),
+	}
 }
 
 // discover is the error a discover ends in against a peer that answers r; opts build the
@@ -371,17 +442,6 @@ func exchangePublishingSchema(
 		}
 	})
 }
-
-// unauthenticatedEnvelope is the body of a 401 refusal of an unsigned request.
-const unauthenticatedEnvelope = `{"code":"unauthenticated","message":"the request is not signed"}`
-
-// fieldValue reads a field the way the Python and TypeScript clients return it: every
-// line of it, joined with ", ".
-func fieldValue(h http.Header, name string) string {
-	return strings.Join(h.Values(name), ", ")
-}
-
-var acceptSignatureLine = fieldLine{helpers.AcceptSignatureHeader, helpers.AcceptSignature(false)}
 
 // sortOne sorts o with a Verifier in mode, reading keys from keys, and requires it
 // verified.

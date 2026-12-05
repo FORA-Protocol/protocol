@@ -9,10 +9,11 @@ import { type Dispatcher, request as undiciRequest } from "undici";
 import type { Window } from "../core/window.ts";
 import { dialAgent } from "../resolvers/http.ts";
 import { sharedUnlessRoots, type TrustOptions } from "../resolvers/trust.ts";
-import { dialFailure, vetDialable } from "./content-dial.ts";
+import { vetDialable } from "./content-dial.ts";
 import { mintProof, proofHeaders } from "./content-proof.ts";
 import { edgeRefusal } from "./edge-refusal.ts";
 import { ForaCallError } from "./errors.ts";
+import { dialFailure } from "./redaction.ts";
 import { readBoundedBytes, reclaim } from "./send.ts";
 import { answerHeaders, refuseUnrequestedEncoding } from "./transport.ts";
 
@@ -67,18 +68,19 @@ export interface ContentFetchOptions {
 	timeoutMs?: number;
 	maxBytes?: number;
 	requestId?: () => string;
-	/** The dialing seam, guarded by default. An edge runtime with no undici injects its
-	 * own; the same obligations come with it — no redirects, the address pin, and a body
-	 * whose socket is released even when this leg refuses without reading it. */
+	/** The dialing seam, guarded by default. A dispatcher the caller supplies (the client's
+	 * `contentDispatcher`) is used as given and is the caller's responsibility, and the
+	 * https check runs before it (AGENTS.md, "SDK code"). The request still asks for no
+	 * redirect, and a refused body's socket is released. */
 	dispatcher?: Dispatcher;
 }
 
 // The delivery leg's dispatcher, built here and nowhere else, over the client's roots. It
 // always composes the address guard: a delivery URL names a host chosen by another party.
-// An Agent holds a connection pool, so one per fetch would discard every kept-alive
-// connection and re-dial for each item of a batch; a client that names no roots shares one,
-// and a client that names roots holds its own. The scheme gate in vetDialable is separate
-// from the dispatcher and applies to both.
+// A caller's own dispatcher replaces it and is used as given. An Agent holds a connection
+// pool, so one per fetch would discard every kept-alive connection and re-dial for each
+// item of a batch; a client that names no roots shares one, and a client that names roots
+// holds its own. The https check in vetDialable runs above whichever dials.
 const deliveryDispatcher = sharedUnlessRoots((trust) => dialAgent("guarded", trust));
 
 /** One client's delivery fetch. */
@@ -120,7 +122,7 @@ async function deliver(signedURL: string, opts: ContentFetchOptions, dispatcher:
 			headers,
 			signal: controller.signal,
 			maxRedirections: 0,
-			// Built by createContentFetch, which composes the address pin over the roots.
+			// createContentFetch's, the address pin over the roots, unless opts named one.
 			dispatcher,
 		}).catch((cause: unknown) => {
 			throw dialFailure(op, cause);

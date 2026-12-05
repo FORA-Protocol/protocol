@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
@@ -17,12 +18,26 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Origin
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // Register
 // ---------------------------------------------------------------------------
+
+// unconsulted is an endpoint resolver and a requirements reader that counts every
+// time it is consulted and answers nothing. A registration refused before it is
+// routed never consults the first, and one refused before its requirements are read
+// never consults the second, so a count above zero names a refusal that ran too late.
+type unconsulted struct{ calls *atomic.Int64 }
+
+func (u unconsulted) ResolveEndpoint(context.Context, string) (string, error) {
+	u.calls.Add(1)
+	return "", errors.New("unconsulted: no endpoint")
+}
+
+func (u unconsulted) ResolveRegistrationRequirements(
+	context.Context, string,
+) (resolvers.RegistrationRequirements, error) {
+	u.calls.Add(1)
+	return resolvers.RegistrationRequirements{}, errors.New("unconsulted: no requirements")
+}
 
 // The whole first-registration path: the request is signed, `ver` is stamped, the
 // caller's recipient survives, and terms_digest is echoed from the manifest the
@@ -221,18 +236,18 @@ func TestRegister_ClassifiesARefusedRequirementsRead(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sig := newSigningFixture(t)
-			origin := &recordingAccount{billingRef: "acct-1"}
-			ex := selfAdvertisingExchange(t, sig, origin)
-
-			client := sig.agentClient(ex.Peer,
-				foraconnect.WithRegistrationRequirements(refusingRequirements{tc.err}))
+			routed := unconsulted{calls: &atomic.Int64{}}
+			client := sig.undialledClient(
+				foraconnect.WithRegistrationRequirements(refusingRequirements{tc.err}),
+				foraconnect.WithEndpointResolver(routed),
+			)
 
 			_, err := client.Register(context.Background(),
-				&forav1.RegisterRequest{Exchange: ex.Host})
+				&forav1.RegisterRequest{Exchange: "exchange.test"})
 
 			wantCallError(t, err, tc.want)
-			if origin.gotRegister != nil {
-				t.Fatal("a registration whose requirements read failed reached the wire")
+			if n := routed.calls.Load(); n != 0 {
+				t.Fatalf("a registration whose requirements read failed was routed %d times", n)
 			}
 		})
 	}
@@ -287,21 +302,21 @@ func TestRegister_RefusesAnOutOfBoundsPayloadBeforeSigning(t *testing.T) {
 		{"nested past the depth cap", deep},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			origin := &recordingAccount{billingRef: "acct-1"}
-			ex := selfAdvertisingExchange(t, sig, origin)
-			client := sig.agentClient(ex.Peer)
+			read := unconsulted{calls: &atomic.Int64{}}
+			client := sig.undialledClient(
+				foraconnect.WithRegistrationRequirements(read), foraconnect.WithEndpointResolver(read),
+			)
 
 			_, err := client.Register(context.Background(), &forav1.RegisterRequest{
-				Exchange:         ex.Host,
+				Exchange:         "exchange.test",
 				RegistrationData: registrationData(t, tc.data),
 			})
 			wantCallError(t, err, foraconnect.CallMalformed)
-			if origin.gotRegister != nil {
-				t.Fatal("an out-of-bounds payload reached the wire")
-			}
-			// A limit that exists to stop work runs before the work it would stop.
-			if n := ex.ManifestHits(); n != 0 {
-				t.Fatalf("manifest fetches = %d, want 0; the bound ran after the fetch", n)
+			// A limit that exists to stop work runs before the work it would stop: no
+			// manifest is read and nothing is routed.
+			if n := read.calls.Load(); n != 0 {
+				t.Fatalf("the requirements reader and the endpoint resolver were consulted %d times, "+
+					"want 0; the bound ran after the read", n)
 			}
 		})
 	}
@@ -358,5 +373,3 @@ func TestRegister_TypedRefusalIsReadableThroughErrorDetailFrom(t *testing.T) {
 		t.Fatalf("reason = %v", got.GetRegistrationFailure().GetReason())
 	}
 }
-
-// ---------------------------------------------------------------------------

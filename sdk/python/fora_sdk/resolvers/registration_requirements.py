@@ -27,6 +27,7 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from fora_sdk._deprecation import deprecated_arguments
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.hosts import is_bare_domain
 from fora_sdk.regschema import (
@@ -35,7 +36,8 @@ from fora_sdk.regschema import (
     compile_registration_schema,
 )
 from fora_sdk.resolvers._http import guarded_client
-from fora_sdk.resolvers.documents import fetch_manifest, manifest_url
+from fora_sdk.resolvers._urls import manifest_url, refuse_scheme_option
+from fora_sdk.resolvers.documents import fetch_manifest
 from fora_sdk.resolvers.errors import (
     ExchangeNotPermittedError,
     ManifestNotExchangeError,
@@ -88,9 +90,11 @@ class WellKnownRequirementsReader:
 
     ``ttl`` and ``now`` are deliberately absent from the constructor: this face caches
     nothing, so it has no freshness to compute. ``http`` defaults to
-    :func:`~fora_sdk.resolvers.guarded_client`, built with ``verify``.
+    :func:`~fora_sdk.resolvers.guarded_client`, built with ``verify``. A client passed as
+    ``http`` is used as given and is the caller's responsibility (AGENTS.md, "SDK code").
     """
 
+    @deprecated_arguments("scheme")
     def __init__(
         self,
         *,
@@ -104,8 +108,8 @@ class WellKnownRequirementsReader:
         # means to transact with, and that domain routinely arrives at runtime rather
         # than from configuration. That is REQUEST-DERIVED provenance, which takes the
         # SSRF-guarded transport; a fixed operator-chosen URL is what takes the plain
-        # one. A deployment that must reach a private or loopback Exchange injects its
-        # own client here.
+        # one. A client supplied as ``http`` is used as given and is the caller's
+        # responsibility.
         self._http = http if http is not None else guarded_client(verify=verify)
         self._allow = allow
 
@@ -136,6 +140,10 @@ class WellKnownRequirementsReader:
         """
         if not is_bare_domain(exchange):
             raise _invalid_host(exchange, "not a bare domain")
+        # The deprecated ``scheme`` argument accepts https, in any letter case, or nothing
+        # (removed in 2.0); any other value is refused with the allow list's own verdict,
+        # undialled.
+        refuse_scheme_option(self._scheme, "registration requirements", ExchangeNotPermittedError)
         if self._allow is not None and not self._allow(exchange):
             raise ExchangeNotPermittedError(f"exchange {exchange} not permitted by policy")
         # The manifest is fetched and decoded where every reader of it does that, and
@@ -144,7 +152,7 @@ class WellKnownRequirementsReader:
         # order mark, which the schema rules refuse and which must therefore survive to
         # reach them — and invalid UTF-8 reads as an undecodable manifest rather than
         # as a schema fault.
-        _fetched, body, doc = fetch_manifest(self._http, manifest_url(self._scheme, exchange))
+        _fetched, body, doc = fetch_manifest(self._http, manifest_url(exchange))
         # The document version gate, before any other member is read — the contract's own
         # ordering, and the same call the sibling endpoint face makes. A document that is
         # not an object carries no ``ver``, so it is refused here as an absent one rather

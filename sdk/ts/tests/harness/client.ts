@@ -87,6 +87,24 @@ export function thrownCallError(run: () => unknown, label?: string): ForaCallErr
 	return thrown(run, ForaCallError, label);
 }
 
+/** A value no message carries by accident, so its absence from a message is evidence. */
+export const PROBE = "probe-6c1f0e";
+
+/** Fails when a carried value appears in the error's message: the values are the peer's,
+ * so a log line must never repeat them. */
+export function expectNotRendered(err: ForaCallError): void {
+	for (const [name, value] of err.headers) {
+		expect(err.message, `the message renders ${name}`).not.toContain(value);
+	}
+}
+
+/** A coding the client did not negotiate is refused as malformed, and says so. */
+export function expectCodingRefused(failure: unknown): void {
+	expect(failure).toBeInstanceOf(ForaCallError);
+	expect((failure as ForaCallError).kind).toBe("malformed");
+	expect(String((failure as ForaCallError).cause ?? "")).toContain("content-encoding");
+}
+
 /** A discovery answer from EXCHANGE_HOST, which each verb's default (not strict) read accepts. */
 export const VERB_ANSWER = { ver: ProtocolVersion, exchange: EXCHANGE_HOST } as const;
 

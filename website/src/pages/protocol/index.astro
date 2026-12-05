@@ -6,8 +6,8 @@
 // click from the "Protocol" link in the top navigation.
 
 import LicensingCore from "../../components/LicensingCore.astro";
+import PageHead from "../../components/PageHead.astro";
 import SiteFooter from "../../components/SiteFooter.astro";
-import SiteHead from "../../components/SiteHead.astro";
 import SiteNav from "../../components/SiteNav.astro";
 import "../../styles/brand.css";
 import "../../styles/landing.css";
@@ -64,7 +64,7 @@ const SPEC_LINKS = [
 
 <html lang="en">
 	<head>
-		<SiteHead
+		<PageHead
 			title="The FORA protocol — how an agent licenses content"
 			description="FORA is an open transaction protocol: AI agents discover, license, pay for and receive content on terms the rights holder sets, with every step signed. Two worked examples, step by step, and the standards it builds on."
 		/>

@@ -77,12 +77,7 @@ func TestRawBody_SendsTheBodyUnchanged(t *testing.T) {
 	}
 	raw := withUnknown(msg)
 
-	client := foraconnect.NewCatalogClient(
-		srv.URL,
-		foraconnect.WithRootCAs(srv.Trust),
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent(harness.AgentDirectory),
-	)
+	client := foraconnect.NewCatalogClient(srv.URL, sig.agentOptions(trusting(srv)...)...)
 	resp, err := client.PushResources(context.Background(), nil, foraconnect.WithRawBody(raw))
 	if err != nil {
 		t.Fatalf("raw push: %v", err)
@@ -142,27 +137,14 @@ func TestStrictDecoding_RefusesAnUnknownField(t *testing.T) {
 	sig := newSigningFixture(t)
 	srv := serveCatalog(t, sig, unknownCatalog{})
 
-	lenient := foraconnect.NewCatalogClient(
-		srv.URL,
-		foraconnect.WithRootCAs(srv.Trust),
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent(harness.AgentDirectory),
-	)
+	lenient := foraconnect.NewCatalogClient(srv.URL, sig.agentOptions(trusting(srv)...)...)
 	if _, err := lenient.PushResources(context.Background(), validPush()); err != nil {
 		t.Fatalf("default decode refused the answer: %v", err)
 	}
-	strict := foraconnect.NewCatalogClient(
-		srv.URL,
-		foraconnect.WithRootCAs(srv.Trust),
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent(harness.AgentDirectory),
-		foraconnect.WithStrictDecoding(),
-	)
-	_, err := strict.PushResources(context.Background(), validPush())
-	wantCallError(t, err, foraconnect.CallMalformed)
-	cerr := callErrorFrom(t, err)
+	cerr := pushFails(t, srv, sig, foraconnect.WithStrictDecoding())
+	if cerr.Kind != foraconnect.CallMalformed {
+		t.Fatalf("error = %v, want CallMalformed", cerr)
+	}
 	if cerr.Code != 0 {
 		t.Errorf("code = %v; the peer answered OK and reached no error verdict", cerr.Code)
 	}

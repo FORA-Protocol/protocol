@@ -13,7 +13,7 @@ import { Exchange } from "./exchange.ts";
 import { type KeyPair, keyFromSeed, namedKey } from "./keys.ts";
 import { Origin } from "./origin.ts";
 import type { CastName } from "./peer-material.ts";
-import { Blocked, Peer } from "./peers.ts";
+import { Blocked, Peer, type PeerOptions } from "./peers.ts";
 import { toBeRefused } from "./refusals.ts";
 
 declare module "vitest" {
@@ -59,15 +59,15 @@ export interface Fixtures {
 /** The `peers` fixture. */
 export interface Peers {
 	(name: ExchangeName): Promise<Exchange>;
-	(name: CastName): Promise<Peer>;
+	(name: CastName, opts?: PeerOptions): Promise<Peer>;
 }
 
 const EXCHANGES: readonly CastName[] = ["exchange", "exchange-a", "exchange-b"];
 
 export const test = base.extend<Fixtures>({
 	peers: async ({ onTestFinished }, use) => {
-		const start = async (name: CastName): Promise<Peer> => {
-			const peer = EXCHANGES.includes(name) ? await Exchange.startNamed(name) : await Peer.start(name);
+		const start = async (name: CastName, opts?: PeerOptions): Promise<Peer> => {
+			const peer = EXCHANGES.includes(name) ? await Exchange.startNamed(name) : await Peer.start(name, opts);
 			onTestFinished(() => peer.close());
 			return peer;
 		};

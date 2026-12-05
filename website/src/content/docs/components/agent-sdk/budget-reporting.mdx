@@ -334,7 +334,7 @@ The SDK exposes Prometheus-compatible metrics via an optional `metrics.Handler`:
 - All Exchange RPCs use HTTPS (TLS 1.2+)
 - Content fetch (signed URL) uses HTTPS
 - fora.json discovery uses HTTPS
-- No plaintext HTTP, even for localhost development (use `http://localhost` only with explicit opt-in)
+- No plaintext HTTP, even for localhost development: a local origin is served over TLS
 
 ### Test Categories
 

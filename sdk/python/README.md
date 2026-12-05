@@ -70,9 +70,6 @@ AGENT = {"id": "agent-1", "domain": "agent.example", "type": "REQUESTER_TYPE_AGE
 # with no path. Publish before you call.
 AGENT_DIRECTORY = f"https://{AGENT['domain']}"
 
-# https in production. A local sandbox serving plaintext sets FORA_WELLKNOWN_SCHEME=http.
-SCHEME = os.environ.get("FORA_WELLKNOWN_SCHEME", "https")
-
 
 def buy_and_fetch(*, exchange: str, uri: str, seed: bytes) -> bytes:
     """Discover an offer for `uri`, buy it, fetch the bytes, and report the usage."""
@@ -91,7 +88,7 @@ def buy_and_fetch(*, exchange: str, uri: str, seed: bytes) -> bytes:
     #    rather than from configuration. The same resolver later routes the usage report
     #    back to whichever Exchange issued the offer. Its host comes off an offer, so a
     #    third party chose it, and the resolver dials through the SSRF-guarded client.
-    endpoints = WellKnownEndpointResolver(scheme=SCHEME)
+    endpoints = WellKnownEndpointResolver()
 
     # 3. Offer-signing keys, from the Exchange's Web Bot Auth directory — the only place
     #    they are published. Fetched and TTL-cached with each entry's expiry clamped to
@@ -109,7 +106,7 @@ def buy_and_fetch(*, exchange: str, uri: str, seed: bytes) -> bytes:
     #    it has fetched that directory), and must re-run the prefetch rather than freeze
     #    one map for its lifetime — a frozen map keeps serving a key after its TTL and
     #    its not_after have both passed.
-    directory = CachedOfferKeyResolver(fetch=create_wba_offer_directory_fetch(scheme=SCHEME))
+    directory = CachedOfferKeyResolver(fetch=create_wba_offer_directory_fetch())
     keys = asyncio.run(directory.prefetch([exchange]))
     verifier = Verifier(
         mode=Mode.STRICT,
@@ -321,7 +318,10 @@ The network-fetching tier. Everything that dials a host a third party can influe
 here, so the pre-auth-reachable network surface never enters the pure core. Every face
 whose host another party chose dials through one SSRF-guarded HTTP client by default.
 The only face that defaults to a plain client is `WellKnownKeyResolver`, because its JWKS
-URL is fixed and chosen by the operator. Any face takes `http=` to replace its default.
+URL is fixed and chosen by the operator. Any face takes `http=` to replace its default,
+and so do the clients of `fora_sdk.client` and `fora_sdk.sync`, whose `http=` carries the
+home leg, the offer-derived legs and the delivery fetch. A client you pass is used as
+given and is your responsibility; the protocol [changelog entry on the SSRF guard](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md) states that rule.
 
 - **Key resolvers** — `WellKnownKeyResolver` (well-known JWKS, TTL-cached) and
   `WBAKeyResolver` (Web Bot Auth directory, revocation- and expiry-aware, with a
@@ -349,8 +349,13 @@ URL is fixed and chosen by the operator. Any face takes `http=` to replace its d
   asks of a registration from the same manifest, and holds no document cache: the contract
   requires the terms digest to come from a freshly fetched document.
 - **The guarded client** — `guarded_client` and `guarded_async_client` are the one
-  construction path a third-party-influenceable fetch uses. `ssrf_guard` and
-  `async_ssrf_guard` are the transports underneath, for a caller wiring its own.
+  construction path a third-party-influenceable fetch uses. They pass on to httpx only the
+  keyword arguments that shape a request (`auth`, `params`, `headers`, `cookies`,
+  `timeout`, `follow_redirects`, `event_hooks`, `base_url`, `default_encoding`); any other,
+  such as `proxy=` or `mounts=`, which httpx would dial through instead of the guarded
+  transport, raises `TypeError`. A deployment that needs a proxy passes its own client as
+  `http=`. `ssrf_guard` and `async_ssrf_guard` are the transports underneath, for a caller
+  wiring its own.
 
 **Which default a resolver takes follows its URL's provenance, and that is the whole
 rule.** A fixed, operator-chosen address — an on-premise JWKS — may legitimately be
@@ -368,9 +373,13 @@ fetch and the RPC legs install their own refusal: following a redirect either re
 proof bound to the old URL, or hands a fresh proof of possession of the agent's key to
 whatever host the first hop named.
 
-The dial-time address check and the https-only scheme check are always on: no environment
-variable or argument relaxes either. The transport caps redirect depth, bounds well-known bodies at 1 MiB, and fails
+The guard has no switch: nothing, the environment included, drops the dial-time address
+check or permits plaintext http. The transport caps redirect depth, bounds well-known bodies at 1 MiB, and fails
 closed if **any** resolved address of a host is reserved.
+
+The names and options this SDK deprecates in 1.x, for removal in 2.0, are listed in the
+protocol [changelog](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md),
+in the entry on the SSRF guard.
 
 **TLS trust: one parameter for every leg.** Every client the SDK builds trusts httpx's
 default roots, certifi's bundle, unless it is given `verify=`, an `ssl.SSLContext` whose
@@ -390,8 +399,9 @@ clients of `fora_sdk.client` and `fora_sdk.sync` take `verify=` too and apply it
 leg they build: the home leg, the guarded leg (the offer-derived calls and the delivery
 fetch) and the default registration-requirements reader. The
 SDK reads no environment variable for a client it builds: `SSL_CERT_FILE`, `SSL_CERT_DIR`
-and the proxy variables are ignored, so no proxy is ever used. A client passed as `http=`
-is the caller's own and is used as given, `verify=` included.
+and the proxy variables are ignored, and the guarded factories refuse a `proxy=` or
+`mounts=` argument, so no proxy is ever used. A client passed as `http=`
+is used as given, `verify=` included, and is the caller's responsibility (see AGENTS.md, "SDK code").
 
 ---
 
@@ -588,17 +598,13 @@ a service through the SDK and check every answer through it:
 
 ### Running against a local Exchange
 
-One environment variable, which is yours and not the SDK's. WHEN it is read matters, because
-setting it after the object that reads it was built has no effect:
-
-| Variable | Effect |
-|---|---|
-| `FORA_WELLKNOWN_SCHEME=http` | the resolvers that take `scheme=` read manifests and offer-key directories over plaintext. Consumer-side: the SDK never reads it for you, which is why the example above passes `scheme=` explicitly. `WBAKeyResolver` takes no scheme: a Signature-Agent directory is always fetched over https |
-
-The guarded clients refuse plaintext `http` and loopback or private addresses in every
-configuration. A sandbox that needs either gives the SDK its own client as `http=`, which is
-used as given; the RPC and delivery legs of `fora_sdk.client` still refuse a plaintext URL
-another party named, so a sandbox serves those over https.
+The SDK reads no environment variable, and no setting turns the address guard off or
+permits plaintext. A local Exchange is reached the way any private peer is: serve it over
+TLS, and pass every face a client that trusts that certificate and dials the address you
+choose, as `http=` to the resolvers and the document readers and to `Client`. The
+offer-derived RPC legs and the delivery fetch check that a URL is https above any client
+you pass (see the same changelog entry), so the URLs stay https even when the client you
+inject dials a loopback listener.
 
 ---
 

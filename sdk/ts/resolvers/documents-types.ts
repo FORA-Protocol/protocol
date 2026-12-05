@@ -2,7 +2,6 @@
 
 import type { Ed25519Verify } from "../src/pop.ts";
 import type { StrictMessage } from "../src/strict-core.ts";
-import type { FetchLike } from "./fetch.ts";
 
 /** One document a reader fetched and accepted. */
 export interface Document<T> {
@@ -31,21 +30,6 @@ export interface LicenseDocument {
 	mediaType: string | undefined;
 	/** The URL that was fetched. */
 	url: string;
-}
-
-/** How a document reader dials. */
-export interface ReadDocumentOptions {
-	/** The transport. Required here; the Node entry's readers default it to
-	 * guardedFetchFromEnv(), built for the call. */
-	fetch: FetchLike;
-	/** Used when a reader builds the URL from a domain. Defaults to https. */
-	scheme?: string;
-	/** The Ed25519 verify primitive readWBADirectory checks the directory's response
-	 * signatures with, for a runtime without WebCrypto Ed25519. Defaults to WebCrypto. */
-	verifyEd25519?: Ed25519Verify;
-	/** The clock, in epoch milliseconds, readWBADirectory judges the directory's response
-	 * signatures at. Defaults to Date.now. Only readWBADirectory reads it. */
-	now?: () => number;
 }
 
 /** How the resolvers' lenient directory read checks a response. */

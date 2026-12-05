@@ -1,8 +1,9 @@
 // The public document readers, driven against an origin on the peer network.
 //
-// Each reader dials through guardedFetchFromEnv by default, which trusts the run's test CA
-// through `ca` and keeps both guards on: the path under test is the default one. Two cases
-// show the guards refuse a target that would otherwise be read. The verdicts on the bytes
+// Each reader dials through createGuardedFetch by default, which trusts the run's test CA
+// through `ca` and keeps both guards on, with no switch: the path under test is the default
+// one. Two cases show the guards refuse a target that would otherwise be read, each with
+// the reason token it reports. The verdicts on the bytes
 // themselves are pinned across the three languages by the document-check and license-digest
 // corpora; this suite proves the readers reach those checks over HTTP, and that each failure
 // rejects with its typed error rather than resolving to undefined.
@@ -22,9 +23,11 @@ import {
 	readManifest,
 	readRevocationList,
 	readWBADirectory,
+	SsrfBlockedError,
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
+import { RefusalError, refusalReason } from "../src/refusal.ts";
 import { WellKnownPath } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
 import { rejection, TERMS_DIGEST, thrown } from "./harness/client.ts";
@@ -131,17 +134,77 @@ describe("readManifest", () => {
 		serve(origin, WellKnownPath, { body: manifestJson(), contentType: MANIFEST_MEDIA_TYPE });
 		// Positive control: the same read of the peer succeeds, so the refusal below is the guard's.
 		await expect(readManifest(origin.host, { ca: origin.trust })).resolves.toBeDefined();
-		await expect(readManifest(blocked.host, { ca: origin.trust })).rejects.toBeInstanceOf(DirectoryUnavailable);
+		const err = await rejection(readManifest(blocked.host, { ca: origin.trust }), DirectoryUnavailable);
+		expect(refusalReason(err)).toBe("address_refused");
 	});
 
 	test("dials through the scheme guard", async ({ origin }) => {
-		serve(origin, WellKnownPath, { body: manifestJson(), contentType: MANIFEST_MEDIA_TYPE });
-		await expect(readManifest(origin.host, { ca: origin.trust })).resolves.toBeDefined();
+		serve(origin, WBA_DIRECTORY_PATH, { body: JSON.stringify({ keys: [] }), contentType: WBA_DIRECTORY_MEDIA_TYPE });
+		await expect(readWBADirectory(origin.host, { ca: origin.trust })).resolves.toBeDefined();
 		const reads = origin.requests.length;
-		await expect(readManifest(origin.host, { ca: origin.trust, scheme: "http" })).rejects.toBeInstanceOf(
+		const err = await rejection(
+			readWBADirectory(`http://${origin.host}${WBA_DIRECTORY_PATH}`, { ca: origin.trust }),
 			DirectoryUnavailable,
 		);
+		expect(refusalReason(err)).toBe("scheme_refused");
 		expect(origin.requests, "the plaintext read sent nothing").toHaveLength(reads);
+	});
+});
+
+describe("the refusal token a read reports", () => {
+	// A read starts only at an http(s) URL. Any other scheme is refused with the scheme
+	// refusal, as the same scheme in a redirect's Location is, before anything is dialled.
+	test("refuses a start URL out of http(s) with scheme_refused", async ({ origin }) => {
+		const err = await rejection(
+			readRevocationList(`ftp://${origin.host}/revoked`, { ca: origin.trust }),
+			DirectoryUnavailable,
+		);
+		expect(refusalReason(err)).toBe("scheme_refused");
+		expect(origin.requests).toEqual([]);
+	});
+
+	// A Location that does not parse names no request, so the step refuses it with
+	// malformed_url, the token a URL that does not parse carries everywhere else; one that
+	// carries credentials would send a different request from the one the URL names, so the
+	// step refuses it with redirect_refused; and a step down from https to plaintext http is
+	// the scheme refusal, scheme_refused. The read follows its redirects itself, so nothing
+	// past the first request reaches the origin.
+	test.for([
+		["https://[::1/", "malformed_url"],
+		["https://user:secret@publisher.example/elsewhere", "redirect_refused"],
+		["http://publisher.example/elsewhere", "scheme_refused"],
+	])("refuses a redirect to %s with %s", async ([location, token], { origin }) => {
+		serve(origin, WellKnownPath, { body: "", status: 302, location: location as string });
+		const err = await rejection(readManifest(origin.host, { ca: origin.trust }), DirectoryUnavailable);
+		expect(refusalReason(err)).toBe(token);
+		expect(origin.requests.map((r) => r.path)).toEqual([WellKnownPath]);
+	});
+
+	// A redirect with no Location names no target, so it is the read's answer, as in Go and
+	// Python: a status that is not 200, refused for no reason token.
+	test.for([
+		["no Location", {}],
+		["an empty Location", { location: "" }],
+	] as [string, Partial<Served>][])("answers a redirect with %s as its status", async ([_name, fields], { origin }) => {
+		serve(origin, WellKnownPath, { body: "", status: 302, ...fields });
+		const err = await rejection(readManifest(origin.host, { ca: origin.trust }), DirectoryUnavailable);
+		expect(err.message).toContain("status 302");
+		expect(refusalReason(err)).toBe("");
+		expect(origin.requests.map((r) => r.path)).toEqual([WellKnownPath]);
+	});
+
+	// A full URL is read as given, so one that does not form a request is refused with
+	// malformed_url before anything is dialled. No guard check runs, so the refusal is a
+	// plain RefusalError, as in Go and Python, and not a guard refusal.
+	test("refuses a URL that does not form a request with malformed_url", async ({ origin }) => {
+		const err = await rejection(
+			readWBADirectory(`https://::1${WBA_DIRECTORY_PATH}`, { ca: origin.trust }),
+			DirectoryUnavailable,
+		);
+		expect(refusalReason(err)).toBe("malformed_url");
+		expect(err.cause).toBeInstanceOf(RefusalError);
+		expect(err.cause).not.toBeInstanceOf(SsrfBlockedError);
+		expect(origin.requests).toEqual([]);
 	});
 });
 

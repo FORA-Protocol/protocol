@@ -1,5 +1,5 @@
 {
-  "_comment": "Symbol-level Go->Python->TS API-surface parity map. Go is the oracle (sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}). One entry per Go public symbol (pkg-qualified). 'python'/'ts' hold the mapped public name or null when that language exposes no public symbol of that name. allowlist_reason marks a deliberate documented divergence (shrink-only). Enforced by sdk/python/tests/test_api_surface_parity.py. TS object factories use the create* prefix and value generators use generate* (Go NewX stays idiomatic); the guarded-client names (guarded_client/guarded_async_client vs guardedFetchFromEnv) are a documented idiomatic divergence, not a transliteration.",
+  "_comment": "Symbol-level Go->Python->TS API-surface parity map. Go is the oracle (sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}). One entry per Go public symbol (pkg-qualified). 'python'/'ts' hold the mapped public name or null when that language exposes no public symbol of that name. allowlist_reason marks a deliberate documented divergence (shrink-only). Enforced by sdk/python/tests/test_api_surface_parity.py. TS object factories use the create* prefix and value generators use generate* (Go NewX stays idiomatic); the guarded-client names (guarded_client/guarded_async_client vs createGuardedFetch) are a documented idiomatic divergence, not a transliteration.",
   "go_exclusions": {
     "helpers.DelegationOversized": "Member of the DelegationFailure token set of the Go-only delegation verifier (see the delegation verifier DECISION); delegation-chains.json pins the tokens.",
     "helpers.DelegationMalformed": "Member of the DelegationFailure token set of the Go-only delegation verifier (see the delegation verifier DECISION); delegation-chains.json pins the tokens.",
@@ -49,6 +49,7 @@
     "connect.WithKeyResolver": "Go functional-option builder; py/ts pass options via kwargs/options objects.",
     "connect.WithMaxContentBytes": "Go functional-option builder; py/ts pass options via kwargs/options objects.",
     "connect.WithOfferKey": "Go functional-option builder; py/ts pass options via kwargs/options objects.",
+    "connect.WithPeerTransport": "Go functional-option builder; py/ts pass options via kwargs/options objects (Python Client(http=), TypeScript ClientOptions.guardedSend and contentDispatcher).",
     "connect.WithProofWindow": "Go functional-option builder; py/ts pass options via kwargs/options objects.",
     "connect.WithRegistrationRequirements": "Go functional-option builder; py/ts pass options via kwargs/options objects.",
     "connect.WithRequestIDFunc": "Go functional-option builder; py/ts pass options via kwargs/options objects.",
@@ -209,7 +210,7 @@
     "helpers.VerifyRequestResolved": "Go resolver-injected VerifyRequest overload; py/ts expose a single verify entry point.",
     "helpers.WithSignatureAgent": "Go functional-option builder; py/ts pass options via kwargs/options objects.",
     "resolvers.ActiveKeyScanOptions": "Go scan-options struct; py/ts pass scan options inline.",
-    "resolvers.ContentFetchOptions": "Go options struct for the content-download leg; Python takes its values as ClientConfig fields and its roots as Client(verify=), TS through ClientOptions (contentTimeoutMs, maxContentBytes, ca).",
+    "resolvers.ContentFetchOptions": "Go options struct for the content-download leg; Python takes its values as ClientConfig fields, its roots as Client(verify=) and its client as Client(http=), TS through ClientOptions (contentTimeoutMs, maxContentBytes, ca, contentDispatcher).",
     "resolvers.ContentFetcher": "Go value that owns the content-download leg; py/ts fold it into the client's fetch verb, which is the only caller either has.",
     "resolvers.FetchError": "Go typed error for the content leg; py/ts report a delivery failure through the client's own CallError, so a caller branches on one failure type for every verb.",
     "resolvers.FetchFailure": "Go failure-class enum for the content leg; py/ts fold the same classes into CallErrorKind rather than carrying a second, parallel taxonomy.",
@@ -220,11 +221,12 @@
     "resolvers.FetchUnknown": "Member of the resolvers.FetchFailure enum, which is itself a documented Go-only divergence — the ports fold the same classes into CallErrorKind. The shared content-fetch corpus pins the class every language must answer.",
     "resolvers.FetchUnreachable": "Member of the resolvers.FetchFailure enum, which is itself a documented Go-only divergence — the ports fold the same classes into CallErrorKind. The shared content-fetch corpus pins the class every language must answer.",
     "resolvers.NewContentFetcher": "Go constructor for the content-download leg; py/ts fold construction into their client, so there is no fetcher to build separately.",
+    "resolvers.NewGuardedClientFromEnv": "Deprecated Go alias of the mapped resolvers.NewGuardedClient, kept through 1.x and removed in 2.0. It reads nothing from the environment; py/ts carry their own deprecated alias or none.",
     "resolvers.NewGuardedTransport": "Go constructor composing the SSRF dial guard and the https-only scheme check in one transport over a caller's base transport; py/ts keep the dial guard separate (ssrf_guard / ssrfGuard, the counterparts of SSRFGuard) and add the scheme check in their guarded client.",
     "resolvers.NewGuardedTransportWithRootCAs": "NewGuardedTransport with a root pool: it composes the SSRF dial guard, the https-only scheme check and the pool in one transport; py/ts keep the dial guard separate (ssrf_guard / ssrfGuard, the counterparts of SSRFGuard only), take the roots through verify= / ca, and add the scheme check in their guarded client.",
     "resolvers.ProofSigner": "Go interface seam that keeps key custody out of the dialing tier; py/ts inject a signing callable instead of a named interface.",
     "resolvers.ReadOptions": "Go options struct for the document readers; Python takes the same values as keyword arguments (http=, scheme=, now=, verify=) and TS as an options object (ReadDocumentOptions).",
-    "resolvers.SSRFCheckRedirect": "Go redirect-policy hook; py/ts fold redirect checks into the guard (async_ssrf_guard / the guarded fetch).",
+    "resolvers.SSRFCheckRedirect": "Go redirect-policy hook; py/ts apply the same checks inside the clients they build (Python's guarded_client, guarded_async_client and the well-known key resolver's client; TypeScript's createGuardedFetch and the document reads) and expose none as a separate hook.",
     "resolvers.WBADirectoryFetcherOptions": "Go options struct for NewWBADirectoryFetcher's optional trailing argument; Python takes the same values as keyword arguments (now=, verify=) and TS as a member of WBAOfferDirectoryFetchOptions.",
     "helpers.ErrSignatureTag": "Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels.",
     "helpers.ErrSignatureAgentForm": "Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels.",
@@ -258,7 +260,6 @@
     "helpers.PoPMissingExpires": "Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens.",
     "helpers.PoPExpired": "Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens.",
     "helpers.PoPSignatureInvalid": "Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens.",
-    "helpers.RefusalReason": "Go errors.As accessor for the reason token of a refusal in an error chain; Python and TypeScript read the token as an attribute of the verdict or the error.",
     "helpers.URLFailure": "Go string type for the shared signed-URL refusal tokens, the Reason of the RefusalError VerifyURLEd25519 returns; py returns the token as a str on SignedUrlResult.reason and TS types it as the VerifyFailure literal union; every token has at least one refused signedurl row.",
     "helpers.URLMissingSignature": "Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export.",
     "helpers.URLMissingExpiry": "Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export.",
@@ -888,6 +889,11 @@
       "python": "RefusalError",
       "ts": "RefusalError"
     },
+    "helpers.RefusalReason": {
+      "allowlist_reason": null,
+      "python": "refusal_reason",
+      "ts": "refusalReason"
+    },
     "helpers.RegistrationDataVerdict": {
       "allowlist_reason": null,
       "python": "RegistrationDataVerdict",
@@ -1223,15 +1229,15 @@
       "python": null,
       "ts": "createCachedOfferKeyResolver"
     },
-    "resolvers.NewGuardedClientFromEnv": {
+    "resolvers.NewGuardedClient": {
       "allowlist_reason": null,
       "python": "guarded_client",
-      "ts": "guardedFetchFromEnv"
+      "ts": "createGuardedFetch"
     },
     "resolvers.NewGuardedClientWithRootCAs": {
       "allowlist_reason": null,
       "python": "guarded_client",
-      "ts": "guardedFetchFromEnv"
+      "ts": "createGuardedFetch"
     },
     "resolvers.NewWBADirectoryFetcher": {
       "allowlist_reason": null,

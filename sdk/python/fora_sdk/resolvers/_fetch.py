@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 
 import httpx
 
+from fora_sdk.refusal import RefusalError
+from fora_sdk.resolvers import _ssrf
 from fora_sdk.resolvers.errors import (
     DirectoryUnavailableError,
     DocumentNotFoundError,
@@ -86,8 +88,27 @@ class _TooLargeError(OSError):
     did not read whole is a document it did not read."""
 
 
-def _stream_bounded(client: httpx.Client, url: str, *, follow_redirects: bool = True) -> _Answer:
-    """GET ``url``; the body bounded to ``_MAX_DOC_BYTES``.
+def formed_request(url: str, client: httpx.Client | None = None) -> httpx.Request:
+    """The GET request for ``url``, built as ``client`` builds one (its timeouts included),
+    or as httpx builds one bare when there is no client.
+
+    A URL that does not form a request raises the ``malformed_url`` refusal, caused by
+    httpx's error, and nothing is dialled. httpx raises ``InvalidURL`` for an authority it
+    cannot parse, and a ``ValueError`` while it builds the request for a host it cannot
+    encode: a malformed ``xn--`` A-label makes ``URL.host`` raise ``idna.IDNAError``. A
+    label over 63 characters builds, and a guarded client refuses it at the dial instead,
+    as a name it cannot resolve. ``TypeError`` is a URL that is not a string.
+    """
+    try:
+        return httpx.Request("GET", url) if client is None else client.build_request("GET", url)
+    except (httpx.InvalidURL, ValueError, TypeError) as exc:
+        raise _ssrf.malformed_url(exc) from exc
+
+
+def _stream_bounded(
+    client: httpx.Client, request: httpx.Request, *, follow_redirects: bool = True
+) -> _Answer:
+    """Send the GET ``request``; the body bounded to ``_MAX_DOC_BYTES``.
 
     Streams so a hostile origin cannot force an unbounded read, and REFUSES a body past
     the cap rather than truncating it: a truncated document that happens to decode is
@@ -97,7 +118,8 @@ def _stream_bounded(client: httpx.Client, url: str, *, follow_redirects: bool = 
     ordinary response, never a crash. With ``follow_redirects`` off, a 3xx is returned
     as itself, which :func:`fetch_document` refuses as a :class:`RedirectRefusedError`.
     """
-    with client.stream("GET", url, follow_redirects=follow_redirects) as resp:
+    resp = client.send(request, stream=True, follow_redirects=follow_redirects)
+    try:
         content_type = resp.headers.get("content-type")
         if resp.status_code != _HTTP_OK:
             return _Answer(resp.status_code, b"", content_type)
@@ -111,19 +133,27 @@ def _stream_bounded(client: httpx.Client, url: str, *, follow_redirects: bool = 
         # httpx joins a repeated field's lines with ", ", the RFC 9421 reading of a header.
         headers = dict(resp.headers.items())
         return _Answer(_HTTP_OK, b"".join(chunks), content_type, headers)
+    finally:
+        resp.close()
 
 
 def _get_bounded(
-    client: httpx.Client, url: str, *, follow_redirects: bool = True, deadline_s: float
+    client: httpx.Client,
+    request: httpx.Request,
+    *,
+    follow_redirects: bool = True,
+    deadline_s: float,
 ) -> _Answer:
-    """GET ``url`` under the overall wall-clock budget ``deadline_s``.
+    """Send the GET ``request`` under the overall wall-clock budget ``deadline_s``.
 
     Wraps :func:`_stream_bounded` in :func:`_call_with_deadline` so the whole GET —
     including the getaddrinfo the guarded backend runs, which httpx's per-phase
     timeout does not cover — is bounded by ``deadline_s``.
     """
     return _call_with_deadline(
-        lambda: _stream_bounded(client, url, follow_redirects=follow_redirects), deadline_s, url
+        lambda: _stream_bounded(client, request, follow_redirects=follow_redirects),
+        deadline_s,
+        str(request.url),
     )
 
 
@@ -165,14 +195,15 @@ def fetch_document(
     distinguish an outage from an unknown key. A blocked SSRF target surfaces here
     as an outage, never a valid empty doc.
 
-    ``httpx.InvalidURL`` and ``ValueError`` are folded in HERE, at the one place every
-    caller passes through, rather than by each caller. ``url`` is built from a domain
-    that arrives off an UNVERIFIED offer, and two wire-valid domains make httpx raise
-    something that is neither an ``HTTPError`` nor an ``OSError``: a malformed ``xn--``
-    A-label makes ``URL.host`` raise ``idna.IDNAError`` while building the request, and
-    an over-long label raises ``UnicodeEncodeError``. Both are ``ValueError``
-    subclasses. Leaving them to escape made a single bad exchange raise out of a caller
-    that had promised to contain it.
+    The request is built once, by :func:`formed_request`, at the one place every caller
+    passes through, rather than by each caller. A URL httpx cannot build into a request
+    raises DirectoryUnavailableError from the ``malformed_url`` refusal, before anything
+    is dialled. ``url`` is built from a domain that arrives off an UNVERIFIED offer, and
+    a wire-valid domain can make httpx raise something that is neither an ``HTTPError``
+    nor an ``OSError``: a malformed ``xn--`` A-label makes ``URL.host`` raise
+    ``idna.IDNAError``, a ``ValueError``. Leaving it to escape made a single bad exchange
+    raise out of a caller that had promised to contain it. An over-long label builds,
+    and a guarded client refuses it at the dial with ``address_refused``.
 
     ``follow_redirects=False`` refuses every redirect, whatever policy the client
     carries: a key directory answers 200 itself, because its address is the origin its
@@ -186,7 +217,13 @@ def fetch_document(
     production value.
     """
     try:
-        answer = _get_bounded(client, url, follow_redirects=follow_redirects, deadline_s=deadline_s)
+        request = formed_request(url, client)
+    except RefusalError as refusal:
+        raise DirectoryUnavailableError(f"fetch {url}") from refusal
+    try:
+        answer = _get_bounded(
+            client, request, follow_redirects=follow_redirects, deadline_s=deadline_s
+        )
     except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:
         raise DirectoryUnavailableError(f"fetch {url}") from exc
     if answer.status != _HTTP_OK:

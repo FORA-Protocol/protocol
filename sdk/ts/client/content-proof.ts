@@ -1,4 +1,4 @@
-// The proof of possession a delivery fetch presents, and the redaction of the signed URL it must not leak.
+// The proof of possession a delivery fetch presents.
 
 import { signInbound } from "../core/sign.ts";
 import { newNonce } from "../core/signing-transport.ts";
@@ -6,6 +6,7 @@ import { AGENT_KEY_HEADER } from "../src/pop.ts";
 import { RequestIDHeader, SignatureAgentHeader } from "../src/wire.ts";
 import type { ContentFetchOptions } from "./content.ts";
 import { ForaCallError } from "./errors.ts";
+import { redact } from "./redaction.ts";
 import { IDENTITY_ENCODING } from "./transport.ts";
 
 /** The headers one delivery GET carries: the proof, the identity coding, and the
@@ -75,17 +76,4 @@ export async function mintProof(op: string, signedURL: string, opts: ContentFetc
 		signatureInput: request.headers.get("signature-input") ?? "",
 		signature: request.headers.get("signature") ?? "",
 	};
-}
-
-// redact strips a credential out of a failure that names the URL it was dialing. For a
-// delivery fetch that query IS the credential, and on a refused redirect it is the
-// credential of a URL the FIRST HOP chose, so a message carrying it leaks even when this
-// module's own wording is already redacted.
-//
-// It returns a fresh Error rather than wrapping, which is the point: attaching the original
-// as a `cause` would put the URL straight back into anything that walks the chain. So the
-// CLASS has to be read off the original before it is discarded — see dialFailure.
-export function redact(cause: unknown): Error {
-	const message = cause instanceof Error ? cause.message : String(cause);
-	return new Error(message.replace(/\bhttps?:\/\/\S+/gi, "<url redacted>"));
 }

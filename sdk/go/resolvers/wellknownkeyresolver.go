@@ -46,10 +46,12 @@ type WellKnownOptions struct {
 	// fixed, operator-chosen JWKS URL, so it defaults to a client with no address
 	// guard; WellKnownEndpointResolver and WellKnownRequirementsReader fetch a
 	// REQUEST-DERIVED or caller-named host, so they default to the SSRF-guarded
-	// client NewGuardedClientWithRootCAs builds (same threat shape as the WBA directory
+	// client NewGuardedClient builds (same threat shape as the WBA directory
 	// fetch). No default client takes a proxy from the environment. Every default
 	// follows at most five redirects and gives up after ten seconds; the
-	// WellKnownKeyResolver's has no address guard but takes the same bounds.
+	// WellKnownKeyResolver's has no address guard but takes the same bounds. A client
+	// the caller supplies is used as given and is the caller's responsibility
+	// (AGENTS.md, "SDK code").
 	HTTP *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies the
 	// server's certificate chain against, in place of the system pool. It applies to
@@ -65,10 +67,16 @@ type WellKnownOptions struct {
 	// trust-allowlist seam: an Exchange host the application does not trust can be
 	// rejected here before any fetch.
 	Allow func(id string) bool
-	// Scheme is the URL scheme the WellKnownEndpointResolver uses to build
-	// {scheme}://{host}/.well-known/fora.json (empty → "https"). Tests inject
-	// "http" to drive an httptest server. Unused by WellKnownKeyResolver, which
-	// is constructed with a full URL.
+	// Scheme is the scheme of the manifest URL the WellKnownEndpointResolver and the
+	// WellKnownRequirementsReader build from a host. Only "" and "https", in any
+	// letter case, are accepted; any other value fails every resolution before
+	// anything is dialed, with ErrNoEndpoint from the endpoint resolver and
+	// ErrExchangeNotPermitted from the reader, each wrapping the scheme refusal
+	// (helpers.RefusalReason reports scheme_refused).
+	// Unused by WellKnownKeyResolver, which is constructed with a full URL.
+	//
+	// Deprecated: the manifest is always read over https, so leave Scheme empty.
+	// Scheme is removed in 2.0.
 	Scheme string
 }
 
@@ -76,11 +84,7 @@ type WellKnownOptions struct {
 func NewWellKnownKeyResolver(url string, opts WellKnownOptions) *WellKnownKeyResolver {
 	client := opts.HTTP
 	if client == nil {
-		client = &http.Client{
-			Timeout:       defaultWBAHTTPTimeout,
-			Transport:     trust.Leg(nil, opts.RootCAs, nil),
-			CheckRedirect: SSRFCheckRedirect,
-		}
+		client = redirectingClient(trust.Leg(nil, opts.RootCAs, nil), SSRFCheckRedirect)
 	}
 	ttl := opts.TTL
 	if ttl <= 0 {

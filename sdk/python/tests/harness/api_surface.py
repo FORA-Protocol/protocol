@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, Any
 import fora_sdk
 from fora_sdk import client, music, resolvers, testing
 from fora_sdk import sync as blocking
-from harness.corpus import SYMBOL_MAP, TS_PACKAGE, TS_SDK, load_json
+from harness.corpus import load_json
+from harness.paths import SYMBOL_MAP, TS_PACKAGE, TS_SDK
 
 if TYPE_CHECKING:
     from types import ModuleType

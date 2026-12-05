@@ -17,10 +17,12 @@ The rows name their own host when they dial an address the guard refuses
 (``10.0.0.5:9``, ``169.254.169.254:9``); no listener is there, and the address check refuses
 before any dial. The key resolver's default is the plain client, so its rows are reached.
 
-A refusal is classified by the oracle's own rule (``classifyRefusal``), so a face refused for
-another reason does not pass. Nothing in the SDK is replaced: the transport under test is the
-face's own default, except in the control row, which injects ``own_client``, a client a user
-supplies.
+A row's outcome is ``accepted`` when a connection reached the listener, or
+``refused:<token>`` with the token of the face's refusal (``harness.corpus``), so a face
+refused for another reason does not pass. The offer-directory fetch contains every failure
+as None, so its refused row is replayed as nothing reached and nothing raised (ADR-002
+rule 4). Nothing in the SDK is replaced: the transport under test is the face's own
+default, except in the control row, which injects ``own_client``, a client a user supplies.
 
 The rule the rows pin is that a resolver's default follows its URL's provenance: a fixed,
 operator-chosen address takes the plain client, a host another party named takes the guarded
@@ -34,20 +36,22 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_RESOLVERS_TESTDATA, expected_outcome, load_json
-from harness.faces import run_async
+from harness.corpus import (
+    ACCEPTED,
+    GO_RESOLVERS_TESTDATA,
+    expected_outcome,
+    load_json,
+    outcome_of,
+)
+from harness.trust_legs import HOST_FACES
 from wire.models import License
 
+from fora_sdk import refusal_reason
 from fora_sdk.resolvers import (
     WBAKeyResolver,
-    WellKnownEndpointResolver,
     WellKnownKeyResolver,
-    WellKnownRequirementsReader,
-    create_wba_offer_directory_fetch,
     read_license_document,
-    read_manifest,
     read_revocation_list,
-    read_wba_directory,
 )
 
 if TYPE_CHECKING:
@@ -62,80 +66,48 @@ _LICENSE_DIGEST = load_json(GO_RESOLVERS_TESTDATA / "resolver-default-vectors.js
 ]
 
 
-def _offer_directory(scheme: str, host: str, http: Any = None) -> None:
-    fetch = create_wba_offer_directory_fetch(scheme=scheme, http=http)
-
-    async def read() -> None:
-        await fetch(host)
-
-    run_async(read())
-
-
 def _license(base: str) -> None:
     read_license_document(License(uri=f"{base}/license", uri_digest=_LICENSE_DIGEST))
 
 
-#: Each face's DEFAULT construction, as a caller injecting nothing: (scheme, host, base),
-#: where base is scheme://host.
-_FACES: dict[str, Callable[[str, str, str], object]] = {
-    "wellknown_key_resolver": lambda _s, _h, base: WellKnownKeyResolver(
+# The faces that read a URL given whole, called on base, which is scheme://host, as a
+# caller injecting nothing. The faces that build their URL from a host are the harness's
+# HOST_FACES; they read over https and are not given the scheme, which is
+# deprecated-option-vectors.json's subject.
+_URL_FACES: dict[str, Callable[[str], object]] = {
+    "wellknown_key_resolver": lambda base: WellKnownKeyResolver(
         f"{base}/.well-known/fora.json"
     ).resolve("ex.v1"),
-    "wellknown_endpoint_resolver": lambda s, h, _b: WellKnownEndpointResolver(
-        scheme=s
-    ).resolve_endpoint(h),
-    "registration_requirements_reader": lambda s, h, _b: WellKnownRequirementsReader(
-        scheme=s
-    ).resolve_registration_requirements(h),
-    "manifest_reader": lambda s, h, _b: read_manifest(h, scheme=s),
-    "wba_directory_reader": lambda s, h, _b: read_wba_directory(h, scheme=s),
-    "revocation_list_reader": lambda _s, _h, base: read_revocation_list(f"{base}/revocation"),
-    "license_document_reader": lambda _s, _h, base: _license(base),
-    "wba_key_resolver": lambda _s, _h, base: WBAKeyResolver().resolve("ex.v1", base),
-    "offer_directory_fetch": lambda s, h, _b: _offer_directory(s, h),
+    "revocation_list_reader": lambda base: read_revocation_list(f"{base}/revocation"),
+    "license_document_reader": _license,
+    "wba_key_resolver": lambda base: WBAKeyResolver().resolve("ex.v1", base),
 }
 
 
 def _exercise(row: dict[str, Any], host: str, http: Any) -> None:
     """Run the row's face against ``scheme://host`` as a caller would: with its own default
-    client, or with ``http`` injected. Only the offer-directory fetch has a control row."""
-    face, scheme = row["face"], row["scheme"]
-    if http is None:
-        _FACES[face](scheme, host, f"{scheme}://{host}")
-    elif face == "offer_directory_fetch":
-        _offer_directory(scheme, host, http)
+    client, or with ``http`` injected. Only a host face has a control row."""
+    face = row["face"]
+    if face in HOST_FACES:
+        HOST_FACES[face](host, **({} if http is None else {"http": http}))
+    elif http is None:
+        _URL_FACES[face](f"{row['scheme']}://{host}")
     else:
         raise AssertionError(f"{face} takes no injected client in this replay")
 
 
-def _classify(exc: BaseException | None) -> str:
-    """Which check refused, by the Go oracle's ``classifyRefusal`` rule applied to the
-    exception's message and the messages of its ``__cause__`` chain, as Go applies it to a
-    wrapped error. Python words the scheme refusal "non-https scheme" where Go says
-    "disallowed scheme", and both Python refusals say "refusing to dial", so the scheme phrase
-    is checked first."""
-    if exc is None:
-        return "no error"
-    messages: list[str] = []
-    cur: BaseException | None = exc
-    while cur is not None:
-        messages.append(str(cur))
-        cur = cur.__cause__
-    text = ": ".join(messages)
-    if "non-https scheme" in text and "SSRF guard" in text:
-        return "refused_scheme"
-    if "refusing to dial" in text and "SSRF guard" in text:
-        return "refused_address"
-    return f"other: {text}"
+#: The face that contains every failure as None, so its refusal cannot be read here
+#: (ADR-002 rule 4).
+_CONTAINS_FAILURES = "offer_directory_fetch"
 
 
-def _outcome_at(connections: int, exc: BaseException | None) -> str:
-    """The outcome of a row against a target that counts connections: ``reached`` when one
-    arrived, else the refusal. A face that contains its failures returns "no directory", and
-    with no connection made that is all its seam reports: ``not_reached``."""
-    if connections > 0:
-        return "reached"
-    return "not_reached" if exc is None else _classify(exc)
+def _refusal(exc: BaseException | None) -> str:
+    """The outcome of a row that reached no listener: ``refused:<token>`` with the token of
+    the face's refusal, or, when there is none, a description that matches no outcome."""
+    reason = refusal_reason(exc)
+    if not reason:
+        return f"not reached, refused with no token: {exc!r}"
+    return outcome_of(False, reason)
 
 
 def _dials_blocked(row: dict[str, Any]) -> bool:
@@ -145,7 +117,7 @@ def _dials_blocked(row: dict[str, Any]) -> bool:
         row["transport"] == "default"
         and row["host"] == ""
         and row["target"] == "loopback_https"
-        and row["outcome"] != "reached"
+        and row["outcome"] != ACCEPTED
     )
 
 
@@ -162,8 +134,14 @@ def test_a_resolver_default_matches_the_oracle_or_its_recorded_failure(
     except Exception as raised:  # the refusal is classified, not handled
         exc = raised
     connections = 0 if row["host"] else target.connections
-    got = _outcome_at(connections, exc)
     want = expected_outcome(pointer, row["outcome"])
+    if row["face"] == _CONTAINS_FAILURES and want != ACCEPTED:
+        # The fetch answers None for every failure: with no connection made and nothing
+        # raised, that is all its seam reports.
+        assert connections == 0, f"{pointer}: a refused fetch reached the listener"
+        assert exc is None, f"{pointer}: the fetch raised {exc!r}"
+        return
+    got = ACCEPTED if connections > 0 else _refusal(exc)
 
     assert got == want, (
         f"{pointer}: this SDK's default transport gave {got!r}, expected {want!r} (the Go "

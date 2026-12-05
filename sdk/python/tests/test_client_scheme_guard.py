@@ -35,6 +35,7 @@ from harness.clients import FixedEndpoint, client_config
 from harness.exchange import EXCHANGE_HOST
 from harness.verbs import verb_answer
 
+from fora_sdk import refusal_reason
 from fora_sdk import sync as blocking
 from fora_sdk.client.errors import CallError, CallErrorKind
 
@@ -65,13 +66,22 @@ def test_the_offer_derived_leg_refuses_plaintext(agent: Agent, peer: Peer) -> No
     # what stops it is the scheme.
     failure = _report(agent, peer.host, f"http://{peer.host}")
     assert failure.kind is CallErrorKind.UNREACHABLE
-    assert "scheme" in str(failure).lower()
+    assert refusal_reason(failure) == "scheme_refused"
     assert peer.connections == 0, "the plaintext dial was made"
 
 
 def test_the_offer_derived_leg_refuses_a_private_address(agent: Agent, blocked: Blocked) -> None:
     failure = _report(agent, blocked.host, blocked.https_url)
     assert failure.kind is CallErrorKind.UNREACHABLE
+    assert refusal_reason(failure) == "address_refused"
+
+
+def test_the_offer_derived_leg_refuses_a_host_that_does_not_resolve(agent: Agent) -> None:
+    # issuer.test does not resolve: the guard refuses it as it refuses a reserved address,
+    # and nothing is dialled.
+    failure = _report(agent, "issuer.test", "https://issuer.test")
+    assert failure.kind is CallErrorKind.UNREACHABLE
+    assert refusal_reason(failure) == "address_refused"
 
 
 def test_the_delivery_leg_refuses_plaintext(agent: Agent, peer: Peer) -> None:
@@ -80,8 +90,50 @@ def test_the_delivery_leg_refuses_plaintext(agent: Agent, peer: Peer) -> None:
         client.fetch(f"http://{peer.host}{_LIVE_CREDENTIAL_QUERY}")
     caught = info.value
     assert caught.kind is CallErrorKind.UNREACHABLE
+    assert refusal_reason(caught) == "scheme_refused"
     assert peer.connections == 0, "the plaintext dial was made"
     # The refusal reaches a log; a delivery URL carries a live credential in its query.
+    assert "live-credential" not in str(caught)
+
+
+#: Hosts that are wire-valid as an offer's exchange or a delivery URL's host and that
+#: httpx cannot dial, with the token each is refused with. A malformed ``xn--`` A-label
+#: does not form a request: httpx raises ``idna.IDNAError`` while building it. A label over
+#: 63 characters builds, and fails inside ``getaddrinfo``, which IDNA-encodes the name
+#: first, so the guard refuses it as a name it cannot resolve. Neither raise is an
+#: ``httpx.HTTPError``, so each escaped the client raw before it was typed. Nothing is
+#: dialled, so these tests need no peer.
+UNDIALABLE_HOSTS = {
+    "a malformed A-label": ("xn--zz.example", "malformed_url"),
+    "a label over 63 characters": ("a" * 64 + ".example", "address_refused"),
+}
+
+
+@pytest.mark.parametrize(("host", "token"), UNDIALABLE_HOSTS.values(), ids=UNDIALABLE_HOSTS.keys())
+def test_the_offer_derived_leg_types_a_host_it_cannot_dial(
+    face: Face, agent: Agent, host: str, token: str
+) -> None:
+    config = client_config(
+        agent, "https://exchange.fora.test", endpoint_resolver=FixedEndpoint(f"https://{host}")
+    )
+    sdk = face.client_class()(config)
+    with pytest.raises(CallError) as info:
+        face.closing(sdk, lambda c: c.report_usage({"exchange": host, "transaction_id": "t-1"}))
+    assert info.value.kind is CallErrorKind.UNREACHABLE
+    assert refusal_reason(info.value) == token
+
+
+@pytest.mark.parametrize(("host", "token"), UNDIALABLE_HOSTS.values(), ids=UNDIALABLE_HOSTS.keys())
+def test_the_delivery_leg_types_a_host_it_cannot_dial(
+    face: Face, agent: Agent, host: str, token: str
+) -> None:
+    sdk = face.client_class()(client_config(agent, "https://exchange.fora.test"))
+    with pytest.raises(CallError) as info:
+        face.closing(sdk, lambda c: c.fetch(f"https://{host}{_LIVE_CREDENTIAL_QUERY}"))
+    caught = info.value
+    assert caught.kind is CallErrorKind.UNREACHABLE
+    assert refusal_reason(caught) == token
+    # The refusal reaches a log; a delivery URL's query is the credential.
     assert "live-credential" not in str(caught)
 
 
@@ -90,7 +142,9 @@ def test_the_delivery_leg_refuses_plaintext(agent: Agent, peer: Peer) -> None:
 # deliberately, since an injected client carries both legs. Measured before this: a signed
 # usage report reached http://issuer.test with the signature header attached. The injected
 # client here is a plain httpx client with no guard of its own, so only the check above the
-# transport can stop the dial.
+# transport can stop the dial. Each test below runs on both faces: the pre-flight is written
+# once in the async client and once in the blocking facade, so a test that drives only one
+# of them gates only half of it.
 class _Plaintext:
     def resolve_endpoint(self, host: str) -> str:
         return f"http://{host}"
@@ -112,6 +166,7 @@ def test_an_injected_client_cannot_carry_a_signed_report_over_plaintext(
     with pytest.raises(CallError) as info:
         face.run(sdk.report_usage({"exchange": peer.host, "transaction_id": "t-1"}))
     assert info.value.kind is CallErrorKind.UNREACHABLE
+    assert refusal_reason(info.value) == "scheme_refused"
     assert peer.requests == [], "the injected client was reached over plaintext"
     assert peer.connections == 0, "the injected client dialled over plaintext"
 
@@ -124,6 +179,7 @@ def test_an_injected_client_cannot_carry_a_delivery_proof_over_plaintext(
         face.run(sdk.fetch(f"http://{peer.host}{_LIVE_CREDENTIAL_QUERY}"))
     caught = info.value
     assert caught.kind is CallErrorKind.UNREACHABLE
+    assert refusal_reason(caught) == "scheme_refused"
     assert peer.requests == []
     assert peer.connections == 0, "the injected client dialled over plaintext"
     # The refusal reaches a log; a delivery URL's query is the credential.

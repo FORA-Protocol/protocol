@@ -89,16 +89,18 @@ describe("guardedFetchFor (default transport)", () => {
 	test("refuses to dial a loopback (127.0.0.1) origin with an SSRF error", async ({ blocked, peer }) => {
 		// A REAL loopback listener: the guard must refuse to CONNECT to it, proving the
 		// default transport closes the pre-auth SSRF lever even against a live server.
-		// The `blocked` fixture fails the test if the listener saw a connection.
+		// The `blocked` fixture fails the test if the listener saw a connection. The URL is https,
+		// so the scheme check passes it and the address check is what refuses it.
 		const path = "/.well-known/x";
-		await expect(guardedFetchFor({})(`${blocked.url}${path}`)).rejects.toBeInstanceOf(SsrfBlockedError);
-		await expect(guardedFetchFor({})(`${blocked.url}${path}`)).rejects.toThrow(/SSRF/);
+		const url = `https://${blocked.host}${path}`;
+		await expect(guardedFetchFor({})(url)).rejects.toBeInstanceOf(SsrfBlockedError);
+		await expect(guardedFetchFor({})(url)).rejects.toThrow(/SSRF/);
 		// Positive control: the same transport dials a peer the guard passes.
 		expect((await guardedFetchFor({ ca: peer.trust })(peer.urlFor(path))).status).toBe(404);
 		expect(peer.requests).toHaveLength(1);
 	});
 
 	test("refuses an IPv6 loopback ([::1]) target", async () => {
-		await expect(guardedFetchFor({})("http://[::1]:80/x")).rejects.toBeInstanceOf(SsrfBlockedError);
+		await expect(guardedFetchFor({})("https://[::1]:443/x")).rejects.toBeInstanceOf(SsrfBlockedError);
 	});
 });

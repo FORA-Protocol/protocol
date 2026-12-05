@@ -13,6 +13,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -39,6 +40,7 @@ type clientConfig struct {
 	endpoints      EndpointResolver
 	requirements   RegistrationRequirementsReader
 	guardedBase    *http.Transport
+	peerTransport  http.RoundTripper
 	rootCAs        *x509.CertPool
 	connectOpts    []connectrpc.ClientOption
 	fetchTimeout   time.Duration
@@ -94,9 +96,10 @@ func WithValidation(v Validation) ClientOption {
 	return func(c *clientConfig) { c.validation = v }
 }
 
-// WithHTTPClient injects a custom *http.Client (proxy, mTLS, pooling). The SDK
-// composes its signing RoundTripper onto the client's transport, so a custom
-// transport is preserved as the base. A client with no Transport of its own gets a
+// WithHTTPClient injects a custom *http.Client (proxy, mTLS, pooling) for the home
+// leg. The SDK composes its signing RoundTripper onto the client's transport, so a
+// custom transport is preserved as the base, used as given and the caller's
+// responsibility (AGENTS.md, "SDK code"). A client with no Transport of its own gets a
 // fresh one with no proxy, trusting WithRootCAs's pool when one is set.
 func WithHTTPClient(h *http.Client) ClientOption {
 	return func(c *clientConfig) { c.httpClient = h }
@@ -283,10 +286,10 @@ func WithRegistrationRequirements(r RegistrationRequirementsReader) ClientOption
 // guard on both legs that dial an address another party named: the content fetch,
 // and the RPCs that route to the Exchange an offer identified.
 //
-// It is not a way to replace the guard. Those two legs dial hosts the client did
-// not configure, so the dial-time address pin and the https-only scheme check are
-// applied in every case; a caller supplies what sits under them. No setting reaches
-// a private or plaintext endpoint through them.
+// The base sits under the guard, so the dial-time address pin and the https-only
+// scheme check apply over it. That is the difference from WithPeerTransport, which
+// supplies the caller's own transport in place of the guarded one; when both are
+// set, WithPeerTransport wins and this base is unused on those two legs.
 //
 // Two settings are dropped rather than carried. A proxy would tunnel the dial past
 // the address check, and the SDK honours none. A custom TLS
@@ -302,13 +305,46 @@ func WithGuardedBaseTransport(base *http.Transport) ClientOption {
 	return func(c *clientConfig) { c.guardedBase = base }
 }
 
+// WithPeerTransport supplies the caller's own round-tripper for the two legs that
+// dial an address another party named, the content fetch and the RPCs that route to
+// the Exchange an offer identified, IN PLACE of the guarded transport the client
+// builds. WithGuardedBaseTransport and WithRootCAs are then unused on those two legs.
+// Nil keeps the guarded default. A nil pointer in the interface, such as a nil
+// *http.Transport, is not nil: it is used as given, as http.Client uses one.
+//
+// The transport is used as given and is the caller's responsibility; the https check
+// stays above it (AGENTS.md, "SDK code"), so a URL that is not https is refused with
+// scheme_refused before the transport sees it. The redirect refusal and the call
+// deadline of those legs apply as well.
+func WithPeerTransport(rt http.RoundTripper) ClientOption {
+	return func(c *clientConfig) { c.peerTransport = rt }
+}
+
+// contentFetchOptions configures the delivery leg from the client's options: the
+// caller's WithPeerTransport, or the guarded transport over WithGuardedBaseTransport's
+// base with WithRootCAs's pool, the fetch bounds, and the same request-id mint the RPC legs read, so WithRequestIDFunc
+// reaches all three. Without the mint the delivery fetch is the one leg with no id,
+// and an edge that mints its own logs a refusal under a value nothing here can join
+// it to.
+func contentFetchOptions(cfg clientConfig) resolvers.ContentFetchOptions {
+	return resolvers.ContentFetchOptions{
+		BaseTransport: cfg.guardedBase,
+		Transport:     cfg.peerTransport,
+		RootCAs:       cfg.rootCAs,
+		Timeout:       cfg.fetchTimeout,
+		MaxBytes:      cfg.fetchMaxByte,
+		RequestID:     requestIDMint(cfg.requestID),
+	}
+}
+
 // WithRootCAs makes pool the only set of roots a peer's certificate chain is
 // verified against, in place of the system pool, on every leg a client builds
 // itself: the home leg of NewClient, NewBrokerClient, NewCatalogClient and
 // NewAdminClient when WithHTTPClient supplied no transport of its own, and the
 // exchange client's offer-derived leg, delivery fetch, and default endpoint
-// resolver and registration-requirements reader. A client, resolver or reader the
-// caller injects is the caller's own and keeps its trust. Over
+// resolver and registration-requirements reader. A client, resolver, reader or
+// WithPeerTransport transport the caller supplies is the caller's own and keeps its
+// trust. Over
 // WithGuardedBaseTransport, pool replaces only the base's root set.
 //
 // Without it the system pool applies. Neither way does the SDK read an environment
@@ -373,11 +409,13 @@ func (c clientConfig) homeTransport() http.RoundTripper {
 	return trust.Leg(nil, c.rootCAs, nil)
 }
 
-// guardedTransport is the base of the offer-derived leg: the SSRF guard over
+// peerRoundTripper is the base of the offer-derived leg: the caller's
+// WithPeerTransport under the https-only check, or else the SSRF guard over
 // WithGuardedBaseTransport's base, or a fresh one, with no proxy and WithRootCAs's
-// pool as its roots when one is set.
-func (c clientConfig) guardedTransport() http.RoundTripper {
-	return resolvers.NewGuardedTransportWithRootCAs(c.guardedBase, c.rootCAs)
+// pool as its roots when one is set. It is peerleg.New over the same three options
+// contentFetchOptions hands the delivery leg, so both legs follow one rule.
+func (c clientConfig) peerRoundTripper() http.RoundTripper {
+	return peerleg.New(c.peerTransport, c.guardedBase, c.rootCAs, resolvers.NewGuardedTransport)
 }
 
 // resolveEndpointResolver returns the resolver an offer-derived call routes

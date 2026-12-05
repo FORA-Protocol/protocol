@@ -2,8 +2,8 @@
 
 import { requireScheme } from "../resolvers/http.ts";
 import { escapePair } from "../src/host-ref.ts";
-import { redact } from "./content-proof.ts";
 import { ForaCallError } from "./errors.ts";
+import { dialFailure } from "./redaction.ts";
 
 /** The range a TCP port has. A delivery URL naming one outside it names nothing
  * reachable, whatever a URL parser makes of the value. */
@@ -78,30 +78,5 @@ function malformedURL(op: string, what: string): ForaCallError {
 		kind: "malformed",
 		op,
 		cause: new Error(`${what} (value withheld: it carries a live credential)`),
-	});
-}
-
-// dialFailure is what a refusal of the DIAL answers, redacted.
-//
-// It carries NO reason. `reason` holds the peer's own refusal token, and a dial that was
-// refused reached no peer — there is nothing for it to carry. This leg used to mint
-// "ssrf_guard" here, which put the SDK's own verdict in a field documented across all
-// three languages as the peer's; `not_canonical_wire_naming` says outright that it is the
-// one place that happens. The shared corpus records `unreachable` for these rows, which is
-// what Go and Python already answered.
-//
-// What that costs is worth naming: an address-pin refusal is a verdict about where this URL
-// points and will refuse identically forever, while a momentary blip will not, and after
-// this the two are indistinguishable to a caller. None of the three SDKs distinguishes
-// them, so the answer is now the same everywhere rather than better in one — telling them
-// apart is a change to the shared taxonomy, not to this function.
-export function dialFailure(op: string, cause: unknown): ForaCallError {
-	return new ForaCallError({
-		// A guard refusal is unreachable rather than not_sent, matching what Go answers for
-		// the same condition: there it surfaces through the RoundTripper, so the client
-		// reads it as a dial that did not happen. Both mean nothing was sent.
-		kind: "unreachable",
-		op,
-		cause: redact(cause),
 	});
 }

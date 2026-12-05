@@ -8,13 +8,15 @@
 // the guard checks and passes, and the test CA is trusted only through the SDK's own `ca`
 // parameter.
 
+import type { ForaCallError } from "@fora-protocol/sdk-l1/client";
 import { describe } from "vitest";
 
 import type { TrustOptions } from "../../resolvers/index.ts";
 import { Answer } from "./answers.ts";
-import { settle } from "./client.ts";
+import { callError, settle } from "./client.ts";
+import type { NewClient } from "./clients.ts";
 import { causedBy, MANIFEST_HEADERS, manifestJson } from "./origin.ts";
-import type { Peer } from "./peers.ts";
+import type { Peer, Responder } from "./peers.ts";
 import { expect, test } from "./test.ts";
 
 /** What a leg is driven at: the peer in the peer suite, or an in-process target. */
@@ -121,4 +123,23 @@ export function describeTrustLegs(legs: readonly Leg[]): void {
 			}
 		});
 	}
+}
+
+/** The ForaCallError a delivery fetch of `path` on `peer` ends in, when `peer` answers every
+ * request with `answer` and `client` is the `client` fixture. It fails the test unless the
+ * peer received exactly that request, since a failure before the peer would be a failure for
+ * another reason. */
+export async function fetchFails(
+	peer: Peer,
+	client: NewClient,
+	answer: Answer | Responder,
+	path = "/doc",
+): Promise<ForaCallError> {
+	peer.answer(answer);
+	const err = await callError(client(peer).fetch(peer.urlFor(path)));
+	expect(
+		peer.requests.map((request) => request.path),
+		"the fetch never reached the peer",
+	).toEqual([path]);
+	return err;
 }

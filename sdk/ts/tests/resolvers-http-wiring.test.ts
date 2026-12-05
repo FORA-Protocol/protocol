@@ -1,12 +1,10 @@
-// Transport-WIRING coverage for the SSRF-guarded default transport (guardedFetchFor).
-// The ADDRESS decision is corpus-locked in resolvers-ssrf.parity.test.ts; this
-// file proves the non-address wiring the corpus can't express as data: a non-2xx
-// is surfaced as a status (not a crash / misclassification), and — now that the
-// transport runs on undici — every REDIRECT hop is re-vetted through the same
-// guarded connector (a redirect to an internal address is refused mid-chain, and
-// a redirect into a non-http(s) scheme is refused deny-by-default). Cross-language
-// parity: sdk/go TestGuardedWBAClientSurfacesNon2xx / …RefusesRedirect* and sdk/
-// python test_guarded_client_non_2xx… / …refuses_redirect_to_{ftp,internal}.
+// The read's wiring over a real socket, which the address corpus cannot express as data:
+// a non-2xx is surfaced as a status rather than a crash, the redirect chain is bounded to the
+// shared cap, and a redirect to a scheme other than http and https is refused with
+// scheme_refused. Cross-language parity: sdk/go
+// TestPeerGuardedClientSurfacesNon2xx / TestPeerGuardedClientFollowsTheSharedRedirectCorpus
+// / TestPeerGuardedClientRefusesRedirectScheme and sdk/python
+// test_a_non_2xx_is_a_status_not_a_crash / test_a_redirect_to_ftp_is_a_directory_outage.
 //
 // A document read asks the transport not to follow and follows redirects itself
 // (fetch.ts), calling the transport once per hop, so through fetchStrict each hop is
@@ -16,13 +14,14 @@
 // reader.
 //
 // The peer is on public address space the guard passes, so every case dials it through the
-// real guard. allowedScheme stays real too, so the deny-by-default scheme allowlist is
-// genuinely enforced.
+// real guard, and a redirect to another scheme is refused with scheme_refused.
 import { describe } from "vitest";
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { fetchSoft, fetchStrict, guardedFetchFor, SsrfBlockedError } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { Answer } from "./harness/answers.ts";
+import { rejection } from "./harness/client.ts";
 import { expect, test } from "./harness/test.ts";
 
 const PATH = "/.well-known/x";
@@ -80,9 +79,11 @@ describe("guardedFetchFor redirect wiring", () => {
 		// is a WHATWG-fetch network error — the maintained-client form of the scheme
 		// allowlist, no hand-rolled redirect handler. The ftp target is never dialed.
 		peer.answer(Answer.redirect("ftp://ftp.example.com/secret"));
-		await expect(fetchStrict(guardedFetchFor({ ca: peer.trust }), peer.urlFor(PATH))).rejects.toBeInstanceOf(
+		const err = await rejection(
+			fetchStrict(guardedFetchFor({ ca: peer.trust }), peer.urlFor(PATH)),
 			DirectoryUnavailable,
 		);
+		expect(refusalReason(err)).toBe("scheme_refused");
 		expect(peer.requests).toHaveLength(1);
 	});
 });

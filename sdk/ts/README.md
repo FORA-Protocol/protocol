@@ -108,8 +108,21 @@ Workers. A schema passed to `checkStrict` as its third argument is compiled at r
 with ajv, so that form needs a runtime that allows code generation.
 
 `@fora-protocol/sdk/resolvers` is the Node entry: its readers and resolvers default their
-transport to the SSRF-guarded undici client, except `createWellKnownKeyResolver`, whose JWKS
-URL is fixed and chosen by the operator and which defaults to an unguarded undici client. An edge runtime (Cloudflare Workers, Fastly
+transport to the SSRF-guarded undici client, which `createGuardedFetch()` builds, except
+`createWellKnownKeyResolver`, whose JWKS URL is fixed and chosen by the operator and which
+defaults to an unguarded undici client. The guarded client has no switch: nothing, the environment
+included, turns off its address guard or lets it dial plaintext http. Every leg also
+takes your own transport, and uses one you supply as given: a resolver's or reader's
+`fetch`, and the client's `send` (home leg), `guardedSend` (offer-derived legs) and
+`contentDispatcher` (delivery fetch). A transport you supply is your responsibility, and
+on the offer-derived legs and the delivery fetch the https check stays above it; the
+protocol [changelog entry on the SSRF guard](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md) states both rules.
+
+The names and options this SDK deprecates in 1.x, for removal in 2.0, are listed in the
+protocol [changelog](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md),
+in the entry on the SSRF guard.
+
+An edge runtime (Cloudflare Workers, Fastly
 Compute, Deno) imports `@fora-protocol/sdk/resolvers/edge` instead. It exports the same
 readers and resolvers, imports nothing Node-only, and has no default transport: each
 call takes `fetch`, the runtime's own fetch or a wrapper around it. The read bounds itself
@@ -132,9 +145,7 @@ reader carries its own message's validator and Zod schema.
 Every transport the SDK builds on Node trusts Node's default certificate store, which the
 runtime extends with `NODE_EXTRA_CA_CERTS` when that is set. The `ca` option, one PEM
 certificate or a list of them, replaces that store with the roots it names, on every leg
-the SDK builds: `guardedFetchFromEnv({ ca })` (a deprecated name: it reads no
-environment variable, and its address guard and https-only scheme guard are always on)
-and `ssrfGuard({ ca })`; the Node entry's
+the SDK builds: `createGuardedFetch({ ca })` and `ssrfGuard({ ca })`; the Node entry's
 readers and resolvers, which pass it to the transport they default to; and
 `ClientOptions.ca`, which the client applies to its home send, its guarded send, its
 default registration-requirements reader and its delivery fetch. A `ca` that names no

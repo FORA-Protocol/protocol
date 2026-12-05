@@ -53,9 +53,7 @@ def _serving(vector: dict[str, Any], origin: Origin) -> None:
 
 
 def _resolver(origin: Origin, own_client: ClientFactory) -> WellKnownEndpointResolver:
-    return WellKnownEndpointResolver(
-        http=own_client(origin), ttl=timedelta(hours=1), scheme="https"
-    )
+    return WellKnownEndpointResolver(http=own_client(origin), ttl=timedelta(hours=1))
 
 
 def test_corpus_partitions_are_nonempty() -> None:

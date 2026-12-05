@@ -38,8 +38,9 @@ class Answer:
     headers: tuple[tuple[str, str], ...] = ()
     body: Raw = b""
     #: ``send`` writes the response; ``stall`` writes ``body`` and then holds the
-    #: connection open; ``reset`` closes the connection with no response.
-    behavior: Literal["send", "stall", "reset"] = "send"
+    #: connection open; ``trickle`` writes one space a second after the headers, so no
+    #: single read times out; ``reset`` closes the connection with no response.
+    behavior: Literal["send", "stall", "trickle", "reset"] = "send"
 
     @classmethod
     def json(cls, value: Any, status: int = 200, headers: Fields = ()) -> Answer:
@@ -65,6 +66,11 @@ class Answer:
     def stall(cls, after: Raw = b"", headers: Fields = ()) -> Answer:
         """Send ``headers`` and ``after``, then hold the connection open."""
         return cls(body=after, headers=field_pairs(headers), behavior="stall")
+
+    @classmethod
+    def trickle(cls, headers: Fields = ()) -> Answer:
+        """Send ``headers``, then one space a second until the peer stops or 40 seconds pass."""
+        return cls(headers=field_pairs(headers), behavior="trickle")
 
     @classmethod
     def reset(cls) -> Answer:

@@ -33,7 +33,8 @@ import functools
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import REPO_ROOT, TS_PACKAGE, load_json
+from harness.corpus import load_json
+from harness.paths import REPO_ROOT, TS_PACKAGE
 
 if TYPE_CHECKING:
     import pathlib

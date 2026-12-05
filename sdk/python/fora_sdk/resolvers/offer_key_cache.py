@@ -28,8 +28,10 @@ from typing import TYPE_CHECKING
 
 from wire.models import WBAFile
 
+from fora_sdk._deprecation import deprecated_arguments
 from fora_sdk.resolvers._http import guarded_client
-from fora_sdk.resolvers.documents import fetch_wba_directory, wba_directory_url
+from fora_sdk.resolvers._urls import refuse_port_option, refuse_scheme_option, wba_directory_url
+from fora_sdk.resolvers.documents import fetch_wba_directory
 from fora_sdk.resolvers.wba import active_ed25519_key_with_expiry_screened
 
 if TYPE_CHECKING:
@@ -152,39 +154,7 @@ class CachedOfferKeyResolver:
         return out
 
 
-def _join_host_port(host: str, port: str) -> str:
-    """Join ``host`` and ``port`` into the authority the directory URL is built on.
-
-    Port of the Go oracle ``joinDirectoryHost``
-    (``sdk/go/resolvers/cachedofferkeyresolver.go``), and held to it by the
-    tri-language ``wba-join-vectors.json`` corpus that
-    ``tests/test_resolvers_wba_join_parity.py`` replays.
-
-    An empty port leaves the host alone so the scheme default applies. Otherwise the
-    rule is ``net.JoinHostPort``'s: a host containing a colon is wrapped in brackets,
-    with no check for what the host already carries. That covers two shapes. A host
-    already carrying brackets becomes ``[[::1]]:8443``, and a host already carrying a
-    port becomes ``[exchange.example:8443]:9000``.
-
-    The first cannot arrive through a validated offer: ``Offer.exchange`` is
-    constrained to a bare domain with an OPTIONAL NUMERIC PORT, so no bracket and no
-    bare IPv6 literal passes. The second is reachable in production, because that
-    optional port is exactly what admits ``exchange.example:8443`` — the spelling the
-    field's own doc comment uses as its example. An Exchange whose offers name a
-    port, read by a fetch configured with a port of its own, joins to an authority
-    httpx refuses. The directory is then never fetched and every offer from that
-    Exchange fails to verify, silently, down the fail-closed path.
-
-    The corpus pins all of it, dialability included, so the three SDKs cannot answer
-    different URLs for the same exchange.
-    """
-    if port == "":
-        return host
-    if ":" in host:
-        return f"[{host}]:{port}"
-    return f"{host}:{port}"
-
-
+@deprecated_arguments("scheme", "port")
 def create_wba_offer_directory_fetch(
     *,
     http: httpx.Client | None = None,
@@ -208,17 +178,25 @@ def create_wba_offer_directory_fetch(
     built with ``verify`` (TLS roots replacing certifi's; not applied to an ``http=`` client).
     Which default a fetch takes follows its URL's PROVENANCE: the exchange domain
     arrives inside an offer, so the party choosing the address is not the party running
-    the process. A caller that must reach a private directory injects its own client,
-    the same escape hatch the other resolver faces expose. Empty ``scheme`` means https
-    and empty ``port`` means the scheme default; the URL is built by
+    the process. A client passed as ``http`` is used as given and is the caller's
+    responsibility (AGENTS.md, "SDK code"). The URL is built by
     :func:`~fora_sdk.resolvers.wba.wba_directory_url`, so it is the exact string the
     tri-language ``wba-url-vectors.json`` corpus pins.
+
+    ``scheme`` and ``port`` are deprecated and removed in 2.0. Passing either warns,
+    whatever its value. Only an empty value or ``"https"``, in any letter case, is accepted
+    for ``scheme``, and only an empty value or ``"443"`` for ``port``. Any other value is
+    the caller's configuration error, not a failure of a fetch, so this function raises
+    :class:`~fora_sdk.resolvers.DirectoryUnavailableError` for it before anything is
+    dialled, caused by a :class:`~fora_sdk.RefusalError` whose token is ``scheme_refused``
+    or ``port_refused``. The domain an offer names carries its own port when it needs one,
+    and the URL is built from it as it is.
 
     ``now`` is the clock the directory's response signatures are judged against, read on
     every fetch; ``None`` is the wall clock. Pass the clock the
     :class:`CachedOfferKeyResolver` selects keys with, so the two agree.
 
-    **Every failure is contained as None and none is raised.** That is
+    **Every failure of a fetch is contained as None and none is raised.** That is
     :data:`DirectoryFetch`'s contract rather than a preference: every caller of the seam
     reads ``None`` as an unresolvable exchange, which is then simply absent from the
     map, and the Verifier rejects that exchange's offers fail-closed.
@@ -233,10 +211,12 @@ def create_wba_offer_directory_fetch(
     :func:`~fora_sdk.resolvers._fetch.fetch_strict` already applies — a hand-written
     ``await client.get(...)`` has neither.
     """
+    refuse_scheme_option(scheme, "WBA directory")
+    refuse_port_option(port, "WBA directory")
     client = http if http is not None else guarded_client(verify=verify)
 
     async def fetch(domain: str) -> WBAFile | None:
-        url = wba_directory_url(scheme, _join_host_port(domain, port))
+        url = wba_directory_url("https", domain)
         try:
             at = None if now is None else int(now().timestamp())
             return await asyncio.to_thread(fetch_wba_directory, client, url, now=at)

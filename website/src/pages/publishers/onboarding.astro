@@ -1,8 +1,8 @@
 ---
 // Public agent preview: one page URL, its service-generated offer and configuration.
 import { FORA_PUBLISHER_CONSOLE_URL } from "astro:env/client";
+import PageHead from "../../components/PageHead.astro";
 import SiteFooter from "../../components/SiteFooter.astro";
-import SiteHead from "../../components/SiteHead.astro";
 import SiteNav from "../../components/SiteNav.astro";
 import "../../styles/brand.css";
 import "../../styles/onboarding.css";
@@ -10,7 +10,7 @@ import "../../styles/onboarding.css";
 
 <html lang="en">
 	<head>
-		<SiteHead
+		<PageHead
 			title="FORA Agent Preview"
 			description="See what an AI agent gets for your page. Preview its content, licensing terms, and FORA configuration."
 		/>

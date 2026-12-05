@@ -22,23 +22,7 @@ import { refusedByGuard } from "./harness/origin.ts";
 import type { Target } from "./harness/peernet.ts";
 import type { Blocked, Peer } from "./harness/peers.ts";
 import { expect, test } from "./harness/test.ts";
-import { TRUST_LEGS } from "./harness/trust-legs.ts";
-
-/** A well-formed root that no server here presents: the `ca` of a leg that must refuse
- * before any handshake. Only its certificate is kept; its key was discarded. */
-const UNUSED_CA = `-----BEGIN CERTIFICATE-----
-MIIBvjCCAWWgAwIBAgIUBSal3FqT6isDk/IkQYpVcIBt23IwCgYIKoZIzj0EAwIw
-NDEyMDAGA1UEAwwpRk9SQSBTREsgdGVzdCByb290LCBubyBzZXJ2ZXIgcHJlc2Vu
-dHMgaXQwIBcNMjYxMTI5MjMzOTU5WhgPMjEyNjExMDUyMzM5NTlaMDQxMjAwBgNV
-BAMMKUZPUkEgU0RLIHRlc3Qgcm9vdCwgbm8gc2VydmVyIHByZXNlbnRzIGl0MFkw
-EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAETz+8yXu4ic9TxUZ3YRP9UzyGOfaB35S5
-aMW+3HVhOcg9VfzpzTEEhBT0KhlNRLGRaF8JWlDO/iETWM1kY/2CSqNTMFEwHQYD
-VR0OBBYEFMleu1CK+dbI/FE4KeIvNnP4/sbIMB8GA1UdIwQYMBaAFMleu1CK+dbI
-/FE4KeIvNnP4/sbIMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDRwAwRAIg
-ExmQWXEmUJbj2VL1X7bEQB+8C8XF+U5Fz8C2hwo+EOICIDTssHP06B/H52z2GaBr
-ugOvDSerQL0zU5E7bnxsh20m
------END CERTIFICATE-----
-`;
+import { TRUST_LEGS, UNUSED_CA } from "./harness/trust-legs.ts";
 
 /** The blocked target as a leg's target: a leg takes https URLs, which the plaintext listener
  * never answers, so only its connection count is read. */
@@ -69,7 +53,7 @@ describe("a leg with `ca` set to a well-formed root", () => {
 			} else {
 				expect(outcome.ok, "the leg answered a loopback target").toBe(false);
 				if (!outcome.ok)
-					expect(refusedByGuard(outcome.error), `not the guard's refusal: ${String(outcome.error)}`).toBe(true);
+					expect(refusedByGuard(outcome.error), `not the address check's refusal: ${String(outcome.error)}`).toBe(true);
 			}
 			expect(blocked.connections, "the leg dialled the loopback target").toBe(0);
 		});

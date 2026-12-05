@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
@@ -32,7 +33,9 @@ func TestRefusesHTTPByDefault(t *testing.T) {
 	client := NewGuardedClientWithRootCAs(peer.Trust)
 
 	_, err := harness.Status(t, client, "http://"+peer.Host)
-	harness.RequireGuardRefusal(t, err, nil)
+	if got := helpers.RefusalReason(err); got != "scheme_refused" {
+		t.Fatalf("the plaintext GET: err = %v, reason %q, want scheme_refused", err, got)
+	}
 	if n := peer.Connections(); n != 0 {
 		t.Fatalf("the plaintext GET opened %d connections to the peer, want none", n)
 	}

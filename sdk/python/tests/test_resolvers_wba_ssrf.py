@@ -17,16 +17,16 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 from harness.answers import Answer
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
+from harness.corpus import ACCEPTED_ROWS, GO_RESOLVERS_TESTDATA, load_json
 from harness.faces import run_async
+from harness.trust_legs import closing
 
+from fora_sdk import refusal_reason
 from fora_sdk.resolvers._fetch import fetch_soft, fetch_strict
 from fora_sdk.resolvers._http import guarded_async_client, guarded_client
 from fora_sdk.resolvers._ssrf import (
     SsrfError,
-    allowed_scheme,
     blocked_address,
-    redirect_chain_refused,
 )
 from fora_sdk.resolvers.errors import DirectoryUnavailableError
 
@@ -37,37 +37,22 @@ if TYPE_CHECKING:
     from harness.peers import Peer
 
 # The shared adversarial corpora (Go emits, all SDKs consume — never edited here).
-_ADDRESS_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-address-vectors.json")["vectors"]
-_SCHEME_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-scheme-vectors.json")["vectors"]
-_REDIRECT_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-redirect-vectors.json")["vectors"]
 _HOSTSET_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-hostset-vectors.json")["vectors"]
 
 
-@pytest.mark.parametrize("vec", _ADDRESS_VECTORS, ids=lambda v: v["name"])
+# The accepted rows of the address corpus are replayed at the classifier; its refused rows
+# are replayed through the guarded clients, by their token
+# (test_resolvers_guard_always_on.py).
+@pytest.mark.parametrize("vec", ACCEPTED_ROWS, ids=lambda v: v["name"])
 def test_address_corpus_parity(vec: dict[str, Any]) -> None:
-    """blocked_address must agree with the Go oracle on EVERY address vector."""
-    assert _ADDRESS_VECTORS, "address corpus must be non-empty"
-    assert blocked_address(vec["addr"]) is vec["blocked"], (
-        f"{vec['name']} ({vec['addr']}): expected blocked={vec['blocked']}"
-    )
+    """blocked_address passes every address the Go oracle accepts."""
+    assert ACCEPTED_ROWS, "address corpus has no accepted row"
+    assert blocked_address(vec["addr"]) is False, f"{vec['name']} ({vec['addr']}) is accepted"
 
 
-@pytest.mark.parametrize("vec", _SCHEME_VECTORS, ids=lambda v: v["name"])
-def test_scheme_corpus_parity(vec: dict[str, Any]) -> None:
-    """allowed_scheme must agree with the Go oracle on EVERY scheme vector."""
-    assert _SCHEME_VECTORS, "scheme corpus must be non-empty"
-    assert allowed_scheme(vec["scheme"]) is vec["allowed"], (
-        f"{vec['name']} ({vec['scheme']}): expected allowed={vec['allowed']}"
-    )
-
-
-@pytest.mark.parametrize("vec", _REDIRECT_VECTORS, ids=lambda v: v["name"])
-def test_redirect_corpus_parity(vec: dict[str, Any]) -> None:
-    """redirect_chain_refused must agree with the Go oracle on EVERY hop count."""
-    assert _REDIRECT_VECTORS, "redirect corpus must be non-empty"
-    assert redirect_chain_refused(vec["hops"]) is vec["refused"], (
-        f"{vec['name']} (hops={vec['hops']}): expected refused={vec['refused']}"
-    )
+# The scheme corpus is replayed by its token at the request URL of the well-known key
+# resolver's plain client, and the redirect-scheme corpus at a live redirect hop of that
+# client, both in test_peer_guarded_redirects.py.
 
 
 @pytest.mark.parametrize("vec", _HOSTSET_VECTORS, ids=lambda v: v["name"])
@@ -193,28 +178,6 @@ def test_guarded_client_refuses_redirect_to_ftp(
         fetch_strict(client, url)
 
 
-def test_guarded_client_refuses_redirect_to_internal_address(
-    peer: Peer, guard_client: Callable[..., Any]
-) -> None:
-    """A 302 to an internal address must be refused because EACH redirect hop is
-    re-vetted at the dial seam.
-
-    The peer is on an address the guard passes, so the refusal can ONLY come from
-    re-checking the redirect target (not the initial hop): httpx follows the 302 and
-    re-dials through the same guarded backend, which rejects the IMDS address
-    169.254.169.254. This proves the rebinding window is closed on the redirect
-    host too.
-    """
-    # Redirect-hop ADDRESS re-vetting is a property of the guard-ALWAYS transport
-    # (ssrf_guard re-dials every hop through the pinning backend), which
-    # ``guard_client`` builds a client over.
-    peer.answer(Answer.redirect("http://169.254.169.254/latest/meta-data/"))
-    client = guard_client(peer)
-    with pytest.raises(SsrfError) as excinfo:
-        client.get(peer.url_for("/"))
-    assert "SSRF" in str(excinfo.value)
-
-
 def test_guarded_client_non_2xx_returns_status_not_crash(
     peer: Peer, guard_client: Callable[..., Any]
 ) -> None:
@@ -239,16 +202,20 @@ def test_guarded_client_non_2xx_returns_status_not_crash(
         fetch_strict(client, url)
 
 
-#: Names the IDNA codec refuses, by where it refuses them.
+#: Names the IDNA codec refuses, and the refusal token that names where each one is refused:
+#: the over-long label is refused by the guard, as a name it cannot resolve, and the
+#: malformed A-label does not form a request.
 _UNENCODABLE_DOMAINS = [
     pytest.param("a" * 64 + ".example", id="over_long_label"),
     pytest.param("xn--zz.example", id="malformed_a_label"),
 ]
+_REFUSAL_TOKENS = {"a" * 64 + ".example": "address_refused", "xn--zz.example": "malformed_url"}
 
 
 @pytest.mark.parametrize("domain", _UNENCODABLE_DOMAINS)
 def test_a_name_the_idna_codec_refuses_is_a_directory_outage(domain: str) -> None:
-    """``fetch_strict`` folds a name httpx cannot encode into DirectoryUnavailableError.
+    """``fetch_strict`` folds a name httpx cannot encode into DirectoryUnavailableError,
+    caused by the refusal that names why.
 
     This is the SHARED fold, asserted at the shared layer rather than through a caller
     that contains everything anyway. Both WBA paths pass through here — the offer-key
@@ -258,12 +225,15 @@ def test_a_name_the_idna_codec_refuses_is_a_directory_outage(domain: str) -> Non
     Both domains satisfy the ``Offer.exchange`` pattern in proto/fora/v1/fora.proto,
     which bounds the whole value and the character set but sets no per-label limit and
     cannot tell a valid ``xn--`` A-label from an invalid one. They fail in different
-    places: the over-long label inside ``socket.getaddrinfo``, which IDNA-encodes
-    before resolving, and the malformed A-label in ``URL.host`` while the request is
-    still being built. Neither raise is an ``OSError`` or an ``httpx.HTTPError``.
+    places. The malformed A-label fails in ``URL.host`` while the request is still being
+    built, so it does not form a request: ``malformed_url``. The over-long label builds,
+    and fails inside ``socket.getaddrinfo``, which IDNA-encodes before resolving, so the
+    guard refuses it as a name it cannot resolve: ``address_refused``.
     """
-    with guarded_client() as client, pytest.raises(DirectoryUnavailableError):
-        fetch_strict(client, f"https://{domain}/.well-known/http-message-signatures-directory")
+    url = f"https://{domain}/.well-known/http-message-signatures-directory"
+    with pytest.raises(DirectoryUnavailableError) as caught:
+        closing("sync", guarded_client(), lambda c: fetch_strict(c, url))
+    assert refusal_reason(caught.value) == _REFUSAL_TOKENS[domain]
 
 
 @pytest.mark.parametrize("domain", _UNENCODABLE_DOMAINS)
@@ -273,8 +243,5 @@ def test_the_same_name_leaves_the_soft_fetch_as_none(domain: str) -> None:
     The soft fetch exists so a blip leaves the prior revocation snapshot in place. A
     raised codec error there would drop revocations instead, which fails OPEN.
     """
-    with guarded_client() as client:
-        assert (
-            fetch_soft(client, f"https://{domain}/.well-known/http-message-signatures-directory")
-            is None
-        )
+    url = f"https://{domain}/.well-known/http-message-signatures-directory"
+    assert closing("sync", guarded_client(), lambda c: fetch_soft(c, url)) is None

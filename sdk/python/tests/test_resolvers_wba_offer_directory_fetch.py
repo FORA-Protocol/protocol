@@ -27,6 +27,7 @@ from harness.answers import Answer
 from harness.clocks import ANCHOR, HOUR
 from harness.faces import run_async
 from harness.origin import wba_directory, wba_jwk
+from harness.trust_legs import fetch_once
 
 from fora_sdk.resolvers import (
     WBA_DIRECTORY_MEDIA_TYPE,
@@ -36,14 +37,13 @@ from fora_sdk.resolvers import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Callable
 
     from harness.blocked import Blocked
     from harness.clocks import Clock
     from harness.keys import KeyPair, Keys
     from harness.origin import Origin
     from harness.peers import Peer
-    from wire.models import WBAFile
 
 
 def _serve_directory(o: Origin, keys: Keys, **options: Any) -> str:
@@ -51,15 +51,6 @@ def _serve_directory(o: Origin, keys: Keys, **options: Any) -> str:
     key = keys("offer-directory-fetch")
     o.directory(wba_directory([wba_jwk(key.x, ANCHOR - HOUR, ANCHOR + HOUR)]), **options)
     return key.x
-
-
-def _run_fetch(fetch: Callable[[str], Awaitable[WBAFile | None]], host: str) -> WBAFile | None:
-    """Run one directory fetch to completion on its own event loop."""
-
-    async def _one() -> WBAFile | None:
-        return await fetch(host)
-
-    return run_async(_one())
 
 
 def _run(o: Origin, own_client: Callable[..., Any], **kwargs: Any) -> Any:
@@ -71,7 +62,7 @@ def _run(o: Origin, own_client: Callable[..., Any], **kwargs: Any) -> Any:
     """
     kwargs.setdefault("http", own_client(o))
     fetch = create_wba_offer_directory_fetch(**kwargs)
-    return _run_fetch(fetch, o.host)
+    return fetch_once(fetch, o.host)
 
 
 def test_resolves_a_served_directory(
@@ -143,23 +134,23 @@ def test_unreachable_origin_is_contained_as_none(
     """A closed port is a transport failure, and it is contained like the rest."""
     fetch = create_wba_offer_directory_fetch(http=own_client(origin))
     origin.close()
-    assert _run_fetch(fetch, origin.host) is None
+    assert fetch_once(fetch, origin.host) is None
 
 
 def test_default_client_is_guarded(blocked: Blocked) -> None:
-    """With no injected client the fetch refuses a loopback target on ADDRESS alone.
+    """With no injected client the fetch refuses a loopback target before it dials.
 
     This is the assertion that the SSRF-guarded default was not quietly swapped for a
     plain one: the exchange domain arrives inside an offer, so the party choosing this
     address is not the party running the process.
 
-    Two independent gates can refuse this fetch: the scheme gate, which rejects plaintext
-    http, and the address guard, which rejects 127.0.0.1. The fetch asks for ``https``, so
-    the scheme gate passes and the address guard is the only thing that can refuse it;
-    ``blocked`` fails the test if the guard let a connection through.
+    The directory URL is https, so the scheme check cannot be what refuses it, and the
+    address guard is the only thing that can; ``blocked`` fails the test if the guard let a
+    connection through. The client takes no proxy from the environment, so a developer's
+    proxy cannot be what it dials instead.
     """
-    fetch = create_wba_offer_directory_fetch(scheme="https")
-    assert _run_fetch(fetch, blocked.host) is None
+    fetch = create_wba_offer_directory_fetch()
+    assert fetch_once(fetch, blocked.host) is None
 
 
 def test_the_guarded_default_reaches_a_permitted_address(origin: Origin, keys: Keys) -> None:
@@ -172,27 +163,8 @@ def test_the_guarded_default_reaches_a_permitted_address(origin: Origin, keys: K
     """
     x = _serve_directory(origin, keys)
 
-    fetch = create_wba_offer_directory_fetch(scheme="https", verify=origin.trust)
-    wba = _run_fetch(fetch, origin.host)
-
-    assert wba is not None
-    assert _keys(wba) == [x]
-
-
-def test_an_injected_port_is_joined_onto_a_bare_domain(
-    origin: Origin, own_client: Callable[..., Any], keys: Keys
-) -> None:
-    """A domain with no port plus an injected ``port`` reaches the same origin.
-
-    The origin's host already carries its port, so this splits the two apart and
-    hands them in separately. Resolving the directory is what proves the join
-    happened: the wrong join dials a different address and returns None.
-    """
-    x = _serve_directory(origin, keys)
-    address, port = origin.host.rsplit(":", 1)
-
-    fetch = create_wba_offer_directory_fetch(http=own_client(origin), scheme="https", port=port)
-    wba = _run_fetch(fetch, address)
+    fetch = create_wba_offer_directory_fetch(verify=origin.trust)
+    wba = fetch_once(fetch, origin.host)
 
     assert wba is not None
     assert _keys(wba) == [x]
@@ -216,18 +188,18 @@ def test_a_wire_valid_domain_httpx_cannot_encode_is_contained_as_none(
     from an invalid one. So both can arrive inside an offer that a Broker relayed and
     nothing has verified yet.
 
-    What each one does to httpx is different, and that is why both are here. The
-    over-long label fails inside ``socket.getaddrinfo``, which IDNA-encodes the name
-    before resolving, so it surfaces from the SSRF guard's backend. The malformed
-    A-label fails earlier, in ``URL.host`` while the request is still being built.
-    Neither raise is an ``OSError`` or an ``httpx.HTTPError``; both are ``ValueError``
-    subclasses, which is what let them past a fold that listed only the first two.
+    They fail in different places, and that is why both are here. The malformed A-label
+    fails in ``URL.host`` while the request is still being built, so it does not form a
+    request: ``malformed_url``. The over-long label builds, and fails inside
+    ``socket.getaddrinfo``, which IDNA-encodes the name before resolving, so the guard
+    refuses it as a name it cannot resolve: ``address_refused``. The fetch contains both
+    as None.
 
     No origin and no injected client: these never reach a transport, so the guarded
     default is the honest thing to run them against.
     """
-    fetch = create_wba_offer_directory_fetch(scheme="https")
-    assert _run_fetch(fetch, domain) is None, f"{name} should be contained as None"
+    fetch = create_wba_offer_directory_fetch()
+    assert fetch_once(fetch, domain) is None, f"{name} should be contained as None"
 
 
 def test_an_injected_client_that_raises_is_contained_as_none(
@@ -244,8 +216,8 @@ def test_an_injected_client_that_raises_is_contained_as_none(
     closed = own_client(peer)
     closed.close()
 
-    fetch = create_wba_offer_directory_fetch(http=closed, scheme="https")
-    assert _run_fetch(fetch, "127.0.0.1:1") is None
+    fetch = create_wba_offer_directory_fetch(http=closed)
+    assert fetch_once(fetch, "127.0.0.1:1") is None
 
 
 # A response-signature window long before the wall clock, and an instant inside it.
@@ -278,9 +250,9 @@ def test_judges_response_signatures_at_its_clock_on_every_fetch(
     assert _keys(_run(origin, own_client)) == []
     clock.set(_IN_WINDOW)
     fetch = create_wba_offer_directory_fetch(http=own_client(origin), now=clock.now)
-    assert _keys(_run_fetch(fetch, origin.host)) == [key.x]
+    assert _keys(fetch_once(fetch, origin.host)) == [key.x]
     clock.set(datetime.fromtimestamp(_EXPIRES + 1, tz=UTC))
-    assert _keys(_run_fetch(fetch, origin.host)) == []
+    assert _keys(fetch_once(fetch, origin.host)) == []
 
 
 def test_one_clock_serves_the_cache_and_its_fetch(

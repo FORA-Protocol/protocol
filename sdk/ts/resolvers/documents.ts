@@ -28,11 +28,12 @@
 // Every fetch goes through the transport the caller passes as `fetch`. This module is
 // edge-safe and has no default: the edge entry (resolvers/edge.ts) exports these readers
 // as they are. The Node entry (resolvers/index.ts) defaults the transport to
-// guardedFetchFromEnv, the one the resolvers use for an address another party chose: the
+// createGuardedFetch, the one the resolvers use for an address another party chose: the
 // dial-time SSRF guard refuses loopback, private and metadata addresses, and the scheme
-// guard refuses anything but https. Whatever the transport, the read itself (fetchDocument
-// in fetch.ts) caps a body at 1 MiB and refuses it, never truncates it, past the cap; ends
-// the whole read at 30 seconds; and follows at most five redirects, refusing a hop out of
+// guard refuses anything but https. Nothing relaxes either; a `fetch` the caller passes
+// is used as given and is the caller's responsibility. Whatever the transport, the read
+// (fetchDocument in fetch.ts) caps a body at 1 MiB and refuses it past the cap; ends the
+// whole read at 30 seconds; and follows at most five redirects, refusing a hop out of
 // http(s), from https down to plaintext http, or carrying credentials.
 
 import { strict as KEY_REVOCATION_LIST_STRICT } from "../../../gen/ts/strict/fora.v1.KeyRevocationList.ts";
@@ -54,25 +55,16 @@ import type { Ed25519Verify } from "../src/pop.ts";
 import { checkStrictOf, StrictViolation } from "../src/strict-core.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import { manifestVersionRefusal, WellKnownPath } from "../src/wire.ts";
-import type {
-	DirectoryReadOptions,
-	Document,
-	DocumentKind,
-	LicenseDocument,
-	ReadDocumentOptions,
-} from "./documents-types.ts";
+import type { DirectoryReadOptions, Document, DocumentKind, LicenseDocument } from "./documents-types.ts";
 import { DirectoryResponseUnsigned, DirectoryUnavailable, ManifestVersionRefused, MediaTypeRefused } from "./errors.ts";
 import { decodeUtf8, type Fetched, type FetchLike, fetchDocument } from "./fetch.ts";
 import { verifyDigest } from "./license-digest.ts";
+import type { ReadDocumentOptions } from "./read-options.ts";
+import { refuseSchemeOption } from "./scheme-option.ts";
 
-export type {
-	DirectoryReadOptions,
-	Document,
-	DocumentKind,
-	LicenseDocument,
-	ReadDocumentOptions,
-} from "./documents-types.ts";
+export type { DirectoryReadOptions, Document, DocumentKind, LicenseDocument } from "./documents-types.ts";
 export { verifyDigest } from "./license-digest.ts";
+export type { ReadDocumentOptions } from "./read-options.ts";
 
 /** The media type /.well-known/fora.json is served under. */
 export const MANIFEST_MEDIA_TYPE = "application/json";
@@ -106,9 +98,9 @@ export type KeyRevocationList = ReturnType<typeof KeyRevocationListSchema.parse>
 
 export type License = ReturnType<typeof LicenseSchema.parse>;
 
-/** The URL of `host`'s well-known manifest. An empty scheme means https. */
-export function manifestURL(scheme: string, host: string): string {
-	return `${scheme === "" ? "https" : scheme}://${host}${WellKnownPath}`;
+/** The URL of `host`'s well-known manifest, which is always read over https. */
+export function manifestURL(host: string): string {
+	return `https://${host}${WellKnownPath}`;
 }
 
 /** GET a manifest and decode it, leniently: no media type, no strict check. Resolves to
@@ -291,14 +283,15 @@ export function accept<T>(kind: DocumentKind<T>, fetched: Fetched): Document<T> 
  */
 export async function readManifest(domain: string, opts: ReadDocumentOptions): Promise<Document<WellKnownManifest>> {
 	if (!isBareHost(domain)) throw invalidHost(domain, "not a bare host");
-	const fetched = await fetchDocument(opts.fetch, manifestURL(opts.scheme ?? "", domain));
+	refuseSchemeOption(opts.scheme, "read manifest");
+	const fetched = await fetchDocument(opts.fetch, manifestURL(domain));
 	return accept(MANIFEST, fetched);
 }
 
 /**
  * readWBADirectory fetches and checks a WBA key directory. `urlOrDomain` is the
  * directory's full URL, or a bare host whose directory is read from
- * scheme://host/.well-known/http-message-signatures-directory.
+ * https://host/.well-known/http-message-signatures-directory.
  *
  * The directory is fetched with no redirect: a redirect fails the fetch. The media type
  * must be application/http-message-signatures-directory+json, the body must pass the
@@ -319,7 +312,8 @@ export async function readWBADirectory(urlOrDomain: string, opts: ReadDocumentOp
 	let url = urlOrDomain;
 	if (!urlOrDomain.includes("://")) {
 		if (!isBareHost(urlOrDomain)) throw invalidHost(urlOrDomain, "neither a URL nor a bare host");
-		url = wbaDirectoryURL(opts.scheme ?? "", urlOrDomain);
+		refuseSchemeOption(opts.scheme, "read WBA directory");
+		url = wbaDirectoryURL("", urlOrDomain);
 	}
 	const fetched = await fetchDocument(opts.fetch, url, { noRedirect: true });
 	const doc = accept(WBA_DIRECTORY, fetched);

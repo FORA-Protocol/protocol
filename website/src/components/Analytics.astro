@@ -1,0 +1,18 @@
+---
+// Inject Google Tag Manager only on production Amplify builds (fora-protocol.org).
+// Matches scripts/apply-redirects.sh: AWS_APP_ID is set by Amplify's build
+// container and AWS_BRANCH === 'main' identifies the production branch.
+const isProductionAmplify = Boolean(process.env.AWS_APP_ID) && process.env.AWS_BRANCH === "main";
+const gtmInlineScript = [
+	"window.dataLayer = window.dataLayer || [];",
+	"function gtag(){dataLayer.push(arguments);}",
+	"gtag('js', new Date());",
+].join("\n");
+---
+
+{isProductionAmplify && (
+	<>
+		<script is:inline async src="https://www.googletagmanager.com/gtm.js?id=GTM-5Q88BDBB"></script>
+		<script is:inline set:html={gtmInlineScript}></script>
+	</>
+)}

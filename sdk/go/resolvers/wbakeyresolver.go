@@ -102,7 +102,7 @@ const (
 	// snapshot under the monotonic guard — the first-poll integrity bug.
 	wbaRevocationAsOfSkew = 300 * time.Second
 
-	// defaultWBAHTTPTimeout bounds the default clients of guardedclients.go and the
+	// defaultWBAHTTPTimeout bounds the default client of guardedclients.go and the
 	// JWKS default, so a slow origin cannot pin the WBA poller or a Resolve call.
 	defaultWBAHTTPTimeout = 10 * time.Second
 )
@@ -111,13 +111,12 @@ const (
 type WBAKeyResolverOptions struct {
 	// HTTP overrides the client used for directory and revocation GETs. When nil,
 	// the resolver installs a safe-by-default SSRF-guarded client (see
-	// newGuardedWBAClient): the directory host is derived from request input (the
+	// NewGuardedClient): the directory host is derived from request input (the
 	// Signature-Agent header) and fetched before the ed25519 check, so the default
-	// refuses private/link-local/loopback targets. Inject a client only to REACH a
-	// private directory (tests, on-prem) or to apply a custom dialer/timeout. A
+	// refuses private/link-local/loopback targets. A client the caller supplies is
+	// used as given and is the caller's responsibility (AGENTS.md, "SDK code"). A
 	// directory is always fetched over https from the origin the signature's
-	// Signature-Agent member names; there is no option that fetches it any other
-	// way, so a test serves it with a TLS server and injects that server's client.
+	// Signature-Agent member names; there is no option that fetches it any other way.
 	HTTP *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies a
 	// directory's certificate chain against, in place of the system pool. It applies
@@ -214,9 +213,9 @@ type wbaRevSet struct {
 func NewWBAKeyResolver(opts WBAKeyResolverOptions) *WBAKeyResolver {
 	client := opts.HTTP
 	if client == nil {
-		// Safe by default: block SSRF to internal networks. A caller that needs a
-		// private directory (tests, on-prem) injects its own client via opts.HTTP.
-		client = newGuardedWBAClient(opts.RootCAs)
+		// Safe by default: block SSRF to internal networks. A client supplied through
+		// opts.HTTP is used as given and is the caller's responsibility.
+		client = guardedClient(opts.RootCAs)
 	}
 	ttl := opts.TTL
 	if ttl <= 0 {

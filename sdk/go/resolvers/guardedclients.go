@@ -1,62 +1,82 @@
 package resolvers
 
-// The default clients the resolver faces build when the caller injects none: the
-// guarded client of the faces that fetch a host another party named, and the WBA
-// directory client, which is guarded the same way. Each takes
-// the face's RootCAs pool and builds its transport through internal/trust, so no
-// proxy is honoured, a given pool is the only set of roots, and a pool that holds no
-// certificate refuses every request.
+// The default client the resolver faces build when the caller injects none: the
+// guarded client of every face that fetches a host another party named, the WBA
+// directory reads included. It takes the face's RootCAs pool and builds its
+// transport through internal/trust, so no proxy is honoured, a given pool is the
+// only set of roots, and a pool that holds no certificate refuses every request.
 
 import (
 	"crypto/x509"
 	"net/http"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 )
 
-// guardedClient is NewGuardedClientWithRootCAs with pool as the only roots a peer's
-// certificate chain is verified against; a nil pool keeps the system pool. It is the
-// default client of the document readers (ReadOptions), the endpoint resolver and the
-// registration-requirements reader (WellKnownOptions), each of which passes its
-// RootCAs field.
+// guardedClient is NewGuardedClient with pool as the only roots a peer's certificate
+// chain is verified against; a nil pool keeps the system pool. It is the client
+// NewGuardedClient and NewGuardedClientWithRootCAs return, and the default client of
+// the document readers (ReadOptions), the endpoint resolver and the
+// registration-requirements reader (WellKnownOptions), the WBA key resolver
+// (WBAKeyResolverOptions) and the WBA directory fetcher (WBADirectoryFetcherOptions),
+// each of which passes its RootCAs field.
 func guardedClient(pool *x509.CertPool) *http.Client {
+	return redirectingClient(NewGuardedTransportWithRootCAs(nil, pool), schemeCheckRedirect)
+}
+
+// redirectingClient is the one constructor of each client the SDK builds that follows
+// redirects, the guarded client and the well-known key resolver's plain default: base
+// under hopCheck, each hop vetted by checkRedirect, bounded by the WBA read timeout.
+// Building such a client here, rather than as a literal, is what keeps the scheme and
+// Location checks on every one of them.
+func redirectingClient(base http.RoundTripper, checkRedirect func(*http.Request, []*http.Request) error) *http.Client {
 	return &http.Client{
 		Timeout:       defaultWBAHTTPTimeout,
-		Transport:     NewGuardedTransportWithRootCAs(nil, pool),
-		CheckRedirect: schemeCheckRedirect,
+		Transport:     hopCheck{base: base},
+		CheckRedirect: checkRedirect,
 	}
 }
 
-// newGuardedWBAClient is the HTTP client used when the caller injects none. The
-// directory host is derived from a caller-supplied Signature-Agent and the fetch
-// runs BEFORE the ed25519 signature check, so an unguarded default is a pre-auth
-// SSRF lever against internal networks. A deployment that must reach a private
-// directory (tests, on-prem) injects its own HTTP client and owns its transport
-// policy from then on — including the scheme.
-//
-// It installs the dial-time address guard, the initial-request scheme guard
-// (https only), and the redirect
-// scheme+depth guard. Its transport takes no proxy from the environment, and pool,
-// when non-nil, is the only set of roots a directory's certificate is verified
-// against; nil keeps the system pool.
-//
-// The scheme guard arrived here late. This client was written three days before
-// the guard existed, and the change that introduced it shared the address
-// classifier with this resolver while leaving the scheme policy behind — so the
-// posture design-history describes ("https unless opted out") held everywhere
-// except the most exposed fetch in the SDK.
-func newGuardedWBAClient(pool *x509.CertPool) *http.Client {
-	return &http.Client{
-		Timeout: defaultWBAHTTPTimeout,
-		// Address guard FIRST and unconditionally: this fetch takes its host from an
-		// unauthenticated header and runs its GET before the signature check, so it
-		// is the last one that should be able to drop the guard.
-		Transport: trust.Leg(nil, pool, func(t *http.Transport) http.RoundTripper {
-			return &schemeGuardRoundTripper{base: SSRFGuard(t)}
-		}),
-		// schemeCheckRedirect over SSRFCheckRedirect: identical depth cap, and the
-		// stricter of the two scheme predicates, so a redirect cannot reach a
-		// plaintext hop the initial request would have been refused.
-		CheckRedirect: schemeCheckRedirect,
+// hopCheck is the transport redirectingClient puts over the base of each client the SDK
+// builds that follows redirects. A request whose scheme is not http or https is refused
+// with scheme_refused before base sees it, so the request URL meets the allowlist a
+// redirect target meets (allowedScheme), where net/http would answer an untyped
+// "unsupported protocol scheme"; a guarded base narrows it to https. A redirect answer
+// whose Location does not parse is refused with malformed_url, its body closed: net/http
+// refuses such an answer itself, before CheckRedirect and whether or not the client follows
+// it, with an error that carries no token; this refuses it first, with the token, and
+// parses the Location as net/http does (against the request's URL).
+type hopCheck struct {
+	base http.RoundTripper
+}
+
+func (c hopCheck) RoundTrip(req *http.Request) (*http.Response, error) {
+	if !allowedScheme(req.URL.Scheme) {
+		return nil, peerleg.SchemeRefusal(req.URL.Scheme)
+	}
+	resp, err := c.base.RoundTrip(req)
+	if err != nil || !redirectStatus(resp.StatusCode) {
+		return resp, err
+	}
+	loc := resp.Header.Get("Location")
+	if loc == "" {
+		return resp, nil
+	}
+	if _, perr := req.URL.Parse(loc); perr != nil {
+		_ = resp.Body.Close()
+		return nil, malformedURL(perr)
+	}
+	return resp, nil
+}
+
+// redirectStatus reports whether status is one net/http follows: 301, 302, 303, 307 and 308.
+// Any other 3xx is an answer, so its Location is not read.
+func redirectStatus(status int) bool {
+	switch status {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return true
+	default:
+		return false
 	}
 }

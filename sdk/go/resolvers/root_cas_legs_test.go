@@ -25,7 +25,6 @@ package resolvers_test
 // the peer suite (harness.TrustLegs).
 
 import (
-	"net"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
@@ -101,12 +100,10 @@ func resolverLegs() []leg {
 			return err
 		}},
 		{Name: "WBADirectoryFetcher", Path: resolvers.WBADirectoryPath, Drive: func(c call) error {
-			host, port, err := net.SplitHostPort(c.Target.Host)
-			if err != nil {
-				c.T.Fatal(err)
-			}
-			fetch := resolvers.NewWBADirectoryFetcher(nil, "https", port, resolvers.WBADirectoryFetcherOptions{RootCAs: c.Roots})
-			_, err = fetch(c.T.Context(), host)
+			// The domain carries the target's port, as an offer's domain does; the deprecated
+			// scheme and port arguments are left empty.
+			fetch := resolvers.NewWBADirectoryFetcher(nil, "", "", resolvers.WBADirectoryFetcherOptions{RootCAs: c.Roots})
+			_, err := fetch(c.T.Context(), c.Target.Host)
 			return err
 		}},
 		{Name: "ContentFetcher", Path: "/content", Drive: func(c call) error {

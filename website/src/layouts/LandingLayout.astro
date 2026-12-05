@@ -2,8 +2,8 @@
 // The document shell of the bespoke landing pages under src/pages/: the head
 // (icons, social card, fonts, the brand and landing stylesheets) and the
 // footer. A page passes its title and description and fills the body.
+import PageHead from "../components/PageHead.astro";
 import SiteFooter from "../components/SiteFooter.astro";
-import SiteHead from "../components/SiteHead.astro";
 import "../styles/brand.css";
 import "../styles/landing.css";
 
@@ -16,7 +16,7 @@ const { title, description } = Astro.props;
 
 <html lang="en">
 	<head>
-		<SiteHead title={title} description={description} />
+		<PageHead title={title} description={description} />
 	</head>
 	<body>
 		<slot />

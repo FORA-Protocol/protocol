@@ -30,9 +30,9 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
-// reportTo sends a ReportUsage naming the call's target as its Exchange, from a client
+// reportAtTarget sends a ReportUsage naming the call's target as its Exchange, from a client
 // built with opts and the call's trust parameter.
-func reportTo(c harness.Call, opts ...foraconnect.ClientOption) error {
+func reportAtTarget(c harness.Call, opts ...foraconnect.ClientOption) error {
 	_, err := foraconnect.NewClient("https://home.test", append(opts, roots(c)...)...).
 		ReportUsage(c.T.Context(), &forav1.UsageReport{Exchange: c.Target.Host})
 	return err
@@ -42,7 +42,7 @@ func reportTo(c harness.Call, opts ...foraconnect.ClientOption) error {
 // endpoint resolver that fetches nothing, so the leg's own trust is the only one in
 // play, with extra options on the client.
 func routedReport(c harness.Call, extra ...foraconnect.ClientOption) error {
-	return reportTo(c, append([]foraconnect.ClientOption{
+	return reportAtTarget(c, append([]foraconnect.ClientOption{
 		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: c.Target.URL}),
 	}, extra...)...)
 }
@@ -86,7 +86,7 @@ func offerLegs() []harness.Leg {
 			},
 		},
 		{Name: "endpoint resolver", Path: helpers.WellKnownPath, Drive: func(c harness.Call) error {
-			return reportTo(c)
+			return reportAtTarget(c)
 		}},
 		{Name: "requirements reader", Path: helpers.WellKnownPath, Drive: func(c harness.Call) error {
 			_, err := foraconnect.NewClient("https://home.test", roots(c)...).
@@ -95,12 +95,8 @@ func offerLegs() []harness.Leg {
 		}},
 		{Name: "delivery fetch", Path: "/content", Drive: func(c harness.Call) error {
 			sig := newSigningFixture(c.T)
-			opts := append([]foraconnect.ClientOption{
-				foraconnect.WithSigner(sig.signer),
-				foraconnect.WithSignatureAgent(harness.AgentDirectory),
-				foraconnect.WithAgentKey(sig.pub),
-			}, roots(c)...)
-			_, err := foraconnect.NewClient("https://home.test", opts...).Fetch(c.T.Context(), c.Target.URL+"/content")
+			client := foraconnect.NewClient("https://home.test", sig.agentOptions(roots(c)...)...)
+			_, err := client.Fetch(c.T.Context(), c.Target.URL+"/content")
 			return err
 		}},
 	}

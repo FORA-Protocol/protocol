@@ -45,7 +45,7 @@ func (r *WBAKeyResolver) directoryBase(ref string) (base, host string, err error
 	// Reference-level policy, independent of whose transport does the fetching: a
 	// directory must be named by something fetchable at all. Whether plaintext
 	// http is then permitted is a TRANSPORT decision and lives on the client — see
-	// newGuardedWBAClient. Reusing the predicate rather than re-deriving the
+	// NewGuardedClient. Reusing the predicate rather than re-deriving the
 	// verdict is the point: a second, differently-shaped rule here would be a
 	// place for the two to disagree.
 	if !allowedScheme(u.Scheme) {

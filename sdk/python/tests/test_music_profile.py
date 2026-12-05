@@ -9,7 +9,8 @@ its declared keys: a field added to or removed from one side fails this test.
 
 from __future__ import annotations
 
-from harness.corpus import REPO_ROOT, load_json, row_named
+from harness.corpus import load_json, row_named
+from harness.paths import REPO_ROOT
 
 from fora_sdk.music import PROFILE_ID, Contributor, Music, Publisher
 

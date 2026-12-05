@@ -80,7 +80,9 @@ class _Face:
 
     The same split as the async face, for the same reason: the configured home Exchange
     and the Broker over a plain transport, the offer-derived legs over an address-guarded
-    one, and ``verify`` applied to every client it builds. See :class:`fora_sdk.client._Face`.
+    one, and ``verify`` applied to every client it builds. A client passed as ``http`` is
+    used as given and is the caller's responsibility (AGENTS.md, "SDK code"). See
+    :class:`fora_sdk.client._Face`.
     """
 
     def __init__(

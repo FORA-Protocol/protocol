@@ -253,13 +253,8 @@ func TestBrokerResolve_RefusesARequesterlessRequestLocally(t *testing.T) {
 	sig := newSigningFixture(t)
 	srv := serveBroker(t, sig, &stubBroker{})
 
-	// Every option the face uses EXCEPT WithRequester.
-	broker := foraconnect.NewBrokerClient(
-		srv.URL,
-		foraconnect.WithRootCAs(srv.Trust),
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent(harness.AgentDirectory),
-	)
+	// Every option the face uses, with the requester removed.
+	broker := brokerClient(srv, sig, foraconnect.WithRequester(nil))
 	_, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
 
@@ -380,8 +375,7 @@ func TestDispute_RoutesLikeAReportAndStampsTheEnvelope(t *testing.T) {
 // is signed or sent, the same shape ReportUsage has.
 func TestDispute_RefusesWhatItCannotRoute(t *testing.T) {
 	sig := newSigningFixture(t)
-	client := foraconnect.NewClient("https://home.invalid",
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(harness.AgentDirectory))
+	client := sig.undialledClient()
 
 	for name, req := range map[string]*forav1.DisputeRequest{
 		"an unroutable address": {TransactionId: "txn-1", Exchange: "https://exchange.test"},

@@ -14,7 +14,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-func TestRefusalHeaderCorpusReplay(t *testing.T) {
+func TestPeerRefusalHeaderCorpusReplay(t *testing.T) {
 	var doc struct {
 		Refusals []refusalHeaderVector `json:"refusals"`
 	}

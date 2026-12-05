@@ -5,14 +5,14 @@
        • API surface   — sdk/parity/symbol-map.json
                           (enforced against live exports by
                            sdk/python/tests/test_api_surface_parity.py)
-       • Vector replay  — the corpora sdk/parity/corpora.json lists
-                          (enforced by scripts/gates/gate-corpus-contract.sh)
+       • Vector replay  — the corpora sdk/parity/corpora.json lists (enforced by
+                          gate-corpus-contract.sh)
      Regenerate:  python3 scripts/gen-parity-matrix.py
      Drift-gated in scripts/ci-local.sh. Narrative/rationale: docs/design-history.md. -->
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 202 symbols at cross-language parity · 29 documented divergences · 265 Go-idiomatic exclusions · 53 conformance corpora, each tri-replayed.
+**At a glance:** 203 symbols at cross-language parity · 29 documented divergences · 266 Go-idiomatic exclusions · 55 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -101,6 +101,7 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `Reason` | `reason` | `reason` |
 | `ReconcileDiscoveryHint` | `reconcile_discovery_hint` | `reconcileDiscoveryHint` |
 | `RefusalError` | `RefusalError` | `RefusalError` |
+| `RefusalReason` | `refusal_reason` | `refusalReason` |
 | `RegistrationDataVerdict` | `RegistrationDataVerdict` | `RegistrationDataVerdict` |
 | `RegistrationFailureDetail` | `registration_failure_detail` | `registrationFailureDetail` |
 | `RegistrationSchema` | `RegistrationSchema` | `RegistrationSchema` |
@@ -176,8 +177,8 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `ErrUnknownKey` | `UnknownKeyError` | `UnknownKey` |
 | `LicenseDocument` | `LicenseDocument` | `LicenseDocument` |
 | `ManifestMediaType` | `MANIFEST_MEDIA_TYPE` | `MANIFEST_MEDIA_TYPE` |
-| `NewGuardedClientFromEnv` | `guarded_client` | `guardedFetchFromEnv` |
-| `NewGuardedClientWithRootCAs` | `guarded_client` | `guardedFetchFromEnv` |
+| `NewGuardedClient` | `guarded_client` | `createGuardedFetch` |
+| `NewGuardedClientWithRootCAs` | `guarded_client` | `createGuardedFetch` |
 | `NewWBADirectoryFetcher` | `create_wba_offer_directory_fetch` | `createWBAOfferDirectoryFetch` |
 | `OfferDirectoryFetcher` | `DirectoryFetch` | `OfferDirectoryFetch` |
 | `ReadLicenseDocument` | `read_license_document` | `readLicenseDocument` |
@@ -331,6 +332,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `connect.WithKeyResolver` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithMaxContentBytes` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithOfferKey` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
+| `connect.WithPeerTransport` | Go functional-option builder; py/ts pass options via kwargs/options objects (Python Client(http=), TypeScript ClientOptions.guardedSend and contentDispatcher). |
 | `connect.WithProofWindow` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithRegistrationRequirements` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithRequestIDFunc` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
@@ -503,7 +505,6 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.PoPUnsupportedAlg` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPVerifyOptions` | Go options struct for VerifyAgentBinding; py/ts pass now (and the injectable verify primitive) as arguments. |
 | `helpers.RedactURL` | Go query-stripping helper for a signed URL headed to a log; py/ts redact inline at the log site. |
-| `helpers.RefusalReason` | Go errors.As accessor for the reason token of a refusal in an error chain; Python and TypeScript read the token as an attribute of the verdict or the error. |
 | `helpers.RegistrationDataAccepted` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
 | `helpers.RegistrationDataNoVerdict` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
 | `helpers.RegistrationDataTooDeep` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
@@ -554,7 +555,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.VerifyRequestResolved` | Go resolver-injected VerifyRequest overload; py/ts expose a single verify entry point. |
 | `helpers.WithSignatureAgent` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `resolvers.ActiveKeyScanOptions` | Go scan-options struct; py/ts pass scan options inline. |
-| `resolvers.ContentFetchOptions` | Go options struct for the content-download leg; Python takes its values as ClientConfig fields and its roots as Client(verify=), TS through ClientOptions (contentTimeoutMs, maxContentBytes, ca). |
+| `resolvers.ContentFetchOptions` | Go options struct for the content-download leg; Python takes its values as ClientConfig fields, its roots as Client(verify=) and its client as Client(http=), TS through ClientOptions (contentTimeoutMs, maxContentBytes, ca, contentDispatcher). |
 | `resolvers.ContentFetcher` | Go value that owns the content-download leg; py/ts fold it into the client's fetch verb, which is the only caller either has. |
 | `resolvers.FetchError` | Go typed error for the content leg; py/ts report a delivery failure through the client's own CallError, so a caller branches on one failure type for every verb. |
 | `resolvers.FetchFailure` | Go failure-class enum for the content leg; py/ts fold the same classes into CallErrorKind rather than carrying a second, parallel taxonomy. |
@@ -565,11 +566,12 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `resolvers.FetchUnknown` | Member of the resolvers.FetchFailure enum, which is itself a documented Go-only divergence — the ports fold the same classes into CallErrorKind. The shared content-fetch corpus pins the class every language must answer. |
 | `resolvers.FetchUnreachable` | Member of the resolvers.FetchFailure enum, which is itself a documented Go-only divergence — the ports fold the same classes into CallErrorKind. The shared content-fetch corpus pins the class every language must answer. |
 | `resolvers.NewContentFetcher` | Go constructor for the content-download leg; py/ts fold construction into their client, so there is no fetcher to build separately. |
+| `resolvers.NewGuardedClientFromEnv` | Deprecated Go alias of the mapped resolvers.NewGuardedClient, kept through 1.x and removed in 2.0. It reads nothing from the environment; py/ts carry their own deprecated alias or none. |
 | `resolvers.NewGuardedTransport` | Go constructor composing the SSRF dial guard and the https-only scheme check in one transport over a caller's base transport; py/ts keep the dial guard separate (ssrf_guard / ssrfGuard, the counterparts of SSRFGuard) and add the scheme check in their guarded client. |
 | `resolvers.NewGuardedTransportWithRootCAs` | NewGuardedTransport with a root pool: it composes the SSRF dial guard, the https-only scheme check and the pool in one transport; py/ts keep the dial guard separate (ssrf_guard / ssrfGuard, the counterparts of SSRFGuard only), take the roots through verify= / ca, and add the scheme check in their guarded client. |
 | `resolvers.ProofSigner` | Go interface seam that keeps key custody out of the dialing tier; py/ts inject a signing callable instead of a named interface. |
 | `resolvers.ReadOptions` | Go options struct for the document readers; Python takes the same values as keyword arguments (http=, scheme=, now=, verify=) and TS as an options object (ReadDocumentOptions). |
-| `resolvers.SSRFCheckRedirect` | Go redirect-policy hook; py/ts fold redirect checks into the guard (async_ssrf_guard / the guarded fetch). |
+| `resolvers.SSRFCheckRedirect` | Go redirect-policy hook; py/ts apply the same checks inside the clients they build (Python's guarded_client, guarded_async_client and the well-known key resolver's client; TypeScript's createGuardedFetch and the document reads) and expose none as a separate hook. |
 | `resolvers.WBADirectoryFetcherOptions` | Go options struct for NewWBADirectoryFetcher's optional trailing argument; Python takes the same values as keyword arguments (now=, verify=) and TS as a member of WBAOfferDirectoryFetchOptions. |
 
 ## Cross-language conformance-vector replay
@@ -618,6 +620,7 @@ Go renders each corpus the registry `sdk/parity/corpora.json` lists, except the 
 | `sdk/go/helpers/testdata/wire-null-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/active-ed25519-key-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/content-fetch-vectors.json` | ✅ | ✅ | ✅ |
+| `sdk/go/resolvers/testdata/deprecated-option-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/document-check-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/document-fetch-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/endpoint-vet-vectors.json` | ✅ | ✅ | ✅ |
@@ -627,6 +630,7 @@ Go renders each corpus the registry `sdk/parity/corpora.json` lists, except the 
 | `sdk/go/resolvers/testdata/revocation-membership-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/ssrf-address-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/ssrf-hostset-vectors.json` | ✅ | ✅ | ✅ |
+| `sdk/go/resolvers/testdata/ssrf-redirect-scheme-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/ssrf-redirect-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/ssrf-scheme-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/wba-join-vectors.json` | ✅ | ✅ | ✅ |

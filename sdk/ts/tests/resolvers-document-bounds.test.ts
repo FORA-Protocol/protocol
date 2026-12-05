@@ -1,9 +1,10 @@
 // The document read enforces its own bounds, whatever transport is injected: a body cap,
 // one deadline for the whole read, the redirect cap and the scheme of every hop. The edge
 // entry hands the runtime's own fetch straight to the readers, so these are exercised
-// first through a fetch answering WHATWG Responses (as a Worker's does), then through the
-// Node default transport against a real server. Go and Python enforce the same cap and
-// deadline in their readers; the redirect rules match their guarded clients.
+// through a fetch answering WHATWG Responses (as a Worker's does), and the body cap also
+// through the guarded default against a live peer; resolvers-http-wiring.test.ts drives the
+// redirect cap over a real socket. Go and Python enforce the same cap and deadline in
+// their readers; the redirect rules match their guarded clients.
 //
 // The bounds are exercised twice: on a runtime with AbortController and AbortSignal, and on
 // one without either, as Fastly Compute's JavaScript runtime is. Here both are stubbed as
@@ -23,8 +24,9 @@ import {
 	fetchSoft,
 	MAX_DOC_BYTES,
 } from "../resolvers/fetch.ts";
-import { guardedFetchFromEnv } from "../resolvers/http.ts";
+import { createGuardedFetch } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { Answer } from "./harness/answers.ts";
 import { rejection } from "./harness/client.ts";
 import {
@@ -37,7 +39,7 @@ import {
 	okResponse as ok,
 	redirectResponse as redirect,
 } from "./harness/doubles.ts";
-import { fetchRouting } from "./harness/loopback.ts";
+import { countdownLocation, fetchRouting } from "./harness/loopback.ts";
 import { stalledBody } from "./harness/origin.ts";
 import { expect, test } from "./harness/test.ts";
 
@@ -45,8 +47,8 @@ import { expect, test } from "./harness/test.ts";
  * and /0 is the document. */
 function chain(): ReturnType<typeof fetchRouting> {
 	return fetchRouting((url) => {
-		const n = Number.parseInt(new URL(url).pathname.slice(1), 10);
-		return n > 0 ? redirect(`/${n - 1}`) : ok("{}");
+		const location = countdownLocation(new URL(url).pathname);
+		return location === undefined ? ok("{}") : redirect(location);
 	});
 }
 
@@ -142,7 +144,6 @@ describe.each(RUNTIMES)("on $name: the document read follows redirects itself", 
 		["a step down from https to plaintext http", "http://doc.example/next"],
 		["a scheme that is not http(s)", "ftp://doc.example/next"],
 		["credentials in the Location", "https://user:secret@doc.example/next"],
-		["no Location at all", ""],
 	])("refuses a redirect with %s", async (_name, location) => {
 		const { fetch, calls } = fetchRouting((url) =>
 			url === "https://doc.example/start" ? redirect(location) : ok("{}"),
@@ -192,12 +193,12 @@ describe.each(RUNTIMES)("on $name: the document read follows redirects itself (p
 		expect(directory.calls).toHaveLength(1);
 	});
 
-	test("refuses as a redirect a Location no URL parser reads, on a key-directory read", async () => {
-		// The read sees the status before it looks at the Location, so this is a refused
-		// redirect here. Go's and Python's HTTP clients reject that answer before their
-		// reads see its status, and report an unavailable document.
+	test("refuses a Location no URL parser reads as malformed_url, on a key-directory read too", async () => {
 		const { fetch, calls } = fetchRouting(() => redirect("http://[::1"));
-		await rejection(fetchDocument(fetch, "https://doc.example/dir", { noRedirect: true }), RedirectRefused);
+		const read = fetchDocument(fetch, "https://doc.example/dir", { noRedirect: true });
+		const err = await rejection(read, DirectoryUnavailable);
+		expect(err).not.toBeInstanceOf(RedirectRefused);
+		expect(refusalReason(err)).toBe("malformed_url");
 		expect(calls).toHaveLength(1);
 	});
 
@@ -292,19 +293,12 @@ describe("every failure of a document read is a DirectoryUnavailable, its cause 
 	});
 });
 
+// The redirect cap over a real socket is driven in resolvers-http-wiring.test.ts, so this
+// holds the body cap alone.
 describe("the Node default transport under the reader's bounds", () => {
-	test("refuses an over-cap body and follows a redirect chain up to the cap", async ({ peer }) => {
-		peer.answer((req) => {
-			const n = Number.parseInt(req.path.slice(1), 10) || 0;
-			if (req.path === "/big")
-				return Answer.bytes(new Uint8Array(MAX_DOC_BYTES + 1), 200, { "content-type": "application/json" });
-			return n > 0 ? Answer.redirect(`/${n - 1}`) : Answer.json({});
-		});
-		const transport = guardedFetchFromEnv({ ca: peer.trust });
+	test("refuses an over-cap body", async ({ peer }) => {
+		peer.answer(Answer.bytes(new Uint8Array(MAX_DOC_BYTES + 1), 200, { "content-type": "application/json" }));
+		const transport = createGuardedFetch({ ca: peer.trust });
 		await expect(fetchDocument(transport, peer.urlFor("/big"))).rejects.toBeInstanceOf(DirectoryUnavailable);
-		expect((await fetchDocument(transport, peer.urlFor(`/${MAX_REDIRECTS}`))).body.byteLength).toBe(2);
-		await expect(fetchDocument(transport, peer.urlFor(`/${MAX_REDIRECTS + 1}`))).rejects.toBeInstanceOf(
-			DirectoryUnavailable,
-		);
 	});
 });

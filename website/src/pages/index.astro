@@ -5,9 +5,9 @@
 
 import ClosingCta from "../components/landing/ClosingCta.astro";
 import ContractExamples from "../components/landing/ContractExamples.astro";
+import PageHead from "../components/PageHead.astro";
 import SaleSteps from "../components/SaleSteps.astro";
 import SiteFooter from "../components/SiteFooter.astro";
-import SiteHead from "../components/SiteHead.astro";
 import SiteNav from "../components/SiteNav.astro";
 import { BUILD_LINKS } from "../consts";
 import { FAQ } from "../data/home-faq";
@@ -24,7 +24,7 @@ const SERVER_URL = required(BUILD_LINKS.at(-1), "the last build link").url;
 
 <html lang="en">
 	<head>
-		<SiteHead
+		<PageHead
 			title="FORA — Every AI agent is a customer. FORA is your storefront."
 			description="FORA lets any AI agent find your pages or tracks, read your license, pay, and get a signed receipt. You decide every term. An open protocol, Apache 2.0."
 		/>

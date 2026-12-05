@@ -49,18 +49,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/connect/catalog_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 082e62d3e6f7f08c",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/catalog_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 7b46524e1bbbfb33",
-      "count": 1
-    },
-    {
       "path": "sdk/go/connect/verbs.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment d44cf938771b6bb4",

@@ -40,10 +40,9 @@ async function serve(origin: Origin, keys: (name: string) => Promise<KeyPair>): 
 	return key;
 }
 
-/** The offer-directory fetch of `origin`, whose directory is read at its port. */
-function offerFetch(origin: Origin, fetch: FetchLike, now?: () => number) {
-	const port = origin.host.split(":")[1] ?? "";
-	return createWBAOfferDirectoryFetch({ fetch, port, ...(now === undefined ? {} : { now }) });
+/** The offer-directory fetch, which reads the directory of the domain it is given, port included. */
+function offerFetch(fetch: FetchLike, now?: () => number) {
+	return createWBAOfferDirectoryFetch({ fetch, ...(now === undefined ? {} : { now }) });
 }
 
 describe("readWBADirectory", () => {
@@ -65,29 +64,29 @@ describe("createWBAOfferDirectoryFetch", () => {
 	test("judges the response signatures at `now`, read on every fetch", async ({ origin, keys, ownClient, clock }) => {
 		const key = await serve(origin, keys);
 		const { fetch } = ownClient(origin);
-		expect((await offerFetch(origin, fetch)(origin.name))?.keys ?? []).toHaveLength(0);
+		expect((await offerFetch(fetch)(origin.host))?.keys ?? []).toHaveLength(0);
 		const c = clock(IN_WINDOW_MS);
-		const read = offerFetch(origin, fetch, c.now);
-		expect((await read(origin.name))?.keys?.map((k) => k.x)).toEqual([key.jwk.x]);
+		const read = offerFetch(fetch, c.now);
+		expect((await read(origin.host))?.keys?.map((k) => k.x)).toEqual([key.jwk.x]);
 		c.advance((EXPIRES + 1) * 1000 - IN_WINDOW_MS);
-		expect((await read(origin.name))?.keys ?? []).toHaveLength(0);
+		expect((await read(origin.host))?.keys ?? []).toHaveLength(0);
 	});
 
 	test("shares one clock with the offer-key cache", async ({ origin, keys, ownClient, clock }) => {
 		const key = await serve(origin, keys);
 		const { fetch } = ownClient(origin);
 		const { now } = clock(IN_WINDOW_MS);
-		const shared = createCachedOfferKeyResolver({ fetch: offerFetch(origin, fetch, now), now });
-		expect(await shared.resolve(origin.name)).toEqual(key.pub);
-		const split = createCachedOfferKeyResolver({ fetch: offerFetch(origin, fetch), now });
-		expect(await split.resolve(origin.name)).toBeUndefined();
+		const shared = createCachedOfferKeyResolver({ fetch: offerFetch(fetch, now), now });
+		expect(await shared.resolve(origin.host)).toEqual(key.pub);
+		const split = createCachedOfferKeyResolver({ fetch: offerFetch(fetch), now });
+		expect(await split.resolve(origin.host)).toBeUndefined();
 	});
 
 	test("contains a clock that throws as undefined", async ({ origin, keys, ownClient }) => {
 		await serve(origin, keys);
-		const read = offerFetch(origin, ownClient(origin).fetch, () => {
+		const read = offerFetch(ownClient(origin).fetch, () => {
 			throw new Error("no clock");
 		});
-		expect(await read(origin.name)).toBeUndefined();
+		expect(await read(origin.host)).toBeUndefined();
 	});
 });

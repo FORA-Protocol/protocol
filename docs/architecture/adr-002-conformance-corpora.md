@@ -21,7 +21,9 @@ decision:
 
 Each migrated replay enforces the rest of rules 3, 4, and 6. It compares the token
 that the SDK's public application programming interface (API) reports with the
-row's outcome, or with the port's expected-failure entry.
+row's outcome, or with the port's expected-failure entry. The one exception is a
+fetch-time refusal of the face that rule 4 names, which its Python and TypeScript
+replays see as nothing dialled.
 
 Four checks enforce rule 7:
 
@@ -113,14 +115,28 @@ its own conventions:
    each token (`[a-z][a-z0-9_]*`) to its meaning. A token is added in the change
    that first records it in a corpus, and removed when no row records it. All
    three SDKs report the token through their public API, so a replay compares
-   tokens directly, with no translation table and no substring match. A function
+   tokens directly, with no translation table and no substring match. One face
+   contains every failure of a fetch behind its public contract: the Python and
+   TypeScript offer-directory fetch (`create_wba_offer_directory_fetch`,
+   `createWBAOfferDirectoryFetch`) answers `None` or `undefined` when it cannot
+   fetch a directory, so a refusal at fetch time reports no token there. Their
+   replay of such a refused row asserts what the contract reports: nothing was
+   dialled, and the fetch answered `None` or `undefined`. Go's replay compares the
+   token. The row is met, not an expected failure. A refused deprecated option is
+   not a failure of a fetch: those two SDKs refuse it with its token when the fetch
+   is built, and their replays compare it. No other face contains a refusal. A function
    that refuses with an error reports the token through one public refusal type,
    under one name: `helpers.RefusalError` with a `Reason` field in Go,
-   a `reason` attribute in Python, and `RefusalError` with a `reason` property in
-   TypeScript. The refusal wraps the error that the function
-   refused with, so `errors.Is` still matches a sentinel and `errors.As` still
-   finds a typed error such as Go's `PoPError`. `helpers.RefusalReason(err)` reads
-   the token from an error chain. A function whose public result is a verdict
+   `fora_sdk.RefusalError` with a `reason` attribute in Python, and `RefusalError`
+   with a `reason` property in TypeScript, exported as
+   `@fora-protocol/sdk/refusal`. In Go the refusal wraps the error the function
+   refused with, so `errors.Is` still matches a sentinel and `errors.As` still finds
+   a typed error such as Go's `PoPError`. In Python the refusal is the error itself,
+   a subclass of both when it is also another error (an `SsrfError` that is a
+   `RefusalError`), or the `__cause__` of the error a face raises; in TypeScript it
+   is in the thrown error's `cause` chain. `helpers.RefusalReason`,
+   `fora_sdk.refusal_reason` and `refusalReason` read the token from an error
+   chain. A function whose public result is a verdict
    reports the token in the verdict's `reason` field instead, as Python's and
    TypeScript's signed-URL and delivery-proof verifiers do. The change that
    migrates a group of corpora adds the refusals that its SDK functions need. A
@@ -170,11 +186,16 @@ its own conventions:
      script does not see a write that the test undoes before it ends, or a write
      to a file that matches `.gitignore` and was staged with `git add -f` but never
      committed.
+   An emitter that needs a live peer is a peer test
+   (`gen_*_vectors_peer_test.go`). Its comparison runs, and fails, in
+   `scripts/peer-suites.sh go`, which `scripts/vectors.sh` runs for it.
 8. A replay drives the SDK's public API, the same entry point a user calls.
 
 ## Consequences
 
-- A refusal for the wrong reason fails the replay in every language.
+- A refusal for the wrong reason fails the replay in every language, except a
+  fetch-time refusal of the face that rule 4 names. Its Python and TypeScript
+  replays see only that nothing was dialled, and Go's replay compares its token.
 - Adding a corpus means adding it to the registry, and every gate then checks it.
 - Migrating the corpora to one outcome format and one vocabulary changes the
   corpus files, their replays, and the SDK errors behind them, one group of

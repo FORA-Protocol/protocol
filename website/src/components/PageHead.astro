@@ -1,7 +1,6 @@
 ---
-// The head elements every bespoke page of the site shares: character set, viewport, icons,
-// social card, title, description and the web fonts. The page passes its own title and
-// description. The page's stylesheets come from its own imports, not from here.
+import Analytics from "./Analytics.astro";
+
 interface Props {
 	title: string;
 	description: string;
@@ -18,6 +17,7 @@ const { title, description } = Astro.props;
 <meta name="twitter:card" content="summary_large_image">
 <title>{title}</title>
 <meta name="description" content={description}>
+<Analytics />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link

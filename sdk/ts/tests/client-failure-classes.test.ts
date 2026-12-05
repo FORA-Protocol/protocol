@@ -6,8 +6,10 @@
 
 import { describe } from "vitest";
 import { decodeResponse } from "../client/transport.ts";
+import { RefusalError, refusalReason } from "../src/refusal.ts";
 import { Answer } from "./harness/answers.ts";
 import { callError, thrownCallError } from "./harness/client.ts";
+import { causedBy } from "./harness/origin.ts";
 import { expect, test } from "./harness/test.ts";
 
 describe("a redirect this client refused to follow", () => {
@@ -65,17 +67,13 @@ describe("a redirect on the DELIVERY leg", () => {
 });
 
 describe("a dial the guard refused", () => {
-	// It carries NO reason, which is what the shared corpus records and what Go and Python
+	// Its `reason` is empty, which is what the shared corpus records and what Go and Python
 	// already answered: `reason` holds the PEER's own refusal token, and a dial the guard
-	// refused reached no peer. This leg used to mint "ssrf_guard" here.
-	//
-	// What that costs is worth stating where the assertion used to be: an address-pin
-	// refusal is a verdict about where this URL points and will refuse identically forever,
-	// while a momentary blip will not, and nothing in the failure now tells a caller which
-	// it was. No SDK of the three distinguishes them, so the answer is the same everywhere
-	// rather than better in one — telling them apart means adding a value to the shared
-	// taxonomy, not a token in one language.
-	test("is unreachable and carries no token, and still does not echo the credential", async ({
+	// refused reached no peer. This leg used to mint "ssrf_guard" here. The SDK's own
+	// verdict is the RefusalError in the cause chain, address_refused, as in Go and Python.
+	// It says the address check refused the dial, not why: a host that did not resolve, for
+	// a moment or for good, carries it as a reserved address does.
+	test("is unreachable with no peer token, carries address_refused, and does not echo the credential", async ({
 		blocked,
 		client,
 		peer,
@@ -85,6 +83,14 @@ describe("a dial the guard refused", () => {
 
 		expect(failure.kind).toBe("unreachable");
 		expect(failure.reason, "an SDK verdict was put in the field that carries the peer's token").toBeUndefined();
-		expect(String(failure.cause ?? "")).not.toContain("live-credential-value");
+		expect(refusalReason(failure)).toBe("address_refused");
+		// The positive control of the walk below: it reaches the RefusalError, the second link
+		// from failure.cause.
+		expect(
+			causedBy(failure.cause, (e) => e instanceof RefusalError),
+			"the walk stopped early",
+		).toBeDefined();
+		const echo = causedBy(failure.cause, (e) => e.message.includes("live-credential-value"));
+		expect(echo?.message, "a link of the cause chain echoes the credential").toBeUndefined();
 	});
 });

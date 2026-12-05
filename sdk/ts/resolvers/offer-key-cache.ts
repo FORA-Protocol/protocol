@@ -30,6 +30,7 @@ import type { OfferKeyResolver } from "../core/verifier.ts";
 import type { Ed25519Verify } from "../src/pop.ts";
 import { fetchWBAFile, type WBAFile, wbaDirectoryURL } from "./documents.ts";
 import type { FetchLike } from "./fetch.ts";
+import { refusePortOption, refuseSchemeOption } from "./scheme-option.ts";
 import { activeEd25519KeyWithExpiryScreened } from "./wba.ts";
 
 /** Default per-domain cache TTL (5 min), matching the Go/Python resolver. */
@@ -173,44 +174,19 @@ export function createCachedOfferKeyResolver(opts: CachedOfferKeyResolverOptions
 	return new CachedOfferKeyResolverImpl(opts);
 }
 
-/**
- * joinDirectoryHost joins an exchange domain and a configured port into the
- * authority the directory URL is built on.
- *
- * Port of the Go oracle `joinDirectoryHost`
- * (sdk/go/resolvers/cachedofferkeyresolver.go), held to it by the tri-language
- * wba-join-vectors.json corpus that resolvers-wba-join.parity.test.ts replays.
- *
- * An empty port leaves the domain alone so the scheme default applies. Otherwise
- * the rule is Go's `net.JoinHostPort`: a host containing a colon is wrapped in
- * brackets, with no check for what the host already carries. That covers two
- * shapes. A host already carrying brackets becomes `[[::1]]:8443`, and a host
- * already carrying a port becomes `[exchange.example:8443]:9000`.
- *
- * The first cannot arrive through a validated offer: Offer.exchange is constrained
- * to a bare domain with an OPTIONAL NUMERIC PORT, so no bracket and no bare IPv6
- * literal passes. The second is reachable in production, because that optional port
- * is exactly what admits `exchange.example:8443` — the spelling the field's own doc
- * comment uses as its example. An Exchange whose offers name a port, read by a
- * fetch configured with a port of its own, joins to an authority no URL parser
- * accepts. The directory is then never fetched and every offer from that Exchange
- * fails to verify, silently, down the fail-closed path.
- *
- * The corpus pins all of it, dialability included, so the three SDKs cannot answer
- * different URLs for the same exchange. This previously interpolated without
- * bracketing, which disagreed with Go for every IPv6 host.
- */
-function joinDirectoryHost(domain: string, port: string): string {
-	if (port === "") return domain;
-	if (domain.includes(":")) return `[${domain}]:${port}`;
-	return `${domain}:${port}`;
-}
-
-/** Wires a {@link createWBAOfferDirectoryFetch}: the transport, and the scheme and
- * port the directory URL is built with (empty scheme → https, empty port → none). */
+/** Wires a {@link createWBAOfferDirectoryFetch}. */
 export interface WBAOfferDirectoryFetchOptions {
 	fetch: FetchLike;
+	/** Only "https", in any letter case, is accepted, or nothing; for any other value
+	 * createWBAOfferDirectoryFetch throws DirectoryUnavailable, caused by the RefusalError
+	 * scheme_refused, before anything is dialled.
+	 * @deprecated The directory is always fetched over https, so leave it unset. Removed
+	 * in 2.0. */
 	scheme?: string;
+	/** Only "443" is accepted, or nothing; for any other value createWBAOfferDirectoryFetch
+	 * throws DirectoryUnavailable, caused by the RefusalError port_refused, before anything
+	 * is dialled. The domain an offer names carries its own port when it needs one.
+	 * @deprecated Leave it unset. Removed in 2.0. */
 	port?: string;
 	/** The Ed25519 verify primitive the directory's response signatures are checked with,
 	 * for a runtime without WebCrypto Ed25519. Defaults to WebCrypto. */
@@ -223,26 +199,30 @@ export interface WBAOfferDirectoryFetchOptions {
 
 /**
  * createWBAOfferDirectoryFetch returns the default {@link OfferDirectoryFetch}: it
- * GETs {scheme}://{domain}[:{port}]{WBA_DIRECTORY_PATH} (built by the shared
+ * GETs https://{domain}{WBA_DIRECTORY_PATH} (built by the shared
  * wbaDirectoryURL) with no redirect, checks its media type and response signatures, and
  * parses the body as a WBAFile listing only the keys that signed the response,
  * returning `undefined` on ANY transport/status/media-type/signature/decode failure so
  * the default fetcher itself upholds the undefined-not-throw seam contract.
  *
+ * A refused deprecated `scheme` or `port` option is the caller's configuration error, not
+ * a failure of a fetch, so this function throws for it, as described on those options,
+ * and builds no fetch.
+ *
  * `opts.fetch` is required here. The Node entry's factory defaults it to the
- * SSRF-guarded transport (guardedFetchFromEnv): the exchange domain is
+ * SSRF-guarded transport (createGuardedFetch): the exchange domain is
  * signature-covered but attacker-influenceable and the fetch runs before the offer
  * signature is checked, so an unguarded default would be a pre-auth SSRF lever
- * (mirrors Go NewWBADirectoryFetcher). Tests inject a loopback fetch; apps may inject a
- * fetch wrapping their shared well-known client.
+ * (mirrors Go NewWBADirectoryFetcher). A fetch the caller supplies, such as one wrapping
+ * its shared well-known client, is used as given and is the caller's responsibility.
  */
 export function createWBAOfferDirectoryFetch(opts: WBAOfferDirectoryFetchOptions): OfferDirectoryFetch {
+	refuseSchemeOption(opts.scheme, "WBA directory");
+	refusePortOption(opts.port, "WBA directory");
 	const fetchFn = opts.fetch;
-	const scheme = opts.scheme && opts.scheme !== "" ? opts.scheme : "https";
-	const port = opts.port ?? "";
 	return async (domain: string) => {
 		try {
-			return await fetchWBAFile(fetchFn, wbaDirectoryURL(scheme, joinDirectoryHost(domain, port)), {
+			return await fetchWBAFile(fetchFn, wbaDirectoryURL("", domain), {
 				now: opts.now?.(),
 				verifyEd25519: opts.verifyEd25519,
 			});

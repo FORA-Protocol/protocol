@@ -1,11 +1,10 @@
 package resolvers
 
-// Internal test: the SSRF guard on the built-in WBA HTTP client lives on an
-// unexported constructor, so it is exercised from inside the package.
+// Internal test: the address classifier, ssrfBlocked, is unexported, so its range table
+// is pinned from inside the package. The default-client cases beside it drive the public
+// faces.
 
 import (
-	"crypto/x509"
-	"net/http"
 	"net/netip"
 	"testing"
 
@@ -54,43 +53,30 @@ func TestSSRFBlocked_ReservedRanges(t *testing.T) {
 	}
 }
 
-// guardedWBAStatus GETs target through the WBA resolver's default client, whose only
-// roots are pool, and returns the final status, closing the body.
-func guardedWBAStatus(t *testing.T, pool *x509.CertPool, target string) (int, error) {
-	t.Helper()
-	return harness.Status(t, newGuardedWBAClient(pool), target)
-}
-
-// TestGuardedWBAClientBlocksLoopback: the default (caller-injected-none) client
-// must refuse to dial a loopback/private target. The WBA directory host is a
-// caller-supplied Signature-Agent fetched BEFORE the ed25519 check, so an
-// unguarded default is a pre-auth SSRF lever. The blocked address is a loopback
-// server that counts the connections it is sent, so a successful GET here, or a
-// connection, would prove the guard is absent.
-func TestGuardedWBAClientBlocksLoopback(t *testing.T) {
-	blocked := harness.NewBlocked(t)
-
-	_, err := guardedWBAStatus(t, blocked.Trust, blocked.URL)
-	harness.RequireGuardRefusal(t, err, blocked)
-}
-
-// TestNewWBAKeyResolverDefaultsToGuardedClient: constructing without opts.HTTP
-// installs the guarded client, so the SSRF default is on unless the caller opts out by
-// injecting their own client: a directory at a blocked address is refused by the guard
-// and never dialled.
+// TestNewWBAKeyResolverDefaultsToGuardedClient: constructing without opts.HTTP installs
+// the SSRF-guarded client, and Resolve fetches through it. The WBA directory host is a
+// caller-supplied Signature-Agent fetched BEFORE the ed25519 check, so an unguarded
+// default is a pre-auth SSRF lever. The blocked server is a TLS server on loopback that
+// counts the connections it is sent, and its certificate is trusted through RootCAs, so
+// Resolve must fail with the guard's address refusal and no connection. A default without
+// the guard would dial the server and fail on a missing key, with no such token.
 func TestNewWBAKeyResolverDefaultsToGuardedClient(t *testing.T) {
 	blocked := harness.NewBlocked(t)
 	r := NewWBAKeyResolver(WBAKeyResolverOptions{RootCAs: blocked.Trust})
 
 	_, err := r.Resolve(helpers.WithSignatureAgent(t.Context(), blocked.URL), "thumbprint")
-	harness.RequireGuardRefusal(t, err, nil)
+	harness.RequireGuardRefusal(t, err, blocked)
+	if reason := helpers.RefusalReason(err); reason != reasonAddressRefused {
+		t.Fatalf("Resolve of %s failed with %q (%v), want the address check's %s",
+			blocked.Host, reason, err, reasonAddressRefused)
+	}
 }
 
 // TestNewWellKnownEndpointResolverDefaultsToGuardedClient: the endpoint resolver's
 // host is request-derived (a per-request Offer.exchange), so constructing without
 // opts.HTTP must install the SSRF-guarded client — a guarded client refuses a
-// loopback target, so a GET through the default must fail with an SSRF error (never
-// reach the blocked origin).
+// loopback target, so a GET through the default must fail with the guard's address
+// refusal, never reaching the blocked origin.
 func TestNewWellKnownEndpointResolverDefaultsToGuardedClient(t *testing.T) {
 	blocked := harness.NewBlocked(t)
 	// The scheme is https, so the scheme guard is not the refuser; the ADDRESS guard
@@ -98,23 +84,11 @@ func TestNewWellKnownEndpointResolverDefaultsToGuardedClient(t *testing.T) {
 	r := NewWellKnownEndpointResolver(WellKnownOptions{RootCAs: blocked.Trust})
 
 	_, err := r.ResolveEndpoint(t.Context(), blocked.Host)
-	harness.RequireGuardRefusal(t, err, nil)
-}
-
-// TestSSRFGuardNilsProxy: a base transport carrying a Proxy would tunnel the dial
-// to the PROXY, so the dial-time address check would vet the proxy's IP instead of
-// the true target — a full bypass. SSRFGuard must force Proxy=nil, so a guarded
-// client built over a proxied base still refuses a loopback (internal) target at
-// the dial seam rather than tunneling to the proxy.
-func TestSSRFGuardNilsProxy(t *testing.T) {
-	// A proxy that must never be used.
-	guarded := SSRFGuard(harness.GuardedBase(t, harness.BaseProxy("http://127.0.0.1:9")))
-	if guarded.Proxy != nil {
-		t.Fatal("SSRFGuard did not nil the base transport's Proxy — a proxied CONNECT could tunnel past the dial guard")
-	}
-	blocked := harness.NewBlocked(t)
-	_, err := harness.StatusOver(t, guarded, blocked.URL)
 	harness.RequireGuardRefusal(t, err, blocked)
+	if reason := helpers.RefusalReason(err); reason != reasonAddressRefused {
+		t.Fatalf("endpoint resolver refused with %q (%v), want the address check's %s",
+			reason, err, reasonAddressRefused)
+	}
 }
 
 // TestSSRFGuardNilsCustomTLSDialers: net/http prefers a transport's own TLS
@@ -141,96 +115,7 @@ func TestSSRFGuardNilsCustomTLSDialers(t *testing.T) {
 	}
 	_, err := harness.StatusOver(t, guarded, blocked.URL)
 	harness.RequireGuardRefusal(t, err, blocked)
-}
-
-// TestGuardedClientRedirectDepthCap: the guarded client follows at most
-// maxWBARedirects redirect hops and refuses the next — the real-dial confirmation
-// that the client honors the shared redirect corpus (a chain exactly at the cap is
-// followed to its 200 terminal; one hop over is refused with an SSRF error). This
-// pins the cap so no future change silently inherits net/http's larger default.
-func TestGuardedClientRedirectDepthCap(t *testing.T) {
-	srv, chain := RedirectChainForTest(t, harness.Bytes(nil))
-
-	// Exactly at the cap: all maxWBARedirects hops followed to the 200 terminal.
-	status, err := guardedWBAStatus(t, srv.Trust, chain(maxWBARedirects))
-	if err != nil {
-		t.Fatalf("a chain of %d redirects (at the cap) was refused, want followed: %v", maxWBARedirects, err)
-	}
-	if status != http.StatusOK {
-		t.Fatalf("at-cap chain StatusCode = %d, want 200", status)
-	}
-
-	// One hop over the cap: refused.
-	_, err = guardedWBAStatus(t, srv.Trust, chain(maxWBARedirects+1))
-	harness.RequireGuardRefusal(t, err, nil)
-}
-
-// TestGuardedWBAClientSurfacesNon2xx: a non-2xx directory response must surface
-// as an ordinary (StatusCode, nil-error) response, never a transport error — the
-// read classifies the status itself (a 404 is ErrDocumentNotFound and a 5xx is
-// not, both wrapped with ErrDirectoryUnavailable, and neither is an unknown key).
-// Parity with the Python (fetch_soft→None / fetch_strict→outage) and TS
-// (fetchStrict→DirectoryUnavailable) non-2xx behavioral tests; Go's path is stock
-// net/http, so this locks the contract rather than guarding custom wiring (the
-// non-2xx crash that motivated this suite was Python's hand-built opener).
-func TestGuardedClientSurfacesNon2xx(t *testing.T) {
-	srv := harness.NewPeer(t)
-	srv.Answer(harness.Bytes(nil).WithStatus(http.StatusNotFound))
-
-	status, err := guardedWBAStatus(t, srv.Trust, srv.URL)
-	if err != nil {
-		t.Fatalf("non-2xx surfaced as a transport error, want a 404 response: %v", err)
-	}
-	if status != http.StatusNotFound {
-		t.Fatalf("StatusCode = %d, want 404", status)
-	}
-}
-
-// TestGuardedWBAClientRefusesRedirectScheme: a 302 into a non-http(s) scheme
-// (ftp/…) must be refused by CheckRedirect BEFORE any dial to it — the guard is a
-// deny-by-default scheme allowlist, not an ftp-specific block (telnet, gopher,
-// file, data all follow the same rule). Parity with the Python
-// test_guarded_fetch_refuses_redirect_to_ftp behavioral test. Exercises the real
-// newGuardedWBAClient CheckRedirect; the ftp target is never contacted.
-func TestGuardedClientRefusesRedirectScheme(t *testing.T) {
-	srv := harness.NewPeer(t)
-	srv.Answer(harness.Redirect("ftp://ftp.internal.example/secret"))
-
-	// The initial hop is https on the peer, which the client reaches, so the refusal
-	// is the redirect's: ftp is denied on EVERY hop regardless, which proves redirect
-	// scheme re-vetting.
-	_, err := guardedWBAStatus(t, srv.Trust, srv.URL)
-	harness.RequireGuardRefusal(t, err, nil)
-	if n := len(srv.Requests()); n != 1 {
-		t.Fatalf("the peer received %d requests, want only the first hop", n)
-	}
-}
-
-// TestGuardedWBAClientRefusesPlaintextByDefault pins the scheme half of the
-// default client's posture, which arrived late: this client predates the scheme
-// guard, and the change that introduced the guard shared the address classifier
-// with this resolver while leaving the scheme policy behind. The directory fetch
-// is the most exposed fetch in the SDK — the host comes from an unauthenticated
-// header and the GET runs before the signature check — so it was the one place
-// the documented "https unless opted out" posture did not hold.
-//
-// The origin is a peer, whose address the guard passes, so the refusal under test is
-// the scheme one, not an address being blocked.
-func TestGuardedWBAClientRefusesPlaintextByDefault(t *testing.T) {
-	peer := harness.NewPeer(t)
-
-	if _, err := guardedWBAStatus(t, peer.Trust, "http://"+peer.Host); err == nil {
-		t.Fatal("plaintext http directory fetched in the default posture; want a refusal")
-	}
-	if n := peer.Connections(); n != 0 {
-		t.Fatalf("the plaintext fetch opened %d connections to the peer, want none", n)
-	}
-	// The control: the same address over https is reached, so the refusal above is
-	// the scheme's.
-	if _, err := guardedWBAStatus(t, peer.Trust, peer.URL); err != nil {
-		t.Fatalf("the https fetch of the same peer: %v", err)
-	}
-	if len(peer.Requests()) != 1 {
-		t.Fatal("the control fetch did not reach the peer")
+	if reason := helpers.RefusalReason(err); reason != reasonAddressRefused {
+		t.Fatalf("dial refused with %q (%v), want the address check's %s", reason, err, reasonAddressRefused)
 	}
 }

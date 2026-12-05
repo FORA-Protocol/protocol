@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 from harness.answers import Answer
-from harness.corpus import REPO_ROOT
 from harness.exchange import EXCHANGE_HOST
+from harness.paths import REPO_ROOT
 from harness.verbs import VERB_CASES
 from wire.models import SetTenantFeeRateRequest, TenantFeeRate
 

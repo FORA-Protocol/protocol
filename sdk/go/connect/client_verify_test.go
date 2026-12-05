@@ -88,8 +88,7 @@ func TestClientSign_RoundTripsThroughServerVerify(t *testing.T) {
 func TestClientSign_NakedClientRejected(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
-	replay := newMemReplayStore()
-	srv := newVerifyingServer(t, sig, replay, nil)
+	srv := newVerifyingServer(t, sig, newMemReplayStore(), nil)
 
 	// A naked Connect client built directly over the generated stub — no SDK sign
 	// face, so the request carries no RFC 9421 signature.

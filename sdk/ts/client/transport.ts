@@ -175,14 +175,14 @@ export async function unaryCall(opts: UnaryCallOptions): Promise<unknown> {
 	const url = rpcURL(opts.target);
 	// The scheme, before anything is built for this call. It sits ABOVE the send because
 	// `send` is an injectable option: a caller that supplies one replaces the dial, and a
-	// gate living inside the default send would leave with it. Go states the same rule the
-	// other way round — a caller hands over what sits UNDER the guard, never what replaces
-	// it — and the delivery leg already gates here rather than at its dispatcher.
+	// gate living inside the default send would leave with it. Go keeps the same check
+	// above a supplied transport (sdk/go/internal/peerleg), and the delivery leg gates
+	// before its dispatcher for the same reason.
 	//
 	// Converted HERE rather than left to the catch below, because it runs before the try:
 	// refusing early is the point — a URL this client will not dial should cost no body
 	// encoding, no timer and no signature. requireScheme raises the resolvers' own
-	// SsrfBlockedError, which is deliberate, and this tier is what gives it a class. Every
+	// refusal, which is deliberate, and this tier is what gives it a class. Every
 	// verb throws ForaCallError and nothing else; an untyped throw here is one a caller
 	// branching on that contract drops silently.
 	if (opts.guarded === true) {

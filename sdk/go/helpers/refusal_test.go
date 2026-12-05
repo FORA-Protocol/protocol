@@ -165,3 +165,13 @@ func TestRefusalReason_ReadsARefusalACallerWrapped(t *testing.T) {
 		t.Errorf("RefusalReason(wrapped) = %q, want %q", got, helpers.URLMissingExpiry)
 	}
 }
+
+// TestRefusalReason_ReadsTheFirstRefusalInTheChain requires RefusalReason to read the
+// token of the first RefusalError in a chain, however deep.
+func TestRefusalReason_ReadsTheFirstRefusalInTheChain(t *testing.T) {
+	inner := &helpers.RefusalError{Reason: "scheme_refused", Err: errors.New("refused")}
+	outer := fmt.Errorf("read: %w", &helpers.RefusalError{Reason: "address_refused", Err: inner})
+	if got := helpers.RefusalReason(fmt.Errorf("face: %w", outer)); got != "address_refused" {
+		t.Errorf("RefusalReason = %q, want the first token in the chain, address_refused", got)
+	}
+}

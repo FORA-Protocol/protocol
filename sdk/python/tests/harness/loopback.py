@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 _FETCH_TIMEOUT_S = 10.0
 
 #: What the guarded client's address guard says when it refuses to dial 127.0.0.1.
-LOOPBACK_REFUSAL = "refusing to dial '127.0.0.1' (SSRF guard)"
+LOOPBACK_REFUSAL = 'refusing to dial "127.0.0.1" (SSRF guard)'
 
 
 class CountingServer(ThreadingHTTPServer):

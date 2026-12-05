@@ -17,7 +17,9 @@
 // mapping, idempotency-key minting, scope/subscription plumbing, the cross-field
 // CEL validation rules, license-term canonicalisation with the ingest-tier
 // registry-membership and coherence checks a publisher runs before pushing, and
-// the KeyResolver abstraction with a well-known default.
+// the KeyResolver abstraction with a well-known default. A shared error vocabulary
+// qualifies too: RefusalError carries a reason token of sdk/parity/reasons.json,
+// which the tiers above report their refusals with and the three SDKs share.
 //
 // # What L1 never does
 //

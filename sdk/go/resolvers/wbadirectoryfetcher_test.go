@@ -30,7 +30,7 @@ func TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered(t *testing.T) {
 	srv.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		answer.Load().(http.HandlerFunc)(w, r)
 	}))
-	fetch := resolvers.NewWBADirectoryFetcher(nil, "https", "", resolvers.WBADirectoryFetcherOptions{RootCAs: srv.Trust})
+	fetch := resolvers.NewWBADirectoryFetcher(nil, "", "", resolvers.WBADirectoryFetcherOptions{RootCAs: srv.Trust})
 	domain := srv.Host
 	ctx := context.Background()
 
@@ -123,7 +123,7 @@ func TestWBADirectoryFetcherJudgesResponseSignaturesAtItsClock(t *testing.T) {
 
 	// The wall clock is long past the window, so the response signature has expired
 	// and the key it signed is not handed out.
-	wall := resolvers.NewWBADirectoryFetcher(nil, "https", "", resolvers.WBADirectoryFetcherOptions{RootCAs: srv.Trust})
+	wall := resolvers.NewWBADirectoryFetcher(nil, "", "", resolvers.WBADirectoryFetcherOptions{RootCAs: srv.Trust})
 	if f, err := wall(ctx, domain); err != nil || len(f.GetKeys()) != 0 {
 		t.Fatalf("at the wall clock: keys %v, err %v; want none", f.GetKeys(), err)
 	}
@@ -132,7 +132,7 @@ func TestWBADirectoryFetcherJudgesResponseSignaturesAtItsClock(t *testing.T) {
 	clock := clk.Now
 	fetch := resolvers.NewWBADirectoryFetcher(
 		nil,
-		"https",
+		"",
 		"",
 		resolvers.WBADirectoryFetcherOptions{Now: clock, RootCAs: srv.Trust},
 	)

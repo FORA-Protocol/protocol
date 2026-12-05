@@ -17,6 +17,13 @@ The legs, which are every place the SDK builds an HTTP client or transport itsel
   reader (``register``). ``BrokerClient``, ``CatalogClient`` and ``AdminClient`` share
   ``Client``'s constructor.
 
+``FACTORIES`` names the two guarded factories, each with the name of the face its client is
+driven on, and ``GETS`` is one GET through each; the two factories' legs are built on it,
+and so is every suite that drives both factories alike.
+
+Beside the legs: ``HOST_FACES``, the one table of the resolver faces that read a host
+another party named, as the corpus replays call them.
+
 ``test_peer_trust.py`` drives every leg at a live test-CA peer (``trust_tests``), and
 ``test_trust_parameter.py`` drives every leg with the values the trust parameter refuses. A
 leg added here is driven by both.
@@ -24,10 +31,9 @@ leg added here is driven by both.
 
 from __future__ import annotations
 
-import asyncio
 import ssl
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 import pytest
@@ -57,7 +63,7 @@ from .agent import the_agent
 from .blocked import Blocked, blocked_target
 from .clients import role_config
 from .exchange import DISCOVER_PATH
-from .faces import FACE_NAMES, Face
+from .faces import FACE_NAMES, Face, run_async
 from .keys import key_named
 from .origin import caused_by
 from .peers import CA_FILE, Peer, Target
@@ -65,10 +71,19 @@ from .peers import CA_FILE, Peer, Target
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from wire.models import WBAFile
+
+    from fora_sdk.resolvers import DirectoryFetch
+
+    #: A GET of a URL through one of the guarded factories, with ``verify`` as its trust
+    #: parameter.
+    Get = Callable[..., httpx.Response]
+
 #: OpenSSL's verify code for a certificate whose issuer is in no trusted store: the peer
 #: serves its leaf alone, so a client that does not trust the run's CA stops there.
 UNTRUSTED_ISSUER = 20
 
+#: The trust parameter a leg takes: the roots it trusts, or ``None`` for its default.
 Verify = ssl.SSLContext | None
 
 
@@ -117,8 +132,9 @@ def certificate_refused(exc: BaseException | None) -> bool:
     )
 
 
-def _closing(face_name: str, client: Any, call: Callable[[Any], Any]) -> Any:
-    """``call(client)`` on a face of its own, with ``client`` closed afterwards."""
+def closing(face_name: str, client: Any, call: Callable[[Any], Any]) -> Any:
+    """``call(client)`` on a face of its own, named by ``face_name`` (``async`` or ``sync``),
+    with ``client`` closed afterwards."""
     face = Face(face_name)
     try:
         return face.closing(client, call)
@@ -126,9 +142,70 @@ def _closing(face_name: str, client: Any, call: Callable[[Any], Any]) -> Any:
         face.close()
 
 
+#: The per-request timeout of a :data:`GETS` call: a dial that went around the guard would
+#: wait on the network, and this ends it as a timeout, never as the guard's refusal.
+TIMEOUT_S = 2.0
+
+
 def _get_leg(target: Target) -> Callable[[Any], Any]:
-    """The call a guarded factory's leg makes on its client: one GET of ``/leg``."""
+    """The call a guarded transport's leg makes on its client: one GET of ``/leg``."""
     return lambda client: client.get(f"{target.url}/leg")
+
+
+def _guarded_get(face_name: str, factory: Callable[..., Any]) -> Get:
+    def get(url: str, verify: Verify = None, **request: Any) -> httpx.Response:
+        client = factory(verify=verify, timeout=TIMEOUT_S)
+        return cast("httpx.Response", closing(face_name, client, lambda c: c.get(url, **request)))
+
+    return get
+
+
+#: The SDK's public guarded factories, by name, each with the name of the face its client is
+#: driven on (``closing`` takes it): the sync one as it is, the async one in an event loop.
+FACTORIES: dict[str, tuple[str, Callable[..., Any]]] = {
+    "guarded_client": ("sync", guarded_client),
+    "guarded_async_client": ("async", guarded_async_client),
+}
+
+#: One GET through each of the SDK's public guarded factories, by the factory's name, for
+#: the suites that drive both alike. Each builds a client from its factory with ``verify``
+#: as its trust parameter, sends one GET of a URL and closes the client, running the async
+#: one's loop to completion, so a test drives either the same way and a refusal raises out
+#: of the call. Any other keyword goes to the client's ``get``.
+GETS: dict[str, Get] = {
+    name: _guarded_get(face_name, factory) for name, (face_name, factory) in FACTORIES.items()
+}
+
+
+#: The resolver faces that read a host another party named, by the name the Go corpora
+#: give them (resolver-default-vectors.json and deprecated-option-vectors.json). Each
+#: entry calls the face with the host and the keyword arguments a row sets: an injected
+#: ``http`` client, the deprecated ``scheme`` or ``port``, an ``allow`` overlay. A row that
+#: sets nothing calls the face as a caller injecting nothing does, and only an argument the
+#: row sets is passed, so a deprecated argument warns only when a row names it.
+HOST_FACES: dict[str, Callable[..., object]] = {
+    "manifest_reader": read_manifest,
+    "wba_directory_reader": read_wba_directory,
+    "wellknown_endpoint_resolver": lambda host, **options: WellKnownEndpointResolver(
+        **options
+    ).resolve_endpoint(host),
+    "registration_requirements_reader": lambda host, **options: WellKnownRequirementsReader(
+        **options
+    ).resolve_registration_requirements(host),
+    "offer_directory_fetch": lambda host, **options: fetch_once(
+        create_wba_offer_directory_fetch(**options), host
+    ),
+}
+
+
+def fetch_once(fetch: DirectoryFetch, domain: str) -> WBAFile | None:
+    """What one call of ``fetch`` for ``domain`` returns, run to completion in an event loop
+    of its own, typed as the fetch's result."""
+
+    async def awaited() -> WBAFile | None:
+        return await fetch(domain)
+
+    return run_async(awaited())
 
 
 def _license(target: Target, verify: Verify) -> object:
@@ -137,12 +214,7 @@ def _license(target: Target, verify: Verify) -> object:
 
 
 def _offer_directory(target: Target, verify: Verify) -> object:
-    fetch = create_wba_offer_directory_fetch(verify=verify)
-
-    async def go() -> object:
-        return await fetch(target.host)
-
-    return asyncio.run(go())
+    return fetch_once(create_wba_offer_directory_fetch(verify=verify), target.host)
 
 
 def _wba_key(target: Target, verify: Verify) -> object:
@@ -186,30 +258,26 @@ def _client_legs(face_name: str) -> list[Leg]:
     ]
 
 
+def _gets_leg(get: Get) -> Callable[[Target, Verify], object]:
+    """The leg of one guarded factory: ``get`` of the target's /leg, with the trust."""
+    return lambda target, verify: get(f"{target.url}/leg", verify=verify)
+
+
 #: Every leg the SDK builds that takes the trust parameter.
 LEGS = [
     Leg(
         "ssrf_guard",
-        lambda p, v: _closing("sync", httpx.Client(transport=ssrf_guard(verify=v)), _get_leg(p)),
+        lambda p, v: closing("sync", httpx.Client(transport=ssrf_guard(verify=v)), _get_leg(p)),
         "/leg",
     ),
     Leg(
         "async_ssrf_guard",
-        lambda p, v: _closing(
+        lambda p, v: closing(
             "async", httpx.AsyncClient(transport=async_ssrf_guard(verify=v)), _get_leg(p)
         ),
         "/leg",
     ),
-    Leg(
-        "guarded_client",
-        lambda p, v: _closing("sync", guarded_client(verify=v), _get_leg(p)),
-        "/leg",
-    ),
-    Leg(
-        "guarded_async_client",
-        lambda p, v: _closing("async", guarded_async_client(verify=v), _get_leg(p)),
-        "/leg",
-    ),
+    *(Leg(name, _gets_leg(get), "/leg") for name, get in GETS.items()),
     Leg("read_manifest", lambda p, v: read_manifest(p.host, verify=v), WellKnownPath),
     Leg(
         "read_wba_directory",

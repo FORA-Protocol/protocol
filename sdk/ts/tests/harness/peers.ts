@@ -5,7 +5,7 @@
 // harness/test.ts), and a test outside scripts/peer-suites.sh fails on its first peer with
 // the command to run.
 
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, type Server as HttpServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createTlsServer, type Server } from "node:https";
 import { connect, type Socket } from "node:net";
 
@@ -116,26 +116,38 @@ function send(answer: Answer, res: ServerResponse): void {
 	res.end(answer.body);
 }
 
-/** A TLS server bound on the peer network, before a Peer serves it. */
+/** How a peer is served. */
+export interface PeerOptions {
+	/** Serve plain http instead of TLS, under the same name and address, recording the same
+	 * way: for a test of what the SDK does with an http URL. */
+	plaintext?: boolean;
+}
+
+/** A server bound on the peer network, before a Peer serves it: TLS unless it was bound in
+ * plaintext. */
 export interface Bound {
 	name: string;
 	trust: string;
 	port: number;
 	/** The address the name resolves to: where the server listens. */
 	address: string;
-	server: Server;
+	server: Server | HttpServer;
 	connections: () => number;
+	/** Whether the server speaks plain http. */
+	plaintext: boolean;
 }
 
-/** Binds the cast member `name`: a TLS server on the address its name resolves to. */
-export async function bind(name: CastName): Promise<Bound> {
+/** Binds the cast member `name`: a TLS server on the address its name resolves to, or a plain
+ * http one with `plaintext`. */
+export async function bind(name: CastName, opts: PeerOptions = {}): Promise<Bound> {
 	const tls = tlsMaterial();
 	const host = castHost(tls.cert, name);
 	const address = await guardedPeerAddress(host);
-	const server = createTlsServer({ cert: tls.cert, key: tls.key });
+	const plaintext = opts.plaintext === true;
+	const server = plaintext ? createServer() : createTlsServer({ cert: tls.cert, key: tls.key });
 	const connections = countConnections(server);
 	const bound = await listen(server, address);
-	return { name: host, trust: tls.ca, port: Number(bound.port), address, server, connections };
+	return { name: host, trust: tls.ca, port: Number(bound.port), address, server, connections, plaintext };
 }
 
 /** A live TLS peer on the peer network. */
@@ -148,7 +160,8 @@ export class Peer {
 	private handshakeCount = 0;
 	private readonly closes = new Map<Socket, Promise<void>>();
 	private readonly carried = new Map<Socket, string>();
-	private readonly server: Server;
+	private readonly server: Server | HttpServer;
+	private readonly plaintext: boolean;
 	private readonly connectionCount: () => number;
 	/** The host name, without a port: `<name>.fora.test`. */
 	readonly name: string;
@@ -164,9 +177,11 @@ export class Peer {
 		this.port = bound.port;
 		this.address = bound.address;
 		this.server = bound.server;
+		this.plaintext = bound.plaintext;
 		this.connectionCount = bound.connections;
-		this.server.on("secureConnection", (socket: Socket) => {
-			this.handshakeCount += 1;
+		// A plaintext peer completes no handshake; its sockets are tracked from the connection.
+		this.server.on(this.plaintext ? "connection" : "secureConnection", (socket: Socket) => {
+			if (!this.plaintext) this.handshakeCount += 1;
 			// Captured when the socket connects, so one that closes before a test waits on it
 			// has already settled its promise rather than being missed.
 			this.closes.set(socket, new Promise<void>((done) => socket.once("close", () => done())));
@@ -177,8 +192,8 @@ export class Peer {
 	}
 
 	/** Starts the peer `name` of the cast. */
-	static async start(name: CastName): Promise<Peer> {
-		return new Peer(await bind(name));
+	static async start(name: CastName, opts: PeerOptions = {}): Promise<Peer> {
+		return new Peer(await bind(name, opts));
 	}
 
 	/** The port the peer listens on. */
@@ -191,9 +206,13 @@ export class Peer {
 		return `${this.name}:${this.port}`;
 	}
 
-	/** `https://<name>:<port>`. */
+	private get scheme(): string {
+		return this.plaintext ? "http" : "https";
+	}
+
+	/** `https://<name>:<port>`, or `http://<name>:<port>` for a peer served in plaintext. */
 	get url(): string {
-		return `https://${this.host}`;
+		return `${this.scheme}://${this.host}`;
 	}
 
 	/** The URL of `path` on this peer. */
@@ -278,7 +297,7 @@ export class Peer {
 		const target = req.url ?? "/";
 		if (!this.carried.has(req.socket)) this.carried.set(req.socket, target);
 		const authority = req.headers.host ?? this.host;
-		const request = new Request(req.method ?? "GET", target, headers, body, `https://${authority}${target}`);
+		const request = new Request(req.method ?? "GET", target, headers, body, `${this.scheme}://${authority}${target}`);
 		this.seen.push(request);
 		try {
 			if (this.verifier !== undefined) request.verdict = await this.verdictOf(request, this.verifier, this.verifierNow);

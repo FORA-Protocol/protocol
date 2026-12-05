@@ -14,17 +14,10 @@
 
 import { gzipSync } from "node:zlib";
 import { describe } from "vitest";
-import type { ForaCallError } from "../client/errors.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
-import { callError } from "./harness/client.ts";
+import { callError, expectCodingRefused } from "./harness/client.ts";
 import { expect, test } from "./harness/test.ts";
-
-/** The refusal of an answer in a coding the client did not ask for. */
-function expectCodingRefused(failure: ForaCallError): void {
-	expect(failure.kind).toBe("malformed");
-	expect(String(failure.cause ?? "")).toContain("content-encoding");
-}
 
 const REPORTED = { ver: ProtocolVersion, report_id: "r" };
 

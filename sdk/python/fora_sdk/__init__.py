@@ -148,7 +148,7 @@ from .pop import (
     sign_agent_binding,
     verify_agent_binding,
 )
-from .refusal import RefusalError
+from .refusal import RefusalError, refusal_reason
 from .regschema import (
     MAX_REGISTRATION_DATA_BYTES,
     MAX_REGISTRATION_DATA_DEPTH,
@@ -381,6 +381,7 @@ __all__ = [
     "parse_money",
     "reason",
     "reconcile_discovery_hint",
+    "refusal_reason",
     "registration_failure_detail",
     "request_auth_failure_detail",
     "retrieval_auth_failure_detail",

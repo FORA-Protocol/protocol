@@ -250,10 +250,28 @@ def _write(handler: BaseHTTPRequestHandler, answer: Answer, stopped: threading.E
         handler.wfile.flush()
         _wait_forever(stopped)
         return
+    if answer.behavior == "trickle":
+        handler.end_headers()
+        _trickle(handler, stopped)
+        return
     if "content-length" not in names:
         handler.send_header("content-length", str(len(answer.body)))
     handler.end_headers()
     handler.wfile.write(answer.body)
+
+
+#: How long a ``trickle`` answer keeps sending, so a read that is never cut ends the test.
+_TRICKLE_MAX_S = 40.0
+
+
+def _trickle(handler: BaseHTTPRequestHandler, stopped: threading.Event) -> None:
+    """Write one space a second until the peer stops or ``_TRICKLE_MAX_S`` has passed."""
+    end = time.monotonic() + _TRICKLE_MAX_S
+    while time.monotonic() < end:
+        handler.wfile.write(b" ")
+        handler.wfile.flush()
+        if stopped.wait(1.0):
+            return
 
 
 def _answer_or_500(table: _Table, request: Request) -> Answer:

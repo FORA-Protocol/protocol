@@ -17,19 +17,11 @@ import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
-import { callError, thrownCallError } from "./harness/client.ts";
+import { callError, expectNotRendered, PROBE, thrownCallError } from "./harness/client.ts";
 import { unauthenticated } from "./harness/signed-peer.ts";
 import { expect, test } from "./harness/test.ts";
 
 const UNAUTHENTICATED = JSON.stringify(unauthenticated("the request is not signed"));
-// A value no message carries by accident, so its absence from `message` is evidence.
-const PROBE = "probe-6c1f0e";
-
-function expectNotRendered(err: ForaCallError): void {
-	for (const [name, value] of err.headers) {
-		expect(err.message, `the message renders ${name}`).not.toContain(value);
-	}
-}
 
 function answer(status: number, body: string, fields: Record<string, string> = {}): UnaryResponse {
 	return { status, body, headers: new Headers(fields) };

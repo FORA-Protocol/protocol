@@ -29,7 +29,7 @@ interface Served {
 	key: KeyPair;
 	origin: Origin;
 	fetch: FetchLike;
-	/** The offer-directory fetch of the origin's port, with `verifyEd25519` when given. */
+	/** The offer-directory fetch of the origin, with `verifyEd25519` when given. */
 	offerFetch(verifyEd25519?: Ed25519Verify): ReturnType<typeof createWBAOfferDirectoryFetch>;
 }
 
@@ -59,13 +59,12 @@ async function serve({ origin, keys, ownClient, clock }: Fixtures, corrupt: bool
 		return Answer.bytes(body, 200, headers);
 	});
 	const { fetch } = ownClient(origin);
-	const port = origin.host.split(":")[1] ?? "";
 	return {
 		key,
 		origin,
 		fetch,
 		offerFetch: (verifyEd25519) =>
-			createWBAOfferDirectoryFetch({ fetch, port, ...(verifyEd25519 === undefined ? {} : { verifyEd25519 }) }),
+			createWBAOfferDirectoryFetch({ fetch, ...(verifyEd25519 === undefined ? {} : { verifyEd25519 }) }),
 	};
 }
 
@@ -152,9 +151,9 @@ describe("createWBAOfferDirectoryFetch", () => {
 		clock,
 	}) => {
 		const { offerFetch, origin } = await serve({ origin: o, keys, ownClient, clock }, false);
-		expect((await offerFetch()(origin.name))?.keys).toHaveLength(1);
+		expect((await offerFetch()(origin.host))?.keys).toHaveLength(1);
 		const refuse = recording(false);
-		expect((await offerFetch(refuse.verify)(origin.name))?.keys).toHaveLength(0);
+		expect((await offerFetch(refuse.verify)(origin.host))?.keys).toHaveLength(0);
 		expect(refuse.calls()).toBeGreaterThan(0);
 	});
 
@@ -165,8 +164,8 @@ describe("createWBAOfferDirectoryFetch", () => {
 		clock,
 	}) => {
 		const { offerFetch, origin } = await serve({ origin: o, keys, ownClient, clock }, true);
-		expect((await offerFetch()(origin.name))?.keys).toHaveLength(0);
+		expect((await offerFetch()(origin.host))?.keys).toHaveLength(0);
 		const accept = recording(true);
-		expect((await offerFetch(accept.verify)(origin.name))?.keys).toHaveLength(1);
+		expect((await offerFetch(accept.verify)(origin.host))?.keys).toHaveLength(1);
 	});
 });

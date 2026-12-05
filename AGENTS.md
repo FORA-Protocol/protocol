@@ -229,7 +229,8 @@ it does to a comment.
   branch, option, or field may exist so that a test can relax a check, exported
   or not. A parameter that production code never sets is such a switch even when
   it is an argument. A test that needs different behavior supplies its own
-  client, resolver, clock, or key through the public API. No SDK reads
+  client, resolver, clock, or key through the public API, never a client that
+  gets it past the SSRF guard (see [SDK code](#sdk-code)). No SDK reads
   `SKIP_SSRF` or `ALLOW_INSECURE` (see [SDK code](#sdk-code)), and no Go emitter
   reads `FORA_UPDATE_VECTORS` (see
   [Conformance corpora](#conformance-corpora)). No change may add a variable
@@ -271,14 +272,80 @@ it does to a comment.
   Server-side request forgery (SSRF) is an attack that makes a server fetch an
   address the attacker chooses. The rule that follows supersedes the second
   section's two flags, as that section's own note says.
-- Route every outbound fetch through the SSRF-guarded transport by default. A
-  caller may pass its own client. Never add a way to turn the guard off. In all
-  three SDKs, the dial-time address guard and the https-only scheme guard are
-  always on, and no environment variable relaxes either. Go's
-  `NewGuardedClientFromEnv` and TypeScript's `guardedFetchFromEnv` keep their
-  names as deprecated aliases that read no environment variable, and Python's
-  `guarded_client` reads none. Do not add a flag that relaxes a guard, and do
-  not write a test that needs one.
+- **A caller may substitute its own networking.** An SDK has two layers: the
+  types and primitives, which depend on no networking library, with the parts
+  that dial nothing, such as crypto verification; and the network calls, where
+  the SDK takes care of all protection, SSRF included. The SDK cannot foresee every
+  deployment, so every network call in all three SDKs also keeps a public way to
+  supply the caller's own client or transport, even one without the SDK's SSRF
+  protection: in Go a reader's or resolver's client option, `WithHTTPClient`,
+  `WithPeerTransport` and `ContentFetchOptions.Transport`; in Python `http=`; in
+  TypeScript `fetch`, `send`, `guardedSend` and `contentDispatcher`. The guard
+  and the trust parameter apply to the clients the SDK builds. A client the
+  caller supplies is used as given and is the caller's responsibility, and each
+  option's documentation says so. The checks the protocol requires stay above any
+  supplied client, because they are not SSRF protection: on the offer-derived RPC
+  calls and the delivery fetch a URL must be https, because those calls carry a
+  signature or a proof of possession, which never travels over plaintext,
+  whatever client dials it; a face that builds a URL from a host builds an https
+  one; and a key-directory read follows no redirect.
+  A test of that option builds its client with the `own_client` concept
+  (ADR-005 rule 2); no other test supplies a client.
+- Route every outbound fetch through the SSRF-guarded transport by default.
+  Never add a way to turn the guard off. In all three SDKs, the dial-time address
+  guard and the https-only scheme guard are always on, and no environment
+  variable relaxes either. Go's `NewGuardedClientFromEnv` and TypeScript's
+  `guardedFetchFromEnv` keep their names as deprecated aliases that read no
+  environment variable, and Python's `guarded_client` reads none. Do not add a
+  flag that relaxes a guard, and do not write a test that needs one. The SDK
+  library code names no environment reader, and a structural test per SDK fails
+  if it starts to (`sdk/go/internal/envguard`,
+  `sdk/python/tests/test_guards_no_environment_reads.py`,
+  `sdk/ts/tests/no-environment-reads.guard.test.ts`). Each parses every source
+  file under its SDK's root except a path its exemption table names with a
+  reason, and fails on an exemption that matches no file. A finding is any
+  occurrence in code of a name in its language's set of environment readers: as
+  an identifier, a member of any receiver, an imported name, or a string literal
+  whose whole value is the name. The receiver does not matter, so a reader
+  reached through an alias, a reflective lookup or a string key is refused like a
+  direct call, and so is an unrelated name that happens to match: rename it.
+  Comments are not code, and a name assembled at run time is not caught. Each
+  guard's header gives its parser and why its set holds the names it does; the
+  set and the exemption table are the code below it. No test overwrites
+  the SDK's own module-level state either: a value a test overwrites is a switch
+  only the tests reach, and the suite then proves the replacement, not the SDK. A
+  second structural test per SDK fails if one starts to (`sdk/go/internal/patchguard`,
+  `sdk/python/tests/test_guards_no_sdk_patching.py`,
+  `sdk/ts/tests/no-sdk-patching.guard.test.ts`): in Go, an assignment to a
+  package-level variable a non-test file of an SDK package declares, or a
+  `clear`, `copy` or `append` that writes its elements; in Python, an
+  assignment, a `del`, a `setattr`, `delattr`, `setitem` or `delitem`
+  (`monkeypatch`'s too) or a `mock.patch` aimed at `fora_sdk`, directly or
+  through a name an assignment binds to it; in TypeScript, `vi.mock` or
+  `vi.doMock` of an SDK source path, resolved as Vitest resolves it (relative,
+  root-relative or absolute), and `vi.spyOn`, an assignment or a reflective set
+  aimed at one of its modules. Each has known limits. Go's misses taking a
+  variable's address, calling a method on it, passing it to another function
+  (`slices.Sort`, for one), and reaching it through a dot import or reflect.
+  Python's misses a mutation through a method (`.update`, `.append`), a name
+  assembled at run time, and a module reached some other way (a loop variable, a
+  function's parameter, a destructured tuple). TypeScript's misses a mutation
+  through a method (`.set`, `.push`), a value a harness module re-exports, a
+  specifier assembled at run time, and an alias the Vitest config defines
+  (`resolve.alias`). Each reads every test file except a path its
+  exemption table names with a reason, and fails on an exemption that matches
+  no file. Where the language allows, the guard's own state is also out of a
+  test's reach. Go's classifier is a function declaration that builds its prefix
+  table on each call, so no package variable holds anything a test could replace
+  or empty. Python's guarded transports bind their entry functions, the address
+  classifier `blocked_address` and the scheme decision `https_allowed`, when the
+  client is built, so rebinding either name later does not reach a client
+  already made. Those functions read module state, though (the classifier reads
+  its prefix table on each call), and Python lets a test rebind any module
+  global. TypeScript cannot bind at all: an ES module import is a live binding,
+  and `vi.mock` replaces the module before the module that imports it loads, so
+  binding at construction would hold the replacement. In Python, as in
+  TypeScript, the patch guard is the control.
 - Trust comes from one explicit parameter per SDK. The SDK applies it to every
   request path that the SDK builds itself: Go's `RootCAs` fields and
   `connect.WithRootCAs`, Python's `verify=`, and TypeScript's `ca`. Without the
@@ -346,7 +413,8 @@ In short:
 - Record every row's outcome in its `outcome` column: `accepted`, or
   `refused:<token>` with a token from the vocabulary, `sdk/parity/reasons.json`.
   Make the replay compare the token that the SDK's public API reports, so a row
-  that the SDK refuses for a different reason fails.
+  that the SDK refuses for a different reason fails. ADR-002 rule 4 names the one
+  face whose replay cannot, and what that replay asserts instead.
 - Name a row by its pointer, `<corpus>#<row>`, wherever you reference it.
 - Drive the replay through the SDK's public API, the same entry point a user
   calls.
@@ -444,18 +512,23 @@ languages.
 | Clients, their roles and configs | `clients.py`, `faces.py` (`Face`; `Face.closing` runs a call and closes the client), `plugin.py` (`client`, `face`) | `clients.ts`, `client.ts` | `harness/stack/clients.go` |
 | A client the user supplies, and the guard's own transport | `plugin.py` (`own_client`, `guard_client`) | `clients.ts` (`ownClientFor`) | `harness/ownoptions.go`, `clientover.go`, `basetransport.go`, `globaltransport.go` |
 | The trust cases, one for each request path that the SDK builds (`trust_legs`, `trust-legs`, and `trustlegs` name this code) | `trust_legs.py` | `trust-legs.ts`, `peernet.ts` | `harness/trustlegs.go`, `keepguard.go`, `guardrefusal.go` (`RequireGuardRefusal`) |
+| The guarded factories by name, each with the face its client is driven on, and one GET through a client each builds, sent the same way whichever factory built it | `trust_legs.py` (`FACTORIES`, `GETS`) | | `resolvers/corpus_harness_test.go` (`guardedGet`) |
+| The resolver faces that read a host another party named, by the name the corpora give each | `trust_legs.py` (`HOST_FACES`) | `trust-legs.ts` (`HOST_FACES`, `FaceOptions`) | `resolvers/faces_test.go` (`hostFaces`, `faceOptions`) |
 | Reason check, the failure a call ends in, and an error's cause chain | `refusals.py`; `origin.py` (`caused_by`) | `refusals.ts`, `corpus.ts` (`expectRecordedReason`), `client.ts` (`rejection`, `thrown`, `callError`); `origin.ts` (`causedBy`, `refusedByGuard`) | `harness/stack/refusal.go`; `vectorio` (`RefusalOf`) |
 | Corpus locations and reader, row pointers, outcomes | `corpus.py` | `corpus.ts` | `vectorio/vectorio.go`, `corpusrows.go` |
 | A port's expected failures | `corpus.py`; the Web Bot Auth -01 rows, `wba01_pending.py` | `corpus.ts`; the Web Bot Auth -01 rows, `wba01-pending.ts` | |
+| The SSRF corpora's rows: the address rows, the redirect chains and the redirect cap, the schemes and the redirect-scheme hops | `corpus.py` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `url_host`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `SCHEME_ROWS`, `REDIRECT_SCHEME_ROWS`) | `corpus.ts` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `expectReservedRefusal`, `urlHost`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `REDIRECT_SCHEME_ROWS`, `SCHEME_ROWS`) | `resolvers/corpus_harness_test.go` (`reservedRows`, `reservedURL`) |
 | Acceptance-corpus rows as SDK inputs, and a request to accept | `acceptance.py` | `acceptance.ts` | `vectorio/acceptancerows.go`, `fixtures.go` (`TransactionRequest`) |
 | Key resolvers, replay store, signed-URL and signature replays, the identity and key directory an accepted verdict names | `replay.py` | `requests.ts` | |
 | A peer that verifies each request with the SDK's server-side verifier | `peers.py` (`verify_with`, `server_verdict`) | `peers.ts` (`verifyWith`); `signed-peer.ts` | |
 | Concurrent callers released together, for the single-flight tests | `bursts.py` | | |
 | Case data of the cross-field replay | | `crossfield-instances.ts` | |
 | Transport doubles for the document reads | | `doubles.ts` | |
-| SSRF environment and the SDK's two deployment flags | `plugin.py` (the autouse `_guard_on`) | | |
+| The proxy variables a client the suite itself builds must not inherit | `ssrf_env.py` (`SSRF_ENV`, which a test sets on purpose); the loopback clients take none (`loopback.py`, `trust_env=False`) | `ssrf-env.ts` (`SSRF_ENV`, which a test sets on purpose); the loopback fetches take none (`origin.ts`, an undici `Agent` as their dispatcher) | |
+| The system resolver's answer for a name, as a test chooses it | `ssrf_env.py` (`answer_dns`, `NO_ADDRESS`, `NO_ANSWER`) | none: the hosts file and `RESERVED_NAMES` give a name its address | |
 | Edge runtime sandbox | | `edge-sandbox.ts` | |
-| Paths in the repository and the SDK tree, and the SDK's source files | `corpus.py` (`REPO_ROOT`, `TS_SDK`, `TS_PACKAGE`, `SYMBOL_MAP`, `PARITY_MATRIX`); no reader of the SDK's source files | `paths.ts` (`here`, `REPO_ROOT`, `repoJson`, `sourceText`, `sourcesUnder`) | |
+| Paths in the repository and the SDK tree | `paths.py` (`REPO_ROOT`, `PY_SDK`, `PY_TESTS`, `TS_SDK`, `TS_PACKAGE`, `SYMBOL_MAP`, `PARITY_MATRIX`) | `paths.ts` (`here`, `REPO_ROOT`, `repoJson`, `sourceText`, `sourcesUnder`) | the `guardscan` package (`sdk/go/internal/guardscan`: `Root`) |
+| The walk the structural guards share: the files a guard reads, its exemption table, and the exemptions that match no file | `paths.py` (`scan`) | `paths.ts` (`scan`, `Exemption`, `exemptionOf`, `SOURCE`) | the `guardscan` package (`Walk`, `Table`, `Exemption`, `New`) |
 
 ## Release scripts
 

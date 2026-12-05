@@ -43,6 +43,13 @@ export function countConnections(server: Server): () => number {
 	return () => connections;
 }
 
+/** The relative Location of the hop at `path` in a redirect chain where /n redirects to
+ * /(n-1), or undefined at /0, the end of the chain, and at any path that is not a number. */
+export function countdownLocation(path: string): string | undefined {
+	const n = Number.parseInt(path.slice(1), 10) || 0;
+	return n > 0 ? `/${n - 1}` : undefined;
+}
+
 /** A started loopback server. */
 export interface Loopback {
 	server: HttpServer;

@@ -15,6 +15,7 @@
 
 import { describe } from "vitest";
 import { createWellKnownEndpointResolver, DirectoryUnavailable, SsrfBlockedError } from "../resolvers/index.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { rejection } from "./harness/client.ts";
 import { RESERVED_NAMES, resolvesTo } from "./harness/peer-material.ts";
 import { expect, test } from "./harness/test.ts";
@@ -35,8 +36,9 @@ describe("createWellKnownEndpointResolver default transport", () => {
 			expect(await resolvesTo(host), `${host} must resolve to ${address} in the run's hosts file`).toContain(address);
 			const r = createWellKnownEndpointResolver();
 			const refusal = await expectGuardRefusal(r.resolveEndpoint(host));
+			expect(refusalReason(refusal)).toBe("address_refused");
 			// The generic refusal: it names the host, never the address it resolved to.
-			expect(refusal.message).toBe(`SSRF guard: refusing to dial ${host}`);
+			expect(refusal.message).toBe(`refusing to dial "${host}" (SSRF guard)`);
 		});
 	}
 });

@@ -33,15 +33,25 @@ type recordingCatalog struct {
 	reject  *forav1.ErrorDetail // when set, PushResources fails with this typed detail
 }
 
-func (c *recordingCatalog) PushResources(
-	ctx context.Context, req *connectrpc.Request[forav1.PushResourcesRequest],
-) (*connectrpc.Response[forav1.PushResourcesResponse], error) {
+// admit refuses a caller the verify face did not admit, and otherwise counts the call and
+// holds the origin's lock until the returned function runs.
+func (c *recordingCatalog) admit(ctx context.Context) (func(), error) {
 	if helpers.FromContext(ctx) == nil {
 		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.hits++
+	return c.mu.Unlock, nil
+}
+
+func (c *recordingCatalog) PushResources(
+	ctx context.Context, req *connectrpc.Request[forav1.PushResourcesRequest],
+) (*connectrpc.Response[forav1.PushResourcesResponse], error) {
+	unlock, err := c.admit(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	c.push = req.Msg
 	if c.reject != nil {
 		cerr := connectrpc.NewError(connectrpc.CodeInvalidArgument, errors.New("push rejected"))
@@ -56,12 +66,11 @@ func (c *recordingCatalog) PushResources(
 func (c *recordingCatalog) RemoveResources(
 	ctx context.Context, req *connectrpc.Request[forav1.RemoveResourcesRequest],
 ) (*connectrpc.Response[forav1.RemoveResourcesResponse], error) {
-	if helpers.FromContext(ctx) == nil {
-		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
+	unlock, err := c.admit(ctx)
+	if err != nil {
+		return nil, err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.hits++
+	defer unlock()
 	c.remove = req.Msg
 	return connectrpc.NewResponse(&forav1.RemoveResourcesResponse{
 		Ver: helpers.ProtocolVersion, Removed: int32(len(req.Msg.GetPaths())),
@@ -71,12 +80,11 @@ func (c *recordingCatalog) RemoveResources(
 func (c *recordingCatalog) RefreshCatalog(
 	ctx context.Context, req *connectrpc.Request[forav1.RefreshCatalogRequest],
 ) (*connectrpc.Response[forav1.RefreshCatalogResponse], error) {
-	if helpers.FromContext(ctx) == nil {
-		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
+	unlock, err := c.admit(ctx)
+	if err != nil {
+		return nil, err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.hits++
+	defer unlock()
 	c.refresh = req.Msg
 	return connectrpc.NewResponse(&forav1.RefreshCatalogResponse{Ver: helpers.ProtocolVersion, Started: true}), nil
 }
@@ -85,18 +93,6 @@ func (c *recordingCatalog) hitCount() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.hits
-}
-
-// serveCatalog mounts the origin behind the SDK's own Catalog server binding.
-func catalogEntry() *forav1.ResourceEntry {
-	return &forav1.ResourceEntry{
-		Domain: "publisher.test",
-		Path:   "/premium/article-42.html",
-		Terms: []*forav1.LicenseTerm{{
-			Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
-			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"},
-		}},
-	}
 }
 
 // A signed push reaches the origin through the SDK's server verify face, with the
@@ -235,7 +231,7 @@ func TestCatalog_TypedRejectionIsReadable(t *testing.T) {
 	origin := &recordingCatalog{reject: helpers.CatalogRejectionDetail(
 		"fora.v1.CatalogService", "caller is not a contributor for publisher.test",
 		forav1.CatalogRejectionReason_CATALOG_REJECTION_REASON_NOT_CATALOG_CONTRIBUTOR)}
-	client := catalogClientOf(serveCatalog(t, sig, origin), sig)
+	client := signedCatalogClient(t, sig, origin)
 
 	_, err := client.PushResources(context.Background(), validPush())
 	if err == nil {

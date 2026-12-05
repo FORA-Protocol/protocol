@@ -100,13 +100,15 @@ func TestReadManifestRefusesAValueThatIsNotABareHost(t *testing.T) {
 	}
 }
 
+// TestReadManifestDialsThroughTheGuards: with no client supplied, each read goes through
+// the guarded client, and each refusal reports the guard's token.
 func TestReadManifestDialsThroughTheGuards(t *testing.T) {
 	doc := served{body: `{"ver":"1.0","role":"ROLE_EXCHANGE"}`, contentType: "application/json"}
 	t.Run("address guard", func(t *testing.T) {
 		blocked := harness.NewBlocked(t)
 		_, err := resolvers.ReadManifest(context.Background(), blocked.Host, resolvers.ReadOptions{RootCAs: blocked.Trust})
-		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
-			t.Fatalf("loopback read through the guarded client: %v", err)
+		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || helpers.RefusalReason(err) != "address_refused" {
+			t.Fatalf("loopback read through the guarded client: %v (%q)", err, helpers.RefusalReason(err))
 		}
 		// The control: the same read of a manifest at an address the guard passes
 		// succeeds, so the refusal above is the address and not the read.
@@ -116,20 +118,20 @@ func TestReadManifestDialsThroughTheGuards(t *testing.T) {
 		}
 	})
 	t.Run("scheme guard", func(t *testing.T) {
-		peer := documentOrigin(t, map[string]served{helpers.WellKnownPath: doc})
-		opts := reading(peer)
-		opts.Scheme = "http"
-		if _, err := resolvers.ReadManifest(context.Background(), peer.Host, opts); !errors.Is(
-			err,
-			resolvers.ErrDirectoryUnavailable,
-		) {
-			t.Fatalf("plaintext read by default: %v", err)
+		peer := documentOrigin(t, map[string]served{
+			helpers.WellKnownPath:      doc,
+			resolvers.WBADirectoryPath: {body: `{"keys":[` + readerJWK + `]}`, signed: true},
+		})
+		url := "http://" + peer.Host + resolvers.WBADirectoryPath
+		_, err := resolvers.ReadWBADirectory(context.Background(), url, reading(peer))
+		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || helpers.RefusalReason(err) != "scheme_refused" {
+			t.Fatalf("plaintext read through the guarded client: %v (%q)", err, helpers.RefusalReason(err))
 		}
 		if n := peer.Connections(); n != 0 {
 			t.Fatalf("the plaintext read opened %d connections to the peer; the scheme guard must refuse first", n)
 		}
 		// The control: the same read over https reaches the peer.
-		if _, err := resolvers.ReadManifest(context.Background(), peer.Host, reading(peer)); err != nil {
+		if _, err := resolvers.ReadWBADirectory(context.Background(), peer.Host, reading(peer)); err != nil {
 			t.Fatalf("the control read of the peer: %v", err)
 		}
 	})
@@ -202,16 +204,22 @@ func TestReadWBADirectoryRefusesARedirect(t *testing.T) {
 	}
 }
 
-// TestReadWBADirectoryALocationTheClientCannotParse: Go's HTTP client rejects an
-// answer whose Location it cannot parse before the read sees the status, so the
-// read reports an unavailable directory and not a refused redirect. Nothing is
-// fetched from that Location either way. The TypeScript read sees the status first
-// and reports a refused redirect.
+// TestReadWBADirectoryALocationTheClientCannotParse: a client the caller supplies
+// decides an answer whose Location it cannot parse. A plain net/http client, as here,
+// rejects it before the read sees the status, with an error that carries no token, so
+// the read reports an unavailable directory and not a refused redirect. Nothing is
+// fetched from that Location either way. The client the SDK builds refuses the same
+// answer as malformed_url (TestPeerKeyDirectoryReadRefusesAnUnparseableLocation).
 func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
 	srv := servedBy(t, harness.Bytes(nil).WithStatus(http.StatusFound).WithHeader("Location", "http://[::1"))
-	_, err := resolvers.ReadWBADirectory(context.Background(), srv.Host, reading(srv))
-	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, resolvers.ErrRedirectRefused) {
-		t.Fatalf("err = %v, want ErrDirectoryUnavailable and not ErrRedirectRefused", err)
+	own := resolvers.ReadOptions{Client: harness.OwnClient(t, srv.Target)}
+	_, err := resolvers.ReadWBADirectory(context.Background(), srv.Host, own)
+	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, resolvers.ErrRedirectRefused) ||
+		helpers.RefusalReason(err) != "" {
+		t.Fatalf("err = %v, want ErrDirectoryUnavailable with no token and not ErrRedirectRefused", err)
+	}
+	if paths := srv.Paths(); len(paths) != 1 || paths[0] != resolvers.WBADirectoryPath {
+		t.Fatalf("the peer received %v, want only the directory request", paths)
 	}
 }
 

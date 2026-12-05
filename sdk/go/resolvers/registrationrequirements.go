@@ -11,10 +11,12 @@ import (
 )
 
 // ErrExchangeNotPermitted signals that the deployment's Allow overlay excluded
-// this domain. It is raised BEFORE anything is dialled, so it says nothing about
-// whether the Exchange exists or answers — only that this deployment declined to
-// ask. Distinct from a transport failure because the remedy is a configuration
-// change here, not a retry.
+// this domain, or that the reader was built with a deprecated Scheme option naming a
+// scheme other than https (it then wraps the scheme refusal, token scheme_refused).
+// It is raised BEFORE anything is dialled, so it says nothing about whether the
+// Exchange exists or answers — only that this deployment declined to ask. Distinct
+// from a transport failure because the remedy is a configuration change here, not a
+// retry.
 var ErrExchangeNotPermitted = errors.New("resolvers: exchange domain not permitted by policy")
 
 // ErrManifestNotExchange signals that the document served at the domain's
@@ -125,20 +127,20 @@ type RegistrationRequirements struct {
 // of the served bytes) is a property of a deployment's threat model rather than
 // of the protocol. An application that wants it wraps this reader.
 type WellKnownRequirementsReader struct {
-	http   *http.Client
-	scheme string
-	allow  func(domain string) bool
+	http          *http.Client
+	schemeRefused error // the refusal of a deprecated Scheme option, or nil
+	allow         func(domain string) bool
 }
 
 // NewWellKnownRequirementsReader returns a reader over WellKnownOptions. Zero-value
-// options are safe defaults: https scheme and the SSRF-GUARDED client.
+// options are safe defaults: the SSRF-GUARDED client. The manifest is always read
+// over https.
 //
 // The domain is CALLER-NAMED — an agent registers at whichever Exchange it means
 // to transact with, and that domain routinely arrives at runtime rather than from
 // configuration — so this is the same threat shape as the endpoint resolver's
-// fetch and takes the same guarded default, NOT http.DefaultClient. A deployment
-// that must reach a private or loopback Exchange injects its own client via
-// opts.HTTP.
+// fetch and takes the same guarded default, NOT http.DefaultClient. A client
+// supplied through opts.HTTP is used as given and is the caller's responsibility.
 //
 // opts.TTL and opts.Now are accepted and ignored: this reader caches nothing, so
 // it has no freshness to compute. They are not errors, so one WellKnownOptions
@@ -148,11 +150,7 @@ func NewWellKnownRequirementsReader(opts WellKnownOptions) *WellKnownRequirement
 	if client == nil {
 		client = guardedClient(opts.RootCAs)
 	}
-	scheme := opts.Scheme
-	if scheme == "" {
-		scheme = "https"
-	}
-	return &WellKnownRequirementsReader{http: client, scheme: scheme, allow: opts.Allow}
+	return &WellKnownRequirementsReader{http: client, schemeRefused: refuseSchemeOption(opts.Scheme), allow: opts.Allow}
 }
 
 // ResolveRegistrationRequirements fetches exchange's manifest and reports what it
@@ -189,6 +187,10 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 			"resolvers: registration requirements: %w: %q is not a bare domain",
 			helpers.ErrInvalidHost, exchange)
 	}
+	if r.schemeRefused != nil {
+		return RegistrationRequirements{}, fmt.Errorf(
+			"%w: registration requirements: %w", ErrExchangeNotPermitted, r.schemeRefused)
+	}
 	if r.allow != nil && !r.allow(exchange) {
 		return RegistrationRequirements{}, fmt.Errorf("%w: %q", ErrExchangeNotPermitted, exchange)
 	}
@@ -197,7 +199,7 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 	// is the endpoint resolver's, so both manifest fetches wait the same.
 	fetchCtx, cancel := context.WithTimeout(ctx, maxManifestFetch)
 	defer cancel()
-	url := r.scheme + "://" + exchange + helpers.WellKnownPath
+	url := "https://" + exchange + helpers.WellKnownPath
 	doc, err := fetchWellKnownDoc(fetchCtx, r.http, url)
 	if err != nil {
 		return RegistrationRequirements{}, fmt.Errorf(

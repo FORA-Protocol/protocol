@@ -4,14 +4,14 @@
 // default store or exactly the roots its `ca` parameter names. TRUST_LEGS lists them,
 // each driven through its public face:
 //
-// - guardedFetchFromEnv(trust): the guarded fetch factory;
+// - createGuardedFetch(trust): the guarded fetch factory;
 // - ssrfGuard(trust): the guarded connector, under the caller's own undici Agent;
 // - readManifest, readWBADirectory, readRevocationList and readLicenseDocument: a
-//   guardedFetchFromEnv built for the read;
-// - createWBAKeyResolver: a guarded transport, always guarded;
+//   createGuardedFetch built for the read;
+// - createWBAKeyResolver: the shared guarded transport, or one of its own for its roots;
 // - createWellKnownKeyResolver: the unguarded transport for a fixed, operator-chosen URL;
 // - createWellKnownEndpointResolver, createWellKnownRequirementsReader and
-//   createWBAOfferDirectoryFetch: a guardedFetchFromEnv built once per face;
+//   createWBAOfferDirectoryFetch: a createGuardedFetch built once per face;
 // - the legs the client's resolve() builds, each driven through a verb: the home send
 //   (createUnarySend, unguarded), with discover, to the configured base URL; the guarded
 //   send (createUnarySend, guarded), with reportUsage, to the endpoint the offer's
@@ -25,18 +25,23 @@
 // (describeTrustLegs in tests/harness/peernet.ts), and the in-process cases
 // (trust-keeps-guard.test.ts) drive every leg at a loopback origin. A leg added here is
 // driven by both.
+//
+// Beside the legs: UNUSED_CA, a trust root no server presents, and HOST_FACES, the one
+// table of the resolver faces that read a host another party named, as the corpus replays
+// call them.
 
 import { Agent, request } from "undici";
 import { expect } from "vitest";
 
 import { type ClientOptions, createClient } from "../../client/index.ts";
+import type { FetchLike } from "../../resolvers/fetch.ts";
 import {
+	createGuardedFetch,
 	createWBAKeyResolver,
 	createWBAOfferDirectoryFetch,
 	createWellKnownEndpointResolver,
 	createWellKnownKeyResolver,
 	createWellKnownRequirementsReader,
-	guardedFetchFromEnv,
 	readLicenseDocument,
 	readManifest,
 	readRevocationList,
@@ -98,10 +103,10 @@ const rpc = (message: Record<string, unknown>): Answer => Answer.json({ ver: "1.
 /** The legs the resolver tier builds for itself. */
 const RESOLVER_LEGS: readonly Leg[] = [
 	{
-		name: "guardedFetchFromEnv",
+		name: "createGuardedFetch",
 		path: "/doc",
 		answer: () => Answer.bytes("served"),
-		drive: (target, trust) => guardedFetchFromEnv(trust)(`${target.url}/doc`).then((r) => r.text()),
+		drive: (target, trust) => createGuardedFetch(trust)(`${target.url}/doc`).then((r) => r.text()),
 		accepted: (value) => expect(value).toBe("served"),
 	},
 	{
@@ -180,9 +185,8 @@ const RESOLVER_LEGS: readonly Leg[] = [
 		path: WBA_DIRECTORY_PATH,
 		answer: (peer) => directory(peer),
 		drive: (target, trust) =>
-			createWBAOfferDirectoryFetch({ ...trust, port: new URL(target.url).port, now: () => ANCHOR_MS })(
-				new URL(target.url).hostname,
-			),
+			// The domain carries the peer's port, as an offer's domain does.
+			createWBAOfferDirectoryFetch({ ...trust, now: () => ANCHOR_MS })(new URL(target.url).host),
 		soft: true,
 		accepted: (value) => expect(value).toMatchObject({ keys: [{ x: key.x }] }),
 	},
@@ -225,3 +229,41 @@ const CLIENT_LEGS: readonly Leg[] = [
 
 /** Every leg the SDK builds that takes the trust parameter. */
 export const TRUST_LEGS: readonly Leg[] = [...RESOLVER_LEGS, ...CLIENT_LEGS];
+
+/** A well-formed root that no server presents: the `ca` of a leg that must refuse, or must
+ * never be used, before any handshake. Only its certificate is kept; its key was discarded. */
+export const UNUSED_CA = `-----BEGIN CERTIFICATE-----
+MIIBvjCCAWWgAwIBAgIUBSal3FqT6isDk/IkQYpVcIBt23IwCgYIKoZIzj0EAwIw
+NDEyMDAGA1UEAwwpRk9SQSBTREsgdGVzdCByb290LCBubyBzZXJ2ZXIgcHJlc2Vu
+dHMgaXQwIBcNMjYxMTI5MjMzOTU5WhgPMjEyNjExMDUyMzM5NTlaMDQxMjAwBgNV
+BAMMKUZPUkEgU0RLIHRlc3Qgcm9vdCwgbm8gc2VydmVyIHByZXNlbnRzIGl0MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAETz+8yXu4ic9TxUZ3YRP9UzyGOfaB35S5
+aMW+3HVhOcg9VfzpzTEEhBT0KhlNRLGRaF8JWlDO/iETWM1kY/2CSqNTMFEwHQYD
+VR0OBBYEFMleu1CK+dbI/FE4KeIvNnP4/sbIMB8GA1UdIwQYMBaAFMleu1CK+dbI
+/FE4KeIvNnP4/sbIMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDRwAwRAIg
+ExmQWXEmUJbj2VL1X7bEQB+8C8XF+U5Fz8C2hwo+EOICIDTssHP06B/H52z2GaBr
+ugOvDSerQL0zU5E7bnxsh20m
+-----END CERTIFICATE-----
+`;
+
+/** The options a corpus row may set on a host face: a fetch (the SDK's own client's, for a
+ * control row), the deprecated scheme or port, an allow overlay. Each face reads the ones it
+ * takes; a row that sets none calls the face as a caller supplying nothing does. */
+export interface FaceOptions {
+	fetch?: FetchLike;
+	scheme?: string;
+	port?: string;
+	allow?: (host: string) => boolean;
+}
+
+/** Each face that reads a host another party named, by the name the Go corpora give it
+ * (resolver-default-vectors.json and deprecated-option-vectors.json), called for `host`
+ * through the Node entry with the options a row sets. */
+export const HOST_FACES: Readonly<Record<string, (host: string, opts: FaceOptions) => Promise<unknown>>> = {
+	manifest_reader: (host, opts) => readManifest(host, opts),
+	wba_directory_reader: (host, opts) => readWBADirectory(host, opts),
+	wellknown_endpoint_resolver: (host, opts) => createWellKnownEndpointResolver(opts).resolveEndpoint(host),
+	registration_requirements_reader: (host, opts) =>
+		createWellKnownRequirementsReader(opts).resolveRegistrationRequirements(host),
+	offer_directory_fetch: (host, opts) => createWBAOfferDirectoryFetch(opts)(host),
+};

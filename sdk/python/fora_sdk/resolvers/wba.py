@@ -148,10 +148,8 @@ class WBAKeyResolver:
         # derived from the caller-supplied Signature-Agent and fetched BEFORE the
         # ed25519 check, so an unguarded default would be a pre-auth SSRF lever.
         # ``guarded_client()`` resolves + pins to a checked IP (closing the
-        # DNS-rebinding window) and refuses reserved / non-public targets. A
-        # deployment that must reach a private directory (tests, on-prem) injects
-        # its own httpx.Client here — the escape hatch, mirroring the Go client
-        # injection.
+        # DNS-rebinding window) and refuses reserved / non-public targets. A client
+        # supplied here is used as given and is the caller's responsibility.
         http: httpx.Client | None = None,
     ) -> None:
         self._ttl = ttl if ttl > timedelta(0) else _DEFAULT_TTL
@@ -428,8 +426,8 @@ def _directory_base(ref: str) -> tuple[str, str] | None:
 
     A bare host is prefixed with ``https://``, and an origin keeps the scheme it names,
     so a Signature-Agent member, always an https origin, is fetched over https. There is
-    no option to fetch it in plaintext: a test or a sandbox serves its directory over TLS
-    and injects an ``http=`` client that trusts it."""
+    no option to fetch it in plaintext. A client passed as ``http=`` is used as given and is
+    the caller's responsibility (AGENTS.md, "SDK code")."""
     candidate = ref if "://" in ref else f"https://{ref}"
     parts = urllib.parse.urlsplit(candidate)
     if not parts.netloc:

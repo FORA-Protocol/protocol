@@ -38,14 +38,14 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 	}) => {
 		const signed = await keys("signed");
 		const unsigned = await keys("unsigned");
-		const port = origin.host.split(":")[1] ?? "";
-		const fetchDir = createWBAOfferDirectoryFetch({ ca: origin.trust, port, now: clock().now });
+		// The exchange domain is the origin's host, its port included, as an offer names it.
+		const fetchDir = createWBAOfferDirectoryFetch({ ca: origin.trust, now: clock().now });
 
 		origin.directory(wbaDirectory([signed, unsigned]), [String(signed.jwk.x)]);
-		expect((await fetchDir(origin.name))?.keys?.map((k) => k.x)).toEqual([signed.jwk.x]);
+		expect((await fetchDir(origin.host))?.keys?.map((k) => k.x)).toEqual([signed.jwk.x]);
 
 		origin.directory(wbaDirectory([signed]), []);
-		expect(await fetchDir(origin.name)).toBeUndefined();
+		expect(await fetchDir(origin.host)).toBeUndefined();
 	});
 
 	test("refuses a directory with no response signature at all", async ({ keys, origin, clock }) => {

@@ -1,13 +1,11 @@
 """What the shared corpus does not carry about the endpoint resolver's DEFAULT client.
 
 Which outcome the default gives for a loopback, private or link-local address and for plain
-http is pinned by ``resolver-default-vectors.json``, which the Go oracle emits and the
-TypeScript suite replays (``resolver-defaults.parity.test.ts``). This port has no replay of
-it: a row's ``allow_insecure`` column asks for the ``ALLOW_INSECURE`` switch, which no new
-test may depend on. The cases here are the ones that corpus does not express: a host NAME
-that resolves to a reserved address, IPv4 and IPv6, rather than an IP literal; an injected
-client used exactly as given; and the default built once per resolver rather than per
-resolve. TypeScript pins the same three cases in
+http is pinned by ``resolver-default-vectors.json``, which the Go oracle emits and this port
+replays (``test_resolver_default_parity.py``). The cases here are the ones that corpus does
+not express: a host NAME that resolves to a reserved address, IPv4 and IPv6, rather than an
+IP literal; an injected client used exactly as given; and the default built once per
+resolver rather than per resolve. TypeScript pins the same three cases in
 ``resolvers-wellknown-endpoint-guarded-default.test.ts`` and
 ``resolvers-wellknown-endpoint-default-transport.test.ts``.
 

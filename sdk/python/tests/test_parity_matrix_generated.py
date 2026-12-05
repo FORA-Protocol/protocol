@@ -16,7 +16,7 @@ import importlib.util
 import sys
 from typing import TYPE_CHECKING
 
-from harness.corpus import REPO_ROOT
+from harness.paths import REPO_ROOT
 
 if TYPE_CHECKING:
     import pytest

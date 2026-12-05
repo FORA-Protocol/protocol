@@ -66,7 +66,8 @@ found tests that prove less than they claim:
    import of a harness package from outside the harness. Helpers written before
    this rule may still sit in a test file and be used from another. Review moves
    one when its file next changes, and every helper written or moved after this
-   rule follows it.
+   rule follows it. Split the harness into modules by responsibility when the
+   file-length limit requires it.
 6. A test asserts each precondition before the step that depends on it, and
    asserts that a step happened before it reads the step's result.
 7. A comment or docstring in a test states only what the test checks.
@@ -82,3 +83,6 @@ found tests that prove less than they claim:
 - A test that cannot be written without a switch shows a missing option in the
   public API. The fix is to add that option, or to drop the case and record why.
 - The harness grows, and test files shrink.
+- In a test that a redirect into a reserved address in the middle of a chain is
+  refused, the first hop is the peer and the second is a reserved address of the
+  shared address corpus.

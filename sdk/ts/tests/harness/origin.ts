@@ -3,8 +3,8 @@
 import { WBAFileSchema } from "../../../../gen/ts/wire/schemas.ts";
 import { type DirectoryResponseSigner, signDirectoryResponse } from "../../core/directory-response.ts";
 import { MANIFEST_MEDIA_TYPE, WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH } from "../../resolvers/documents.ts";
-import { SsrfBlockedError } from "../../resolvers/http.ts";
 import { encodeBase64Url } from "../../src/base64url.ts";
+import { refusalReason } from "../../src/refusal.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../../src/wire.ts";
 import { Answer } from "./answers.ts";
 import type { Ed25519Identity, KeyPair } from "./keys.ts";
@@ -225,13 +225,11 @@ export function causedBy(err: unknown, match: (e: Error) => boolean): Error | un
 	return undefined;
 }
 
-/** The guard's refusal, as the delivery leg keeps it: that leg redacts its cause to a plain
- * Error carrying the message alone, because a delivery URL holds a credential. */
-const GUARD_REFUSAL = /^SSRF guard: refusing to dial /;
-
-/** Reports whether `err`, or an error in its cause chain, is the guard's refusal. */
+/** Reports whether `err` is the address check's refusal, by the token in its cause chain
+ * (address_refused): every leg keeps the token, the delivery leg too, which redacts the rest
+ * of its cause. */
 export function refusedByGuard(err: unknown): boolean {
-	return causedBy(err, (e) => e instanceof SsrfBlockedError || GUARD_REFUSAL.test(e.message)) !== undefined;
+	return refusalReason(err) === "address_refused";
 }
 
 /** A long-window JWK member: active at ANCHOR with a far `not_after` (ANCHOR+1000h). */

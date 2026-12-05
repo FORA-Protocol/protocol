@@ -10,66 +10,18 @@
 // Field errors are compared by PATH and never by text. The constraint prose comes from a
 // different validator library in each language and the contract calls it
 // non-authoritative, so pinning it here would pin an accident.
+//
+// The content leg's rows are replayed in the second block, against a peer that plays the
+// edge; the rows and the check both blocks apply are in tests/harness/corpus.ts.
 import { describe } from "vitest";
-import vectorsFile from "../../go/connect/testdata/synthesized-detail-vectors.json";
-import type { ForaCallError } from "../client/index.ts";
+import { ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
 import { Answer } from "./harness/answers.ts";
 import { callError } from "./harness/client.ts";
-import { expectRecordedReason } from "./harness/corpus.ts";
-import type { Peer } from "./harness/peers.ts";
-import { expect, type Fixtures, test } from "./harness/test.ts";
-import { viewAs } from "./harness/view.ts";
-
-interface PrecheckVector {
-	name: string;
-	schema: string;
-	data: Record<string, unknown>;
-	domain: string;
-	message: string;
-	reason_field: string;
-	reason_enum: string;
-	field_error_paths: string[];
-	peer_message: string;
-}
-
-interface EdgeRefusalVector {
-	name: string;
-	reason_token: string;
-	domain: string;
-	message: string;
-	reason_field: string;
-	reason_enum: string;
-	peer_message: string;
-}
-
-const { registration_precheck: precheckVectors, edge_refusal: edgeVectors } = viewAs<{
-	registration_precheck: PrecheckVector[];
-	edge_refusal: EdgeRefusalVector[];
-}>(vectorsFile);
-
-/** Assert the detail on `err` matches what the oracle recorded for `v`. */
-function expectsRecordedDetail(
-	err: ForaCallError,
-	v: {
-		domain: string;
-		message: string;
-		reason_field: string;
-		reason_enum: string;
-		peer_message: string;
-	},
-): void {
-	expect(err.detail).toBeDefined();
-	const detail = err.detail as NonNullable<typeof err.detail>;
-	expect(detail.domain ?? "").toBe(v.domain);
-	expect(detail.message ?? "").toBe(v.message);
-	expectRecordedReason(detail, v);
-	// Nothing this SDK wrote itself is attributed to a peer. Every detail in this corpus
-	// is one the SDK authored, so the recorded peer_message is empty on every row; this
-	// port once derived the field from whatever detail was at hand, including these.
-	expect(err.peerMessage ?? "").toBe(v.peer_message);
-}
+import { edgeVectors, expectsRecordedDetail, precheckVectors } from "./harness/corpus.ts";
+import { fetchFails } from "./harness/peernet.ts";
+import { expect, test } from "./harness/test.ts";
 
 describe("the registration pre-check's synthesized detail", () => {
 	for (const v of precheckVectors) {
@@ -100,16 +52,11 @@ describe("the registration pre-check's synthesized detail", () => {
 });
 
 describe("the content leg's synthesized detail", () => {
-	/** The refusal of an edge that refuses with `token`. */
-	async function refusedByTheEdge(peer: Peer, client: Fixtures["client"], token: string): Promise<ForaCallError> {
-		peer.answer(Answer.json({ error: "denied", reason: token }, 403));
-		return callError(client(peer).fetch(peer.urlFor("/doc")));
-	}
-
 	for (const v of edgeVectors) {
 		test(v.name, async ({ peer, client }) => {
-			const err = await refusedByTheEdge(peer, client, v.reason_token);
+			const err = await fetchFails(peer, client, Answer.json({ error: "denied", reason: v.reason_token }, 403));
 
+			expect(err).toBeInstanceOf(ForaCallError);
 			// The raw token reaches the caller either way; only the typed reason is at
 			// stake, so a row that records none must still carry the refusal.
 			expect(err.reasonOf()).toBe(v.reason_token);
