@@ -289,17 +289,20 @@ func buildMultisigChainVectors(t *testing.T) []multisigChainVector {
 	out = append(out, memberFormNegatives(t, body, agent, broker, originMembers)...)
 	out = append(out, memberFormNegatives(t, body, agent, broker, keyDirectoryMembers)...)
 
-	// Signed over an EMPTY Authorization, then missing a covered header: refused,
-	// and noticed after the budget and the coverage check, so an over-budget or
-	// reordered request keeps ITS reason. Bound EMPTY so that only a port telling
-	// absent from empty refuses.
+	// Signed over an EMPTY Authorization, then missing a covered header: refused. Bound
+	// EMPTY so that only a port telling absent from empty refuses.
 	emptySigned := func(name string, maxSig int, hops ...hopSpec) multisigChainVector {
 		req := msRequest(t, []string{""})
 		recs := signHopsOn(t, req, body, hops)
 		return mkMultisigVector(name, req, recs, body, maxSig)
 	}
+	// A dependency row, which ADR-002 rule 9 allows: the signatures are counted before
+	// any is verified, because the budget exists to bound that work, so a request over
+	// it is hop_budget even though the header every signature covers is missing.
 	absentOver := emptySigned("absent_authorization_over_budget", 2, agent, covering(broker), covering(relay))
 	absentOver.OmitHeaders = []string{"Authorization"}
+	// A reordered chain whose Signature-Agent header is missing: the verifier checks
+	// coverage before it rebuilds any signature's base, so it is broken_chain.
 	absentReordered := emptySigned("absent_signature_agent_reordered", 0, agent, covering(broker))
 	absentReordered.SignatureInput = msSwapTwoMembers(absentReordered.SignatureInput)
 	absentReordered.Signature = msSwapTwoMembers(absentReordered.Signature)

@@ -105,7 +105,7 @@
       "message": "audience.audience: rows without an outcome, accepted or refused:<token>",
       "count": 1,
       "sizes": [
-        44
+        40
       ]
     },
     {
@@ -231,7 +231,7 @@
       "message": "licenseterm.validate: rows without an outcome, accepted or refused:<token>",
       "count": 1,
       "sizes": [
-        43
+        41
       ]
     },
     {

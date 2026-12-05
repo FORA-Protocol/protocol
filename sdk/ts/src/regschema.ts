@@ -545,10 +545,9 @@ function isDialect(value: string): boolean {
  * Object keys in CODE POINT order.
  *
  * JavaScript's default sort compares UTF-16 code units, which orders an astral
- * character BEFORE U+FFFF where Go and Python order it after. Because the scan
- * answers with the FIRST fault it finds, that difference changed the compile verdict:
- * a document with two faults under two keys answered `remote_ref` here and
- * `wrong_dialect` in the other two.
+ * character BEFORE U+FFFF where Go and Python order it after. Sorting by code point
+ * visits a document's keys in the order the other two SDKs visit them, whatever
+ * order the document lists them in.
  */
 function sortedKeys(o: Record<string, unknown>): string[] {
 	return Object.keys(o).sort(cmp);
@@ -558,7 +557,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 	return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** Per-object rules, in the fixed order a document breaking two must answer. */
+/** Per-object rules: the dialect, the references, then the patterns. */
 function checkKeywords(obj: Record<string, unknown>): SchemaVerdict {
 	const dialect = obj.$schema;
 	if (typeof dialect === "string" && !isDialect(dialect)) return "wrong_dialect";
@@ -618,8 +617,7 @@ function scan(node: unknown): SchemaVerdict {
 
 	const own = checkKeywords(node);
 	if (own !== "accepted") return own;
-	// Sorted so a document with two faults answers the same way on every run and in
-	// every language.
+	// Sorted so the verdict does not depend on the order the document lists its members in.
 	for (const key of sortedKeys(node)) {
 		// A non-schema keyword's value is DATA. Its contents are not read as keywords
 		// at all, so a `const` carrying a "$ref" member is a value a payload may equal
@@ -1324,10 +1322,9 @@ function registrationDataDepth(data: Record<string, unknown>): number {
  */
 export function checkRegistrationData(data: Record<string, unknown> | null | undefined): RegistrationDataVerdict {
 	const obj = data ?? {};
-	// Members first: it is a length check, and it bounds the document the canonical
-	// encoding below then has to walk.
+	// The member count is a length check, the cheapest of the four.
 	if (Object.keys(obj).length > maxRegistrationDataMembers) return "too_many_members";
-	// Depth SECOND, and before anything walks the payload recursively. The check is
+	// Depth before anything walks the payload recursively, as canonicalising does. The check is
 	// iterative for that reason: a recursive one would hit the very limit it exists to
 	// keep the caller away from, throwing while discovering that the payload is too deep.
 	if (registrationDataDepth(obj) > maxRegistrationDataDepth) return "too_deep";

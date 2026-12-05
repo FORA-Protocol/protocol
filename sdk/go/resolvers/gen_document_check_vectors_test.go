@@ -129,7 +129,9 @@ func documentCheckInputs() []documentCheckVector {
 			ContentType: jsonType,
 			Body:        `{"ver":1.0,"role":"ROLE_EXCHANGE"}`,
 		},
-		// ver is read before any other member, so the unknown member is never reached.
+		// A dependency row, which ADR-002 rule 9 allows: ver decides what the other members
+		// mean, so none is read under a ver that is not recognised, and the unknown member
+		// is never reached.
 		{
 			Label:       "manifest-version-before-strict",
 			Document:    "manifest",
@@ -175,6 +177,9 @@ func documentCheckInputs() []documentCheckVector {
 			Body:        `{"ver":"1.0","role":"ROLE_PUBLISHER","exchanges":[{"domain":"exchange.example","weight":1}]}`,
 		},
 
+		// Every WBA row but wba-media-type-wba-draft is served under a type other than the
+		// one the protocol names for the directory. A body is read only when it is served as
+		// its document, so each such row is media_type whatever its body holds.
 		{
 			Label:       "wba-ok",
 			Document:    "wba_directory",

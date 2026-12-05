@@ -218,7 +218,7 @@ An agent can limit a catalog search with `DiscoveryRequest.search_filters`. The 
 
 The same keys are published as the profile's filter schema, [`music-v1.search-filters.schema.json`](/schemas/music/v1/music-v1.search-filters.schema.json) (JSON Schema Draft 2020-12), and the Go module embeds it in package `github.com/FORA-Protocol/protocol/schemas`. It has one property per key, with the key's description, type, value pattern and examples, and `additionalProperties: false`, so it refuses a key it does not list. The schema checks the format of each value. It does not check that `MIN` is not greater than `MAX`, or that `START` is not after `END`. The label pattern uses the same Unicode classes as in the offer schema, so a Python validator needs the change in [Validating in Python](#validating-in-python).
 
-A range key is the name of the field it limits, followed by `_range`. On a Broker that takes its filter keys from this profile, a value outside its format, for example `music.release_date_range: "2015-2019"` or `music.upc: "ABC"`, rejects the whole request with `INVALID_ARGUMENT`, and a key this profile does not define is ignored. [Order of Checks and Errors](#order-of-checks-and-errors) gives the full order, and the order a Broker follows when its deployment declares its filter keys.
+A range key is the name of the field it limits, followed by `_range`. On a Broker that takes its filter keys from this profile, a value outside its format, for example `music.release_date_range: "2015-2019"` or `music.upc: "ABC"`, rejects the whole request with `INVALID_ARGUMENT`, or with either `INVALID_ARGUMENT` or `UNIMPLEMENTED` when the Broker's catalog search is switched off, and a key this profile does not define is ignored. [Checks and Errors](#checks-and-errors) lists every check, and the checks a Broker applies when its deployment declares its filter keys.
 
 ### How Filters Match
 
@@ -237,22 +237,22 @@ A range key is the name of the field it limits, followed by `_range`. On a Broke
 - With the tag-based provider, a request with filters and no `query` does not call the query model. This includes a request with only an identifier filter such as `music.isrc`, or only a range filter such as `music.bpm_range`.
 - A valid filter value that no track has, for example `music.genre: "funk"` in a catalog without funk, matches no track. The answer is `NOT_IN_CATALOG`. The Broker never drops such a filter.
 
-### Order of Checks and Errors
+### Checks and Errors
 
-The order below applies to a Broker that takes its filter keys from this profile, such as one with no catalog search or one with the [tag search](/components/broker/overview/#search-backends). It checks a request in this order:
+These checks apply to a Broker that takes its filter keys from this profile, such as one with no catalog search or one with the [tag search](/components/broker/overview/#search-backends). A request that fails more than one of them is rejected for any one of them: which one is the Broker's choice.
 
-1. **Explicit URIs come first.** When the request lists `uris`, the Broker resolves them and ignores `query` and `search_filters`. It does not validate the filters, and the query discovery switch does not apply.
-2. **Unknown keys are ignored.** A key that this profile does not define is ignored, for example `music.tempo` or a key of another profile.
-3. **Invalid values are rejected.** A defined key with a value outside its format rejects the request with `INVALID_ARGUMENT`, and no search runs. Examples: `music.bpm_range: "fast"`, an upper-case label, an ISRC with hyphens or lower-case letters, a UPC with a letter, a `music.release_date_range` written with a dash (`2015-2019`) or with the month `13`, a `music.parental_warning` outside its three values, an empty array.
-4. **A search input is required.** A request with no `uris`, no `query` and no defined filter key is rejected with `INVALID_ARGUMENT`. This is the same as a request with neither `query` nor `uris`.
-5. **Filters need catalog search.** When the Broker's query discovery is switched off, a request with a defined filter key is rejected with `UNIMPLEMENTED`. The Broker in this configuration cannot apply the filters, and it must not return results that ignore them. The code is not `INVALID_ARGUMENT`, because the request is valid. It is not `FAILED_PRECONDITION`, because the caller cannot change the Broker's configuration.
+- **Explicit URIs replace the search.** When the request lists `uris`, the Broker resolves them and ignores `query` and `search_filters`. It does not validate the filters, and the query discovery switch does not apply, so none of the checks below applies to such a request.
+- **Unknown keys are ignored.** A key that this profile does not define is ignored, for example `music.tempo` or a key of another profile.
+- **Invalid values are rejected.** A defined key with a value outside its format rejects the request with `INVALID_ARGUMENT`, and no search runs. Examples: `music.bpm_range: "fast"`, an upper-case label, an ISRC with hyphens or lower-case letters, a UPC with a letter, a `music.release_date_range` written with a dash (`2015-2019`) or with the month `13`, a `music.parental_warning` outside its three values, an empty array.
+- **A search input is required.** A request with no `uris`, no `query` and no defined filter key is rejected with `INVALID_ARGUMENT`. This is the same as a request with neither `query` nor `uris`.
+- **Filters need catalog search.** When the Broker's query discovery is switched off, a request with a defined filter key is rejected with `UNIMPLEMENTED`. The Broker in this configuration cannot apply the filters, and it must not return results that ignore them. For a request whose filter values are valid, the code is not `INVALID_ARGUMENT`, because the request is valid. It is not `FAILED_PRECONDITION`, because the caller cannot change the Broker's configuration.
 
-A Broker whose deployment declares the filter keys it applies, such as one on the Elasticsearch provider, checks a request against that declaration instead, also when it declares only this profile's keys. Its checks run in this order:
+A Broker whose deployment declares the filter keys it applies, such as one on the Elasticsearch provider, checks a request against that declaration instead, also when it declares only this profile's keys. A request that fails more than one of these checks is likewise rejected for any one of them:
 
-- **Explicit URIs still come first**, as in check 1.
-- **Then undeclared keys are rejected.** A key the deployment does not declare rejects the request with `UNIMPLEMENTED`, before any value is checked against a format. This holds for `music.tempo`, for an undeclared key of another profile, for a key this profile defined after the declaration was written, and for an undeclared `music.*` key whatever its format: an undeclared `music.bpm_range: "fast"` gets `UNIMPLEMENTED`, not `INVALID_ARGUMENT`.
-- **Then invalid values are rejected.** A declared key with a value outside the format the deployment declares for it rejects the request with `INVALID_ARGUMENT`, and no search runs.
-- **Then a search input is required.** A request with no `uris`, no `query` and no filter key is rejected with `INVALID_ARGUMENT`.
+- **Explicit URIs replace the search**, as above.
+- **Undeclared keys are rejected.** A key the deployment does not declare rejects the request with `UNIMPLEMENTED`. A key's value format is the one the deployment declares for it, so the value of an undeclared key has no format to check. This holds for `music.tempo`, for an undeclared key of another profile, for a key this profile defined after the declaration was written, and for an undeclared `music.*` key whatever its format: an undeclared `music.bpm_range: "fast"` gets `UNIMPLEMENTED`, not `INVALID_ARGUMENT`.
+- **Invalid values are rejected.** A declared key with a value outside the format the deployment declares for it rejects the request with `INVALID_ARGUMENT`, and no search runs.
+- **A search input is required.** A request with no `uris`, no `query` and no filter key is rejected with `INVALID_ARGUMENT`.
 
 A `music.*` key the deployment declares is applied as a required constraint, by the rules in [How Filters Match](#how-filters-match); its value format is the one the deployment declares. See [Search backends](/components/broker/overview/#search-backends) for which keys each backend applies and how its errors name the key.
 
@@ -378,7 +378,7 @@ An agent sends a tempo word instead of a range:
 }
 ```
 
-`"fast"` is not in the `MIN-MAX`, `MIN-` or `-MAX` format, so a Broker that takes its filter keys from this profile rejects the request with `INVALID_ARGUMENT` and runs no search. The agent can send `"music.bpm_range": "160-"`, or leave the tempo in the free-text `query`. A date range written with a dash, `"music.release_date_range": "2015-2019"`, is rejected the same way: the separator of a date range is `/`. A Broker whose deployment declares its filter keys without `music.bpm_range` rejects the request with `UNIMPLEMENTED` whatever the format; there, the agent leaves the tempo in the `query`.
+`"fast"` is not in the `MIN-MAX`, `MIN-` or `-MAX` format, so a Broker that takes its filter keys from this profile rejects the request with `INVALID_ARGUMENT` and runs no search. One whose catalog search is switched off may reject it with `UNIMPLEMENTED` instead, as [Checks and Errors](#checks-and-errors) allows. The agent can send `"music.bpm_range": "160-"`, or leave the tempo in the free-text `query`. A date range written with a dash, `"music.release_date_range": "2015-2019"`, is rejected the same way: the separator of a date range is `/`. A Broker whose deployment declares its filter keys without `music.bpm_range` rejects the request with `UNIMPLEMENTED` whatever the format; there, the agent leaves the tempo in the `query`.
 
 ---
 
@@ -387,7 +387,7 @@ An agent sends a tempo word instead of a range:
 The profile defines no conformance levels. Every field is optional, and a publisher sends the fields it knows.
 
 - An **Exchange** that declares `fora-music-v1` MUST forward the publisher's `music.*` keys unchanged inside the signed offer. It does not validate them.
-- A **Broker** that answers `music.*` search filters MUST apply them as required constraints, in the [order of checks](#order-of-checks-and-errors) above. When its catalog search is switched off, it MUST reject a request with a defined filter key with `UNIMPLEMENTED`. The same applies to a defined filter key that its configured catalog search does not apply.
+- A **Broker** that answers `music.*` search filters MUST apply them as required constraints, with the [checks and errors](#checks-and-errors) above. When its catalog search is switched off, it MUST reject a request whose defined filter keys all have valid values with `UNIMPLEMENTED`, and a request with a malformed value with either `INVALID_ARGUMENT` or `UNIMPLEMENTED`. The same applies to a defined filter key that its configured catalog search does not apply.
 - A **publisher** can validate the `ext` of each record against the [JSON Schema](#json-schema) before it pushes the feed. This finds the errors early, because a Broker on the tag-based provider refuses a feed with an invalid matching field.
 
 ---

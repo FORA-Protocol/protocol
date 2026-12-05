@@ -3168,10 +3168,14 @@ service BrokerService {
   // itself is still bounded by the signed offer the Exchange verified.
   //
   // The Broker's own refusals are non-OK Connect errors carrying an
-  // ErrorDetail, and when the Broker refuses, it has sent no sub-request, so
-  // nothing was bought. They come first, in this order, and only a request that
-  // passes them reaches the critical-extension check (see "Critical extensions"
-  // in the file header), then routing:
+  // ErrorDetail. The Broker decides each of them before it sends any
+  // sub-request, so when it refuses, nothing was bought. A request with more
+  // than one fault, a key in ext_critical the Broker does not understand (see
+  // "Critical extensions" in the file header) included, gets the answer for any
+  // one of them: which one is the Broker's choice. One check depends on
+  // another: the requester.domain check compares the body with the directory
+  // the request-signing key resolved from, so the Broker decides it only for a
+  // request whose signature verifies. The refusals are:
   //   - The agent's request signature does not verify: UNAUTHENTICATED with
   //     `request_auth_failure`, exactly as at an Exchange.
   //   - `requester.domain` is not the agent's verified signing directory — the
@@ -5025,6 +5029,10 @@ message DomainVerificationResult {
 // not understand is refused with REGISTRATION_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION
 // before the stored record is returned. A repeat from an unverified caller, or one addressed to a different
 // Exchange, is refused exactly as a first call is.
+//
+// The creation gates depend on that identity too: whether an account is being
+// created depends on the caller the signature identifies, so an Exchange decides
+// those gates only for a request whose signature verifies.
 // ============================================================================
 
 // RegisterRequest — Agent asks the Exchange to create its account.
@@ -5062,8 +5070,11 @@ message RegisterRequest {
   //   reader's runtime rather than of the payload — one implementation refused
   //   past roughly five hundred containers on one release of its language and
   //   accepted nine hundred on the next, while two others accepted every depth
-  //   tried. Checked before the payload is canonicalised, so the bound precedes
-  //   the walk it exists to bound.
+  //   tried. A payload is canonicalised only once its depth is known to be within
+  //   this bound, because the bound exists to limit that walk. A check made before
+  //   the depth is known, such as the scan for a value with no JSON representation,
+  //   walks the payload without recursing, so that its verdict too is a property of
+  //   the payload rather than of the reader's runtime.
   //
   //   At most 16384 bytes, measured as this member's RFC 8785 (JCS) CANONICAL JSON
   //   encoding. The unit is named on purpose and is the load-bearing half of the
@@ -5099,28 +5110,28 @@ message RegisterRequest {
   // JSON null, which is a value the payload may legitimately carry. In both cases
   // the conversion destroys the information, so the check has to precede it.
   //
-  // ORDER. The four checks on this member run in this sequence, and the sequence
-  // is not free choice:
+  // DEPENDENCIES. These four checks are the member count, the depth, the JSON
+  // representation and the byte size. A payload that breaks more than one of
+  // them is refused for any one of them: which one is the implementation's
+  // choice. Four things depend on another check's result:
   //
-  //   1. top-level member count
-  //   2. nesting depth
-  //   3. canonicalizability, which is where both no-JSON-form checks live
-  //   4. canonical byte size
+  //   - An Exchange decides them only for a request whose signature verifies,
+  //     as "Repeat registration" in the Agent Account Registration section
+  //     header says.
+  //   - The byte cap is DEFINED as the length of the canonical encoding, so it
+  //     is measured only on a payload that has one. A payload with no JSON
+  //     representation is refused as that, never as too large: "too large"
+  //     would state a measurement that was never taken.
+  //   - Canonicalisation needs the depth bound, as the depth cap above says.
+  //   - The published data_schema is applied only to a payload that passes all
+  //     four, for the reason the schema's own size cap is checked before the
+  //     document is parsed: a check that exists to stop work has to precede
+  //     the work.
   //
-  // The first two are counts, and they bound the document the third then has to
-  // walk. The third precedes the fourth because the byte cap is DEFINED as the
-  // length of the canonical encoding: until that encoding exists there is no
-  // number to compare against, and answering "too large" for a payload that has
-  // no encoding at all would state something untrue about it.
-  //
-  // All four are checked BEFORE the schema runs, for the reason the schema's own
-  // size cap is checked before the document is parsed — a check that exists to
-  // stop work has to precede the work. A payload breaking any of them is a
-  // malformed request, NOT REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA:
-  // that reason names non-conformance to a published schema and applies only
-  // where one is published, while these four hold either way. The terms_digest
-  // gate sits between these four and the schema — see
-  // RegisterRequest.terms_digest for why that order is also fixed.
+  // A payload breaking any of them is a malformed request, NOT
+  // REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA: that reason names
+  // non-conformance to a published schema and applies only where one is
+  // published, while these four hold either way.
   google.protobuf.Struct registration_data = 2;
 
   // REQUIRED. Bare host of the recipient this request is addressed to (e.g.
@@ -5155,18 +5166,15 @@ message RegisterRequest {
   // refused value until the cache expired. Registration happens once per
   // Exchange, so the extra fetch is cheap.
   //
-  // GATE ORDER. This gate runs AFTER the four registration_data checks (see
-  // RegisterRequest.registration_data) and BEFORE the published data_schema.
-  // Terms before schema is not arbitrary: the schema may itself have changed in
-  // the revision the caller has not read yet. Validating a stale-terms caller
-  // against the CURRENT schema hands back field errors describing a document it
-  // has never seen, so it fixes those members, re-fetches, and finds the
-  // requirements have moved. Terms first means a caller is always told to go read
-  // the current manifest before it is told anything about that manifest's
-  // contents. It also keeps one refusal to one remedy: TERMS_DIGEST_STALE says
-  // re-fetch and echo, INVALID_REGISTRATION_DATA says fix the payload, and a
-  // request that would earn both is given the one that has to be done first.
-  // The whole order applies only when an account is being CREATED: a repeat
+  // The gate is decided only for a request whose signature verifies, as "Repeat
+  // registration" in the Agent Account Registration section header says. A
+  // first registration that a stale or absent digest and a
+  // registration_data fault would both refuse is refused for either one: which
+  // one is the Exchange's choice. TERMS_DIGEST_STALE tells the
+  // caller to re-fetch the manifest and echo its digest; the payload refusals
+  // tell it to fix the payload.
+  //
+  // The gate applies only when an account is being CREATED: a repeat
   // registration is answered from the stored record and runs no gate at all, so
   // the four cases above are the four cases of a FIRST registration. See
   // "Repeat registration" in the Agent Account Registration section header.

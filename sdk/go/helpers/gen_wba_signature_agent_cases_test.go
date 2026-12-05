@@ -98,8 +98,10 @@ func wbaIgnoredCases() []wbaCase {
 			edit:    noEdit,
 			refusal: wbaRefusalIgnored,
 		},
-		// The parameter rule runs first, so a member that is not a String and also
-		// carries a parameter is ignored, not refused for its form.
+		// A dependency row, which ADR-002 rule 9 allows: WG-01 §5.2.1 has a verifier ignore
+		// a member that carries a parameter, so the member's value is never read, and one
+		// that is not a String and also carries a parameter is ignored, not refused for
+		// its form.
 		{
 			name:    "member_not_a_string_with_parameter",
 			lines:   []string{`sig1=agent;x=1`},
