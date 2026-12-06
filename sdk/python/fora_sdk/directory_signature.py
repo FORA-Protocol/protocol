@@ -35,6 +35,7 @@ from ._sigbase import (
     parse_all_signatures,
     signature_input_inner,
 )
+from ._sigverify import MAX_FUTURE_SKEW_SEC
 from .refusal import TokenRefusalError
 from .thumbprint import thumbprint
 from .wba import SignatureLifetimeError
@@ -45,8 +46,6 @@ if TYPE_CHECKING:
 
 #: The covered set of a directory response signature, in the order a FORA signer emits.
 _COVERED = (component("@authority", req=True), component("content-digest"))
-#: How far a response signature's created may lead the verifier's clock.
-_MAX_FUTURE_SKEW_SEC = 300
 
 
 class DirectoryResponseUnsignedError(TokenRefusalError, ValueError):
@@ -216,4 +215,4 @@ def _params_valid(p: SigParams, now: int) -> bool:
         return False
     if not p.created or not p.expires:
         return False
-    return p.created <= now + _MAX_FUTURE_SKEW_SEC and p.expires >= now
+    return p.created <= now + MAX_FUTURE_SKEW_SEC and p.expires >= now

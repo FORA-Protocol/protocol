@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 import httpx
 from wire.models import RetrievalAuthFailureReason
 
-from fora_sdk._hostref import _BAD_ESCAPE
+from fora_sdk._hostref import _BAD_ESCAPE, MAX_PORT, MIN_PORT
 from fora_sdk._jsondepth import _MAX_BODY_DEPTH, _raw_nesting_depth
 from fora_sdk.errordetail import retrieval_auth_failure_detail
 from fora_sdk.wba import SignatureProfileError
@@ -80,11 +80,6 @@ _MEDIA_TYPE_SHAPE = re.compile(r"^[!#$%&'*+.^_`|~0-9a-z-]+/[!#$%&'*+.^_`|~0-9a-z
 
 _OP = "fetch content"
 
-# The range a TCP port has. A delivery URL naming one outside it names nothing reachable,
-# whatever a URL parser makes of the value.
-_MIN_PORT = 1
-_MAX_PORT = 65535
-
 
 def _bad_port() -> CallError:
     """The refusal for a delivery URL naming a port outside the range a port has."""
@@ -92,7 +87,7 @@ def _bad_port() -> CallError:
         CallErrorKind.MALFORMED,
         _OP,
         cause=(
-            f"url names a port outside {_MIN_PORT}-{_MAX_PORT} "
+            f"url names a port outside {MIN_PORT}-{MAX_PORT} "
             "(value withheld: it carries a live credential)"
         ),
     )
@@ -207,7 +202,7 @@ def vet_signed_url(signed_url: str) -> None:
         port = parsed.port
     except ValueError as exc:
         raise _bad_port() from exc
-    if port is not None and not _MIN_PORT <= port <= _MAX_PORT:
+    if port is not None and not MIN_PORT <= port <= MAX_PORT:
         # urlsplit admits 0, which is not a port anything listens on. Checked rather than
         # left to the parse, because the rule is the rule and not whatever this parser
         # happens to refuse.

@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import urllib.parse
 
-from fora_sdk._hostref import _invalid_host
+from fora_sdk._hostref import MAX_PORT, _invalid_host
 from fora_sdk.hosts import is_bare_host
 from fora_sdk.resolvers import _ssrf
 from fora_sdk.wire import WellKnownPath
@@ -66,7 +66,6 @@ _AUTHORITY = re.compile(
     r"(?P<name>\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._~%!$&'()*+,;=\-\u0080-\U0010ffff]+)"
     r"(?::(?P<port>[0-9]{1,5}))?"
 )
-_MAX_PORT = 65535
 
 
 def directory_base(ref: str) -> tuple[str, str]:
@@ -101,6 +100,6 @@ def _checked_authority(netloc: str) -> str:
     """``netloc`` when it is a ``host[:port]`` a dial reads as it is written, else the
     ``malformed_url`` refusal for an authority that forms no host or has a bad port."""
     found = _AUTHORITY.fullmatch(netloc)
-    if found is None or int(found["port"] or 0) > _MAX_PORT:
+    if found is None or int(found["port"] or 0) > MAX_PORT:
         raise _ssrf.malformed_url(ValueError(f"{netloc!r} is not a host[:port]"))
     return netloc

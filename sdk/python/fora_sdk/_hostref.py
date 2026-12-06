@@ -69,8 +69,13 @@ _USERINFO_ASCII = frozenset(
 _SCHEME_AT_FRONT = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 _BAD_ESCAPE = re.compile("%(?![0-9A-Fa-f]{2})")
 
-# The port a scheme reaches when none is written.
-_DEFAULT_PORTS = MappingProxyType({"http": "80", "https": "443"})
+#: The range a TCP port has: a URL naming one outside it names nothing reachable.
+MIN_PORT = 1
+MAX_PORT = 65535
+#: The port https reaches when none is written.
+HTTPS_PORT = 443
+#: The port a scheme reaches when none is written, as a URL spells it.
+DEFAULT_PORTS = MappingProxyType({"http": "80", "https": str(HTTPS_PORT)})
 
 _ASCII_MAX = 0x80
 _DEL = 0x7F
@@ -365,7 +370,7 @@ def _canonical_port(scheme: str, port: str) -> str:
     fold, so its port is kept verbatim."""
     if port == "":
         return ""
-    default = _DEFAULT_PORTS.get(scheme.lower())
+    default = DEFAULT_PORTS.get(scheme.lower())
     return "" if default is not None and port == default else port
 
 

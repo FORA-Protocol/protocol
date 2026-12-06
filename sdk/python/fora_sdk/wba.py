@@ -22,7 +22,7 @@ import ipaddress
 from typing import TYPE_CHECKING
 
 from . import sfv
-from ._hostref import _redact_userinfo
+from ._hostref import HTTPS_PORT, MAX_PORT, MIN_PORT, _redact_userinfo
 from ._sigbase import (
     MissingSignatureError,
     MissingSignatureInputError,
@@ -50,8 +50,6 @@ MAX_SIGNATURE_LIFETIME = 300
 _DIRECTORY_TYPE = "directory"
 _SIGNATURE_AGENT = "signature-agent"
 _ENTITLEMENT = "x-entitlement-token"
-_MAX_PORT = 65535
-_DEFAULT_PORT = 443
 _ASCII_LOW = 0x21
 _ASCII_HIGH = 0x80
 
@@ -144,9 +142,9 @@ def check_https_origin(s: str) -> None:
 
 def _check_origin_port(shown: str, port: str) -> None:
     """Refuse a port that is not a canonical number, or that spells out the default."""
-    if not port.isdigit() or port[0] == "0" or not 0 < int(port) <= _MAX_PORT:
+    if not port.isdigit() or port[0] == "0" or not MIN_PORT <= int(port) <= MAX_PORT:
         raise SignatureAgentNotOriginError(f"{shown!r} carries an invalid port")
-    if int(port) == _DEFAULT_PORT:
+    if int(port) == HTTPS_PORT:
         raise SignatureAgentNotOriginError(f"{shown!r} spells out the default port")
 
 
