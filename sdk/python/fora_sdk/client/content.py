@@ -246,16 +246,6 @@ def read_content(signed_url: str, response: httpx.Response, body: bytes) -> Cont
     )
 
 
-def too_large(max_bytes: int, status: int | None = None) -> CallError:
-    """The refusal for a delivery body past its cap."""
-    return CallError(
-        CallErrorKind.TOO_LARGE,
-        _OP,
-        CallErrorFields(status=status),
-        cause=f"body exceeds the {max_bytes} byte cap",
-    )
-
-
 #: What a refusal body is read up to. An edge that says no answers a small JSON object;
 #: anything past this is not a reason and is not worth holding.
 MAX_ERROR_BODY_BYTES = _MAX_ERROR_BODY_BYTES
