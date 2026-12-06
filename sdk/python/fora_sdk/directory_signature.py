@@ -13,7 +13,6 @@ directory-response-vectors.json.
 
 from __future__ import annotations
 
-import base64
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -34,6 +33,7 @@ from ._sigbase import (
     joined_header,
     parse_all_signatures,
     signature_input_inner,
+    signature_member,
 )
 from ._sigverify import MAX_FUTURE_SKEW_SEC
 from .refusal import TokenRefusalError
@@ -149,7 +149,7 @@ def sign_directory_response(
         inner = signature_input_inner(params)
         raw = priv.sign(_base_for(authority, digest, replace(params, raw_inner=inner)).encode())
         inputs.append(f"{params.label}={inner}")
-        sigs.append(f"{params.label}=:{base64.b64encode(raw).decode()}:")
+        sigs.append(signature_member(params.label, raw))
     return DirectoryResponseSignature(
         content_digest=digest, signature_input=", ".join(inputs), signature=", ".join(sigs)
     )

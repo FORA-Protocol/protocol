@@ -25,7 +25,6 @@ absolute URL verbatim.
 
 from __future__ import annotations
 
-import base64
 from dataclasses import dataclass, replace
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -40,6 +39,7 @@ from ._sigbase import (
     parse_all_signatures,
     plain,
     signature_input_inner,
+    signature_member,
 )
 from ._sigverify import failure_reason, verify_first
 from ._verified_request import VerifiedRequest
@@ -154,7 +154,7 @@ def _sign(
     base = build_signature_base(request.method, request.url, headers, params)
     sig = Ed25519PrivateKey.from_private_bytes(signer_seed).sign(base.encode())
     member_input = f"{params.label}={signature_input_inner(params)}"
-    member_sig = f"{params.label}=:{base64.b64encode(sig).decode()}:"
+    member_sig = signature_member(params.label, sig)
     return base, member_input, member_sig
 
 
