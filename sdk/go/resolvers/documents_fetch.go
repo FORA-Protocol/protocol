@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 )
 
 // fetchedDocument is one document as it was served.
@@ -22,11 +24,41 @@ type fetchedDocument struct {
 // redirect back as the answer, whatever policy the injected client carries, and
 // refuses any 3xx as ErrRedirectRefused. The client's own redirect hook would see
 // only a 301, 302, 303, 307 or 308 carrying a Location, and would carry that
-// Location into the error.
+// Location into the error. The copy refuses anything but https before the injected
+// transport sees it.
 func fetchDocumentNoRedirect(ctx context.Context, client *http.Client, url string) (fetchedDocument, error) {
 	noRedirect := *client
 	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	noRedirect.Transport = peerleg.RequireHTTPS(transportOf(client))
 	return getDocument(ctx, &noRedirect, url, true)
+}
+
+// transportOf is the round-tripper client sends through.
+func transportOf(client *http.Client) http.RoundTripper {
+	if client.Transport != nil {
+		return client.Transport
+	}
+	return http.DefaultTransport
+}
+
+// vettedClient is a copy of client that holds the document reads' own rules whatever
+// client the caller supplied: https for the first URL and every hop, at most five
+// hops and none with credentials, then the caller's own CheckRedirect, which can only
+// refuse more.
+func vettedClient(client *http.Client) *http.Client {
+	vetted := *client
+	vetted.Transport = hopCheck{base: transportOf(client)}
+	own := client.CheckRedirect
+	vetted.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := checkRedirectHop(req, via); err != nil {
+			return err
+		}
+		if own != nil {
+			return own(req, via)
+		}
+		return nil
+	}
+	return &vetted
 }
 
 // fetchDocument GETs url through client and returns the body and its media type
@@ -39,9 +71,9 @@ func fetchDocumentNoRedirect(ctx context.Context, client *http.Client, url strin
 //
 // It is the one GET every document read shares: the public readers, the three
 // well-known faces through fetchWellKnownDoc, and the WBA directory and revocation
-// reads of WBAKeyResolver and NewWBADirectoryFetcher.
+// reads of WBAKeyResolver and CachedOfferKeyResolver.
 func fetchDocument(ctx context.Context, client *http.Client, url string) (fetchedDocument, error) {
-	return getDocument(ctx, client, url, false)
+	return getDocument(ctx, vettedClient(client), url, false)
 }
 
 // getDocument is fetchDocument, and fetchDocumentNoRedirect when refuseRedirect is

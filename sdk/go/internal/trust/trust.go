@@ -61,7 +61,8 @@ func (emptyPool) RoundTrip(req *http.Request) (*http.Response, error) {
 //
 // When base is non-nil, it is cloned and base itself is never mutated. A non-nil
 // pool replaces the root set of the clone's TLSClientConfig, whose other settings
-// are kept; a nil pool leaves the root set as base has it.
+// are kept except those Harden resets; a nil pool leaves the root set as base has
+// it.
 //
 // Transport applies no rule to an empty pool; a leg that takes a trust parameter is
 // built with Leg, which refuses one.
@@ -71,6 +72,7 @@ func Transport(base *http.Transport, pool *x509.CertPool) *http.Transport {
 	}
 	t := base.Clone()
 	t.Proxy = nil
+	t.TLSClientConfig = Harden(t.TLSClientConfig)
 	if pool != nil {
 		if t.TLSClientConfig == nil {
 			t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
@@ -78,6 +80,23 @@ func Transport(base *http.Transport, pool *x509.CertPool) *http.Transport {
 		t.TLSClientConfig.RootCAs = pool
 	}
 	return t
+}
+
+// Harden returns a copy of cfg that verifies its peer: InsecureSkipVerify off,
+// ServerName unset (the request URL names the peer), no key log, the wall clock for
+// certificate validity, and TLS 1.2 at least. Client certificates and RootCAs are
+// kept. A nil cfg stays nil: net/http's own defaults already verify.
+func Harden(cfg *tls.Config) *tls.Config {
+	if cfg == nil {
+		return nil
+	}
+	out := cfg.Clone()
+	out.InsecureSkipVerify = false
+	out.ServerName = ""
+	out.KeyLogWriter = nil
+	out.Time = nil
+	out.MinVersion = max(out.MinVersion, tls.VersionTLS12)
+	return out
 }
 
 // fresh is the SDK's own base transport: the dial, connection-pool and timeout

@@ -3,17 +3,45 @@ package resolvers
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
+	"log/slog"
 	"math/big"
+	"net/http"
+	"sync"
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
-func (r *WBAKeyResolver) isRevoked(host, thumbprint string) bool {
-	r.revMu.RLock()
-	defer r.revMu.RUnlock()
-	set, ok := r.revoked[host]
+// revocationBook holds the revocation snapshot of each key directory a resolver has
+// read, and is the one place a revocation_url is polled. WBAKeyResolver and
+// CachedOfferKeyResolver each own one, so both anchor, clamp and guard a list by one
+// rule, and a directory's list never answers for another directory's keys.
+type revocationBook struct {
+	http   *http.Client
+	now    func() time.Time
+	logger *slog.Logger
+	// limit bounds the number of directories held; 0 holds every one.
+	limit int
+
+	mu   sync.RWMutex
+	sets map[string]wbaRevSet
+}
+
+type wbaRevSet struct {
+	thumbprints map[string]struct{}
+	asOf        time.Time
+}
+
+func newRevocationBook(client *http.Client, now func() time.Time, logger *slog.Logger, limit int) *revocationBook {
+	return &revocationBook{http: client, now: now, logger: logger, limit: limit, sets: map[string]wbaRevSet{}}
+}
+
+func (b *revocationBook) isRevoked(host, thumbprint string) bool {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	set, ok := b.sets[host]
 	if !ok {
 		return false
 	}
@@ -21,16 +49,33 @@ func (r *WBAKeyResolver) isRevoked(host, thumbprint string) bool {
 	return revoked
 }
 
-// revocationSnapshotPresent reports whether a revocation snapshot has ever been
-// fetched for host. This is DISTINCT from "the snapshot is empty": an empty
-// snapshot means revocation WAS evaluated and nothing is revoked, whereas an
-// absent snapshot means revocation was never evaluated (revocation_url
-// unreachable / not host-anchored / not yet polled).
-func (r *WBAKeyResolver) revocationSnapshotPresent(host string) bool {
-	r.revMu.RLock()
-	defer r.revMu.RUnlock()
-	_, ok := r.revoked[host]
-	return ok
+// unevaluated reports whether f, the directory read from base for host, declares a
+// revocation channel whose list was never fetched, so revocation was never evaluated.
+// That is distinct from an empty list, which says nothing is revoked. A
+// revocation_url that is not anchored to the directory names no channel: a list
+// named anywhere else revokes nothing.
+func (b *revocationBook) unevaluated(base, host string, f *forav1.WBAFile) bool {
+	revURL := f.GetRevocationUrl()
+	if revURL == "" || !wbaRevocationAnchored(base, host, revURL) {
+		return false
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	_, ok := b.sets[host]
+	return !ok
+}
+
+// admit is the refusal of a key of directory f by revocation: ErrKeyRevoked for a
+// listed key, and ErrRevocationUnevaluated, with the refusal token, for an anchored
+// list that was never read.
+func (b *revocationBook) admit(base, host string, f *forav1.WBAFile) error {
+	if !b.unevaluated(base, host, f) {
+		return nil
+	}
+	return &helpers.RefusalError{
+		Reason: reasonRevocationUnevaluated,
+		Err:    fmt.Errorf("%w: host=%q", ErrRevocationUnevaluated, host),
+	}
 }
 
 // Revoked reports whether keyID (an RFC 7638 thumbprint) is on the revocation
@@ -61,13 +106,19 @@ func (r *WBAKeyResolver) Revoked(keyID, directory string) bool {
 	if keyID == "" || directory == "" {
 		return false
 	}
-	_, host, err := r.directoryBase(directory)
+	_, host, err := directoryBase(directory)
 	if err != nil {
 		return false
 	}
-	r.revMu.RLock()
-	defer r.revMu.RUnlock()
-	for fetched, set := range r.revoked {
+	return r.book.listed(host, keyID)
+}
+
+// listed reports whether keyID is on the list of the directory host names, under the
+// recipient-identity rule (sameDirectoryHost).
+func (b *revocationBook) listed(host, keyID string) bool {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	for fetched, set := range b.sets {
 		if fetched != host && !sameDirectoryHost(fetched, host) {
 			continue
 		}
@@ -88,13 +139,11 @@ func sameDirectoryHost(a, b string) bool {
 	return err == nil && v == helpers.AudienceAccepted
 }
 
-// refreshRevocationFor replaces host's revocation snapshot from f's
-// revocation_url. Best-effort: a fetch failure leaves the prior snapshot in
-// place and is logged, never propagated (a stale-but-present snapshot is safer
-// than dropping revocations on a transient blip).
-func (r *WBAKeyResolver) refreshRevocationFor(
-	ctx context.Context, base, host string, f *forav1.WBAFile,
-) {
+// refresh replaces host's revocation snapshot from f's revocation_url.
+// Best-effort: a fetch failure leaves the prior snapshot in place and is logged,
+// never propagated (a stale-but-present snapshot is safer than dropping revocations
+// on a transient blip); a list that was never read leaves none, and admit refuses.
+func (b *revocationBook) refresh(ctx context.Context, base, host string, f *forav1.WBAFile) {
 	revURL := f.GetRevocationUrl()
 	if revURL == "" {
 		return
@@ -110,13 +159,13 @@ func (r *WBAKeyResolver) refreshRevocationFor(
 	// same-scheme, same-host-or-subdomain revocation_url is fetched; a mismatch is
 	// logged and skipped, leaving the prior snapshot.
 	if !wbaRevocationAnchored(base, host, revURL) {
-		r.logger.WarnContext(ctx, "revocation_url not anchored to directory; skipping poll",
+		b.logger.WarnContext(ctx, "revocation_url not anchored to directory; skipping poll",
 			"host", host, "base", base, "revocation_url", revURL)
 		return
 	}
-	list, err := fetchRevocationList(ctx, r.http, revURL)
+	list, err := fetchRevocationList(ctx, b.http, revURL)
 	if err != nil {
-		r.logger.WarnContext(ctx, "revocation refresh failed",
+		b.logger.WarnContext(ctx, "revocation refresh failed",
 			"host", host, "revocation_url", revURL, "err", err)
 		return
 	}
@@ -124,28 +173,47 @@ func (r *WBAKeyResolver) refreshRevocationFor(
 	// far-future baseline that permanently freezes later (legitimately earlier)
 	// snapshots under the monotonic guard below — the first-poll integrity bug.
 	asOf := list.GetAsOf().AsTime()
-	if ceiling := r.now().Add(wbaRevocationAsOfSkew); asOf.After(ceiling) {
+	if ceiling := b.now().Add(wbaRevocationAsOfSkew); asOf.After(ceiling) {
 		asOf = ceiling
 	}
 	set := make(map[string]struct{}, len(list.GetRevoked()))
 	for _, tp := range list.GetRevoked() {
 		set[tp] = struct{}{}
 	}
-	r.revMu.Lock()
-	prev, ok := r.revoked[host]
+	b.store(ctx, host, wbaRevSet{thumbprints: set, asOf: asOf})
+}
+
+// store keeps next as host's snapshot unless it is a rollback.
+func (b *revocationBook) store(ctx context.Context, host string, next wbaRevSet) {
+	b.mu.Lock()
+	prev, ok := b.sets[host]
 	// Monotonic guard: a successful fetch whose as_of is not strictly newer than
 	// the snapshot already held is a rollback (stale cache, replayed prior
 	// snapshot, regressed document) and is ignored — a revoked thumbprint must
 	// not be silently un-revoked. The guard fires only once a real snapshot has
 	// been seeded; the first seed is always accepted.
-	rollback := ok && !asOf.After(prev.asOf)
+	rollback := ok && !next.asOf.After(prev.asOf)
 	if !rollback {
-		r.revoked[host] = wbaRevSet{thumbprints: set, asOf: asOf}
+		b.makeRoom(host)
+		b.sets[host] = next
 	}
-	r.revMu.Unlock()
+	b.mu.Unlock()
 	if rollback {
-		r.logger.WarnContext(ctx, "revocation rollback ignored",
-			"host", host, "fetched_as_of", asOf, "held_as_of", prev.asOf)
+		b.logger.WarnContext(ctx, "revocation rollback ignored",
+			"host", host, "fetched_as_of", next.asOf, "held_as_of", prev.asOf)
+	}
+}
+
+// makeRoom drops one other directory when host would exceed the limit. A dropped
+// directory is read again before one of its keys is used, so nothing is admitted
+// unscreened. The caller holds the lock.
+func (b *revocationBook) makeRoom(host string) {
+	if _, held := b.sets[host]; held || b.limit == 0 || len(b.sets) < b.limit {
+		return
+	}
+	for other := range b.sets {
+		delete(b.sets, other)
+		return
 	}
 }
 
@@ -159,7 +227,7 @@ func (r *WBAKeyResolver) refreshAllRevocations(ctx context.Context) {
 	}
 	r.dirMu.Unlock()
 	for host, f := range entries {
-		r.refreshRevocationFor(ctx, bases[host], host, f)
+		r.book.refresh(ctx, bases[host], host, f)
 	}
 }
 

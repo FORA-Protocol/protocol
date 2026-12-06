@@ -12,6 +12,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/failure"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -106,13 +107,14 @@ func NewClient(baseURL string, opts ...ClientOption) *Client {
 
 // signedHTTPClient returns an *http.Client whose transport is the SDK signing
 // RoundTripper wrapping base (preserving a custom proxy/mTLS transport
-// underneath). Redirects are refused: a FORA RPC has no legitimate reason to be
+// underneath), with the https check between them: a signature never goes out over
+// plaintext, whichever transport carries it and whichever address the leg dials. Redirects are refused: a FORA RPC has no legitimate reason to be
 // redirected, and following one would re-sign the caller's request for a target
 // the peer chose — which would also move the destination after the endpoint check
 // had run.
 func signedHTTPClient(cfg clientConfig, base http.RoundTripper) *http.Client {
 	signed := *cfg.httpClient
-	transport := core.NewSigningTransport(cfg.signer, base, signingOptions(cfg)...)
+	transport := core.NewSigningTransport(cfg.signer, peerleg.RequireHTTPS(base), signingOptions(cfg)...)
 	signed.Transport = answerRecorder{next: transport}
 	signed.CheckRedirect = refuseRPCRedirect
 	return &signed

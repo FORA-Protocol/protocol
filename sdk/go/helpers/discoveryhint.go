@@ -93,9 +93,8 @@ type DiscoveryHint struct {
 // X-Content-Rules is valid when it is exactly "https://" or "http://", then a
 // bare domain (IsBareDomain, a port allowed), then WellKnownPath, with nothing
 // after it: no userinfo, query, fragment or trailing slash. The http scheme is
-// admitted here because whether a leg may run in plaintext is the guarded
-// transport's decision, not a shape question; the guarded clients refuse it
-// unless plaintext is enabled. X-FORA-Exchange is valid when it is a bare
+// admitted here because it is a shape question; no client dials it, since every
+// client the SDK builds refuses plaintext. X-FORA-Exchange is valid when it is a bare
 // domain, the same shape as Offer.exchange.
 //
 // A header sent more than once is malformed. Header lines are joined with ", "

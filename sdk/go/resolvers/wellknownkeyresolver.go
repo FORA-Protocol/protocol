@@ -5,7 +5,10 @@ import (
 	"crypto/ed25519"
 	"crypto/x509"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,15 +46,15 @@ type WellKnownKeyResolver struct {
 type WellKnownOptions struct {
 	// HTTP overrides the client used to fetch. The nil-default differs by resolver
 	// because the URL's provenance differs: WellKnownKeyResolver fetches a
-	// fixed, operator-chosen JWKS URL, so it defaults to a client with no address
-	// guard; WellKnownEndpointResolver and WellKnownRequirementsReader fetch a
+	// fixed, operator-chosen JWKS URL, so it dials that URL's host and port with no
+	// address guard, over https alone, and dials a redirect to any other host or
+	// port through the SSRF guard; WellKnownEndpointResolver and WellKnownRequirementsReader fetch a
 	// REQUEST-DERIVED or caller-named host, so they default to the SSRF-guarded
 	// client NewGuardedClient builds (same threat shape as the WBA directory
 	// fetch). No default client takes a proxy from the environment. Every default
-	// follows at most five redirects and gives up after ten seconds; the
-	// WellKnownKeyResolver's has no address guard but takes the same bounds. A client
-	// the caller supplies is used as given and is the caller's responsibility
-	// (AGENTS.md, "SDK code").
+	// follows at most five redirects and gives up after ten seconds. On a client the
+	// caller supplies, the address check and TLS trust are the caller's (AGENTS.md,
+	// "SDK code"); every read still requires https and caps the redirects.
 	HTTP *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies the
 	// server's certificate chain against, in place of the system pool. It applies to
@@ -67,24 +70,13 @@ type WellKnownOptions struct {
 	// trust-allowlist seam: an Exchange host the application does not trust can be
 	// rejected here before any fetch.
 	Allow func(id string) bool
-	// Scheme is the scheme of the manifest URL the WellKnownEndpointResolver and the
-	// WellKnownRequirementsReader build from a host. Only "" and "https", in any
-	// letter case, are accepted; any other value fails every resolution before
-	// anything is dialed, with ErrNoEndpoint from the endpoint resolver and
-	// ErrExchangeNotPermitted from the reader, each wrapping the scheme refusal
-	// (helpers.RefusalReason reports scheme_refused).
-	// Unused by WellKnownKeyResolver, which is constructed with a full URL.
-	//
-	// Deprecated: the manifest is always read over https, so leave Scheme empty.
-	// Scheme is removed in 2.0.
-	Scheme string
 }
 
 // NewWellKnownKeyResolver returns a resolver that lazily fetches the JWKS at url.
 func NewWellKnownKeyResolver(url string, opts WellKnownOptions) *WellKnownKeyResolver {
 	client := opts.HTTP
 	if client == nil {
-		client = redirectingClient(trust.Leg(nil, opts.RootCAs, nil), SSRFCheckRedirect)
+		client = configuredOriginClient(url, opts.RootCAs)
 	}
 	ttl := opts.TTL
 	if ttl <= 0 {
@@ -102,6 +94,46 @@ func NewWellKnownKeyResolver(url string, opts WellKnownOptions) *WellKnownKeyRes
 		allow: opts.Allow,
 		cache: map[string]ed25519.PublicKey{},
 	}
+}
+
+// configuredOriginClient is the key resolver's default client: the operator chose
+// rawURL's address, so its host and port are dialled with no address guard, and a
+// redirect to another host or port, which the server chose, is dialled through the
+// guard. A URL that does not parse names no origin, so every dial is guarded.
+func configuredOriginClient(rawURL string, roots *x509.CertPool) *http.Client {
+	origin := ""
+	if u, err := url.Parse(rawURL); err == nil {
+		origin = authorityOf(u)
+	}
+	return redirectingClient(originTransport{
+		origin:  origin,
+		plain:   trust.Leg(nil, roots, nil),
+		guarded: NewGuardedTransportWithRootCAs(nil, roots),
+	})
+}
+
+// originTransport sends a request to the configured origin over the plain transport
+// and every other request over the guarded one.
+type originTransport struct {
+	origin         string
+	plain, guarded http.RoundTripper
+}
+
+func (t originTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if authorityOf(req.URL) == t.origin {
+		return t.plain.RoundTrip(req)
+	}
+	return t.guarded.RoundTrip(req)
+}
+
+// authorityOf is u's host and port as a dial reads them: lower case, with https's
+// port written out when u names none.
+func authorityOf(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		port = "443"
+	}
+	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
 // Resolve implements helpers.KeyResolver. A cache hit short-circuits; a miss or

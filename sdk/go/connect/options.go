@@ -84,7 +84,9 @@ func WithKeyResolver(r helpers.KeyResolver) ClientOption {
 // WithHTTPClient injects a custom *http.Client (proxy, mTLS, pooling) for the home
 // leg. The SDK composes its signing RoundTripper onto the client's transport, so a
 // custom transport is preserved as the base, used as given and the caller's
-// responsibility (AGENTS.md, "SDK code"). A client with no Transport of its own gets a
+// responsibility (AGENTS.md, "SDK code"), under the https check every signing leg
+// keeps: a home address that is not https is refused with scheme_refused before
+// anything is sent. The address itself is the operator's, so no address guard applies. A client with no Transport of its own gets a
 // fresh one with no proxy, trusting WithRootCAs's pool when one is set.
 func WithHTTPClient(h *http.Client) ClientOption {
 	return func(c *clientConfig) { c.httpClient = h }

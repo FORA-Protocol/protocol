@@ -136,11 +136,7 @@ func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Docume
 	if bare, err := helpers.IsBareHost(domain); err != nil || !bare {
 		return nil, fmt.Errorf("resolvers: read manifest: %w: %q is not a bare host", helpers.ErrInvalidHost, domain)
 	}
-	url, err := opts.builtURL("read manifest", domain, helpers.WellKnownPath)
-	if err != nil {
-		return nil, err
-	}
-	f, err := fetchDocument(ctx, opts.client(), url)
+	f, err := fetchDocument(ctx, opts.client(), "https://"+domain+helpers.WellKnownPath)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +160,7 @@ func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Docume
 // Content-Digest does not match the body).
 //
 // It checks what a party publishes, so every listed key must have signed. A
-// verifier reads a directory through WBAKeyResolver or NewWBADirectoryFetcher
+// verifier reads a directory through WBAKeyResolver or CachedOfferKeyResolver
 // instead, which use only the keys whose response signature verifies, as
 // WBAFile.keys requires.
 func ReadWBADirectory(ctx context.Context, urlOrDomain string, opts ReadOptions) (*Document[*forav1.WBAFile], error) {
@@ -174,11 +170,7 @@ func ReadWBADirectory(ctx context.Context, urlOrDomain string, opts ReadOptions)
 			return nil, fmt.Errorf("resolvers: read WBA directory: %w: %q is neither a URL nor a bare host",
 				helpers.ErrInvalidHost, urlOrDomain)
 		}
-		built, err := opts.builtURL("read WBA directory", urlOrDomain, WBADirectoryPath)
-		if err != nil {
-			return nil, err
-		}
-		url = built
+		url = "https://" + urlOrDomain + WBADirectoryPath
 	}
 	f, err := fetchDocumentNoRedirect(ctx, opts.client(), url)
 	if err != nil {
