@@ -41,7 +41,8 @@ import { appendSignature, type SignedRequest, signRequest } from "../core/sign-r
 import { createSigningTransport, signOutbound } from "../core/signing-transport.ts";
 // Use the EXPORTED header constant (do NOT string-literal "signature-agent").
 import { SignatureAgentHeader } from "../src/wire.ts";
-import { multisigChainVectors, namedCases } from "./harness/corpus.ts";
+import { namedCases } from "./harness/corpus.ts";
+import { multisigChainVectors } from "./harness/corpus-multisig.ts";
 import { bytesEqual, hexToBytes, sha256Bytes } from "./harness/keys.ts";
 import {
 	type Captured,

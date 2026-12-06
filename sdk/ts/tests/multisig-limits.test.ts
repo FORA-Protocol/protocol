@@ -8,7 +8,7 @@
 import { describe } from "vitest";
 import type { ReplayStore } from "../core/verify-request.ts";
 import { NOT_A_BOUND } from "./harness/bounds.ts";
-import { multisigChainRow } from "./harness/corpus.ts";
+import { multisigChainRow } from "./harness/corpus-multisig.ts";
 import { headersFor, memoryReplayStore, verifyChain as verify } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
 import { viewAs } from "./harness/view.ts";

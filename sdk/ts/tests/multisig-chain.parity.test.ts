@@ -32,11 +32,10 @@ import {
 	ACCEPTED,
 	outcomeOf as corpusOutcome,
 	expectedOutcome,
-	multisigChainRow,
-	multisigChainVectors,
 	ownResultApplies,
 	rowRefusal,
 } from "./harness/corpus.ts";
+import { multisigChainRow, multisigChainVectors } from "./harness/corpus-multisig.ts";
 import { hexToBytes } from "./harness/keys.ts";
 import {
 	headersFor,
