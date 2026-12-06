@@ -6,6 +6,7 @@ import { describe } from "vitest";
 import { rpcURL } from "../client/transport.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
+import { endpointAt } from "./harness/client.ts";
 import { expect, test } from "./harness/test.ts";
 
 describe("the RPC path is joined onto the base, not concatenated", () => {
@@ -45,7 +46,7 @@ describe("an empty pinned idempotency key is no key", () => {
 	test("falls through to a minted one", async ({ peer, client }) => {
 		// report usage is the offer-derived leg, so it dials the endpoint the resolver names.
 		peer.answer(Answer.json({ ver: ProtocolVersion, report_id: "r" }));
-		const c = client(peer, { endpointResolver: { resolveEndpoint: async () => peer.url } });
+		const c = client(peer, { endpointResolver: endpointAt(peer.url) });
 		await c.reportUsage({ exchange: peer.host, transaction_id: "t-1" }, { idempotencyKey: "" });
 		const sent = peer.only().json();
 		const key = sent.idempotency_key;

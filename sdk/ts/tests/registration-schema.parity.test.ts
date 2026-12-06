@@ -40,7 +40,7 @@ import {
 	registrationSchemaDialect,
 	schemaVerdicts,
 } from "../src/regschema";
-import { ACCEPTED, outcomeOf, refusalOutcome } from "./harness/corpus.ts";
+import { ACCEPTED, outcomeOf, runOutcome } from "./harness/corpus.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
 import { expect, test } from "./harness/test.ts";
 
@@ -62,17 +62,7 @@ type CompileVector = {
  * U+FFFD, so a string that survives unchanged had none.
  */
 function wellFormed(s: string): boolean {
-	return new TextDecoder().decode(new TextEncoder().encode(s)) === s;
-}
-
-/** The outcome of `check`: accepted when it returns, else the token it refuses with. */
-function outcomeOfCheck(check: () => void): string {
-	try {
-		check();
-		return ACCEPTED;
-	} catch (err) {
-		return refusalOutcome(err);
-	}
+	return new TextDecoder().decode(utf8Bytes(s)) === s;
 }
 
 function vectorBytes(v: { schema?: string; schema_b64?: string }): Uint8Array {
@@ -196,7 +186,7 @@ describe("registration-schema parity (part 2)", () => {
 
 		// check() is the one face that refuses a payload: it throws the token, and the
 		// row's field errors below say where.
-		expect(outcomeOfCheck(() => schema.check(v.data))).toBe(v.outcome);
+		expect(runOutcome(() => schema.check(v.data))).toBe(v.outcome);
 		const violations = schema.violations(v.data);
 		expect(violations.map((x) => x.path)).toEqual(v.expected_paths);
 		expect(violations.map((x) => x.keyword)).toEqual(v.expected_keywords);

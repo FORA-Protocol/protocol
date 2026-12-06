@@ -22,7 +22,6 @@
 // fails wrong_directory_member.
 
 import { describe } from "vitest";
-import multisigVectors from "../../go/helpers/testdata/multisig-chain-vectors.json";
 import { appendSignature, type SignedRequest, signRequest } from "../core/sign-request.ts";
 import { type MultisigVerifyVerdict, verifyMultisigRequestServer } from "../core/verify-multisig-request.ts";
 import { readHeader } from "../core/verify-request.ts";
@@ -33,13 +32,15 @@ import {
 	ACCEPTED,
 	outcomeOf as corpusOutcome,
 	expectedOutcome,
-	namedCases,
 	ownResultApplies,
 	rowRefusal,
 } from "./harness/corpus.ts";
+import { multisigChainRow, multisigChainVectors } from "./harness/corpus-multisig.ts";
 import { hexToBytes } from "./harness/keys.ts";
 import {
 	headersFor,
+	hopOptions,
+	hopRequest,
 	hopResolver,
 	type MultisigChainVector,
 	type MultisigHop,
@@ -82,31 +83,12 @@ async function ownVerdict(
 	return verdict;
 }
 
-/** The sign options of one hop of `v`: the vector's request, signed as the hop. */
-function hopOptions(v: MultisigChainVector, h: MultisigHop) {
-	return {
-		method: v.method,
-		url: v.url,
-		body: hexToBytes(v.body_hex),
-		authorization: v.authorization,
-		signatureAgent: h.directory,
-		keyid: h.keyid,
-		created: v.created,
-		expires: v.expires,
-	};
-}
-
 // signHops replays a vector's hops in order: the first through signRequest, every later
 // one through appendSignature with the hop's coverPrevious, each with its own directory.
 async function signHops(keys: Keys, v: MultisigChainVector, authorization: string): Promise<SignedRequest> {
 	let signed: SignedRequest | undefined;
 	for (const hop of v.hops) {
-		const opts = {
-			...hopOptions(v, hop),
-			authorization,
-			nonce: hop.nonce ?? "",
-			coverPrevious: hop.cover_previous ?? false,
-		};
+		const opts = { ...hopOptions(v, hop, hop.nonce ?? ""), authorization };
 		const priv = (await keys.fromSeed(hop.seed_hex)).private;
 		signed =
 			signed === undefined
@@ -125,9 +107,7 @@ async function signHops(keys: Keys, v: MultisigChainVector, authorization: strin
 	return signed;
 }
 
-const doc = multisigVectors as { vectors: MultisigChainVector[] };
-
-const byName = (n: string): MultisigChainVector => namedCases("multisig-chain", doc.vectors, [n])[0].row;
+const byName = multisigChainRow;
 
 // The pending-list registrations for the two faces of this corpus.
 const verifyRow = (row: string) => wba01It("multisig-chain-vectors", row, "verify");
@@ -135,7 +115,7 @@ const signRow = (row: string) => wba01It("multisig-chain-vectors", row, "sign");
 
 function coverageAndVerdicts(): void {
 	test("vector set covers the independent, covering, budget, coverage and directory cases", () => {
-		const names = new Set(doc.vectors.map((v) => v.name));
+		const names = new Set(multisigChainVectors.map((v) => v.name));
 		for (const want of [
 			"positive_independent_two",
 			"positive_covering_two",
@@ -162,7 +142,7 @@ function coverageAndVerdicts(): void {
 
 	// The reject and accept cases, DERIVED from the corpus rather than hand-listed, so
 	// every row the emitter adds is driven the day it is committed.
-	for (const v of doc.vectors.filter((x) => x.outcome === ACCEPTED)) {
+	for (const v of multisigChainVectors.filter((x) => x.outcome === ACCEPTED)) {
 		verifyRow(v.name)(
 			`${v.name} verifies and returns the Go-emitted keyids and directories`,
 			async (observe, { clock }) => {
@@ -175,7 +155,7 @@ function coverageAndVerdicts(): void {
 		);
 	}
 
-	for (const v of doc.vectors.filter((x) => x.outcome !== ACCEPTED)) {
+	for (const v of multisigChainVectors.filter((x) => x.outcome !== ACCEPTED)) {
 		verifyRow(v.name)(
 			`${v.name} rejects with the Go-emitted reason and Accept-Signature`,
 			async (observe, { clock }) => {
@@ -198,7 +178,7 @@ function byteIdentity(): void {
 	// of its field lines); a negative one was signed before its header was altered. A
 	// reordered vector had its members swapped after signing, so it is not replayed.
 	const RESIGNED = /^(positive_|hop_budget_|absent_|duplicate_|canonical_)/;
-	for (const v of doc.vectors.filter((x) => RESIGNED.test(x.name) && !x.name.endsWith("_reordered"))) {
+	for (const v of multisigChainVectors.filter((x) => RESIGNED.test(x.name) && !x.name.endsWith("_reordered"))) {
 		signRow(v.name)(`${v.name}: signRequest + appendSignature reproduce the Go headers`, async (observe, { keys }) => {
 			const authorization =
 				v.outcome === ACCEPTED ? (readHeader(headersFor(v), "authorization") ?? "") : v.authorization;
@@ -214,7 +194,7 @@ function byteIdentity(): void {
 	test("appendSignature to an unsigned request equals signRequest (N=1)", async ({ keys }) => {
 		const v = byName("positive_independent_two");
 		const h = v.hops[0] as MultisigHop;
-		const opts = hopOptions(v, h);
+		const opts = hopRequest(v, h);
 		const priv = (await keys.fromSeed(h.seed_hex)).private;
 		const signed = await signRequest(priv, opts);
 		const appended = await appendSignature(
@@ -249,7 +229,7 @@ function appendRefusals(): void {
 	describe("appendSignature refuses a label or a Signature-Agent it cannot extend", () => {
 		const v = byName("positive_independent_two");
 		const h = v.hops[1] as MultisigHop;
-		const opts = hopOptions(v, h);
+		const opts = hopRequest(v, h);
 
 		test("takes the first sigN no signature and no Signature-Agent member uses", async ({ keys }) => {
 			const prior = {

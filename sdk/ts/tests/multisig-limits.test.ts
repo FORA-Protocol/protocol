@@ -6,16 +6,14 @@
 // defaults are replayed in multisig-chain.parity.test.ts.
 
 import { describe } from "vitest";
-import multisigVectors from "../../go/helpers/testdata/multisig-chain-vectors.json";
 import type { ReplayStore } from "../core/verify-request.ts";
 import { NOT_A_BOUND } from "./harness/bounds.ts";
-import { namedCases } from "./harness/corpus.ts";
-import { headersFor, type MultisigChainVector, memoryReplayStore, verifyChain as verify } from "./harness/requests.ts";
+import { multisigChainRow } from "./harness/corpus-multisig.ts";
+import { headersFor, memoryReplayStore, verifyChain as verify } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
 import { viewAs } from "./harness/view.ts";
 
-const doc = multisigVectors as { vectors: MultisigChainVector[] };
-const byName = (n: string): MultisigChainVector => namedCases("multisig-chain", doc.vectors, [n])[0].row;
+const byName = multisigChainRow;
 
 // A value that is no bound is the default one: an Exchange that publishes no hop budget gets 8, not
 // "no limit". A positive value is the Exchange's published budget and may be larger.

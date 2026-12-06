@@ -10,7 +10,7 @@ import type { ClientOptions } from "../client/index.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
-import { callError, TERMS_DIGEST, thrownCallError } from "./harness/client.ts";
+import { callError, endpointAt, TERMS_DIGEST, thrownCallError } from "./harness/client.ts";
 import { discoverFails } from "./harness/clients.ts";
 import { verbMembers } from "./harness/exchange.ts";
 import type { Peer } from "./harness/peers.ts";
@@ -27,7 +27,7 @@ const query = (peer: Peer, requester: Record<string, unknown>) => ({
 // Answers every call with `answer`, and routes an offer-derived call back to the peer.
 const setup = (peer: Peer, client: Fixtures["client"], answer: unknown, opts: ClientOptions = {}) => {
 	peer.answer(Answer.json(answer));
-	return client(peer, { endpointResolver: { resolveEndpoint: async () => peer.url }, ...opts });
+	return client(peer, { endpointResolver: endpointAt(peer.url), ...opts });
 };
 
 describe("strict decoding", () => {

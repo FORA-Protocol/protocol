@@ -22,6 +22,7 @@
 import { Ajv2020, type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import type { RegistrationFieldError as RegistrationFieldErrorShape } from "./errordetail.ts";
 import { rawNestingDepth } from "./jsondepth.ts";
+import { isRecord } from "./loose-object.ts";
 import { RefusalError } from "./refusal.ts";
 import { checkEvaluationCost } from "./regschema-cost.ts";
 import { clampPointer, clampText, describe } from "./regschema-describe.ts";
@@ -32,7 +33,7 @@ import {
 	type SchemaVerdict,
 } from "./regschema-limits.ts";
 import { correctedPatternSource } from "./regschema-pattern.ts";
-import { cmp, isPlainObject, nonSchemaKeywords, scan, schemaMapKeywords } from "./regschema-scan.ts";
+import { cmp, nonSchemaKeywords, scan, schemaMapKeywords } from "./regschema-scan.ts";
 
 // The wire shape is declared once, next to the refusal builder that consumes it, and
 // re-exported here so a caller importing only this module still names one type.
@@ -313,7 +314,7 @@ export function compileRegistrationSchema(raw: Uint8Array | string): {
 	// data_schema is a google.protobuf.Struct, which carries an object — so a boolean
 	// cannot reach this face over the wire at all, and admitting one would pin
 	// behaviour for a document the contract has no way to transport.
-	if (!isPlainObject(doc)) {
+	if (!isRecord(doc)) {
 		return { schema: null, verdict: "malformed" };
 	}
 	const verdict = scan(doc);

@@ -21,19 +21,16 @@ import { createWellKnownKeyResolver } from "../resolvers/index.ts";
 import { RefusalError, refusalReason } from "../src/refusal.ts";
 import { Answer } from "./harness/answers.ts";
 import { type Settled, settle } from "./harness/client.ts";
+import { ACCEPTED, cases, expectedOutcome, refusalOutcome } from "./harness/corpus.ts";
 import {
-	ACCEPTED,
-	cases,
-	expectedOutcome,
 	expectReservedRefusal,
 	REDIRECT_CAP,
 	REDIRECT_CHAINS,
 	REDIRECT_SCHEME_ROWS,
 	RESERVED_ROWS,
-	refusalOutcome,
 	SCHEME_ROWS,
 	urlHost,
-} from "./harness/corpus.ts";
+} from "./harness/corpus-ssrf.ts";
 import type { KeyPair } from "./harness/keys.ts";
 import { countdownLocation } from "./harness/loopback.ts";
 import { JWKS_PATH, jwks, jwksEntry } from "./harness/origin.ts";

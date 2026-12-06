@@ -31,9 +31,7 @@ export {
 	usageReportRejectionDetail,
 } from "./errordetail-build.ts";
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
-}
+import { isRecord } from "./loose-object.ts";
 
 /**
  * Parse a canonical proto-JSON ErrorDetail object into the generated model. The

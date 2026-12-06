@@ -1,5 +1,6 @@
 // The digest a license document is checked against (see documents.ts).
 
+import { bytesToHex } from "../src/hex.ts";
 import type { LicenseDocument } from "./documents-types.ts";
 import { DigestMismatch } from "./errors.ts";
 import type { Fetched } from "./fetch.ts";
@@ -18,16 +19,13 @@ export async function verifyDigest(uriDigest: string, fetched: Fetched): Promise
 	const expected = colon < 0 ? "" : uriDigest.slice(colon + 1);
 	const algorithm = DIGEST_METHODS[method];
 	if (algorithm === undefined) throw new Error(`uri_digest names no supported method: ${JSON.stringify(method)}`);
-	const actual = hex(new Uint8Array(await crypto.subtle.digest(algorithm, fetched.body as Uint8Array<ArrayBuffer>)));
+	const actual = bytesToHex(
+		new Uint8Array(await crypto.subtle.digest(algorithm, fetched.body as Uint8Array<ArrayBuffer>)),
+	);
 	if (!constantTimeEqual(actual, expected)) {
 		throw new DigestMismatch(`document at ${fetched.url} hashes to ${method}:${actual}, the license pins ${uriDigest}`);
 	}
 	return { body: fetched.body, digest: `${method}:${actual}`, mediaType: fetched.mediaType, url: fetched.url };
-}
-
-// hex renders bytes as lowercase hexadecimal, the form uri_digest carries.
-function hex(bytes: Uint8Array): string {
-	return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 // constantTimeEqual compares two strings in time that depends only on their lengths, not

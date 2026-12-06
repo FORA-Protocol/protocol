@@ -1,5 +1,5 @@
 import { describe } from "vitest";
-import { sourceText } from "./harness/paths.ts";
+import { type SiteGuard, siteViolations, sourceText } from "./harness/paths.ts";
 import { expect, test } from "./harness/test.ts";
 import { present } from "./harness/view.ts";
 
@@ -28,28 +28,11 @@ import { present } from "./harness/view.ts";
 // slip. The "would-be-missed" meta-test below feeds exactly that reformatted
 // variant and asserts the guard still catches it.
 
-interface SiteGuard {
-	/** Path relative to sdk/ts (e.g. "src/verify.ts", "core/sign.ts"). */
-	file: string;
-	/** RAW-input-reaches-sink forms that MUST be absent (the disease). */
-	forbidden: RegExp[];
-	/** Boundary-coercion markers that MUST be present (the fix). */
-	required: RegExp[];
-}
-
-// evalSite is the pure predicate (extracted so the meta-tests can exercise the
-// guard logic against synthetic source without touching the real files). It
-// returns one message per violation.
-function evalSite(source: string, guard: SiteGuard): string[] {
-	const out: string[] = [];
-	for (const re of guard.forbidden) {
-		if (re.test(source)) out.push(`${guard.file}: forbidden raw-url sink ${re}`);
-	}
-	for (const re of guard.required) {
-		if (!re.test(source)) out.push(`${guard.file}: missing boundary coercion ${re}`);
-	}
-	return out;
-}
+// evalSite is the pure predicate (`siteViolations`), so the meta-tests can exercise the guard
+// logic against synthetic source without touching the real files. It returns one message per
+// violation.
+const evalSite = (source: string, guard: SiteGuard): string[] =>
+	siteViolations(source, guard, { forbidden: "raw-url sink", required: "boundary coercion" });
 
 const GUARDS: SiteGuard[] = [
 	{

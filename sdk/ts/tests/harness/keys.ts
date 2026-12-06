@@ -3,7 +3,7 @@
 import { decodeBase64Url, utf8Bytes } from "@fora-protocol/sdk-l1/base64url";
 import { generateKey } from "@fora-protocol/sdk-l1/identity";
 import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint";
-import { hexToBytes as decodeHex } from "../../src/hex.ts";
+import { bytesToHex, hexToBytes as decodeHex } from "../../src/hex.ts";
 
 /** A fixture's hex field decoded by the SDK's own decoder; a field that is not hex is a
  * broken fixture, so it throws. */
@@ -13,11 +13,7 @@ export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
 	return out;
 }
 
-export function bytesToHex(bytes: Uint8Array): string {
-	let out = "";
-	for (let i = 0; i < bytes.length; i += 1) out += (bytes[i] as number).toString(16).padStart(2, "0");
-	return out;
-}
+export { bytesToHex };
 
 /** The SHA-256 digest of `bytes`. */
 export async function sha256Bytes(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {

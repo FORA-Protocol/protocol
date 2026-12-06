@@ -1,6 +1,5 @@
-import { encodeBase64Url } from "./base64url.ts";
-
-const ED25519_PUBLIC_KEY_BYTES = 32;
+import { encodeBase64Url, utf8Bytes } from "./base64url.ts";
+import { ED25519_PUBLIC_KEY_BYTES } from "./ed25519-key.ts";
 
 /**
  * Compute the RFC 7638 JWK Thumbprint of a raw 32-byte Ed25519 public key,
@@ -35,6 +34,6 @@ export async function thumbprint(pubkey: Uint8Array): Promise<string> {
 	}
 	const x = encodeBase64Url(pubkey);
 	const canonical = `{"crv":"Ed25519","kty":"OKP","x":"${x}"}`;
-	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+	const digest = await crypto.subtle.digest("SHA-256", utf8Bytes(canonical));
 	return encodeBase64Url(new Uint8Array(digest));
 }

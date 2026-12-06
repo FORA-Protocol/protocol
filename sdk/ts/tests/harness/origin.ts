@@ -7,7 +7,7 @@ import {
 	signDirectoryResponse,
 } from "../../core/directory-response.ts";
 import { MANIFEST_MEDIA_TYPE, WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH } from "../../resolvers/documents.ts";
-import { encodeBase64Url } from "../../src/base64url.ts";
+import { encodeBase64Url, utf8Bytes } from "../../src/base64url.ts";
 import { refusalReason } from "../../src/refusal.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../../src/wire.ts";
 import { Answer } from "./answers.ts";
@@ -82,12 +82,7 @@ export async function signedDirectoryHeaders(
 			? (signedBy as readonly DirectoryResponseSigner[])
 			: listedSigners(body, signedBy as readonly string[] | undefined);
 	if (signers.length === 0) return headers;
-	const sig = await signDirectoryResponse(
-		authority,
-		new TextEncoder().encode(body) as Uint8Array<ArrayBuffer>,
-		signers,
-		window,
-	);
+	const sig = await signDirectoryResponse(authority, utf8Bytes(body), signers, window);
 	headers["content-digest"] = sig.contentDigest;
 	headers["signature-input"] = sig.signatureInput;
 	headers.signature = sig.signature;

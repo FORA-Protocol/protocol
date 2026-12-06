@@ -27,7 +27,8 @@
 import { describe } from "vitest";
 import hostsetVectorsFile from "../../go/resolvers/testdata/ssrf-hostset-vectors.json";
 import { blockedAddress, redirectChainRefused, schemeGuardAllows } from "../resolvers/ssrf.ts";
-import { ACCEPTED, ACCEPTED_ROWS, cases, expectedOutcome, REDIRECT_CHAINS, SCHEME_ROWS } from "./harness/corpus.ts";
+import { ACCEPTED, cases, expectedOutcome } from "./harness/corpus.ts";
+import { ACCEPTED_ROWS, REDIRECT_CHAINS, SCHEME_ROWS } from "./harness/corpus-ssrf.ts";
 import { expect, test } from "./harness/test.ts";
 
 const hostsetVectors = hostsetVectorsFile.vectors;

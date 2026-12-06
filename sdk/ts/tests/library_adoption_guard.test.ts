@@ -1,5 +1,5 @@
 import { describe } from "vitest";
-import { sourceText } from "./harness/paths.ts";
+import { type SiteGuard, siteViolations, sourceText } from "./harness/paths.ts";
 import { expect, test } from "./harness/test.ts";
 
 // Structural guard for the sdk/ts L1 helpers. It pins that the canonical sdk/ts
@@ -15,36 +15,13 @@ import { expect, test } from "./harness/test.ts";
 // (thumbprint/signedurl-pop/crossfield .parity.test.ts vs the Go oracle
 // vectors); this file adds a source-level guard beside it.
 
-// siteGuard mirrors the sdk/go guard's shape: forbidden substrings are disease
-// instances that must be ABSENT; required substrings are the canonical
-// composition markers that must be PRESENT.
-interface SiteGuard {
-	file: string;
-	forbidden: string[];
-	required: string[];
-}
-
-// evalSite is the pure predicate (extracted so the meta-tests can exercise the
-// guard logic against synthetic source without touching the real files). It
-// returns one message per violation.
-function evalSite(src: string, g: SiteGuard): string[] {
-	const violations: string[] = [];
-	for (const bad of g.forbidden) {
-		if (src.includes(bad)) {
-			violations.push(
-				`${g.file} still contains disease instance ${JSON.stringify(bad)}; it must compose the generated artifact instead`,
-			);
-		}
-	}
-	for (const req of g.required) {
-		if (!src.includes(req)) {
-			violations.push(
-				`${g.file} is missing the canonical marker ${JSON.stringify(req)}; the port's contract was broken`,
-			);
-		}
-	}
-	return violations;
-}
+// A site guard mirrors the sdk/go guard's shape: forbidden substrings are disease instances
+// that must be ABSENT; required substrings are the canonical composition markers that must be
+// PRESENT. evalSite (`siteViolations`) is the pure predicate, so the meta-tests can exercise the
+// guard logic against synthetic source without touching the real files. It returns one message
+// per violation.
+const evalSite = (source: string, guard: SiteGuard): string[] =>
+	siteViolations(source, guard, { forbidden: "disease instance", required: "canonical marker" });
 
 describe("sdk/ts library-adoption guard", () => {
 	test("thumbprint.ts preserves the fixed RFC 7638 canonical JWK byte contract", () => {

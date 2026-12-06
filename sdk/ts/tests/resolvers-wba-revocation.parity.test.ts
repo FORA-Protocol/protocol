@@ -18,6 +18,7 @@
 import { describe } from "vitest";
 import vector from "../../go/resolvers/testdata/revocation-membership-vectors.json";
 import { createWBAKeyResolver } from "../resolvers/index.ts";
+import { utf8Bytes } from "../src/base64url.ts";
 import { ACCEPTED } from "./harness/corpus.ts";
 import { bytesToHex } from "./harness/keys.ts";
 import { type Origin, REVOCATION_PATH, revocations, wbaDirectory, wbaJwk } from "./harness/origin.ts";
@@ -54,7 +55,7 @@ describe("sdk/ts revoked() matches the sdk/go revocation-membership oracle", () 
 
 	test("reproduces the oracle verdict for every labelled case", async ({ keys, origins, clock }) => {
 		const seed = new Uint8Array(32);
-		seed.set(new TextEncoder().encode("present.v1"));
+		seed.set(utf8Bytes("present.v1"));
 		const present = await keys.fromSeed(bytesToHex(seed));
 		expect(vec.setup.directories.flatMap((d) => d.directory_keys.map((k) => k.x))).toEqual([present.jwk.x]);
 

@@ -1,5 +1,5 @@
 import { describe } from "vitest";
-import { sourceText } from "./harness/paths.ts";
+import { type SiteGuard, siteViolations, sourceText } from "./harness/paths.ts";
 import { expect, test } from "./harness/test.ts";
 
 // Structural guard for the injectable-Window adoption.
@@ -16,22 +16,8 @@ import { expect, test } from "./harness/test.ts";
 // guarded. Whitespace-tolerant regex; the "would-be-missed" meta-test feeds a
 // reformatted inline mint.
 
-interface SiteGuard {
-	file: string;
-	forbidden: RegExp[];
-	required: RegExp[];
-}
-
-function evalSite(source: string, guard: SiteGuard): string[] {
-	const out: string[] = [];
-	for (const re of guard.forbidden) {
-		if (re.test(source)) out.push(`${guard.file}: forbidden inline now+ttl mint ${re}`);
-	}
-	for (const re of guard.required) {
-		if (!re.test(source)) out.push(`${guard.file}: missing Window adoption ${re}`);
-	}
-	return out;
-}
+const evalSite = (source: string, guard: SiteGuard): string[] =>
+	siteViolations(source, guard, { forbidden: "inline now+ttl mint", required: "Window adoption" });
 
 const SIGN_GUARD: SiteGuard = {
 	file: "core/sign.ts",

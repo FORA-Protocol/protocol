@@ -8,11 +8,12 @@ import {
 } from "../../../gen/ts/wire/schemas.ts";
 import type { DiscoveryResult, OfferGroupResult, Verifier } from "../core/verifier.ts";
 import { fromWireOffer } from "../core/wire-canon.ts";
+import { isRecord } from "../src/loose-object.ts";
 import { malformed } from "./errors.ts";
 import type { DiscoveryRequest, Request, ResourceQuery } from "./messages.ts";
 import { call, type Resolved } from "./options.ts";
 import { BROKER_SERVICE, EXCHANGE_SERVICE } from "./routed.ts";
-import { isRecord, stampDiscovery } from "./stamp.ts";
+import { stampDiscovery } from "./stamp.ts";
 import { parseMessage, validateRequest } from "./transport.ts";
 
 /**

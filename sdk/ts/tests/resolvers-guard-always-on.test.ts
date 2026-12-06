@@ -22,7 +22,8 @@ import { createGuardedFetch, guardedFetchFor, SsrfBlockedError } from "../resolv
 import { blockedAddress, createWBAKeyResolver, ssrfGuard } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { rejection } from "./harness/client.ts";
-import { expectReservedRefusal, RESERVED_ROWS, refusalOutcome, urlHost } from "./harness/corpus.ts";
+import { refusalOutcome } from "./harness/corpus.ts";
+import { expectReservedRefusal, RESERVED_ROWS, urlHost } from "./harness/corpus-ssrf.ts";
 import { dnsName, NO_ADDRESS, NO_ANSWER, timesAsked } from "./harness/dns.ts";
 import { RESERVED_NAMES, resolvesTo } from "./harness/peer-material.ts";
 import { expect, test } from "./harness/test.ts";

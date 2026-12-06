@@ -16,7 +16,7 @@ import type { AdminClient, BrokerClient, CatalogClient } from "../client/index.t
 import { refusalReason } from "../src/refusal.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
-import { callError } from "./harness/client.ts";
+import { callError, endpointAt } from "./harness/client.ts";
 import { expect, test } from "./harness/test.ts";
 import { UNUSED_CA } from "./harness/trust-legs.ts";
 
@@ -37,11 +37,6 @@ async function refusalOf(run: () => Promise<unknown>): Promise<ForaCallError> {
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
 const REPORTED = { ver: ProtocolVersion, report_id: "r" };
-
-/** An endpoint resolver that sends every offer-derived call to `endpoint`. */
-function endpointAt(endpoint: string) {
-	return { resolveEndpoint: async () => endpoint };
-}
 
 describe("the guarded RPC leg refuses plaintext", () => {
 	// Driven through reportUsage, the offer-derived leg: the scheme gate sits ABOVE the send

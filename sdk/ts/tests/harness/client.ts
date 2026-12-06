@@ -15,6 +15,11 @@ export const EXCHANGE_URL = `https://${EXCHANGE_HOST}`;
 export const EXCHANGE_WITH_PATH = `${EXCHANGE_HOST}/path`;
 /** The Broker a broker client is configured for. */
 export const BROKER_URL = "https://broker.test";
+/** An endpoint resolver that sends every offer-derived call to `endpoint`. */
+export function endpointAt(endpoint: string): { resolveEndpoint(): Promise<string> } {
+	return { resolveEndpoint: async () => endpoint };
+}
+
 /** A class a caught failure is checked against. */
 type ErrorClass<E> = abstract new (...args: never[]) => E;
 

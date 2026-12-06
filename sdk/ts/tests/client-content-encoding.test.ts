@@ -16,7 +16,7 @@ import { gzipSync } from "node:zlib";
 import { describe } from "vitest";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
-import { callError, expectCodingRefused } from "./harness/client.ts";
+import { callError, endpointAt, expectCodingRefused } from "./harness/client.ts";
 import { expect, test } from "./harness/test.ts";
 
 const REPORTED = { ver: ProtocolVersion, report_id: "r" };
@@ -43,7 +43,7 @@ describe("content coding", () => {
 		// over them would say anything useful about the answer.
 		const bomb = gzipSync(Buffer.alloc(200 * 1024 * 1024, 0x41));
 		peer.answer(Answer.bytes(bomb, 200, { "content-type": "application/json", "content-encoding": "gzip" }));
-		const guarded = client(peer, { endpointResolver: { resolveEndpoint: async () => peer.url } });
+		const guarded = client(peer, { endpointResolver: endpointAt(peer.url) });
 		expectCodingRefused(await callError(guarded.reportUsage({ exchange: peer.host, transaction_id: "t-1" })));
 	});
 
@@ -57,7 +57,7 @@ describe("content coding", () => {
 	});
 
 	test("an identity coding, and no coding at all, are both fine", async ({ peer, client }) => {
-		const guarded = client(peer, { endpointResolver: { resolveEndpoint: async () => peer.url } });
+		const guarded = client(peer, { endpointResolver: endpointAt(peer.url) });
 		for (const headers of [{ "content-encoding": "identity" }, {}]) {
 			peer.answer(Answer.json(REPORTED, 200, headers));
 			await expect(guarded.reportUsage({ exchange: peer.host, transaction_id: "t-1" })).resolves.toBeDefined();

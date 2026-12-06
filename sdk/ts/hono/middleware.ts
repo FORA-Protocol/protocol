@@ -18,11 +18,10 @@
 
 import { checkReplay, type ReplayStore, requireReplayStore } from "../core/replay.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
+import { ED25519_PUBLIC_KEY_BYTES } from "../src/ed25519-key.ts";
 import { AGENT_KEY_HEADER, verifyAgentBinding } from "../src/pop.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import { AcceptSignatureHeader } from "../src/wire.ts";
-
-const ED25519_PUBLIC_KEY_BYTES = 32;
 
 /**
  * A minimal structural view of the Hono context the middleware touches: the raw

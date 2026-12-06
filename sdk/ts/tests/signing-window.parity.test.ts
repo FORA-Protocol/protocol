@@ -13,6 +13,7 @@ import corpus from "../../go/core/testdata/signing-window-vectors.json";
 import { createSigningTransport } from "../core/signing-transport.ts";
 import { MAX_SIGNATURE_LIFETIME } from "../core/wba.ts";
 import { clockWindow, monotonicWindow, type Window } from "../core/window.ts";
+import { utf8Bytes } from "../src/base64url.ts";
 import { ACCEPTED, rowRefusal } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
@@ -28,7 +29,7 @@ type SigningWindowVector = {
 
 const VECTORS = corpus.vectors as SigningWindowVector[];
 const PATH = "/fora.exchange.v1.ExchangeService/DiscoverResources";
-const BODY = new TextEncoder().encode('{"test":true}') as Uint8Array<ArrayBuffer>;
+const BODY = utf8Bytes('{"test":true}');
 
 function windowFor(v: SigningWindowVector, nowSec: () => number): Window | undefined {
 	switch (v.window) {

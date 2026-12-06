@@ -6,14 +6,11 @@
 
 import type { StrictMessage, StrictValidator } from "../../../gen/ts/strict/types.ts";
 import { crossFieldRuleIds, hasCrossFieldRules } from "./crossfield.ts";
+import { isRecord } from "./loose-object.ts";
 
 export type { StrictMessage, StrictValidator } from "../../../gen/ts/strict/types.ts";
 
 type Node = Record<string, unknown>;
-
-function isNode(v: unknown): v is Node {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 
 const DEFS_PREFIX = "#/$defs/";
 
@@ -30,22 +27,22 @@ interface Found {
  * cross-field rules. A key the schema does not declare is kept, so the schema refuses it.
  */
 function normalize(instance: unknown, node: unknown, defs: Node, path: string, found: Found[]): unknown {
-	if (!isNode(node)) return instance;
+	if (!isRecord(node)) return instance;
 	const ref = node.$ref;
 	if (typeof ref === "string" && ref.startsWith(DEFS_PREFIX)) {
 		const name = ref.slice(DEFS_PREFIX.length);
 		const target = defs[name];
 		const out = normalizeMessage(instance, target, defs, path, found);
-		if (isNode(instance) && isNode(target)) recordCrossFieldInstance(name, path, out as Node, found);
+		if (isRecord(instance) && isRecord(target)) recordCrossFieldInstance(name, path, out as Node, found);
 		return out;
 	}
 	if (Array.isArray(instance) && node.items !== undefined) {
 		return instance.map((item, i) => normalize(item, node.items, defs, `${path}/${i}`, found));
 	}
 	const properties = node.properties;
-	if (isNode(properties)) return normalizeMessage(instance, node, defs, path, found);
+	if (isRecord(properties)) return normalizeMessage(instance, node, defs, path, found);
 	const values = node.additionalProperties;
-	if (isNode(instance) && isNode(values)) {
+	if (isRecord(instance) && isRecord(values)) {
 		const out: Node = {};
 		for (const [k, v] of Object.entries(instance)) {
 			setMember(out, k, normalize(v, values, defs, `${path}/${k}`, found));
@@ -57,8 +54,8 @@ function normalize(instance: unknown, node: unknown, defs: Node, path: string, f
 }
 
 function normalizeMessage(instance: unknown, node: unknown, defs: Node, path: string, found: Found[]): unknown {
-	if (!isNode(instance) || !isNode(node)) return instance;
-	const properties = isNode(node.properties) ? node.properties : {};
+	if (!isRecord(instance) || !isRecord(node)) return instance;
+	const properties = isRecord(node.properties) ? node.properties : {};
 	const out: Node = {};
 	for (const [k, v] of Object.entries(instance)) {
 		if (v === null && Object.hasOwn(properties, k)) continue;
@@ -145,10 +142,10 @@ function walked(
 	message: string,
 	schema: Readonly<Record<string, unknown>>,
 ): { normalized: unknown; found: Found[] } {
-	const defs = isNode(schema.$defs) ? schema.$defs : {};
+	const defs = isRecord(schema.$defs) ? schema.$defs : {};
 	const found: Found[] = [];
 	const normalized = normalizeMessage(raw, schema, defs, "", found);
-	if (isNode(raw) && isNode(schema)) recordCrossFieldInstance(message, "", normalized as Node, found);
+	if (isRecord(raw) && isRecord(schema)) recordCrossFieldInstance(message, "", normalized as Node, found);
 	return { normalized, found };
 }
 

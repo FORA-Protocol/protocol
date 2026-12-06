@@ -21,6 +21,7 @@ import {
 	type RegistrationRequirements,
 } from "../resolvers/index.ts";
 import { registrationFailureDetail } from "../src/errordetail.ts";
+import { isRecord } from "../src/loose-object.ts";
 import { checkRegistrationData } from "../src/regschema.ts";
 import { ForaCallError, malformed, notSent } from "./errors.ts";
 import type {
@@ -33,7 +34,7 @@ import type {
 import { call, type Resolved } from "./options.ts";
 import { isInvalidHostRefusal, vetExchangeEndpoint } from "./route.ts";
 import { EXCHANGE_SERVICE } from "./routed.ts";
-import { isRecord, requireRecipient, stampVer, stringField } from "./stamp.ts";
+import { requireRecipient, stampVer, stringField } from "./stamp.ts";
 import { parseMessage, validateRequest } from "./transport.ts";
 
 /** The ErrorDetail domain for a refusal THIS CLIENT computed, before anything was

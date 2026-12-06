@@ -25,7 +25,9 @@
 // does, because it refuses an ErrorDetail carrying a field the contract does not define,
 // which is what Go's decoder reports for the same bytes.
 
+import { decodeBase64Url } from "./base64url.ts";
 import { ERROR_DETAIL_WIRE_ENUMS, ERROR_DETAIL_WIRE_MESSAGES, type WireField } from "./errordetail-wire-tables.ts";
+import { isRecord } from "./loose-object.ts";
 
 export type { WireField } from "./errordetail-wire-tables.ts";
 export { ERROR_DETAIL_WIRE_ENUMS, ERROR_DETAIL_WIRE_MESSAGES } from "./errordetail-wire-tables.ts";
@@ -217,7 +219,7 @@ function readMessage(reader: Reader, field: WireField, target: Message, unknown:
 	// A singular message written twice merges: decode the second occurrence onto the
 	// first rather than replacing it.
 	const existing = target[field.name];
-	const into: Message = isMessage(existing) ? existing : {};
+	const into: Message = isRecord(existing) ? existing : {};
 	decodeInto(bytes, type, into, NO_ONEOF, unknown);
 	defineMember(target, field.name, finish(into, type));
 }
@@ -238,7 +240,7 @@ function readMapEntry(reader: Reader, field: WireField, target: Message): void {
 			entry.skip(wireType);
 		}
 	}
-	const map = isMessage(target[field.name]) ? (target[field.name] as Message) : {};
+	const map = isRecord(target[field.name]) ? (target[field.name] as Message) : {};
 	defineMember(map, key, value);
 	defineMember(target, field.name, map);
 }
@@ -249,10 +251,6 @@ function appendTo(target: Message, name: string, value: unknown): void {
 	const list = Array.isArray(target[name]) ? (target[name] as unknown[]) : [];
 	list.push(value);
 	defineMember(target, name, list);
-}
-
-function isMessage(v: unknown): v is Message {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 /** Drop the singular scalars at their zero value, which proto-JSON leaves out. */
@@ -270,14 +268,7 @@ function decodeBase64(value: string): Uint8Array | undefined {
 	const normalized = value.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
 	if (!/^[A-Za-z0-9+/]*$/.test(normalized) || normalized.length % 4 === 1) return undefined;
 	const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-	try {
-		const binary = atob(padded);
-		const out = new Uint8Array(binary.length);
-		for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
-		return out;
-	} catch {
-		return undefined;
-	}
+	return decodeBase64Url(padded);
 }
 
 /**

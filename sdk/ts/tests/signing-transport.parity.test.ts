@@ -34,19 +34,20 @@
 
 import { stdBase64 } from "@fora-protocol/sdk-l1/base64url";
 import { describe } from "vitest";
-import multisigVectors from "../../go/helpers/testdata/multisig-chain-vectors.json";
 import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.json";
 // The append path reuses the already-landed primitives to arrange the upstream sig1
 // state the second signer's transport appends to.
-import { appendSignature, type SignedRequest, type SignRequestOptions, signRequest } from "../core/sign-request.ts";
+import { appendSignature, type SignedRequest, signRequest } from "../core/sign-request.ts";
 import { createSigningTransport, signOutbound } from "../core/signing-transport.ts";
 // Use the EXPORTED header constant (do NOT string-literal "signature-agent").
 import { SignatureAgentHeader } from "../src/wire.ts";
 import { namedCases } from "./harness/corpus.ts";
+import { multisigChainVectors } from "./harness/corpus-multisig.ts";
 import { bytesEqual, hexToBytes, sha256Bytes } from "./harness/keys.ts";
 import {
 	type Captured,
 	capturingSend,
+	hopOptions,
 	type MultisigChainVector,
 	type MultisigHop,
 	SIGNATURE_AGENT_EMITTED,
@@ -251,22 +252,6 @@ describe("signOutbound returns the RFC 9421 header set byte-identical to the Go 
 // stays byte-for-byte untouched, and reproduces the Go two-signature vectors.
 // ---------------------------------------------------------------------------
 
-/** What the L1 signer is asked for hop `hop` of `v`, under `nonce`. */
-function hopOptions(v: MultisigChainVector, hop: MultisigHop, nonce: string): SignRequestOptions {
-	return {
-		method: v.method,
-		url: v.url,
-		body: hexToBytes(v.body_hex),
-		authorization: v.authorization,
-		signatureAgent: hop.directory,
-		keyid: hop.keyid,
-		created: v.created,
-		expires: v.expires,
-		nonce,
-		coverPrevious: hop.cover_previous ?? false,
-	};
-}
-
 /** What the L1 appender signs for the second hop of `v`, over the first hop's `prior` signature, under `nonce`. */
 function l1Appended(
 	v: MultisigChainVector,
@@ -286,11 +271,11 @@ function firstHop(v: MultisigChainVector, priv: CryptoKey): Promise<SignedReques
 }
 
 describe("createSigningTransport append path mirrors the Go multi-signature vectors", () => {
-	const doc = multisigVectors as { vectors: MultisigChainVector[] };
-
 	// The transport always signs with a nonce, so only the vector whose hops were signed with
 	// one is replayed through it.
-	for (const { pointer, row: v } of namedCases("multisig-chain", doc.vectors, ["positive_covering_two_nonce"])) {
+	for (const { pointer, row: v } of namedCases("multisig-chain", multisigChainVectors, [
+		"positive_covering_two_nonce",
+	])) {
 		multisigRow(v.name)(
 			`${pointer}: the second signer's appendOnly transport matches the Go headers`,
 			async (observe, { keys }) => {

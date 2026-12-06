@@ -27,6 +27,7 @@
 import { encodeBase64Url } from "../src/base64url.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
 import { appendSignature, type PriorSignatures, type SignRequestOptions, signRequest } from "./sign-request.ts";
+import { readHeader } from "./verify-signature.ts";
 import { MAX_SIGNATURE_LIFETIME } from "./wba.ts";
 import { clockWindow, type Window } from "./window.ts";
 
@@ -52,26 +53,13 @@ export function newNonce(): string {
 	return encodeBase64Url(crypto.getRandomValues(new Uint8Array(NONCE_BYTES)));
 }
 
-// Case-insensitive header lookup over a plain header record. Incoming requests may
-// spell header names in any case; the covered values (authorization, prior
-// Signature state, Signature-Agent) must be read regardless of casing. Repeated
-// spellings are joined, as the wire reads one field per name.
-function getHeader(headers: Record<string, string>, name: string): string | undefined {
-	const lower = name.toLowerCase();
-	const values: string[] = [];
-	for (const k of Object.keys(headers)) {
-		if (k.toLowerCase() === lower) values.push(headers[k] as string);
-	}
-	return values.length === 0 ? undefined : values.join(", ").trim();
-}
-
 /**
  * mergeSigned overlays the signed headers onto the caller's, REPLACING any the caller
  * spelled in a different case rather than letting both survive.
  *
  * A plain spread would not: header names are case-insensitive on the wire, JS object keys
  * are not, so a caller's `Authorization` and a signed `authorization` become two field
- * lines. getHeader above already reads case-insensitively; this is the write side
+ * lines. readHeader reads case-insensitively; this is the write side
  * agreeing with it. See docs/design-history.md, "A covered header the peer never receives
  * is not bound".
  */
@@ -287,10 +275,10 @@ export function createSigningTransport<R>(send: OutboundSend<R>, opts: SigningTr
 
 		const identity = await identityFor(opts, { url, method, headers, body });
 		const prior: PriorSignatures = {
-			signatureInput: getHeader(headers, "signature-input") ?? "",
-			signature: getHeader(headers, "signature") ?? "",
-			signatureAgent: getHeader(headers, SignatureAgentHeader) ?? "",
-			contentDigest: getHeader(headers, "content-digest") ?? "",
+			signatureInput: readHeader(headers, "signature-input") ?? "",
+			signature: readHeader(headers, "signature") ?? "",
+			signatureAgent: readHeader(headers, SignatureAgentHeader) ?? "",
+			contentDigest: readHeader(headers, "content-digest") ?? "",
 		};
 
 		const signed = await signOutbound({
@@ -299,7 +287,7 @@ export function createSigningTransport<R>(send: OutboundSend<R>, opts: SigningTr
 			method,
 			url,
 			body,
-			authorization: getHeader(headers, "authorization") ?? "",
+			authorization: readHeader(headers, "authorization") ?? "",
 			signatureAgent: identity.signatureAgent,
 			window,
 			appendOnly: opts.appendOnly ?? false,

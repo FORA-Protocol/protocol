@@ -15,6 +15,7 @@ import { signOutbound } from "../core/signing-transport.ts";
 import { WebBotAuthError } from "../core/wba.ts";
 import type { Window } from "../core/window.ts";
 import { requireScheme } from "../resolvers/http.ts";
+import { utf8Bytes } from "../src/base64url.ts";
 import { ConnectProtocolVersion, ConnectProtocolVersionHeader, ContentTypeJSON, RequestIDHeader } from "../src/wire.ts";
 import { ForaCallError, malformed } from "./errors.ts";
 import { decodeResponse, IDENTITY_ENCODING, refuseUnrequestedEncoding } from "./transport-answer.ts";
@@ -217,7 +218,7 @@ function checkAnswer(op: string, response: UnaryResponse, maxBytes: number): voi
 	refuseUnrequestedEncoding(op, response.status, {
 		"content-encoding": response.headers?.get("content-encoding") ?? undefined,
 	});
-	if (new TextEncoder().encode(response.body).length > maxBytes) {
+	if (utf8Bytes(response.body).length > maxBytes) {
 		throw new ForaCallError({
 			kind: "too_large",
 			op,
@@ -237,7 +238,7 @@ function encodeBody(op: string, message: unknown): Uint8Array<ArrayBuffer> {
 	} catch (cause) {
 		throw malformed(op, cause);
 	}
-	return new TextEncoder().encode(text) as Uint8Array<ArrayBuffer>;
+	return utf8Bytes(text);
 }
 
 // signCall produces the RFC 9421 headers for this request. A request the profile will

@@ -20,7 +20,7 @@ import vectorsFile from "../../go/connect/testdata/client-request-vectors.json";
 import type { BrokerClient, CatalogClient, Client } from "../client/index.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
 import { Answer } from "./harness/answers.ts";
-import { EXCHANGE_HOST, samplePush, VERB_ANSWER } from "./harness/client.ts";
+import { EXCHANGE_HOST, endpointAt, samplePush, VERB_ANSWER } from "./harness/client.ts";
 import { ACCEPTED } from "./harness/corpus.ts";
 import type { Exchange } from "./harness/exchange.ts";
 import type { Request } from "./harness/peers.ts";
@@ -112,7 +112,7 @@ async function call(exchange: Exchange, build: Fixtures["client"], name: string)
 				verdict: "not_published" as const,
 			}),
 		},
-		endpointResolver: { resolveEndpoint: async () => exchange.url },
+		endpointResolver: endpointAt(exchange.url),
 	};
 	const ran =
 		(await callAgent(exchange, build(exchange, options), name)) ||

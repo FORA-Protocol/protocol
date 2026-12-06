@@ -22,8 +22,10 @@ import {
 } from "../core/identity.ts";
 import { createWBAKeyResolver } from "../resolvers/index.ts";
 import { WBA_DIRECTORY_PATH } from "../resolvers/wba.ts";
+import { utf8Bytes } from "../src/base64url.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
+import { endpointAt } from "./harness/client.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
 import { type Origin, signedDirectoryHeaders } from "./harness/origin.ts";
 import { serverVerdict } from "./harness/signed-peer.ts";
@@ -85,7 +87,7 @@ describe("identity helpers", () => {
 
 		const signing = await signingTransportFor(keyPair, origin.url, ownClient(peer).outbound);
 		const url = peer.urlFor("/fora.v1.ExchangeService/GetAccountStatus");
-		const body = new TextEncoder().encode(JSON.stringify({ exchange: peer.host })) as Uint8Array<ArrayBuffer>;
+		const body = utf8Bytes(JSON.stringify({ exchange: peer.host }));
 		await signing(url, { method: "POST", body });
 
 		const out = peer.only().fields();
@@ -121,7 +123,7 @@ describe("identity helpers", () => {
 			AUTHORITY,
 			wallMs,
 		);
-		const body = new TextEncoder().encode(doc.body) as Uint8Array<ArrayBuffer>;
+		const body = utf8Bytes(doc.body);
 		const x = (JSON.parse(doc.body) as WBAFile).keys?.[0]?.x ?? "";
 		const pub = b64urlToBytes(x);
 		const now = Math.floor(wallMs / 1000);
@@ -140,7 +142,7 @@ describe("identity helpers", () => {
 		const directory = agent.directoryOn(origin);
 		const account = client(peer, {
 			signatureAgent: directory,
-			endpointResolver: { resolveEndpoint: async () => peer.url },
+			endpointResolver: endpointAt(peer.url),
 		});
 		await account.getAccountStatus({ exchange: peer.host });
 		expect(peer.requests).toHaveLength(1);

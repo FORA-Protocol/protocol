@@ -1,6 +1,11 @@
 // The collaborators and row types the request-signature and signed-URL replays share.
 
-import { appendSignature, type SignedRequest, signRequest } from "@fora-protocol/sdk-l1/core/sign-request";
+import {
+	appendSignature,
+	type SignedRequest,
+	type SignRequestOptions,
+	signRequest,
+} from "@fora-protocol/sdk-l1/core/sign-request";
 import type { OutboundInit, OutboundSend } from "@fora-protocol/sdk-l1/core/signing-transport";
 import { type MultisigVerifyHeaders, verifyMultisigRequestServer } from "../../core/verify-multisig-request.ts";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../../core/verify-request.ts";
@@ -158,6 +163,26 @@ export type MultisigChainVector = SignedHeaderColumns & {
 	/** accepted or refused:<token>. */
 	outcome: string;
 };
+
+/** The sign options of one hop of `v`: the vector's request, signed as the hop. */
+export function hopRequest(v: MultisigChainVector, hop: MultisigHop) {
+	return {
+		method: v.method,
+		url: v.url,
+		body: hexToBytes(v.body_hex),
+		authorization: v.authorization,
+		signatureAgent: hop.directory,
+		keyid: hop.keyid,
+		created: v.created,
+		expires: v.expires,
+	};
+}
+
+/** What the L1 signer is asked for hop `hop` of `v`, under `nonce`: the hop's request, and whether it covers
+ * the signature before it. */
+export function hopOptions(v: MultisigChainVector, hop: MultisigHop, nonce: string): SignRequestOptions {
+	return { ...hopRequest(v, hop), nonce, coverPrevious: hop.cover_previous ?? false };
+}
 
 /** One call a capturing send was handed. */
 export type Captured = { url: string; init: OutboundInit };

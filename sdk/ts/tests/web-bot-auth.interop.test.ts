@@ -24,7 +24,7 @@ import { signInbound } from "../core/sign.ts";
 import { contentDigest, signRequest } from "../core/sign-request.ts";
 import { newNonce } from "../core/signing-transport.ts";
 import { verifyRequestServer } from "../core/verify-request.ts";
-import { encodeBase64Url } from "../src/base64url.ts";
+import { encodeBase64Url, utf8Bytes } from "../src/base64url.ts";
 import { EXCHANGE_URL } from "./harness/client.ts";
 import { namedCases } from "./harness/corpus.ts";
 import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
@@ -34,7 +34,7 @@ import { expect, type Keys, test } from "./harness/test.ts";
 
 const URL_ = `${EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources`;
 const CREATED = 1_790_812_801;
-const BODY = new TextEncoder().encode('{"q":1}') as Uint8Array<ArrayBuffer>;
+const BODY = utf8Bytes('{"q":1}');
 
 /** A named key, its private JWK for web-bot-auth's signer, and its thumbprint keyid. */
 async function agentKey(keys: Keys): Promise<{ keyPair: CryptoKeyPair; jwk: JsonWebKey; keyid: string }> {

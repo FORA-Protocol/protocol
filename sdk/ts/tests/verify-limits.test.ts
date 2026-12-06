@@ -10,6 +10,7 @@ import acceptVectors from "../../go/helpers/testdata/verify-request-accept-vecto
 import negVectors from "../../go/helpers/testdata/verify-request-neg-vectors.json";
 import { signRequest } from "../core/sign-request.ts";
 import { type ReplayStore, verifyRequestServer } from "../core/verify-request.ts";
+import { utf8Bytes } from "../src/base64url.ts";
 import type { Agent } from "./harness/agent.ts";
 import { NOT_A_BOUND } from "./harness/bounds.ts";
 import type { NewClock } from "./harness/clocks.ts";
@@ -25,7 +26,7 @@ import { expect, test } from "./harness/test.ts";
 import { viewAs } from "./harness/view.ts";
 
 const URL_ = "https://exchange.test/fora.v1.ExchangeService/ExecuteTransaction";
-const BODY = new TextEncoder().encode('{"ver":"1.0"}') as Uint8Array<ArrayBuffer>;
+const BODY = utf8Bytes('{"ver":"1.0"}');
 const DAY = 24 * 60 * 60;
 const T = 1_700_000_000;
 const acceptDoc = acceptVectors as { vectors: (VerifyRequestRow & { name: string; outcome?: string })[] };

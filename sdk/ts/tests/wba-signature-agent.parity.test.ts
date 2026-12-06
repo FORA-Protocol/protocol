@@ -24,6 +24,7 @@ import { parseSignatureHeaders } from "../core/multisig-parse.ts";
 import { createSigningTransport } from "../core/signing-transport.ts";
 import { verifyRequestServer } from "../core/verify-request.ts";
 import { signatureDirectory, WebBotAuthError } from "../core/wba.ts";
+import { utf8Bytes } from "../src/base64url.ts";
 import type { Agent } from "./harness/agent.ts";
 import type { NewClock } from "./harness/clocks.ts";
 import { rowRefusal } from "./harness/corpus.ts";
@@ -132,7 +133,7 @@ async function replaySigner(v: SignerRow, observe: Observe, agent: Agent, clock:
 		signatureAgent: v.configured,
 		window: () => SIGNER_WINDOW,
 	});
-	const body = new TextEncoder().encode("{}") as Uint8Array<ArrayBuffer>;
+	const body = utf8Bytes("{}");
 	const refusal = rowRefusal(v.outcome);
 	let thrown: unknown;
 	try {

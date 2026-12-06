@@ -1,7 +1,7 @@
 // The parts of a request signature: the options, the covered components, the signature base and the
 // digest, shared by the signer in sign-request.ts and the appender in sign-append.ts.
 
-import { stdBase64 } from "../src/base64url.ts";
+import { stdBase64, utf8Bytes } from "../src/base64url.ts";
 import { opaqueUrl } from "../src/opaque-url.ts";
 import { WBATag } from "../src/wire.ts";
 import { parseDictionary, serializeBareItem, serializeMember } from "./sfv.ts";
@@ -170,7 +170,7 @@ export function requestComponentValue(req: RequestComponents): (c: CoveredCompon
 			case "@target-uri":
 				return opaqueUrl(req.url);
 			case "@authority":
-				return new URL(opaqueUrl(req.url)).host.toLowerCase();
+				return requestAuthority(req.url);
 		}
 		if (name.startsWith("@")) throw new ComponentUnavailable(`unsupported derived component ${c.name}`);
 		const v = req.header(name);
@@ -189,6 +189,13 @@ function memberValue(req: RequestComponents, c: CoveredComponent): string {
 	const member = parseDictionary(raw)?.get(p.value);
 	if (member === undefined) throw new ComponentUnavailable(`${c.name} has no member "${p.value}"`);
 	return serializeMember(member);
+}
+
+/** The RFC 9421 @authority of a request to `url`: the host, lowercased, with the port only
+ * when it is not the scheme's default (the WHATWG URL host already omits it), and an IPv6
+ * literal in brackets. */
+export function requestAuthority(url: string): string {
+	return new URL(opaqueUrl(url)).host.toLowerCase();
 }
 
 /** headerLookup answers a header from a plain lowercase-keyed record. */
@@ -244,7 +251,7 @@ export function checkSignOptions(opts: SignRequestOptions, label: string): void 
 }
 
 export async function ed25519Sign(privKey: CryptoKey, base: string): Promise<string> {
-	const sig = await crypto.subtle.sign("Ed25519", privKey, new TextEncoder().encode(base));
+	const sig = await crypto.subtle.sign("Ed25519", privKey, utf8Bytes(base));
 	return stdBase64(new Uint8Array(sig));
 }
 

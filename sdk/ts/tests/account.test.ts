@@ -11,7 +11,7 @@ import { invalidHost } from "../src/host-ref.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
-import { callError, EXCHANGE_URL, EXCHANGE_WITH_PATH, TERMS_DIGEST } from "./harness/client.ts";
+import { callError, EXCHANGE_URL, EXCHANGE_WITH_PATH, endpointAt, TERMS_DIGEST } from "./harness/client.ts";
 import { expect, type Fixtures, test } from "./harness/test.ts";
 
 /** The fixtures a client test builds its account client from. */
@@ -70,7 +70,7 @@ function accountClient(
 ) {
 	peer.answer(Answer.json(answer, status));
 	const account = client(peer, {
-		endpointResolver: { resolveEndpoint: async () => peer.url },
+		endpointResolver: endpointAt(peer.url),
 		registrationRequirements: {
 			resolveRegistrationRequirements: async () => {
 				if (typeof reqs === "function") return reqs();

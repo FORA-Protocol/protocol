@@ -22,6 +22,7 @@ import acceptVerifyVectors from "../../go/helpers/testdata/verify-request-accept
 import negVerifyVectors from "../../go/helpers/testdata/verify-request-neg-vectors.json";
 import { signRequest } from "../core/sign-request.ts";
 import { type RejectReason, type VerifyRequestHeaders, verifyRequestServer } from "../core/verify-request.ts";
+import { utf8Bytes } from "../src/base64url.ts";
 import { AGENT_DIRECTORY, AGENT_KEY_ID } from "./harness/agent.ts";
 import { BROKER_URL } from "./harness/client.ts";
 import type { NewClock } from "./harness/clocks.ts";
@@ -66,7 +67,7 @@ const acceptDoc = acceptVerifyVectors as { vectors: VerifyVector[] };
 const negDoc = negVerifyVectors as { vectors: VerifyVector[] };
 
 async function liveSigned(keys: Keys, created: number, expires: number) {
-	const body = new TextEncoder().encode('{"uri":"https://cdn.example/live"}') as Uint8Array<ArrayBuffer>;
+	const body = utf8Bytes('{"uri":"https://cdn.example/live"}');
 	const signed = await signRequest((await keys.fromSeed(LIVE_SEED)).private, {
 		method: "POST",
 		url: LIVE_URL,
