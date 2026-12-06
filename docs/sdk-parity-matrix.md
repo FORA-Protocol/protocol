@@ -600,7 +600,7 @@ Go renders each corpus the registry `sdk/parity/corpora.json` lists, except the 
 | `sdk/go/resolvers/testdata/license-digest-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/offer-key-clamp-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/resolver-default-vectors.json` | ✅ | ✅ | ✅ |
-| `sdk/go/resolvers/testdata/revocation-evaluation-vectors.json` | ✅ | ❌ | ❌ |
+| `sdk/go/resolvers/testdata/revocation-evaluation-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/revocation-membership-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/ssrf-address-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/ssrf-hostset-vectors.json` | ✅ | ✅ | ✅ |

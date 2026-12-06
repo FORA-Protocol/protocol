@@ -88,28 +88,3 @@ func (c *recordingCatalog) hitCount() int {
 	defer c.mu.Unlock()
 	return c.hits
 }
-
-// strictCatalog refuses a push carrying no entries with a typed catalog rejection,
-// the refusal a malformed push earns at an Exchange.
-type strictCatalog struct {
-	forav1connect.UnimplementedCatalogServiceHandler
-	hits int
-}
-
-func (c *strictCatalog) PushResources(
-	ctx context.Context, req *connectrpc.Request[forav1.PushResourcesRequest],
-) (*connectrpc.Response[forav1.PushResourcesResponse], error) {
-	c.hits++
-	if helpers.FromContext(ctx) == nil {
-		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
-	}
-	if len(req.Msg.GetEntries()) == 0 {
-		return nil, foraserver.AttachDetail(
-			connectrpc.NewError(connectrpc.CodeInvalidArgument, errors.New("no entries")),
-			helpers.CatalogRejectionDetail("fora.v1.CatalogService", "a push carries at least one entry",
-				forav1.CatalogRejectionReason_CATALOG_REJECTION_REASON_MALFORMED_ENTRY))
-	}
-	return connectrpc.NewResponse(&forav1.PushResourcesResponse{
-		Ver: helpers.ProtocolVersion, Accepted: int32(len(req.Msg.GetEntries())),
-	}), nil
-}
