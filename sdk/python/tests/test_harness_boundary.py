@@ -61,3 +61,31 @@ def test_no_test_module_patches_the_environment() -> None:
     ]
 
     assert patches == [], "a test sets the environment; the harness does: " + "; ".join(patches)
+
+
+def _names_the_resolver(node: ast.expr) -> bool:
+    """Whether a patching call's argument names the platform resolver."""
+    if isinstance(node, ast.Name):
+        return node.id == "socket"
+    return isinstance(node, ast.Constant) and (
+        str(node.value).startswith("socket.") or "getaddrinfo" in str(node.value)
+    )
+
+
+def test_no_test_module_patches_the_resolver() -> None:
+    modules = sorted(p for p in _TESTS.rglob("*.py") if "__pycache__" not in p.parts)
+    assert _TESTS / "harness" / "dns.py" in modules, "the test tree was not found"
+
+    patches = [
+        f"{path.relative_to(_TESTS)}:{node.lineno}"
+        for path in modules
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in ("setattr", "delattr")
+        and any(map(_names_the_resolver, node.args[:2]))
+    ]
+
+    assert patches == [], "a test patches the resolver; take a name of `dns_name`: " + "; ".join(
+        patches
+    )

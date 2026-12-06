@@ -14,6 +14,7 @@ src = [".."]
 "socketserver".msg = "Serve a peer with the `peer` fixture."
 "socket.socket".msg = "Serve a peer with `peer`; a target that must see no connection is `blocked`."
 "socket.create_server".msg = "Serve a peer with `peer`; a target that must see no connection is `blocked`."
+"socket.getaddrinfo".msg = "Names resolve through the platform resolver; take an answer from `dns_name`."
 "ssl.SSLContext".msg = "A peer's trust is `peer.trust`."
 "ssl.create_default_context".msg = "A peer's trust is `peer.trust`."
 "httpx.Client".msg = "The SDK builds its client: the `client` fixture, or `own_client` for a supplied one."
