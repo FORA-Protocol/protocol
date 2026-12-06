@@ -16,6 +16,7 @@ import { fetchManifest, manifestURL } from "./documents.ts";
 import { DirectoryUnavailable, EndpointRefused, ManifestVersionRefused, NoEndpoint } from "./errors.ts";
 import { type FetchLike, fetchStrict } from "./fetch.ts";
 import { ed25519KeysFromJwks } from "./jwks.ts";
+import { SingleFlight } from "./single-flight.ts";
 
 /** Options for the well-known fetching resolvers. `now` is epoch-ms; tests inject
  * it for deterministic TTL expiry. `fetch` is required here. The Node entry's
@@ -72,7 +73,7 @@ abstract class WellKnownResolver {
 class KeyResolverImpl extends WellKnownResolver implements WellKnownKeyResolver {
 	private cache = new Map<string, Uint8Array>();
 	private cacheExp = 0;
-	private inflight: Promise<void> | undefined;
+	private readonly refreshing = new SingleFlight<string, void>();
 
 	constructor(
 		private readonly url: string,
@@ -96,13 +97,7 @@ class KeyResolverImpl extends WellKnownResolver implements WellKnownKeyResolver 
 
 	private async refresh(): Promise<void> {
 		if (this.now() <= this.cacheExp) return; // another refresh won the race
-		if (this.inflight) return this.inflight;
-		this.inflight = this.doRefresh();
-		try {
-			await this.inflight;
-		} finally {
-			this.inflight = undefined;
-		}
+		await this.refreshing.run("", () => this.doRefresh());
 	}
 
 	private async doRefresh(): Promise<void> {
@@ -125,7 +120,7 @@ interface EndpointEntry {
 
 class EndpointResolverImpl extends WellKnownResolver implements WellKnownEndpointResolver {
 	private readonly cache = new Map<string, EndpointEntry>();
-	private readonly flight = new Map<string, Promise<string>>();
+	private readonly flight = new SingleFlight<string, string>();
 
 	async resolveEndpoint(host: string): Promise<string> {
 		// Checked BEFORE the allow overlay and before the cache. The fetch URL is
@@ -148,16 +143,7 @@ class EndpointResolverImpl extends WellKnownResolver implements WellKnownEndpoin
 		if (this.allow && !this.allow(host)) throw new NoEndpoint(`host ${host} not allowed`);
 		const hit = this.cached(host);
 		if (hit !== undefined) return hit;
-		let flight = this.flight.get(host);
-		if (!flight) {
-			flight = this.fetchEndpoint(host);
-			this.flight.set(host, flight);
-		}
-		try {
-			return await flight;
-		} finally {
-			this.flight.delete(host);
-		}
+		return this.flight.run(host, () => this.fetchEndpoint(host));
 	}
 
 	private cached(host: string): string | undefined {

@@ -31,6 +31,7 @@ import { parseDirectoryRef } from "./directory-ref.ts";
 import { fetchWBAFile, WBA_DIRECTORY_PATH } from "./documents.ts";
 import { DirectoryUnavailable } from "./errors.ts";
 import type { FetchLike } from "./fetch.ts";
+import { SingleFlight } from "./single-flight.ts";
 import { activeEd25519KeyWithExpiryScreened } from "./wba-keys.ts";
 import { RevocationBook } from "./wba-revocation.ts";
 
@@ -78,7 +79,7 @@ class CachedOfferKeyResolverImpl implements OfferKeyResolver {
 	private readonly now: () => number;
 	private readonly book: RevocationBook;
 	private readonly cache = new Map<string, OfferKeyEntry>();
-	private readonly flight = new Map<string, Promise<Uint8Array<ArrayBuffer> | undefined>>();
+	private readonly flight = new SingleFlight<string, Uint8Array<ArrayBuffer> | undefined>();
 
 	constructor(opts: CachedOfferKeyResolverOptions) {
 		// A missing transport is a programmer error, surfaced at CONSTRUCTION — never a
@@ -97,16 +98,7 @@ class CachedOfferKeyResolverImpl implements OfferKeyResolver {
 	async resolve(exchange: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
 		const hit = this.cached(exchange);
 		if (hit !== undefined) return hit;
-		let flight = this.flight.get(exchange);
-		if (!flight) {
-			flight = this.fetchAndSelect(exchange);
-			this.flight.set(exchange, flight);
-		}
-		try {
-			return await flight;
-		} finally {
-			this.flight.delete(exchange);
-		}
+		return this.flight.run(exchange, () => this.fetchAndSelect(exchange));
 	}
 
 	private cached(exchange: string): Uint8Array<ArrayBuffer> | undefined {
