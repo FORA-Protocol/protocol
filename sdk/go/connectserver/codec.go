@@ -50,29 +50,37 @@ type emitUnpopulatedJSONCodec struct{ name string }
 
 func (c *emitUnpopulatedJSONCodec) Name() string { return c.name }
 
+// emitUnpopulatedJSON is the marshaling both Marshal and MarshalAppend apply.
+var emitUnpopulatedJSON = protojson.MarshalOptions{EmitUnpopulated: true, UseProtoNames: true}
+
 func (c *emitUnpopulatedJSONCodec) Marshal(message any) ([]byte, error) {
-	pm, ok := message.(proto.Message)
-	if !ok {
-		return nil, fmt.Errorf("emit-unpopulated json codec: %T is not proto.Message", message)
-	}
-	return protojson.MarshalOptions{EmitUnpopulated: true, UseProtoNames: true}.Marshal(pm)
+	return c.MarshalAppend(nil, message)
 }
 
 func (c *emitUnpopulatedJSONCodec) MarshalAppend(dst []byte, message any) ([]byte, error) {
-	pm, ok := message.(proto.Message)
-	if !ok {
-		return nil, fmt.Errorf("emit-unpopulated json codec: %T is not proto.Message", message)
+	pm, err := protoMessage(message)
+	if err != nil {
+		return nil, err
 	}
-	return protojson.MarshalOptions{EmitUnpopulated: true, UseProtoNames: true}.MarshalAppend(dst, pm)
+	return emitUnpopulatedJSON.MarshalAppend(dst, pm)
 }
 
 func (c *emitUnpopulatedJSONCodec) Unmarshal(binary []byte, message any) error {
-	pm, ok := message.(proto.Message)
-	if !ok {
-		return fmt.Errorf("emit-unpopulated json codec: %T is not proto.Message", message)
+	pm, err := protoMessage(message)
+	if err != nil {
+		return err
 	}
 	if len(binary) == 0 {
 		return errors.New("zero-length payload is not a valid JSON object")
 	}
 	return protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(binary, pm)
+}
+
+// protoMessage is message as the protobuf message the codec works on.
+func protoMessage(message any) (proto.Message, error) {
+	pm, ok := message.(proto.Message)
+	if !ok {
+		return nil, fmt.Errorf("emit-unpopulated json codec: %T is not proto.Message", message)
+	}
+	return pm, nil
 }

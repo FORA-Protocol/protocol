@@ -136,22 +136,7 @@ func WithInterceptors(is ...connectrpc.Interceptor) ClientOption {
 // The message is cloned here, so a later mutation by the caller cannot reach a
 // request already in flight.
 func WithRequester(r *forav1.Requester) ClientOption {
-	return func(c *clientConfig) {
-		if r == nil {
-			c.requester = nil
-			return
-		}
-		cloned, ok := proto.Clone(r).(*forav1.Requester)
-		if !ok {
-			// Unreachable for a concrete message, but the fallback must be
-			// nil rather than whatever was configured before: keeping a stale
-			// identity would send one agent's requester on another's behalf,
-			// where nil fails closed into "no requester configured".
-			c.requester = nil
-			return
-		}
-		c.requester = cloned
-	}
+	return func(c *clientConfig) { c.requester = proto.CloneOf(r) }
 }
 
 // WithAgentKey injects the PUBLIC half of the key WithSigner signs with. A

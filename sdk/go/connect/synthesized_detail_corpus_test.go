@@ -65,6 +65,25 @@ func TestSynthesizedDetailCorpus_CarriesBothMemberShapes(t *testing.T) {
 	}
 }
 
+// assertAgreesWithTable checks one edge row against the token table, and reports
+// whether the table maps its token.
+func assertAgreesWithTable(t *testing.T, v edgeRefusalVector) bool {
+	t.Helper()
+	reason, mapped := helpers.RetrievalAuthFailureReasonFromToken(v.ReasonToken)
+	switch {
+	case mapped && v.ReasonEnum != reason.String():
+		t.Errorf("%s: recorded %q, table names %q", v.Name, v.ReasonEnum, reason)
+	case mapped && v.ReasonField != "retrieval_auth_failure":
+		t.Errorf("%s: a mapped token recorded reason field %q", v.Name, v.ReasonField)
+	case mapped && v.Domain == "":
+		t.Errorf("%s: a mapped token recorded no failing surface", v.Name)
+	case !mapped && (v.ReasonEnum != "" || v.Domain != ""):
+		t.Errorf("%s: %q is not in the token table, so no detail may be recorded for it",
+			v.Name, v.ReasonToken)
+	}
+	return mapped
+}
+
 // A recorded reason is the one the SDK's own token table names, and a row recorded as
 // untyped is one the table deliberately does not name. Read against the table rather than
 // restated, so a token that gains or loses a mapping cannot leave the corpus asserting the
@@ -74,19 +93,7 @@ func TestSynthesizedDetailCorpus_EdgeRowsAgreeWithTheTokenTable(t *testing.T) {
 
 	var typed int
 	for _, v := range edge {
-		reason, mapped := helpers.RetrievalAuthFailureReasonFromToken(v.ReasonToken)
-		switch {
-		case mapped && v.ReasonEnum != reason.String():
-			t.Errorf("%s: recorded %q, table names %q", v.Name, v.ReasonEnum, reason)
-		case mapped && v.ReasonField != "retrieval_auth_failure":
-			t.Errorf("%s: a mapped token recorded reason field %q", v.Name, v.ReasonField)
-		case mapped && v.Domain == "":
-			t.Errorf("%s: a mapped token recorded no failing surface", v.Name)
-		case !mapped && (v.ReasonEnum != "" || v.Domain != ""):
-			t.Errorf("%s: %q is not in the token table, so no detail may be recorded for it",
-				v.Name, v.ReasonToken)
-		}
-		if mapped {
+		if assertAgreesWithTable(t, v) {
 			typed++
 		}
 	}

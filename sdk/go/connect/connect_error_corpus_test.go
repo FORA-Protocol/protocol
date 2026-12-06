@@ -59,46 +59,57 @@ func TestConnectErrorCorpusReplay(t *testing.T) {
 			// this column exists for: its envelope has a `message` of its own and the
 			// client must still report none.
 			callErr := clientFailureServing(t, v)
-			if got := callErr.PeerMessage; got != v.PeerMessage {
-				t.Errorf("peer message = %q, want %q", got, v.PeerMessage)
-			}
-			// The Connect code of the peer's answer, as its own field — every row,
-			// the derived ones included, because the code rides on the envelope and
-			// not on the detail.
-			if got := callErr.Code.String(); got != v.Code {
-				t.Errorf("code = %q, want %q", got, v.Code)
-			}
-			// The status of the answer rides beside the code, every row, as the Python
-			// and TypeScript replays assert it.
-			if callErr.Status != v.HTTPStatus {
-				t.Errorf("status = %d, want %d", callErr.Status, v.HTTPStatus)
-			}
+			assertAnswer(t, v, callErr)
 			assertStrictRead(t, v, callErr)
-			if !ok {
-				return
-			}
-			if got := detail.GetDomain(); got != v.Expect.Domain {
-				t.Errorf("domain = %q, want %q", got, v.Expect.Domain)
-			}
-			if got := detail.GetMessage(); got != v.Expect.Message {
-				t.Errorf("message = %q, want %q", got, v.Expect.Message)
-			}
-			for k, want := range v.Expect.Metadata {
-				if got := detail.GetMetadata()[k]; got != want {
-					t.Errorf("metadata[%q] = %q, want %q", k, got, want)
-				}
-			}
-			field, enum := reasonProjection(detail)
-			if field != v.Expect.ReasonFrom || enum != v.Expect.ReasonEnum {
-				t.Errorf("reason = (%q, %q), want (%q, %q)",
-					field, enum, v.Expect.ReasonFrom, v.Expect.ReasonEnum)
-			}
-			// The whole detail, not only the projection: a nested member lost on the way
-			// (field_errors, a metadata entry) fails here.
-			if got := protoJSONOf(detail); !reflect.DeepEqual(got, v.Expect.Detail) {
-				t.Errorf("detail = %v, want %v", got, v.Expect.Detail)
+			if ok {
+				assertDetail(t, v, detail)
 			}
 		})
+	}
+}
+
+// assertAnswer checks what the client's own failure holds of the peer's answer.
+func assertAnswer(t *testing.T, v connectErrorVector, callErr *foraconnect.CallError) {
+	t.Helper()
+	if got := callErr.PeerMessage; got != v.PeerMessage {
+		t.Errorf("peer message = %q, want %q", got, v.PeerMessage)
+	}
+	// The Connect code of the peer's answer, as its own field — every row,
+	// the derived ones included, because the code rides on the envelope and
+	// not on the detail.
+	if got := callErr.Code.String(); got != v.Code {
+		t.Errorf("code = %q, want %q", got, v.Code)
+	}
+	// The status of the answer rides beside the code, every row, as the Python
+	// and TypeScript replays assert it.
+	if callErr.Status != v.HTTPStatus {
+		t.Errorf("status = %d, want %d", callErr.Status, v.HTTPStatus)
+	}
+}
+
+// assertDetail checks the typed detail of a row that carries one.
+func assertDetail(t *testing.T, v connectErrorVector, detail *forav1.ErrorDetail) {
+	t.Helper()
+	if got := detail.GetDomain(); got != v.Expect.Domain {
+		t.Errorf("domain = %q, want %q", got, v.Expect.Domain)
+	}
+	if got := detail.GetMessage(); got != v.Expect.Message {
+		t.Errorf("message = %q, want %q", got, v.Expect.Message)
+	}
+	for k, want := range v.Expect.Metadata {
+		if got := detail.GetMetadata()[k]; got != want {
+			t.Errorf("metadata[%q] = %q, want %q", k, got, want)
+		}
+	}
+	field, enum := reasonProjection(detail)
+	if field != v.Expect.ReasonFrom || enum != v.Expect.ReasonEnum {
+		t.Errorf("reason = (%q, %q), want (%q, %q)",
+			field, enum, v.Expect.ReasonFrom, v.Expect.ReasonEnum)
+	}
+	// The whole detail, not only the projection: a nested member lost on the way
+	// (field_errors, a metadata entry) fails here.
+	if got := protoJSONOf(detail); !reflect.DeepEqual(got, v.Expect.Detail) {
+		t.Errorf("detail = %v, want %v", got, v.Expect.Detail)
 	}
 }
 

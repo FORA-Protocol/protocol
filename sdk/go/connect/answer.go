@@ -91,9 +91,7 @@ func peerAnswer(err error) (*answeredError, bool) {
 
 // answerInterceptor is the outermost client interceptor: it opens the holder the
 // transport writes into, and marks a failure the peer answered.
-type answerInterceptor struct{}
-
-func (answerInterceptor) WrapUnary(next connectrpc.UnaryFunc) connectrpc.UnaryFunc {
+var answerInterceptor = connectrpc.UnaryInterceptorFunc(func(next connectrpc.UnaryFunc) connectrpc.UnaryFunc {
 	return func(ctx context.Context, req connectrpc.AnyRequest) (connectrpc.AnyResponse, error) {
 		holder := &answerHolder{}
 		resp, err := next(context.WithValue(ctx, answerKey{}, holder), req)
@@ -108,15 +106,7 @@ func (answerInterceptor) WrapUnary(next connectrpc.UnaryFunc) connectrpc.UnaryFu
 		}
 		return resp, err
 	}
-}
-
-func (answerInterceptor) WrapStreamingClient(next connectrpc.StreamingClientFunc) connectrpc.StreamingClientFunc {
-	return next
-}
-
-func (answerInterceptor) WrapStreamingHandler(next connectrpc.StreamingHandlerFunc) connectrpc.StreamingHandlerFunc {
-	return next
-}
+})
 
 // answerRecorder is the outermost RoundTripper on every signed leg: it records the
 // answer that came back into the call's holder, and, under strict decoding, the

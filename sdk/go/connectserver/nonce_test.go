@@ -70,37 +70,57 @@ func send(t *testing.T, peer *harness.Peer, rt harness.Sender, s harness.Request
 	return reply.Status
 }
 
-func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {
+// nonceScene is a verifying server that has accepted two identical requests signed
+// under one frozen window.
+type nonceScene struct {
+	srv           *harness.Peer
+	rejects       *rejectRecorder
+	agent, broker helpers.Signer
+	window        core.Window
+	first, second harness.Request
+}
+
+func newNonceScene(t *testing.T) *nonceScene {
+	t.Helper()
 	agentKey, brokerKey := harness.Key(t, "nonce-agent"), harness.Key(t, "nonce-broker")
 	agent, agentKeyID := stack.Signer(t, agentKey)
 	broker, brokerKeyID := stack.Signer(t, brokerKey)
-	agentPub, brokerPub := agentKey.Public, brokerKey.Public
-	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{agentKeyID: agentPub, brokerKeyID: brokerPub})
-	rejects := &rejectRecorder{}
-	srv := serveHandler(t, &echoExchange{}, resolver, newCountingReplayStore(),
+	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{
+		agentKeyID: agentKey.Public, brokerKeyID: brokerKey.Public,
+	})
+	scene := &nonceScene{rejects: &rejectRecorder{}, agent: agent, broker: broker}
+	scene.srv = serveHandler(t, &echoExchange{}, resolver, newCountingReplayStore(),
 		foraserver.WithMaxSignatureAge(5*time.Minute),
-		foraserver.WithOnReject(rejects.observe))
+		foraserver.WithOnReject(scene.rejects.observe))
 
 	// One clock reading for every signature, so created and expires are the
 	// same on both requests: the collision condition. The server checks
 	// freshness against the wall clock, so the reading must be a real instant.
 	now := harness.Wall()
-	window := core.ClockWindow(func() time.Time { return now }, 5*time.Minute)
-	client := foraconnect.NewClient(srv.URL, foraconnect.WithRootCAs(srv.Trust),
+	scene.window = core.ClockWindow(func() time.Time { return now }, 5*time.Minute)
+	client := foraconnect.NewClient(scene.srv.URL, foraconnect.WithRootCAs(scene.srv.Trust),
 		foraconnect.WithSigner(agent), foraconnect.WithSignatureAgent(harness.AgentDirectory),
-		foraconnect.WithSignWindow(window))
+		foraconnect.WithSignWindow(scene.window))
 
 	for i := range 2 {
 		if _, err := client.Discover(context.Background(), &forav1.ResourceQuery{}); err != nil {
 			t.Fatalf("identical request %d refused: %v", i+1, err)
 		}
 	}
-	sent := srv.Requests()
+	sent := scene.srv.Requests()
 	if len(sent) != 2 {
 		t.Fatalf("the server received %d requests, want the 2 just sent", len(sent))
 	}
-	first, second := sent[0], sent[1]
+	scene.first, scene.second = sent[0], sent[1]
+	return scene
+}
 
+// stripNonce removes the nonce parameter from a Signature-Input value.
+func stripNonce(s string) string { return nonceParam.ReplaceAllString(s, "") }
+
+// assertDistinctNonces checks that the two requests differ in their nonce alone.
+func assertDistinctNonces(t *testing.T, first, second harness.Request) {
+	t.Helper()
 	nonce1 := nonceParam.FindStringSubmatch(first.Get("Signature-Input"))
 	nonce2 := nonceParam.FindStringSubmatch(second.Get("Signature-Input"))
 	if nonce1 == nil || nonce2 == nil {
@@ -115,89 +135,87 @@ func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {
 	if first.Get("Signature") == second.Get("Signature") {
 		t.Fatal("two identical requests signed to the same bytes")
 	}
-	strip := func(s string) string { return nonceParam.ReplaceAllString(s, "") }
-	if strip(first.Get("Signature-Input")) != strip(second.Get("Signature-Input")) {
+	if stripNonce(first.Get("Signature-Input")) != stripNonce(second.Get("Signature-Input")) {
 		t.Fatalf(
 			"only the nonce may differ:\n%s\n%s",
 			first.Get("Signature-Input"),
 			second.Get("Signature-Input"),
 		)
 	}
+}
+
+// refusedAs sends request again, through rt and with edit applied, requires a 401 and
+// returns the error the server face rejected it with.
+func (s *nonceScene) refusedAs(
+	t *testing.T, rt harness.Sender, request harness.Request, edit func(http.Header),
+) error {
+	t.Helper()
+	if code := send(t, s.srv, rt, request, edit); code != http.StatusUnauthorized {
+		t.Fatalf("status %d, want 401", code)
+	}
+	return s.rejects.last(t)
+}
+
+// refusedAsTampered requires the second request, its Signature-Input rewritten, to
+// fail verification itself rather than the replay check.
+func (s *nonceScene) refusedAsTampered(t *testing.T, rewrite func(string) string) {
+	t.Helper()
+	err := s.refusedAs(t, nil, s.second, func(h http.Header) {
+		h.Set("Signature-Input", rewrite(h.Get("Signature-Input")))
+	})
+	if errors.Is(err, foraserver.ErrReplayed) {
+		t.Fatal("rejected as a replay; the signature itself must fail")
+	}
+}
+
+func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {
+	s := newNonceScene(t)
+	assertDistinctNonces(t, s.first, s.second)
 
 	t.Run("exact replay is rejected", func(t *testing.T) {
-		if code := send(t, srv, nil, first, nil); code != http.StatusUnauthorized {
-			t.Fatalf("status %d, want 401", code)
-		}
-		if err := rejects.last(t); !errors.Is(err, foraserver.ErrReplayed) {
+		if err := s.refusedAs(t, nil, s.first, nil); !errors.Is(err, foraserver.ErrReplayed) {
 			t.Fatalf("reject = %v, want ErrReplayed", err)
 		}
 	})
 
 	t.Run("changed nonce fails verification", func(t *testing.T) {
-		code := send(t, srv, nil, second, func(h http.Header) {
-			h.Set(
-				"Signature-Input",
-				nonceParam.ReplaceAllString(h.Get("Signature-Input"), `;nonce="AAAAAAAAAAAAAAAAAAAAAA"`),
-			)
+		s.refusedAsTampered(t, func(input string) string {
+			return nonceParam.ReplaceAllString(input, `;nonce="AAAAAAAAAAAAAAAAAAAAAA"`)
 		})
-		if code != http.StatusUnauthorized {
-			t.Fatalf("status %d, want 401", code)
-		}
-		if err := rejects.last(t); errors.Is(err, foraserver.ErrReplayed) {
-			t.Fatal("rejected as a replay; the signature itself must fail")
-		}
 	})
 
 	t.Run("removed nonce fails verification", func(t *testing.T) {
-		code := send(t, srv, nil, second, func(h http.Header) {
-			h.Set("Signature-Input", strip(h.Get("Signature-Input")))
-		})
-		if code != http.StatusUnauthorized {
-			t.Fatalf("status %d, want 401", code)
-		}
-		if err := rejects.last(t); errors.Is(err, foraserver.ErrReplayed) {
-			t.Fatal("rejected as a replay; the signature itself must fail")
-		}
+		s.refusedAsTampered(t, stripNonce)
 	})
 
 	t.Run("accepted sig1 cannot be replayed under a fresh sig2", func(t *testing.T) {
-		relay := core.NewSigningTransport(broker, harness.OwnTransport(t, srv.Target),
-			core.WithWindow(window), core.WithAppendSigner(), core.WithSignatureAgent("https://broker.example"))
-		if code := send(t, srv, relay, first, nil); code != http.StatusUnauthorized {
-			t.Fatalf("status %d, want 401", code)
-		}
-		if err := rejects.last(t); !errors.Is(err, foraserver.ErrReplayed) {
+		relay := core.NewSigningTransport(s.broker, harness.OwnTransport(t, s.srv.Target),
+			core.WithWindow(s.window), core.WithAppendSigner(), core.WithSignatureAgent("https://broker.example"))
+		if err := s.refusedAs(t, relay, s.first, nil); !errors.Is(err, foraserver.ErrReplayed) {
 			t.Fatalf("reject = %v, want ErrReplayed", err)
 		}
 	})
 
-	t.Run("legacy signature without nonce is accepted", func(t *testing.T) {
-		body := discoverBody(t)
-		req, err := http.NewRequestWithContext(
-			context.Background(),
-			http.MethodPost,
-			srv.URLFor(discoverProcedure),
-			bytes.NewReader(body),
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Content-Type", "application/json")
-		created, expires := window()
-		if err := helpers.SignRequest(
-			context.Background(),
-			req,
-			body,
-			agent,
-			helpers.SignOptions{Created: created, Expires: expires, SignatureAgent: harness.AgentDirectory},
-		); err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(req.Header.Get("Signature-Input"), "nonce") {
-			t.Fatal("a helper call without a nonce must not emit one")
-		}
-		if reply := srv.Do(t, req); reply.Status != http.StatusOK {
-			t.Fatalf("status %d, want 200", reply.Status)
-		}
-	})
+	t.Run("legacy signature without nonce is accepted", s.acceptsASignatureWithoutNonce)
+}
+
+func (s *nonceScene) acceptsASignatureWithoutNonce(t *testing.T) {
+	body := discoverBody(t)
+	req, err := http.NewRequestWithContext(
+		context.Background(), http.MethodPost, s.srv.URLFor(discoverProcedure), bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	created, expires := s.window()
+	opts := helpers.SignOptions{Created: created, Expires: expires, SignatureAgent: harness.AgentDirectory}
+	if err := helpers.SignRequest(context.Background(), req, body, s.agent, opts); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(req.Header.Get("Signature-Input"), "nonce") {
+		t.Fatal("a helper call without a nonce must not emit one")
+	}
+	if reply := s.srv.Do(t, req); reply.Status != http.StatusOK {
+		t.Fatalf("status %d, want 200", reply.Status)
+	}
 }

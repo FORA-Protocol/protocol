@@ -118,49 +118,51 @@ func TestARoundTripThatGetsNoAnswerLeavesNoRecord(t *testing.T) {
 
 func TestARoundTripRecordsOnlyWhatItReceived(t *testing.T) {
 	t.Parallel()
+	t.Run("a success", recordsASuccess)
+	t.Run("an error answer", recordsAnErrorAnswer)
+}
 
-	t.Run("a success", func(t *testing.T) {
-		t.Parallel()
-		peer := answeringPeer(t, harness.JSON(map[string]any{}))
-		req, holder, capture := afterAnEarlierAttempt(t, peer)
-		if _, err := roundTrip(t, peer, req); err != nil {
-			t.Fatal(err)
-		}
-		last := holder.last.Load()
-		if last == nil || last.status != http.StatusOK || last.header != nil {
-			t.Errorf("record = %+v, want status 200 and no header fields", last)
-		}
-		assertNoCapture(t, capture)
-	})
+func recordsASuccess(t *testing.T) {
+	t.Parallel()
+	peer := answeringPeer(t, harness.JSON(map[string]any{}))
+	req, holder, capture := afterAnEarlierAttempt(t, peer)
+	if _, err := roundTrip(t, peer, req); err != nil {
+		t.Fatal(err)
+	}
+	last := holder.last.Load()
+	if last == nil || last.status != http.StatusOK || last.header != nil {
+		t.Errorf("record = %+v, want status 200 and no header fields", last)
+	}
+	assertNoCapture(t, capture)
+}
 
-	t.Run("an error answer", func(t *testing.T) {
-		t.Parallel()
-		const envelope = `{"code":"unauthenticated","message":"the request is not signed"}`
-		peer := answeringPeer(t, harness.Bytes([]byte(envelope)).WithStatus(http.StatusUnauthorized).
-			WithHeader("Content-Type", "application/json").WithHeader("Accept-Signature", "sig1=()"))
-		req, holder, capture := afterAnEarlierAttempt(t, peer)
-		got, err := roundTrip(t, peer, req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		last := holder.last.Load()
-		if last == nil || last.status != http.StatusUnauthorized {
-			t.Fatalf("record = %+v, want status 401", last)
-		}
-		if v := last.header.Get("Retry-After"); v != "" {
-			t.Errorf("the record keeps the earlier attempt's Retry-After %q", v)
-		}
-		got.Header.Set("Accept-Signature", "changed after the round trip")
-		if v := last.header.Get("Accept-Signature"); v != "sig1=()" {
-			t.Errorf("Accept-Signature = %q; the record must hold a copy of the answer's fields", v)
-		}
-		if body, ok := capture.load(); !ok || string(body) != envelope {
-			t.Errorf("capture = %q (%v), want this answer's envelope", body, ok)
-		}
-		if body := readAll(t, got.Body); body != envelope {
-			t.Errorf("the body reads %q downstream, want it whole", body)
-		}
-	})
+func recordsAnErrorAnswer(t *testing.T) {
+	t.Parallel()
+	const envelope = `{"code":"unauthenticated","message":"the request is not signed"}`
+	peer := answeringPeer(t, harness.Bytes([]byte(envelope)).WithStatus(http.StatusUnauthorized).
+		WithHeader("Content-Type", "application/json").WithHeader("Accept-Signature", "sig1=()"))
+	req, holder, capture := afterAnEarlierAttempt(t, peer)
+	got, err := roundTrip(t, peer, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := holder.last.Load()
+	if last == nil || last.status != http.StatusUnauthorized {
+		t.Fatalf("record = %+v, want status 401", last)
+	}
+	if v := last.header.Get("Retry-After"); v != "" {
+		t.Errorf("the record keeps the earlier attempt's Retry-After %q", v)
+	}
+	got.Header.Set("Accept-Signature", "changed after the round trip")
+	if v := last.header.Get("Accept-Signature"); v != "sig1=()" {
+		t.Errorf("Accept-Signature = %q; the record must hold a copy of the answer's fields", v)
+	}
+	if body, ok := capture.load(); !ok || string(body) != envelope {
+		t.Errorf("capture = %q (%v), want this answer's envelope", body, ok)
+	}
+	if body := readAll(t, got.Body); body != envelope {
+		t.Errorf("the body reads %q downstream, want it whole", body)
+	}
 }
 
 // An error answer can arrive and still store no body: one past the read cap, one in a

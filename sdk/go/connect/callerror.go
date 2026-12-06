@@ -3,6 +3,7 @@ package connect
 import (
 	"errors"
 	"net/http"
+	"slices"
 
 	connectrpc "connectrpc.com/connect"
 
@@ -175,6 +176,27 @@ func malformed(op string, err error) *CallError {
 	return &CallError{Kind: CallMalformed, Op: op, Err: err}
 }
 
+// notSignable builds the refusal for a signature or proof that could not be produced.
+func notSignable(op string, err error) *CallError {
+	return &CallError{Kind: CallNotSignable, Op: op, Err: err}
+}
+
+// isAny reports whether err matches one of the targets.
+func isAny(err error, targets ...error) bool {
+	return slices.ContainsFunc(targets, func(target error) bool { return errors.Is(err, target) })
+}
+
+// withAnswer records on e the status and header fields of the peer's error answer
+// err came from, and reports whether there was one.
+func (e *CallError) withAnswer(err error) bool {
+	answered, ok := peerAnswer(err)
+	if ok {
+		e.Status = answered.status
+		e.Header = answered.header
+	}
+	return ok
+}
+
 // asCallError extracts a *CallError from err's chain.
 func asCallError(err error) (*CallError, bool) {
 	var cerr *CallError
@@ -228,10 +250,8 @@ func sendError(op string, err error) error {
 		out.Kind = CallRefused
 	}
 	out.Reason = cerr.Code().String()
-	if answered, ok := peerAnswer(err); ok {
+	if out.withAnswer(err) {
 		out.Code = cerr.Code()
-		out.Status = answered.status
-		out.Header = answered.header
 	}
 	if detail, ok := errorDetailFromConnect(cerr); ok {
 		out.Detail = detail
@@ -265,10 +285,7 @@ func localRefusal(op string, err error) *CallError {
 		}
 		// The status and header fields are the answer's, not the envelope's, so a
 		// refused envelope keeps them as the code is kept.
-		if answered, ok := peerAnswer(err); ok {
-			out.Status = answered.status
-			out.Header = answered.header
-		}
+		out.withAnswer(err)
 		return out
 	}
 	return nil
@@ -280,14 +297,8 @@ func localRefusal(op string, err error) *CallError {
 // unusable label or nonce, or a request whose Signature-Agent cannot take another
 // member. Each is a malformed call, never a peer that did not answer.
 func signingRefused(err error) bool {
-	for _, sentinel := range []error{
+	return isAny(err,
 		helpers.ErrSignatureAgentRequired, helpers.ErrSignatureAgentNotOrigin,
 		helpers.ErrSignatureAgentNotKeyDirectory, helpers.ErrSignatureLifetime,
-		helpers.ErrSignatureLabel, helpers.ErrSignatureAgentForm, helpers.ErrInvalidNonce,
-	} {
-		if errors.Is(err, sentinel) {
-			return true
-		}
-	}
-	return false
+		helpers.ErrSignatureLabel, helpers.ErrSignatureAgentForm, helpers.ErrInvalidNonce)
 }

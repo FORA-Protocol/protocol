@@ -230,7 +230,7 @@ func WithOnReject(fn func(*http.Request, error)) ServerOption {
 }
 
 func resolveServerConfig(opts []ServerOption) serverConfig {
-	cfg := serverConfig{replayTTL: replayTTL}
+	cfg := serverConfig{}
 	for _, o := range opts {
 		o(&cfg)
 	}

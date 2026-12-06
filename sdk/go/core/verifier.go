@@ -117,13 +117,11 @@ func (v Verifier) Sort(ctx context.Context, offers []*forav1.Offer) Result {
 		// The copy is what is checked and what a VerifiedOffer holds, so the caller's
 		// own offer can change afterwards without changing what was verified.
 		held := proto.CloneOf(off)
-		if v.mode == Off {
-			res.Verified = append(res.Verified, VerifiedOffer{offer: held})
-			continue
-		}
-		if err := v.check(ctx, held); err != nil {
-			res.Rejected = append(res.Rejected, RejectedOffer{Offer: off, Reason: err})
-			continue
+		if v.mode != Off {
+			if err := v.check(ctx, held); err != nil {
+				res.Rejected = append(res.Rejected, RejectedOffer{Offer: off, Reason: err})
+				continue
+			}
 		}
 		res.Verified = append(res.Verified, VerifiedOffer{offer: held})
 	}

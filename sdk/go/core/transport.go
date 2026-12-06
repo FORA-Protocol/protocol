@@ -1,18 +1,16 @@
 package core
 
 import (
-	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/httpbody"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/nonce"
 )
 
 // signWindow is the freshness TTL stamped on an outbound signature's
@@ -59,21 +57,6 @@ type signingTransport struct {
 	// predicate gates which requests are signed (WithSignPredicate). The
 	// default signs every bodied request — the pre-option compat contract.
 	predicate func(*http.Request) bool
-}
-
-// nonceBytes is the entropy per signature nonce: 64 bytes, 86 base64url
-// characters. 64 bytes is the length the Web Bot Auth test vectors use, and widely
-// deployed WBA verifiers refuse a nonce of any other length.
-const nonceBytes = 64
-
-// newNonce returns a fresh random nonce, base64url without padding. Since Go
-// 1.24 crypto/rand.Read never returns an error: on entropy failure it crashes
-// the process. That is the intended fail-closed behavior: a missing or
-// predictable nonce must never be sent.
-func newNonce() string {
-	b := make([]byte, nonceBytes)
-	_, _ = rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
 }
 
 // SigningOption customizes the signing transport built by NewSigningTransport.
@@ -229,14 +212,11 @@ func (t *signingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if (t.signer == nil && t.source == nil) || req.Body == nil || (t.predicate != nil && !t.predicate(req)) {
 		return t.base.RoundTrip(req)
 	}
-	body, err := io.ReadAll(req.Body)
+	body, err := httpbody.Read(req.Body)
 	if err != nil {
 		return nil, err
 	}
-	_ = req.Body.Close()
-	req.Body = io.NopCloser(bytes.NewReader(body))
-	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil }
-	req.ContentLength = int64(len(body))
+	httpbody.Set(req, body)
 	if req.Host == "" && req.URL != nil {
 		req.Host = req.URL.Host
 	}
@@ -275,7 +255,7 @@ func (t *signingTransport) sign(ctx context.Context, req *http.Request, body []b
 	}
 	created, expires := t.window()
 	opts := helpers.SignOptions{
-		Created: created, Expires: expires, Nonce: newNonce(),
+		Created: created, Expires: expires, Nonce: nonce.New(),
 		SignatureAgent: dir, CoverPrevious: t.coverPrevious,
 	}
 	if t.appendOnly || req.Header.Get("Signature") != "" {

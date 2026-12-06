@@ -73,7 +73,7 @@ func (c *recordingCatalog) RemoveResources(
 	defer unlock()
 	c.remove = req.Msg
 	return connectrpc.NewResponse(&forav1.RemoveResourcesResponse{
-		Ver: helpers.ProtocolVersion, Removed: int32(len(req.Msg.GetPaths())),
+		Ver: helpers.ProtocolVersion, Removed: int32(len(req.Msg.GetResources())),
 	}), nil
 }
 

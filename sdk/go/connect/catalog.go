@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	connectrpc "connectrpc.com/connect"
-
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -37,9 +35,8 @@ import (
 // same redirect refusal, the same request-id and validate interceptors, the
 // same read cap — so the faces cannot drift in how they sign or correlate.
 type CatalogClient struct {
-	rpc     forav1connect.CatalogServiceClient
-	baseURL string
-	raw     rawLeg
+	rpc  forav1connect.CatalogServiceClient
+	home rawTarget
 }
 
 // NewCatalogClient builds a CatalogClient against an Exchange's catalog endpoint.
@@ -60,9 +57,8 @@ func NewCatalogClient(baseURL string, opts ...ClientOption) *CatalogClient {
 	cfg := resolvedConfig(opts...)
 	httpClient, connectOpts, _ := plumbing(cfg)
 	return &CatalogClient{
-		rpc:     forav1connect.NewCatalogServiceClient(httpClient, baseURL, connectOpts...),
-		baseURL: baseURL,
-		raw:     newRawLeg(cfg, httpClient),
+		rpc:  forav1connect.NewCatalogServiceClient(httpClient, baseURL, connectOpts...),
+		home: newHomeTarget(cfg, httpClient, baseURL),
 	}
 }
 
@@ -89,32 +85,14 @@ func (c *CatalogClient) PushResources(
 	opts ...CallOption,
 ) (*forav1.PushResourcesResponse, error) {
 	const op = "push resources"
-	if cc := resolveCall(opts); cc.rawSet {
-		return rawCall[forav1.PushResourcesResponse](
-			ctx,
-			c.raw,
-			op,
-			c.baseURL,
-			forav1connect.CatalogServicePushResourcesProcedure,
-			cc.rawBody,
-		)
+	prepare := func(sent *forav1.PushResourcesRequest) error {
+		return stampAddressed(op, &sent.Ver, sent.GetExchange())
 	}
-	if req == nil {
-		return nil, malformed(op, errors.New("request is nil"))
-	}
-	sent, err := cloneRequest(req, op)
-	if err != nil {
-		return nil, err
-	}
-	stampVer(&sent.Ver)
-	if err := requireRecipient(op, sent.GetExchange()); err != nil {
-		return nil, err
-	}
-	resp, err := c.rpc.PushResources(ctx, connectrpc.NewRequest(sent))
-	if err != nil {
-		return nil, sendError(op, err)
-	}
-	return resp.Msg, nil
+	return sendConfigured(ctx, configuredCall[forav1.PushResourcesRequest, forav1.PushResourcesResponse]{
+		verb: newVerb(op, forav1connect.CatalogServicePushResourcesProcedure, prepare),
+		to:   c.home,
+		send: c.rpc.PushResources,
+	}, req, opts)
 }
 
 // RemoveResources removes the catalog entries the request's resources name, each
@@ -127,32 +105,14 @@ func (c *CatalogClient) RemoveResources(
 	opts ...CallOption,
 ) (*forav1.RemoveResourcesResponse, error) {
 	const op = "remove resources"
-	if cc := resolveCall(opts); cc.rawSet {
-		return rawCall[forav1.RemoveResourcesResponse](
-			ctx,
-			c.raw,
-			op,
-			c.baseURL,
-			forav1connect.CatalogServiceRemoveResourcesProcedure,
-			cc.rawBody,
-		)
+	prepare := func(sent *forav1.RemoveResourcesRequest) error {
+		return stampAddressed(op, &sent.Ver, sent.GetExchange())
 	}
-	if req == nil {
-		return nil, malformed(op, errors.New("request is nil"))
-	}
-	sent, err := cloneRequest(req, op)
-	if err != nil {
-		return nil, err
-	}
-	stampVer(&sent.Ver)
-	if err := requireRecipient(op, sent.GetExchange()); err != nil {
-		return nil, err
-	}
-	resp, err := c.rpc.RemoveResources(ctx, connectrpc.NewRequest(sent))
-	if err != nil {
-		return nil, sendError(op, err)
-	}
-	return resp.Msg, nil
+	return sendConfigured(ctx, configuredCall[forav1.RemoveResourcesRequest, forav1.RemoveResourcesResponse]{
+		verb: newVerb(op, forav1connect.CatalogServiceRemoveResourcesProcedure, prepare),
+		to:   c.home,
+		send: c.rpc.RemoveResources,
+	}, req, opts)
 }
 
 // RefreshCatalog asks the Exchange to refresh the tenant's catalog from its
@@ -163,41 +123,21 @@ func (c *CatalogClient) RefreshCatalog(
 	opts ...CallOption,
 ) (*forav1.RefreshCatalogResponse, error) {
 	const op = "refresh catalog"
-	if cc := resolveCall(opts); cc.rawSet {
-		return rawCall[forav1.RefreshCatalogResponse](
-			ctx,
-			c.raw,
-			op,
-			c.baseURL,
-			forav1connect.CatalogServiceRefreshCatalogProcedure,
-			cc.rawBody,
-		)
+	prepare := func(sent *forav1.RefreshCatalogRequest) error {
+		return stampAddressed(op, &sent.Ver, sent.GetExchange())
 	}
-	if req == nil {
-		return nil, malformed(op, errors.New("request is nil"))
-	}
-	sent, err := cloneRequest(req, op)
-	if err != nil {
-		return nil, err
-	}
-	stampVer(&sent.Ver)
-	if err := requireRecipient(op, sent.GetExchange()); err != nil {
-		return nil, err
-	}
-	resp, err := c.rpc.RefreshCatalog(ctx, connectrpc.NewRequest(sent))
-	if err != nil {
-		return nil, sendError(op, err)
-	}
-	return resp.Msg, nil
+	return sendConfigured(ctx, configuredCall[forav1.RefreshCatalogRequest, forav1.RefreshCatalogResponse]{
+		verb: newVerb(op, forav1connect.CatalogServiceRefreshCatalogProcedure, prepare),
+		to:   c.home,
+		send: c.rpc.RefreshCatalog,
+	}, req, opts)
 }
 
-// stampVer fills the protocol version only when the caller left it empty — the
-// envelope a catalog call carries, which is the discovery envelope minus the
-// requester: `ver` has a single owner, and the caller's own value is theirs.
-func stampVer(ver *string) {
-	if *ver == "" {
-		*ver = helpers.ProtocolVersion
-	}
+// stampAddressed is the preparation of a request that names its recipient: `ver`
+// filled when empty, and the recipient required.
+func stampAddressed(op string, ver *string, exchange string) error {
+	stampVer(ver)
+	return requireRecipient(op, exchange)
 }
 
 // requireRecipient refuses a request that names no recipient, or one whose

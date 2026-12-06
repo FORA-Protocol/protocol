@@ -1,12 +1,17 @@
 package connect
 
 import (
-	"fmt"
-
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"google.golang.org/protobuf/proto"
 )
+
+// stampVer fills the protocol version only when the caller left it empty: `ver` has a
+// single owner, and the caller's own value is theirs.
+func stampVer(ver *string) {
+	if *ver == "" {
+		*ver = helpers.ProtocolVersion
+	}
+}
 
 // stampEnvelope fills the two envelope fields the protocol requires on a
 // state-mutating call, WITHOUT overwriting what the caller already set.
@@ -18,9 +23,7 @@ import (
 // a fresh action, which is the double-counting the field exists to prevent.
 // WithIdempotencyKey overrides both.
 func stampEnvelope(ver, idempotencyKey *string, opts []CallOption) error {
-	if *ver == "" {
-		*ver = helpers.ProtocolVersion
-	}
+	stampVer(ver)
 	key, err := idempotencyKeyFor(opts, *idempotencyKey)
 	if err != nil {
 		return err
@@ -38,27 +41,8 @@ func stampEnvelope(ver, idempotencyKey *string, opts []CallOption) error {
 // and the requester is filled because a query must name one, while the client
 // already holds that identity.
 func stampDiscovery(ver *string, requester **forav1.Requester, configured *forav1.Requester) {
-	if *ver == "" {
-		*ver = helpers.ProtocolVersion
-	}
+	stampVer(ver)
 	if *requester == nil {
 		*requester = configured
 	}
-}
-
-// cloneRequest copies a caller's message so the SDK can stamp its envelope
-// without touching what the caller still holds.
-//
-// The type assertion cannot fail for a concrete message — proto.Clone returns the
-// same dynamic type it was given — but it is checked rather than asserted blind,
-// because a silent nil would reach the wire as an empty request. One helper
-// rather than four copies of the same three lines.
-func cloneRequest[T proto.Message](msg T, op string) (T, error) {
-	cloned, ok := proto.Clone(msg).(T)
-	if !ok {
-		var zero T
-		return zero, malformed(op, fmt.Errorf(
-			"cloned %T has the wrong type", msg))
-	}
-	return cloned, nil
 }

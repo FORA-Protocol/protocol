@@ -87,3 +87,34 @@ func TestWalkFailsOnAnImportItCannotMapToAPackage(t *testing.T) {
 		})
 	}
 }
+
+// ImportUnder, the predicate of the neutrality guards, flags a real import spec under
+// the prefix, and neither a comment that mentions it nor a file without one.
+func TestImportUnderReadsImportSpecs(t *testing.T) {
+	const prefix = "connectrpc.com"
+	cases := []struct{ name, src, want string }{
+		{
+			"a real import",
+			"package p\n\nimport (\n\t\"errors\"\n\n\t\"connectrpc.com/connect\"\n)\n",
+			"connectrpc.com/connect",
+		},
+		{
+			"a comment-only mention",
+			"package p\n\n// This wraps connectrpc.com/validate, but imports nothing from it.\nimport \"sync\"\n",
+			"",
+		},
+		{
+			"a clean file",
+			"package p\n\nimport (\n\t\"errors\"\n\n\tforav1 \"github.com/FORA-Protocol/protocol/gen/go/fora/v1\"\n)\n",
+			"",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := importclosure.ImportUnder("synthetic.go", c.src, prefix)
+			if err != nil || got != c.want {
+				t.Errorf("ImportUnder = %q, %v; want %q", got, err, c.want)
+			}
+		})
+	}
+}

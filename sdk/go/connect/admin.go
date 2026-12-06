@@ -2,9 +2,6 @@ package connect
 
 import (
 	"context"
-	"errors"
-
-	connectrpc "connectrpc.com/connect"
 
 	foraadminv1 "github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1/foraadminv1connect"
@@ -34,8 +31,7 @@ import (
 type AdminClient struct {
 	admin    foraadminv1connect.AdminServiceClient
 	exchange forav1connect.ExchangeServiceClient
-	baseURL  string
-	raw      rawLeg
+	home     rawTarget
 }
 
 // NewAdminClient builds an AdminClient against baseURL. It takes the client options
@@ -47,8 +43,7 @@ func NewAdminClient(baseURL string, opts ...ClientOption) *AdminClient {
 	return &AdminClient{
 		admin:    foraadminv1connect.NewAdminServiceClient(httpClient, baseURL, connectOpts...),
 		exchange: forav1connect.NewExchangeServiceClient(httpClient, baseURL, connectOpts...),
-		baseURL:  baseURL,
-		raw:      newRawLeg(cfg, httpClient),
+		home:     newHomeTarget(cfg, httpClient, baseURL),
 	}
 }
 
@@ -58,23 +53,15 @@ func (a *AdminClient) SetTenantFeeRate(
 	ctx context.Context, req *foraadminv1.SetTenantFeeRateRequest, opts ...CallOption,
 ) (*foraadminv1.SetTenantFeeRateResponse, error) {
 	const op = "set tenant fee rate"
-	if cc := resolveCall(opts); cc.rawSet {
-		return rawCall[foraadminv1.SetTenantFeeRateResponse](ctx, a.raw, op, a.baseURL,
-			foraadminv1connect.AdminServiceSetTenantFeeRateProcedure, cc.rawBody)
+	prepare := func(sent *foraadminv1.SetTenantFeeRateRequest) error {
+		stampVer(&sent.Ver)
+		return nil
 	}
-	if req == nil {
-		return nil, malformed(op, errors.New("request is nil"))
-	}
-	sent, err := cloneRequest(req, op)
-	if err != nil {
-		return nil, err
-	}
-	stampVer(&sent.Ver)
-	resp, err := a.admin.SetTenantFeeRate(ctx, connectrpc.NewRequest(sent))
-	if err != nil {
-		return nil, sendError(op, err)
-	}
-	return resp.Msg, nil
+	return sendConfigured(ctx, configuredCall[foraadminv1.SetTenantFeeRateRequest, foraadminv1.SetTenantFeeRateResponse]{
+		verb: newVerb(op, foraadminv1connect.AdminServiceSetTenantFeeRateProcedure, prepare),
+		to:   a.home,
+		send: a.admin.SetTenantFeeRate,
+	}, req, opts)
 }
 
 // SetReportingPolicy replaces the tenant's reporting policy
@@ -83,23 +70,20 @@ func (a *AdminClient) SetReportingPolicy(
 	ctx context.Context, req *foraadminv1.SetReportingPolicyRequest, opts ...CallOption,
 ) (*foraadminv1.SetReportingPolicyResponse, error) {
 	const op = "set reporting policy"
-	if cc := resolveCall(opts); cc.rawSet {
-		return rawCall[foraadminv1.SetReportingPolicyResponse](ctx, a.raw, op, a.baseURL,
-			foraadminv1connect.AdminServiceSetReportingPolicyProcedure, cc.rawBody)
+	prepare := func(sent *foraadminv1.SetReportingPolicyRequest) error {
+		stampVer(&sent.Ver)
+		return nil
 	}
-	if req == nil {
-		return nil, malformed(op, errors.New("request is nil"))
-	}
-	sent, err := cloneRequest(req, op)
-	if err != nil {
-		return nil, err
-	}
-	stampVer(&sent.Ver)
-	resp, err := a.admin.SetReportingPolicy(ctx, connectrpc.NewRequest(sent))
-	if err != nil {
-		return nil, sendError(op, err)
-	}
-	return resp.Msg, nil
+	return sendConfigured(
+		ctx,
+		configuredCall[foraadminv1.SetReportingPolicyRequest, foraadminv1.SetReportingPolicyResponse]{
+			verb: newVerb(op, foraadminv1connect.AdminServiceSetReportingPolicyProcedure, prepare),
+			to:   a.home,
+			send: a.admin.SetReportingPolicy,
+		},
+		req,
+		opts,
+	)
 }
 
 // RequestDomainVerification asks the Exchange for a domain-verification challenge
@@ -109,26 +93,14 @@ func (a *AdminClient) RequestDomainVerification(
 	ctx context.Context, req *forav1.DomainVerificationRequest, opts ...CallOption,
 ) (*forav1.DomainVerificationChallenge, error) {
 	const op = "request domain verification"
-	if cc := resolveCall(opts); cc.rawSet {
-		return rawCall[forav1.DomainVerificationChallenge](ctx, a.raw, op, a.baseURL,
-			forav1connect.ExchangeServiceRequestDomainVerificationProcedure, cc.rawBody)
+	prepare := func(sent *forav1.DomainVerificationRequest) error {
+		return stampAddressed(op, &sent.Ver, sent.GetExchange())
 	}
-	if req == nil {
-		return nil, malformed(op, errors.New("request is nil"))
-	}
-	sent, err := cloneRequest(req, op)
-	if err != nil {
-		return nil, err
-	}
-	stampVer(&sent.Ver)
-	if err := requireRecipient(op, sent.GetExchange()); err != nil {
-		return nil, err
-	}
-	resp, err := a.exchange.RequestDomainVerification(ctx, connectrpc.NewRequest(sent))
-	if err != nil {
-		return nil, sendError(op, err)
-	}
-	return resp.Msg, nil
+	return sendConfigured(ctx, configuredCall[forav1.DomainVerificationRequest, forav1.DomainVerificationChallenge]{
+		verb: newVerb(op, forav1connect.ExchangeServiceRequestDomainVerificationProcedure, prepare),
+		to:   a.home,
+		send: a.exchange.RequestDomainVerification,
+	}, req, opts)
 }
 
 // ConfirmDomainVerification tells the Exchange the challenge is in place and,
@@ -138,24 +110,12 @@ func (a *AdminClient) ConfirmDomainVerification(
 	ctx context.Context, req *forav1.DomainVerificationConfirmation, opts ...CallOption,
 ) (*forav1.DomainVerificationResult, error) {
 	const op = "confirm domain verification"
-	if cc := resolveCall(opts); cc.rawSet {
-		return rawCall[forav1.DomainVerificationResult](ctx, a.raw, op, a.baseURL,
-			forav1connect.ExchangeServiceConfirmDomainVerificationProcedure, cc.rawBody)
+	prepare := func(sent *forav1.DomainVerificationConfirmation) error {
+		return stampAddressed(op, &sent.Ver, sent.GetExchange())
 	}
-	if req == nil {
-		return nil, malformed(op, errors.New("request is nil"))
-	}
-	sent, err := cloneRequest(req, op)
-	if err != nil {
-		return nil, err
-	}
-	stampVer(&sent.Ver)
-	if err := requireRecipient(op, sent.GetExchange()); err != nil {
-		return nil, err
-	}
-	resp, err := a.exchange.ConfirmDomainVerification(ctx, connectrpc.NewRequest(sent))
-	if err != nil {
-		return nil, sendError(op, err)
-	}
-	return resp.Msg, nil
+	return sendConfigured(ctx, configuredCall[forav1.DomainVerificationConfirmation, forav1.DomainVerificationResult]{
+		verb: newVerb(op, forav1connect.ExchangeServiceConfirmDomainVerificationProcedure, prepare),
+		to:   a.home,
+		send: a.exchange.ConfirmDomainVerification,
+	}, req, opts)
 }

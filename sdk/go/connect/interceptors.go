@@ -10,15 +10,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
-// requestIDInterceptor is a true connect.Interceptor (header-level, so it does not
-// need the marshaled body): on an outbound unary call it stamps X-Request-ID when
-// absent so downstream logs correlate. It is the client face's counterpart of the
-// server face's http-seam request-id wrapper (core.RequestIDMiddleware), which
-// mints an id through a core.RequestIDFunc when a request arrives without one.
-type requestIDInterceptor struct {
-	mint core.RequestIDFunc
-}
-
 // requestIDMint resolves the correlation-id source once, so every leg of a client
 // reads the same one.
 //
@@ -34,27 +25,21 @@ func requestIDMint(mint core.RequestIDFunc) core.RequestIDFunc {
 	return mint
 }
 
+// newRequestIDInterceptor is a true connect.Interceptor (header-level, so it does not
+// need the marshaled body): on an outbound unary call it stamps X-Request-ID when
+// absent so downstream logs correlate. It is the client face's counterpart of the
+// server face's http-seam request-id wrapper (core.RequestIDMiddleware), which mints
+// an id through a core.RequestIDFunc when a request arrives without one.
 func newRequestIDInterceptor(mint core.RequestIDFunc) connectrpc.Interceptor {
-	return &requestIDInterceptor{mint: requestIDMint(mint)}
-}
-
-func (i *requestIDInterceptor) WrapUnary(next connectrpc.UnaryFunc) connectrpc.UnaryFunc {
-	return func(ctx context.Context, req connectrpc.AnyRequest) (connectrpc.AnyResponse, error) {
-		if req.Spec().IsClient && req.Header().Get(core.RequestIDHeader) == "" {
-			req.Header().Set(core.RequestIDHeader, i.mint())
+	mint = requestIDMint(mint)
+	return connectrpc.UnaryInterceptorFunc(func(next connectrpc.UnaryFunc) connectrpc.UnaryFunc {
+		return func(ctx context.Context, req connectrpc.AnyRequest) (connectrpc.AnyResponse, error) {
+			if req.Spec().IsClient && req.Header().Get(core.RequestIDHeader) == "" {
+				req.Header().Set(core.RequestIDHeader, mint())
+			}
+			return next(ctx, req)
 		}
-		return next(ctx, req)
-	}
-}
-
-func (i *requestIDInterceptor) WrapStreamingClient(next connectrpc.StreamingClientFunc) connectrpc.StreamingClientFunc {
-	return next
-}
-
-func (i *requestIDInterceptor) WrapStreamingHandler(
-	next connectrpc.StreamingHandlerFunc,
-) connectrpc.StreamingHandlerFunc {
-	return next
+	})
 }
 
 // Validation selects protovalidate strictness for the SDK validate interceptor.

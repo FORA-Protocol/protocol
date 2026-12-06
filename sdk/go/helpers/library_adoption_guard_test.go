@@ -22,10 +22,10 @@ package helpers_test
 // primitive. This guard MUST NOT flag those sites, and it does not read them.
 
 import (
-	"fmt"
 	"os"
-	"strings"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/guardscan"
 )
 
 // readHelperSource returns the source of a helper file in this package
@@ -40,25 +40,17 @@ func readHelperSource(t *testing.T, name string) string {
 	return string(b)
 }
 
-// forbiddenPattern is a hand-rolled disease instance that MUST be gone after the
-// refactor. requiredPattern is the library replacement that MUST be present.
-type siteGuard struct {
-	file      string
-	forbidden []string // substrings that must NOT appear (hand-rolled disease)
-	required  []string // substrings that MUST appear (vetted-library replacement)
-}
-
 // TestLibraryAdoptionGuard_ThumbprintUsesGoJose pins that thumbprint.go no
 // longer hand-builds the canonical JWK string and hashes it directly, and
 // instead computes the RFC 7638 thumbprint via go-jose.
 func TestLibraryAdoptionGuard_ThumbprintUsesGoJose(t *testing.T) {
-	assertSite(t, siteGuard{
-		file: "thumbprint.go",
-		forbidden: []string{
+	assertSite(t, guardscan.Site{
+		File: "thumbprint.go",
+		Forbidden: []string{
 			`fmt.Sprintf(` + "`" + `{"crv":"Ed25519","kty":"OKP","x":%q}` + "`", // hand-built canonical JWK
 			"sha256.Sum256([]byte(canonical))",                                  // hand-rolled hash over it
 		},
-		required: []string{
+		Required: []string{
 			"go-jose/go-jose/v4", // go-jose import
 			".Thumbprint(",       // JSONWebKey.Thumbprint(crypto.SHA256)
 		},
@@ -79,92 +71,24 @@ func TestLibraryAdoptionGuard_ThumbprintUsesGoJose(t *testing.T) {
 // It deliberately does NOT touch sigbase.go's retained signature-BASE builder:
 // buildSignatureBase and its helpers stay hand-built: they are the byte contract the corpora pin.
 func TestLibraryAdoptionGuard_VerifyUsesHTTPSFVParser(t *testing.T) {
-	assertSite(t, siteGuard{
-		file: "siginput.go",
-		forbidden: []string{
+	assertSite(t, guardscan.Site{
+		File: "siginput.go",
+		Forbidden: []string{
 			"func parseSignatureInput(",
 			"func parseComponentList(",
 			"func splitParams(",
 			"func parseSignatureField(",
 		},
-		required: []string{
+		Required: []string{
 			"dunglas/httpsfv",             // httpsfv import
 			"httpsfv.UnmarshalDictionary", // RFC 8941 parser entrypoint
 		},
 	})
 }
 
-// evalSite is the pure guard predicate: it returns one message per violation
-// (a forbidden hand-rolled instance still present, or a required vetted-library
-// marker absent) in src. Extracted from assertSite so the guard logic itself is
-// meta-testable against synthetic source without touching the real files.
-func evalSite(src string, g siteGuard) []string {
-	var violations []string
-	for _, forbidden := range g.forbidden {
-		if strings.Contains(src, forbidden) {
-			violations = append(
-				violations,
-				fmt.Sprintf(
-					"%s still contains hand-rolled disease instance %q; it must be replaced by a vetted library",
-					g.file,
-					forbidden,
-				),
-			)
-		}
-	}
-	for _, required := range g.required {
-		if !strings.Contains(src, required) {
-			violations = append(
-				violations,
-				fmt.Sprintf(
-					"%s is missing the vetted-library replacement %q; the hand-rolled path was not upgraded",
-					g.file,
-					required,
-				),
-			)
-		}
-	}
-	return violations
-}
-
-func assertSite(t *testing.T, g siteGuard) {
+func assertSite(t *testing.T, site guardscan.Site) {
 	t.Helper()
-	for _, v := range evalSite(readHelperSource(t, g.file), g) {
+	for _, v := range site.Violations(readHelperSource(t, site.File)) {
 		t.Error(v)
-	}
-}
-
-// --- Meta-tests: prove the guard both CATCHES a re-introduction (positive) and
-// PASSES clean library-based source (negative). This guard is substring-based,
-// not regex-based, so there is no regex-slip case to cover. ---
-
-// syntheticGuard is a stand-in disease spec used only by the meta-tests, so they
-// do not depend on the real file contents.
-var syntheticGuard = siteGuard{
-	file:      "synthetic.go",
-	forbidden: []string{"sha256.Sum256([]byte(canonical))"},
-	required:  []string{"go-jose/go-jose/v4"},
-}
-
-// TestLibraryAdoptionGuard_Meta_CatchesReintroduction is the positive meta-test:
-// source that re-introduces the hand-rolled form AND drops the library must
-// produce exactly two violations (disease present + library absent).
-func TestLibraryAdoptionGuard_Meta_CatchesReintroduction(t *testing.T) {
-	bad := "package p\nfunc f() { _ = sha256.Sum256([]byte(canonical)) }\n"
-	got := evalSite(bad, syntheticGuard)
-	if len(got) != 2 {
-		t.Fatalf("guard must flag BOTH the re-introduced disease and the missing library; got %d: %v", len(got), got)
-	}
-}
-
-// TestLibraryAdoptionGuard_Meta_PassesCleanSource is the negative meta-test:
-// library-based source with none of the forbidden forms must produce zero
-// violations, so the guard cannot false-positive on a correctly-upgraded file.
-func TestLibraryAdoptionGuard_Meta_PassesCleanSource(t *testing.T) {
-	good := "package p\n" +
-		"import jose \"github.com/go-jose/go-jose/v4\"\n" +
-		"func f() { _, _ = (&jose.JSONWebKey{}).Thumbprint(0) }\n"
-	if got := evalSite(good, syntheticGuard); len(got) != 0 {
-		t.Fatalf("guard must PASS clean library-based source; got violations: %v", got)
 	}
 }
