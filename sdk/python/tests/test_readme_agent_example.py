@@ -286,14 +286,14 @@ def test_an_agent_that_names_no_directory_is_refused(exchange: Exchange, agent: 
     stops passing the argument at all.
     """
     namespace = _load(exchange)
-    transport = namespace["SigningTransport"]
+    options = namespace["SigningTransportOptions"]
 
-    def unnamed(*, signer_seed: bytes, keyid: str, signature_agent: str = "") -> Any:
-        # Ignore what the README passes: sign as an agent that published nothing.
-        _ = signature_agent
-        return transport(signer_seed=signer_seed, keyid=keyid)
+    def unnamed(**passed: Any) -> Any:
+        # Drop what the README passes: sign as an agent that published nothing.
+        del passed["signature_agent"]
+        return options(**passed)
 
-    namespace["SigningTransport"] = unnamed
+    namespace["SigningTransportOptions"] = unnamed
 
     with pytest.raises(CallError) as info:
         namespace["buy_and_fetch"](exchange=exchange.host, uri=_URI, seed=agent.keys.seed)

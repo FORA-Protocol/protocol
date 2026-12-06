@@ -12,6 +12,7 @@ bad" and "the address failed a security check". They call for opposite responses
 from __future__ import annotations
 
 import enum
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import httpx
@@ -57,6 +58,20 @@ class CallErrorKind(enum.Enum):
     NOT_SIGNABLE = "not_signable"
 
 
+@dataclass(frozen=True)
+class CallErrorFields:
+    """What a :class:`CallError` says besides its class and its verb. Each field sets the
+    attribute of the same name, which documents it; ``headers`` is kept only for a
+    ``status`` of 400 or above."""
+
+    status: int | None = None
+    reason: str | None = None
+    detail: ErrorDetail | None = None
+    peer_message: str = ""
+    code: str | None = None
+    headers: Mapping[str, str] | None = None
+
+
 class CallError(Exception):
     """The client's typed failure.
 
@@ -70,15 +85,12 @@ class CallError(Exception):
         self,
         kind: CallErrorKind,
         op: str,
+        fields: CallErrorFields | None = None,
         *,
-        status: int | None = None,
-        reason: str | None = None,
-        detail: ErrorDetail | None = None,
-        peer_message: str = "",
         cause: BaseException | str | None = None,
-        code: str | None = None,
-        headers: Mapping[str, str] | None = None,
     ) -> None:
+        fields = fields or CallErrorFields()
+        status, reason, code = fields.status, fields.reason, fields.code
         self.kind = kind
         #: The verb that failed, in the SDK's own words ("discover", "fetch content").
         self.op = op
@@ -87,7 +99,7 @@ class CallError(Exception):
         #: The peer's own refusal token when it sent one (a Connect code, an edge reason).
         self.reason = reason
         #: The typed protocol reason when there is one.
-        self.detail = detail
+        self.detail = fields.detail
         #: The developer message the peer put on its TYPED reason, when it sent one;
         #: ``""`` otherwise.
         #:
@@ -111,7 +123,7 @@ class CallError(Exception):
         #: the edge's refusal token, and its message is this SDK's own sentence with the
         #: token quoted into it. Deriving from the field would put the SDK's words in the
         #: field that claims to hold a remote party's.
-        self.peer_message = peer_message
+        self.peer_message = fields.peer_message
         #: The Connect code of the peer's answer, set only where a Connect answer was
         #: decoded: an error envelope, or a non-JSON error status classified by its code.
         #: ``None`` for a local failure, a refused redirect, and the content leg, whose
@@ -131,7 +143,7 @@ class CallError(Exception):
         #:
         #: The rule is applied here, once: a call site passes the answer's fields and
         #: this constructor keeps them only for an error status.
-        self.headers: Mapping[str, str] = _refusal_headers(status, headers)
+        self.headers: Mapping[str, str] = _refusal_headers(status, fields.headers)
         self.cause = cause
         super().__init__(_render(kind, op, status, reason, cause))
 

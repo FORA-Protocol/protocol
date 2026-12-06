@@ -23,7 +23,7 @@ from fora_sdk.errordetail import retrieval_auth_failure_detail
 from fora_sdk.wba import SignatureProfileError
 from fora_sdk.wire import RequestIDHeader
 
-from .errors import CallError, CallErrorKind
+from .errors import CallError, CallErrorFields, CallErrorKind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -255,7 +255,7 @@ def too_large(max_bytes: int, status: int | None = None) -> CallError:
     return CallError(
         CallErrorKind.TOO_LARGE,
         _OP,
-        status=status,
+        CallErrorFields(status=status),
         cause=f"body exceeds the {max_bytes} byte cap",
     )
 
@@ -280,10 +280,12 @@ def edge_refusal(response: httpx.Response, body: bytes) -> CallError:
     return CallError(
         CallErrorKind.REFUSED,
         _OP,
-        status=response.status_code,
-        reason=token or None,
-        detail=_typed_reason(token) if token else None,
-        headers=response.headers,
+        CallErrorFields(
+            status=response.status_code,
+            reason=token or None,
+            detail=_typed_reason(token) if token else None,
+            headers=response.headers,
+        ),
     )
 
 

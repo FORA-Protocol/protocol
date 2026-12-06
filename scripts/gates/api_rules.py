@@ -1,4 +1,4 @@
-"""The release tag the SDK API gates compare against, and the one change they allow.
+"""The release tag the SDK API gates compare against, and the changes they allow.
 (api_diff.report_base picks the commit whose TypeScript reports stand for that tag.)
 
 The last release is the newest final release tag (vX.Y.Z, as scripts/release/version.py
@@ -13,16 +13,20 @@ manifest (api_diff.SDKS names each one) is above the major of the last release, 
 change goes into a release that may break anything, and the gate compares nothing, as
 Go treats a module of a new major version as a new module, with no earlier version.
 
-Within a major version an incompatible change fails, with one exception: a new value,
-with the same major and not empty, of a protocol or manifest version constant
-(VERSION_CONSTANTS). kept() is the one place that exception is decided.
+Within a major version an incompatible change fails, with two exceptions, both decided
+in kept(): a new value, with the same major and not empty, of a protocol or manifest
+version constant (VERSION_CONSTANTS), and a change whose symbol the SDK's changelog
+(sdk/<sdk>/CHANGELOG.md) names, as a code span, under `### Breaking` of a section that
+is not released yet (listed()).
 
 The module needs only the Python standard library.
 """
 
 from __future__ import annotations
 
+import functools
 import importlib.util
+import re
 import sys
 from typing import TYPE_CHECKING, NoReturn, cast
 
@@ -139,15 +143,70 @@ def protocol_major(version: str) -> str | None:
     return head if head.isdigit() else None
 
 
-def kept(finding: Reported) -> bool:
-    """Return whether an API gate keeps `finding`: all but a version constant's new value."""
+# A Markdown code span on one line.
+CODE_SPAN = re.compile(r"`([^`]+)`")
+
+
+def breaking_names(changelog: str, sections: frozenset[str]) -> frozenset[str]:
+    """Return the code spans under `### Breaking` of the `## ` sections `sections` names."""
+    names: set[str] = set()
+    unreleased = breaking = False
+    for line in changelog.splitlines():
+        if line.startswith("## "):
+            unreleased, breaking = line[3:].strip() in sections, False
+        elif line.startswith("### "):
+            breaking = line.strip() == "### Breaking"
+        elif unreleased and breaking:
+            names.update(CODE_SPAN.findall(line))
+    return frozenset(names)
+
+
+@functools.cache
+def listed(sdk: str, manifest: str) -> frozenset[str]:
+    """Return the symbols the changelog of `sdk` accepts as broken since the last release.
+
+    A section is not released yet when its heading is `## Unreleased`, or names the
+    version in the SDK's release `manifest` while that version is not the last
+    release's: a release-preparation change gives the section its version, and the
+    run of that release still compares with the release before it. Without a changelog
+    nothing is listed.
+    """
+    changelog = REPO_ROOT / f"sdk/{sdk}/CHANGELOG.md"
+    if not changelog.is_file():
+        return frozenset()
+    sections = {"Unreleased"}
+    version = manifest_version(manifest)
+    if version != last_release().removeprefix("v"):
+        sections |= {version, f"v{version}"}
+    return breaking_names(changelog.read_text(encoding="utf-8"), frozenset(sections))
+
+
+def new_version_value(finding: Reported) -> bool:
+    """Return whether `finding` is a version constant's new value within its major."""
     if finding.symbol not in VERSION_CONSTANTS or finding.values is None:
-        return True
+        return False
     old, new = finding.values
-    if protocol_major(old) is not None and protocol_major(old) == protocol_major(new):
+    return protocol_major(old) is not None and protocol_major(old) == protocol_major(new)
+
+
+def kept(sdk: str, manifest: str, finding: Reported) -> bool:
+    """Return whether the API gate of `sdk` keeps `finding`: all but a version constant's
+    new value and a change the SDK's changelog lists. A finding with no symbol, such as
+    a committed report that differs from the code, is always kept."""
+    if finding.symbol is None:
+        return True
+    if new_version_value(finding):
         sys.stderr.write(
             f"api: {finding.symbol} is a version constant, so a new value within its major "
             "is allowed\n"
         )
         return False
+    changelog = f"sdk/{sdk}/CHANGELOG.md"
+    if finding.symbol in listed(sdk, manifest):
+        sys.stderr.write(f"api: {changelog} lists the break of {finding.symbol}\n")
+        return False
+    sys.stderr.write(
+        f"api: to accept the break within this major, name `{finding.symbol}` under "
+        f"`### Breaking` of the unreleased section of {changelog}\n"
+    )
     return True

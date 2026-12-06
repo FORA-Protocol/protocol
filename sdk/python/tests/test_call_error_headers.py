@@ -24,7 +24,7 @@ from harness.exchange import EXCHANGE_HOST
 from harness.peers import unauthenticated
 from wire.models import ResourceResponse
 
-from fora_sdk import AcceptSignatureHeader, parse_discovery_hint
+from fora_sdk import AcceptSignatureHeader, CallErrorFields, parse_discovery_hint
 from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.client._answer import decode
 from fora_sdk.pop import POP_ACCEPT_SIGNATURE
@@ -53,7 +53,9 @@ def _assert_not_rendered(err: CallError) -> None:
 
 @pytest.mark.parametrize("status", [None, 200, 204, 302, 304, 399])
 def test_no_error_status_carries_no_fields(status: int | None) -> None:
-    err = CallError(CallErrorKind.REFUSED, "op", status=status, headers={"X-Probe": _PROBE})
+    err = CallError(
+        CallErrorKind.REFUSED, "op", CallErrorFields(status=status, headers={"X-Probe": _PROBE})
+    )
 
     assert dict(err.headers) == {}
 
@@ -61,7 +63,7 @@ def test_no_error_status_carries_no_fields(status: int | None) -> None:
 @pytest.mark.parametrize("status", [400, 401, 403, 429, 503])
 def test_an_error_status_carries_a_copy_of_its_fields(status: int) -> None:
     fields = {"X-Probe": _PROBE}
-    err = CallError(CallErrorKind.REFUSED, "op", status=status, headers=fields)
+    err = CallError(CallErrorKind.REFUSED, "op", CallErrorFields(status=status, headers=fields))
     fields["X-Probe"] = "changed"
 
     assert err.headers["X-Probe"] == _PROBE
@@ -71,17 +73,19 @@ def test_an_error_status_carries_a_copy_of_its_fields(status: int) -> None:
 
 def test_a_field_sent_on_two_lines_reads_as_one_joined_value() -> None:
     lines = httpx.Headers([("X-Probe", f"{_PROBE}-first"), ("X-Probe", f"{_PROBE}-second")])
-    err = CallError(CallErrorKind.REFUSED, "op", status=400, headers=lines)
+    err = CallError(CallErrorKind.REFUSED, "op", CallErrorFields(status=400, headers=lines))
 
     assert err.headers["X-Probe"] == f"{_PROBE}-first, {_PROBE}-second"
 
 
 def test_no_fields_given_carries_none() -> None:
-    assert dict(CallError(CallErrorKind.REFUSED, "op", status=401).headers) == {}
+    assert dict(CallError(CallErrorKind.REFUSED, "op", CallErrorFields(status=401)).headers) == {}
 
 
 def test_the_fields_are_never_rendered() -> None:
-    err = CallError(CallErrorKind.REFUSED, "op", status=401, headers={"X-Probe": _PROBE})
+    err = CallError(
+        CallErrorKind.REFUSED, "op", CallErrorFields(status=401, headers={"X-Probe": _PROBE})
+    )
 
     _assert_not_rendered(err)
     assert _PROBE not in repr(err)

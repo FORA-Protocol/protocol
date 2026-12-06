@@ -160,9 +160,11 @@ export async function signedDirectoryKeys(
 	if (keys.length === 0) return file;
 	const pubs = keys.map(wbaPublicKey);
 	const verified = await verifyDirectoryResponse(
-		requestAuthority(fetched.url),
-		{ get: (name) => fetched.header?.(name) ?? null },
-		fetched.body as Uint8Array<ArrayBuffer>,
+		{
+			authority: requestAuthority(fetched.url),
+			headers: { get: (name) => fetched.header?.(name) ?? null },
+			body: fetched.body as Uint8Array<ArrayBuffer>,
+		},
 		pubs.filter((p): p is Uint8Array<ArrayBuffer> => p !== undefined),
 		Math.floor(now / 1000),
 		{ verifyEd25519 },

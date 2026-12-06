@@ -12,7 +12,7 @@
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 204 symbols at cross-language parity · 29 documented divergences · 266 Go-idiomatic exclusions · 55 conformance corpora, each tri-replayed.
+**At a glance:** 207 symbols at cross-language parity · 28 documented divergences · 264 Go-idiomatic exclusions · 55 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -98,6 +98,7 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `ParseDiscoveryHint` | `parse_discovery_hint` | `parseDiscoveryHint` |
 | `ParseMoney` | `parse_money` | `parseMoney` |
 | `PoPAcceptSignature` | `POP_ACCEPT_SIGNATURE` | `POP_ACCEPT_SIGNATURE` |
+| `PoPOptions` | `PoPOptions` | `SignInboundOptions` |
 | `ProtocolVersion` | `ProtocolVersion` | `ProtocolVersion` |
 | `Reason` | `reason` | `reason` |
 | `ReconcileDiscoveryHint` | `reconcile_discovery_hint` | `reconcileDiscoveryHint` |
@@ -114,7 +115,7 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `RulePricingUnitRegistered` | `RULE_PRICING_UNIT_REGISTERED` | `RULE_PRICING_UNIT_REGISTERED` |
 | `RuleQuotaMetricRegistered` | `RULE_QUOTA_METRIC_REGISTERED` | `RULE_QUOTA_METRIC_REGISTERED` |
 | `RuleRestrictionCanonicalDisjoint` | `RULE_RESTRICTION_CANONICAL_DISJOINT` | `RULE_RESTRICTION_CANONICAL_DISJOINT` |
-| `RuleRestrictionTokenRegistered` | `RULE_RESTRICTION_TOKEN_REGISTERED` | `RULE_RESTRICTION_TOKEN_REGISTERED` |
+| `RuleRestrictionTokenRegistered` | `RULE_RESTRICTION_TOKENS_REGISTERED` | `RULE_RESTRICTION_TOKEN_REGISTERED` |
 | `RuleViolation` | `RuleViolation` | `RuleViolation` |
 | `RuleWarning` | `RuleWarning` | `RuleWarning` |
 | `SchemaVerdict` | `SchemaVerdict` | `SchemaVerdict` |
@@ -125,6 +126,7 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `SignDirectoryResponse` | `sign_directory_response` | `signDirectoryResponse` |
 | `SignOffer` | `sign_offer_jcs` | `signOffer` |
 | `SignOfferAcceptance` | `sign_offer_acceptance_jcs` | `signOfferAcceptance` |
+| `SignOptions` | `SignOptions` | `SignRequestOptions` |
 | `SignRequest` | `sign_request` | `signRequest` |
 | `SignRequestAcceptance` | `sign_request_acceptance_jcs` | `signRequestAcceptance` |
 | `SignURLEd25519` | `sign_ed25519_signed_url` | `signEd25519SignedUrl` |
@@ -192,6 +194,7 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `WBADirectoryPath` | `WBA_DIRECTORY_PATH` | `WBA_DIRECTORY_PATH` |
 | `WBADirectoryURL` | `wba_directory_url` | `wbaDirectoryURL` |
 | `WBAKeyResolver` | `WBAKeyResolver` | `WBAKeyResolver` |
+| `WBAKeyResolverOptions` | `WBAKeyResolverOptions` | `WBAKeyResolverOptions` |
 | `WellKnownEndpointResolver` | `WellKnownEndpointResolver` | `WellKnownEndpointResolver` |
 | `WellKnownKeyResolver` | `WellKnownKeyResolver` | `WellKnownKeyResolver` |
 | `WellKnownRequirementsReader` | `WellKnownRequirementsReader` | `WellKnownRequirementsReader` |
@@ -299,7 +302,6 @@ Deliberate, reason-backed asymmetries. The allowlist is **shrink-only** — a ne
 | `resolvers.NewWellKnownEndpointResolver` | — | `createWellKnownEndpointResolver` | Go NewWellKnownEndpointResolver factory folds into the Python class constructor (WellKnownEndpointResolver(...)); idiomatic Python exposes the class, not a separate factory symbol. TS keeps the createWellKnownEndpointResolver factory. |
 | `resolvers.NewWellKnownKeyResolver` | — | `createWellKnownKeyResolver` | Go NewWellKnownKeyResolver factory folds into the Python class constructor (WellKnownKeyResolver(...)); idiomatic Python exposes the class, not a separate factory symbol. TS keeps the createWellKnownKeyResolver factory. |
 | `resolvers.NewWellKnownRequirementsReader` | — | `createWellKnownRequirementsReader` | Go NewWellKnownRequirementsReader factory folds into the Python class constructor (WellKnownRequirementsReader(...)); idiomatic Python exposes the class, not a separate factory symbol. TS keeps the createWellKnownRequirementsReader factory. |
-| `resolvers.WBAKeyResolverOptions` | — | `WBAKeyResolverOptions` | Go options struct / TS options object folds into Python constructor keyword arguments (WBAKeyResolver(...)); idiomatic Python has no separate options type. Its RootCAs has no keyword: the constructor is at its argument limit, so Python passes http=guarded_client(verify=...). |
 | `resolvers.WellKnownOptions` | — | `WellKnownOptions` | Go options struct (shared by the well-known key/endpoint resolvers) / TS options object folds into Python constructor keyword arguments (WellKnownKeyResolver(...) / WellKnownEndpointResolver(...)); idiomatic Python has no separate options type. |
 
 ### Go-idiomatic symbols with no cross-language face (by design)
@@ -383,7 +385,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `core.SigningOption` | Go functional-option type for the signing transport; py/ts pass options objects. |
 | `core.Strict` | Member of the mapped core.Mode enum. Python spells it Mode.STRICT / Mode.OFF and TypeScript as the literal "strict" / "off". |
 | `core.WithAppendSigner` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
-| `core.WithClock` | Go functional-option builder for the clock the default window reads. Python passes the same clock as SigningTransport(now=...); the TypeScript default window reads Date.now and takes no clock option. |
+| `core.WithClock` | Go functional-option builder for the clock the default window reads. Python passes the same clock as SigningTransportOptions(now=...); the TypeScript default window reads Date.now and takes no clock option. |
 | `core.WithCoverPrevious` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `core.WithSignPredicate` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `core.WithSignatureAgent` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
@@ -500,7 +502,6 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.PoPMissingCreated` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPMissingExpires` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPMissingSignature` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
-| `helpers.PoPOptions` | Go options struct for the delivery-proof signer; Python takes the same values as keyword arguments and TS as an options object. |
 | `helpers.PoPSignatureInvalid` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPThumbprintMismatch` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPUnsupportedAlg` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
@@ -531,7 +532,6 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.SchemaWrongDialect` | Member of the mapped helpers.SchemaVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
 | `helpers.SharedValidator` | Go protovalidate validator singleton; TS/Python ship no protovalidate face. |
 | `helpers.SignOfferAcceptanceWith` | Go Signer-custody variant of SignOfferAcceptance so the SDK never holds the key; py/ts pass key material directly to their single acceptance signer. |
-| `helpers.SignOptions` | Go options struct for SignRequest; py/ts pass options via kwargs/options objects. |
 | `helpers.SignRequestAcceptanceWith` | Go Signer-custody variant of SignRequestAcceptance; Python custody is a SigningTransport method and TypeScript passes its CryptoKey directly. |
 | `helpers.SignatureAgentFromContext` | Go context.Context accessor; py/ts thread signature-agent state explicitly. |
 | `helpers.SignedURL` | Go signed-URL result value type; py/ts return language-native result objects. |

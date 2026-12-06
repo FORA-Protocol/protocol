@@ -31,10 +31,9 @@ class Reported:
     `line` is the 1-based line the finding points at, or None for a finding about
     a whole file. `size` is a size the tool states apart from its message (only
     the `lines` format has one); every other size is measured from the message.
-    `symbol` and `values` are set by an API gate's reader (api_formats.py) for a
-    constant whose value changed: the constant, as the gate prints it, and its value
-    before and after the change, which api_rules.kept() reads. They are None for
-    every other finding.
+    `symbol` is set by an API gate's reader (api_formats.py) for a change of a
+    symbol, and `values` for a constant whose value changed, before and after;
+    api_rules.kept() reads both. They are None for every other finding.
     """
 
     path: str

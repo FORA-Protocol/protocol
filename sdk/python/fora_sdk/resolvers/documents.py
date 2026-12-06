@@ -402,12 +402,12 @@ def read_revocation_list(
 
 
 def read_license_document(
-    license: License,  # noqa: A002 - the parameter is the protocol's License message
+    license_: License,
     *,
     http: httpx.Client | None = None,
     verify: ssl.SSLContext | None = None,
 ) -> LicenseDocument:
-    """Fetch the document ``license.uri`` names and verify it against ``uri_digest``.
+    """Fetch the document ``license_.uri`` names and verify it against ``uri_digest``.
 
     The license itself is checked first, against the strict ``License`` schema and its
     cross-field rules, so a ``uri`` without a digest, or a digest whose method is not
@@ -424,11 +424,11 @@ def read_license_document(
     (its subclass :class:`DocumentNotFoundError` for a 404); and
     :class:`DigestMismatchError`. ``http`` and ``verify`` are as for :func:`read_manifest`.
     """
-    if not license.uri:
+    if not license_.uri:
         raise ValueError("license carries no uri: there is no document to read")
-    check_strict(_LICENSE, license.model_dump(mode="json", exclude_none=True))
-    fetched = _fetch(license.uri, http, verify)
-    return verify_digest(license.uri_digest or "", fetched)
+    check_strict(_LICENSE, license_.model_dump(mode="json", exclude_none=True))
+    fetched = _fetch(license_.uri, http, verify)
+    return verify_digest(license_.uri_digest or "", fetched)
 
 
 # --- helpers --------------------------------------------------------------------------

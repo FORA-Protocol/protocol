@@ -39,6 +39,7 @@ import httpx
 import pytest
 from wire.models import License
 
+from fora_sdk import WBAKeyResolverOptions
 from fora_sdk.resolvers import (
     WBA_DIRECTORY_PATH,
     SsrfError,
@@ -219,7 +220,9 @@ def _offer_directory(target: Target, verify: Verify) -> object:
 
 def _wba_key(target: Target, verify: Verify) -> object:
     resolver = (
-        WBAKeyResolver() if verify is None else WBAKeyResolver(http=guarded_client(verify=verify))
+        WBAKeyResolver()
+        if verify is None
+        else WBAKeyResolver(WBAKeyResolverOptions(http=guarded_client(verify=verify)))
     )
     return resolver.resolve("thumbprint", target.url)
 

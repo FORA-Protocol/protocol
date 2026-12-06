@@ -3,7 +3,7 @@
 
 Each API gate (scripts/gates/gate-api-*.sh) runs this through ratchet.py, which reads
 the output with the gate's Format (api_formats.py). The last release, what a major
-release is and the one change allowed within a major are api_rules.py's. When the last
+release is and the changes allowed within a major are api_rules.py's. When the last
 release cannot be told or a tool cannot run, the script prints why and exits 3
 (REFUSED), a code no API gate's Format counts as a run.
 
@@ -312,8 +312,7 @@ def removed(base: str, reports: dict[str, dict[str, Any]]) -> list[dict[str, Any
         new = declared(reports[path]["text"] if path in reports else "")
         if old - new:
             gone, added = sorted((old - new).elements()), sorted((new - old).elements())
-            entry = reports[path]["entry"] if path in reports else None
-            row = {"report": path, "entry": entry, "messages": [], "removed": gone, "added": added}
+            row = {"report": path, "messages": [], "removed": gone, "added": added}
             rows.append(row)
     return rows
 

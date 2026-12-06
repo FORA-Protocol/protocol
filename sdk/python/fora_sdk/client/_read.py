@@ -34,7 +34,7 @@ from fora_sdk.resolvers._ssrf import SsrfError as _SsrfError
 from fora_sdk.resolvers._ssrf import require_https as _require_https
 
 from ._call import as_call_error
-from .errors import CallError, CallErrorKind
+from .errors import CallError, CallErrorFields, CallErrorKind
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -95,9 +95,8 @@ def over_cap(
     return CallError(
         CallErrorKind.TOO_LARGE,
         op,
-        status=status,
+        CallErrorFields(status=status, headers=headers),
         cause=f"body exceeds the {max_bytes} byte cap",
-        headers=headers,
     )
 
 
@@ -118,12 +117,9 @@ def refuse_unrequested_encoding(op: str, response: httpx.Response) -> None:
     raise CallError(
         CallErrorKind.MALFORMED,
         op,
-        status=response.status_code,
-        cause=(
-            f"peer answered with content-encoding {coding!r} after being asked for "
-            "identity; a coding this client did not negotiate cannot be read under a bound"
-        ),
-        headers=response.headers,
+        CallErrorFields(status=response.status_code, headers=response.headers),
+        cause=f"peer answered with content-encoding {coding!r} after being asked for "
+        "identity; a coding this client did not negotiate cannot be read under a bound",
     )
 
 
@@ -169,9 +165,8 @@ def refuse_redirect(response: httpx.Response, op: str) -> None:
         raise CallError(
             CallErrorKind.UNREACHABLE,
             op,
-            status=response.status_code,
+            CallErrorFields(status=response.status_code, headers=response.headers),
             cause="peer answered with a redirect, which this client does not follow",
-            headers=response.headers,
         )
 
 

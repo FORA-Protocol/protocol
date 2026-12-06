@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from wire.models import JsonWebKey, WBAFile
 
 from .b64 import b64url_nopad
-from .signing_transport import SigningTransport
+from .signing_transport import SigningTransport, SigningTransportOptions
 from .thumbprint import thumbprint
 from .wire import to_wire
 
@@ -88,8 +88,9 @@ def signing_transport_for(key: Ed25519PrivateKey, directory: str) -> SigningTran
     """A signer that signs as ``key``: keyid is its thumbprint, and every signature names
     ``directory`` — the https origin of its key directory, such as
     ``"https://agent.example"`` — in its own Signature-Agent member."""
-    return SigningTransport(
+    options = SigningTransportOptions(
         signer_seed=key.private_bytes_raw(),
         keyid=thumbprint(key.public_key().public_bytes_raw()),
         signature_agent=directory,
     )
+    return SigningTransport(options)

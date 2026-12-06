@@ -43,6 +43,7 @@ from harness.replay import (
 )
 from harness.wba01_pending import Wba01Observer, verify_outcome, wba01_param
 
+from fora_sdk import HttpRequest, SignOptions
 from fora_sdk.b64 import b64url_decode
 
 # RED: ``verify_request_server`` does not exist yet on httpsig (TDD red). It is
@@ -125,10 +126,12 @@ def test_oracle_signed_request_verifies_through_server_face(
     emitted: Any = vector["emitted_headers"]
 
     verdict = verify_request_server(
-        method=str(vector["method"]),
-        url=str(vector["url"]),
-        body=bytes.fromhex(str(vector["body_hex"])),
-        headers=vector_headers(vector, emitted["signature-agent"][0]),
+        HttpRequest(
+            method=str(vector["method"]),
+            url=str(vector["url"]),
+            body=bytes.fromhex(str(vector["body_hex"])),
+            headers=vector_headers(vector, emitted["signature-agent"][0]),
+        ),
         resolver=resolver,
         replay_store=store,
         now=now,
@@ -165,10 +168,12 @@ def test_negative_vector_rejected_with_correct_reason(vector: dict[str, Any]) ->
 
     def _verify() -> VerifiedRequest:
         return verify_request_server(
-            method=str(vector["method"]),
-            url=str(vector["url"]),
-            body=bytes.fromhex(str(vector["body_hex"])),
-            headers=headers,
+            HttpRequest(
+                method=str(vector["method"]),
+                url=str(vector["url"]),
+                body=bytes.fromhex(str(vector["body_hex"])),
+                headers=headers,
+            ),
             resolver=resolver,
             replay_store=store,
             now=int(vector["now"]),
@@ -196,10 +201,12 @@ def test_accept_vector_verifies_and_names_the_directory(vector: dict[str, Any]) 
     assert vector["expected_reason"] == ""
     resolver = vector_resolver(vector)
     verdict = verify_request_server(
-        method=str(vector["method"]),
-        url=str(vector["url"]),
-        body=bytes.fromhex(str(vector["body_hex"])),
-        headers=vector_headers(vector),
+        HttpRequest(
+            method=str(vector["method"]),
+            url=str(vector["url"]),
+            body=bytes.fromhex(str(vector["body_hex"])),
+            headers=vector_headers(vector),
+        ),
         resolver=resolver,
         replay_store=MemoryReplayStore(),
         now=int(vector["now"]),
@@ -221,10 +228,12 @@ def test_replay_uses_the_injected_store_only() -> None:
     store = MemoryReplayStore()
 
     verify_request_server(
-        method=str(replay["method"]),
-        url=str(replay["url"]),
-        body=bytes.fromhex(str(replay["body_hex"])),
-        headers=vector_headers(replay),
+        HttpRequest(
+            method=str(replay["method"]),
+            url=str(replay["url"]),
+            body=bytes.fromhex(str(replay["body_hex"])),
+            headers=vector_headers(replay),
+        ),
         resolver=vector_resolver(replay),
         replay_store=store,
         now=int(replay["now"]),
@@ -243,22 +252,18 @@ def _live_signed_call(
     created = 1_700_000_000
     body = b'{"uri":"https://cdn.example/live"}'
     signed = sign_request(
-        method="POST",
-        url=_LIVE_URL,
-        body=body,
-        authorization="Bearer live-token",
+        HttpRequest(
+            method="POST", url=_LIVE_URL, body=body, headers={"authorization": "Bearer live-token"}
+        ),
         signer_seed=agent.keys.seed,
         keyid=agent.key_id,
-        created=created,
-        expires=created + window,
-        signature_agent=agent.directory_url,
+        options=SignOptions(
+            created=created, expires=created + window, signature_agent=agent.directory_url
+        ),
     )
     resolver = RecordingResolver({(None, agent.key_id): agent.keys.public})
     verdict = verify_request_server(
-        method="POST",
-        url=_LIVE_URL,
-        body=body,
-        headers=vector_headers(signed),
+        HttpRequest(method="POST", url=_LIVE_URL, body=body, headers=vector_headers(signed)),
         resolver=resolver,
         replay_store=MemoryReplayStore(),
         now=created + 100,

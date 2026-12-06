@@ -23,6 +23,7 @@ from harness.bursts import Burst
 from harness.clocks import ANCHOR, HOUR
 from harness.origin import long_jwk, wba_directory
 
+from fora_sdk import WBAKeyResolverOptions
 from fora_sdk.resolvers import WBA_DIRECTORY_PATH, UnknownKeyError, WBAKeyResolver
 
 if TYPE_CHECKING:
@@ -45,10 +46,9 @@ def test_unknown_thumbprint_burst_debounced(
     known = keys("debounce-known")
     origin.directory(wba_directory([long_jwk(known.x)]))
     r = WBAKeyResolver(
-        http=own_client(origin),
-        ttl=HOUR,
-        sync_debounce=timedelta(seconds=5),
-        now=clock.now,
+        WBAKeyResolverOptions(
+            http=own_client(origin), ttl=HOUR, sync_debounce=timedelta(seconds=5), now=clock.now
+        )
     )
 
     # Prime the directory cache with the known key (no force-refresh), then
@@ -79,7 +79,7 @@ def test_concurrent_refresh_singleflight(
     origin.directory(wba_directory([long_jwk(known.x)]))
     gate = origin.hold(WBA_DIRECTORY_PATH)
     try:
-        r = WBAKeyResolver(http=own_client(origin), ttl=HOUR, now=clock.now)
+        r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), ttl=HOUR, now=clock.now))
 
         burst = Burst(12, lambda: r.resolve(known.thumbprint, origin.url))
         burst.start()
