@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -185,7 +184,9 @@ type FetchError struct {
 }
 
 func (e *FetchError) Error() string {
-	return failure.Render("resolvers", e.Op, e.Failure.String(), e.Status, e.Reason, e.Err)
+	return failure.Render("resolvers", failure.Failure{
+		Op: e.Op, Kind: e.Failure.String(), Status: e.Status, Reason: e.Reason, Err: e.Err,
+	})
 }
 
 // Unwrap keeps the cause matchable, so a caller can still reach a custody
@@ -453,7 +454,7 @@ var mediaTypeShape = regexp.MustCompile(
 // artifacts of that parser rather than decisions, and neither is reproducible in another
 // language without reimplementing RFC 2045 parameter parsing to inherit its quirks.
 func mimeTypeOf(header string) string {
-	mediaType := strings.ToLower(strings.TrimSpace(strings.SplitN(header, ";", 2)[0]))
+	mediaType := mediaTypeEssence(header)
 	if !mediaTypeShape.MatchString(mediaType) {
 		return defaultContentMIMEType
 	}

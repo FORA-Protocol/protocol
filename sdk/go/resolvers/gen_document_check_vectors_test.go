@@ -34,6 +34,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -88,6 +89,17 @@ const (
 // documentCheckInputs are the documents the corpus pins. Each is chosen to separate
 // one decision the readers make; the comment names it where the label does not.
 func documentCheckInputs() []documentCheckVector {
+	return slices.Concat(
+		manifestMediaInputs(),
+		manifestVersionInputs(),
+		manifestStrictInputs(),
+		wbaDirectoryInputs(),
+		revocationListInputs(),
+	)
+}
+
+// manifestMediaInputs are the manifest under each media type and body shape.
+func manifestMediaInputs() []documentCheckVector {
 	return []documentCheckVector{
 		{Label: "manifest-ok", Document: "manifest", ContentType: jsonType, Body: manifestOK},
 		{
@@ -114,6 +126,12 @@ func documentCheckInputs() []documentCheckVector {
 			ContentType: jsonType,
 			Body:        `{"ver":"1.0","role":"ROLE_EXCHANGE","ext":{"vendor":null}}`,
 		},
+	}
+}
+
+// manifestVersionInputs are the manifest's ver, which is read before any other member.
+func manifestVersionInputs() []documentCheckVector {
+	return []documentCheckVector{
 		{
 			Label:       "manifest-minor-version",
 			Document:    "manifest",
@@ -145,6 +163,12 @@ func documentCheckInputs() []documentCheckVector {
 			ContentType: jsonType,
 			Body:        `{"ver":"2.0","role":"ROLE_EXCHANGE","endpoints":[]}`,
 		},
+	}
+}
+
+// manifestStrictInputs are the manifest against the strict contract.
+func manifestStrictInputs() []documentCheckVector {
+	return []documentCheckVector{
 		{Label: "manifest-not-object", Document: "manifest", ContentType: jsonType, Body: `[]`},
 		{
 			Label:       "manifest-unknown-member",
@@ -183,7 +207,12 @@ func documentCheckInputs() []documentCheckVector {
 			ContentType: jsonType,
 			Body:        `{"ver":"1.0","role":"ROLE_PUBLISHER","exchanges":[{"domain":"exchange.example","weight":1}]}`,
 		},
+	}
+}
 
+// wbaDirectoryInputs are the key directory.
+func wbaDirectoryInputs() []documentCheckVector {
+	return []documentCheckVector{
 		{
 			Label:       "wba-ok",
 			Document:    "wba_directory",
@@ -217,7 +246,12 @@ func documentCheckInputs() []documentCheckVector {
 			Body:        `{"revocationUrl":"https://agent.example/revoked.json"}`,
 		},
 		{Label: "wba-not-json", Document: "wba_directory", ContentType: jwksType, Body: `keys`},
+	}
+}
 
+// revocationListInputs are the revocation list.
+func revocationListInputs() []documentCheckVector {
+	return []documentCheckVector{
 		{
 			Label:       "revocation-ok",
 			Document:    "revocation_list",

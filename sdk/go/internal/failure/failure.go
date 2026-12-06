@@ -16,30 +16,38 @@ import (
 	"net/http"
 )
 
+// Failure is what Render prints of one failure.
+type Failure struct {
+	Op     string // what was being attempted
+	Kind   string // the failure class's own token
+	Status int    // the HTTP status the peer answered, 0 for none
+	Reason string
+	Err    error
+}
+
 // Render builds the message both failure types print.
 //
 // prefix names the tier that failed (the packages differ, and a reader should be
-// able to tell from the first word which one produced this); op names what was
-// being attempted; kind is the failure class's own token. Status, reason and
+// able to tell from the first word which one produced this). Status, reason and
 // cause are each appended only when present, so a bare classification renders as
 // a bare classification rather than as a string of empty parentheses.
-func Render(prefix, op, kind string, status int, reason string, cause error) string {
-	msg := prefix + ": " + op + ": " + kind
-	if status != 0 {
+func Render(prefix string, f Failure) string {
+	msg := prefix + ": " + f.Op + ": " + f.Kind
+	if f.Status != 0 {
 		// StatusText is empty for a code net/http does not know, and a bare
 		// "(HTTP 599 )" reads like a truncation. The number alone is the honest
 		// render.
-		if text := http.StatusText(status); text != "" {
-			msg += fmt.Sprintf(" (HTTP %d %s)", status, text)
+		if text := http.StatusText(f.Status); text != "" {
+			msg += fmt.Sprintf(" (HTTP %d %s)", f.Status, text)
 		} else {
-			msg += fmt.Sprintf(" (HTTP %d)", status)
+			msg += fmt.Sprintf(" (HTTP %d)", f.Status)
 		}
 	}
-	if reason != "" {
-		msg += ": " + reason
+	if f.Reason != "" {
+		msg += ": " + f.Reason
 	}
-	if cause != nil {
-		msg += ": " + cause.Error()
+	if f.Err != nil {
+		msg += ": " + f.Err.Error()
 	}
 	return msg
 }

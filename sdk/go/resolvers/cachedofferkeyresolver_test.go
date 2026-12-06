@@ -29,16 +29,24 @@ func countingFetch(dir *forav1.WBAFile, calls *atomic.Int64) resolvers.OfferDire
 	}
 }
 
+// ttlResolver is a cache over a directory of jwk whose fetches calls counts, with the
+// given TTL and a clock that reads *now.
+func ttlResolver(
+	jwk *forav1.JsonWebKey, calls *atomic.Int64, ttl time.Duration, now *time.Time,
+) *resolvers.CachedOfferKeyResolver {
+	return resolvers.NewCachedOfferKeyResolver(resolvers.CachedOfferKeyResolverConfig{
+		Fetch: countingFetch(wbaDirectory(jwk), calls),
+		TTL:   ttl,
+		Now:   func() time.Time { return *now },
+	})
+}
+
 func TestCachedOfferKeyResolver_CachesWithinTTL(t *testing.T) {
 	t.Parallel()
 	pub, jwk := activeWindowJWK("ex1")
 	var calls atomic.Int64
 	now := wbaAnchor
-	r := resolvers.NewCachedOfferKeyResolver(resolvers.CachedOfferKeyResolverConfig{
-		Fetch: countingFetch(wbaDirectory(jwk), &calls),
-		TTL:   time.Minute,
-		Now:   func() time.Time { return now },
-	})
+	r := ttlResolver(jwk, &calls, time.Minute, &now)
 	got, err := r.Resolve(context.Background(), vectorio.ExchangeHost)
 	if err != nil {
 		t.Fatalf("first Resolve: %v", err)
@@ -60,11 +68,7 @@ func TestCachedOfferKeyResolver_RefetchesAfterTTL(t *testing.T) {
 	_, jwk := activeWindowJWK("ex-ttl")
 	var calls atomic.Int64
 	now := wbaAnchor
-	r := resolvers.NewCachedOfferKeyResolver(resolvers.CachedOfferKeyResolverConfig{
-		Fetch: countingFetch(wbaDirectory(jwk), &calls),
-		TTL:   time.Minute,
-		Now:   func() time.Time { return now },
-	})
+	r := ttlResolver(jwk, &calls, time.Minute, &now)
 	if _, err := r.Resolve(context.Background(), "ex"); err != nil {
 		t.Fatalf("first Resolve: %v", err)
 	}
@@ -86,11 +90,7 @@ func TestCachedOfferKeyResolver_ClampsExpiryToNotAfter(t *testing.T) {
 	_, jwk := activeWindowJWK("ex-clamp") // not_after = anchor + 1h
 	var calls atomic.Int64
 	now := wbaAnchor
-	r := resolvers.NewCachedOfferKeyResolver(resolvers.CachedOfferKeyResolverConfig{
-		Fetch: countingFetch(wbaDirectory(jwk), &calls),
-		TTL:   1000 * time.Hour,
-		Now:   func() time.Time { return now },
-	})
+	r := ttlResolver(jwk, &calls, 1000*time.Hour, &now)
 	if _, err := r.Resolve(context.Background(), "ex"); err != nil {
 		t.Fatalf("first Resolve: %v", err)
 	}

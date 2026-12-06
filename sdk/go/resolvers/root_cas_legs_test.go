@@ -21,7 +21,7 @@ package resolvers_test
 //     transport's TLSClientConfig, which it keeps, so the leg's base carries them.
 //
 // Two tests drive this one table: TestEveryResolverLegKeepsTheGuardUnderRootCAs in
-// process (harness.KeepGuard), and TestEveryResolverLegTrustsOnlyItsRootCAs in
+// process (stack.KeepGuard), and TestEveryResolverLegTrustsOnlyItsRootCAs in
 // the peer suite (harness.TrustLegs).
 
 import (

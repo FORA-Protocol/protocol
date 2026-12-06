@@ -12,7 +12,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -59,15 +58,10 @@ func TestWBAKeyResolver_refusesTheWrongMediaTypeAndRedirects(t *testing.T) {
 		handler http.HandlerFunc
 		also    error
 	}{
-		"the JWK Set media type": {func(w http.ResponseWriter, r *http.Request) {
-			rec := httptest.NewRecorder()
-			writeSignedDirectory(rec, r, body)
-			for k, v := range rec.Header() {
-				w.Header()[k] = v
-			}
-			w.Header().Set("Content-Type", "application/jwk-set+json")
-			_, _ = w.Write(rec.Body.Bytes())
-		}, resolvers.ErrMediaTypeRefused},
+		"the JWK Set media type": {
+			func(w http.ResponseWriter, r *http.Request) { writeDirectoryAsJWKSet(w, r, body) },
+			resolvers.ErrMediaTypeRefused,
+		},
 		"a redirect": {func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasSuffix(r.URL.Path, "/moved") {
 				writeSignedDirectory(w, r, body)

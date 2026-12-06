@@ -59,15 +59,13 @@ found tests that prove less than they claim:
    Python. The files of a Go package share one scope and never import each other,
    so in Go the rule reads: a helper that more than one file of a package uses
    lives in a `_test.go` file that declares no test, or in a harness package. The
-   test in `sdk/go/internal/harnessboundary` enforces one part of the Go rule over
-   the whole Go tree. It refuses a `_test.go` file that declares no test and names
-   something that a `_test.go` file declaring a test declares. Review enforces the
-   rest: a test file that names a helper declared in another test file, and an
-   import of a harness package from outside the harness. Helpers written before
-   this rule may still sit in a test file and be used from another. Review moves
-   one when its file next changes, and every helper written or moved after this
-   rule follows it. Split the harness into modules by responsibility when the
-   file-length limit requires it.
+   tests in `sdk/go/internal/harnessboundary` enforce it over the whole Go tree.
+   They refuse a `_test.go` file that names something declared by another
+   `_test.go` file that declares a test, and an import of a harness package from
+   a file that is neither a `_test.go` file nor part of a harness package. The
+   list of harness packages is in that test; add a new one to it. Split the
+   harness into modules by responsibility when the file-length limit requires
+   it.
 6. A test asserts each precondition before the step that depends on it, and
    asserts that a step happened before it reads the step's result.
 7. A comment or docstring in a test states only what the test checks.

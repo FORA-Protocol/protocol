@@ -9,7 +9,7 @@ import (
 )
 
 // Leg is one leg the SDK builds, as a trust test drives it. One table of legs per SDK
-// package is driven twice: in process by KeepGuard, at a blocked address, and on the peer
+// package is driven twice: in process by stack.KeepGuard, at a blocked address, and on the peer
 // network by TrustLegs, at a peer.
 type Leg struct {
 	// Name names the leg's subtest.
@@ -20,7 +20,7 @@ type Leg struct {
 	Drive func(c Call) error
 	// RootsInOwnBase marks a leg that carries the roots in a base transport the test
 	// builds itself, not through the SDK's trust parameter. The empty-pool rule covers
-	// the parameter only, so KeepGuard does not drive such a leg with an empty pool.
+	// the parameter only, so stack.KeepGuard does not drive such a leg with an empty pool.
 	RootsInOwnBase bool
 	// Unguarded marks a leg the SDK builds without the SSRF guard by design: a
 	// client's home leg, which dials the base URL its caller configured, and the
@@ -75,7 +75,7 @@ func UntrustingBase(c Call) *http.Transport {
 // refuses the test CA, so no request reaches the peer (Peer.Untrusted). With the
 // parameter set to the test CA, the peer receives a request for the leg's Path
 // (Peer.Reached), whatever the leg then returns. The case of a pool that holds no
-// certificate needs no peer, so KeepGuard drives it in process. The proxy variables name
+// certificate needs no peer, so stack.KeepGuard drives it in process. The proxy variables name
 // a listener of the harness's own (watchProxy) throughout, and neither the first nor the
 // second case may connect to it: no leg the SDK builds takes a proxy from the
 // environment. Before the first leg, the listener's canary shows that a transport which

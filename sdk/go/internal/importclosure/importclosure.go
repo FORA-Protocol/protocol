@@ -55,31 +55,43 @@ func Walk(root, module, start string) (map[string]string, error) {
 		if _, seen := closure[path]; seen {
 			continue
 		}
-		dir, err := dirOf(root, module, path)
+		dir, imports, err := read(root, module, path)
 		if err != nil {
 			return nil, err
-		}
-		files, err := SourceFiles(dir)
-		if err != nil {
-			return nil, err
-		}
-		if len(files) == 0 {
-			return nil, fmt.Errorf("importclosure: %s is in %s, which holds no non-test Go file", path, dir)
 		}
 		closure[path] = dir
-		for _, file := range files {
-			imports, err := importsOf(file, nil)
-			if err != nil {
-				return nil, err
-			}
-			for _, imp := range imports {
-				if imp == module || strings.HasPrefix(imp, module+"/") {
-					pending = append(pending, imp)
-				}
+		for _, imp := range imports {
+			if imp == module || strings.HasPrefix(imp, module+"/") {
+				pending = append(pending, imp)
 			}
 		}
 	}
 	return closure, nil
+}
+
+// read returns the directory of the package path of module, and the import paths its
+// non-test files name.
+func read(root, module, path string) (string, []string, error) {
+	dir, err := dirOf(root, module, path)
+	if err != nil {
+		return "", nil, err
+	}
+	files, err := SourceFiles(dir)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(files) == 0 {
+		return "", nil, fmt.Errorf("importclosure: %s is in %s, which holds no non-test Go file", path, dir)
+	}
+	var imports []string
+	for _, file := range files {
+		named, err := importsOf(file, nil)
+		if err != nil {
+			return "", nil, err
+		}
+		imports = append(imports, named...)
+	}
+	return dir, imports, nil
 }
 
 // SourceFiles returns the paths of the non-test Go files in dir, in name order.

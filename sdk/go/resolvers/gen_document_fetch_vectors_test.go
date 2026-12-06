@@ -33,29 +33,13 @@ package resolvers
 // (vectorio.Check).
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"path/filepath"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-// documentFetchVector is one answer to a document read and what the read reports.
-type documentFetchVector struct {
-	Name string `json:"name"`
-	// "key_directory" for a read that refuses every redirect, "document" for one
-	// that may follow them.
-	Read string `json:"read"`
-	// The status the server answered with.
-	Status int `json:"status"`
-	// The Location it answered with, "" when it sent none.
-	Location string `json:"location"`
-	// What the read reports: ok, not_found, redirect_refused or unavailable.
-	Verdict string `json:"verdict"`
-}
 
 // elsewhereDirectory is a Location naming another origin's key directory.
 const elsewhereDirectory = "https://elsewhere.example/.well-known/http-message-signatures-directory"
@@ -132,24 +116,6 @@ func TestGenerateDocumentFetchVectors(t *testing.T) {
 			"are recorded. not_found and redirect_refused are also unavailable.",
 		"vectors": vectors,
 	})
-}
-
-// readDocumentAnswer serves v's answer and reads it as v's read does, through the
-// client the readers build by default.
-func readDocumentAnswer(t *testing.T, v documentFetchVector) error {
-	t.Helper()
-	peer := harness.NewPeer(t)
-	answer := harness.Bytes(nil).WithStatus(v.Status)
-	if v.Location != "" {
-		answer = answer.WithHeader("Location", v.Location)
-	}
-	peer.Answer(answer)
-	read := fetchDocument
-	if v.Read == "key_directory" {
-		read = fetchDocumentNoRedirect
-	}
-	_, err := read(context.Background(), guardedClient(peer.Trust), peer.URL+"/document")
-	return err
 }
 
 // documentFetchVerdict names the verdict err carries, the most specific first. ok is

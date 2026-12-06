@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -160,7 +161,7 @@ func TestClosedPeerRefusesTheDialAndTheCleanupStaysQuiet(t *testing.T) {
 func TestBlockedCountsADialAndTheGuardOpensNone(t *testing.T) {
 	blocked := harness.NewBlocked(t)
 	err := try(t, resolvers.NewGuardedClientWithRootCAs(blocked.Trust), blocked.URL)
-	harness.RequireGuardRefusal(t, err, blocked)
+	stack.RequireGuardRefusal(t, err, blocked, "address_refused")
 	// The positive control: a client with no guard does dial it, and it is counted.
 	blocked.Dialled()
 	get(t, blocked.Target, blocked.URL)

@@ -8,22 +8,23 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // serveManifest makes p answer every path with a /.well-known/fora.json
 // WellKnownManifest body whose top-level "endpoint" (proto field 12) is *endpoint,
-// read per request. A nil endpoint omits the field entirely, modeling an
+// read per request. A nil or empty endpoint omits the field entirely, modeling an
 // otherwise-valid manifest with no endpoint. The peer counts the requests, so a test
 // can prove a cache hit short-circuits the fetch.
 func serveManifest(p *harness.Peer, endpoint *string) {
 	p.AnswerFunc(func(harness.Request) harness.Answer {
-		doc := map[string]any{"ver": helpers.WellKnownManifestVersion, "role": "ROLE_EXCHANGE"}
+		var named string
 		if endpoint != nil {
-			doc["endpoint"] = *endpoint
+			named = *endpoint
 		}
+		doc := stack.ManifestDoc(named, nil)
 		return harness.JSON(doc)
 	})
 }
@@ -56,4 +57,17 @@ func requirementsReader(p *harness.Peer, allow func(string) bool) *resolvers.Wel
 // requirementsServed is what requirementsReader answers for the host of p.
 func requirementsServed(p *harness.Peer) (resolvers.RegistrationRequirements, error) {
 	return requirementsReader(p, nil).ResolveRegistrationRequirements(context.Background(), p.Host)
+}
+
+// acceptedSchema is a registration data schema the SDK accepts.
+const acceptedSchema = `{"type":"object","required":["legal_entity"],` +
+	`"properties":{"legal_entity":{"type":"string"}}}`
+
+// repeat64 builds a 64-character hex body for a sha256 digest from a 2-char unit.
+func repeat64(unit string) string {
+	out := ""
+	for len(out) < 64 {
+		out += unit
+	}
+	return out[:64]
 }

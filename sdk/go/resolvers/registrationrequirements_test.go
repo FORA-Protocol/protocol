@@ -9,6 +9,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -20,11 +21,7 @@ import (
 // read is a fresh fetch.
 func serveRequirementsManifest(p *harness.Peer, role string, digest *string, schema json.RawMessage) {
 	p.AnswerFunc(func(harness.Request) harness.Answer {
-		doc := map[string]any{
-			"ver":      helpers.WellKnownManifestVersion,
-			"role":     role,
-			"endpoint": vectorio.ExchangeURL,
-		}
+		doc := stack.ManifestDoc(vectorio.ExchangeURL, map[string]any{"role": role})
 		if digest != nil {
 			doc["terms_digest"] = *digest
 		}
@@ -34,9 +31,6 @@ func serveRequirementsManifest(p *harness.Peer, role string, digest *string, sch
 		return harness.JSON(doc)
 	})
 }
-
-const acceptedSchema = `{"type":"object","required":["legal_entity"],` +
-	`"properties":{"legal_entity":{"type":"string"}}}`
 
 func TestRequirements_readsDigestAndSchema(t *testing.T) {
 	digest := "sha256:" + repeat64("ab")
@@ -253,13 +247,4 @@ func TestRequirements_refusesADocumentVersionItCannotClassify(t *testing.T) {
 			}
 		})
 	}
-}
-
-// repeat64 builds a 64-character hex body for a sha256 digest from a 2-char unit.
-func repeat64(unit string) string {
-	out := ""
-	for len(out) < 64 {
-		out += unit
-	}
-	return out[:64]
 }

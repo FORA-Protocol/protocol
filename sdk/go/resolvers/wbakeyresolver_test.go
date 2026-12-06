@@ -4,8 +4,8 @@ package resolvers_test
 // resolution, revocation poller, ErrKeyRevoked/ErrKeyExpired,
 // host-anchored revocation_url). All 14 tests drive through Resolve(ctx, keyID).
 //
-// The test-local poll clock and signals (pollClock, pollSignals) are defined at the
-// bottom of this file; the origin and documents it serves are in wba_origin_test.go,
+// The poll signals (pollSignals) are in wbakeyresolver_fixtures_test.go and the poll
+// clock is harness.Clock; the origin and documents it serves are in wba_origin_test.go,
 // and the signing keys in wba_keys_test.go.
 
 import (
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -283,7 +284,7 @@ func TestWBAKeyResolver_RequireRevocationUnevaluated(t *testing.T) {
 // TestWBAKeyResolver_Run_PollerAppliesRevocation verifies that the background
 // poller (Run) picks up a newly-published revocation without a directory
 // re-fetch. The test uses the OnPollArmed/OnPollCycle determinism seams and a
-// test-local pollClock to advance time without sleeping.
+// harness.Clock to advance time without sleeping.
 func TestWBAKeyResolver_Run_PollerAppliesRevocation(t *testing.T) {
 	t.Parallel()
 	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
@@ -293,7 +294,7 @@ func TestWBAKeyResolver_Run_PollerAppliesRevocation(t *testing.T) {
 	origin.setRevocation(marshalRevocation(wbaAnchor.Add(-time.Hour))) // nothing revoked yet
 
 	const pollInterval = 10 * time.Second
-	clk := newPollClock(wbaAnchor)
+	clk := harness.NewClock(t, wbaAnchor)
 	poll := newPollSignals()
 
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{

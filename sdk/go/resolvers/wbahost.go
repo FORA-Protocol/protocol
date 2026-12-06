@@ -162,10 +162,11 @@ func isRegisteredName(name string) bool {
 // echoes it, and repeating it produced a message naming the value twice.
 func requireHostForm(ref string) error {
 	u, err := url.Parse(ref)
-	if err != nil || u.Opaque == "" {
-		// Unparseable or no opaque part: not the shape this guard covers. A
-		// genuinely malformed value still fails the host check downstream.
-		return nil
+	// Unparseable or no opaque part is not the shape this guard covers: a genuinely
+	// malformed value still fails the host check downstream.
+	opaque := ""
+	if err == nil {
+		opaque = u.Opaque
 	}
 	// "identity:8080/dir" parses to Opaque "8080/dir"; a path after the port is
 	// legal on a bare host reference and must not be read as an opaque payload.
@@ -176,9 +177,14 @@ func requireHostForm(ref string) error {
 	// other way. Letting it through to wellFormedHost is also what keeps the two
 	// spellings converged — "https://a.example:65536" reaches the same verdict by
 	// the same rule, rather than each branch keeping its own copy of the policy.
-	portText, _, _ := strings.Cut(u.Opaque, "/")
-	if portText != "" && strings.IndexFunc(portText, func(r rune) bool { return r < '0' || r > '9' }) < 0 {
+	if opaque == "" || startsWithPort(opaque) {
 		return nil // host:port — the port's range is judged on the parsed URL
 	}
 	return fmt.Errorf("carries an inline %q URI; only fetchable http(s) directories are accepted", u.Scheme)
+}
+
+// startsWithPort reports whether the text of opaque before its first "/" is all digits.
+func startsWithPort(opaque string) bool {
+	portText, _, _ := strings.Cut(opaque, "/")
+	return portText != "" && strings.IndexFunc(portText, func(r rune) bool { return r < '0' || r > '9' }) < 0
 }

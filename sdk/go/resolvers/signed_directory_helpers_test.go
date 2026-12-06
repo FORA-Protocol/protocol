@@ -82,11 +82,23 @@ func writeSignedDirectoryWindow(w http.ResponseWriter, r *http.Request, body []b
 // digest of some other bytes, so no listed key can be checked against what was
 // served.
 func writeDirectoryWithWrongDigest(w http.ResponseWriter, r *http.Request, body []byte) {
+	writeDirectoryWithHeader(w, r, body, "Content-Digest", helpers.ContentDigest([]byte("some other body")))
+}
+
+// writeDirectoryAsJWKSet answers r as writeSignedDirectory does, but under the JWK Set
+// media type instead of the profile's.
+func writeDirectoryAsJWKSet(w http.ResponseWriter, r *http.Request, body []byte) {
+	writeDirectoryWithHeader(w, r, body, "Content-Type", "application/jwk-set+json")
+}
+
+// writeDirectoryWithHeader answers r as writeSignedDirectory does, with the header name
+// replaced by value after the response was signed.
+func writeDirectoryWithHeader(w http.ResponseWriter, r *http.Request, body []byte, name, value string) {
 	rec := httptest.NewRecorder()
 	writeSignedDirectory(rec, r, body)
 	for k, v := range rec.Header() {
 		w.Header()[k] = v
 	}
-	w.Header().Set("Content-Digest", helpers.ContentDigest([]byte("some other body")))
+	w.Header().Set(name, value)
 	_, _ = w.Write(rec.Body.Bytes())
 }

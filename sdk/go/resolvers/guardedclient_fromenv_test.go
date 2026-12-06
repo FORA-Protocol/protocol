@@ -1,6 +1,6 @@
-package resolvers
+package resolvers_test
 
-// Internal real-dial tests for the SSRF-guarded HTTP client factory. The client has
+// Real-dial tests for the SSRF-guarded HTTP client factory. The client has
 // two guards and no switch: the dial-time address guard refuses a reserved address, and
 // the scheme guard refuses plaintext http. Each test isolates one of them, by a target
 // that only that guard can refuse. The guarded origin is a server that counts the
@@ -13,6 +13,8 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // TestGuardedClientBlocksLoopbackByDefault: the deprecated alias keeps the address guard
@@ -20,8 +22,8 @@ import (
 func TestGuardedClientBlocksLoopbackByDefault(t *testing.T) {
 	srv := harness.NewBlocked(t)
 
-	_, err := harness.Status(t, NewGuardedClientFromEnv(), srv.URL)
-	harness.RequireGuardRefusal(t, err, srv)
+	_, err := harness.Status(t, resolvers.NewGuardedClientFromEnv(), srv.URL)
+	stack.RequireGuardRefusal(t, err, srv, "address_refused")
 }
 
 // TestRefusesHTTPByDefault: a plaintext http:// target is refused for its SCHEME. The
@@ -30,7 +32,7 @@ func TestGuardedClientBlocksLoopbackByDefault(t *testing.T) {
 // reached.
 func TestRefusesHTTPByDefault(t *testing.T) {
 	peer := harness.NewPeer(t)
-	client := NewGuardedClientWithRootCAs(peer.Trust)
+	client := resolvers.NewGuardedClientWithRootCAs(peer.Trust)
 
 	_, err := harness.Status(t, client, "http://"+peer.Host)
 	if got := helpers.RefusalReason(err); got != "scheme_refused" {

@@ -23,17 +23,6 @@ import (
 // guard passes. These leave the guard to refuse what it exists to refuse, a loopback
 // or private address, and prove it bites.
 
-// requireAddressRefused fails the test unless err is the SDK's address guard's refusal: its
-// own message and its reason token. A blocked server, when there is one, must have accepted
-// no connection.
-func requireAddressRefused(t *testing.T, err error, blocked *harness.Blocked) {
-	t.Helper()
-	harness.RequireGuardRefusal(t, err, blocked)
-	if reason := helpers.RefusalReason(err); reason != "address_refused" {
-		t.Errorf("error = %v (%q), want the dial-time address guard's address_refused", err, reason)
-	}
-}
-
 // A private address is refused at DIAL time even when it passes every routing
 // check — the endpoint is anchored to the domain that advertised it, so the
 // same-host rule is satisfied and only the address guard stands between a signed
@@ -59,7 +48,7 @@ func TestReportUsage_GuardRefusesAPrivateEndpoint(t *testing.T) {
 	if err == nil {
 		t.Fatal("a signed report to a private address must be refused")
 	}
-	requireAddressRefused(t, callErrorFrom(t, err), nil)
+	stack.RequireGuardRefusal(t, callErrorFrom(t, err), nil, "address_refused")
 }
 
 // A base supplied through WithGuardedBaseTransport goes UNDER the guard. Passing one
@@ -91,7 +80,7 @@ func TestReportUsage_GuardSurvivesACallerSuppliedTransport(t *testing.T) {
 				Exchange:      "localhost:1",
 				TransactionId: "txn-1",
 			})
-			requireAddressRefused(t, err, nil)
+			stack.RequireGuardRefusal(t, err, nil, "address_refused")
 		})
 	}
 }
@@ -111,7 +100,7 @@ func TestFetch_GuardSurvivesACallerSuppliedTLSDialer(t *testing.T) {
 	)
 
 	_, err := client.Fetch(context.Background(), content.URL+"/doc")
-	requireAddressRefused(t, err, content)
+	stack.RequireGuardRefusal(t, err, content, "address_refused")
 }
 
 // The base a caller hands over is read, never written. Both legs that take it, the
