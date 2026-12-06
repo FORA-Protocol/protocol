@@ -11,6 +11,7 @@
 // Nothing here is public API. hosts.ts re-exports the predicates built on it;
 // this module's names are internal to the SDK.
 
+import { HTTP_DEFAULT_PORT, HTTPS_DEFAULT_PORT } from "./ports.ts";
 import { RefusalError } from "./refusal.ts";
 
 /** A reference that cannot be read as a host at all. The Go oracle exposes an
@@ -336,7 +337,10 @@ function splitHostPort(ref: string, host: string): { hostname: string; port: str
 }
 
 // The port a scheme reaches when none is written.
-const defaultPorts: Record<string, string> = { http: "80", https: "443" };
+const defaultPorts: Record<string, string> = {
+	http: String(HTTP_DEFAULT_PORT),
+	https: String(HTTPS_DEFAULT_PORT),
+};
 
 /** canonicalPort renders "the same port" as one string, so a port written out in
  * full and the same port left implicit compare equal. An unknown scheme has no

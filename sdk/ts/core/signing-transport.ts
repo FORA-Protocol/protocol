@@ -25,6 +25,7 @@
 // earlier signers' members, which stay untouched (Go helpers.AppendSignature).
 
 import { encodeBase64Url } from "../src/base64url.ts";
+import { secondsClock } from "../src/clock.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
 import { appendSignature, type PriorSignatures, type SignRequestOptions, signRequest } from "./sign-request.ts";
 import { readHeader } from "./verify-signature.ts";
@@ -38,7 +39,7 @@ import { clockWindow, type Window } from "./window.ts";
 const DEFAULT_WINDOW_TTL_SEC = MAX_SIGNATURE_LIFETIME;
 
 function defaultWindow(): Window {
-	return clockWindow(() => Date.now() / 1000, DEFAULT_WINDOW_TTL_SEC);
+	return clockWindow(secondsClock(), DEFAULT_WINDOW_TTL_SEC);
 }
 
 // Entropy per signature nonce: 64 bytes, 86 base64url characters. 64 bytes is the

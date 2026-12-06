@@ -31,6 +31,7 @@ export {
 	usageReportRejectionDetail,
 } from "./errordetail-build.ts";
 
+import { MAX_BODY_DEPTH } from "./jsondepth.ts";
 import { isRecord } from "./loose-object.ts";
 
 /**
@@ -56,34 +57,7 @@ function detailsOf(err: unknown): unknown[] {
 // fact so a future map field cannot quietly widen what the walk below rewrites.
 const OPEN_MAP_MEMBERS = new Set(["metadata"]);
 
-/**
- * Rewrite a lowerCamelCase proto-JSON object into the proto's own field names.
- *
- * Connect's error-detail `debug` projection is the one place a FORA payload arrives in
- * lowerCamelCase, and no server option changes it: connect-go renders it with its own
- * protojson codec at default options, inside a method on an unexported type, so the
- * snake_case codec a FORA deployment registers reaches the response BODY and not the
- * error beside it. The generated ErrorDetailSchema accepts snake_case only — which is
- * the FORA wire — and strips unknown keys, so without this the reason block is silently
- * dropped and a refusal the Exchange named precisely reads back as no reason at all.
- *
- * Values under an open map keep their keys verbatim: those are the emitter's, not the
- * proto's. The rewrite is textual and depends on protojson's spelling being invertible,
- * which the conformance suite proves for every field in the contract.
- */
-/**
- * How deep a peer's error detail may nest.
- *
- * BOUNDED because the payload is a peer's and the reader runs on every non-2xx. Recursing
- * to the engine's own stack limit turns a nested object into a RangeError thrown out of a
- * library the caller never invoked, which is not one of the failures this package says it
- * throws. A real ErrorDetail nests two deep; the bound is the same 32 the protocol already
- * sets for a third party's JSON in AccountRegistration.data_schema, so one number covers
- * "how deep may a stranger's document be".
- */
-const MAX_DETAIL_DEPTH = 32;
-
-/** Thrown past MAX_DETAIL_DEPTH. Module-private: it never reaches a caller, because the
+/** Thrown past MAX_BODY_DEPTH. Module-private: it never reaches a caller, because the
  * reader answers "no detail" instead. */
 class TooDeep extends Error {}
 
@@ -101,7 +75,26 @@ export function toProtoNames(payload: unknown): unknown {
 	}
 }
 
-function protoNames(payload: unknown, budget = MAX_DETAIL_DEPTH): unknown {
+/**
+ * Rewrite a lowerCamelCase proto-JSON object into the proto's own field names.
+ *
+ * Connect's error-detail `debug` projection is the one place a FORA payload arrives in
+ * lowerCamelCase, and no server option changes it: connect-go renders it with its own
+ * protojson codec at default options, inside a method on an unexported type, so the
+ * snake_case codec a FORA deployment registers reaches the response BODY and not the
+ * error beside it. The generated ErrorDetailSchema accepts snake_case only — which is
+ * the FORA wire — and strips unknown keys, so without this the reason block is silently
+ * dropped and a refusal the Exchange named precisely reads back as no reason at all.
+ *
+ * Values under an open map keep their keys verbatim: those are the emitter's, not the
+ * proto's. The rewrite is textual and depends on protojson's spelling being invertible,
+ * which the conformance suite proves for every field in the contract.
+ *
+ * BOUNDED by MAX_BODY_DEPTH because the payload is a peer's and the reader runs on every
+ * non-2xx: recursing to the engine's own stack limit would turn a nested object into a
+ * RangeError thrown out of a library the caller never invoked.
+ */
+function protoNames(payload: unknown, budget = MAX_BODY_DEPTH): unknown {
 	if (budget <= 0) throw new TooDeep();
 	if (Array.isArray(payload)) return payload.map((v) => protoNames(v, budget - 1));
 	if (!isRecord(payload)) return payload;

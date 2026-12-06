@@ -2,6 +2,7 @@
 
 import canonicalize from "canonicalize";
 import { utf8Bytes } from "./base64url.ts";
+import { maxRegistrationSchemaDepth } from "./regschema-limits.ts";
 
 /**
  * maxRegistrationDataBytes bounds a submitted registration_data payload, measured as
@@ -44,7 +45,7 @@ export const maxRegistrationDataMembers = 64;
  * the next, while this one and Go accepted every depth tried. A static bound checked
  * first turns that into one verdict every implementation reaches.
  */
-export const maxRegistrationDataDepth = 32;
+export const maxRegistrationDataDepth = maxRegistrationSchemaDepth;
 
 /**
  * RegistrationDataVerdict is the outcome of checking a submitted registration_data

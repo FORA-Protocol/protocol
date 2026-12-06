@@ -17,17 +17,20 @@
 // party's manifest, and both of the client's readers of a peer's own bytes — the response
 // reader and the delivery edge's refusal reader.
 
+import { maxRegistrationSchemaDepth } from "./regschema-limits.ts";
+
 /**
  * How deep a document this SDK did not write may nest.
  *
- * The same 32 the error-detail reader uses and the protocol sets for a stranger's JSON in
- * AccountRegistration.data_schema, so one number covers how deep any such document may be.
- * The deepest instance in the whole conformance corpus is 5.
+ * The registration-schema bound itself: the 32 the protocol sets for a stranger's JSON in
+ * AccountRegistration.data_schema, so one number covers how deep any such document may be,
+ * and the error-detail reader holds it too. The deepest instance in the whole conformance
+ * corpus is 5.
  *
  * It lives beside the scan rather than at either call site, because a bound stated twice is
  * a bound two readers can disagree about.
  */
-export const MAX_BODY_DEPTH = 32;
+export const MAX_BODY_DEPTH = maxRegistrationSchemaDepth;
 
 /**
  * rawNestingDepth returns the deepest JSON container nesting in `source`, counted

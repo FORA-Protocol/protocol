@@ -1,16 +1,8 @@
 // A client that every call is answered with a discovery (ADR-005 `client` and `answer`).
 
-import { VERB_ANSWER } from "./client.ts";
 import { type ClientFixtures, clientAnswering } from "./clients.ts";
+import { verbMembers } from "./exchange.ts";
 import type { Fixtures } from "./test.ts";
-
-/** A discovery answer from `peer`, which each verb's default (not strict) read accepts,
- * carrying `members`. */
-export const verbAnswer = (peer: { host: string }, members: Record<string, unknown> = {}) => ({
-	...VERB_ANSWER,
-	exchange: peer.host,
-	...members,
-});
 
 /** A client of `exchange` whose every call is answered with a discovery of it carrying
  * `members`; each offer's key resolves to `publicKey` when one is given. */
@@ -20,7 +12,7 @@ export function discoveryClient(
 	publicKey?: Uint8Array<ArrayBuffer>,
 ) {
 	const keys = publicKey === undefined ? {} : { resolveOfferKey: async () => publicKey };
-	return clientAnswering(fx, verbAnswer(fx.peer, members), 200, keys);
+	return clientAnswering(fx, verbMembers(fx.peer.host, members), 200, keys);
 }
 
 /** discoveryClient for the Exchange fixture, carrying the members `members` makes of one offer

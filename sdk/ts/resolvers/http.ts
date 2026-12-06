@@ -19,6 +19,8 @@ import { lookup as dnsLookup } from "node:dns/promises";
 
 import { Agent, buildConnector, type Dispatcher, request as undiciRequest } from "undici";
 
+import { readBoundedBody } from "../src/bounded-body.ts";
+import { HTTPS_DEFAULT_PORT } from "../src/ports.ts";
 import { type FetchLike, type FetchResponse, MAX_DOC_BYTES } from "./fetch.ts";
 import { redirectStep } from "./redirect.ts";
 import {
@@ -146,16 +148,7 @@ function transport(pick: (url: string) => Agent): FetchLike {
  * undefined, like every other failed read. */
 async function readBounded(body: AsyncIterable<Uint8Array> | null): Promise<Uint8Array> {
 	if (body === null) return new Uint8Array();
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	for await (const chunk of body) {
-		total += chunk.length;
-		if (total > MAX_DOC_BYTES) {
-			throw new Error(`document exceeds the ${MAX_DOC_BYTES} byte cap`);
-		}
-		chunks.push(chunk);
-	}
-	return new Uint8Array(Buffer.concat(chunks.map((c) => Buffer.from(c))));
+	return readBoundedBody(body, MAX_DOC_BYTES, () => new Error(`document exceeds the ${MAX_DOC_BYTES} byte cap`));
 }
 
 /** The FetchResponse a bounded read answers with: the bytes as read, their UTF-8
@@ -314,7 +307,7 @@ const sharedGuardedAgent = sharedUnlessRoots((trust) => dialAgent("guarded", tru
 function authorityOf(url: string): string | undefined {
 	try {
 		const parsed = new URL(url);
-		return `${parsed.hostname.toLowerCase()}:${parsed.port === "" ? "443" : parsed.port}`;
+		return `${parsed.hostname.toLowerCase()}:${parsed.port === "" ? String(HTTPS_DEFAULT_PORT) : parsed.port}`;
 	} catch {
 		return undefined;
 	}

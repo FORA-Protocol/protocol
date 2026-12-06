@@ -11,10 +11,33 @@ import { fromWireOffer } from "../core/wire-canon.ts";
 import { isRecord } from "../src/loose-object.ts";
 import { malformed } from "./errors.ts";
 import type { DiscoveryRequest, Request, ResourceQuery } from "./messages.ts";
-import { call, type Resolved } from "./options.ts";
+import type { Resolved } from "./options.ts";
 import { BROKER_SERVICE, EXCHANGE_SERVICE } from "./routed.ts";
 import { stampDiscovery } from "./stamp.ts";
-import { parseMessage, validateRequest } from "./transport.ts";
+import { parseMessage } from "./transport.ts";
+import { callVerb, type Verb } from "./verb.ts";
+
+const DISCOVER: Verb = {
+	op: "discover",
+	service: EXCHANGE_SERVICE,
+	method: "DiscoverResources",
+	request: ResourceQuerySchema,
+	requestName: "fora.v1.ResourceQuery",
+	response: ResourceResponseSchema,
+	responseName: "fora.v1.ResourceResponse",
+	guarded: false,
+};
+
+const RESOLVE: Verb = {
+	op: "resolve",
+	service: BROKER_SERVICE,
+	method: "Resolve",
+	request: DiscoveryRequestSchema,
+	requestName: "fora.v1.DiscoveryRequest",
+	response: DiscoveryResponseSchema,
+	responseName: "fora.v1.DiscoveryResponse",
+	guarded: false,
+};
 
 /**
  * discover issues DiscoverResources and returns one group per requested URI, each
@@ -37,22 +60,10 @@ import { parseMessage, validateRequest } from "./transport.ts";
  * instead of checking it.
  */
 export async function discover(r: Resolved, baseURL: string, query: Request<ResourceQuery>): Promise<DiscoveryResult> {
-	const op = "discover";
+	const op = DISCOVER.op;
 	const sent = stampDiscovery(op, query, r.opts.requester);
-	validateRequest(op, sent, ResourceQuerySchema, "fora.v1.ResourceQuery");
-	const raw = await call(
-		r,
-		{
-			op: op,
-			baseURL: baseURL,
-			service: EXCHANGE_SERVICE,
-			method: "DiscoverResources",
-			guarded: false,
-			response: "fora.v1.ResourceResponse",
-		},
-		sent,
-	);
-	const msg = parseMessage<Record<string, unknown>>(op, raw, ResourceResponseSchema);
+	const raw = await callVerb(r, DISCOVER, baseURL, sent);
+	const msg = parseMessage<Record<string, unknown>>(op, raw, DISCOVER.response);
 	return {
 		// The offers are read from the RAW answer, not the parsed one. A schema parse is
 		// the GATE — it proves the answer is well formed and that its field names are
@@ -146,7 +157,7 @@ export async function brokerResolve(
 	baseURL: string,
 	request: Request<DiscoveryRequest>,
 ): Promise<DiscoveryResult> {
-	const op = "resolve";
+	const op = RESOLVE.op;
 	const sent = stampDiscovery(op, request, r.opts.requester);
 	// Refused locally rather than sent: a Broker resolves the calling agent from the
 	// requester and declines a request that names none, so this is a verdict the
@@ -155,20 +166,8 @@ export async function brokerResolve(
 	if (sent.requester === undefined) {
 		throw malformed(op, new Error("no requester configured; a Broker resolves who is asking"));
 	}
-	validateRequest(op, sent, DiscoveryRequestSchema, "fora.v1.DiscoveryRequest");
-	const raw = await call(
-		r,
-		{
-			op: op,
-			baseURL: baseURL,
-			service: BROKER_SERVICE,
-			method: "Resolve",
-			guarded: false,
-			response: "fora.v1.DiscoveryResponse",
-		},
-		sent,
-	);
-	const msg = parseMessage<Record<string, unknown>>(op, raw, DiscoveryResponseSchema);
+	const raw = await callVerb(r, RESOLVE, baseURL, sent);
+	const msg = parseMessage<Record<string, unknown>>(op, raw, RESOLVE.response);
 	// Read from the RAW answer for the same reason discover does: a parse normalizes, and
 	// a signature covers what the responder sent.
 	const groups = isRecord(raw) ? raw.offer_groups : undefined;

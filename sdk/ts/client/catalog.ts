@@ -17,10 +17,10 @@ import type {
 	RemoveResourcesResponse,
 	Request,
 } from "./messages.ts";
-import { type ClientOptions, call, type Resolved, resolve } from "./options.ts";
+import { type ClientOptions, type Resolved, resolve } from "./options.ts";
 import { CATALOG_SERVICE } from "./routed.ts";
 import { requireRecipient, stampVer, stringField } from "./stamp.ts";
-import { parseMessage, validateRequest } from "./transport.ts";
+import { sendVerb, type Verb } from "./verb.ts";
 
 /** The publisher-facing Catalog client. */
 export interface CatalogClient {
@@ -29,42 +29,35 @@ export interface CatalogClient {
 	refreshCatalog(request: Request<RefreshCatalogRequest>): Promise<RefreshCatalogResponse>;
 }
 
-type Schema = { safeParse: (v: unknown) => { success: boolean; data?: unknown } };
-
-/** A catalog verb: its name, the schemas of its request and answer, and the answer's message name. */
-interface CatalogVerb {
-	op: string;
-	method: string;
-	requestSchema: Schema;
-	/** The fully-qualified request message, whose cross-field rules are checked. */
-	requestName: string;
-	responseSchema: Schema;
-	response: string;
-}
-
-const PUSH_RESOURCES: CatalogVerb = {
+const PUSH_RESOURCES: Verb = {
 	op: "push resources",
 	method: "PushResources",
-	requestSchema: PushResourcesRequestSchema,
+	service: CATALOG_SERVICE,
+	request: PushResourcesRequestSchema,
 	requestName: "fora.v1.PushResourcesRequest",
-	responseSchema: PushResourcesResponseSchema,
-	response: "fora.v1.PushResourcesResponse",
+	response: PushResourcesResponseSchema,
+	responseName: "fora.v1.PushResourcesResponse",
+	guarded: false,
 };
-const REMOVE_RESOURCES: CatalogVerb = {
+const REMOVE_RESOURCES: Verb = {
 	op: "remove resources",
 	method: "RemoveResources",
-	requestSchema: RemoveResourcesRequestSchema,
+	service: CATALOG_SERVICE,
+	request: RemoveResourcesRequestSchema,
 	requestName: "fora.v1.RemoveResourcesRequest",
-	responseSchema: RemoveResourcesResponseSchema,
-	response: "fora.v1.RemoveResourcesResponse",
+	response: RemoveResourcesResponseSchema,
+	responseName: "fora.v1.RemoveResourcesResponse",
+	guarded: false,
 };
-const REFRESH_CATALOG: CatalogVerb = {
+const REFRESH_CATALOG: Verb = {
 	op: "refresh catalog",
 	method: "RefreshCatalog",
-	requestSchema: RefreshCatalogRequestSchema,
+	service: CATALOG_SERVICE,
+	request: RefreshCatalogRequestSchema,
 	requestName: "fora.v1.RefreshCatalogRequest",
-	responseSchema: RefreshCatalogResponseSchema,
-	response: "fora.v1.RefreshCatalogResponse",
+	response: RefreshCatalogResponseSchema,
+	responseName: "fora.v1.RefreshCatalogResponse",
+	guarded: false,
 };
 
 /**
@@ -109,13 +102,10 @@ export function createCatalogClient(baseURL: string, options: ClientOptions = {}
 export async function catalogCall<T>(
 	r: Resolved,
 	baseURL: string,
-	verb: CatalogVerb,
+	verb: Verb,
 	request: Record<string, unknown>,
 ): Promise<T> {
-	const { op, method, requestSchema, requestName, responseSchema, response } = verb;
-	const sent = stampVer(op, request);
-	requireRecipient(op, stringField(sent, "exchange"));
-	validateRequest(op, sent, requestSchema, requestName);
-	const raw = await call(r, { op, baseURL, service: CATALOG_SERVICE, method, guarded: false, response }, sent);
-	return parseMessage<T>(op, raw, responseSchema);
+	const sent = stampVer(verb.op, request);
+	requireRecipient(verb.op, stringField(sent, "exchange"));
+	return sendVerb<T>(r, verb, baseURL, sent);
 }

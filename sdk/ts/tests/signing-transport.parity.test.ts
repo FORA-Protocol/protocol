@@ -50,9 +50,11 @@ import {
 	hopOptions,
 	type MultisigChainVector,
 	type MultisigHop,
+	requireNonce,
 	SIGNATURE_AGENT_EMITTED,
 	type SignRequestVector,
 	signVector,
+	withoutNonce,
 } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
 import { type Observe, signOutcome, wba01It } from "./harness/wba01-pending.ts";
@@ -69,15 +71,6 @@ function asEmitted(h: Record<string, string>): Record<string, string[]> {
 	return Object.fromEntries(Object.entries(h).map(([k, v]) => [k, [v]]));
 }
 
-const NONCE = /;nonce="([^"]*)"/;
-
-/** The nonce a Signature-Input carries; the test fails when it carries none. */
-function nonceOf(signatureInput: string): string {
-	const nonce = NONCE.exec(signatureInput)?.[1];
-	if (nonce === undefined) throw new Error(`no nonce in ${signatureInput}`);
-	return nonce;
-}
-
 // Asserts what the transport forwarded for one sign-request vector: (a) the stamped
 // RFC 9421 artifacts are the oracle's (the Signature-Input but for its fresh nonce, and
 // the L1 signer's Signature for that nonce), (c) one field line per covered name, and
@@ -91,11 +84,11 @@ async function expectForwardedAsVector(
 	const h = fwd.init.headers ?? {};
 
 	// (a) PARITY: the stamped RFC 9421 artifacts are the Go oracle's, nonce apart.
-	const nonce = nonceOf(h["signature-input"] ?? "");
+	const nonce = requireNonce(h["signature-input"] ?? "");
 	expect(nonce, "the transport reused the vector's nonce").not.toBe(v.nonce);
 	const l1 = await signVector(priv, v, nonce);
 	expect(h["content-digest"]).toBe(v.content_digest);
-	expect(h["signature-input"]?.replace(NONCE, "")).toBe(v.signature_input.replace(NONCE, ""));
+	expect(withoutNonce(h["signature-input"])).toBe(withoutNonce(v.signature_input));
 	expect(h["signature-input"]).toBe(l1.signatureInput);
 	expect(h.signature).toBe(l1.signature);
 
@@ -216,9 +209,9 @@ describe("signOutbound returns the RFC 9421 header set byte-identical to the Go 
 				});
 				observe(signOutcome(out.headers[SIGNATURE_AGENT_EMITTED]));
 
-				const l1 = await signVector(priv, v, nonceOf(out.headers["signature-input"] ?? ""));
+				const l1 = await signVector(priv, v, requireNonce(out.headers["signature-input"] ?? ""));
 				expect(out.headers["content-digest"]).toBe(v.content_digest);
-				expect(out.headers["signature-input"]?.replace(NONCE, "")).toBe(v.signature_input.replace(NONCE, ""));
+				expect(withoutNonce(out.headers["signature-input"])).toBe(withoutNonce(v.signature_input));
 				expect(out.headers["signature-input"]).toBe(l1.signatureInput);
 				expect(out.headers.signature).toBe(l1.signature);
 
@@ -311,10 +304,10 @@ describe("createSigningTransport append path mirrors the Go multi-signature vect
 				expect(h[SIGNATURE_AGENT_EMITTED]).toBe(v.signature_agent);
 				// The second signature is the L1 appender's, for the nonce the transport minted; the
 				// agent's own signature is carried unchanged.
-				const nonce = nonceOf((h["signature-input"] ?? "").split(", sig2=")[1] ?? "");
+				const nonce = requireNonce((h["signature-input"] ?? "").split(", sig2=")[1] ?? "");
 				expect(nonce, "the transport reused the vector's nonce").not.toBe(h2.nonce);
 				const appended = await l1Appended(v, h2, second, sig1, nonce);
-				expect(h["signature-input"]?.replace(NONCE, "")).toBe(v.signature_input.replace(NONCE, ""));
+				expect(withoutNonce(h["signature-input"])).toBe(withoutNonce(v.signature_input));
 				expect(h["signature-input"]).toBe(appended.signatureInput);
 				expect(h.signature).toBe(appended.signature);
 				expect(bytesEqual(fwd.init.body, body)).toBe(true);

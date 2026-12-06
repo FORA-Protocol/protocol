@@ -7,11 +7,33 @@ import {
 	UsageReportSchema,
 } from "../../../gen/ts/wire/schemas.ts";
 import type { DisputeRequest, DisputeResponse, Request, UsageReport, UsageReportResponse } from "./messages.ts";
-import { type CallOptions, call, type Resolved } from "./options.ts";
+import type { CallOptions, Resolved } from "./options.ts";
 import { vetExchangeEndpoint } from "./route.ts";
 import { EXCHANGE_SERVICE } from "./routed.ts";
 import { stampEnvelope, stringField } from "./stamp.ts";
-import { parseMessage, validateRequest } from "./transport.ts";
+import { sendVerb, type Verb } from "./verb.ts";
+
+const REPORT_USAGE: Verb = {
+	op: "report usage",
+	service: EXCHANGE_SERVICE,
+	method: "ReportUsage",
+	request: UsageReportSchema,
+	requestName: "fora.v1.UsageReport",
+	response: UsageReportResponseSchema,
+	responseName: "fora.v1.UsageReportResponse",
+	guarded: true,
+};
+
+const DISPUTE: Verb = {
+	op: "dispute",
+	service: EXCHANGE_SERVICE,
+	method: "DisputeTransaction",
+	request: DisputeRequestSchema,
+	requestName: "fora.v1.DisputeRequest",
+	response: DisputeResponseSchema,
+	responseName: "fora.v1.DisputeResponse",
+	guarded: true,
+};
 
 /**
  * reportUsage files a usage report with the Exchange that ISSUED the offer — never
@@ -34,26 +56,13 @@ export async function reportUsage(
 	report: Request<UsageReport>,
 	opts: CallOptions,
 ): Promise<UsageReportResponse> {
-	const op = "report usage";
+	const op = REPORT_USAGE.op;
 	const sent = stampEnvelope(op, report, opts);
 	// The address is vetted BEFORE the schema: an unroutable recipient is a refusal to
 	// send, which is a different verdict from a message the server would reject, and the
 	// caller acts on them differently.
 	const endpoint = await vetExchangeEndpoint(r.opts.endpointResolver, stringField(sent, "exchange"), op);
-	validateRequest(op, sent, UsageReportSchema, "fora.v1.UsageReport");
-	const raw = await call(
-		r,
-		{
-			op: op,
-			baseURL: endpoint,
-			service: EXCHANGE_SERVICE,
-			method: "ReportUsage",
-			guarded: true,
-			response: "fora.v1.UsageReportResponse",
-		},
-		sent,
-	);
-	return parseMessage(op, raw, UsageReportResponseSchema);
+	return sendVerb(r, REPORT_USAGE, endpoint, sent);
 }
 
 /**
@@ -73,23 +82,10 @@ export async function dispute(
 	request: Request<DisputeRequest>,
 	opts: CallOptions,
 ): Promise<DisputeResponse> {
-	const op = "dispute";
+	const op = DISPUTE.op;
 	const sent = stampEnvelope(op, request, opts);
 	const endpoint = await vetExchangeEndpoint(r.opts.endpointResolver, stringField(sent, "exchange"), op);
-	validateRequest(op, sent, DisputeRequestSchema, "fora.v1.DisputeRequest");
-	const raw = await call(
-		r,
-		{
-			op: op,
-			baseURL: endpoint,
-			service: EXCHANGE_SERVICE,
-			method: "DisputeTransaction",
-			guarded: true,
-			response: "fora.v1.DisputeResponse",
-		},
-		sent,
-	);
-	return parseMessage(op, raw, DisputeResponseSchema);
+	return sendVerb(r, DISPUTE, endpoint, sent);
 }
 
 // ---------------------------------------------------------------------------

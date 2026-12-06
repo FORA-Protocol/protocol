@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { decodeBase64Url, utf8Bytes } from "./base64url.ts";
+import { unixSeconds } from "./clock.ts";
 import { verifyEd25519 } from "./ed25519.ts";
 import { opaqueUrl } from "./opaque-url.ts";
 import { canonicalUrl } from "./signurl.ts";
@@ -83,7 +84,7 @@ export async function verifyEd25519SignedUrl(rawUrl: string, deps: VerifyDeps): 
 		return buildResult({ valid: false, expired: false, kid, reason: "signature_mismatch" });
 	}
 	// Expiry is checked last: the URL is refused at or after its exp.
-	const nowSec = Math.floor((deps.now?.() ?? Date.now()) / 1000);
+	const nowSec = unixSeconds(deps.now);
 	if (nowSec >= Number(exp)) {
 		return buildResult({ valid: false, expired: true, kid, agentId, reason: "expired" });
 	}

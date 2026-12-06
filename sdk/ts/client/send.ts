@@ -28,7 +28,7 @@
 import { type Dispatcher, request as undiciRequest } from "undici";
 import { dialAgent } from "../resolvers/http.ts";
 import { type TrustOptions, trustOf } from "../resolvers/trust.ts";
-import { concat } from "../src/concat.ts";
+import { readBoundedBody } from "../src/bounded-body.ts";
 import { ForaCallError } from "./errors.ts";
 import {
 	answerHeaders,
@@ -112,20 +112,11 @@ export async function readBoundedBytes(
 	maxBytes: number,
 	op = "read response",
 ): Promise<Uint8Array> {
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	for await (const chunk of body) {
-		total += chunk.length;
-		if (total > maxBytes) {
-			throw new ForaCallError({
-				kind: "too_large",
-				op,
-				cause: new Error(`body exceeds the ${maxBytes} byte cap`),
-			});
-		}
-		chunks.push(chunk);
-	}
-	return concat(chunks, total);
+	return readBoundedBody(
+		body,
+		maxBytes,
+		() => new ForaCallError({ kind: "too_large", op, cause: new Error(`body exceeds the ${maxBytes} byte cap`) }),
+	);
 }
 
 /**

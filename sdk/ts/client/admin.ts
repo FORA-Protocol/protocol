@@ -25,10 +25,10 @@ import {
 	SetTenantFeeRateResponseSchema,
 } from "../../../gen/ts/wire/schemas.ts";
 import type { Request } from "./messages.ts";
-import { type ClientOptions, call, type Resolved, resolve } from "./options.ts";
+import { type ClientOptions, type Resolved, resolve } from "./options.ts";
 import { EXCHANGE_SERVICE } from "./routed.ts";
 import { requireRecipient, stampVer, stringField } from "./stamp.ts";
-import { parseMessage, validateRequest } from "./transport.ts";
+import { sendVerb, type Verb } from "./verb.ts";
 
 const ADMIN_SERVICE = "fora.admin.v1.AdminService";
 
@@ -55,19 +55,7 @@ export interface AdminClient {
 	confirmDomainVerification(request: Request<DomainVerificationConfirmation>): Promise<DomainVerificationResult>;
 }
 
-type Schema = { safeParse: (v: unknown) => { success: boolean; data?: unknown } };
-
-/** One admin-face verb. */
-interface AdminVerb {
-	op: string;
-	service: string;
-	method: string;
-	request: Schema;
-	/** The fully-qualified request message, whose cross-field rules are checked. */
-	requestName: string;
-	response: Schema;
-	/** The fully-qualified response message, which strict decoding validates. */
-	responseName: string;
+interface AdminVerb extends Verb {
 	/** Whether the message names its recipient, which is then required. */
 	addressed: boolean;
 }
@@ -80,6 +68,7 @@ const SET_TENANT_FEE_RATE: AdminVerb = {
 	requestName: "fora.admin.v1.SetTenantFeeRateRequest",
 	response: SetTenantFeeRateResponseSchema,
 	responseName: "fora.admin.v1.SetTenantFeeRateResponse",
+	guarded: false,
 	addressed: false,
 };
 const SET_REPORTING_POLICY: AdminVerb = {
@@ -90,6 +79,7 @@ const SET_REPORTING_POLICY: AdminVerb = {
 	requestName: "fora.admin.v1.SetReportingPolicyRequest",
 	response: SetReportingPolicyResponseSchema,
 	responseName: "fora.admin.v1.SetReportingPolicyResponse",
+	guarded: false,
 	addressed: false,
 };
 const REQUEST_DOMAIN_VERIFICATION: AdminVerb = {
@@ -100,6 +90,7 @@ const REQUEST_DOMAIN_VERIFICATION: AdminVerb = {
 	requestName: "fora.v1.DomainVerificationRequest",
 	response: DomainVerificationChallengeSchema,
 	responseName: "fora.v1.DomainVerificationChallenge",
+	guarded: false,
 	addressed: true,
 };
 const CONFIRM_DOMAIN_VERIFICATION: AdminVerb = {
@@ -110,6 +101,7 @@ const CONFIRM_DOMAIN_VERIFICATION: AdminVerb = {
 	requestName: "fora.v1.DomainVerificationConfirmation",
 	response: DomainVerificationResultSchema,
 	responseName: "fora.v1.DomainVerificationResult",
+	guarded: false,
 	addressed: true,
 };
 
@@ -141,18 +133,5 @@ async function adminCall<T>(
 ): Promise<T> {
 	const sent = stampVer(verb.op, request);
 	if (verb.addressed) requireRecipient(verb.op, stringField(sent, "exchange"));
-	validateRequest(verb.op, sent, verb.request, verb.requestName);
-	const raw = await call(
-		r,
-		{
-			op: verb.op,
-			baseURL,
-			service: verb.service,
-			method: verb.method,
-			guarded: false,
-			response: verb.responseName,
-		},
-		sent,
-	);
-	return parseMessage<T>(verb.op, raw, verb.response);
+	return sendVerb<T>(r, verb, baseURL, sent);
 }

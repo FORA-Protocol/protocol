@@ -5,12 +5,13 @@
 import { describe } from "vitest";
 import { NOT_CANONICAL_WIRE_NAMING } from "../client/index.ts";
 import { clientAnswering, discoverFails } from "./harness/clients.ts";
-import { discoveryClient, offerDiscovery, verbAnswer } from "./harness/discovery.ts";
+import { discoveryClient, offerDiscovery } from "./harness/discovery.ts";
+import { verbMembers } from "./harness/exchange.ts";
 import { expect, test } from "./harness/test.ts";
 
 describe("discover", () => {
 	test("addresses the Connect unary path and stamps the envelope it owns", async ({ peer, agent, client }) => {
-		const c = clientAnswering({ peer, client }, verbAnswer(peer), 200, { base: `${peer.url}/` });
+		const c = clientAnswering({ peer, client }, verbMembers(peer.host), 200, { base: `${peer.url}/` });
 
 		await c.discover({ exchange: peer.host, uris: ["https://site.test/a"] });
 
@@ -27,7 +28,7 @@ describe("discover", () => {
 	});
 
 	test("leaves a value the caller set alone, and does not mutate the caller's message", async ({ peer, client }) => {
-		const c = clientAnswering({ peer, client }, verbAnswer(peer));
+		const c = clientAnswering({ peer, client }, verbMembers(peer.host));
 		const mine = { id: "someone-else", domain: "other.test", type: "REQUESTER_TYPE_AGENT" };
 		const query: Record<string, unknown> = { ver: "9.9", exchange: peer.host, requester: mine };
 
@@ -52,7 +53,7 @@ describe("discover", () => {
 			reset_at: "2099-01-01T00:00:00.123Z",
 			vendor_extra: "x",
 		};
-		const c = clientAnswering({ peer, client }, verbAnswer(peer, { rate_limit: rateLimit }));
+		const c = clientAnswering({ peer, client }, verbMembers(peer.host, { rate_limit: rateLimit }));
 
 		const result = await c.discover({ exchange: peer.host });
 
@@ -67,7 +68,7 @@ describe("discover", () => {
 
 describe("discover: groups and attribution", () => {
 	test("reports no rate limit when the responder sent none", async ({ peer, client }) => {
-		const c = clientAnswering({ peer, client }, verbAnswer(peer));
+		const c = clientAnswering({ peer, client }, verbMembers(peer.host));
 
 		expect((await c.discover({ exchange: peer.host })).rateLimit).toBeUndefined();
 	});
@@ -143,7 +144,7 @@ describe("reading an answer", () => {
 		// generated schema would strip offerGroups and answer an empty, successful result.
 		const err = await discoverFails(
 			{ peer, client },
-			{ ...verbAnswer(peer), offerGroups: [{ uri: "https://site.test/a", offers: [] }] },
+			{ ...verbMembers(peer.host), offerGroups: [{ uri: "https://site.test/a", offers: [] }] },
 		);
 
 		expect(err.kind).toBe("malformed");

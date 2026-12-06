@@ -11,6 +11,7 @@
 // nothing above the web standard.
 
 import { encodeBase64Url, stdBase64, utf8Bytes } from "../src/base64url.ts";
+import { secondsClock } from "../src/clock.ts";
 import { opaqueUrl } from "../src/opaque-url.ts";
 import { AGENT_KEY_HEADER } from "../src/pop.ts";
 import { exportRawPublicKey, thumbprint } from "../src/thumbprint.ts";
@@ -99,7 +100,7 @@ export async function signInbound(kp: CryptoKeyPair, url: string, opts: SignInbo
 	// clockWindow over now (ms → seconds) and ttlSec. clockWindow floors to
 	// integer seconds.
 	const ttlSec = opts.ttlSec ?? DEFAULT_POP_TTL_SEC;
-	const window = opts.window ?? clockWindow(() => (opts.now?.() ?? Date.now()) / 1000, ttlSec);
+	const window = opts.window ?? clockWindow(secondsClock(opts.now), ttlSec);
 	const [created, expires] = window();
 	checkProofOptions(opts, created, expires);
 

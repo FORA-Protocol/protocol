@@ -18,6 +18,7 @@
 
 import { checkReplay, type ReplayStore, requireReplayStore } from "../core/replay.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
+import { unixSeconds } from "../src/clock.ts";
 import { ED25519_PUBLIC_KEY_BYTES } from "../src/ed25519-key.ts";
 import { AGENT_KEY_HEADER, verifyAgentBinding } from "../src/pop.ts";
 import { thumbprint } from "../src/thumbprint.ts";
@@ -97,7 +98,7 @@ async function refusalOf(req: Request, opts: ForaVerifyOptions): Promise<Respons
 	if (!result.ok || result.proof === undefined) {
 		return result.acceptSignature !== undefined ? challenge(result.acceptSignature) : deny();
 	}
-	const nowSec = Math.floor((opts.now ?? Date.now)() / 1000);
+	const nowSec = unixSeconds(opts.now);
 	return (await checkReplay(opts.replayStore, [result.proof], nowSec)) ? deny() : undefined;
 }
 

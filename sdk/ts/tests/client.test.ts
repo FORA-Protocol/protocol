@@ -11,7 +11,8 @@ import { AGENT_KEY_HEADER, verifyAgentBinding } from "../src/pop.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
 import { clientAnswering } from "./harness/clients.ts";
-import { verbAnswer } from "./harness/discovery.ts";
+import { verbMembers } from "./harness/exchange.ts";
+import { nonceOf } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
 
 describe("execute", () => {
@@ -107,7 +108,7 @@ describe("the broker face", () => {
 
 describe("outbound validation", () => {
 	test("refuses a request the server could only reject, before signing or sending it", async ({ peer, client }) => {
-		const c = clientAnswering({ peer, client }, verbAnswer(peer));
+		const c = clientAnswering({ peer, client }, verbMembers(peer.host));
 
 		// ResourceQuery.exchange is required: the contract makes every addressed request
 		// name its recipient, so a query without one has exactly one possible answer.
@@ -155,7 +156,7 @@ describe("fetch", () => {
 		// The proof is a Web Bot Auth signature: it names the agent's directory, carries a
 		// 64-byte nonce, and verifies for the agent the URL is bound to.
 		expect(proof.get("signature-agent")).toBe(`sig1="${agent.directoryUrl}"`);
-		expect(/;nonce="([^"]*)"/.exec(proof.get("signature-input") ?? "")?.[1]).toHaveLength(86);
+		expect(nonceOf(proof.get("signature-input") ?? "")).toHaveLength(86);
 		const verdict = await verifyAgentBinding({
 			url: req.url,
 			method: "GET",

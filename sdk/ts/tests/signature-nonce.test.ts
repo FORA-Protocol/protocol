@@ -14,14 +14,20 @@ import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
 import { endpointAt } from "./harness/client.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
-import { headersFor, keyidResolver, memoryReplayStore } from "./harness/requests.ts";
+import {
+	headersFor,
+	keyidResolver,
+	memoryReplayStore,
+	NONCE_PARAM,
+	nonceOf,
+	withoutNonce,
+} from "./harness/requests.ts";
 import { expect, type Fixtures, test } from "./harness/test.ts";
 
 const PATH = "/fora.v1.ExchangeService/DiscoverResources";
 const BODY = utf8Bytes('{"ver":"1"}') as Uint8Array<ArrayBuffer>;
 const CREATED = 1_700_000_000;
 const EXPIRES = 1_700_000_300;
-const NONCE = /;nonce="([^"]*)"/;
 
 type Context = Pick<Fixtures, "peer" | "ownClient" | "agent" | "clock">;
 
@@ -78,14 +84,14 @@ describe("signing transport nonce", () => {
 		await signing(f.url, { method: "POST", body: BODY });
 		const [first, second] = f.sent as [Record<string, string>, Record<string, string>];
 
-		const n1 = NONCE.exec(first["signature-input"] ?? "")?.[1];
-		const n2 = NONCE.exec(second["signature-input"] ?? "")?.[1];
+		const n1 = nonceOf(first["signature-input"] ?? "");
+		const n2 = nonceOf(second["signature-input"] ?? "");
 		expect(n1).toBeDefined();
 		expect(b64urlToBytes(n1 ?? "").length).toBe(64);
 		expect(n1).not.toBe(n2);
 		expect(first.signature).not.toBe(second.signature);
 		// Only the nonce differs: created/expires are unchanged.
-		expect(first["signature-input"]?.replace(NONCE, "")).toBe(second["signature-input"]?.replace(NONCE, ""));
+		expect(withoutNonce(first["signature-input"])).toBe(withoutNonce(second["signature-input"]));
 
 		expect(await f.verify(first)).toMatchObject({ valid: true });
 		expect(await f.verify(second)).toMatchObject({ valid: true });
@@ -101,8 +107,8 @@ describe("signing transport nonce", () => {
 	});
 
 	for (const [name, edit] of [
-		["changed", (s: string) => s.replace(NONCE, `;nonce="${"A".repeat(86)}"`)],
-		["removed", (s: string) => s.replace(NONCE, "")],
+		["changed", (s: string) => s.replace(NONCE_PARAM, `;nonce="${"A".repeat(86)}"`)],
+		["removed", (s: string) => withoutNonce(s)],
 	] as const)
 		test(`fails verification when the nonce is ${name}`, async ({ peer, ownClient, agent, clock }) => {
 			const f = fixture({ peer, ownClient, agent, clock });
@@ -182,10 +188,10 @@ describe("client verbs sign with a fresh nonce", () => {
 		const [first, second] = peer.requests.map((r) => r.fields()) as [Record<string, string>, Record<string, string>];
 		const in1 = first["signature-input"] ?? "";
 		const in2 = second["signature-input"] ?? "";
-		expect(NONCE.exec(in1)?.[1]).toBeDefined();
-		expect(NONCE.exec(in1)?.[1]).not.toBe(NONCE.exec(in2)?.[1]);
+		expect(nonceOf(in1)).toBeDefined();
+		expect(nonceOf(in1)).not.toBe(nonceOf(in2));
 		expect(first.signature).not.toBe(second.signature);
 		// Only the nonce differs: created/expires are unchanged.
-		expect(in1.replace(NONCE, "")).toBe(in2.replace(NONCE, ""));
+		expect(withoutNonce(in1)).toBe(withoutNonce(in2));
 	});
 });

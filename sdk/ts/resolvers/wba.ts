@@ -13,10 +13,12 @@
 // sync directory-fetch path AND the Run poller — never poller-only.
 
 import { refusalReason } from "../src/refusal.ts";
+import { positiveOr } from "./cache-ttl.ts";
 import { directoryBase, parseDirectoryRef } from "./directory-ref.ts";
 import { fetchWBAFile, WBA_DIRECTORY_PATH, type WBAFile } from "./documents.ts";
 import { DirectoryUnavailable, KeyExpired, KeyRevoked } from "./errors.ts";
 import type { FetchLike } from "./fetch.ts";
+import { SingleFlight } from "./single-flight.ts";
 import { keyActiveAt, keyByThumbprint, publicKeyOf } from "./wba-keys.ts";
 import { RevocationBook } from "./wba-revocation.ts";
 
@@ -107,13 +109,12 @@ class WBAResolverImpl implements WBAKeyResolver {
 	// window per host (anti-amplification); inflight coalesces a concurrent burst
 	// of directory fetches for one host to a single in-flight GET (singleflight).
 	private readonly lastSync = new Map<string, number>();
-	private readonly inflight = new Map<string, Promise<WBAFile>>();
+	private readonly inflight = new SingleFlight<string, WBAFile>();
 
 	constructor(opts: WBAKeyResolverOptions) {
-		this.ttlMs = opts.ttlMs && opts.ttlMs > 0 ? opts.ttlMs : DEFAULT_TTL_MS;
-		this.pollMs = opts.pollIntervalMs && opts.pollIntervalMs > 0 ? opts.pollIntervalMs : DEFAULT_POLL_MS;
-		this.syncDebounceMs =
-			opts.syncDebounceMs && opts.syncDebounceMs > 0 ? opts.syncDebounceMs : DEFAULT_SYNC_DEBOUNCE_MS;
+		this.ttlMs = positiveOr(opts.ttlMs, DEFAULT_TTL_MS);
+		this.pollMs = positiveOr(opts.pollIntervalMs, DEFAULT_POLL_MS);
+		this.syncDebounceMs = positiveOr(opts.syncDebounceMs, DEFAULT_SYNC_DEBOUNCE_MS);
 		this.now = opts.now ?? Date.now;
 		this.after = opts.after ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
 		this.fetchFn = opts.fetch;
@@ -185,16 +186,10 @@ class WBAResolverImpl implements WBAKeyResolver {
 
 	// syncRefresh force-fetches host's directory, bypassing the TTL cache. A
 	// concurrent burst for the same host coalesces to ONE in-flight GET: the first
-	// caller records the promise in `inflight` (synchronously, before any await),
-	// so peers awaiting the same host share it rather than each issuing a fetch.
+	// caller starts it, and peers awaiting the same host share it rather than each
+	// issuing a fetch (SingleFlight).
 	private syncRefresh(base: string, host: string): Promise<WBAFile> {
-		const existing = this.inflight.get(host);
-		if (existing) return existing;
-		const pending = this.doRefresh(base, host).finally(() => {
-			this.inflight.delete(host);
-		});
-		this.inflight.set(host, pending);
-		return pending;
+		return this.inflight.run(host, () => this.doRefresh(base, host));
 	}
 
 	private async doRefresh(base: string, host: string): Promise<WBAFile> {

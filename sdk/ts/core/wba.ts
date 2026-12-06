@@ -16,6 +16,7 @@
 //     ed25519. It refuses the bare unquoted value the v1.0.8 SDKs sent.
 
 import { redactUserinfo } from "../src/host-ref.ts";
+import { HTTPS_DEFAULT_PORT, MAX_PORT, MIN_PORT } from "../src/ports.ts";
 import { RefusalError } from "../src/refusal.ts";
 import { WBATag } from "../src/wire.ts";
 import { parseDictionary, parseItem, type SfDictionary, type SfMember, serializeBareItem } from "./sfv.ts";
@@ -83,8 +84,8 @@ function isNonOriginByte(c: number): boolean {
 // portRefusal is why `port` cannot appear in an origin, or undefined when it can.
 function portRefusal(port: string): string | undefined {
 	const n = Number(port);
-	if (!/^[0-9]+$/.test(port) || n === 0 || n > 65535 || port[0] === "0") return "carries an invalid port";
-	return n === 443 ? "spells out the default port" : undefined;
+	if (!/^[0-9]+$/.test(port) || n < MIN_PORT || n > MAX_PORT || port[0] === "0") return "carries an invalid port";
+	return n === HTTPS_DEFAULT_PORT ? "spells out the default port" : undefined;
 }
 
 // splitHostPort separates host from port the way a URL authority does: a bracketed IPv6
