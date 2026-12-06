@@ -32,6 +32,7 @@ from fora_sdk.client._planning import ClientConfig
 from fora_sdk.client._read import (
     bounded_chunks,
     delivery_stream_args,
+    refuse_if_closed,
     refuse_redirect,
     refuse_unrequested_encoding,
     require_dialable_scheme,
@@ -45,7 +46,6 @@ from fora_sdk.client.content import (
     read_content,
     transport_failure,
 )
-from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.resolvers import _ssrf, guarded_client
 
 if TYPE_CHECKING:
@@ -123,12 +123,7 @@ class _Face:
         self.close()
 
     def _refuse_if_closed(self, op: str) -> None:
-        """A call on a client that has been closed is the caller's own mistake, and it is
-        still a call that did not happen — so it is reported the way every other one is.
-        httpx raises a bare RuntimeError here, which is not a failure this package says it
-        raises."""
-        if self._http.is_closed or self._guarded.is_closed:
-            raise CallError(CallErrorKind.NOT_SENT, op, cause="the client has been closed")
+        refuse_if_closed(op, self._http, self._guarded)
 
     def _send(self, plan: _planning.Plan) -> Answer:
         """Send one RPC and read its answer under the cap. The async twin's own docstring
