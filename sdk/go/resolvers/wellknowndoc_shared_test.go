@@ -34,7 +34,7 @@ import (
 // a member on the wire that no typed encoder here would produce.
 func literalManifest(t *testing.T, body string) *harness.Peer {
 	t.Helper()
-	return servedBy(t, harness.Bytes([]byte(body)).WithHeader("Content-Type", "application/json"))
+	return harness.AnsweringPeer(t, harness.Bytes([]byte(body)).WithHeader("Content-Type", "application/json"))
 }
 
 // offSpecMembers are optional members served with a type the contract does not
@@ -151,7 +151,7 @@ func TestWellKnownDoc_toleranceDoesNotSwallowAConformantMember(t *testing.T) {
 // ErrDocumentNotFound, so a caller can tell an absent manifest from an unreachable
 // host. It is never an unknown key, and never a refused redirect.
 func TestWellKnownDoc_aMissingManifestIsNotFoundOnEveryFace(t *testing.T) {
-	srv := servedBy(t, harness.Bytes(nil).WithStatus(http.StatusNotFound))
+	srv := harness.AnsweringPeer(t, harness.Bytes(nil).WithStatus(http.StatusNotFound))
 	ctx, host := context.Background(), srv.Host
 	for name, read := range map[string]func() error{
 		"key": func() error {

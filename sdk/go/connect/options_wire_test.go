@@ -26,8 +26,7 @@ import (
 // test.
 func sentSignatureInput(t *testing.T, opts ...foraconnect.ClientOption) string {
 	t.Helper()
-	srv := harness.NewPeer(t)
-	srv.Answer(harness.Bytes(nil).WithStatus(http.StatusInternalServerError))
+	srv := harness.AnsweringPeer(t, harness.Bytes(nil).WithStatus(http.StatusInternalServerError))
 	client := newSigningFixture(t).agentClient(srv, opts...)
 	// The call fails at the response; the signature was already on the wire.
 	_, _ = client.Discover(context.Background(), stack.ValidQueryFor("https://a.test/x"))

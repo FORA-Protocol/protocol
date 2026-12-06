@@ -70,8 +70,7 @@ func TestPeerAReadThroughASuppliedClientRefusesAPlaintextURL(t *testing.T) {
 // follows ten.
 func TestPeerAReadThroughASuppliedClientVetsEveryHop(t *testing.T) {
 	t.Run("a hop to plaintext", func(t *testing.T) {
-		peer := harness.NewPeer(t)
-		peer.Answer(harness.Redirect("http://plain.example/revocations"))
+		peer := harness.AnsweringPeer(t, harness.Redirect("http://plain.example/revocations"))
 		_, err := resolvers.ReadRevocationList(context.Background(), peer.URL+"/revocations",
 			resolvers.ReadOptions{Client: harness.OwnClient(t, peer.Target)})
 		if got := helpers.RefusalReason(err); got != "scheme_refused" {
@@ -101,8 +100,7 @@ func TestPeerAReadThroughASuppliedClientVetsEveryHop(t *testing.T) {
 func TestPeerTheKeyResolverGuardsARedirectOffItsOrigin(t *testing.T) {
 	t.Run("to a reserved address", func(t *testing.T) {
 		blocked := harness.NewBlocked(t)
-		origin := harness.NewPeer(t)
-		origin.Answer(harness.Redirect(blocked.URL + "/jwks.json"))
+		origin := harness.AnsweringPeer(t, harness.Redirect(blocked.URL+"/jwks.json"))
 		r := resolvers.NewWellKnownKeyResolver(origin.URL+"/jwks.json", resolvers.WellKnownOptions{RootCAs: origin.Trust})
 		_, err := r.Resolve(context.Background(), "kid")
 		if got := helpers.RefusalReason(err); got != "address_refused" {

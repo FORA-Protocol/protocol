@@ -92,8 +92,7 @@ func TestPeerGuardedClientRefusesARedirectHopItDoesNotTake(t *testing.T) {
 		{"unparseable", "refused:malformed_url", func(*harness.Peer) string { return "https://[::1/" }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			peer := harness.NewPeer(t)
-			peer.Answer(harness.Bytes(nil))
+			peer := harness.AnsweringPeer(t, harness.Bytes(nil))
 			peer.Route("/start", harness.Redirect(c.location(peer)))
 			_, err := harness.Status(t, resolvers.NewGuardedClientWithRootCAs(peer.Trust), peer.URL+"/start")
 			if got := vectorio.Outcome(helpers.RefusalReason(err)); got != c.want {
@@ -110,8 +109,7 @@ func TestPeerGuardedClientRefusesARedirectHopItDoesNotTake(t *testing.T) {
 // target, so the guarded client answers it rather than refusing it, as the Python and
 // TypeScript guarded clients do.
 func TestPeerGuardedClientAnswersARedirectWithNoLocation(t *testing.T) {
-	peer := harness.NewPeer(t)
-	peer.Answer(harness.Bytes(nil).WithStatus(http.StatusFound))
+	peer := harness.AnsweringPeer(t, harness.Bytes(nil).WithStatus(http.StatusFound))
 	client := resolvers.NewGuardedClientWithRootCAs(peer.Trust)
 	status, err := harness.Status(t, client, peer.URL+"/start")
 	if err != nil || status != http.StatusFound {
@@ -177,8 +175,7 @@ func TestPeerGuardedClientSurfacesNon2xx(t *testing.T) {
 // resolvers-guarded-redirects.peer.test.ts). The redirect target is never contacted.
 func TestPeerGuardedClientRefusesRedirectScheme(t *testing.T) {
 	for _, target := range []string{"ftp://ftp.internal.example/secret", "http://plain.internal.example/secret"} {
-		peer := harness.NewPeer(t)
-		peer.Answer(harness.Redirect(target))
+		peer := harness.AnsweringPeer(t, harness.Redirect(target))
 		_, err := harness.Status(t, resolvers.NewGuardedClientWithRootCAs(peer.Trust), peer.URL)
 		if err == nil {
 			t.Fatalf("guarded client followed a redirect to %s — CheckRedirect did not fire", target)

@@ -122,8 +122,7 @@ func TestCallGetAndGetOverSendAGETToTheTargetsPath(t *testing.T) {
 }
 
 func TestPeerTrustingBaseReachesThePeerOnlyWithItsRoots(t *testing.T) {
-	peer := harness.NewPeer(t)
-	peer.Answer(harness.Bytes(nil))
+	peer := harness.AnsweringPeer(t, harness.Bytes(nil))
 	trusting := harness.GuardedBase(t, harness.BaseRoots(peer.Trust))
 	if code, err := harness.StatusOver(t, resolvers.SSRFGuard(trusting), peer.URL); err != nil || code != http.StatusOK {
 		t.Fatalf("with its roots: %d, %v, want 200", code, err)
@@ -136,8 +135,7 @@ func TestPeerTrustingBaseReachesThePeerOnlyWithItsRoots(t *testing.T) {
 }
 
 func TestPeerSupplyGivesTheOwnClientOnlyWhenAsked(t *testing.T) {
-	peer := harness.NewPeer(t)
-	peer.Answer(harness.Bytes(nil))
+	peer := harness.AnsweringPeer(t, harness.Bytes(nil))
 	if harness.Supply(t, peer.Target, false).Client() != nil {
 		t.Fatal("a row that supplies no client got one")
 	}

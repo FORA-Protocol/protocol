@@ -43,14 +43,6 @@ func roundTrip(t *testing.T, peer *harness.Peer, req *http.Request) (*received, 
 	return &received{StatusCode: resp.StatusCode, Header: resp.Header, Body: resp.Body}, err
 }
 
-// answeringPeer is a peer that answers every request with a.
-func answeringPeer(t *testing.T, a harness.Answer) *harness.Peer {
-	t.Helper()
-	peer := harness.NewPeer(t)
-	peer.Answer(a)
-	return peer
-}
-
 const earlierEnvelope = `{"code":"resource_exhausted","message":"slow down","bogus":true}`
 
 // afterAnEarlierAttempt returns a request on a call whose holder and capture already
@@ -103,7 +95,7 @@ func readAll(t *testing.T, body io.Reader) string {
 
 func TestARoundTripThatGetsNoAnswerLeavesNoRecord(t *testing.T) {
 	t.Parallel()
-	peer := answeringPeer(t, harness.Reset())
+	peer := harness.AnsweringPeer(t, harness.Reset())
 	req, holder, capture := afterAnEarlierAttempt(t, peer)
 	resp, err := roundTrip(t, peer, req)
 	if resp != nil || !errors.Is(err, io.EOF) {
@@ -124,7 +116,7 @@ func TestARoundTripRecordsOnlyWhatItReceived(t *testing.T) {
 
 func recordsASuccess(t *testing.T) {
 	t.Parallel()
-	peer := answeringPeer(t, harness.JSON(map[string]any{}))
+	peer := harness.AnsweringPeer(t, harness.JSON(map[string]any{}))
 	req, holder, capture := afterAnEarlierAttempt(t, peer)
 	if _, err := roundTrip(t, peer, req); err != nil {
 		t.Fatal(err)
@@ -139,7 +131,7 @@ func recordsASuccess(t *testing.T) {
 func recordsAnErrorAnswer(t *testing.T) {
 	t.Parallel()
 	const envelope = `{"code":"unauthenticated","message":"the request is not signed"}`
-	peer := answeringPeer(t, harness.Bytes([]byte(envelope)).WithStatus(http.StatusUnauthorized).
+	peer := harness.AnsweringPeer(t, harness.Bytes([]byte(envelope)).WithStatus(http.StatusUnauthorized).
 		WithHeader("Content-Type", "application/json").WithHeader("Accept-Signature", "sig1=()"))
 	req, holder, capture := afterAnEarlierAttempt(t, peer)
 	got, err := roundTrip(t, peer, req)
@@ -186,7 +178,7 @@ func TestAnErrorAnswerThatStoresNoBodyLeavesNoEarlierOne(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			peer := answeringPeer(t, c.answer)
+			peer := harness.AnsweringPeer(t, c.answer)
 			req, holder, capture := afterAnEarlierAttempt(t, peer)
 			got, err := roundTrip(t, peer, req)
 			if err != nil {
@@ -207,7 +199,7 @@ func TestAnErrorAnswerThatStoresNoBodyLeavesNoEarlierOne(t *testing.T) {
 
 func TestARequestNoVerbSentPassesThroughUntouched(t *testing.T) {
 	t.Parallel()
-	peer := answeringPeer(t, harness.Bytes([]byte("draining")).
+	peer := harness.AnsweringPeer(t, harness.Bytes([]byte("draining")).
 		WithStatus(http.StatusServiceUnavailable).WithHeader("Retry-After", "1"))
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, peer.URLFor("/"), http.NoBody)
 	if err != nil {

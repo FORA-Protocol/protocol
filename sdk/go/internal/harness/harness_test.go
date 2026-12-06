@@ -75,8 +75,7 @@ func TestPeerAddressPassesTheSDKGuard(t *testing.T) {
 }
 
 func TestPeerAnswersEveryPathWithItsAnswerAndEachRouteWithItsOwn(t *testing.T) {
-	peer := harness.NewPeer(t)
-	peer.Answer(harness.Bytes([]byte("all")).WithStatus(http.StatusTeapot))
+	peer := harness.AnsweringPeer(t, harness.Bytes([]byte("all")).WithStatus(http.StatusTeapot))
 	peer.Route("/one", harness.JSON(map[string]int{"n": 1}).WithHeader("X-Test", "a").WithHeader("X-Test", "b"))
 
 	if r := get(t, peer.Target, peer.URLFor("/other")); r.Status != http.StatusTeapot || string(r.Body) != "all" {

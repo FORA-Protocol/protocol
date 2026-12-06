@@ -192,7 +192,7 @@ func TestRequirements_theToleratedDisappointmentsAreNotVerdicts(t *testing.T) {
 		{"truncated mid-document", `{"role":"ROLE_EXCHANGE","terms_`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := requirementsServed(servedBy(t, harness.Bytes([]byte(tc.body))))
+			_, err := requirementsServed(harness.AnsweringPeer(t, harness.Bytes([]byte(tc.body))))
 			if errors.Is(err, resolvers.ErrManifestUnusable) {
 				t.Fatalf("err = %v carries ErrManifestUnusable; this reader tolerates "+
 					"an off-spec member and retries an undecodable document", err)
@@ -205,7 +205,7 @@ func TestRequirements_theToleratedDisappointmentsAreNotVerdicts(t *testing.T) {
 // role that way is the same manifest.
 func TestRequirements_acceptsTheRoleAsANumber(t *testing.T) {
 	body := fmt.Sprintf(`{"ver":%q,"role":2,"endpoint":%q}`, helpers.WellKnownManifestVersion, vectorio.ExchangeURL)
-	if _, err := requirementsServed(servedBy(t, harness.Bytes([]byte(body)))); err != nil {
+	if _, err := requirementsServed(harness.AnsweringPeer(t, harness.Bytes([]byte(body)))); err != nil {
 		t.Fatalf("numeric role refused: %v", err)
 	}
 }
@@ -232,7 +232,7 @@ func TestRequirements_refusesADocumentVersionItCannotClassify(t *testing.T) {
 		{"a bare null document", `null`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := requirementsServed(servedBy(t, harness.Bytes([]byte(tc.body))))
+			_, err := requirementsServed(harness.AnsweringPeer(t, harness.Bytes([]byte(tc.body))))
 			if !errors.Is(err, resolvers.ErrManifestUnusable) {
 				t.Fatalf("err = %v, want it to carry ErrManifestUnusable", err)
 			}

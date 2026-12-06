@@ -78,8 +78,7 @@ func buildTransportFailureVectors(t *testing.T) []transportFailureVector {
 func transportFailureCallError(t *testing.T, i int) *CallError {
 	t.Helper()
 	c := transportFailureCases[i]
-	srv := harness.NewPeer(t)
-	srv.Answer(harness.Bytes([]byte(c.body)).WithStatus(c.status).WithHeader("Content-Type", c.contentType))
+	srv := harness.AnsweringPeer(t, harness.Bytes([]byte(c.body)).WithStatus(c.status).WithHeader("Content-Type", c.contentType))
 	_, err := NewClient(
 		srv.URL,
 		WithRootCAs(srv.Trust),

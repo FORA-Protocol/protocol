@@ -93,8 +93,7 @@ type clientRequestVector struct {
 // too.
 func recordingOrigin(t *testing.T) *harness.Peer {
 	t.Helper()
-	origin := harness.NewPeer(t)
-	origin.Answer(harness.Bytes(nil).WithHeader("Content-Type", helpers.ContentTypeProto))
+	origin := harness.AnsweringPeer(t, harness.Bytes(nil).WithHeader("Content-Type", helpers.ContentTypeProto))
 	// The one answer that is not empty: a discovery answer names its Exchange, and the
 	// client refuses one that does not, as it refuses any answer that breaks the proto rules.
 	discovered, err := proto.Marshal(&forav1.ResourceResponse{Exchange: vectorio.ExchangeHost})

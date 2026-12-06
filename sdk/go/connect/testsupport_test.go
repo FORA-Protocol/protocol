@@ -281,8 +281,7 @@ func (r refusal) answer() harness.Answer {
 // serve is a peer that answers r to every request.
 func (r refusal) serve(t *testing.T) *harness.Peer {
 	t.Helper()
-	peer := harness.NewPeer(t)
-	peer.Answer(r.answer())
+	peer := harness.AnsweringPeer(t, r.answer())
 	return peer
 }
 

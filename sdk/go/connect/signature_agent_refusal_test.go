@@ -27,8 +27,7 @@ func TestWithSignatureAgent_ARefusedValueIsMalformedAndNothingIsSent(t *testing.
 	}
 	for name, value := range refused {
 		t.Run(name, func(t *testing.T) {
-			srv := harness.NewPeer(t)
-			srv.Answer(harness.Bytes(nil).WithStatus(http.StatusInternalServerError))
+			srv := harness.AnsweringPeer(t, harness.Bytes(nil).WithStatus(http.StatusInternalServerError))
 			sig := newSigningFixture(t)
 			client := foraconnect.NewCatalogClient(srv.URL, foraconnect.WithRootCAs(srv.Trust),
 				foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(value))

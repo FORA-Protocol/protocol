@@ -217,7 +217,7 @@ func refusesRedirectedDirectory(t *testing.T, status int, location string) {
 // fetched from that Location either way. The client the SDK builds refuses the same
 // answer as malformed_url (TestPeerKeyDirectoryReadRefusesAnUnparseableLocation).
 func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
-	srv := servedBy(t, harness.Bytes(nil).WithStatus(http.StatusFound).WithHeader("Location", "http://[::1"))
+	srv := harness.AnsweringPeer(t, harness.Bytes(nil).WithStatus(http.StatusFound).WithHeader("Location", "http://[::1"))
 	own := resolvers.ReadOptions{Client: harness.OwnClient(t, srv.Target)}
 	_, err := resolvers.ReadWBADirectory(context.Background(), srv.Host, own)
 	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, resolvers.ErrRedirectRefused) ||

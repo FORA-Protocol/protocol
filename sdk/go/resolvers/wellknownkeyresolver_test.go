@@ -20,7 +20,7 @@ import (
 // servedKeys starts a peer that answers every path with the key set of keys.
 func servedKeys(t *testing.T, keys map[string]ed25519.PublicKey) *harness.Peer {
 	t.Helper()
-	return servedBy(t, jwksAnswer(keys))
+	return harness.AnsweringPeer(t, jwksAnswer(keys))
 }
 
 func TestWellKnownKeyResolver_fetchCacheMiss(t *testing.T) {
@@ -92,7 +92,7 @@ func TestWellKnownKeyResolver_isNotGatedOnAManifestVersion(t *testing.T) {
 		{"non-string ver", `"ver":1,`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := servedBy(t, harness.Bytes([]byte(fmt.Sprintf(
+			srv := harness.AnsweringPeer(t, harness.Bytes([]byte(fmt.Sprintf(
 				`{%s"keys":[{"kid":"ex.v1","kty":"OKP","crv":"Ed25519","x":%q}]}`,
 				tc.verMember,
 				x,
@@ -162,8 +162,7 @@ func TestWellKnownKeyResolver_defaultRefusesARedirectHop(t *testing.T) {
 func TestWellKnownKeyResolver_defaultRefusesAStepDownToHTTP(t *testing.T) {
 	t.Parallel()
 	plain := harness.NewBlocked(t, harness.Plain())
-	origin := harness.NewPeer(t)
-	origin.Answer(harness.Redirect(plain.URL + "/jwks.json"))
+	origin := harness.AnsweringPeer(t, harness.Redirect(plain.URL+"/jwks.json"))
 
 	r := resolvers.NewWellKnownKeyResolver(origin.URL+"/start", resolvers.WellKnownOptions{RootCAs: origin.Trust})
 	_, err := r.Resolve(context.Background(), "ex.v1")

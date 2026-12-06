@@ -122,6 +122,14 @@ func NewPeer(tb testing.TB, opts ...Option) *Peer {
 	return p
 }
 
+// AnsweringPeer starts a peer, as NewPeer does, that answers every request with a.
+func AnsweringPeer(tb testing.TB, a Answer, opts ...Option) *Peer {
+	tb.Helper()
+	p := NewPeer(tb, opts...)
+	p.Answer(a)
+	return p
+}
+
 // serve runs the peer's server on ln until the test ends.
 func (p *Peer) serve(tb testing.TB, ln net.Listener, m material) {
 	tb.Helper()
