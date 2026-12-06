@@ -74,7 +74,7 @@ test("several regions are joined in the order the page asks for them", () => {
 test("a fence= include takes the block behind the README anchor", () => {
 	const tree = run(directive({ file: PY_README, fence: "agent-example", lang: "python" }));
 	assert.equal(firstCode(tree).lang, "python");
-	assert.match(firstCode(tree).value, /^import asyncio/);
+	assert.match(firstCode(tree).value, /^import os\n[\s\S]*def buy_and_fetch\(/);
 });
 
 test("an unknown region fails the build and names the regions that exist", () => {
