@@ -1,11 +1,10 @@
 // Choosing the key a Web Bot Auth directory lists for a signature (see wba.ts).
 
 import { decodeBase64UrlStrict } from "../src/base64url.ts";
+import { ED25519_PUBLIC_KEY_BYTES } from "../src/ed25519-key.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import type { WBAFile } from "./documents.ts";
 import { DirectoryUnavailable } from "./errors.ts";
-
-const ED25519_PUBLIC_KEY_BYTES = 32;
 
 type WBAJwk = NonNullable<WBAFile["keys"]>[number];
 
@@ -13,7 +12,7 @@ type WBAJwk = NonNullable<WBAFile["keys"]>[number];
  * or `undefined`. Keys with an undecodable `x` are skipped. */
 export async function keyByThumbprint(file: WBAFile, keyID: string): Promise<WBAJwk | undefined> {
 	for (const key of file.keys ?? []) {
-		const pub = publicKeyOfSafe(key);
+		const pub = wbaPublicKey(key);
 		if (!pub) continue;
 		if ((await thumbprint(pub)) === keyID) return key;
 	}
@@ -21,7 +20,7 @@ export async function keyByThumbprint(file: WBAFile, keyID: string): Promise<WBA
 }
 
 /** Decode `key`'s Ed25519 public key, or `undefined` on any field/length fault. */
-function publicKeyOfSafe(key: WBAJwk): Uint8Array | undefined {
+export function wbaPublicKey(key: WBAJwk): Uint8Array<ArrayBuffer> | undefined {
 	// kty/crv are matched CASE-INSENSITIVELY — a deliberate lenient SDK convention
 	// (RFC 7517/8037 specify the exact-case "OKP" / "Ed25519"); the three SDKs accept
 	// any case identically so a case-varying directory resolves the SAME key.
@@ -37,7 +36,7 @@ function publicKeyOfSafe(key: WBAJwk): Uint8Array | undefined {
 /** Decode `key`'s public key; throws only for a key that already matched by
  * thumbprint (so the decode is known-good). */
 export function publicKeyOf(key: WBAJwk): Uint8Array {
-	const raw = publicKeyOfSafe(key);
+	const raw = wbaPublicKey(key);
 	if (!raw) throw new DirectoryUnavailable("wba jwk decode");
 	return raw;
 }
@@ -183,7 +182,7 @@ function selectActiveEd25519Key(
 function* activeKeys(scanned: WBAJwk[], now: number): Generator<{ key: Uint8Array; notAfter: number }> {
 	for (const key of scanned) {
 		if (!keyActiveAt(key, now)) continue;
-		const raw = publicKeyOfSafe(key);
+		const raw = wbaPublicKey(key);
 		if (!raw) continue;
 		// not_after is guaranteed finite: keyActiveAt above rejects any key whose
 		// window bounds do not parse, so the selected key always has one.

@@ -48,7 +48,7 @@ import {
 	WellKnownManifestSchema,
 } from "../../../gen/ts/wire/schemas.ts";
 import { verifyDirectoryResponse } from "../core/directory-response.ts";
-import { decodeBase64UrlStrict } from "../src/base64url.ts";
+import { requestAuthority } from "../core/sign-parts.ts";
 import { invalidHost } from "../src/host-ref.ts";
 import { isBareHost } from "../src/hosts.ts";
 import { RefusalError } from "../src/refusal.ts";
@@ -60,6 +60,7 @@ import { DirectoryResponseUnsigned, DirectoryUnavailable, ManifestVersionRefused
 import { decodeUtf8, type Fetched, type FetchLike, fetchDocument } from "./fetch.ts";
 import { verifyDigest } from "./license-digest.ts";
 import type { ReadDocumentOptions } from "./read-options.ts";
+import { wbaPublicKey } from "./wba-keys.ts";
 
 export type { DirectoryReadOptions, Document, DocumentKind, LicenseDocument } from "./documents-types.ts";
 export { verifyDigest } from "./license-digest.ts";
@@ -167,22 +168,6 @@ export async function signedDirectoryKeys(fetched: Fetched, file: WBAFile, now: 
 		if (pub !== undefined && verified.has(await thumbprint(pub))) signed.push(key);
 	}
 	return { ...file, keys: signed };
-}
-
-// wbaPublicKey decodes a listed key's Ed25519 public key, or undefined when the key is
-// not one. kty/crv are matched case-insensitively, the SDK convention the WBA resolver
-// applies when it selects a key.
-function wbaPublicKey(key: NonNullable<WBAFile["keys"]>[number]): Uint8Array<ArrayBuffer> | undefined {
-	if (key.kty.toUpperCase() !== "OKP" || key.crv.toLowerCase() !== "ed25519") return undefined;
-	const raw = decodeBase64UrlStrict(key.x);
-	return raw !== undefined && raw.length === 32 ? raw : undefined;
-}
-
-/** The RFC 9421 @authority of a fetch of `url`: the host, lowercased, with the port
- * only when it is not the scheme's default (the WHATWG URL host already omits it), and
- * an IPv6 literal in brackets. */
-export function requestAuthority(url: string): string {
-	return new URL(url).host.toLowerCase();
 }
 
 /** GET `url` and decode the body as a KeyRevocationList, leniently. Every failure throws

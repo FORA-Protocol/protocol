@@ -5,14 +5,16 @@
 
 import { utf8Bytes } from "../src/base64url.ts";
 import { verifyEd25519 } from "../src/ed25519.ts";
+import { ED25519_PUBLIC_KEY_BYTES } from "../src/ed25519-key.ts";
 import { WBATag } from "../src/wire.ts";
 import { algAccepted, type ParsedSignature } from "./multisig-parse.ts";
 import { buildSignatureBase, ComponentUnavailable, contentDigest, requestComponentValue } from "./sign-request.ts";
 import { type Checked, ENTITLEMENT_COVERED, REQUIRED_RPC_COMPONENTS, type Refusal, signatureDirectory } from "./wba.ts";
 
-// A created timestamp may not lead the verifier clock by more than this
-// (mirrors Go helpers.maxFutureSkew = 300s). There is no option to raise it.
-const MAX_FUTURE_SKEW_SEC = 300;
+/** A created timestamp may not lead the verifier clock by more than this many seconds, in a
+ * request signature, a proof of possession and a directory response alike (mirrors Go
+ * helpers.maxFutureSkew = 300s). There is no option to raise it. */
+export const MAX_FUTURE_SKEW_SEC = 300;
 
 /** The longest window (expires − created) a verifier accepts, in seconds: 24 hours (mirrors
  * Go helpers.MaxAcceptedSignatureLifetime). Five minutes is the signer's limit, not the
@@ -196,7 +198,7 @@ async function resolvedKey(
 ): Promise<Uint8Array<ArrayBuffer> | undefined> {
 	try {
 		const pub = await resolve.resolve(sig.keyid, directory);
-		return pub?.length === 32 ? pub : undefined;
+		return pub?.length === ED25519_PUBLIC_KEY_BYTES ? pub : undefined;
 	} catch {
 		return undefined;
 	}

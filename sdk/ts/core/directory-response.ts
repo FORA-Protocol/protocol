@@ -16,6 +16,7 @@ import { DirectoryResponseTag } from "../src/wire.ts";
 import { algAccepted, type ParsedSignature, parseSignatureHeaders } from "./multisig-parse.ts";
 import { buildSignatureBase, contentDigest, signatureInputInner } from "./sign-request.ts";
 import { readHeader } from "./verify-request.ts";
+import { MAX_FUTURE_SKEW_SEC } from "./verify-signature.ts";
 import { type CoveredComponent, coversComponent, plain } from "./wba.ts";
 
 /** The three header values a key directory's response carries for its response
@@ -34,6 +35,7 @@ export interface DirectoryResponseWindow {
 	expires: number;
 }
 
+import { ED25519_PUBLIC_KEY_BYTES } from "../src/ed25519-key.ts";
 import { RefusalError } from "../src/refusal.ts";
 
 /** One key a directory response is signed with: the private key and its keyid, the
@@ -60,9 +62,6 @@ const DIRECTORY_RESPONSE_COVERED: readonly CoveredComponent[] = [
 	{ name: "@authority", params: [{ key: "req", value: true }] },
 	plain("content-digest"),
 ];
-
-// A response signature's created may lead the verifier's clock by at most this.
-const MAX_FUTURE_SKEW_SEC = 300;
 
 // directoryResponseValue resolves the two components a directory response signature
 // covers: the authority, lowercased, and the Content-Digest value.
@@ -104,7 +103,7 @@ export async function signDirectoryResponse(
 			tag: DirectoryResponseTag,
 		});
 		const base = buildSignatureBase(DIRECTORY_RESPONSE_COVERED, directoryResponseValue(authority, digest), inner);
-		const raw = await crypto.subtle.sign("Ed25519", signer.privKey, new TextEncoder().encode(base));
+		const raw = await crypto.subtle.sign("Ed25519", signer.privKey, utf8Bytes(base));
 		inputs.push(`${label}=${inner}`);
 		sigs.push(`${label}=:${stdBase64(new Uint8Array(raw))}:`);
 	}
@@ -165,7 +164,7 @@ export async function verifyDirectoryResponse(
 	if (!parsed.ok) throw new DirectoryResponseError("unsigned", "key directory response carries no usable signature");
 	const byThumb = new Map<string, Uint8Array<ArrayBuffer>>();
 	for (const k of keys) {
-		if (k.length === 32) byThumb.set(await thumbprint(k), k);
+		if (k.length === ED25519_PUBLIC_KEY_BYTES) byThumb.set(await thumbprint(k), k);
 	}
 	const verified = new Set<string>();
 	for (const sig of parsed.value) {

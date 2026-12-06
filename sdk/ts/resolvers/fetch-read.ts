@@ -1,5 +1,6 @@
 // Reading one response under the document bounds: the deadline, and the body capped at MAX_DOC_BYTES (see fetch.ts).
 
+import { utf8Bytes } from "../src/base64url.ts";
 import { concat } from "../src/concat.ts";
 import { DirectoryUnavailable } from "./errors.ts";
 
@@ -113,9 +114,7 @@ export function answerOf(pending: Promise<FetchResponse>, onExpiry: OnExpiry): P
 /** Read a response that carries no stream, whole, and refuse it past MAX_DOC_BYTES. */
 async function readUnstreamed(resp: FetchResponse, url: string): Promise<Uint8Array> {
 	const bytes =
-		resp.arrayBuffer !== undefined
-			? new Uint8Array(await resp.arrayBuffer())
-			: new TextEncoder().encode(await resp.text());
+		resp.arrayBuffer !== undefined ? new Uint8Array(await resp.arrayBuffer()) : utf8Bytes(await resp.text());
 	if (bytes.byteLength > MAX_DOC_BYTES) {
 		throw new DirectoryUnavailable(`a document over the ${MAX_DOC_BYTES} byte cap: ${url}`);
 	}

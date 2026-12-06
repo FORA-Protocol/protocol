@@ -10,7 +10,7 @@
 // helpers. The Hono binding (sdk/ts/hono) composes this seam; this seam composes
 // nothing above the web standard.
 
-import { encodeBase64Url, stdBase64 } from "../src/base64url.ts";
+import { encodeBase64Url, stdBase64, utf8Bytes } from "../src/base64url.ts";
 import { opaqueUrl } from "../src/opaque-url.ts";
 import { AGENT_KEY_HEADER } from "../src/pop.ts";
 import { exportRawPublicKey, thumbprint } from "../src/thumbprint.ts";
@@ -138,7 +138,7 @@ export async function signInbound(kp: CryptoKeyPair, url: string, opts: SignInbo
 		}),
 		inner,
 	);
-	const sig = await crypto.subtle.sign("Ed25519", kp.privateKey, new TextEncoder().encode(base));
+	const sig = await crypto.subtle.sign("Ed25519", kp.privateKey, utf8Bytes(base));
 
 	const headers = new Headers();
 	headers.set(AGENT_KEY_HEADER, encodeBase64Url(rawPub));
@@ -155,7 +155,7 @@ export async function signInbound(kp: CryptoKeyPair, url: string, opts: SignInbo
 // unaffected — a control byte is always a single UTF-8 byte — but an unlabelled index
 // under identical wording meant three units.
 function refuseControlByte(what: string, value: string): void {
-	const at = new TextEncoder().encode(value).findIndex((b) => b < 0x20 || b === 0x7f);
+	const at = utf8Bytes(value).findIndex((b) => b < 0x20 || b === 0x7f);
 	if (at !== -1) throw new TypeError(`${what} carries a control byte at byte ${at}`);
 }
 

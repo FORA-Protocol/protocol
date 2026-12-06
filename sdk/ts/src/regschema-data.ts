@@ -1,6 +1,7 @@
 // The bounds on the registration_data payload a client sends (see regschema.ts).
 
 import canonicalize from "canonicalize";
+import { utf8Bytes } from "./base64url.ts";
 
 /**
  * maxRegistrationDataBytes bounds a submitted registration_data payload, measured as
@@ -128,6 +129,6 @@ export function checkRegistrationData(data: Record<string, unknown> | null | und
 	if (jcs === undefined) return "uncanonicalizable";
 	// BYTES, not UTF-16 code units: the cap is over the canonical encoding, and a
 	// non-ASCII member name costs more than one unit per character.
-	if (new TextEncoder().encode(jcs).length > maxRegistrationDataBytes) return "too_large";
+	if (utf8Bytes(jcs).length > maxRegistrationDataBytes) return "too_large";
 	return "accepted";
 }

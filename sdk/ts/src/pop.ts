@@ -1,9 +1,10 @@
 import { algAccepted, type ParsedSignature, parseSignatureHeaders } from "../core/multisig-parse.ts";
 import { buildSignatureBase, ComponentUnavailable, requestComponentValue } from "../core/sign-request.ts";
-import { MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC } from "../core/verify-signature.ts";
+import { MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC, MAX_FUTURE_SKEW_SEC } from "../core/verify-signature.ts";
 import { keyed, plain, renderComponent, signatureDirectory } from "../core/wba.ts";
 import { decodeBase64Url, utf8Bytes } from "./base64url.ts";
 import { verifyEd25519 } from "./ed25519.ts";
+import { ED25519_PUBLIC_KEY_BYTES } from "./ed25519-key.ts";
 import { opaqueUrl } from "./opaque-url.ts";
 import { thumbprint } from "./thumbprint.ts";
 import { AgentKeyHeader, SignatureAgentHeader, WBATag } from "./wire.ts";
@@ -39,8 +40,6 @@ import { AgentKeyHeader, SignatureAgentHeader, WBATag } from "./wire.ts";
 // verifyAgentBinding ports check for check.
 
 export const AGENT_KEY_HEADER = AgentKeyHeader.toLowerCase();
-
-const ED25519_PUBLIC_KEY_BYTES = 32;
 
 export type PopFailure =
 	| "missing_agent_key"
@@ -215,10 +214,6 @@ function coversTheProfile(sig: ParsedSignature): boolean {
 		sig.covered.some((c) => c.name.toLowerCase() === n && (!plainOnly || c.params.length === 0));
 	return covers("@method", true) && covers("@target-uri", true) && covers("signature-agent", false);
 }
-
-// MAX_FUTURE_SKEW_SEC: a proof's created timestamp may not lead the verifier
-// clock by more than this (mirrors the Go service-to-service verifier).
-const MAX_FUTURE_SKEW_SEC = 300;
 
 function freshnessFailure(sig: ParsedSignature, now?: () => number): PopFailure | undefined {
 	const nowSec = Math.floor((now?.() ?? Date.now()) / 1000);
