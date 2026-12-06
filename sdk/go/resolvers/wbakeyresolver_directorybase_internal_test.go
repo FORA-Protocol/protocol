@@ -4,8 +4,9 @@ package resolvers
 // directory gets fetched, so it is where "what counts as a key directory" is
 // decided. Two properties are pinned here:
 //
-//   - every form a real deployment addresses a directory by keeps working,
-//     including the bare host:port compose stacks use and a path after the port;
+//   - every form a real deployment addresses a directory by keeps working: a bare
+//     host, with the port compose stacks use, or an https origin, and nothing else
+//     (no path, query, fragment, or plaintext);
 //   - a directory that cannot be FETCHED is refused, whichever syntax it arrives
 //     in — an authority form (data://x) and an opaque one (data:{…}) must reach
 //     the same verdict, or a composite resolver reads one of them as "directory
@@ -21,7 +22,6 @@ import (
 )
 
 func TestDirectoryBase_acceptsFetchableForms(t *testing.T) {
-	r := &WBAKeyResolver{}
 	for _, tc := range []struct {
 		name     string
 		ref      string
@@ -31,20 +31,13 @@ func TestDirectoryBase_acceptsFetchableForms(t *testing.T) {
 		{"full origin", "https://agent.example", "https://agent.example", "agent.example"},
 		{"bare host", "agent.example", "https://agent.example", "agent.example"},
 		{"bare host:port (compose)", "identity:8080", "https://identity:8080", "identity:8080"},
-		{"full origin with port", "http://identity:8080", "http://identity:8080", "identity:8080"},
-		// A path after the port is a legal bare reference. Only the text before the
-		// first "/" can be a port, and reading the whole opaque part as one refused
-		// this form outright.
-		{"bare host:port with path", "identity:8080/dir", "https://identity:8080", "identity:8080"},
-		{"bare host with path", "agent.example/dir", "https://agent.example", "agent.example"},
+		{"full origin with port", "https://identity:8080", "https://identity:8080", "identity:8080"},
 		// A lone trailing slash was enough to break this form once: the whole
 		// opaque part was read as the port, so "8443/" failed the digits test.
 		{
 			"bare host:port with a bare trailing slash", "agent.example:8443/",
 			"https://agent.example:8443", "agent.example:8443",
 		},
-		{"bare host:port with query", "agent.example:8443?x=1", "https://agent.example:8443", "agent.example:8443"},
-		{"bare host:port with fragment", "agent.example:8443#f", "https://agent.example:8443", "agent.example:8443"},
 		// IPv6 survives the host re-assembly check: Hostname() drops the brackets
 		// that Host carries, so the check has to put them back.
 		{"bracketed IPv6 with port", "[::1]:8080", "https://[::1]:8080", "[::1]:8080"},
@@ -59,7 +52,7 @@ func TestDirectoryBase_acceptsFetchableForms(t *testing.T) {
 		{"already punycoded", "xn--bcher-kva.example", "https://xn--bcher-kva.example", "xn--bcher-kva.example"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			base, host, err := r.directoryBase(tc.ref)
+			base, host, err := directoryBase(tc.ref)
 			if err != nil {
 				t.Fatalf("directoryBase(%q): unexpected error %v", tc.ref, err)
 			}
@@ -76,7 +69,6 @@ func TestDirectoryBase_acceptsFetchableForms(t *testing.T) {
 // is echoed into the message by %q, so checking for "data" alone would pass on the
 // echoed input even if the refusal never fired.
 func TestDirectoryBase_refusesUnfetchable(t *testing.T) {
-	r := &WBAKeyResolver{}
 	for _, tc := range []struct {
 		name        string
 		ref         string
@@ -93,10 +85,17 @@ func TestDirectoryBase_refusesUnfetchable(t *testing.T) {
 			// directoryBase and died later at the HTTP client as a transport error.
 			name:       "data: with an authority",
 			ref:        "data://agent.example",
-			wantPhrase: "not fetchable",
+			wantPhrase: "https only",
 		},
-		{"ftp", "ftp://agent.example", "not fetchable", ""},
-		{"websocket", "wss://agent.example", "not fetchable", ""},
+		{"ftp", "ftp://agent.example", "https only", ""},
+		{"websocket", "wss://agent.example", "https only", ""},
+		// A key directory is fetched over https alone, so a plaintext origin is
+		// refused with the scheme refusal, whatever client the caller supplied.
+		{"plaintext origin", "http://identity:8080", "https only", ""},
+		{"a path after the port", "identity:8080/dir", "origin or a bare host", ""},
+		{"a path after the host", "agent.example/dir", "origin or a bare host", ""},
+		{"a query after the port", "agent.example:8443?x=1", "origin or a bare host", ""},
+		{"a fragment after the port", "agent.example:8443#f", "origin or a bare host", ""},
 		{
 			// Digits that cannot be a port are a bad port, not an inline payload.
 			// Calling this "inline" would be the same misdiagnosis the guard exists
@@ -160,7 +159,7 @@ func TestDirectoryBase_refusesUnfetchable(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := r.directoryBase(tc.ref)
+			_, _, err := directoryBase(tc.ref)
 			if err == nil {
 				t.Fatalf("directoryBase(%q) accepted an unfetchable directory", tc.ref)
 			}
@@ -235,7 +234,6 @@ func TestRequireHostForm_errorOmitsRef(t *testing.T) {
 // "https://a.example:65536" was accepted and failed later as an outage, which a
 // composite resolver reads as "directory down" rather than "bad reference".
 func TestDirectoryBase_oneVerdictPerReference(t *testing.T) {
-	r := &WBAKeyResolver{}
 	for _, tc := range []struct {
 		name   string
 		bare   string
@@ -247,8 +245,8 @@ func TestDirectoryBase_oneVerdictPerReference(t *testing.T) {
 		{"plain host", "a.example", "https://a.example", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, bareHost, bareErr := r.directoryBase(tc.bare)
-			_, fullHost, fullErr := r.directoryBase(tc.full)
+			_, bareHost, bareErr := directoryBase(tc.bare)
+			_, fullHost, fullErr := directoryBase(tc.full)
 			if (bareErr == nil) != (fullErr == nil) {
 				t.Fatalf("spelling changed the verdict: %q -> %v, %q -> %v",
 					tc.bare, bareErr, tc.full, fullErr)
@@ -324,8 +322,8 @@ func TestRevocationAnchored_schemeMayNotDowngrade(t *testing.T) {
 // A subdomain is a different party and never borrows the list.
 func TestRevokedMatchesTheDirectoryIdentity(t *testing.T) {
 	r := NewWBAKeyResolver(WBAKeyResolverOptions{})
-	r.revoked["exchange.example"] = wbaRevSet{thumbprints: map[string]struct{}{"tp": {}}}
-	r.revoked["127.0.0.1:8443"] = wbaRevSet{thumbprints: map[string]struct{}{"ip": {}}}
+	r.book.sets["exchange.example"] = wbaRevSet{thumbprints: map[string]struct{}{"tp": {}}}
+	r.book.sets["127.0.0.1:8443"] = wbaRevSet{thumbprints: map[string]struct{}{"ip": {}}}
 
 	for _, tc := range []struct {
 		name, keyID, directory string

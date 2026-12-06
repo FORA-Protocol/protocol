@@ -30,6 +30,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -251,7 +252,7 @@ func TestServerVerify_ReExecuteWithSameKeyAndWindowPassesGate(t *testing.T) {
 
 	client := f.client(srv,
 		foraconnect.WithSignWindow(core.ClockWindow(func() time.Time { return now }, 5*time.Minute)),
-		foraconnect.WithOfferKey(off.exchangePub),
+		foraconnect.WithOfferKey(vectorio.ExchangeHost, off.exchangePub),
 		// A purchase carries a detached acceptance covering the requester, so a
 		// client that has not been told who it is cannot buy.
 		foraconnect.WithRequester(harness.Requester()),

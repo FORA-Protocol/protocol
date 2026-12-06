@@ -75,38 +75,36 @@ func (f *wbaFixture) ctx() context.Context {
 
 // ── pollSignals ────────────────────────────────────────────────────────────
 
-// pollSignals bridges the WBAKeyResolver's OnPollArmed / OnPollCycle
-// determinism seams to a deterministic-clock test, letting it cross exactly
-// one revocation-poll boundary without sleeping. Wire armed and cycled into
-// WBAKeyResolverOptions, then call crossOne.
+// pollSignals lets a deterministic-clock test cross exactly one revocation-poll boundary
+// without sleeping, through the timer source the resolver already takes (After). Run
+// arms its next tick by calling After, once at start and once more after each refresh
+// completes, so the call is the signal that the poller is waiting, and the next call is
+// the signal that the refresh it was woken for is done.
 type pollSignals struct {
-	armedCh  chan struct{}
-	cycledCh chan struct{}
+	armedCh chan struct{}
+	clk     *harness.Clock
 }
 
-func newPollSignals() *pollSignals {
-	return &pollSignals{
-		armedCh:  make(chan struct{}, 1),
-		cycledCh: make(chan struct{}, 1),
-	}
+func newPollSignals(clk *harness.Clock) *pollSignals {
+	return &pollSignals{armedCh: make(chan struct{}, 1), clk: clk}
 }
 
-func (p *pollSignals) armed()  { nonBlockingSendW(p.armedCh) }
-func (p *pollSignals) cycled() { nonBlockingSendW(p.cycledCh) }
-
-// crossOne waits for the poller to arm its tick timer, advances clk by adv to
-// fire it, then waits for the resulting refresh to complete. adv MUST exceed
-// the jittered poll interval. No sleeps.
-func (p *pollSignals) crossOne(t *testing.T, clk *harness.Clock, adv time.Duration) {
-	t.Helper()
-	<-p.armedCh
-	clk.Advance(adv)
-	<-p.cycledCh
-}
-
-func nonBlockingSendW(ch chan struct{}) {
+// after is the timer source to give WBAKeyResolverOptions.After: the clock's, and a
+// signal that the poller armed a tick.
+func (p *pollSignals) after(d time.Duration) <-chan time.Time {
+	tick := p.clk.After(d)
 	select {
-	case ch <- struct{}{}:
+	case p.armedCh <- struct{}{}:
 	default:
 	}
+	return tick
+}
+
+// crossOne waits for the poller to arm its tick timer, advances the clock by adv to
+// fire it, then waits for the poller to arm the next one, which it does after the
+// refresh completes. adv MUST exceed the jittered poll interval. No sleeps.
+func (p *pollSignals) crossOne(adv time.Duration) {
+	<-p.armedCh
+	p.clk.Advance(adv)
+	<-p.armedCh
 }

@@ -2,12 +2,12 @@ package connect_test
 
 import (
 	"context"
+	"crypto/ed25519"
 	"strings"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
-	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -43,7 +43,7 @@ func TestDiscover_KeepsPerURIGroupsAndReasons(t *testing.T) {
 			RestrictionFilters: []forav1.RestrictionKind{forav1.RestrictionKind_RESTRICTION_KIND_GEOGRAPHY},
 		},
 	}})
-	client := sig.agentClient(srv, foraconnect.WithOfferKey(offers.exchangePub))
+	client := sig.agentClient(srv, foraconnect.WithOfferKey(vectorio.ExchangeHost, offers.exchangePub))
 
 	res := discoverAll(t, client)
 	if len(res.Groups) != 3 {
@@ -78,7 +78,7 @@ func TestDiscover_GroupsWinOverTheFlatMirrorWithoutDoubleCounting(t *testing.T) 
 		groups: []*forav1.OfferGroup{{Uri: "https://site.test/a", Offers: []*forav1.Offer{offers.good}}},
 		flat:   []*forav1.Offer{offers.good}, // the same offer, mirrored
 	})
-	client := sig.agentClient(srv, foraconnect.WithOfferKey(offers.exchangePub))
+	client := sig.agentClient(srv, foraconnect.WithOfferKey(vectorio.ExchangeHost, offers.exchangePub))
 
 	res := discoverAll(t, client)
 	if n := len(res.Verified()); n != 1 {
@@ -96,7 +96,7 @@ func TestDiscover_FlatFallback(t *testing.T) {
 	sig := newSigningFixture(t)
 	offers := newOfferFixture(t)
 	srv := serveExchange(t, sig, &groupExchange{flat: []*forav1.Offer{offers.good}})
-	client := sig.agentClient(srv, foraconnect.WithOfferKey(offers.exchangePub))
+	client := sig.agentClient(srv, foraconnect.WithOfferKey(vectorio.ExchangeHost, offers.exchangePub))
 
 	single, err := client.Discover(context.Background(),
 		&forav1.ResourceQuery{Uris: []string{"https://site.test/a"}})
@@ -133,7 +133,7 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 	// One key signs the transport, the acceptance and any later fetch proof — the
 	// protocol carries a single agent identity, so the test uses a single key and
 	// verifies the acceptance against its public half.
-	client := sig.agentClient(srv, foraconnect.WithOfferKey(offers.exchangePub))
+	client := sig.agentClient(srv, foraconnect.WithOfferKey(vectorio.ExchangeHost, offers.exchangePub))
 	res := discoverAll(t, client)
 	verified := res.Verified()[0]
 
@@ -185,8 +185,10 @@ func TestExecute_SkipsRequestAcceptanceWhenTheOfferNamesNoExchange(t *testing.T)
 	offer = signOffer(t, exchangePriv, offer)
 
 	client := sig.agentClient(srv)
-	if _, err := client.Execute(context.Background(),
-		core.RejectedOffer{Offer: offer}.Unsafe()); err != nil {
+	keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{
+		"": harness.Key(t, "exchange-offer-without-exchange").Public,
+	})
+	if _, err := client.Execute(context.Background(), sortOne(t, keys, offer)); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 	if origin.req.GetAgentRequestAcceptance() != nil {
@@ -206,7 +208,7 @@ func TestBrokerResolve_SplitsThroughTheSameVerifier(t *testing.T) {
 		Offers: []*forav1.Offer{offers.good, offers.doctored},
 	}}})
 
-	broker := brokerClient(srv, sig, foraconnect.WithOfferKey(offers.exchangePub))
+	broker := brokerClient(srv, sig, foraconnect.WithOfferKey(vectorio.ExchangeHost, offers.exchangePub))
 	res, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
 	if err != nil {

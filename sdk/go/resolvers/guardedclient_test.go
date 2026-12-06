@@ -43,15 +43,13 @@ func portOf(t *testing.T, blocked *harness.Blocked) string {
 func TestGuardedClient_RefusesEveryReservedRowAndAPlaintextURL(t *testing.T) {
 	origin := harness.NewBlocked(t, harness.Plain())
 	port := portOf(t, origin)
-	// The deprecated name returns the same client, so it is held to the same refusals.
-	for _, client := range []harness.Doer{resolvers.NewGuardedClient(), resolvers.NewGuardedClientFromEnv()} {
-		for _, row := range resolvers.ReservedRowsForTest(t) {
-			refusedWith(t, client, resolvers.ReservedURLForTest(row.Addr, port), row.Outcome)
-		}
-		// A plaintext URL for an address the address check also refuses: only the
-		// token tells the two checks apart.
-		refusedWith(t, client, origin.URL+"/", "refused:scheme_refused")
+	client := resolvers.NewGuardedClient()
+	for _, row := range resolvers.ReservedRowsForTest(t) {
+		refusedWith(t, client, resolvers.ReservedURLForTest(row.Addr, port), row.Outcome)
 	}
+	// A plaintext URL for an address the address check also refuses: only the
+	// token tells the two checks apart.
+	refusedWith(t, client, origin.URL+"/", "refused:scheme_refused")
 	// The server's teardown fails the test if a refused target was ever dialed.
 }
 

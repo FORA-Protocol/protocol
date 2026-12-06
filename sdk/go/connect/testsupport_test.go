@@ -199,18 +199,11 @@ func homeFaces() []rpcFace {
 }
 
 // onEachRPCFace calls the server that answers r on each RPC face of the client, the
-// home leg of each client (homeFaces) and a discover with a raw body, each in a
-// parallel subtest, and hands check the error the call ended in.
+// home leg of each client (homeFaces), each in a parallel subtest, and hands check the
+// error the call ended in.
 func onEachRPCFace(t *testing.T, r refusal, check func(t *testing.T, err error)) {
 	t.Helper()
-	rawBody := rpcFace{
-		name: "a raw body",
-		call: func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
-			_, err := foraconnect.NewClient(baseURL, opts...).Discover(ctx, nil, foraconnect.WithRawBody([]byte{}))
-			return err
-		},
-	}
-	for _, face := range append(homeFaces(), rawBody) {
+	for _, face := range homeFaces() {
 		t.Run(face.name, func(t *testing.T) {
 			t.Parallel()
 			p := r.serve(t)
@@ -443,21 +436,20 @@ func exchangePublishingSchema(
 	})
 }
 
-// sortOne sorts o with a Verifier in mode, reading keys from keys, and requires it
-// verified.
-func sortOne(t *testing.T, mode core.Mode, keys helpers.KeyResolver, o *forav1.Offer) core.VerifiedOffer {
+// sortOne sorts o with a Verifier reading keys from keys, and requires it verified.
+func sortOne(t *testing.T, keys helpers.KeyResolver, o *forav1.Offer) core.VerifiedOffer {
 	t.Helper()
-	sorted := core.NewVerifier(mode, keys, harness.Wall).Sort(context.Background(), []*forav1.Offer{o})
+	sorted := core.NewVerifier(keys, harness.Wall).Sort(context.Background(), []*forav1.Offer{o})
 	if len(sorted.Verified) != 1 {
 		t.Fatalf("the offer did not verify: %+v", sorted.Rejected)
 	}
 	return sorted.Verified[0]
 }
 
-// verifyStrict is o as a strict Verifier verifies it under key, the offer-signing key
-// of vectorio.ExchangeHost; it fails the test when o does not verify.
+// verifyStrict is o as a Verifier verifies it under key, the offer-signing key of
+// vectorio.ExchangeHost; it fails the test when o does not verify.
 func verifyStrict(t *testing.T, o *forav1.Offer, key ed25519.PublicKey) core.VerifiedOffer {
 	t.Helper()
 	keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{vectorio.ExchangeHost: key})
-	return sortOne(t, core.Strict, keys, o)
+	return sortOne(t, keys, o)
 }

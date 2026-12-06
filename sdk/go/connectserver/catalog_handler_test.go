@@ -20,6 +20,7 @@ import (
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
+	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -133,50 +134,32 @@ func TestServerVerify_CatalogHandlerProvesTheSignerToTheOrigin(t *testing.T) {
 	}
 }
 
-// With strict validation the binding refuses a malformed entry before the origin
-// runs, with the protovalidate violation on the InvalidArgument error — the wire
-// tier of the two-tier check, applied at the seam as the contract states.
+// The binding refuses a malformed entry before the origin runs, with the protovalidate
+// violation on the InvalidArgument error — the wire tier of the two-tier check, applied
+// at the seam as the contract states. No option turns it off.
 func TestServerVerify_CatalogHandlerValidatesTheEnvelope(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
 	origin := &catalogEcho{}
-	client := f.catalogClient(
-		t,
-		origin,
-		[]foraserver.ServerOption{foraserver.WithValidation(foraconnect.ValidationStrict)},
-	)
+	srv := mountCatalog(t, origin, foraserver.WithKeyResolver(f.resolver),
+		foraserver.WithReplayStore(newCountingReplayStore()))
+	// The client's own validation would refuse a malformed entry before it is sent, so the
+	// push goes over the signing transport directly, as a client that sends what the
+	// contract forbids would.
+	client := forav1connect.NewCatalogServiceClient(
+		harness.ClientOver(t, core.NewSigningTransport(f.signer, harness.OwnTransport(t, srv.Target),
+			core.WithSignatureAgent(harness.AgentDirectory))),
+		srv.URL)
 	bad := validPush()
 	bad.Entries[0].Path = "no-leading-slash"
-	_, err := client.PushResources(context.Background(), bad)
+	_, err := client.PushResources(context.Background(), connectrpc.NewRequest(bad))
 	if err == nil {
 		t.Fatal("a malformed entry must be refused")
 	}
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallRefused {
-		t.Fatalf("error = %v, want a CallRefused CallError from the validate interceptor", err)
+	if got := connectrpc.CodeOf(err); got != connectrpc.CodeInvalidArgument {
+		t.Fatalf("error = %v, want CodeInvalidArgument from the validate interceptor", err)
 	}
 	if hits, _ := origin.snapshot(); hits != 0 {
 		t.Fatalf("origin ran %d times on a malformed push; the validate interceptor must refuse first", hits)
-	}
-}
-
-// The mirror of the case above, and the one the documentation now rests on: with no
-// WithValidation the SAME malformed entry reaches the origin. ValidationOff is the
-// enum's zero value, so a mount that never names the option and one that explicitly
-// opts out are the same request, and neither runs the contract's boundary rules. A
-// change to that default belongs with a change to the package doc, which states it;
-// this is what makes the two move together.
-func TestServerVerify_CatalogHandlerDoesNotValidateByDefault(t *testing.T) {
-	t.Parallel()
-	f := newServerFixture(t)
-	origin := &catalogEcho{}
-	client := f.catalogClient(t, origin, nil)
-	bad := validPush()
-	bad.Entries[0].Path = "no-leading-slash"
-	if _, err := client.PushResources(context.Background(), bad); err != nil {
-		t.Fatalf("PushResources: %v — with validation off the entry must reach the origin", err)
-	}
-	if hits, _ := origin.snapshot(); hits != 1 {
-		t.Fatalf("origin ran %d times, want 1: without WithValidation nothing checks the envelope", hits)
 	}
 }

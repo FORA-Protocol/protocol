@@ -22,21 +22,25 @@ package connect_test
 // The Python client keeps the Signature-Agent on its signer, so it configures none for a
 // row without a signer; such a row's one fault is the missing signer in all three.
 //
-// The offers carry placeholder signatures: no purchase verb verifies an offer, which
-// is the Verifier's job, and every row is refused before anything is signed. An item
-// recorded as null is a VerifiedOffer that carries no offer: in Go the zero value
-// core.VerifiedOffer{}, in the ports the escape a VerifiedOffer with no offer comes
-// from.
+// A VerifiedOffer comes only from a Verifier, so each offer is signed by a fixed key of
+// its exchange and verified, and the row records the signature that resulted. Every row
+// is refused before anything is signed or sent. An item recorded as null is a
+// VerifiedOffer that carries no offer: in Go the zero value core.VerifiedOffer{}, in the
+// ports the escape a VerifiedOffer with no offer comes from.
 //
 // It only compares; a mismatch leaves a .got file beside the corpus (vectorio.Check). TEST
 // INFRASTRUCTURE.
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"regexp"
 	"strconv"
 	"testing"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
@@ -91,9 +95,9 @@ func TestGeneratePurchaseRefusalVectors(t *testing.T) {
 		"note": "Local refusals of the purchase verbs' own checks whose token the three SDKs " +
 			"share, one fault per row except for a dependency the emitter names, captured from " +
 			"the real Go client: nothing is sent, and the refusal carries the row's token. " +
-			"A null item is a VerifiedOffer that carries no offer. Offer signatures are " +
-			"placeholders: no purchase verb verifies an offer, and every row is refused " +
-			"before anything is signed.",
+			"A null item is a VerifiedOffer that carries no offer. Every other item is an " +
+			"offer its exchange's fixed key signed, which a Verifier verified, and the row " +
+			"records the signature; every row is refused before anything is signed.",
 		"vectors": buildPurchaseRefusalVectors(t),
 	}
 	vectorio.Require(t, purchaseRefusalVectorsPath, doc)
@@ -113,11 +117,10 @@ func purchaseRefusalCases() []purchaseRefusalCase {
 	unnamed := &purchaseRequester{Domain: harness.AgentHost}
 	noDomain := &purchaseRequester{ID: harness.AgentRequesterID}
 	elsewhere := &purchaseRequester{ID: harness.AgentRequesterID, Domain: "someone-else.test"}
-	offerA := &purchaseOffer{OfferID: "offer-a", Exchange: "exchange-a.test", Signature: "sig-offer-a"}
-	offerA2 := &purchaseOffer{OfferID: "offer-a2", Exchange: "exchange-a.test", Signature: "sig-offer-a2"}
-	offerB := &purchaseOffer{OfferID: "offer-b", Exchange: "exchange-b.test", Signature: "sig-offer-b"}
-	unsigned := &purchaseOffer{OfferID: "offer-unsigned", Exchange: "exchange-a.test"}
-	unaddressed := &purchaseOffer{OfferID: "offer-unaddressed", Signature: "sig-offer-unaddressed"}
+	offerA := &purchaseOffer{OfferID: "offer-a", Exchange: "exchange-a.test"}
+	offerA2 := &purchaseOffer{OfferID: "offer-a2", Exchange: "exchange-a.test"}
+	offerB := &purchaseOffer{OfferID: "offer-b", Exchange: "exchange-b.test"}
+	unaddressed := &purchaseOffer{OfferID: "offer-unaddressed"}
 	one := []*purchaseOffer{offerA}
 	ok := func(name, verb string, offers []*purchaseOffer) purchaseRefusalCase {
 		return purchaseRefusalCase{name, verb, agent, true, harness.AgentDirectory, offers}
@@ -129,11 +132,9 @@ func purchaseRefusalCases() []purchaseRefusalCase {
 		{"execute_requester_no_id", "execute", unnamed, true, harness.AgentDirectory, one},
 		{"execute_requester_no_domain", "execute", noDomain, true, harness.AgentDirectory, one},
 		ok("execute_zero_offer", "execute", []*purchaseOffer{nil}),
-		ok("execute_unsigned_offer", "execute", []*purchaseOffer{unsigned}),
 		ok("execute_batch_no_offers", "execute_batch", []*purchaseOffer{}),
 		ok("execute_batch_zero_offer_between", "execute_batch", []*purchaseOffer{offerA, nil, offerA2}),
 		ok("execute_batch_two_exchanges", "execute_batch", []*purchaseOffer{offerA, offerB}),
-		ok("execute_batch_unsigned_offer", "execute_batch", []*purchaseOffer{offerA, unsigned}),
 		{"broker_execute_no_signer", "broker_execute", agent, false, harness.AgentDirectory, one},
 		{"broker_execute_no_requester", "broker_execute", nil, true, harness.AgentDirectory, one},
 		{"broker_execute_requester_no_id", "broker_execute", unnamed, true, harness.AgentDirectory, one},
@@ -148,7 +149,6 @@ func purchaseRefusalCases() []purchaseRefusalCase {
 		ok("broker_execute_no_offers", "broker_execute", []*purchaseOffer{}),
 		ok("broker_execute_zero_offer_between", "broker_execute", []*purchaseOffer{offerA, nil, offerB}),
 		ok("broker_execute_offer_names_no_exchange", "broker_execute", []*purchaseOffer{offerA, unaddressed}),
-		ok("broker_execute_unsigned_offer", "broker_execute", []*purchaseOffer{offerA, unsigned}),
 	}
 }
 
@@ -164,7 +164,7 @@ func buildPurchaseRefusalVectors(t *testing.T) []purchaseRefusalVector {
 	vectors := make([]purchaseRefusalVector, 0, len(cases))
 	for _, c := range cases {
 		opts := purchaseClientOptions(sig, c)
-		offers := purchaseVerifiedOffers(c.offers)
+		offers := purchaseVerifiedOffers(t, c.offers)
 		var err error
 		switch c.verb {
 		case "execute":
@@ -200,18 +200,30 @@ func purchaseClientOptions(sig signingFixture, c purchaseRefusalCase) []foraconn
 	return opts
 }
 
-// purchaseVerifiedOffers mints each item through the public escape, the way an
-// application holding an unverified offer would; a null item is the zero value.
-func purchaseVerifiedOffers(items []*purchaseOffer) []core.VerifiedOffer {
+// purchaseOfferExpiry is when the offers of a row expire: far enough ahead that no run
+// finds one stale, and fixed so the signature the row records never changes.
+var purchaseOfferExpiry = time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// purchaseVerifiedOffers signs each item with the fixed key of its exchange, verifies it
+// as a Verifier does, records the signature on the item, and returns what the verifier
+// accepted; a null item is the zero value.
+func purchaseVerifiedOffers(t *testing.T, items []*purchaseOffer) []core.VerifiedOffer {
+	t.Helper()
 	offers := make([]core.VerifiedOffer, 0, len(items))
 	for _, item := range items {
 		if item == nil {
 			offers = append(offers, core.VerifiedOffer{})
 			continue
 		}
-		offers = append(offers, core.RejectedOffer{Offer: &forav1.Offer{
-			OfferId: item.OfferID, Exchange: item.Exchange, Signature: item.Signature,
-		}}.Unsafe())
+		key := harness.Key(t, "purchase-refusal-"+item.Exchange)
+		offer := signOffer(t, key.Private, &forav1.Offer{
+			OfferId: item.OfferID, Exchange: item.Exchange,
+			ExpiresAt: timestamppb.New(purchaseOfferExpiry),
+			Pricing:   &forav1.Pricing{Rate: "0.05", Currency: "USD"},
+		})
+		item.Signature = offer.GetSignature()
+		keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{item.Exchange: key.Public})
+		offers = append(offers, sortOne(t, keys, offer))
 	}
 	return offers
 }

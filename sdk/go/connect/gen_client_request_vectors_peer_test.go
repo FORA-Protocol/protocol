@@ -35,16 +35,22 @@ package connect_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
-	connectrpc "connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/dynamicpb"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
-	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -71,7 +77,7 @@ type clientRequestVector struct {
 	RequesterID string `json:"requester_id"`
 }
 
-// recordingOrigin is a peer that answers every FORA method with an empty JSON object and
+// recordingOrigin is a peer that answers every FORA method with an empty message and
 // records the path and body it is given (sentRequest). It is a bare answer rather than a
 // generated handler because what is under test is what the CLIENT sent, and a generated
 // handler would parse the body away before this could read it.
@@ -82,20 +88,53 @@ type clientRequestVector struct {
 func recordingOrigin(t *testing.T) *harness.Peer {
 	t.Helper()
 	origin := harness.NewPeer(t)
-	origin.Answer(harness.Bytes([]byte(`{}`)).WithHeader("Content-Type", helpers.ContentTypeJSON))
+	origin.Answer(harness.Bytes(nil).WithHeader("Content-Type", helpers.ContentTypeProto))
 	return origin
 }
 
-// sentRequest fails the test unless origin received exactly one request whose body is a
-// JSON object, and returns that request's path and body.
+// sentRequest fails the test unless origin received exactly one request, and returns its
+// path and its binary protobuf body decoded as the message the method takes and rendered
+// as the proto-JSON object the contract names (snake_case members).
 func sentRequest(t *testing.T, origin *harness.Peer) (string, map[string]any) {
 	t.Helper()
 	r := origin.Only(t)
+	method, err := methodAt(r.Path)
+	if err != nil {
+		t.Fatalf("the request went to %s: %v", r.Path, err)
+	}
+	msg := dynamicpb.NewMessage(method.Input())
+	if err := proto.Unmarshal(r.Body, msg); err != nil {
+		t.Fatalf("the request to %s carries no %s: %v", r.Path, method.Input().FullName(), err)
+	}
+	raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(msg)
+	if err != nil {
+		t.Fatalf("render the request to %s: %v", r.Path, err)
+	}
 	body := map[string]any{}
-	if err := json.Unmarshal(r.Body, &body); err != nil {
-		t.Fatalf("the request to %s carries no JSON object (%v): %q", r.Path, err, r.Body)
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("the request to %s renders no JSON object (%v): %s", r.Path, err, raw)
 	}
 	return r.Path, body
+}
+
+// methodAt is the method a Connect unary path, /<service>/<method>, names.
+func methodAt(path string) (protoreflect.MethodDescriptor, error) {
+	service, method, ok := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+	if !ok {
+		return nil, fmt.Errorf("%q is not /<service>/<method>", path)
+	}
+	desc, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(service))
+	if err != nil {
+		return nil, err
+	}
+	svc, ok := desc.(protoreflect.ServiceDescriptor)
+	if !ok {
+		return nil, fmt.Errorf("%s is not a service", service)
+	}
+	if m := svc.Methods().ByName(protoreflect.Name(method)); m != nil {
+		return m, nil
+	}
+	return nil, fmt.Errorf("%s has no method %s", service, method)
 }
 
 func buildClientRequestVectors(t *testing.T) []clientRequestVector {
@@ -105,14 +144,8 @@ func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 	// address comes off a signed message rather than configuration, and its rule has its
 	// own corpus next door; what this one records is the path and the envelope, so the
 	// endpoint is fixed at the recorder.
-	// The client must speak the FORA JSON wire for the recording server to read what it
-	// sent, and in the naming the contract uses: connect-go's own JSON codec renders the
-	// lowerCamelCase json_name alias, which is out of contract.
 	baseOpts := []foraconnect.ClientOption{
 		foraconnect.WithRequester(requester),
-		foraconnect.WithClientOptions(
-			connectrpc.WithCodec(foraserver.EmitUnpopulatedJSONCodec()),
-		),
 		// Register reads an Exchange's published requirements before it signs. What
 		// this corpus records is the path and the envelope, so the read is stubbed
 		// out to an Exchange that publishes neither a terms digest nor a schema —
@@ -275,7 +308,7 @@ func executeVector(t *testing.T, baseOpts []foraconnect.ClientOption) clientRequ
 	p := newPurchaseCapture(t)
 
 	client := foraconnect.NewClient(p.srv.URL, p.clientOptions(baseOpts,
-		foraconnect.WithOfferKey(p.offers.exchangePub))...)
+		foraconnect.WithOfferKey(vectorio.ExchangeHost, p.offers.exchangePub))...)
 	verified := verifyStrict(t, p.offers.good, p.offers.exchangePub)
 	if _, err := client.Execute(context.Background(), verified,
 		foraconnect.WithIdempotencyKey(pinnedKey)); err != nil {

@@ -30,6 +30,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -115,7 +116,7 @@ func TestDiscover_SortsVerifiedAndRejected(t *testing.T) {
 	sig := newSigningFixture(t)
 	off := newOfferFixture(t)
 	// The client holds the exchange's offer-verifying key.
-	_, res := sig.discoverServed(t, []*forav1.Offer{off.good, off.doctored}, foraconnect.WithOfferKey(off.exchangePub))
+	_, res := sig.discoverServed(t, []*forav1.Offer{off.good, off.doctored}, foraconnect.WithOfferKey(vectorio.ExchangeHost, off.exchangePub))
 	if len(res.Verified()) != 1 {
 		t.Fatalf("want exactly 1 verified offer, got %d", len(res.Verified()))
 	}
@@ -153,7 +154,7 @@ func TestDiscover_MeteredOfferEstimateOptionalButPositive(t *testing.T) {
 		signedMeteredOffer(t, exPriv, "offer-estimated", proto.Int32(2500)),
 		signedMeteredOffer(t, exPriv, "offer-unestimated", nil),
 		signedMeteredOffer(t, exPriv, "offer-zero-estimate", proto.Int32(0)),
-	}, foraconnect.WithOfferKey(exPub))
+	}, foraconnect.WithOfferKey(vectorio.ExchangeHost, exPub))
 	verified := map[string]bool{}
 	for _, v := range res.Verified() {
 		verified[v.Offer().GetOfferId()] = true
@@ -198,7 +199,7 @@ func TestDiscover_RejectsOfferWhoseTermCarriesPricing(t *testing.T) {
 	priced.Signature = hex.EncodeToString(ed25519.Sign(exPriv, payload))
 	priced.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
 
-	_, res := sig.discoverServed(t, []*forav1.Offer{unpriced, priced}, foraconnect.WithOfferKey(exPub))
+	_, res := sig.discoverServed(t, []*forav1.Offer{unpriced, priced}, foraconnect.WithOfferKey(vectorio.ExchangeHost, exPub))
 	if len(res.Verified()) != 1 || res.Verified()[0].Offer().GetOfferId() != "offer-unpriced-term" {
 		t.Fatalf("want only offer-unpriced-term verified, got %d verified", len(res.Verified()))
 	}
@@ -217,7 +218,7 @@ func TestExecute_AcceptsVerifiedOffer(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
 	off := newOfferFixture(t)
-	client, res := sig.discoverServed(t, []*forav1.Offer{off.good}, foraconnect.WithOfferKey(off.exchangePub))
+	client, res := sig.discoverServed(t, []*forav1.Offer{off.good}, foraconnect.WithOfferKey(vectorio.ExchangeHost, off.exchangePub))
 	if len(res.Verified()) != 1 {
 		t.Fatalf("want 1 verified offer, got %d", len(res.Verified()))
 	}
@@ -243,7 +244,7 @@ func TestExecute_StampsProtocolVersion(t *testing.T) {
 	off := newOfferFixture(t)
 	srv, origin := newVerifyingServerStub(t, sig, newMemReplayStore(), []*forav1.Offer{off.good})
 
-	client := sig.agentClient(srv, foraconnect.WithOfferKey(off.exchangePub))
+	client := sig.agentClient(srv, foraconnect.WithOfferKey(vectorio.ExchangeHost, off.exchangePub))
 
 	// Discover sends the caller's query unmodified, so this test is the sender for
 	// the discovery leg and stamps ver from the constant, as the contract requires.
@@ -270,70 +271,41 @@ func TestExecute_StampsProtocolVersion(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Compile-guard escape hatch: acting on a RejectedOffer requires .Unsafe().
+// 4. Every offer is verified: nothing turns verification off.
 // ---------------------------------------------------------------------------
 
-// TestRejectedOffer_RequiresUnsafeToExecute pins the runtime half of the compile
-// guard: a RejectedOffer cannot be handed to Execute directly (that is a compile
-// error, documented separately), and the ONLY way to obtain an executable
-// VerifiedOffer from it is the explicit .Unsafe() escape. The escape yields the
-// executable shape; the request still round-trips the signed transport.
-func TestRejectedOffer_RequiresUnsafeToExecute(t *testing.T) {
-	t.Parallel()
-	sig := newSigningFixture(t)
-	off := newOfferFixture(t)
-	client, res := sig.discoverServed(t, []*forav1.Offer{off.doctored}, foraconnect.WithOfferKey(off.exchangePub))
-	if len(res.Rejected()) != 1 {
-		t.Fatalf("want 1 rejected offer, got %d", len(res.Rejected()))
-	}
-	// The explicit escape: .Unsafe() converts a RejectedOffer into the executable
-	// VerifiedOffer shape. This is the single documented bypass; without it
-	// Execute(ctx, rejected) does not compile.
-	forced := res.Rejected()[0].Unsafe()
-	if _, err := client.Execute(context.Background(), forced); err != nil {
-		t.Fatalf("Execute on an explicitly-unsafed offer must reach the server, got: %v", err)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// 4. WithVerification(Off) is the single loud named opt-out.
-// ---------------------------------------------------------------------------
-
-// TestWithVerification_StrictRejectsUnverifiable pins that the DEFAULT (Strict)
-// verification lands an offer with no resolvable exchange key in Rejected — it is
-// never silently promoted to Verified.
-func TestWithVerification_StrictRejectsUnverifiable(t *testing.T) {
+// TestVerification_RejectsUnverifiable pins that verification lands an offer with no
+// resolvable exchange key in Rejected — it is never silently promoted to Verified,
+// and no option makes it so.
+func TestVerification_RejectsUnverifiable(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
 	off := newOfferFixture(t)
 	// No WithOfferKey → the client cannot resolve the exchange offer key, so even
-	// the genuinely-signed offer is UNVERIFIABLE and must be rejected under Strict.
+	// the genuinely-signed offer is UNVERIFIABLE and must be rejected.
 	_, res := sig.discoverServed(t, []*forav1.Offer{off.good})
 	if len(res.Verified()) != 0 {
-		t.Fatalf("Strict with no resolvable offer key must verify nothing, got %d verified", len(res.Verified()))
+		t.Fatalf("no resolvable offer key must verify nothing, got %d verified", len(res.Verified()))
 	}
 	if len(res.Rejected()) != 1 {
-		t.Fatalf("Strict must surface the unverifiable offer as rejected, got %d rejected", len(res.Rejected()))
+		t.Fatalf("the unverifiable offer must be rejected, got %d rejected", len(res.Rejected()))
 	}
 }
 
-// TestWithVerification_OffSurfacesUnverified pins that WithVerification(Off) — the
-// single named, loud opt-out — surfaces offers WITHOUT verification: the same
-// unverifiable offer that Strict rejects now lands in Verified because
-// verification was explicitly disabled.
-func TestWithVerification_OffSurfacesUnverified(t *testing.T) {
+// TestWithOfferKey_VerifiesItsOwnExchangeOnly pins that WithOfferKey holds one
+// Exchange's key and answers for no other: an offer naming another Exchange has no key,
+// however genuine its signature is under the key the option holds.
+func TestWithOfferKey_VerifiesItsOwnExchangeOnly(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
 	off := newOfferFixture(t)
-	// WithVerification(Off) is the loud, named opt-out.
-	_, res := sig.discoverServed(t, []*forav1.Offer{off.good}, foraconnect.WithVerification(core.Off))
-	if len(res.Verified()) != 1 {
-		t.Fatalf(
-			"WithVerification(Off) must surface the offer without verification, got %d verified",
-			len(res.Verified()),
-		)
+	_, res := sig.discoverServed(t, []*forav1.Offer{off.good},
+		foraconnect.WithOfferKey("another-exchange.test", off.exchangePub))
+	if len(res.Verified()) != 0 || len(res.Rejected()) != 1 {
+		t.Fatalf("an offer of %s under a key held for another-exchange.test: %d verified, %d rejected; want 0 and 1",
+			vectorio.ExchangeHost, len(res.Verified()), len(res.Rejected()))
 	}
-	if len(res.Rejected()) != 0 {
-		t.Fatalf("WithVerification(Off) must not reject, got %d rejected", len(res.Rejected()))
+	if !errors.Is(res.Rejected()[0].Reason, helpers.ErrUnknownKey) {
+		t.Fatalf("rejected reason: want ErrUnknownKey, got %v", res.Rejected()[0].Reason)
 	}
 }

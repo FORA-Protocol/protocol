@@ -10,7 +10,7 @@ package resolvers_test
 //     NewWellKnownRequirementsReader. The key resolver fetches one URL its operator
 //     chose, so it is built without the SSRF guard (Unguarded);
 //   - WBAKeyResolverOptions: NewWBAKeyResolver;
-//   - WBADirectoryFetcherOptions: NewWBADirectoryFetcher;
+//   - CachedOfferKeyResolverConfig: NewCachedOfferKeyResolver;
 //   - ContentFetchOptions: NewContentFetcher, also over a BaseTransport whose own
 //     root set trusts nothing, so RootCAs must replace that root set and keep the
 //     base's other TLS settings (harness.UntrustingBase);
@@ -71,7 +71,7 @@ func readerLegs() []leg {
 	}
 }
 
-// resolverLegs are the resolvers, the directory fetcher and the content fetcher.
+// resolverLegs are the resolvers and the content fetcher.
 func resolverLegs() []leg {
 	return []leg{
 		{
@@ -99,11 +99,10 @@ func resolverLegs() []leg {
 				Resolve(helpers.WithSignatureAgent(c.T.Context(), c.Target.URL), "kid")
 			return err
 		}},
-		{Name: "WBADirectoryFetcher", Path: resolvers.WBADirectoryPath, Drive: func(c call) error {
-			// The domain carries the target's port, as an offer's domain does; the deprecated
-			// scheme and port arguments are left empty.
-			fetch := resolvers.NewWBADirectoryFetcher(nil, "", "", resolvers.WBADirectoryFetcherOptions{RootCAs: c.Roots})
-			_, err := fetch(c.T.Context(), c.Target.Host)
+		{Name: "CachedOfferKeyResolver", Path: resolvers.WBADirectoryPath, Drive: func(c call) error {
+			// The domain carries the target's port, as an offer's domain does.
+			_, err := resolvers.NewCachedOfferKeyResolver(resolvers.CachedOfferKeyResolverConfig{RootCAs: c.Roots}).
+				Resolve(c.T.Context(), c.Target.Host)
 			return err
 		}},
 		{Name: "ContentFetcher", Path: "/content", Drive: func(c call) error {

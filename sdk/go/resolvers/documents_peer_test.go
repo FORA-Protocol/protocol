@@ -18,7 +18,7 @@ import (
 // TestPeerKeyDirectoryReadRefusesAnUnparseableLocation: a key directory answered with
 // a 302 whose Location does not parse is refused as malformed_url, wrapped with
 // ErrDirectoryUnavailable, by both of the package's key-directory reads: ReadWBADirectory,
-// and NewWBADirectoryFetcher, whose read WBAKeyResolver shares. The client each builds
+// and CachedOfferKeyResolver, whose read WBAKeyResolver shares. The client each builds
 // refuses the answer before the read sees its status, and nothing is fetched from the
 // Location: the peer receives only the directory request.
 func TestPeerKeyDirectoryReadRefusesAnUnparseableLocation(t *testing.T) {
@@ -27,9 +27,9 @@ func TestPeerKeyDirectoryReadRefusesAnUnparseableLocation(t *testing.T) {
 			_, err := resolvers.ReadWBADirectory(ctx, p.Host, resolvers.ReadOptions{RootCAs: p.Trust})
 			return err
 		},
-		"NewWBADirectoryFetcher": func(ctx context.Context, p *harness.Peer) error {
-			fetch := resolvers.NewWBADirectoryFetcher(nil, "", "", resolvers.WBADirectoryFetcherOptions{RootCAs: p.Trust})
-			_, err := fetch(ctx, p.Host)
+		"CachedOfferKeyResolver": func(ctx context.Context, p *harness.Peer) error {
+			cfg := resolvers.CachedOfferKeyResolverConfig{RootCAs: p.Trust}
+			_, err := resolvers.NewCachedOfferKeyResolver(cfg).Resolve(ctx, p.Host)
 			return err
 		},
 	} {

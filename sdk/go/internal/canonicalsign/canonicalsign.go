@@ -31,7 +31,7 @@
 //
 // The acceptance functions take the requester check as a parameter and run it at
 // the exact position the protocol's signer does, with every other check their own.
-// helpers passes the check fora.proto requires of a signer; helperstest, whose test
+// helpers passes the check fora.proto requires of a signer; internal/harness/stack, whose test
 // signers must produce what a verifier refuses, passes one that admits an empty
 // requester. One renderer and one copy of every other check serve both, so neither
 // can drift.

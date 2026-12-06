@@ -23,8 +23,8 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
-	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
+	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -107,11 +107,20 @@ func TestReadCap_BodyWithinTheCapStillReachesVerification(t *testing.T) {
 // verify sits between the raw read and Connect's decoder, so an unsigned caller is
 // refused before anything is decompressed — which is precisely what the raw bound
 // exists to cover, and why the two bounds need separate cases.
+//
+// It is a generated Connect client over the signing transport, because the SDK's own
+// client offers no way to compress.
 func gzipCatalogClient(
 	t *testing.T, origin *catalogEcho, opts ...foraserver.ServerOption,
-) *foraconnect.CatalogClient {
+) forav1connect.CatalogServiceClient {
 	t.Helper()
-	return newServerFixture(t).catalogClient(t, origin, opts, foraconnect.WithClientOptions(connectrpc.WithSendGzip()))
+	f := newServerFixture(t)
+	srv := mountCatalog(t, origin, append([]foraserver.ServerOption{
+		foraserver.WithKeyResolver(f.resolver), foraserver.WithReplayStore(newCountingReplayStore()),
+	}, opts...)...)
+	signing := core.NewSigningTransport(f.signer, harness.OwnTransport(t, srv.Target),
+		core.WithSignatureAgent(harness.AgentDirectory))
+	return forav1connect.NewCatalogServiceClient(harness.ClientOver(t, signing), srv.URL, connectrpc.WithSendGzip())
 }
 
 // inflatingPush is a CONFORMANT push — 256 entries, the wire maximum, each with a
@@ -150,7 +159,7 @@ func TestReadCap_CompressedRequestIsRefusedOnceInflated(t *testing.T) {
 	origin := &catalogEcho{}
 	client := gzipCatalogClient(t, origin, foraserver.WithMaxRequestBytes(64<<10))
 
-	_, err := client.PushResources(context.Background(), inflatingPush())
+	_, err := client.PushResources(context.Background(), connectrpc.NewRequest(inflatingPush()))
 
 	if err == nil {
 		t.Fatal("a message that only fits before it is decompressed must be refused")
@@ -171,12 +180,12 @@ func TestReadCap_CompressedRequestWithinBothBoundsIsApplied(t *testing.T) {
 	origin := &catalogEcho{}
 	client := gzipCatalogClient(t, origin, foraserver.WithMaxRequestBytes(64<<10))
 
-	resp, err := client.PushResources(context.Background(), validPush())
+	resp, err := client.PushResources(context.Background(), connectrpc.NewRequest(validPush()))
 	if err != nil {
 		t.Fatalf("under-cap compressed push: %v", err)
 	}
-	if resp.GetAccepted() != 1 {
-		t.Errorf("accepted = %d, want 1", resp.GetAccepted())
+	if resp.Msg.GetAccepted() != 1 {
+		t.Errorf("accepted = %d, want 1", resp.Msg.GetAccepted())
 	}
 	if hits, _ := origin.snapshot(); hits != 1 {
 		t.Errorf("origin ran %d times, want 1 — a compressed request within both bounds is ordinary", hits)

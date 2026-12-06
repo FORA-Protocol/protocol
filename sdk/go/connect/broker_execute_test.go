@@ -10,6 +10,7 @@ package connect_test
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"strings"
 	"sync"
@@ -64,8 +65,7 @@ func (b *relayBroker) received() *forav1.TransactionRequest {
 }
 
 // signedOfferAt mints an offer issued by exchange, priced in currency, signed by
-// that Exchange's key, and hands it over as a VerifiedOffer the way a verifier
-// that resolved that key would.
+// that Exchange's key, and verifies it as a Verifier that resolved that key would.
 func signedOfferAt(t *testing.T, id, exchange, currency string) core.VerifiedOffer {
 	t.Helper()
 	priv := harness.Key(t, "exchange-key-"+exchange).Private
@@ -78,7 +78,8 @@ func signedOfferAt(t *testing.T, id, exchange, currency string) core.VerifiedOff
 	}
 	offer.Signature = sigHex
 	offer.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
-	return core.RejectedOffer{Offer: offer}.Unsafe()
+	keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{exchange: harness.Key(t, "exchange-key-"+exchange).Public})
+	return sortOne(t, keys, offer)
 }
 
 // A purchase across two Exchanges is one request whose every item carries a
@@ -264,10 +265,10 @@ func brokerSignatureAgentRefusal(t *testing.T, name, signatureAgent string) (pur
 	c := purchaseRefusalCase{
 		name, "broker_execute",
 		&purchaseRequester{ID: harness.AgentRequesterID, Domain: harness.AgentHost}, true, signatureAgent,
-		[]*purchaseOffer{{OfferID: "offer-a", Exchange: "exchange-a.test", Signature: "sig"}},
+		[]*purchaseOffer{{OfferID: "offer-a", Exchange: "exchange-a.test"}},
 	}
 	_, err := foraconnect.NewBrokerClient(serveBroker(t, sig, broker).URL, purchaseClientOptions(sig, c)...).
-		Execute(context.Background(), purchaseVerifiedOffers(c.offers))
+		Execute(context.Background(), purchaseVerifiedOffers(t, c.offers))
 	if broker.hits.Load() != 0 {
 		t.Fatalf("%s: the Broker was contacted; the refusal must be local", name)
 	}

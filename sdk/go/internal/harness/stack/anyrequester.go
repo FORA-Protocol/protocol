@@ -1,5 +1,5 @@
-// Package helperstest signs agent acceptances that name an empty requester, for a
-// test proving that a verifier refuses them.
+// The signers of an agent acceptance that names an empty requester, for a test proving
+// that a verifier refuses them.
 //
 // fora.proto requires an acceptance to name its requester: "A signer refuses to sign
 // bytes that name an empty requester, and a verifier refuses an acceptance whose
@@ -12,10 +12,11 @@
 // lists of the shared acceptance-vectors.json and request-acceptance-vectors.json record
 // exactly what they produce.
 //
-// It is test support, as net/http/httptest is: production code never imports it, and
-// an acceptance it signs is one a conforming party must never send. Python's
-// fora_sdk.testing and TypeScript's @fora-protocol/sdk/testing are its twins.
-package helperstest
+// They are test support and live in this internal harness package, so that nothing
+// outside the module can import a signer that produces what a conforming party must
+// refuse to produce. A user who wants such bytes signs the canonical bytes the corpora
+// list under `refused`.
+package stack
 
 import (
 	"crypto/ed25519"
