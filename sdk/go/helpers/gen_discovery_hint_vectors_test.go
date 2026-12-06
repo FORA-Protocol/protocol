@@ -59,6 +59,8 @@ type discoveryHintReconcileVector struct {
 	Headers   [][2]string `json:"headers"`
 	Listed    []string    `json:"listed"`
 	Agreement string      `json:"expected_agreement"`
+	// Outcome is always "accepted": reconciling a hint refuses nothing, whatever it agrees.
+	Outcome string `json:"outcome"`
 }
 
 func headerOf(pairs [][2]string) http.Header {
@@ -85,7 +87,14 @@ func validBoth() hintExpectation {
 	return hintExpectation{hintManifestURL, "valid", hintExchange, "valid"}
 }
 
-func buildDiscoveryHintParseVectors(t *testing.T) []discoveryHintParseVector {
+// discoveryHintParseRow is a parse case as the corpus states it: the case, and its outcome,
+// which is always "accepted" because parsing a discovery hint refuses nothing.
+type discoveryHintParseRow struct {
+	discoveryHintParseVector
+	Outcome string `json:"outcome"`
+}
+
+func buildDiscoveryHintParseVectors(t *testing.T) []discoveryHintParseRow {
 	t.Helper()
 	rows := slices.Concat(
 		wellFormedHintRows(),
@@ -101,7 +110,11 @@ func buildDiscoveryHintParseVectors(t *testing.T) []discoveryHintParseVector {
 		}
 		rows[i].Expected = got
 	}
-	return rows
+	out := make([]discoveryHintParseRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, discoveryHintParseRow{discoveryHintParseVector: r, Outcome: vectorio.Accepted})
+	}
+	return out
 }
 
 // wellFormedHintRows are 403s carrying both headers validly.
@@ -345,16 +358,19 @@ func malformedExchangeHintRows() []discoveryHintParseVector {
 	}
 }
 
-func buildDiscoveryHintReconcileVectors(t *testing.T) []discoveryHintReconcileVector {
-	t.Helper()
+// discoveryHintReconcileRow is a reconcile case before its outcome is derived.
+type discoveryHintReconcileRow struct {
+	name    string
+	status  int
+	headers [][2]string
+	listed  []string
+	want    HintAgreement
+}
+
+// discoveryHintReconcileRows are the cases the reconcile corpus records.
+func discoveryHintReconcileRows() []discoveryHintReconcileRow {
 	both := [][2]string{cr(hintManifestURL), ex(hintExchange)}
-	rows := []struct {
-		name    string
-		status  int
-		headers [][2]string
-		listed  []string
-		want    HintAgreement
-	}{
+	return []discoveryHintReconcileRow{
 		{"listed", 403, both, []string{hintExchange}, HintListed},
 		{"listed_among_several", 403, both, []string{"other-exchange.example", hintExchange}, HintListed},
 		{
@@ -417,6 +433,11 @@ func buildDiscoveryHintReconcileVectors(t *testing.T) []discoveryHintReconcileVe
 		},
 		{"no_exchange_not_a_403", 200, both, []string{hintExchange}, HintNoExchange},
 	}
+}
+
+func buildDiscoveryHintReconcileVectors(t *testing.T) []discoveryHintReconcileVector {
+	t.Helper()
+	rows := discoveryHintReconcileRows()
 	out := make([]discoveryHintReconcileVector, 0, len(rows))
 	for _, r := range rows {
 		got := ReconcileDiscoveryHint(ParseDiscoveryHint(r.status, headerOf(r.headers)), r.listed)
@@ -424,7 +445,12 @@ func buildDiscoveryHintReconcileVectors(t *testing.T) []discoveryHintReconcileVe
 			t.Fatalf("%s: ReconcileDiscoveryHint = %s, table says %s; fix the table or the face", r.name, got, r.want)
 		}
 		out = append(out, discoveryHintReconcileVector{
-			Name: r.name, Status: r.status, Headers: r.headers, Listed: r.listed, Agreement: got.String(),
+			Name:      r.name,
+			Status:    r.status,
+			Headers:   r.headers,
+			Listed:    r.listed,
+			Agreement: got.String(),
+			Outcome:   vectorio.Accepted,
 		})
 	}
 	return out

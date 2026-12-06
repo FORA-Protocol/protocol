@@ -33,7 +33,7 @@ import copy
 import enum
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import rfc8785
 
@@ -56,6 +56,7 @@ from ._acceptance_jcs import (
 )
 from ._hex import hex_bytes
 from .money import check_metered_estimate, check_offer_terms_unpriced
+from .refusal import refusal_reason
 
 #: The public names: the module's own, and the acceptance signing it re-exports from
 #: fora_sdk._acceptance_jcs.
@@ -159,6 +160,13 @@ class VerifiedOffer:
         return copy.deepcopy(value) if name == "offer" else value
 
 
+class _Refusal(NamedTuple):
+    """Why an offer failed: the message and, when the vocabulary names it, the reason token."""
+
+    reason: str
+    token: str = ""
+
+
 @dataclass(frozen=True)
 class RejectedOffer:
     """An offer the Verifier could NOT accept: the wrapped offer + the reason.
@@ -169,6 +177,9 @@ class RejectedOffer:
 
     offer: Any
     reason: str
+    #: The shared reason token (``sdk/parity/reasons.json``) of the refusal, or ``""`` when
+    #: the refusal is not one the vocabulary names.
+    token: str = ""
 
     def unsafe(self) -> VerifiedOffer:
         """The single, audit-visible escape hatch: mint an executable VerifiedOffer."""
@@ -346,11 +357,11 @@ class Verifier:
             if self._mode is Mode.OFF:
                 verified.append(_mint_verified(held))
                 continue
-            reason = self._check(held)
-            if reason is None:
+            refusal = self._check(held)
+            if refusal is None:
                 verified.append(_mint_verified(held))
             else:
-                rejected.append(RejectedOffer(offer, reason))
+                rejected.append(RejectedOffer(offer, refusal.reason, refusal.token))
         return Result(verified=verified, rejected=rejected)
 
     def sort_groups(self, groups: Sequence[Any]) -> list[OfferGroupResult]:
@@ -381,12 +392,14 @@ class Verifier:
             )
         return out
 
-    def _check(self, offer: Any) -> str | None:
+    def _check(self, offer: Any) -> _Refusal | None:
         if not isinstance(offer, dict):
-            return "offer is not an object"
-        return self._signature_refusal(offer) or self._terms_refusal(offer)
+            return _Refusal("offer is not an object")
+        if (refusal := self._signature_refusal(offer)) is not None:
+            return refusal
+        return self._terms_refusal(offer)
 
-    def _signature_refusal(self, offer: dict[str, Any]) -> str | None:
+    def _signature_refusal(self, offer: dict[str, Any]) -> _Refusal | None:
         exchange = offer.get("exchange")
         exchange_str = exchange if isinstance(exchange, str) else ""
         # A resolver that RAISES rejects this offer and nothing else. The shipped
@@ -398,39 +411,39 @@ class Verifier:
         try:
             pub = self._resolver.resolve(exchange_str)
         except Exception as exc:  # an injected resolver may raise anything
-            return f"no offer-signing key for exchange {exchange_str!r}: {exc}"
+            return _Refusal(f"no offer-signing key for exchange {exchange_str!r}: {exc}")
         if pub is None:
-            return f"no offer-signing key for exchange {exchange_str!r}"
+            return _Refusal(f"no offer-signing key for exchange {exchange_str!r}")
 
         sig_hex = offer.get("signature")
         if not isinstance(sig_hex, str):
-            return "offer signature is missing"
+            return _Refusal("offer signature is missing")
         sig = hex_bytes(sig_hex)
         if sig is None:
-            return "offer signature is not valid hex"
+            return _Refusal("offer signature is not valid hex", "bad_signature_hex")
 
         payload = canonical_offer_payload(offer)
         try:
             Ed25519PublicKey.from_public_bytes(pub).verify(sig, payload)
         except (InvalidSignature, ValueError):
-            return "offer signature invalid"
+            return _Refusal("offer signature invalid", "offer_signature_invalid")
         return None
 
-    def _terms_refusal(self, offer: dict[str, Any]) -> str | None:
+    def _terms_refusal(self, offer: dict[str, Any]) -> _Refusal | None:
         if self._expired(offer):
-            return "offer expires_at is in the past"
+            return _Refusal("offer expires_at is in the past", "offer_expired")
         # An offer states its price once, in Offer.pricing; a term carrying a second
         # copy could disagree with it (fora.proto Offer).
         try:
             check_offer_terms_unpriced(offer)
         except ValueError as exc:
-            return str(exc)
+            return _Refusal(str(exc), refusal_reason(exc))
         # A metered offer may state no estimate, but one it states is positive: a zero
         # estimate would fix a ceiling of nothing (fora.proto Offer).
         try:
             check_metered_estimate(offer)
         except ValueError as exc:
-            return str(exc)
+            return _Refusal(str(exc), refusal_reason(exc))
         return None
 
     def _expired(self, offer: dict[str, Any]) -> bool:

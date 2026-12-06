@@ -161,6 +161,7 @@ export function missingLabels(rows: readonly { label: string }[], required: read
 
 /** A row of error-detail-vectors.json. */
 export type ErrorDetailVector = {
+	outcome: string;
 	name: string;
 	domain: string;
 	message: string;
@@ -290,6 +291,8 @@ export interface RefusalHeaderRow {
 	/** Each field line as [name, value], in order. */
 	headers: string[][];
 	carried: Record<string, string>;
+	/** refused:<what ForaCallError.reasonOf() reports>. */
+	outcome: string;
 	/** The failure's kind, or "" where the row records none. */
 	kind: string;
 	hint: { content_rules: string; content_rules_state: string; exchange: string; exchange_state: string };
@@ -323,6 +326,7 @@ export function expectRecordedFields(err: ForaCallError, row: RefusalHeaderRow):
 		}
 	}
 	if (row.kind !== "") expect(err.kind).toBe(row.kind);
+	expect(outcomeOf(false, err.reasonOf())).toBe(row.outcome);
 	const hint = parseDiscoveryHint(err.status ?? 0, err.headers);
 	expect({
 		content_rules: hint.contentRules ?? "",
@@ -338,6 +342,8 @@ export interface PrecheckVector {
 	name: string;
 	schema: string;
 	data: Record<string, unknown>;
+	/** refused:<what ForaCallError.reasonOf() reports>. */
+	outcome: string;
 	domain: string;
 	message: string;
 	reason_field: string;
@@ -350,6 +356,8 @@ export interface PrecheckVector {
 export interface EdgeRefusalVector {
 	name: string;
 	reason_token: string;
+	/** refused:<what ForaCallError.reasonOf() reports>. */
+	outcome: string;
 	domain: string;
 	message: string;
 	reason_field: string;
@@ -372,8 +380,9 @@ export const edgeVectors = registryRows("synthesized-detail.edge_refusal", synth
 /** Assert the detail on `err` matches what the oracle recorded for `v`. */
 export function expectsRecordedDetail(
 	err: ForaCallError,
-	v: Pick<EdgeRefusalVector, "domain" | "message" | "reason_field" | "reason_enum" | "peer_message">,
+	v: Pick<EdgeRefusalVector, "outcome" | "domain" | "message" | "reason_field" | "reason_enum" | "peer_message">,
 ): void {
+	expect(outcomeOf(false, err.reasonOf())).toBe(v.outcome);
 	expect(err.detail).toBeDefined();
 	const detail = err.detail as NonNullable<typeof err.detail>;
 	expect(detail.domain ?? "").toBe(v.domain);

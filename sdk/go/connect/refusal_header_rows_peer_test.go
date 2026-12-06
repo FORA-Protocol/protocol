@@ -34,6 +34,8 @@ type refusalHeaderVector struct {
 	// carries for it, a repeated field joined with ", ". Empty when the failure carries
 	// no fields at all, which a replay checks of the WHOLE set, not only the row's names.
 	Carried map[string]string `json:"carried"`
+	// Outcome is "refused:" and what the client reports for the failure (CallError.ReasonOf).
+	Outcome string `json:"outcome"`
 	// Kind is the failure's class, and empty for a 2xx answer.
 	Kind string `json:"kind"`
 	// Hint is helpers.ParseDiscoveryHint over the failure's own status and fields: what a

@@ -90,6 +90,7 @@ func buildPrecheckVectors(t *testing.T) []precheckVector {
 		}
 		out = append(out, precheckVector{
 			Name:            c.name,
+			Outcome:         vectorio.Outcome(cerr.ReasonOf()),
 			Schema:          c.schema,
 			Data:            c.data,
 			Domain:          detail.GetDomain(),
@@ -132,6 +133,7 @@ func buildEdgeRefusalVectors(t *testing.T) []edgeRefusalVector {
 		cerr := edgeReason(token).fetch(t, newSigningFixture(t))
 		vector := edgeRefusalVector{
 			Name: "edge_" + token, ReasonToken: token, PeerMessage: cerr.PeerMessage,
+			Outcome: vectorio.Outcome(cerr.ReasonOf()),
 		}
 		if detail, ok := foraconnect.ErrorDetailFrom(cerr); ok {
 			vector.Domain = detail.GetDomain()

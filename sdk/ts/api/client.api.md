@@ -263,6 +263,7 @@ export class StrictViolation extends Error {
         cause?: unknown;
     });
     readonly messageName: string;
+    readonly reasonToken = "strict_violation";
     readonly violation: string;
 }
 

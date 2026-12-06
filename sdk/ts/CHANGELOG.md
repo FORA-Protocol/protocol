@@ -24,6 +24,14 @@ API or its doc comments.
 
 ### Breaking
 
+- `./wire.manifestVersionRefusal` returns a `RefusalError` with the token
+  `unsupported_manifest_version` in place of a message: read its `message`.
+- `./identity.DirectoryResponseError` extends `RefusalError` in place of `Error`, so
+  `refusalReason` reads its `reason`.
+- `./core/sign-request.WebBotAuthError` extends `RefusalError` in place of `Error`, so
+  `refusalReason` reads its `reason`.
+- `RejectedOffer` of `./core` gains a required `token`, and `TermVerdict` and `EntryVerdict` of
+  `./licenseterm` a required `reason`: a value built by hand carries them.
 - `./identity.signDirectoryResponse` takes the signature window as one `DirectoryResponseWindow`, in
   place of the `created` and `expires` arguments: pass `{ created, expires }`.
 - `./identity.verifyDirectoryResponse` takes the response as one `DirectoryResponse`

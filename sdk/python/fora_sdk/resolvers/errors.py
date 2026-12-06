@@ -16,6 +16,7 @@ from __future__ import annotations
 from fora_sdk.directory_signature import (
     DirectoryResponseUnsignedError as _L1DirectoryResponseUnsignedError,
 )
+from fora_sdk.refusal import TokenRefusalError
 
 
 class ResolverError(Exception):
@@ -61,7 +62,7 @@ class DirectoryUnavailableError(ResolverError):
     """
 
 
-class DocumentNotFoundError(DirectoryUnavailableError):
+class DocumentNotFoundError(DirectoryUnavailableError, TokenRefusalError):
     """The server answered a document read with 404 Not Found: it serves no document
     at that address.
 
@@ -73,8 +74,10 @@ class DocumentNotFoundError(DirectoryUnavailableError):
     ``ErrDocumentNotFound`` / TS ``DocumentNotFound``.
     """
 
+    fixed_reason = "document_not_found"
 
-class RedirectRefusedError(DirectoryUnavailableError):
+
+class RedirectRefusedError(DirectoryUnavailableError, TokenRefusalError):
     """A key directory answered with a redirect: any 3xx status.
 
     A directory answers 200 itself, because its address is the origin its signer
@@ -88,6 +91,8 @@ class RedirectRefusedError(DirectoryUnavailableError):
     ``RedirectRefused``.
     """
 
+    fixed_reason = "redirect_refused"
+
 
 class NoEndpointError(ResolverError):
     """A manifest was fetched and decoded but advertises no endpoint.
@@ -100,7 +105,7 @@ class NoEndpointError(ResolverError):
     """
 
 
-class EndpointRefusedError(ResolverError):
+class EndpointRefusedError(ResolverError, TokenRefusalError):
     """A manifest was read and advertises an endpoint this resolver will not hand
     back: one on a host or port unrelated to the domain that served the manifest,
     or one carrying userinfo.
@@ -110,6 +115,8 @@ class EndpointRefusedError(ResolverError):
     answered, and the answer is not usable. A caller that classifies retryability
     reads this as final rather than as something to try again in a moment.
     """
+
+    fixed_reason = "endpoint_refused"
 
 
 class ExchangeNotPermittedError(ResolverError):
@@ -178,7 +185,7 @@ class ManifestVersionRefusedError(ResolverError):
     """
 
 
-class MediaTypeRefusedError(ResolverError):
+class MediaTypeRefusedError(ResolverError, TokenRefusalError):
     """A document was served under a media type other than the one the protocol names
     for it: ``application/json`` for ``/.well-known/fora.json`` and
     ``application/http-message-signatures-directory+json`` for the WBA directory.
@@ -189,6 +196,8 @@ class MediaTypeRefusedError(ResolverError):
     and report a wrong one as :class:`DirectoryUnavailableError`, like any directory
     they cannot use. Peer of Go ``ErrMediaTypeRefused`` / TS ``MediaTypeRefused``.
     """
+
+    fixed_reason = "media_type_refused"
 
 
 class DirectoryResponseUnsignedError(ResolverError, _L1DirectoryResponseUnsignedError):
@@ -203,7 +212,7 @@ class DirectoryResponseUnsignedError(ResolverError, _L1DirectoryResponseUnsigned
     """
 
 
-class DigestMismatchError(ResolverError):
+class DigestMismatchError(ResolverError, TokenRefusalError):
     """The bytes served at ``License.uri`` do not hash to ``License.uri_digest``.
 
     The digest is covered by the offer signature, so a mismatch means the document
@@ -211,3 +220,5 @@ class DigestMismatchError(ResolverError):
     offer named. A VERDICT, never retried. Peer of Go ``ErrDigestMismatch`` / TS
     ``DigestMismatch``.
     """
+
+    fixed_reason = "digest_mismatch"

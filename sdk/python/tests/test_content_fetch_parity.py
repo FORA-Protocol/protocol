@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.answers import Answer
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_RESOLVERS_TESTDATA, load_json, outcome_of
 
 from fora_sdk.client.errors import CallError, CallErrorKind
 
@@ -61,7 +61,9 @@ def test_fetch_returns_or_refuses_as_go_records(
     face: Face, peer: Peer, client: ClientFactory, vector: dict[str, Any]
 ) -> None:
     peer.answer(_answer(vector))
-    if vector["ok"]:
+    if vector["outcome"] == ACCEPTED:
+        assert vector["failure_class"] == ""
+        assert vector["edge_reason"] == ""
         content = face.run(client(peer).fetch(peer.url_for(_ASSET)))
         assert content.body == vector["body"].encode()
         # The charset belongs to whoever decodes the bytes; the content carries the media
@@ -72,10 +74,10 @@ def test_fetch_returns_or_refuses_as_go_records(
     with pytest.raises(CallError) as caught:
         face.run(client(peer).fetch(peer.url_for(_ASSET)))
     err = caught.value
-    assert err.kind is _FAILURE_KINDS[vector["failure"]]
+    assert err.kind is _FAILURE_KINDS[vector["failure_class"]]
     # The empty token is the SDK declining to repeat what the publisher wrote.
-    assert (err.reason or "") == vector["reason"]
-    assert err.reason_of() == vector["reason_of"]
+    assert (err.reason or "") == vector["edge_reason"]
+    assert outcome_of(False, err.reason_of()) == vector["outcome"]
 
 
 def test_url_refusal_vector_set_nonempty() -> None:
@@ -94,7 +96,7 @@ def test_a_url_the_leg_will_not_dial_is_classified_the_way_the_oracle_classifies
     with pytest.raises(CallError) as caught:
         face.run(client(peer).fetch(vector["url"]))
     err = caught.value
-    assert err.kind is _FAILURE_KINDS[vector["failure"]]
-    assert err.reason_of() == vector["reason_of"]
+    assert err.kind is _FAILURE_KINDS[vector["failure_class"]]
+    assert outcome_of(False, err.reason_of()) == vector["outcome"]
     # The refusal reaches a log, and a delivery URL's query is a live credential.
     assert vector["url"] not in str(err)

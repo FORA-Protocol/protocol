@@ -52,6 +52,7 @@ import { decodeBase64UrlStrict } from "../src/base64url.ts";
 import { invalidHost } from "../src/host-ref.ts";
 import { isBareHost } from "../src/hosts.ts";
 import type { Ed25519Verify } from "../src/pop.ts";
+import { RefusalError } from "../src/refusal.ts";
 import { checkStrictOf, StrictViolation } from "../src/strict-core.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import { manifestVersionRefusal, WellKnownPath } from "../src/wire.ts";
@@ -251,12 +252,14 @@ export function accept<T>(kind: DocumentKind<T>, fetched: Fetched): Document<T> 
 	try {
 		payload = JSON.parse(UTF8.decode(fetched.body));
 	} catch (err) {
-		throw new DirectoryUnavailable(`decode ${fetched.url}`, { cause: err });
+		throw new DirectoryUnavailable(`decode ${fetched.url}`, {
+			cause: new RefusalError("document_unavailable", `decode: ${String(err)}`, { cause: err }),
+		});
 	}
 	if (kind.versionGate) {
 		const ver = typeof payload === "object" && payload !== null ? (payload as { ver?: unknown }).ver : undefined;
 		const refusal = manifestVersionRefusal(ver);
-		if (refusal !== undefined) throw new ManifestVersionRefused(refusal);
+		if (refusal !== undefined) throw new ManifestVersionRefused(refusal.message, { cause: refusal });
 	}
 	checkStrictOf(payload, kind.strict);
 	const parsed = parseWire<T>(kind.schema, payload);

@@ -59,7 +59,7 @@ from .core import (
     verify_offer_acceptance_jcs,
     verify_request_acceptance_jcs,
 )
-from .crossfield import cross_field_rule_ids
+from .crossfield import check_cross_field, cross_field_rule_ids
 from .directory_signature import (
     DirectoryResponseSignature,
     DirectoryResponseWindow,
@@ -362,6 +362,7 @@ __all__ = [
     "canonicalize_money",
     "catalog_rejection_detail",
     "check_audience",
+    "check_cross_field",
     "check_https_origin",
     "check_metered_estimate",
     "check_offer_terms_unpriced",

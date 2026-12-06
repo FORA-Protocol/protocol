@@ -234,7 +234,8 @@ def fetch_document(
             )
         if answer.status == _HTTP_NOT_FOUND:
             raise DocumentNotFoundError(f"status {answer.status} for {url}")
-        raise DirectoryUnavailableError(f"status {answer.status} for {url}")
+        message = f"status {answer.status} for {url}"
+        raise DirectoryUnavailableError(message) from RefusalError("document_unavailable", message)
     return Fetched(
         url=url,
         body=answer.body,

@@ -2,6 +2,7 @@ package helpers
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -13,6 +14,36 @@ import (
 
 // popVector is a row of the pop corpus, which the Go replays in helpers_test read too.
 type popVector = vectorio.PopRow
+
+// acceptanceRefusalOutcome returns the outcome of an acceptance row that every face of the
+// row refused: each error in faces, keyed by the face's name, must match want and carry the
+// reason token the first one carries, which the outcome records.
+func acceptanceRefusalOutcome(t *testing.T, row string, want error, faces map[string]error) string {
+	t.Helper()
+	token := ""
+	for _, err := range faces {
+		token = RefusalReason(err)
+		break
+	}
+	for face, err := range faces {
+		if !errors.Is(err, want) || token == "" || RefusalReason(err) != token {
+			t.Fatalf("%s: %s = %v, want %v with the token %q", row, face, err, want, token)
+		}
+	}
+	return vectorio.Outcome(token)
+}
+
+// corpusOutcome is the corpus outcome of err, what the oracle answered for the row at
+// pointer: "accepted" for nil, else "refused:" and the RefusalReason token. A refusal
+// that carries no token fails t, because no row can state it.
+func corpusOutcome(t *testing.T, pointer string, err error) string {
+	t.Helper()
+	reason := RefusalReason(err)
+	if err != nil && reason == "" {
+		t.Fatalf("%s: refused without a reason token: %v", pointer, err)
+	}
+	return vectorio.Outcome(reason)
+}
 
 func b64urlNoPad(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 

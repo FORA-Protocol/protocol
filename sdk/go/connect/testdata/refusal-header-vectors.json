@@ -17,6 +17,7 @@
       "carried": {
         "accept-signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
       },
+      "outcome": "refused:unauthenticated",
       "kind": "refused",
       "hint": {
         "content_rules": "",
@@ -41,6 +42,7 @@
       "carried": {
         "accept-signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
       },
+      "outcome": "refused:malformed",
       "kind": "malformed",
       "hint": {
         "content_rules": "",
@@ -65,6 +67,7 @@
       "carried": {
         "retry-after": "86400"
       },
+      "outcome": "refused:unavailable",
       "kind": "unreachable",
       "hint": {
         "content_rules": "",
@@ -93,6 +96,7 @@
       "carried": {
         "x-fora-probe": "first, second"
       },
+      "outcome": "refused:invalid_argument",
       "kind": "refused",
       "hint": {
         "content_rules": "",
@@ -119,6 +123,7 @@
         ]
       ],
       "carried": {},
+      "outcome": "refused:unavailable",
       "kind": "unreachable",
       "hint": {
         "content_rules": "",
@@ -141,6 +146,7 @@
         ]
       ],
       "carried": {},
+      "outcome": "refused:unknown",
       "kind": "",
       "hint": {
         "content_rules": "",
@@ -165,6 +171,7 @@
       "carried": {
         "accept-signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
       },
+      "outcome": "refused:pop_sig_invalid",
       "kind": "refused",
       "hint": {
         "content_rules": "",
@@ -194,6 +201,7 @@
         "x-content-rules": "https://publisher.test/.well-known/fora.json",
         "x-fora-exchange": "exchange.test"
       },
+      "outcome": "refused:refused",
       "kind": "refused",
       "hint": {
         "content_rules": "https://publisher.test/.well-known/fora.json",
@@ -220,6 +228,7 @@
         ]
       ],
       "carried": {},
+      "outcome": "refused:unreachable",
       "kind": "unreachable",
       "hint": {
         "content_rules": "",

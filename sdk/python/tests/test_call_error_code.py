@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from harness.answers import Answer
 from harness.clients import ClientFactory, discover_query
-from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.corpus import GO_CONNECT_TESTDATA, load_json, row_refusal
 
 from fora_sdk import CallErrorFields
 from fora_sdk.client import CallError, CallErrorKind
@@ -74,8 +74,8 @@ def test_an_answer_not_from_the_service_sets_the_code_its_status_implies(
         face.run(client(peer).discover(discover_query()))
     failure = caught.value
 
-    assert failure.code == vector["reason"]
-    assert failure.reason == vector["reason"]
+    assert failure.code == row_refusal(vector)
+    assert failure.reason == row_refusal(vector)
     assert failure.kind is CallErrorKind[vector["kind"].upper()]
 
 

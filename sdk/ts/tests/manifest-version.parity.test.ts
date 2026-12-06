@@ -15,16 +15,16 @@ import vectorsFile from "../../go/helpers/testdata/manifest-version-vectors.json
 import { createWellKnownEndpointResolver, ManifestVersionRefused } from "../resolvers/index.ts";
 import { manifestVersionRefusal, WellKnownManifestVersion, WellKnownPath } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
+import { rejection } from "./harness/client.ts";
+import { ACCEPTED, refusalOutcome } from "./harness/corpus.ts";
 import { MANIFEST_HEADERS, manifestJson, type Origin } from "./harness/origin.ts";
 import { expect, test } from "./harness/test.ts";
 
-type ManifestVersionVector = { name: string; ver: string; present: boolean; accepted: boolean };
-type ManifestVersionVectorsFile = { manifest_version: ManifestVersionVector[] };
+type ManifestVersionVector = (typeof vectorsFile.manifest_version)[number];
 
-const doc = vectorsFile as ManifestVersionVectorsFile;
-const vectors = doc.manifest_version;
-const accepted = vectors.filter((v) => v.accepted);
-const refused = vectors.filter((v) => !v.accepted);
+const vectors = vectorsFile.manifest_version;
+const accepted = vectors.filter((v) => v.outcome === ACCEPTED);
+const refused = vectors.filter((v) => v.outcome !== ACCEPTED);
 const absent = vectors.filter((v) => !v.present);
 
 /** The value the resolver sees: the string when present, undefined when absent. */
@@ -53,9 +53,9 @@ describe("manifest-version corpus", () => {
 	});
 
 	for (const v of vectors) {
-		test(`pure rule: ${v.name} → accepted=${v.accepted}`, () => {
+		test(`pure rule: ${v.name} → ${v.outcome}`, () => {
 			const refusal = manifestVersionRefusal(verOf(v));
-			expect(refusal === undefined, refusal).toBe(v.accepted);
+			expect(refusalOutcome(refusal), refusal?.message).toBe(v.outcome);
 		});
 	}
 
@@ -72,7 +72,8 @@ describe("manifest-version corpus", () => {
 			// A refused document's endpoint is usable, so the refusal can only be the
 			// version gate — and ManifestVersionRefused is its own class, not a
 			// subclass of any other verdict, so the instance check is the whole assertion.
-			await expect(resolverOver(origin).resolveEndpoint(origin.host)).rejects.toBeInstanceOf(ManifestVersionRefused);
+			const err = await rejection(resolverOver(origin).resolveEndpoint(origin.host), ManifestVersionRefused);
+			expect(refusalOutcome(err)).toBe(v.outcome);
 		});
 	}
 

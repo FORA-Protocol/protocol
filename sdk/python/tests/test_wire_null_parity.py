@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import GO_TESTDATA, load_json, outcome_of
 from pydantic import BaseModel, ValidationError
 from wire.models import RateLimitInfo, ResourceAttestation, ResourceResponse
 
@@ -44,7 +44,7 @@ def test_python_reads_what_the_wire_may_carry(vector: dict[str, Any]) -> None:
         accepted = True
     except ValidationError:
         accepted = False
-    assert accepted is bool(vector["accepted"]), vector["note"]
+    assert outcome_of(accepted, None) == vector["outcome"], vector["note"]
 
 
 def test_a_null_on_a_defaulted_field_is_not_a_value_of_its_own() -> None:

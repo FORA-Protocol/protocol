@@ -32,11 +32,11 @@ type directoryResponseVector struct {
 	// ExpectedBase is set on a vector whose source states the signature base: the
 	// base every SDK must rebuild byte for byte from the first signature.
 	ExpectedBase string `json:"expected_base,omitempty"`
-	// ExpectedVerified are the RFC 7638 thumbprints of the listed keys whose
-	// response signature verifies, sorted. ExpectedError is "digest_mismatch" or
-	// "unsigned" for a response that cannot be checked at all, "" otherwise.
-	ExpectedVerified []string `json:"expected_verified"`
-	ExpectedError    string   `json:"expected_error"`
+	// VerifiedKeys are the RFC 7638 thumbprints of the listed keys whose response signature
+	// verifies, sorted; empty for a response that cannot be checked at all. Outcome is
+	// "accepted", or "refused:digest_mismatch" or "refused:unsigned" for such a response.
+	VerifiedKeys []string `json:"verified_keys"`
+	Outcome      string   `json:"outcome"`
 }
 
 // header is the response headers the vector carries.

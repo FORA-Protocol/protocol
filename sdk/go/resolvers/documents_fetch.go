@@ -117,11 +117,11 @@ func documentStatusError(status int, refuseRedirect bool) error {
 	case status == http.StatusOK:
 		return nil
 	case refuseRedirect && status >= 300 && status < 400:
-		return fmt.Errorf("%w: %w: status %d", ErrDirectoryUnavailable, ErrRedirectRefused, status)
+		return fmt.Errorf("%w: %w: status %d", ErrRedirectRefused, ErrDirectoryUnavailable, status)
 	case status == http.StatusNotFound:
-		return fmt.Errorf("%w: %w: status %d", ErrDirectoryUnavailable, ErrDocumentNotFound, status)
+		return fmt.Errorf("%w: %w: status %d", ErrDocumentNotFound, ErrDirectoryUnavailable, status)
 	default:
-		return fmt.Errorf("%w: status %d", ErrDirectoryUnavailable, status)
+		return documentUnavailable(fmt.Errorf("%w: status %d", ErrDirectoryUnavailable, status))
 	}
 }
 

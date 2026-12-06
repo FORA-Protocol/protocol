@@ -166,7 +166,7 @@ class WellKnownRequirementsReader:
         # be read for what a registration owes.
         refusal = manifest_version_refusal(doc.get("ver") if isinstance(doc, dict) else None)
         if refusal is not None:
-            raise ManifestUnusableError(refusal)
+            raise ManifestUnusableError(str(refusal)) from refusal
         if not _describes_exchange(doc):
             raise ManifestNotExchangeError(f"host={exchange}")
         digest = doc.get("terms_digest")

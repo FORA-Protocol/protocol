@@ -17,6 +17,8 @@ import ipaddress
 import re
 from typing import NamedTuple
 
+from .refusal import TokenRefusalError
+
 
 class ParsedRef(NamedTuple):
     """One reading of a reference.
@@ -155,6 +157,13 @@ def _redact_userinfo(ref: str) -> str:
     return ref
 
 
+class _InvalidHostError(TokenRefusalError, ValueError):
+    """A reference that cannot be read as a host: a ``RefusalError`` with the token
+    ``invalid_host`` that is also a ``ValueError``."""
+
+    fixed_reason = "invalid_host"
+
+
 def _invalid_host(ref: str, why: str) -> ValueError:
     """The Go oracle exposes an ``errors.Is`` sentinel for this; the port raises,
     as :func:`check_audience` does, because a sentinel is not how a caller in this
@@ -165,7 +174,9 @@ def _invalid_host(ref: str, why: str) -> ValueError:
     control character, a backslash in the userinfo, a malformed escape — so this is
     the one place that has to do it.
     """
-    return ValueError(f"hosts: reference is not a usable host: {why}: {_redact_userinfo(ref)!r}")
+    return _InvalidHostError(
+        f"hosts: reference is not a usable host: {why}: {_redact_userinfo(ref)!r}"
+    )
 
 
 _INVALID_HOST_PREFIX = "hosts: reference is not a usable host"

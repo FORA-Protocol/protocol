@@ -221,7 +221,7 @@ func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
 	own := resolvers.ReadOptions{Client: harness.OwnClient(t, srv.Target)}
 	_, err := resolvers.ReadWBADirectory(context.Background(), srv.Host, own)
 	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, resolvers.ErrRedirectRefused) ||
-		helpers.RefusalReason(err) != "" {
+		resolvers.RefusalBeforeDial(err) != "" {
 		t.Fatalf("err = %v, want ErrDirectoryUnavailable with no token and not ErrRedirectRefused", err)
 	}
 	if paths := srv.Paths(); len(paths) != 1 || paths[0] != resolvers.WBADirectoryPath {

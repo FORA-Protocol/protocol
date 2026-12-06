@@ -16,13 +16,14 @@ import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/money-vectors.json";
 // RED: sdk/ts/src/money.ts does not exist yet (TDD red — missing face).
 import { canonicalizeMoney } from "../src/money.ts";
+import { ACCEPTED, rowRefusal } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 type MoneyVector = {
 	name: string;
 	input: string;
 	canonical: string;
-	valid: boolean;
+	outcome: string;
 };
 type MoneyVectorsFile = { vectors: MoneyVector[] };
 
@@ -34,13 +35,13 @@ describe("sdk/ts canonicalizeMoney matches the sdk/go oracle vectors", () => {
 	});
 
 	for (const v of vectors) {
-		if (v.valid) {
+		if (v.outcome === ACCEPTED) {
 			test(`canonicalizeMoney(${JSON.stringify(v.input)}) === ${JSON.stringify(v.canonical)}`, () => {
 				expect(canonicalizeMoney(v.input)).toBe(v.canonical);
 			});
 		} else {
 			test(`canonicalizeMoney(${JSON.stringify(v.input)}) rejects (invalid wire money)`, () => {
-				expect(() => canonicalizeMoney(v.input)).toThrow();
+				expect(() => canonicalizeMoney(v.input)).toBeRefused(rowRefusal(v.outcome));
 			});
 		}
 	}

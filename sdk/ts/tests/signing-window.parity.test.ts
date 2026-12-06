@@ -3,8 +3,9 @@
 // Each row names a window kind, its TTL and a sequence of clock readings in unix
 // milliseconds. Every reading is one request through createSigningTransport with the
 // clock set to that reading, and the row records, per request, the created and expires
-// the Go signing transport stamped, and expected_reason: "" for a signed request, the
-// refusal token when it refused and sent nothing. The window kinds map to clockWindow,
+// the Go signing transport stamped; a row's outcome is "accepted" when every request is
+// signed, or "refused:<token>" when each request refused and sent nothing (its expected
+// entry is then empty). The window kinds map to clockWindow,
 // monotonicWindow and, for "default", a transport given no window, which builds its own
 // from Date.now with the default TTL; those rows move Date.now with fake timers.
 import { describe } from "vitest";
@@ -12,12 +13,14 @@ import corpus from "../../go/core/testdata/signing-window-vectors.json";
 import { createSigningTransport } from "../core/signing-transport.ts";
 import { MAX_SIGNATURE_LIFETIME } from "../core/wba.ts";
 import { clockWindow, monotonicWindow, type Window } from "../core/window.ts";
+import { ACCEPTED, rowRefusal } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
-type Expectation = { created?: number; expires?: number; expected_reason: string };
+type Expectation = { created?: number; expires?: number };
 type SigningWindowVector = {
 	name: string;
 	window: string;
+	outcome: string;
 	ttl_sec: number;
 	clock_ms: number[];
 	expected: Expectation[];
@@ -67,8 +70,8 @@ describe("signing-window corpus", () => {
 				const want = v.expected[i] as Expectation;
 				const before = peer.requests.length;
 				const send = signing(peer.urlFor(PATH), { method: "POST", headers: {}, body: BODY });
-				if (want.expected_reason !== "") {
-					await expect(send, `request ${i} at ${ms} ms`).rejects.toBeRefused(want.expected_reason);
+				if (v.outcome !== ACCEPTED) {
+					await expect(send, `request ${i} at ${ms} ms`).rejects.toBeRefused(rowRefusal(v.outcome));
 					expect(peer.requests, `request ${i}: a refused signature was sent`).toHaveLength(before);
 					continue;
 				}

@@ -7,6 +7,8 @@ conformance corpus records it once and every SDK's replay compares it as it is.
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 
 class RefusalError(Exception):
     """An operation refused, for the reason its ``reason`` token names.
@@ -23,6 +25,20 @@ class RefusalError(Exception):
         self.reason = reason
         #: The error that led to the refusal, when there is one (``__cause__``).
         self.__cause__ = cause
+
+
+class TokenRefusalError(RefusalError):
+    """A :class:`RefusalError` whose class fixes the reason token.
+
+    A typed error that always reports one token subclasses this and sets ``fixed_reason``, so
+    constructing it needs only a message. A subclass that is also another error (a
+    ``ValueError``, a resolver verdict) lists both bases.
+    """
+
+    fixed_reason: ClassVar[str]
+
+    def __init__(self, message: str = "", cause: BaseException | None = None) -> None:
+        super().__init__(self.fixed_reason, message, cause)
 
 
 def refusal_reason(exc: BaseException | None) -> str:

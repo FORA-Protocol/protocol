@@ -11,6 +11,8 @@
 // Nothing here is public API. hosts.ts re-exports the predicates built on it;
 // this module's names are internal to the SDK.
 
+import { RefusalError } from "./refusal.ts";
+
 /** A reference that cannot be read as a host at all. The Go oracle exposes an
  * errors.Is sentinel here; this port throws, as the audience check above does,
  * because a sentinel is not how a caller in this language distinguishes causes.
@@ -19,8 +21,11 @@
  * through here, including the ones a credential-bearing value reaches — a control
  * character, a backslash in the userinfo, a malformed escape — so this is the one
  * place that has to do it. */
-export function invalidHost(ref: string, why: string): Error {
-	return new Error(`hosts: reference is not a usable host: ${why}: ${JSON.stringify(redactUserinfo(ref))}`);
+export function invalidHost(ref: string, why: string): RefusalError {
+	return new RefusalError(
+		"invalid_host",
+		`hosts: reference is not a usable host: ${why}: ${JSON.stringify(redactUserinfo(ref))}`,
+	);
 }
 
 /** Split what follows an authority's start into the authority and everything after.

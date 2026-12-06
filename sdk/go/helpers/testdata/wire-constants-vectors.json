@@ -2,71 +2,88 @@
   "vectors": [
     {
       "name": "ContentTypeProto",
-      "value": "application/proto"
+      "value": "application/proto",
+      "outcome": "accepted"
     },
     {
       "name": "ContentTypeJSON",
-      "value": "application/json"
+      "value": "application/json",
+      "outcome": "accepted"
     },
     {
       "name": "ConnectProtocolVersionHeader",
-      "value": "Connect-Protocol-Version"
+      "value": "Connect-Protocol-Version",
+      "outcome": "accepted"
     },
     {
       "name": "ConnectProtocolVersion",
-      "value": "1"
+      "value": "1",
+      "outcome": "accepted"
     },
     {
       "name": "ProtocolVersion",
-      "value": "1.0"
+      "value": "1.0",
+      "outcome": "accepted"
     },
     {
       "name": "WellKnownManifestVersion",
-      "value": "1.0"
+      "value": "1.0",
+      "outcome": "accepted"
     },
     {
       "name": "RequestIDHeader",
-      "value": "X-Request-ID"
+      "value": "X-Request-ID",
+      "outcome": "accepted"
     },
     {
       "name": "SignatureAgentHeader",
-      "value": "Signature-Agent"
+      "value": "Signature-Agent",
+      "outcome": "accepted"
     },
     {
       "name": "AgentKeyHeader",
-      "value": "X-FORA-Agent-Key"
+      "value": "X-FORA-Agent-Key",
+      "outcome": "accepted"
     },
     {
       "name": "WellKnownPath",
-      "value": "/.well-known/fora.json"
+      "value": "/.well-known/fora.json",
+      "outcome": "accepted"
     },
     {
       "name": "ContentRulesHeader",
-      "value": "X-Content-Rules"
+      "value": "X-Content-Rules",
+      "outcome": "accepted"
     },
     {
       "name": "ExchangeHeader",
-      "value": "X-FORA-Exchange"
+      "value": "X-FORA-Exchange",
+      "outcome": "accepted"
     },
     {
       "name": "WBATag",
-      "value": "web-bot-auth"
+      "value": "web-bot-auth",
+      "outcome": "accepted"
     },
     {
       "name": "DirectoryResponseTag",
-      "value": "http-message-signatures-directory"
+      "value": "http-message-signatures-directory",
+      "outcome": "accepted"
     },
     {
       "name": "AcceptSignatureHeader",
-      "value": "Accept-Signature"
+      "value": "Accept-Signature",
+      "outcome": "accepted"
     },
     {
       "name": "AcceptSignature",
-      "value": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
+      "value": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
+      "outcome": "accepted"
     },
     {
       "name": "AcceptSignatureWithEntitlement",
-      "value": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\" \"x-entitlement-token\");created;expires;tag=\"web-bot-auth\""
+      "value": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\" \"x-entitlement-token\");created;expires;tag=\"web-bot-auth\"",
+      "outcome": "accepted"
     }
   ]
 }

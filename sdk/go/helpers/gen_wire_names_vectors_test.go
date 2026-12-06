@@ -31,6 +31,7 @@ package helpers_test
 
 import (
 	"encoding/hex"
+	"fmt"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -72,17 +73,22 @@ func buildWireNameVectors() ([]snakeCase, []hexCase) {
 	snakes := make([]snakeCase, 0, len(snakeCases))
 	for _, c := range snakeCases {
 		snakes = append(snakes, snakeCase{
-			Name: c.name, JSONName: c.jsonName, Snake: snakeFromJSONName(c.jsonName),
+			Outcome: vectorio.Accepted,
+			Name:    c.name, JSONName: c.jsonName, Snake: snakeFromJSONName(c.jsonName),
 		})
 	}
 	hexes := make([]hexCase, 0, len(hexCases))
 	for _, c := range hexCases {
 		decoded, err := hex.DecodeString(c.value)
+		outcome := hexOutcome(c.value)
+		if (outcome != vectorio.Accepted) != (err != nil) {
+			panic(fmt.Sprintf("hex vector %s: VerifyOffer outcome %s disagrees with the hex decoder (%v)", c.name, outcome, err))
+		}
 		hexes = append(hexes, hexCase{
-			Name:  c.name,
-			Hex:   c.value,
-			Ok:    err == nil,
-			Bytes: map[bool]string{true: hex.EncodeToString(decoded), false: ""}[err == nil],
+			Name:    c.name,
+			Hex:     c.value,
+			Outcome: outcome,
+			Bytes:   map[bool]string{true: hex.EncodeToString(decoded), false: ""}[err == nil],
 		})
 	}
 	return snakes, hexes

@@ -32,7 +32,6 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
-	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -49,7 +48,10 @@ type documentCheckVector struct {
 	Document    string `json:"document"`
 	ContentType string `json:"content_type"`
 	Body        string `json:"body"`
-	Verdict     string `json:"verdict"`
+	// Outcome is "accepted", or "refused:" and the reason token the reader reports:
+	// media_type_refused, document_unavailable (a body that does not decode),
+	// unsupported_manifest_version or strict_violation.
+	Outcome string `json:"outcome"`
 }
 
 type documentCheckCorpus struct {
@@ -61,8 +63,9 @@ type licenseDigestVector struct {
 	Label     string `json:"label"`
 	Body      string `json:"body"`
 	URIDigest string `json:"uri_digest"`
-	Verdict   string `json:"verdict"`
-	Digest    string `json:"digest"`
+	// Outcome is "accepted", or "refused:digest_mismatch".
+	Outcome string `json:"outcome"`
+	Digest  string `json:"digest"`
 }
 
 type licenseDigestCorpus struct {
@@ -298,22 +301,14 @@ func documentCheckKind(name string) (docKind, proto.Message) {
 	}
 }
 
-// documentVerdict is the corpus's name for what acceptDocument answered.
-func documentVerdict(err error) string {
-	switch {
-	case err == nil:
-		return "ok"
-	case errors.Is(err, ErrMediaTypeRefused):
-		return "media_type"
-	case errors.Is(err, ErrDirectoryUnavailable):
-		return "undecodable"
-	case errors.Is(err, helpers.ErrManifestVersionRefused):
-		return "version"
-	case errors.Is(err, helpers.ErrStrictViolation):
-		return "strict"
-	default:
-		return "unclassified: " + err.Error()
+// documentOutcome is the corpus's outcome for what acceptDocument answered: "accepted", or
+// "refused:" and the reason token its refusal carries. A refusal with no token fails the
+// emitter rather than reading as an acceptance.
+func documentOutcome(err error) string {
+	if err != nil && helpers.RefusalReason(err) == "" {
+		panic("document-check: a refusal without a reason token: " + err.Error())
 	}
+	return vectorio.Outcome(helpers.RefusalReason(err))
 }
 
 func buildDocumentCheckCorpus() documentCheckCorpus {
@@ -327,7 +322,7 @@ func buildDocumentCheckCorpus() documentCheckCorpus {
 			mediaType: mediaTypeEssence(v.ContentType),
 		}
 		_, err := acceptDocument(kind, f, msg)
-		v.Verdict = documentVerdict(err)
+		v.Outcome = documentOutcome(err)
 	}
 	return documentCheckCorpus{
 		Note: "The verdict each document reader reaches for the bytes and the Content-Type a party served, produced by " +
@@ -361,13 +356,9 @@ func buildLicenseDigestCorpus() licenseDigestCorpus {
 			v.URIDigest,
 			fetchedDocument{url: "https://publisher.example/terms", body: []byte(v.Body)},
 		)
-		switch {
-		case err == nil:
-			v.Verdict, v.Digest = "ok", doc.Digest
-		case errors.Is(err, ErrDigestMismatch):
-			v.Verdict = "mismatch"
-		default:
-			v.Verdict = "unclassified: " + err.Error()
+		v.Outcome = documentOutcome(err)
+		if err == nil {
+			v.Digest = doc.Digest
 		}
 	}
 	return licenseDigestCorpus{

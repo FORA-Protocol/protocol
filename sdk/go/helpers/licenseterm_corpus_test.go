@@ -46,19 +46,20 @@ type licenseTermCorpus struct {
 		Known bool   `json:"known"`
 	} `json:"known"`
 	Validate []struct {
-		Name      string          `json:"name"`
-		Term      json.RawMessage `json:"term"`
-		Violation *corpusFinding  `json:"violation"`
-		Warnings  []corpusFinding `json:"warnings"`
+		Name     string          `json:"name"`
+		Term     json.RawMessage `json:"term"`
+		Outcome  string          `json:"outcome"`
+		Finding  *corpusFinding  `json:"finding"`
+		Warnings []corpusFinding `json:"warnings"`
 	} `json:"validate"`
 	Entry []struct {
-		Name            string          `json:"name"`
-		Entry           json.RawMessage `json:"entry"`
-		OK              bool            `json:"ok"`
-		Structural      bool            `json:"structural"`
-		CrossFieldRules []string        `json:"cross_field_rules"`
-		TermRules       []corpusFinding `json:"term_rules"`
-		Warnings        []corpusFinding `json:"warnings"`
+		Name                string          `json:"name"`
+		Entry               json.RawMessage `json:"entry"`
+		Outcome             string          `json:"outcome"`
+		StructuralViolation bool            `json:"structural_violation"`
+		CrossFieldRules     []string        `json:"cross_field_rules"`
+		TermRules           []corpusFinding `json:"term_rules"`
+		Warnings            []corpusFinding `json:"warnings"`
 	} `json:"entry"`
 }
 
@@ -156,24 +157,34 @@ func TestLicenseTermCorpus_Validate(t *testing.T) {
 			t.Fatalf("%s: decode term: %v", v.Name, err)
 		}
 		warnings, err := helpers.ValidateLicenseTerm(&term)
-		if v.Violation == nil {
-			if err != nil {
-				t.Errorf("%s: unexpected violation %v", v.Name, err)
-			}
-		} else {
-			var rv *helpers.RuleViolation
-			if !errors.As(err, &rv) {
-				t.Errorf("%s: want violation %+v, got err=%v", v.Name, *v.Violation, err)
-				continue
-			}
-			got := corpusFinding{Rule: rv.Rule, Path: rv.Path, Token: rv.Token, Message: rv.Message}
-			if got != *v.Violation {
-				t.Errorf("%s: violation = %+v, want %+v", v.Name, got, *v.Violation)
-			}
+		if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
+			t.Errorf("%s: outcome = %s, want %s", v.Name, got, v.Outcome)
 		}
+		assertTermFinding(t, v.Name, v.Finding, err)
 		if got := findingsOf(warnings); !sameFindings(got, v.Warnings) {
 			t.Errorf("%s: warnings = %+v, want %+v", v.Name, got, v.Warnings)
 		}
+	}
+}
+
+// assertTermFinding holds the violation err carries to the finding the row records, and no
+// violation to none.
+func assertTermFinding(t *testing.T, name string, want *corpusFinding, err error) {
+	t.Helper()
+	if want == nil {
+		if err != nil {
+			t.Errorf("%s: unexpected violation %v", name, err)
+		}
+		return
+	}
+	var rv *helpers.RuleViolation
+	if !errors.As(err, &rv) {
+		t.Errorf("%s: want violation %+v, got err=%v", name, *want, err)
+		return
+	}
+	got := corpusFinding{Rule: rv.Rule, Path: rv.Path, Token: rv.Token, Message: rv.Message}
+	if got != *want {
+		t.Errorf("%s: violation = %+v, want %+v", name, got, *want)
 	}
 }
 
@@ -186,8 +197,8 @@ func corpusTermRuleIDs(t *testing.T, c licenseTermCorpus) map[string]bool {
 	t.Helper()
 	ids := map[string]bool{}
 	for _, v := range c.Validate {
-		if v.Violation != nil {
-			ids[v.Violation.Rule] = true
+		if v.Finding != nil {
+			ids[v.Finding.Rule] = true
 		}
 	}
 	// Guard the guard. A derivation that stopped reading the column would leave an
@@ -211,12 +222,12 @@ func TestLicenseTermCorpus_Entry(t *testing.T) {
 			t.Fatalf("%s: decode entry: %v", v.Name, err)
 		}
 		verdict := helpers.ValidateResourceEntry(&entry)
-		if verdict.OK() != v.OK {
-			t.Errorf("%s: ok = %v, want %v (violations %+v)", v.Name, verdict.OK(), v.OK, verdict.Violations)
+		if got := vectorio.Outcome(verdict.Reason()); got != v.Outcome {
+			t.Errorf("%s: outcome = %s, want %s (violations %+v)", v.Name, got, v.Outcome, verdict.Violations)
 		}
 		got := ids.classify(verdict.Violations)
-		if got.structural != v.Structural {
-			t.Errorf("%s: structural = %v, want %v", v.Name, got.structural, v.Structural)
+		if got.structural != v.StructuralViolation {
+			t.Errorf("%s: structural = %v, want %v", v.Name, got.structural, v.StructuralViolation)
 		}
 		if !sameStrings(got.crossField, v.CrossFieldRules) {
 			t.Errorf("%s: cross_field_rules = %v, want %v", v.Name, got.crossField, v.CrossFieldRules)

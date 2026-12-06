@@ -79,6 +79,8 @@ type clientRequestVector struct {
 	KeyMinted bool `json:"key_minted"`
 	// The requester the client forwarded, empty when the verb carries none.
 	RequesterID string `json:"requester_id"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // recordingOrigin is a peer that answers every FORA method with an empty message and
@@ -183,7 +185,8 @@ func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 		key, _ := body["idempotency_key"].(string)
 		ver, _ := body["ver"].(string)
 		out = append(out, clientRequestVector{
-			Name: name, Verb: verb, Path: path, Ver: ver,
+			Outcome: vectorio.Accepted,
+			Name:    name, Verb: verb, Path: path, Ver: ver,
 			IdempotencyKey: pinnedOrMinted(key),
 			KeyMinted:      key != "" && pinnedOrMinted(key) == "",
 			RequesterID:    requesterIDOf(body),
@@ -262,7 +265,8 @@ func catalogVectors(t *testing.T, baseOpts []foraconnect.ClientOption) []clientR
 		ver, _ := body["ver"].(string)
 		key, _ := body["idempotency_key"].(string)
 		out = append(out, clientRequestVector{
-			Name: name, Verb: verb, Path: path, Ver: ver,
+			Outcome: vectorio.Accepted,
+			Name:    name, Verb: verb, Path: path, Ver: ver,
 			IdempotencyKey: key, KeyMinted: false, RequesterID: requesterIDOf(body),
 		})
 	}
@@ -364,7 +368,8 @@ func brokerResolveVector(t *testing.T, opts []foraconnect.ClientOption) clientRe
 	path, body := sentRequest(t, srv)
 	ver, _ := body["ver"].(string)
 	return clientRequestVector{
-		Name: "resolve", Verb: "resolve", Path: path, Ver: ver,
+		Outcome: vectorio.Accepted,
+		Name:    "resolve", Verb: "resolve", Path: path, Ver: ver,
 		RequesterID: requesterIDOf(body),
 	}
 }
@@ -418,7 +423,8 @@ func (p *purchaseCapture) vector(t *testing.T, name, verb string) clientRequestV
 	ver, _ := body["ver"].(string)
 	key, _ := body["idempotency_key"].(string)
 	return clientRequestVector{
-		Name: name, Verb: verb, Path: path, Ver: ver,
+		Outcome: vectorio.Accepted,
+		Name:    name, Verb: verb, Path: path, Ver: ver,
 		IdempotencyKey: pinnedOrMinted(key),
 		RequesterID:    requesterIDOf(body),
 	}

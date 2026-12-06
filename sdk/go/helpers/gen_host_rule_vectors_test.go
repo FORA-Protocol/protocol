@@ -36,20 +36,20 @@ import (
 // port included, userinfo excluded — and Error records that the reference could
 // not be read as a host at all, which is a different answer from an empty one.
 type hostOfVector struct {
-	Name  string `json:"name"`
-	Ref   string `json:"ref"`
-	Host  string `json:"host"`
-	Error bool   `json:"error"`
+	Name    string `json:"name"`
+	Ref     string `json:"ref"`
+	Host    string `json:"host"`
+	Outcome string `json:"outcome"`
 }
 
 // isBareHostVector is one IsBareHost case: whether the reference is EXACTLY an
 // authority, so a caller may concatenate it into a URL without the far side
 // having chosen the path that gets fetched.
 type isBareHostVector struct {
-	Name  string `json:"name"`
-	Ref   string `json:"ref"`
-	Bare  bool   `json:"bare"`
-	Error bool   `json:"error"`
+	Name    string `json:"name"`
+	Ref     string `json:"ref"`
+	Bare    bool   `json:"bare"`
+	Outcome string `json:"outcome"`
 }
 
 type hostOfCase struct {
@@ -81,7 +81,10 @@ func buildHostOfVectors(t *testing.T) []hostOfVector {
 		if host != c.want {
 			t.Fatalf("host_of vector %s: oracle host=%q, intended=%q for %q", c.name, host, c.want, c.ref)
 		}
-		out = append(out, hostOfVector{Name: c.name, Ref: c.ref, Host: host, Error: err != nil})
+		out = append(
+			out,
+			hostOfVector{Name: c.name, Ref: c.ref, Host: host, Outcome: corpusOutcome(t, "host-rule.host_of#"+c.name, err)},
+		)
 	}
 	return out
 }
@@ -344,7 +347,15 @@ func buildIsBareHostVectors(t *testing.T) []isBareHostVector {
 		if bare != c.want {
 			t.Fatalf("is_bare_host vector %s: oracle verdict=%v, intended=%v for %q", c.name, bare, c.want, c.ref)
 		}
-		out = append(out, isBareHostVector{Name: c.name, Ref: c.ref, Bare: bare, Error: err != nil})
+		out = append(
+			out,
+			isBareHostVector{
+				Name:    c.name,
+				Ref:     c.ref,
+				Bare:    bare,
+				Outcome: corpusOutcome(t, "host-rule.is_bare_host#"+c.name, err),
+			},
+		)
 	}
 	return out
 }

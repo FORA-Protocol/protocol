@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
@@ -53,12 +52,12 @@ func assertJoinOutcome(t *testing.T, v wbaJoinReplayVector, urls []string, err e
 		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
 			t.Fatalf("%s: the read must fail with ErrDirectoryUnavailable, got %v", v.Label, err)
 		}
-		if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
+		if got := vectorio.Outcome(resolvers.RefusalBeforeDial(err)); got != v.Outcome {
 			t.Fatalf("%s: the read refused as %s (%v), want %s", v.Label, got, err, v.Outcome)
 		}
 		return
 	}
-	if reason := helpers.RefusalReason(err); reason != "" {
+	if reason := resolvers.RefusalBeforeDial(err); reason != "" {
 		t.Fatalf("%s: the row is accepted, but the read was refused as %s: %v", v.Label, reason, err)
 	}
 	wantURL := resolvers.WBADirectoryURL("https", v.ExpectedHost)

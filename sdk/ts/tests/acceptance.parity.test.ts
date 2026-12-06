@@ -16,11 +16,13 @@ import { describe } from "vitest";
 import acceptanceVectors from "../../go/helpers/testdata/acceptance-vectors.json";
 import { acceptancePayload, signOfferAcceptance, verifyOfferAcceptance } from "../src/acceptance.ts";
 import { expectTheRecordedSignatureVerifies, offerInput } from "./harness/acceptance.ts";
+import { ACCEPTED, rowRefusal } from "./harness/corpus.ts";
 import { importVerifyKey } from "./harness/keys.ts";
 import { expect, test } from "./harness/test.ts";
 
 type AcceptanceVector = {
 	name: string;
+	outcome: string;
 	offer_sig: string;
 	requester_id: string;
 	requester_domain: string;
@@ -53,6 +55,7 @@ describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical)"
 		const input = offerInput(v);
 
 		test(`${v.name}: canonical payload equals the oracle JCS`, () => {
+			expect(v.outcome).toBe(ACCEPTED);
 			const got = new TextDecoder().decode(acceptancePayload(input));
 			expect(got).toBe(v.canonical_jcs);
 		});
@@ -88,9 +91,9 @@ describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical)"
 			// The recorded signature is genuine over the recorded bytes, so the refusals
 			// below are about the empty requester, not about a bad signature.
 			await expectTheRecordedSignatureVerifies(v);
-			expect(() => acceptancePayload(input)).toThrow(/empty requester/);
+			expect(() => acceptancePayload(input)).toBeRefused(rowRefusal(v.outcome));
 			const priv = (await keys.fromSeed(v.seed_hex)).private;
-			await expect(signOfferAcceptance(input, priv)).rejects.toThrow(/empty requester/);
+			await expect(signOfferAcceptance(input, priv)).rejects.toBeRefused(rowRefusal(v.outcome));
 			expect(await verifyOfferAcceptance(input, v.signature_hex, pub)).toBe(false);
 		});
 	}

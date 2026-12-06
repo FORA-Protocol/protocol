@@ -15,6 +15,7 @@
 // deadline is a timer the read races, and a signal reaches the transport only where the
 // runtime can make one.
 
+import { RefusalError } from "../src/refusal.ts";
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused } from "./errors.ts";
 import {
 	answerOf,
@@ -187,7 +188,9 @@ function refuseStatus(resp: FetchResponse, url: string): void {
 	if (resp.status === 200) return;
 	discardBody(resp);
 	if (resp.status === 404) throw new DocumentNotFound(`status ${resp.status} for ${url}`);
-	throw new DirectoryUnavailable(`status ${resp.status} for ${url}`);
+	throw new DirectoryUnavailable(`status ${resp.status} for ${url}`, {
+		cause: new RefusalError("document_unavailable", `status ${resp.status}`),
+	});
 }
 
 /** The init every hop of a read hands its transport: follow no redirect, and carry the

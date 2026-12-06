@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from harness.corpus import GO_TESTDATA, load_vectors
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_vectors
 from harness.wba01_pending import Wba01Observer, sign_outcome, verify_outcome, wba01_param
 
 from fora_sdk import HttpRequest, SigningTransportOptions, SignOptions
@@ -150,6 +150,7 @@ def test_sign_request_produces_byte_identical_signature(
     assert result.signature == str(vector["signature"])
     emitted = vector["emitted_headers"]
     assert [result.signature_agent] == emitted["signature-agent"]
+    assert vector["outcome"] == ACCEPTED
 
 
 @pytest.mark.parametrize("vector", _params("verify", _VECTORS))

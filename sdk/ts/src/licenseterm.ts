@@ -28,6 +28,7 @@ import {
 	RULE_OBLIGATION_OTHER_REQUIRES_DETAIL,
 	RULE_PRICING_UNIT_REGISTERED,
 	RULE_QUOTA_METRIC_REGISTERED,
+	RULE_VIOLATION,
 	type RuleViolation,
 	type RuleWarning,
 	type TermVerdict,
@@ -105,17 +106,18 @@ export function normalizeResourceEntry(entry: Obj): Obj {
  */
 export function validateLicenseTerm(term: Obj): TermVerdict {
 	const unregistered = unregisteredTokenViolation(term);
-	if (unregistered) return { violation: unregistered, warnings: [] };
+	if (unregistered) return { violation: unregistered, warnings: [], reason: RULE_VIOLATION };
 	const restrictions = asArr(term.restrictions);
 	for (let i = 0; i < restrictions.length; i++) {
 		const r = asObj(restrictions[i]);
 		if (!r) continue;
 		const violation = canonicalDisjointViolation(i, r);
-		if (violation) return { violation, warnings: [] };
+		if (violation) return { violation, warnings: [], reason: RULE_VIOLATION };
 	}
 	return {
 		violation: null,
 		warnings: [...restrictionWarnings(restrictions), ...obligationWarnings(asArr(term.obligations))],
+		reason: "",
 	};
 }
 
@@ -282,7 +284,13 @@ export function validateResourceEntry(entry: Obj): EntryVerdict {
 	// returning that verdict. A publisher feeding this a parsed JSONL line reaches
 	// it with whatever the line held, so a malformed row must get a verdict like any
 	// other refusal rather than an exception the Python port does not raise either.
-	if (!asObj(entry)) return { ok: violations.length === 0, violations, warnings: [] };
+	if (!asObj(entry))
+		return {
+			ok: violations.length === 0,
+			violations,
+			warnings: [],
+			reason: violations.length === 0 ? "" : RULE_VIOLATION,
+		};
 	for (const site of crossFieldSites(entry)) {
 		for (const id of crossFieldRuleIds(site.message, site.value)) {
 			violations.push({ rule: id, path: site.path, token: "", message: `cross-field rule violated: ${id}` });
@@ -302,5 +310,5 @@ export function validateResourceEntry(entry: Obj): EntryVerdict {
 		}
 		for (const w of verdict.warnings) warnings.push({ ...w, path: prefix + w.path });
 	}
-	return { ok: violations.length === 0, violations, warnings };
+	return { ok: violations.length === 0, violations, warnings, reason: violations.length === 0 ? "" : RULE_VIOLATION };
 }

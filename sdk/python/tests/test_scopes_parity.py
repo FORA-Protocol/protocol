@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json
 
 # RED: sdk/python/fora_sdk/scopes.py does not exist yet (TDD red — missing face).
 from fora_sdk.scopes import normalize_scopes, scopes_subset
@@ -39,6 +39,7 @@ def test_normalize_matches_go_oracle(vector: dict[str, Any]) -> None:
     # so the empty-input vector matches.
     want = vector["normalized"] or []
     assert normalize_scopes(list(vector["input"])) == want
+    assert vector["outcome"] == ACCEPTED
 
 
 @pytest.mark.parametrize("vector", _SUBSET, ids=[v["name"] for v in _SUBSET])
@@ -46,3 +47,4 @@ def test_subset_matches_go_oracle(vector: dict[str, Any]) -> None:
     sub = vector["sub"] or []
     sup = vector["super"] or []
     assert scopes_subset(list(sub), list(sup)) is vector["expected"]
+    assert vector["outcome"] == ACCEPTED

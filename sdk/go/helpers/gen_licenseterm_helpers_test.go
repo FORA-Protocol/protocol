@@ -20,6 +20,8 @@ type ltFoldVector struct {
 	Kind      string `json:"kind"`
 	Token     string `json:"token"`
 	Canonical string `json:"canonical"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // ltNormalizeVector is one NormalizeLicenseTerm case: a term as proto-JSON and the
@@ -29,6 +31,8 @@ type ltNormalizeVector struct {
 	Name       string          `json:"name"`
 	Term       json.RawMessage `json:"term"`
 	Normalized json.RawMessage `json:"normalized"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // ltKnownVector is one KnownRestrictionToken case.
@@ -37,6 +41,8 @@ type ltKnownVector struct {
 	Kind  string `json:"kind"`
 	Token string `json:"token"`
 	Known bool   `json:"known"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // ltFinding is a violation or a warning as the three SDKs report it: the rule
@@ -62,10 +68,13 @@ type ltFinding struct {
 // list, where a copy is folded first.
 
 type ltValidateVector struct {
-	Name      string          `json:"name"`
-	Term      json.RawMessage `json:"term"`
-	Violation *ltFinding      `json:"violation"`
-	Warnings  []ltFinding     `json:"warnings"`
+	Name string          `json:"name"`
+	Term json.RawMessage `json:"term"`
+	// Outcome is "accepted", or "refused:rule_violation" when the term carries a violation.
+	Outcome string `json:"outcome"`
+	// Finding is the violation that refusal found, null on an accepted term.
+	Finding  *ltFinding  `json:"finding"`
+	Warnings []ltFinding `json:"warnings"`
 }
 
 // ltEntryVector is one ValidateResourceEntry case. Its three violation columns are
@@ -73,7 +82,7 @@ type ltValidateVector struct {
 // different strengths — recording more than they can agree on would pin an accident,
 // and recording less hides a real divergence:
 //
-//   - structural is a BOOLEAN, and only for FIELD-LEVEL wire violations. Their ids
+//   - structural_violation is a BOOLEAN, and only for FIELD-LEVEL wire violations. Their ids
 //     are language-local by construction (Go reports protovalidate's, TypeScript
 //     Zod's issue codes, Python Pydantic's error types) so no id can be compared.
 //     This is the same bargain conformance/corpus/cases.json strikes, and it is
@@ -89,13 +98,15 @@ type ltValidateVector struct {
 //
 // warnings are the accepted terms' warnings with entry-relative paths, whole.
 type ltEntryVector struct {
-	Name            string          `json:"name"`
-	Entry           json.RawMessage `json:"entry"`
-	OK              bool            `json:"ok"`
-	Structural      bool            `json:"structural"`
-	CrossFieldRules []string        `json:"cross_field_rules"`
-	TermRules       []ltFinding     `json:"term_rules"`
-	Warnings        []ltFinding     `json:"warnings"`
+	Name  string          `json:"name"`
+	Entry json.RawMessage `json:"entry"`
+	// Outcome is "accepted", or "refused:rule_violation" when the entry carries a violation.
+	Outcome string `json:"outcome"`
+	// StructuralViolation is whether a field-level wire violation refused the entry.
+	StructuralViolation bool        `json:"structural_violation"`
+	CrossFieldRules     []string    `json:"cross_field_rules"`
+	TermRules           []ltFinding `json:"term_rules"`
+	Warnings            []ltFinding `json:"warnings"`
 }
 
 // ltIngestRejectRuleIDs is the set of rule ids ValidateLicenseTerm can return as a

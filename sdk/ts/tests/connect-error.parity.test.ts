@@ -22,7 +22,7 @@
 // Every vector here was CAPTURED from a real connect-go handler, so the fix is asserted
 // against what the wire does rather than against a description of it. Each row is also
 // decoded with strict decoding on, which must refuse exactly the rows marked
-// `strict_malformed` and read every other row as the lenient client does.
+// `malformed_when_strict` and read every other row as the lenient client does.
 import { describe } from "vitest";
 import { ErrorDetailSchema } from "../../../gen/ts/wire/schemas.ts";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
@@ -30,7 +30,7 @@ import type { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { errorDetailFrom, reason } from "../src/errordetail.ts";
 import { jsonAnswer, thrownCallError } from "./harness/client.ts";
-import { expectRecordedReason } from "./harness/corpus.ts";
+import { expectRecordedReason, outcomeOf } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 type ConnectErrorVector = {
@@ -48,19 +48,21 @@ type ConnectErrorVector = {
 		detail: Record<string, unknown> | null;
 	};
 	peer_message: string;
-	strict_malformed: boolean;
+	malformed_when_strict: boolean;
+	/** refused:<what ForaCallError.reasonOf() reports> of the lenient read. */
+	outcome: string;
 };
 type VectorsFile = { note: string; vectors: ConnectErrorVector[] };
 
 const vectors = (vectorsFile as VectorsFile).vectors;
 
 // The row through a strict decode: refused as malformed with the code kept and no detail
-// when the corpus marks it strict_malformed, otherwise exactly the lenient read.
+// when the corpus marks it malformed_when_strict, otherwise exactly the lenient read.
 function assertStrictRead(v: ConnectErrorVector, lenient: ForaCallError): void {
 	const strict = thrownCallError(() => decodeResponse("discover", jsonAnswer(v.envelope, v.http_status), true), v.name);
 	expect(strict.code, v.name).toBe(v.code);
 	expect(strict.status, v.name).toBe(v.http_status);
-	if (v.strict_malformed) {
+	if (v.malformed_when_strict) {
 		expect(strict.kind, `${v.name}: ${String(strict.cause)}`).toBe("malformed");
 		expect(strict.detail, v.name).toBeUndefined();
 		expect(strict.peerMessage ?? "", v.name).toBe("");
@@ -109,6 +111,7 @@ describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does (
 			// The Connect code the envelope names, on its own field: every row, detail or
 			// not, because the code is a property of the answer rather than of the detail.
 			expect(thrown.code, v.name).toBe(v.code);
+			expect(outcomeOf(false, thrown.reasonOf()), v.name).toBe(v.outcome);
 			expect(thrown.detail ?? null).toEqual(detail);
 			assertStrictRead(v, thrown);
 

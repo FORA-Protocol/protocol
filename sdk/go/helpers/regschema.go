@@ -411,6 +411,24 @@ func (s *RegistrationSchema) Validate(data map[string]any) []*forav1.Registratio
 	return out
 }
 
+// reasonInvalidRegistrationData is the reason token of a registration_data payload that
+// breaks the published data_schema (see RegistrationSchema.Check).
+const reasonInvalidRegistrationData = "invalid_registration_data"
+
+// Check reports whether data conforms: nil when it does, and otherwise a RefusalError with
+// the reason token invalid_registration_data that counts the constraints it breaks. Validate
+// names them.
+func (s *RegistrationSchema) Check(data map[string]any) error {
+	failures := s.Validate(data)
+	if len(failures) == 0 {
+		return nil
+	}
+	return &RefusalError{
+		Reason: reasonInvalidRegistrationData,
+		Err:    fmt.Errorf("helpers: registration_data breaks %d constraint(s) of the data_schema", len(failures)),
+	}
+}
+
 // schemaViolation is one constraint failure before it is narrowed to the wire's
 // two-field shape. The keyword is kept because it — not the prose — is what the
 // shared conformance corpus pins: `error` wording is validator-defined and varies

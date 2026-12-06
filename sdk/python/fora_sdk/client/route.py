@@ -134,7 +134,7 @@ def vet_exchange_endpoint(resolver: EndpointResolver | None, exchange_domain: st
             op,
             f"refusing to send a signed call to the endpoint exchange "
             f"{redact_userinfo(exchange_domain)!r} advertises: {refusal}",
-        )
+        ) from refusal
     return endpoint
 
 

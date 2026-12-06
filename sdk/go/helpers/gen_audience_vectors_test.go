@@ -38,7 +38,9 @@ import (
 type bareDomainVector struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
-	Valid bool   `json:"valid"`
+	Bare  bool   `json:"bare"`
+	// Outcome is always "accepted": IsBareDomain answers a predicate and refuses nothing.
+	Outcome string `json:"outcome"`
 }
 
 // audienceVector is one CheckAudience case: the recipient's own identity, the
@@ -48,11 +50,25 @@ type bareDomainVector struct {
 // than in the request — because a port that collapsed the two would otherwise
 // pass on the token alone.
 type audienceVector struct {
-	Name          string   `json:"name"`
-	Self          string   `json:"self"`
-	Claimed       []string `json:"claimed"`
-	Verdict       string   `json:"expected_verdict"`
-	IdentityError bool     `json:"identity_error"`
+	Name    string   `json:"name"`
+	Self    string   `json:"self"`
+	Claimed []string `json:"claimed"`
+	// Outcome states both halves of the answer: "accepted", or "refused:" and the verdict a
+	// request fault earns (empty, malformed, mismatch), or invalid_identity when the call
+	// reports a fault in the recipient's own configuration.
+	Outcome string `json:"outcome"`
+}
+
+// audienceOutcome is the corpus outcome of a CheckAudience answer: the identity fault's
+// reason token, else the verdict, which is its own reason token when it refuses.
+func audienceOutcome(verdict AudienceVerdict, err error) string {
+	if err != nil {
+		return vectorio.Outcome(RefusalReason(err))
+	}
+	if verdict == AudienceAccepted {
+		return vectorio.Accepted
+	}
+	return vectorio.Outcome(verdict.String())
 }
 
 // maxLenDomain is a value exactly MaxBareDomainLen long and otherwise valid, so
@@ -161,7 +177,7 @@ func buildBareDomainVectors(t *testing.T) []bareDomainVector {
 		if got != c.want {
 			t.Fatalf("bare-domain vector %s: oracle verdict=%v, intended=%v for %q", c.name, got, c.want, c.value)
 		}
-		out = append(out, bareDomainVector{Name: c.name, Value: c.value, Valid: got})
+		out = append(out, bareDomainVector{Name: c.name, Value: c.value, Bare: got, Outcome: vectorio.Accepted})
 	}
 	return out
 }
@@ -205,11 +221,10 @@ func buildAudienceVectors(t *testing.T) []audienceVector {
 			claimed = []string{}
 		}
 		out = append(out, audienceVector{
-			Name:          c.name,
-			Self:          c.self,
-			Claimed:       claimed,
-			Verdict:       verdict.String(),
-			IdentityError: err != nil,
+			Name:    c.name,
+			Self:    c.self,
+			Claimed: claimed,
+			Outcome: audienceOutcome(verdict, err),
 		})
 	}
 	return out

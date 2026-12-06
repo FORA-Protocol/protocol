@@ -14,7 +14,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "neg_replay",
@@ -30,7 +30,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "replay",
+      "outcome": "refused:replay",
       "replay": true
     },
     {
@@ -47,7 +47,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000400,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "neg_wrong_key",
@@ -63,7 +63,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8UrwZkrw6fnyTxnkhaC4nZtVWh5CbnBpBWq1DX7caFM",
       "now": 1700000100,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "neg_tampered_authorization",
@@ -79,7 +79,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "neg_repointed_signature_agent",
@@ -95,7 +95,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "neg_entitlement_uncovered",
@@ -112,7 +112,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
+      "outcome": "refused:signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\" \"x-entitlement-token\");created;expires;tag=\"web-bot-auth\""
     },
     {
@@ -133,7 +133,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
+      "outcome": "refused:signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\" \"x-entitlement-token\");created;expires;tag=\"web-bot-auth\""
     },
     {
@@ -153,7 +153,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "neg_absent_signature_agent",
@@ -172,7 +172,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
+      "outcome": "refused:signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
     },
     {
@@ -192,7 +192,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "neg_missing_tag",
@@ -208,7 +208,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
+      "outcome": "refused:signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
     },
     {
@@ -225,7 +225,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
+      "outcome": "refused:signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
     },
     {
@@ -242,7 +242,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
+      "outcome": "refused:signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
     },
     {
@@ -259,7 +259,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
+      "outcome": "refused:signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
     },
     {
@@ -276,7 +276,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
+      "outcome": "refused:signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
     },
     {
@@ -293,7 +293,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
+      "outcome": "refused:signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
     },
     {
@@ -310,7 +310,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
+      "outcome": "refused:signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
     },
     {
@@ -327,7 +327,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
+      "outcome": "refused:signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
     },
     {
@@ -348,7 +348,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
+      "outcome": "refused:signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
     },
     {
@@ -365,7 +365,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "neg_empty_alg",
@@ -381,7 +381,7 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "neg_lifetime_over_ceiling",
@@ -397,7 +397,6 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "outcome": "refused:signature"
     }
   ]

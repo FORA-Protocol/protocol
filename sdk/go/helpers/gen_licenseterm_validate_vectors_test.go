@@ -42,14 +42,17 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 	out := make([]ltValidateVector, 0, len(cases))
 	for _, c := range cases {
 		warnings, err := ValidateLicenseTerm(c.term) // REAL face
-		v := ltValidateVector{Name: c.name, Term: ltProtoJSON(t, c.term), Warnings: ltWarningsOf(warnings)}
+		v := ltValidateVector{
+			Name: c.name, Term: ltProtoJSON(t, c.term), Warnings: ltWarningsOf(warnings),
+			Outcome: corpusOutcome(t, "licenseterm.validate#"+c.name, err),
+		}
 		if err != nil {
 			var rv *RuleViolation
 			if !errors.As(err, &rv) {
 				t.Fatalf("%s: ValidateLicenseTerm returned a non-RuleViolation error: %v", c.name, err)
 			}
 			f := ltFindingOf(rv.Rule, rv.Path, rv.Token, rv.Message)
-			v.Violation = &f
+			v.Finding = &f
 		}
 		out = append(out, v)
 	}

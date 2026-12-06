@@ -15,6 +15,12 @@ import (
 // other member of it. A caller that classifies retryability reads this as final.
 var ErrManifestVersionRefused = errors.New("helpers: well-known manifest version not accepted")
 
+// unsupportedManifestVersion reports err, a refusal of a manifest version, with the reason
+// token unsupported_manifest_version (see RefusalReason).
+func unsupportedManifestVersion(err error) error {
+	return &RefusalError{Reason: "unsupported_manifest_version", Err: err}
+}
+
 // CheckWellKnownManifestVersion applies the receive-side rule for
 // WellKnownManifest.ver. It accepts a version whose MAJOR equals the major of
 // WellKnownManifestVersion, whatever the MINOR — a minor revision of the manifest
@@ -38,25 +44,26 @@ var ErrManifestVersionRefused = errors.New("helpers: well-known manifest version
 func CheckWellKnownManifestVersion(ver string) error {
 	acceptMajor := majorOf(WellKnownManifestVersion)
 	if ver == "" {
-		return fmt.Errorf("%w: ver is absent, accept major %s", ErrManifestVersionRefused, acceptMajor)
+		return unsupportedManifestVersion(
+			fmt.Errorf("%w: ver is absent, accept major %s", ErrManifestVersionRefused, acceptMajor))
 	}
 	major, ok := parseMajor(ver)
 	if !ok {
-		return fmt.Errorf(
+		return unsupportedManifestVersion(fmt.Errorf(
 			"%w: ver %q is not MAJOR.MINOR, accept major %s",
 			ErrManifestVersionRefused,
 			echoVer(ver),
 			acceptMajor,
-		)
+		))
 	}
 	if major != acceptMajor {
-		return fmt.Errorf(
+		return unsupportedManifestVersion(fmt.Errorf(
 			"%w: ver %q has major %s, accept major %s",
 			ErrManifestVersionRefused,
 			echoVer(ver),
 			major,
 			acceptMajor,
-		)
+		))
 	}
 	return nil
 }

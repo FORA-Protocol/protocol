@@ -32,8 +32,9 @@ from typing import Any, get_args
 import jsonschema
 import pytest
 import referencing.exceptions
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, outcome_of, refusal_outcome
 
+from fora_sdk import RefusalError
 from fora_sdk._regschema_pattern import (
     _PORTABLE_ESCAPES,
     _PORTABLE_SYNTAX_ESCAPES,
@@ -100,7 +101,7 @@ def _vector_bytes(vector: dict[str, Any]) -> bytes:
 @pytest.mark.parametrize("vector", _COMPILE, ids=[v["name"] for v in _COMPILE])
 def test_compile_matches_the_oracle(vector: dict[str, Any]) -> None:
     schema, verdict = compile_registration_schema(_vector_bytes(vector))
-    assert verdict == vector["expected_verdict"]
+    assert outcome_of(verdict == "accepted", verdict) == vector["outcome"]
     # The schema is usable exactly when it was accepted — a port that returned a
     # compiled schema alongside a refusal would let a caller ignoring the verdict
     # enforce a schema the rules rejected.
@@ -121,6 +122,14 @@ def test_validate_matches_the_oracle(vector: dict[str, Any]) -> None:
     assert verdict == "accepted", f"the case's own schema does not compile: {verdict}"
     assert schema is not None
 
+    # The public face's refusal carries the row's token.
+    try:
+        schema.check(vector["data"])
+    except RefusalError as exc:
+        assert refusal_outcome(exc) == vector["outcome"]
+    else:
+        assert vector["outcome"] == ACCEPTED
+
     violations = schema.violations(vector["data"])
     assert [pointer for pointer, _kw, _text in violations] == vector["expected_paths"]
     assert [keyword for _p, keyword, _text in violations] == vector["expected_keywords"]
@@ -138,6 +147,7 @@ def test_validate_matches_the_oracle(vector: dict[str, Any]) -> None:
 @pytest.mark.parametrize("vector", _PATTERN, ids=[v["name"] for v in _PATTERN])
 def test_pattern_alphabet_matches_the_oracle(vector: dict[str, Any]) -> None:
     assert is_safe_schema_pattern(vector["pattern"]) is vector["safe"]
+    assert vector["outcome"] == ACCEPTED
 
 
 @pytest.mark.parametrize("vector", _MATCH, ids=[v["name"] for v in _MATCH])
@@ -160,6 +170,7 @@ def test_pattern_matching_matches_the_oracle(vector: dict[str, Any]) -> None:
     assert compiled is not None
     conforms = not compiled.validate({"vat_id": vector["value"]})
     assert conforms is vector["matches"]
+    assert vector["outcome"] == ACCEPTED
 
 
 def test_field_errors_never_echo_the_submitted_value() -> None:
@@ -264,7 +275,8 @@ def test_registration_data_bounds_match_the_oracle(vector: dict[str, Any]) -> No
     it arrives decoded — so the rule names an encoding, and a port measuring its own
     language's rendering instead would agree on the easy cases and part on these.
     """
-    assert check_registration_data(vector["data"]) == vector["expected_verdict"]
+    verdict = check_registration_data(vector["data"])
+    assert outcome_of(verdict == "accepted", verdict) == vector["outcome"]
 
 
 def test_a_non_finite_number_is_a_verdict_not_an_exception() -> None:

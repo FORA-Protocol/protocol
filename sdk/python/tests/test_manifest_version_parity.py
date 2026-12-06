@@ -17,7 +17,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, refusal_outcome
 from harness.origin import manifest
 
 from fora_sdk.resolvers import ManifestVersionRefusedError, WellKnownEndpointResolver
@@ -28,8 +28,8 @@ if TYPE_CHECKING:
     from harness.origin import Origin
 
 _VECTORS = load_json(GO_TESTDATA / "manifest-version-vectors.json")["manifest_version"]
-_ACCEPTED = [v for v in _VECTORS if v["accepted"]]
-_REFUSED = [v for v in _VECTORS if not v["accepted"]]
+_ACCEPTED = [v for v in _VECTORS if v["outcome"] == ACCEPTED]
+_REFUSED = [v for v in _VECTORS if v["outcome"] != ACCEPTED]
 _ABSENT = [v for v in _VECTORS if not v["present"]]
 
 
@@ -69,7 +69,7 @@ def test_the_current_constant_is_in_the_accepted_partition() -> None:
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
 def test_pure_rule_matches_go_oracle(vector: dict[str, Any]) -> None:
     refusal = manifest_version_refusal(_ver_of(vector))
-    assert (refusal is None) == vector["accepted"], refusal
+    assert refusal_outcome(refusal) == vector["outcome"], refusal
 
 
 @pytest.mark.parametrize("vector", _ACCEPTED, ids=[v["name"] for v in _ACCEPTED])
@@ -86,10 +86,11 @@ def test_resolver_refuses_with_the_version_verdict(
 ) -> None:
     # A refused document's endpoint is usable, so the refusal can only be the
     # version gate — and ManifestVersionRefusedError is its own class, not a
-    # subclass of any other verdict, so the raises() is the whole assertion.
+    # subclass of any other verdict. The refusal it is raised from carries the token.
     _serving(vector, origin)
-    with pytest.raises(ManifestVersionRefusedError):
+    with pytest.raises(ManifestVersionRefusedError) as caught:
         _resolver(origin, own_client).resolve_endpoint(origin.host)
+    assert refusal_outcome(caught.value) == vector["outcome"]
 
 
 def test_version_gate_precedes_the_endpoint_gate(origin: Origin, own_client: ClientFactory) -> None:

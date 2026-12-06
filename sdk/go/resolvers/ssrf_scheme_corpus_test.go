@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
@@ -48,7 +47,7 @@ func TestSSRFSchemeCorpusAtTheRequestURL(t *testing.T) {
 			r := resolvers.NewWellKnownKeyResolver(v.Scheme+"://"+host+"/jwks.json",
 				resolvers.WellKnownOptions{RootCAs: origin.Trust})
 			_, err := r.Resolve(context.Background(), "kid")
-			if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
+			if got := vectorio.Outcome(resolvers.RefusalBeforeDial(err)); got != v.Outcome {
 				t.Fatalf("resolve err = %v (%s), want %s", err, got, v.Outcome)
 			}
 			dialled := origin.Connections() > 0

@@ -35,12 +35,9 @@ func (p pairResolver) Resolve(ctx context.Context, keyID string) (ed25519.Public
 func recordOracleOutcome(t *testing.T, v *multisigChainVector) {
 	t.Helper()
 	keyids, dirs, reason, accept := multisigOracleOutcome(t, *v)
-	v.ExpectedKeyIDs, v.ExpectedDirectories, v.ExpectedReason = keyids, dirs, reason
+	v.ExpectedKeyIDs, v.ExpectedDirectories = keyids, dirs
 	v.ExpectedAcceptSignature = accept
-	v.ExpectedVerified = reason == ""
-	if v.statesOutcome {
-		v.Outcome = vectorio.Outcome(reason)
-	}
+	v.Outcome = vectorio.Outcome(reason)
 }
 
 // multisigOracleOutcome drives the REAL VerifyMultisigRequestResolved over the
@@ -76,10 +73,10 @@ func multisigOracleOutcome(t *testing.T, v multisigChainVector) (keyids, dirs []
 func verifyMultisigChainVector(t *testing.T, v multisigChainVector) {
 	t.Helper()
 	keyids, dirs, reason, accept := multisigOracleOutcome(t, v)
-	if reason != v.ExpectedReason || (reason == "") != v.ExpectedVerified || accept != v.ExpectedAcceptSignature ||
+	if vectorio.Outcome(reason) != v.Outcome || accept != v.ExpectedAcceptSignature ||
 		strings.Join(keyids, ",") != strings.Join(v.ExpectedKeyIDs, ",") ||
 		strings.Join(dirs, ",") != strings.Join(v.ExpectedDirectories, ",") {
 		t.Fatalf("chain vector %s: oracle (%q, %v, %v), recorded (%q, %v, %v)", v.Name,
-			reason, keyids, dirs, v.ExpectedReason, v.ExpectedKeyIDs, v.ExpectedDirectories)
+			vectorio.Outcome(reason), keyids, dirs, v.Outcome, v.ExpectedKeyIDs, v.ExpectedDirectories)
 	}
 }

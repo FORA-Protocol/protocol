@@ -15,7 +15,7 @@ import { DirectoryResponseError, signDirectoryResponse, verifyDirectoryResponse 
 import { ed25519Verify } from "../core/verify-request.ts";
 import { utf8Bytes } from "../src/base64url.ts";
 import { rejection } from "./harness/client.ts";
-import { namedCases } from "./harness/corpus.ts";
+import { ACCEPTED, namedCases, refusalOutcome, rowRefusal } from "./harness/corpus.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
 import { headersFor } from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
@@ -34,8 +34,10 @@ type DirectoryVector = {
 	expires?: number;
 	now: number;
 	expected_base?: string;
-	expected_verified: string[];
-	expected_error: "" | "digest_mismatch" | "unsigned";
+	/** The thumbprints of the keys whose response signature verifies. */
+	verified_keys: string[];
+	/** accepted, or refused:digest_mismatch | refused:unsigned. */
+	outcome: string;
 };
 
 const vectors = (directoryVectors as { vectors: DirectoryVector[] }).vectors;
@@ -72,7 +74,7 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 	});
 
 	for (const v of vectors) {
-		test(`${v.name}: ${v.expected_error || `verifies ${v.expected_verified.length} key(s)`}`, async () => {
+		test(`${v.name}: ${v.outcome === ACCEPTED ? `verifies ${v.verified_keys.length} key(s)` : v.outcome}`, async () => {
 			const bases: string[] = [];
 			const run = verifyDirectoryResponse(
 				{ authority: v.authority, headers: headersFor(v), body: utf8Bytes(v.body) },
@@ -85,12 +87,13 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 					},
 				},
 			);
-			if (v.expected_error !== "") {
+			if (v.outcome !== ACCEPTED) {
 				const err = await rejection(run, DirectoryResponseError);
-				expect(err).toBeRefused(v.expected_error);
+				expect(refusalOutcome(err)).toBe(v.outcome);
+				expect(err).toBeRefused(rowRefusal(v.outcome));
 				return;
 			}
-			expect([...(await run)].sort()).toEqual(v.expected_verified);
+			expect([...(await run)].sort()).toEqual(v.verified_keys);
 			if (v.expected_base !== undefined) expect(bases).toEqual([v.expected_base]);
 		});
 	}
@@ -140,7 +143,7 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 				},
 			},
 		);
-		expect([...verified].sort()).toEqual(v.expected_verified);
+		expect([...verified].sort()).toEqual(v.verified_keys);
 		expect(calls.length).toBeGreaterThan(0);
 	});
 

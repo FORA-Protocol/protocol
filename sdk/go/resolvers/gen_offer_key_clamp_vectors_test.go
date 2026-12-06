@@ -43,6 +43,8 @@ type offerKeyClampVector struct {
 	TTLSeconds     int    `json:"ttl_seconds"`     // numeric seconds
 	NotAfter       string `json:"not_after"`       // RFC3339
 	ExpectedExpiry string `json:"expected_expiry"` // RFC3339, emitted by the Go clamp
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 type offerKeyClampCorpus struct {
@@ -60,6 +62,7 @@ func buildOfferKeyClampCorpus() offerKeyClampCorpus {
 			TTLSeconds:     int(ttl / time.Second),
 			NotAfter:       harness.Instant(notAfter),
 			ExpectedExpiry: harness.Instant(exp),
+			Outcome:        vectorio.Accepted,
 		}
 	}
 	return offerKeyClampCorpus{

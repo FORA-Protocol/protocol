@@ -20,13 +20,14 @@ import {
 } from "../../../gen/ts/wire/schemas.ts";
 import vectorsFile from "../../go/helpers/testdata/wire-null-vectors.json";
 import { ProtocolVersion } from "../src/wire.ts";
+import { outcomeOf } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 interface WireNullVector {
 	name: string;
 	message: string;
 	wire_json: Record<string, unknown>;
-	accepted: boolean;
+	outcome: string;
 	note: string;
 }
 
@@ -51,11 +52,11 @@ describe("the TypeScript wire policy reads what the wire may carry", () => {
 			const schema = schemaFor[v.message];
 			expect(schema, `no schema wired for ${v.message}`).toBeDefined();
 			const parsed = parseWire<Record<string, unknown>>(schema as NonNullable<typeof schema>, v.wire_json);
-			expect(parsed.success, v.note).toBe(v.accepted);
+			expect(outcomeOf(parsed.success), v.note).toBe(v.outcome);
 		});
 	}
 
-	// The half a boolean verdict cannot carry. ACCEPTED alone would be satisfied by a parse
+	// The half an outcome cannot carry. ACCEPTED alone would be satisfied by a parse
 	// that took the null and left the field holding anything at all; Go reads it as the
 	// field's default, and dropping the null is what lets the schema's own default supply
 	// exactly that.

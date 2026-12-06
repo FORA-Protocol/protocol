@@ -2,7 +2,7 @@
   {
     "id": "GetAccountStatusResponse/cel/balances_currency_unique",
     "message": "GetAccountStatusResponse",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "get_account_status_response.balances_currency_unique"
     ],
@@ -24,7 +24,7 @@
   {
     "id": "GetAccountStatusResponse/cel/balances_entry_complete/empty_amount",
     "message": "GetAccountStatusResponse",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "get_account_status_response.balances_entry_complete"
     ],
@@ -41,7 +41,7 @@
   {
     "id": "GetAccountStatusResponse/cel/balances_entry_complete/lowercase_currency",
     "message": "GetAccountStatusResponse",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "get_account_status_response.balances_entry_complete"
     ],
@@ -59,7 +59,7 @@
   {
     "id": "GetAccountStatusResponse/cel/balances_no_unit_cost",
     "message": "GetAccountStatusResponse",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "get_account_status_response.balances_no_unit_cost"
     ],
@@ -78,7 +78,7 @@
   {
     "id": "GetAccountStatusResponse/cel/balances_no_unit_cost/empty_string",
     "message": "GetAccountStatusResponse",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "get_account_status_response.balances_no_unit_cost"
     ],
@@ -97,7 +97,7 @@
   {
     "id": "GetAccountStatusResponse/cel/balances_requires_billing_ref",
     "message": "GetAccountStatusResponse",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "get_account_status_response.balances_requires_billing_ref"
     ],
@@ -114,7 +114,7 @@
   {
     "id": "GetAccountStatusResponse/cel/terms_digest_requires_billing_ref",
     "message": "GetAccountStatusResponse",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "get_account_status_response.terms_digest_requires_billing_ref"
     ],
@@ -126,7 +126,7 @@
   {
     "id": "License/cel/digest_required_with_uri",
     "message": "License",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "license.digest_required_with_uri"
     ],
@@ -138,7 +138,7 @@
   {
     "id": "LicenseTerm/cel/one_restriction_per_kind",
     "message": "LicenseTerm",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "license_term.one_restriction_per_kind"
     ],
@@ -167,7 +167,7 @@
   {
     "id": "LicenseTerm/cel/reference_only_requires_uri",
     "message": "LicenseTerm",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "license_term.reference_only.requires_uri"
     ],
@@ -178,7 +178,7 @@
   {
     "id": "LicenseTerm/cel/reporting_metering_none",
     "message": "LicenseTerm",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "license_term.reporting.metering_none"
     ],
@@ -200,7 +200,7 @@
   {
     "id": "Obligation/cel/reporting_no_endpoint",
     "message": "Obligation",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "obligation.reporting.no_endpoint"
     ],
@@ -215,7 +215,7 @@
   {
     "id": "Obligation/cel/reporting_requires_reporting_kind",
     "message": "Obligation",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "obligation.reporting.requires_reporting_kind"
     ],
@@ -228,7 +228,7 @@
   {
     "id": "Obligation/cel/share_alike_requires_scope_license",
     "message": "Obligation",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "obligation.share_alike.requires_scope_license"
     ],
@@ -240,7 +240,7 @@
   {
     "id": "Offer/cel/metered_estimate_positive/negative",
     "message": "Offer",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "offer.metered.estimate_positive"
     ],
@@ -264,7 +264,7 @@
   {
     "id": "Offer/cel/metered_estimate_positive/zero",
     "message": "Offer",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "offer.metered.estimate_positive"
     ],
@@ -288,7 +288,7 @@
   {
     "id": "Offer/cel/reporting_required_by_term",
     "message": "Offer",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "offer.reporting.required_by_term"
     ],
@@ -317,7 +317,7 @@
   {
     "id": "Offer/cel/terms_pricing_unset/per_unit_term",
     "message": "Offer",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "offer.terms.pricing_unset"
     ],
@@ -345,7 +345,7 @@
   {
     "id": "Offer/cel/terms_pricing_unset/same_price",
     "message": "Offer",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "offer.terms.pricing_unset"
     ],
@@ -376,7 +376,7 @@
   {
     "id": "Pricing/cel/free_zero_rate",
     "message": "Pricing",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "pricing.free.zero_rate"
     ],
@@ -388,7 +388,7 @@
   {
     "id": "Pricing/cel/per_unit_requires_unit",
     "message": "Pricing",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "pricing.per_unit.requires_unit"
     ],
@@ -401,7 +401,7 @@
   {
     "id": "RegistrationFailure/cel/field_errors_scoped_to_invalid_data",
     "message": "RegistrationFailure",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "registration_failure.field_errors_scoped_to_invalid_data"
     ],
@@ -418,7 +418,7 @@
   {
     "id": "ResourceEntry/cel/terms_pricing_required",
     "message": "ResourceEntry",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "resource_entry.terms.pricing_required"
     ],
@@ -435,7 +435,7 @@
   {
     "id": "Restriction/cel/permitted_prohibited_disjoint",
     "message": "Restriction",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "restriction.permitted_prohibited_disjoint"
     ],
@@ -452,7 +452,7 @@
   {
     "id": "WellKnownManifest/cel/terms_digest_requires_terms_uri",
     "message": "WellKnownManifest",
-    "valid": false,
+    "outcome": "refused:validation_failed",
     "rules": [
       "well_known_manifest.terms_digest_requires_terms_uri"
     ],

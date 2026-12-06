@@ -56,6 +56,8 @@ type signRequestVector struct {
 	// covered header breaks a correct signature. A map of single strings cannot
 	// express that, and a gate that cannot express the failure cannot catch it.
 	EmittedHeaders map[string][]string `json:"emitted_headers"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // Fixed 64-byte nonces (bytes 0..63, 64..127, 128..191, 192..255, base64url),
@@ -216,7 +218,8 @@ func signRequestVectorOf(t *testing.T, s signSpec) signRequestVector {
 		emitted[strings.ToLower(name)] = req.Header.Values(name)
 	}
 	return signRequestVector{
-		Name: s.name, Method: s.method, URL: s.url, BodyHex: hex.EncodeToString(s.body),
+		Outcome: vectorio.Accepted,
+		Name:    s.name, Method: s.method, URL: s.url, BodyHex: hex.EncodeToString(s.body),
 		Authorization: s.authorization, SignatureAgent: s.signatureAgent, AppendOnly: s.appendOnly,
 		KeyID: sKeyID, Created: sCreated, Expires: sExpires, Nonce: s.nonce,
 		SignerSeedHex: hex.EncodeToString(sSeed), PubkeyB64URL: seedPublicB64(sSeed),

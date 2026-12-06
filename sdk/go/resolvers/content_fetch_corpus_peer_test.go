@@ -31,7 +31,7 @@ func TestPeerContentFetchCorpusReplay(t *testing.T) {
 // and what a caller branches on.
 func assertContentReading(t *testing.T, v contentFetchVector, content resolvers.Content, err error) {
 	t.Helper()
-	if v.OK {
+	if v.Outcome == vectorio.Accepted {
 		if err != nil {
 			t.Fatalf("fetch failed for a vector recorded as OK: %v", err)
 		}
@@ -44,13 +44,13 @@ func assertContentReading(t *testing.T, v contentFetchVector, content resolvers.
 	if !errors.As(err, &ferr) {
 		t.Fatalf("want a typed FetchError, got %v", err)
 	}
-	if got := ferr.Failure.String(); got != v.Failure {
-		t.Errorf("failure = %q, want %q", got, v.Failure)
+	if got := ferr.Failure.String(); got != v.FailureClass {
+		t.Errorf("failure class = %q, want %q", got, v.FailureClass)
 	}
-	if ferr.Reason != v.Reason {
-		t.Errorf("reason = %q, want %q", ferr.Reason, v.Reason)
+	if ferr.Reason != v.EdgeReason {
+		t.Errorf("edge reason = %q, want %q", ferr.Reason, v.EdgeReason)
 	}
-	if got := ferr.ReasonOf(); got != v.ReasonOf {
-		t.Errorf("reason_of = %q, want %q", got, v.ReasonOf)
+	if got := vectorio.Outcome(ferr.ReasonOf()); got != v.Outcome {
+		t.Errorf("outcome = %q, want %q", got, v.Outcome)
 	}
 }

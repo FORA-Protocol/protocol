@@ -51,19 +51,31 @@ const ManifestMediaType = "application/json"
 // application/jwk-set+json included, is refused.
 const WBADirectoryMediaType = "application/http-message-signatures-directory+json"
 
+// documentUnavailable reports err, a document that answered with a status the read has no
+// narrower verdict for or that is not JSON, with the reason token document_unavailable.
+func documentUnavailable(err error) error {
+	return &helpers.RefusalError{Reason: "document_unavailable", Err: err}
+}
+
 // ErrMediaTypeRefused is returned when a document is served under a media type
 // other than the one the protocol names for it. A verdict on what the party
 // publishes, never worth retrying. The public readers check the manifest's and the
 // key directory's label; the resolvers check the key directory's. Peer of Python
 // MediaTypeRefusedError and TypeScript MediaTypeRefused.
-var ErrMediaTypeRefused = errors.New("resolvers: document served under a media type the protocol does not name for it")
+var ErrMediaTypeRefused error = &helpers.RefusalError{
+	Reason: "media_type_refused",
+	Err:    errors.New("resolvers: document served under a media type the protocol does not name for it"),
+}
 
 // ErrDigestMismatch is returned by ReadLicenseDocument when the bytes served at
 // License.uri do not hash to License.uri_digest. The digest is covered by the
 // offer signature, so a mismatch means the document changed after the offer was
 // signed, or the server answering is not the one the offer named. Peer of Python
 // DigestMismatchError and TypeScript DigestMismatch.
-var ErrDigestMismatch = errors.New("resolvers: license document does not match its uri_digest")
+var ErrDigestMismatch error = &helpers.RefusalError{
+	Reason: "digest_mismatch",
+	Err:    errors.New("resolvers: license document does not match its uri_digest"),
+}
 
 // ErrDocumentNotFound is returned, wrapped with ErrDirectoryUnavailable, when the
 // server answers a document read with 404 Not Found: it serves no document at that
@@ -72,7 +84,9 @@ var ErrDigestMismatch = errors.New("resolvers: license document does not match i
 // answered and no more: a document a party has yet to publish answers the same
 // way, so whether the absence is final is the caller's decision. Peer of Python
 // DocumentNotFoundError and TypeScript DocumentNotFound.
-var ErrDocumentNotFound = errors.New("resolvers: document not found")
+var ErrDocumentNotFound error = &helpers.RefusalError{
+	Reason: "document_not_found", Err: errors.New("resolvers: document not found"),
+}
 
 // ErrRedirectRefused is returned, wrapped with ErrDirectoryUnavailable, when a key
 // directory answers with a redirect: any 3xx status. A directory answers 200
@@ -83,7 +97,10 @@ var ErrDocumentNotFound = errors.New("resolvers: document not found")
 // list read follows them, and a hop it will not follow is ErrDirectoryUnavailable
 // alone, as is a Location the HTTP client cannot parse. Peer of Python
 // RedirectRefusedError and TypeScript RedirectRefused.
-var ErrRedirectRefused = errors.New("resolvers: a key directory is never fetched through a redirect")
+var ErrRedirectRefused error = &helpers.RefusalError{
+	Reason: "redirect_refused",
+	Err:    errors.New("resolvers: a key directory is never fetched through a redirect"),
+}
 
 // maxDocumentFetch bounds one document read whatever client was injected: a
 // ReadOptions.Client may carry no timeout at all. The manifest resolvers' ceiling.
@@ -283,7 +300,7 @@ func acceptDocument[M proto.Message](kind docKind, f fetchedDocument, msg M) (*D
 		return nil, fmt.Errorf("%w: %s was served with %s, not %q", ErrMediaTypeRefused, f.url, served, kind.mediaType)
 	}
 	if !utf8.Valid(f.body) || !json.Valid(f.body) {
-		return nil, fmt.Errorf("%w: decode %s: not JSON", ErrDirectoryUnavailable, f.url)
+		return nil, documentUnavailable(fmt.Errorf("%w: decode %s: not JSON", ErrDirectoryUnavailable, f.url))
 	}
 	if kind.versionGate {
 		var probe struct {

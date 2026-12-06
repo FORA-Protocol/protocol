@@ -44,11 +44,15 @@ type connectErrorVector struct {
 	// property of the CallError one tier up. The column gate reads top-level keys, so
 	// placing it here is also what obliges all three replays to assert it.
 	PeerMessage string `json:"peer_message"`
-	// StrictMalformed is how a client with strict decoding on reads the row: true when
+	// Outcome is "refused:" and what the lenient client reports for the failure
+	// (CallError.ReasonOf): the typed reason when there is one, else the Connect code.
+	Outcome string `json:"outcome"`
+	// MalformedWhenStrict is how a client with strict decoding on reads the row: true when
 	// it refuses the answer as malformed, keeping Code and reporting no detail; false
-	// when it reads the row exactly as the lenient client does. Top-level for the same
-	// reason as PeerMessage: it is a property of the CallError, not of the detail.
-	StrictMalformed bool `json:"strict_malformed"`
+	// when it reads the row exactly as the lenient client does. It records a second reading of
+	// the same answer, so the lenient client's outcome above is not its decision. Top-level for
+	// the same reason as PeerMessage: it is a property of the CallError, not of the detail.
+	MalformedWhenStrict bool `json:"malformed_when_strict"`
 }
 
 // connectErrorExpectation mirrors the error-detail corpus's projection so the two read

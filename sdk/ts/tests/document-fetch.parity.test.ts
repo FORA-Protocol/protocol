@@ -13,11 +13,12 @@
 // server chose.
 import { describe } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/document-fetch-vectors.json";
-import { DirectoryUnavailable, DocumentNotFound, RedirectRefused, UnknownKey } from "../resolvers/errors.ts";
+import { DirectoryUnavailable, UnknownKey } from "../resolvers/errors.ts";
 import { fetchDocument } from "../resolvers/fetch.ts";
 import { Answer } from "./harness/answers.ts";
 import { rejection } from "./harness/client.ts";
 import type { OwnClient } from "./harness/clients.ts";
+import { ACCEPTED, refusalOutcome } from "./harness/corpus.ts";
 import type { Peer } from "./harness/peers.ts";
 import { expect, test } from "./harness/test.ts";
 
@@ -26,7 +27,8 @@ type DocumentFetchVector = {
 	read: string;
 	status: number;
 	location: string;
-	verdict: string;
+	/** accepted, or refused:<token>. */
+	outcome: string;
 };
 const vectors = (vectorsFile as { vectors: DocumentFetchVector[] }).vectors;
 
@@ -42,27 +44,20 @@ function read(v: DocumentFetchVector, peer: Peer, own: OwnClient): Promise<unkno
 
 describe("document-fetch corpus", () => {
 	test("carries a control for each read", () => {
-		const reads = new Set(vectors.filter((v) => v.verdict === "ok").map((v) => v.read));
+		const reads = new Set(vectors.filter((v) => v.outcome === ACCEPTED).map((v) => v.read));
 		expect([...reads].sort()).toEqual(["document", "key_directory"]);
 	});
 
 	test.for(vectors.map((v) => [v.name, v] as const))("%s", async ([_name, v], { peer, ownClient }) => {
 		const failure = await read(v, peer, ownClient(peer));
 		expect(peer.requests.length, "the read reached the peer").toBeGreaterThan(0);
-		if (v.verdict === "ok") {
+		expect(refusalOutcome(failure)).toBe(v.outcome);
+		if (v.outcome === ACCEPTED) {
 			expect(failure).toBeUndefined();
 			return;
 		}
 		expect(failure).toBeInstanceOf(DirectoryUnavailable);
 		expect(failure).not.toBeInstanceOf(UnknownKey);
-		// Specific before generic: both subclasses are DirectoryUnavailable too.
-		const got =
-			failure instanceof RedirectRefused
-				? "redirect_refused"
-				: failure instanceof DocumentNotFound
-					? "not_found"
-					: "unavailable";
-		expect(got).toBe(v.verdict);
 		if (v.location !== "") expect((failure as Error).message).not.toContain(v.location);
 	});
 });

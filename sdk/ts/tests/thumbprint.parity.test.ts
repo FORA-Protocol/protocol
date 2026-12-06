@@ -13,10 +13,11 @@
 import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/thumbprint-vectors.json";
 import { thumbprint } from "../src/thumbprint.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
 import { expect, test } from "./harness/test.ts";
 
-type ThumbVector = { public_key_b64url: string; thumbprint: string };
+type ThumbVector = { outcome: string; public_key_b64url: string; thumbprint: string };
 type ThumbVectorsFile = { vectors: ThumbVector[] };
 
 describe("sdk/ts thumbprint matches the sdk/go oracle vectors", () => {
@@ -31,6 +32,7 @@ describe("sdk/ts thumbprint matches the sdk/go oracle vectors", () => {
 			const pub = b64urlToBytes(v.public_key_b64url);
 			expect(pub.length).toBe(32);
 			const got = await thumbprint(pub);
+			expect(v.outcome).toBe(ACCEPTED);
 			expect(got).toBe(v.thumbprint);
 		});
 	}

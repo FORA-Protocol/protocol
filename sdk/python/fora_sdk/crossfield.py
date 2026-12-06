@@ -35,6 +35,7 @@ from wire.models import (
 )
 
 from .money import check_metered_estimate, check_offer_terms_unpriced
+from .refusal import RefusalError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -338,6 +339,16 @@ def cross_field_rule_ids(message: str, json: Any) -> list[str]:
         raise ValueError(msg)
     o = _as_obj(json)
     return fn(o) if o is not None else []
+
+
+def check_cross_field(message: str, json: Any) -> None:
+    """Return when ``json`` breaks no cross-field rule of ``message``; otherwise raise a
+    :class:`~fora_sdk.RefusalError` with the token ``validation_failed`` that names the
+    rules. :func:`cross_field_rule_ids` returns the same rules without raising."""
+    ids = cross_field_rule_ids(message, json)
+    if ids:
+        msg = f"{message} breaks the cross-field rule(s) {', '.join(ids)}"
+        raise RefusalError("validation_failed", msg)
 
 
 # ---- composed models (generated field-level + cross-field refinements) -----

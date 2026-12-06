@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
-
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 func buildBasicVectors(t *testing.T) []activeKeyVector {
@@ -154,9 +152,6 @@ func buildJWKAlgVectors(t *testing.T) []activeKeyVector {
 			keys:  []kb{withAlg("alg-absent", "")},
 			want:  0,
 		}),
-	}
-	for i := range out {
-		out[i].Outcome = vectorio.Outcome("")
 	}
 	return out
 }

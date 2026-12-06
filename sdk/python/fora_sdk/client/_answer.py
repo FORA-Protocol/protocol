@@ -110,7 +110,8 @@ def _refuse_redirect(op: str, status: int, headers: Mapping[str, str] | None = N
         raise CallError(
             CallErrorKind.UNREACHABLE,
             op,
-            CallErrorFields(status=status, headers=headers),
+            # The Connect code the Go client reports for the same answer.
+            CallErrorFields(status=status, reason="unavailable", headers=headers),
             cause="peer answered with a redirect, which this client does not follow",
         )
 
@@ -202,8 +203,12 @@ def _parse_json(op: str, status: int, body: str, headers: Mapping[str, str] | No
                 CallErrorFields(status=status, reason=code, code=code, headers=headers),
                 cause=exc,
             ) from exc
+        # The Connect code the Go client reports for a 2xx answer it cannot read.
         raise CallError(
-            CallErrorKind.MALFORMED, op, CallErrorFields(status=status, headers=headers), cause=exc
+            CallErrorKind.MALFORMED,
+            op,
+            CallErrorFields(status=status, reason="unknown", headers=headers),
+            cause=exc,
         ) from exc
 
 

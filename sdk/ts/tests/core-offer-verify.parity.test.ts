@@ -29,6 +29,7 @@
 import { describe } from "vitest";
 import offerVerifyVectors from "../../go/helpers/testdata/offer-verify-vectors.json";
 import { createVerifier } from "../core/verifier.ts";
+import { ACCEPTED, outcomeOf } from "./harness/corpus.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
 import { expect, test } from "./harness/test.ts";
 
@@ -42,7 +43,7 @@ type OfferVerifyVector = {
 	exchange_pub_b64url: string; // raw 32-byte Ed25519 offer-signing public key
 	offer_json: unknown; // canonical proto-JSON of the Offer (incl. signature+alg)
 	now_unix: number; // clock the Verifier's freshness gate is pinned to
-	expected_verified: boolean; // true → lands in Verified, false → Rejected
+	outcome: string; // accepted → lands in Verified; refused:<token> → Rejected with that token
 };
 
 describe("sdk/ts/core Verifier offer-verify matches the shared JCS oracle matrix", () => {
@@ -97,7 +98,7 @@ describe("sdk/ts/core Verifier offer-verify matches the shared JCS oracle matrix
 	});
 
 	for (const v of vectors.vectors) {
-		test(`${v.name} -> verified=${v.expected_verified}`, async ({ clock }) => {
+		test(`${v.name} -> ${v.outcome}`, async ({ clock }) => {
 			const exchangePub = b64urlToBytes(v.exchange_pub_b64url);
 			// Strict mode (fail-closed default): resolver knows exactly this exchange's
 			// offer-signing key; the Verifier reproduces JCS(protojson(offer)) and
@@ -107,13 +108,13 @@ describe("sdk/ts/core Verifier offer-verify matches the shared JCS oracle matrix
 				now: clock(v.now_unix * 1000).now,
 			});
 			const result = await verifier.sort([v.offer_json]);
-			if (v.expected_verified) {
+			if (v.outcome === ACCEPTED) {
 				expect(result.verified).toHaveLength(1);
 				expect(result.rejected).toHaveLength(0);
 			} else {
 				expect(result.verified).toHaveLength(0);
 				expect(result.rejected).toHaveLength(1);
-				expect(result.rejected[0]?.reason).toBeTruthy();
+				expect(outcomeOf(false, result.rejected[0]?.token)).toBe(v.outcome);
 			}
 		});
 	}

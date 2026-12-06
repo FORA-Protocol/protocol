@@ -93,6 +93,8 @@ export function decodeResponse(op: string, response: UnaryResponse, strict = fal
 			op,
 			status: response.status,
 			headers: response.headers,
+			// The Connect code the Go client reports for the same answer.
+			reason: "unavailable",
 			cause: new Error("peer answered with a redirect, which this client does not follow"),
 		});
 	}
@@ -152,6 +154,8 @@ function parseJSON(op: string, response: UnaryResponse): unknown {
 			op,
 			status: response.status,
 			headers: response.headers,
+			// The Connect code the Go client reports for a 2xx answer it cannot read.
+			reason: "unknown",
 			cause,
 		});
 	}

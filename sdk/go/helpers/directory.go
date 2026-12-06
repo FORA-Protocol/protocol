@@ -23,7 +23,10 @@ import (
 
 // ErrDirectoryResponseUnsigned signals a key directory whose response carries no
 // valid signature by a key the caller needs: none at all, or none by that key.
-var ErrDirectoryResponseUnsigned = errors.New("helpers: key directory response is not signed by the key")
+var ErrDirectoryResponseUnsigned error = &RefusalError{
+	Reason: "unsigned",
+	Err:    errors.New("helpers: key directory response is not signed by the key"),
+}
 
 // directoryResponseCovered is the covered set of a directory response signature,
 // in the order a FORA signer emits it.

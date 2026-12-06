@@ -39,6 +39,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
@@ -77,11 +78,10 @@ type activeKeyVector struct {
 	ExpectedIndex    int      `json:"expected_index"`     // -1 = no key qualifies
 	ExpectedPub      string   `json:"expected_pub"`       // base64url raw pub; "" when none
 	ExpectedNotAfter string   `json:"expected_not_after"` // RFC3339; "" when none
-	// Outcome is "accepted" when a key is selected. Only the JWK alg rows carry it:
-	// they were added after the corpus contract, which holds a row added to a list
-	// to the outcome format, and the list's older rows move to it with the whole
-	// list.
-	Outcome string `json:"outcome,omitempty"`
+	// Outcome is always "accepted": a selection answers which key, if any, qualifies, and
+	// ExpectedIndex says which (-1: none). Go reports "none" as an error return and the other
+	// two SDKs as an absent key; none of them refuses the directory.
+	Outcome string `json:"outcome"`
 }
 
 // activeKeyCorpus is the whole served-doc + verdicts corpus.
@@ -222,6 +222,7 @@ func buildVector(t *testing.T, c activeKeyCase) activeKeyVector {
 		t.Fatalf("%s: oracle selected index %d, vector was built for %d", c.label, gotIndex, c.want)
 	}
 	return activeKeyVector{
+		Outcome:          vectorio.Accepted,
 		Label:            c.label,
 		Note:             c.note,
 		MaxScan:          c.maxScan,

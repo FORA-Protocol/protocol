@@ -145,6 +145,21 @@ func edgeCase(
 	return mkCase(id, short, m.Interface(), false, ids)
 }
 
+// CrossFieldCase is one cross-field mutant of crossfield.json: a message that breaks the
+// message-level rules in Rules, so the contract refuses it (Outcome "refused:validation_failed").
+type CrossFieldCase struct {
+	ID      string          `json:"id"`
+	Message string          `json:"message"` // short proto message name (== generated class/schema name)
+	Outcome string          `json:"outcome"`
+	Rules   []string        `json:"rules"`
+	JSON    json.RawMessage `json:"json"`
+}
+
+func mkCrossFieldCase(id, short string, m proto.Message, ids []string) CrossFieldCase {
+	c := mkCase(id, short, m, false, ids)
+	return CrossFieldCase{ID: c.ID, Message: c.Message, Outcome: "refused:validation_failed", Rules: c.Rules, JSON: c.JSON}
+}
+
 func mkCase(id, short string, m proto.Message, valid bool, ids []string) Case {
 	b, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(m)
 	must(err)

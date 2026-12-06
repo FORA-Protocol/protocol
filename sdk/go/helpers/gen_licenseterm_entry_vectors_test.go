@@ -6,6 +6,7 @@ import (
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
@@ -319,7 +320,7 @@ func ltEmitEntry(t *testing.T, celIDs map[string]bool, c entryCase, render ltRen
 		t.Fatalf("%s: ValidateResourceEntry modified its input", c.name)
 	}
 	v := ltEntryVector{
-		Name: c.name, Entry: before, OK: verdict.OK(),
+		Name: c.name, Entry: before, Outcome: vectorio.Outcome(verdict.Reason()),
 		CrossFieldRules: []string{}, TermRules: []ltFinding{}, Warnings: ltWarningsOf(verdict.Warnings),
 	}
 	for _, viol := range verdict.Violations {
@@ -329,7 +330,7 @@ func ltEmitEntry(t *testing.T, celIDs map[string]bool, c entryCase, render ltRen
 		case celIDs[viol.Rule]:
 			v.CrossFieldRules = append(v.CrossFieldRules, viol.Rule)
 		default:
-			v.Structural = true
+			v.StructuralViolation = true
 		}
 	}
 	return v

@@ -15,17 +15,20 @@ RED now purely because ``fora_sdk.idempotency`` does not exist yet.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, row_refusal
+
+if TYPE_CHECKING:
+    from harness.refusals import RefusedMatcher
 
 # RED: sdk/python/fora_sdk/idempotency.py does not exist yet (TDD red).
 from fora_sdk.idempotency import validate_idempotency_key
 
 _VECTORS = load_json(GO_TESTDATA / "idempotency-validate-vectors.json")["vectors"]
-_VALID = [v for v in _VECTORS if v["valid"]]
-_INVALID = [v for v in _VECTORS if not v["valid"]]
+_VALID = [v for v in _VECTORS if v["outcome"] == ACCEPTED]
+_INVALID = [v for v in _VECTORS if v["outcome"] != ACCEPTED]
 
 
 def test_idempotency_validate_vector_set_nonempty() -> None:
@@ -40,6 +43,6 @@ def test_validate_accepts_valid_key(vector: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize("vector", _INVALID, ids=[v["name"] for v in _INVALID])
-def test_validate_rejects_empty_key(vector: dict[str, Any]) -> None:
-    with pytest.raises(ValueError):
+def test_validate_rejects_empty_key(vector: dict[str, Any], refused: RefusedMatcher) -> None:
+    with refused(row_refusal(vector), error=ValueError):
         validate_idempotency_key(vector["key"])

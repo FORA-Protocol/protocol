@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.answers import Answer
-from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_CONNECT_TESTDATA, load_json
 from harness.exchange import EXCHANGE_HOST, signed_offer, verified_offer
 from harness.verbs import sample_push, verb_answer
 
@@ -163,3 +163,4 @@ def test_the_verb_addresses_the_same_rpc_and_stamps_the_same_envelope(
         "the caller's own idempotency key was not carried; discarding it turns each of "
         "their retries into a second action"
     )
+    assert vector["outcome"] == ACCEPTED

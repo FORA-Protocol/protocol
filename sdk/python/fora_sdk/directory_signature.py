@@ -35,6 +35,7 @@ from ._sigbase import (
     parse_all_signatures,
     signature_input_inner,
 )
+from .refusal import TokenRefusalError
 from .thumbprint import thumbprint
 from .wba import SignatureLifetimeError
 from .wire import DirectoryResponseTag
@@ -48,15 +49,19 @@ _COVERED = (component("@authority", req=True), component("content-digest"))
 _MAX_FUTURE_SKEW_SEC = 300
 
 
-class DirectoryResponseUnsignedError(ValueError):
+class DirectoryResponseUnsignedError(TokenRefusalError, ValueError):
     """A key directory response carrying no response signature at all: no
     Content-Digest, or no Signature-Input / Signature (Go
     ``ErrDirectoryResponseUnsigned``)."""
 
+    fixed_reason = "unsigned"
 
-class DirectoryResponseDigestError(ValueError):
+
+class DirectoryResponseDigestError(TokenRefusalError, ValueError):
     """A key directory response whose Content-Digest does not match its body, so no
     signature over it can be checked (Go ``ErrDigestMismatch``)."""
+
+    fixed_reason = "digest_mismatch"
 
 
 @dataclass(frozen=True)

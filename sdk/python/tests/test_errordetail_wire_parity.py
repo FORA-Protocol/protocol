@@ -17,7 +17,7 @@ import base64
 from typing import Any
 
 import pytest
-from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_CONNECT_TESTDATA, load_json
 
 from fora_sdk._errordetail_wire import (
     ENUMS,
@@ -71,6 +71,7 @@ def test_value_decodes_to_the_oracle_detail(vector: dict[str, Any]) -> None:
     detail = error_detail_from({"details": [{"type": ERROR_DETAIL_TYPE, "value": vector["value"]}]})
     assert detail is not None, vector["name"]
     assert to_wire(detail) == vector["detail"]
+    assert vector["outcome"] == ACCEPTED
 
 
 def test_vector_set_is_nonempty() -> None:

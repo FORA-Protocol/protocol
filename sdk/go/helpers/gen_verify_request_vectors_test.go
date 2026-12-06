@@ -35,7 +35,7 @@ func (f negFixture) vector(name string, now int64) verifyRequestNegVector {
 // buildVerifyRequestNegVectors emits the SINGLE-SIG negative-verify corpus the
 // TS/py server-verify suites consume. Each case is a real signature, made by the
 // Go signer or by hand for a form the signer refuses, then mutated, and each
-// recorded expected_reason and expected_accept_signature is taken from the REAL Go
+// recorded outcome and expected_accept_signature is taken from the REAL Go
 // verify path, never hand-authored.
 func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 	t.Helper()
@@ -46,12 +46,10 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 	// Derive the expectations from the REAL Go verify path — never hand-author them.
 	for i := range out {
 		assertExtraHeaderSpelling(t, out[i].Name, out[i].ExtraHeaders)
-		out[i].ExpectedReason, out[i].ExpectedAcceptSignature, _ = oracleNegOutcome(t, out[i])
-		if out[i].ExpectedReason == "" {
+		reason, accept, _ := oracleNegOutcome(t, out[i])
+		out[i].Outcome, out[i].ExpectedAcceptSignature = vectorio.Outcome(reason), accept
+		if reason == "" {
 			t.Fatalf("neg vector %s: the oracle accepted it", out[i].Name)
-		}
-		if out[i].statesOutcome {
-			out[i].Outcome = vectorio.Outcome(out[i].ExpectedReason)
 		}
 	}
 	return out
@@ -65,7 +63,6 @@ func (f negFixture) lifetime() []verifyRequestNegVector {
 	over := f.vectorFrom(signNegByHand(f.t, f.seed, negMember, func(p *sigParams) {
 		p.Expires = p.Created + int64(MaxAcceptedSignatureLifetime/time.Second) + 1
 	}), "neg_lifetime_over_ceiling", negFreshNow)
-	over.statesOutcome = true
 	return []verifyRequestNegVector{over}
 }
 
@@ -194,13 +191,13 @@ func (f negFixture) unsignedAndAlg() []verifyRequestNegVector {
 // other Web Bot Auth signers send them: the legacy String Signature-Agent on a
 // single-signature request, a member key that differs from the label, no nonce, a
 // foreign parameter order, and no alg. Same shape as the negative corpus, with
-// expected_reason "".
+// outcome "accepted".
 func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 	t.Helper()
 	seed := fixedSeed(0x77)
 	pubB64 := seedPublicB64(seed)
 	mk := func(name string, r negRequest) verifyRequestNegVector {
-		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, negFreshNow)}
+		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, negFreshNow), Outcome: vectorio.Accepted}
 	}
 	out := []verifyRequestNegVector{
 		mk("accept_signed_by_the_sdk", signNegBase(t, seed)),
@@ -233,9 +230,6 @@ func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 			t.Fatalf("accept vector %s: the oracle refused it: %q", out[i].Name, reason)
 		}
 		out[i].ExpectedSignatureAgent = dir
-		if out[i].Name == "accept_lifetime_at_ceiling" {
-			out[i].Outcome = vectorio.Accepted
-		}
 	}
 	return out
 }
@@ -327,9 +321,9 @@ func verifyNegVectorOutcome(t *testing.T, v verifyRequestNegVector) {
 		}
 	}
 	reason, accept, dir := verifyNegOutcome(t, v, resolverPub, seen)
-	if reason != v.ExpectedReason || accept != v.ExpectedAcceptSignature || dir != v.ExpectedSignatureAgent {
+	if vectorio.Outcome(reason) != v.Outcome || accept != v.ExpectedAcceptSignature || dir != v.ExpectedSignatureAgent {
 		t.Fatalf("vector %s: oracle (%q, %q, %q), recorded (%q, %q, %q)", v.Name,
-			reason, accept, dir, v.ExpectedReason, v.ExpectedAcceptSignature, v.ExpectedSignatureAgent)
+			vectorio.Outcome(reason), accept, dir, v.Outcome, v.ExpectedAcceptSignature, v.ExpectedSignatureAgent)
 	}
 }
 

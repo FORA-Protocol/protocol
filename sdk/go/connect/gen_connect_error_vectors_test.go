@@ -41,7 +41,7 @@ package connect_test
 // whose `debug` must still not be read in its place. Go reads only `value`, so its
 // replay of the derived rows is the same real round trip as for the captured ones.
 //
-// Every row also records how a STRICT client reads it (strict_malformed). Strict decoding
+// Every row also records how a STRICT client reads it (malformed_when_strict). Strict decoding
 // checks the envelope itself — only the members code, message and details, a known
 // Connect code, well-formed details — and every ErrorDetail it carries, binary value and
 // debug projection alike, against the strict ErrorDetail schema and its rules. A row it
@@ -187,7 +187,7 @@ func TestGenerateConnectErrorVectors(t *testing.T) {
 			"protojson codec at default options, which no server codec replaces — read only " +
 			"when value is absent. Rows named *.value_only, value_wins_over_debug, " +
 			"undecodable_value_skipped, envelope_unknown_member and debug_projection_unknown_field " +
-			"are derived by editing a captured envelope. strict_malformed is how a client with " +
+			"are derived by editing a captured envelope. malformed_when_strict is how a client with " +
 			"strict decoding on reads the row: refused as malformed with the code kept and no " +
 			"detail, or read exactly as the lenient client reads it.",
 		"vectors": buildConnectErrorVectors(t),
@@ -200,15 +200,16 @@ func buildConnectErrorVectors(t *testing.T) []connectErrorVector {
 	cases := connectErrorCases()
 	captured := make([]connectErrorVector, 0, len(cases))
 	for _, c := range cases {
-		status, envelope, peerMessage := captureEnvelope(t, c)
+		status, envelope, peerMessage, reason := captureEnvelope(t, c)
 		captured = append(captured, connectErrorVector{
-			Name:            c.name,
-			Code:            c.code.String(),
-			HTTPStatus:      status,
-			Envelope:        envelope,
-			Expect:          expectationOf(c.detail),
-			PeerMessage:     peerMessage,
-			StrictMalformed: c.strictMalformed,
+			Name:                c.name,
+			Code:                c.code.String(),
+			HTTPStatus:          status,
+			Envelope:            envelope,
+			Expect:              expectationOf(c.detail),
+			PeerMessage:         peerMessage,
+			Outcome:             vectorio.Outcome(reason),
+			MalformedWhenStrict: c.strictMalformed,
 		})
 	}
 	return append(captured, derivedConnectErrorVectors(t, captured)...)
@@ -248,7 +249,7 @@ func derivedConnectErrorVectors(t *testing.T, captured []connectErrorVector) []c
 	skipped.Envelope = editDetails(t, denial.Envelope, func(d map[string]any) { d["value"] = "aWdub3JlZA" })
 	skipped.Expect = connectErrorExpectation{}
 	skipped.PeerMessage = ""
-	skipped.StrictMalformed = true
+	skipped.MalformedWhenStrict = true
 	out = append(out, skipped)
 
 	// A member the Connect protocol does not define, at the envelope's top level. A
@@ -256,7 +257,7 @@ func derivedConnectErrorVectors(t *testing.T, captured []connectErrorVector) []c
 	member := denial
 	member.Name = "envelope_unknown_member"
 	member.Envelope = editEnvelope(t, denial.Envelope, func(e map[string]any) { e["retryable"] = true })
-	member.StrictMalformed = true
+	member.MalformedWhenStrict = true
 	out = append(out, member)
 
 	// A field ErrorDetail does not define, in the debug projection beside an intact value.
@@ -268,7 +269,7 @@ func derivedConnectErrorVectors(t *testing.T, captured []connectErrorVector) []c
 		projection, _ := d["debug"].(map[string]any)
 		projection["severity"] = "high"
 	})
-	debug.StrictMalformed = true
+	debug.MalformedWhenStrict = true
 	out = append(out, debug)
 	return out
 }

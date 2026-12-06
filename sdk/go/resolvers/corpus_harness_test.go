@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
@@ -61,4 +62,18 @@ func reservedRows(t *testing.T) []reservedRow {
 		t.Fatal("the address corpus has no reserved row; the replay would assert nothing")
 	}
 	return out
+}
+
+// RefusalBeforeDial is the reason token of a refusal that stopped a request before it was
+// dialled, "" for a call that dialled, whatever it then failed with. The verdict a document
+// read reaches on what the peer answered (not found, unavailable, the wrong media type, a
+// digest that does not match) carries a token too, but only after a dial.
+func RefusalBeforeDial(err error) string {
+	switch reason := helpers.RefusalReason(err); reason {
+	case "document_not_found", "document_unavailable", "media_type_refused", "digest_mismatch",
+		"endpoint_refused", "unsupported_manifest_version", "strict_violation":
+		return ""
+	default:
+		return reason
+	}
 }

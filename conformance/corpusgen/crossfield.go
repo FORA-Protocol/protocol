@@ -31,7 +31,7 @@ func writeCrossField(v protovalidate.Validator) {
 		mutants = append(mutants, group...)
 	}
 
-	cases := make([]Case, 0, len(mutants))
+	cases := make([]CrossFieldCase, 0, len(mutants))
 	for _, mt := range mutants {
 		verr := v.Validate(mt.msg)
 		if verr == nil {
@@ -42,7 +42,7 @@ func writeCrossField(v protovalidate.Validator) {
 			die("cross-field mutant %s expected rule %q, got %v", mt.id, mt.want, ids)
 		}
 		short := string(mt.msg.ProtoReflect().Descriptor().Name())
-		cases = append(cases, mkCase(mt.id, short, mt.msg, false, ids))
+		cases = append(cases, mkCrossFieldCase(mt.id, short, mt.msg, ids))
 	}
 	sort.Slice(cases, func(i, j int) bool { return cases[i].ID < cases[j].ID })
 	must(genio.WriteJSON("conformance/corpus/crossfield.json", cases))

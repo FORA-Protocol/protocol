@@ -21,8 +21,9 @@ type documentFetchVector struct {
 	Status int `json:"status"`
 	// The Location it answered with, "" when it sent none.
 	Location string `json:"location"`
-	// What the read reports: ok, not_found, redirect_refused or unavailable.
-	Verdict string `json:"verdict"`
+	// What the read reports: "accepted", or "refused:" and document_not_found,
+	// redirect_refused or document_unavailable.
+	Outcome string `json:"outcome"`
 }
 
 // readDocumentAnswer serves v's answer and reads it as v's read does, through the

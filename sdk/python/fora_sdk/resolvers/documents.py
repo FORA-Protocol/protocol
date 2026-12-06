@@ -52,6 +52,7 @@ from wire.models import KeyRevocationList, License, WBAFile, WellKnownManifest
 from fora_sdk._deprecation import deprecated_arguments
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.hosts import is_bare_host
+from fora_sdk.refusal import RefusalError
 from fora_sdk.resolvers._directory_keys import signed_directory_keys
 from fora_sdk.resolvers._fetch import Fetched, fetch_document
 from fora_sdk.resolvers._http import guarded_client
@@ -247,13 +248,14 @@ def accept(kind: _Kind[M], fetched: Fetched) -> Document[M]:
         )
     try:
         payload = json.loads(fetched.body.decode("utf-8"))
-    except ValueError as exc:
-        raise DirectoryUnavailableError(f"decode {fetched.url}") from exc
+    except ValueError:
+        detail = f"decode {fetched.url}"
+        raise DirectoryUnavailableError(detail) from RefusalError("document_unavailable", detail)
     if kind.version_gate:
         ver = payload.get("ver") if isinstance(payload, dict) else None
         refusal = manifest_version_refusal(ver)
         if refusal is not None:
-            raise ManifestVersionRefusedError(refusal)
+            raise ManifestVersionRefusedError(str(refusal)) from refusal
     check_strict(kind.message_name, payload)
     try:
         message = kind.model.model_validate_json(fetched.body)

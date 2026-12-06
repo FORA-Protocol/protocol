@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from harness.answers import Answer
 from harness.clients import FixedRequirements
-from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.corpus import GO_CONNECT_TESTDATA, load_json, outcome_of
 from harness.exchange import EXCHANGE_HOST
 from harness.replay import assert_recorded_reason
 
@@ -74,6 +74,7 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
 
     err = caught.value
     assert err.kind is CallErrorKind.MALFORMED
+    assert outcome_of(False, err.reason_of()) == vector["outcome"]
     _assert_recorded_detail(err, vector)
     assert err.detail is not None
     failure = err.detail.registration_failure
@@ -96,6 +97,7 @@ def test_the_content_leg_detail_matches_the_oracle(
     # The raw token reaches the caller either way; only the typed reason is at stake, so a
     # row that records none must still carry the refusal.
     assert err.reason_of() == token
+    assert outcome_of(False, err.reason_of()) == vector["outcome"]
 
     if vector["reason_field"] == "":
         # The protocol records no reason for this token, or records two and so cannot say

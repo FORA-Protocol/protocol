@@ -82,6 +82,8 @@ function setMember(target: Node, name: string, value: unknown): void {
 export class StrictViolation extends Error {
 	/** The fully-qualified name of the message the payload was checked as. */
 	readonly messageName: string;
+	/** The shared reason token (sdk/parity/reasons.json) this error reports. */
+	readonly reasonToken = "strict_violation";
 	/** Why it was refused: the location and the schema's complaint, or the cross-field
 	 * rules it breaks. */
 	readonly violation: string;

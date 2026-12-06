@@ -24,6 +24,7 @@
 // shared vectors at sdk/go/helpers/testdata/audience-vectors.json.
 
 import { anchoredParsed, parseRef } from "./host-ref.ts";
+import { RefusalError } from "./refusal.ts";
 
 /**
  * bareDomainPattern is the wire shape of a domain-valued field: a bare domain
@@ -117,7 +118,10 @@ export type AudienceVerdict = "no_verdict" | "accepted" | "empty" | "malformed" 
  */
 export function checkAudience(self: string, ...claimed: string[]): AudienceVerdict {
 	if (!isBareDomain(self)) {
-		throw new Error(`hosts: configured Exchange identity is not a bare domain: ${JSON.stringify(self)}`);
+		throw new RefusalError(
+			"invalid_identity",
+			`hosts: configured Exchange identity is not a bare domain: ${JSON.stringify(self)}`,
+		);
 	}
 	if (claimed.length === 0) {
 		return "empty";

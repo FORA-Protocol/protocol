@@ -40,6 +40,8 @@ type scopesNormalizeVector struct {
 	Name       string   `json:"name"`
 	Input      []string `json:"input"`
 	Normalized []string `json:"normalized"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // scopesSubsetVector is one ScopesSubset case: whether every scope in sub is
@@ -51,23 +53,25 @@ type scopesSubsetVector struct {
 	Sub      []string `json:"sub"`
 	Super    []string `json:"super"`
 	Expected bool     `json:"expected"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // moneyVector is one CanonicalizeMoney case: an input wire string, the canonical
-// form the REAL face returns (empty when invalid), and whether it is valid.
+// form the REAL face returns (empty when invalid), and and its outcome.
 type moneyVector struct {
 	Name      string `json:"name"`
 	Input     string `json:"input"`
 	Canonical string `json:"canonical"`
-	Valid     bool   `json:"valid"`
+	Outcome   string `json:"outcome"`
 }
 
 // idempotencyValidateVector is one ValidateIdempotencyKey case: a key and
 // whether the REAL face accepts it (only rule: non-empty).
 type idempotencyValidateVector struct {
-	Name  string `json:"name"`
-	Key   string `json:"key"`
-	Valid bool   `json:"valid"`
+	Name    string `json:"name"`
+	Key     string `json:"key"`
+	Outcome string `json:"outcome"`
 }
 
 // hashURLVector is one HashURL case: a signed-URL string and the hex-encoded
@@ -85,6 +89,8 @@ type hashURLVector struct {
 type wireConstantVector struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // buildScopesNormalizeVectors emits the NormalizeScopes corpus, deriving every
@@ -111,6 +117,7 @@ func buildScopesNormalizeVectors() []scopesNormalizeVector {
 			Name:       in.name,
 			Input:      in.input,
 			Normalized: NormalizeScopes(in.input), // REAL face
+			Outcome:    vectorio.Accepted,
 		})
 	}
 	return out
@@ -148,6 +155,7 @@ func buildScopesSubsetVectors() []scopesSubsetVector {
 			Sub:      c.sub,
 			Super:    c.super,
 			Expected: ScopesSubset(c.sub, c.super), // REAL face
+			Outcome:  vectorio.Accepted,
 		})
 	}
 	return out
@@ -190,14 +198,20 @@ func buildMoneyVectors() []moneyVector {
 			// bug — surface it loudly rather than emit a wrong golden.
 			panic("buildMoneyVectors: expected valid but face rejected " + v.input + ": " + err.Error())
 		}
-		out = append(out, moneyVector{Name: v.name, Input: v.input, Canonical: canonical, Valid: true})
+		out = append(out, moneyVector{Name: v.name, Input: v.input, Canonical: canonical, Outcome: vectorio.Accepted})
 	}
 	for _, v := range invalid {
 		canonical, err := CanonicalizeMoney(v.input) // REAL face
 		if err == nil {
 			panic("buildMoneyVectors: expected invalid but face accepted " + v.input + " → " + canonical)
 		}
-		out = append(out, moneyVector{Name: v.name, Input: v.input, Canonical: "", Valid: false})
+		if RefusalReason(err) == "" {
+			panic("buildMoneyVectors: the face refused " + v.input + " without a reason token: " + err.Error())
+		}
+		out = append(
+			out,
+			moneyVector{Name: v.name, Input: v.input, Canonical: "", Outcome: vectorio.Outcome(RefusalReason(err))},
+		)
 	}
 	return out
 }
@@ -214,10 +228,13 @@ func buildIdempotencyValidateVectors() []idempotencyValidateVector {
 	}
 	out := make([]idempotencyValidateVector, 0, len(keys))
 	for _, k := range keys {
+		if err := ValidateIdempotencyKey(k.key); err != nil && RefusalReason(err) == "" {
+			panic("buildIdempotencyValidateVectors: the face refused a key without a reason token: " + err.Error())
+		}
 		out = append(out, idempotencyValidateVector{
-			Name:  k.name,
-			Key:   k.key,
-			Valid: ValidateIdempotencyKey(k.key) == nil, // REAL face
+			Name:    k.name,
+			Key:     k.key,
+			Outcome: vectorio.Outcome(RefusalReason(ValidateIdempotencyKey(k.key))), // REAL face
 		})
 	}
 	return out
@@ -265,23 +282,23 @@ func buildHashURLVectors(t *testing.T) []hashURLVector {
 // discovery lives.
 func buildWireConstantsVectors() []wireConstantVector {
 	return []wireConstantVector{
-		{"ContentTypeProto", ContentTypeProto},
-		{"ContentTypeJSON", ContentTypeJSON},
-		{"ConnectProtocolVersionHeader", ConnectProtocolVersionHeader},
-		{"ConnectProtocolVersion", ConnectProtocolVersion},
-		{"ProtocolVersion", ProtocolVersion},
-		{"WellKnownManifestVersion", WellKnownManifestVersion},
-		{"RequestIDHeader", RequestIDHeader},
-		{"SignatureAgentHeader", SignatureAgentHeader},
-		{"AgentKeyHeader", AgentKeyHeader},
-		{"WellKnownPath", WellKnownPath},
-		{"ContentRulesHeader", ContentRulesHeader},
-		{"ExchangeHeader", ExchangeHeader},
-		{"WBATag", WBATag},
-		{"DirectoryResponseTag", DirectoryResponseTag},
-		{"AcceptSignatureHeader", AcceptSignatureHeader},
-		{"AcceptSignature", AcceptSignature(false)},
-		{"AcceptSignatureWithEntitlement", AcceptSignature(true)},
+		{"ContentTypeProto", ContentTypeProto, vectorio.Accepted},
+		{"ContentTypeJSON", ContentTypeJSON, vectorio.Accepted},
+		{"ConnectProtocolVersionHeader", ConnectProtocolVersionHeader, vectorio.Accepted},
+		{"ConnectProtocolVersion", ConnectProtocolVersion, vectorio.Accepted},
+		{"ProtocolVersion", ProtocolVersion, vectorio.Accepted},
+		{"WellKnownManifestVersion", WellKnownManifestVersion, vectorio.Accepted},
+		{"RequestIDHeader", RequestIDHeader, vectorio.Accepted},
+		{"SignatureAgentHeader", SignatureAgentHeader, vectorio.Accepted},
+		{"AgentKeyHeader", AgentKeyHeader, vectorio.Accepted},
+		{"WellKnownPath", WellKnownPath, vectorio.Accepted},
+		{"ContentRulesHeader", ContentRulesHeader, vectorio.Accepted},
+		{"ExchangeHeader", ExchangeHeader, vectorio.Accepted},
+		{"WBATag", WBATag, vectorio.Accepted},
+		{"DirectoryResponseTag", DirectoryResponseTag, vectorio.Accepted},
+		{"AcceptSignatureHeader", AcceptSignatureHeader, vectorio.Accepted},
+		{"AcceptSignature", AcceptSignature(false), vectorio.Accepted},
+		{"AcceptSignatureWithEntitlement", AcceptSignature(true), vectorio.Accepted},
 	}
 }
 

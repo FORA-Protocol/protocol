@@ -31,10 +31,7 @@ import { allowedScheme, blockedAddress, redirectChainRefused } from "../resolver
 import { ACCEPTED, ACCEPTED_ROWS, cases, expectedOutcome, REDIRECT_CHAINS, SCHEME_ROWS } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
-type HostsetVector = { name: string; addrs: string[]; blocked: boolean };
-type HostsetVectorsFile = { vectors: HostsetVector[] };
-
-const hostsetVectors = (hostsetVectorsFile as HostsetVectorsFile).vectors;
+const hostsetVectors = hostsetVectorsFile.vectors;
 
 describe("blockedAddress passes every address the sdk/go ssrf-address-vectors oracle accepts", () => {
 	test("the corpus has an accepted row (guard against vacuous parity)", () => {
@@ -78,10 +75,10 @@ describe("the multi-address any-reserved rule matches the sdk/go ssrf-hostset-ve
 	});
 
 	for (const v of hostsetVectors) {
-		test(`${v.name} (${v.addrs.join(",")}) blocked === ${v.blocked}`, () => {
+		test(`${v.name} (${v.addrs.join(",")}) ${v.outcome}`, () => {
 			// Fail closed if ANY resolved address is reserved — the whole-set verdict the
 			// guarded connector applies before pinning.
-			expect(v.addrs.some((a) => blockedAddress(a))).toBe(v.blocked);
+			expect(v.addrs.some((a) => blockedAddress(a))).toBe(v.outcome !== ACCEPTED);
 		});
 	}
 });

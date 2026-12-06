@@ -19,6 +19,7 @@ import canonicalize from "canonicalize";
 import { utf8Bytes } from "../src/base64url.ts";
 import { hexToBytes } from "../src/hex.ts";
 import { checkMeteredEstimate, checkOfferTermsUnpriced } from "../src/money.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { makeRejected, mintVerified, type OfferGroupResult, type Result } from "./verified-offer.ts";
 import { ed25519Verify } from "./verify-request.ts";
 
@@ -121,11 +122,11 @@ export class Verifier {
 			// caller's own offer can change while the check awaits without changing what
 			// was verified.
 			const held = structuredClone(offer);
-			const reason = await this.check(held);
-			if (reason === undefined) {
+			const refusal = await this.check(held);
+			if (refusal === undefined) {
 				result.verified.push(mintVerified(held));
 			} else {
-				result.rejected.push(makeRejected(offer, reason));
+				result.rejected.push(makeRejected(offer, refusal.reason, refusal.token));
 			}
 		}
 		return result;
@@ -191,23 +192,23 @@ export class Verifier {
 	// to carry no pricing, and require an estimate a metered offer states to be
 	// positive. Any step
 	// failing rejects the offer (fail-closed) — including an unresolvable key.
-	private async check(offer: unknown): Promise<string | undefined> {
-		if (typeof offer !== "object" || offer === null) return "offer is not an object";
+	private async check(offer: unknown): Promise<{ reason: string; token: string } | undefined> {
+		if (typeof offer !== "object" || offer === null) return { reason: "offer is not an object", token: "" };
 		const rec = offer as Record<string, unknown>;
 		const exchange = typeof rec.exchange === "string" ? rec.exchange : "";
 		const found = await this.offerKey(exchange);
-		if ("reason" in found) return found.reason;
+		if ("reason" in found) return { reason: found.reason, token: "" };
 		const pub = found.key;
 
 		const sigHex = typeof rec.signature === "string" ? rec.signature : "";
 		const sig = hexToBytes(sigHex);
-		if (!sig) return "offer signature is not valid hex";
+		if (!sig) return { reason: "offer signature is not valid hex", token: "bad_signature_hex" };
 
 		const payload = canonicalOfferPayload(rec);
 		const valid = await this.verifyEd25519(pub, sig, payload);
-		if (!valid) return "offer signature invalid";
+		if (!valid) return { reason: "offer signature invalid", token: "offer_signature_invalid" };
 
-		if (this.expired(rec)) return "offer expires_at is in the past";
+		if (this.expired(rec)) return { reason: "offer expires_at is in the past", token: "offer_expired" };
 		return termsRefusal(rec);
 	}
 
@@ -227,7 +228,7 @@ export class Verifier {
 }
 
 // termsRefusal is the reason an offer's terms are refused, or undefined when they are fine.
-function termsRefusal(rec: Record<string, unknown>): string | undefined {
+function termsRefusal(rec: Record<string, unknown>): { reason: string; token: string } | undefined {
 	// An offer states its price once, in Offer.pricing; a term carrying a second
 	// copy could disagree with it (fora.proto Offer).
 	// A metered offer may state no estimate, but one it states is positive: a
@@ -236,7 +237,10 @@ function termsRefusal(rec: Record<string, unknown>): string | undefined {
 		try {
 			check(rec);
 		} catch (cause) {
-			return cause instanceof Error ? cause.message : String(cause);
+			return {
+				reason: cause instanceof Error ? cause.message : String(cause),
+				token: refusalReason(cause),
+			};
 		}
 	}
 	return undefined;

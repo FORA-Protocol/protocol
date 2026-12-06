@@ -12,7 +12,7 @@ type hostAnchoredVector struct {
 	Anchor    string `json:"anchor"`
 	Candidate string `json:"candidate"`
 	Anchored  bool   `json:"anchored"`
-	Error     bool   `json:"error"`
+	Outcome   string `json:"outcome"`
 }
 
 type hostAnchoredCase struct {
@@ -60,7 +60,7 @@ func buildHostAnchoredVectors(t *testing.T) []hostAnchoredVector {
 			Anchor:    c.anchor,
 			Candidate: c.candidate,
 			Anchored:  anchored,
-			Error:     err != nil,
+			Outcome:   corpusOutcome(t, "host-rule.host_anchored#"+c.name, err),
 		})
 	}
 	return out

@@ -12,83 +12,62 @@
 // the oracle refuses outright. A port built on it passes the ordinary cases and
 // fails the crossings, which is exactly what the crossings are here for.
 //
-// A reference the oracle cannot read is an ERROR there and a THROW here, so every
-// case carries `error` alongside its value and this suite branches on it. Without
-// that field a port could answer "not anchored" where the oracle says "not a
+// A reference the oracle cannot read is an ERROR there and a THROW here, so the corpus
+// records it as the outcome `refused:invalid_host`, the token the thrown RefusalError
+// carries. Without it a port could answer "not anchored" where the oracle says "not a
 // reference" and still look green.
 import { describe } from "vitest";
-import vectorsFile from "../../go/helpers/testdata/host-rule-vectors.json";
+import type vectorsFile from "../../go/helpers/testdata/host-rule-vectors.json";
 import { hostAnchored, hostOf, isBareHost } from "../src/hosts.ts";
+import { ACCEPTED, refusalOutcome, rows } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
-type HostOfVector = { name: string; ref: string; host: string; error: boolean };
-type IsBareHostVector = { name: string; ref: string; bare: boolean; error: boolean };
-type HostAnchoredVector = {
-	name: string;
-	anchor: string;
-	candidate: string;
-	anchored: boolean;
-	error: boolean;
-};
-type HostRuleVectorsFile = {
-	host_of: HostOfVector[];
-	is_bare_host: IsBareHostVector[];
-	host_anchored: HostAnchoredVector[];
-};
+type HostOfVector = (typeof vectorsFile.host_of)[number];
+type IsBareHostVector = (typeof vectorsFile.is_bare_host)[number];
+type HostAnchoredVector = (typeof vectorsFile.host_anchored)[number];
 
-const doc = vectorsFile as HostRuleVectorsFile;
+const hostOfCases = rows<HostOfVector>("host-rule.host_of");
+const bareHostCases = rows<IsBareHostVector>("host-rule.is_bare_host");
+const anchoredCases = rows<HostAnchoredVector>("host-rule.host_anchored");
 
-// Partitioned the way the Python sibling partitions it. The partitions matter on
-// their own: each loop picks a throw assertion or a value assertion per case, so a
-// corpus that lost every unreadable-reference case would register zero throw
-// assertions and this file would report green with the throw contract untested.
-const hostOfFaults = doc.host_of.filter((v) => v.error);
-const hostOfValues = doc.host_of.filter((v) => !v.error);
-const bareHostFaults = doc.is_bare_host.filter((v) => v.error);
-const bareHostValues = doc.is_bare_host.filter((v) => !v.error);
-const anchorFaults = doc.host_anchored.filter((v) => v.error);
-const anchorValues = doc.host_anchored.filter((v) => !v.error);
+const INVALID_HOST = "refused:invalid_host";
+
+/** The outcome of `face`: what it refused with, or accepted when it returned. */
+function outcomeOfFace(face: () => unknown): string {
+	try {
+		face();
+		return ACCEPTED;
+	} catch (err) {
+		return refusalOutcome(err);
+	}
+}
+
+// Partitioned by outcome. The partitions matter on their own: a corpus that lost every
+// unreadable-reference row would leave the refusal contract untested while this file
+// reported green.
+const refused = (cs: readonly { row: { outcome: string } }[]) => cs.filter(({ row }) => row.outcome === INVALID_HOST);
+const answered = (cs: readonly { row: { outcome: string } }[]) => cs.filter(({ row }) => row.outcome === ACCEPTED);
 
 describe("sdk/ts host predicates match the sdk/go oracle vectors", () => {
 	test("every partition of the corpus is non-empty", () => {
-		expect(hostOfFaults.length).toBeGreaterThan(0);
-		expect(hostOfValues.length).toBeGreaterThan(0);
-		expect(bareHostFaults.length).toBeGreaterThan(0);
-		expect(bareHostValues.length).toBeGreaterThan(0);
-		expect(anchorFaults.length).toBeGreaterThan(0);
-		expect(anchorValues.length).toBeGreaterThan(0);
+		for (const cs of [hostOfCases, bareHostCases, anchoredCases]) {
+			expect(refused(cs).length).toBeGreaterThan(0);
+			expect(answered(cs).length).toBeGreaterThan(0);
+		}
 	});
 
-	for (const v of hostOfValues) {
-		test(`hostOf ${v.name}`, () => {
-			expect(hostOf(v.ref)).toBe(v.host);
-		});
-	}
-	for (const v of hostOfFaults) {
-		test(`hostOf ${v.name} is not a usable host`, () => {
-			expect(() => hostOf(v.ref)).toThrow(/not a usable host/);
-		});
-	}
+	test.for(hostOfCases)("$pointer: hostOf reports the row's outcome and host", ({ row }) => {
+		expect(outcomeOfFace(() => hostOf(row.ref))).toBe(row.outcome);
+		if (row.outcome === ACCEPTED) expect(hostOf(row.ref)).toBe(row.host);
+	});
 
-	for (const v of bareHostValues) {
-		test(`isBareHost ${v.name} -> ${v.bare}`, () => {
-			expect(isBareHost(v.ref)).toBe(v.bare);
-		});
-	}
-	for (const v of bareHostFaults) {
-		test(`isBareHost ${v.name} is not a usable host`, () => {
-			expect(() => isBareHost(v.ref)).toThrow(/not a usable host/);
-		});
-	}
+	test.for(bareHostCases)("$pointer: isBareHost reports the row's outcome and bare", ({ row }) => {
+		expect(outcomeOfFace(() => isBareHost(row.ref))).toBe(row.outcome);
+		if (row.outcome === ACCEPTED) expect(isBareHost(row.ref)).toBe(row.bare);
+	});
 
-	for (const v of anchorValues) {
-		test(`hostAnchored ${v.name} -> ${v.anchored}`, () => {
-			expect(hostAnchored(v.anchor, v.candidate)).toBe(v.anchored);
-		});
-	}
-	for (const v of anchorFaults) {
-		test(`hostAnchored ${v.name} is not a usable host`, () => {
-			expect(() => hostAnchored(v.anchor, v.candidate)).toThrow(/not a usable host/);
-		});
-	}
+	test.for(anchoredCases)("$pointer: hostAnchored reports the row's outcome and anchored", ({ row }) => {
+		expect(outcomeOfFace(() => hostAnchored(row.anchor, row.candidate))).toBe(row.outcome);
+		if (row.outcome === ACCEPTED) expect(hostAnchored(row.anchor, row.candidate)).toBe(row.anchored);
+	});
 });

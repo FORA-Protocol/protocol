@@ -28,7 +28,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_RESOLVERS_TESTDATA, load_json
 from harness.origin import revocations, wba_directory, wba_jwk
 
 from fora_sdk import WBAKeyResolverOptions
@@ -59,7 +59,7 @@ def _directory_keys(directory: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _register_the_emitters_key(keys: Keys) -> None:
     key = keys.from_seed(b"present.v1".ljust(32, b"\0").hex())
-    listed = [k["x"] for d in _VECTOR["directories"] for k in d["directory_keys"]]
+    listed = [k["x"] for d in _VECTOR["setup"]["directories"] for k in d["directory_keys"]]
     assert listed == [key.x]
 
 
@@ -73,7 +73,7 @@ def _reference(origins: dict[str, Origin], case: dict[str, Any]) -> str:
 
 def test_revocation_membership_corpus_nonempty() -> None:
     assert len(_VECTOR["cases"]) > 0
-    assert {d["directory"] for d in _VECTOR["directories"]} == {"A", "B"}
+    assert {d["directory"] for d in _VECTOR["setup"]["directories"]} == {"A", "B"}
 
 
 @pytest.mark.parametrize(
@@ -88,9 +88,10 @@ def test_revoked_matches_go_oracle(
     keys: Keys,
     clock: Clock,
 ) -> None:
+    assert case["outcome"] == ACCEPTED
     _register_the_emitters_key(keys)
     served: dict[str, Origin] = {}
-    for d in _VECTOR["directories"]:
+    for d in _VECTOR["setup"]["directories"]:
         origin = origins()
         served[d["directory"]] = origin
         origin.directory(wba_directory(_directory_keys(d), origin.revocation_url()))
@@ -100,7 +101,7 @@ def test_revoked_matches_go_oracle(
     r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(served["A"]), now=clock.now))
     # Load every directory's list, in the vector's order, by resolving its prime
     # thumbprint. A keyless directory resolves nothing, yet its list still loads.
-    for d in _VECTOR["directories"]:
+    for d in _VECTOR["setup"]["directories"]:
         origin = served[d["directory"]]
         if d["prime_resolves"]:
             r.resolve(d["prime_thumbprint"], origin.url)

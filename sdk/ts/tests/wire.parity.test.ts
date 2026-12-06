@@ -15,10 +15,11 @@ import vectorsFile from "../../go/helpers/testdata/wire-constants-vectors.json";
 import { acceptSignature } from "../core/sign-request.ts";
 // RED: sdk/ts/src/wire.ts does not exist yet (TDD red — missing face).
 import * as wire from "../src/wire.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { sourceText } from "./harness/paths.ts";
 import { expect, test } from "./harness/test.ts";
 
-type WireVector = { name: string; value: string };
+type WireVector = { outcome: string; name: string; value: string };
 type WireVectorsFile = { vectors: WireVector[] };
 
 const vectors = (vectorsFile as WireVectorsFile).vectors;
@@ -58,6 +59,7 @@ describe("sdk/ts wire constants match the sdk/go oracle vectors", () => {
 
 	for (const v of vectors) {
 		test(`wire.${v.name} === ${JSON.stringify(v.value)}`, () => {
+			expect(v.outcome).toBe(ACCEPTED);
 			if (v.name in computed) {
 				expect(computed[v.name]).toBe(v.value);
 				return;

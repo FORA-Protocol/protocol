@@ -21,10 +21,11 @@ import { describe } from "vitest";
 import corpus from "../../go/resolvers/testdata/wba-url-vectors.json";
 // RED: wbaDirectoryURL is not exported from the resolvers barrel yet.
 import { wbaDirectoryURL } from "../resolvers/index.ts";
-import { missingLabels } from "./harness/corpus.ts";
+import { ACCEPTED, missingLabels } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 interface WbaUrlVector {
+	outcome: string;
 	label: string;
 	scheme: string;
 	host: string;
@@ -53,6 +54,7 @@ describe("sdk/ts wbaDirectoryURL matches the sdk/go WBADirectoryURL oracle", () 
 	for (const v of c.vectors) {
 		test(v.label, () => {
 			expect(wbaDirectoryURL(v.scheme, v.host)).toBe(v.expected_url);
+			expect(v.outcome).toBe(ACCEPTED);
 		});
 	}
 });

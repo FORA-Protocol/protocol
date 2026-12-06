@@ -32,7 +32,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
@@ -74,7 +73,7 @@ func driveOfferDirectoryRead(t *testing.T, label, domain string) wbaJoinVector {
 		}
 		v.ExpectedHost = u.Host
 	default:
-		reason := helpers.RefusalReason(err)
+		reason := resolvers.RefusalBeforeDial(err)
 		if reason == "" {
 			t.Fatalf("%s: the read dialled nothing and failed with no refusal token: %v", label, err)
 		}

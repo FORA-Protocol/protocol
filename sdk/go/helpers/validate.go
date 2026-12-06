@@ -42,7 +42,14 @@ func Validate(msg proto.Message) error {
 	if err != nil {
 		return err
 	}
-	return v.Validate(msg)
+	if err := v.Validate(msg); err != nil {
+		var verr *protovalidate.ValidationError
+		if errors.As(err, &verr) {
+			return &RefusalError{Reason: "validation_failed", Err: err}
+		}
+		return err
+	}
+	return nil
 }
 
 // ValidationRuleIDs extracts the violated protovalidate rule ids from an error

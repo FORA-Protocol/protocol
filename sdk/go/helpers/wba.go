@@ -95,7 +95,10 @@ var (
 	ErrSignatureLabel = errors.New("helpers: signature label is not a free structured-field key")
 	// ErrSignatureLifetime signals a signing window that is not positive or longer
 	// than MaxSignatureLifetime.
-	ErrSignatureLifetime = errors.New("helpers: signature lifetime must be positive and at most 5 minutes")
+	ErrSignatureLifetime error = &RefusalError{
+		Reason: "signature_lifetime",
+		Err:    errors.New("helpers: signature lifetime must be positive and at most 5 minutes"),
+	}
 )
 
 // MissingComponentError is the refusal of a signature that does not cover a

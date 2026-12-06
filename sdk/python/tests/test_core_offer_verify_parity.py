@@ -33,7 +33,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_vectors
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_vectors, outcome_of
 from harness.exchange import offer_verifier
 
 from fora_sdk.b64 import b64url_decode
@@ -106,7 +106,6 @@ def test_verifier_sorts_offer_by_jcs_signature(vector: dict[str, Any]) -> None:
     exchange = str(vector["exchange"])
     exchange_pub = b64url_decode(str(vector["exchange_pub_b64url"]))
     now_unix = int(vector["now_unix"])
-    expected_verified = bool(vector["expected_verified"])
 
     # Strict mode (fail-closed default): resolver knows exactly this exchange's
     # offer-signing key; the Verifier reproduces JCS(protojson(offer)) and
@@ -115,10 +114,13 @@ def test_verifier_sorts_offer_by_jcs_signature(vector: dict[str, Any]) -> None:
 
     result = verifier.sort([vector["offer_json"]])
 
-    if expected_verified:
+    if vector["outcome"] == ACCEPTED:
         assert len(result.verified) == 1
         assert len(result.rejected) == 0
     else:
         assert len(result.verified) == 0
         assert len(result.rejected) == 1
-        assert result.rejected[0].reason is not None
+        rejected = result.rejected[0]
+        assert rejected.reason
+        # The token the rejected offer reports is the row's outcome.
+        assert outcome_of(False, rejected.token) == vector["outcome"]

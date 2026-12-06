@@ -18,6 +18,7 @@
 import { describe } from "vitest";
 import vector from "../../go/resolvers/testdata/revocation-membership-vectors.json";
 import { createWBAKeyResolver } from "../resolvers/index.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { bytesToHex } from "./harness/keys.ts";
 import { type Origin, REVOCATION_PATH, revocations, wbaDirectory, wbaJwk } from "./harness/origin.ts";
 import { expect, test } from "./harness/test.ts";
@@ -35,10 +36,11 @@ interface RevMembershipCase {
 	directory: string;
 	form: "origin" | "bare";
 	expected_revoked: boolean;
+	outcome: string;
 }
 interface RevMembershipVector {
 	as_of: string;
-	directories: RevMembershipDirectory[];
+	setup: { directories: RevMembershipDirectory[] };
 	cases: RevMembershipCase[];
 }
 
@@ -47,17 +49,17 @@ const vec = vector as RevMembershipVector;
 describe("sdk/ts revoked() matches the sdk/go revocation-membership oracle", () => {
 	test("has a non-empty case corpus over two directories", () => {
 		expect(vec.cases.length).toBeGreaterThan(0);
-		expect(new Set(vec.directories.map((d) => d.directory))).toEqual(new Set(["A", "B"]));
+		expect(new Set(vec.setup.directories.map((d) => d.directory))).toEqual(new Set(["A", "B"]));
 	});
 
 	test("reproduces the oracle verdict for every labelled case", async ({ keys, origins, clock }) => {
 		const seed = new Uint8Array(32);
 		seed.set(new TextEncoder().encode("present.v1"));
 		const present = await keys.fromSeed(bytesToHex(seed));
-		expect(vec.directories.flatMap((d) => d.directory_keys.map((k) => k.x))).toEqual([present.jwk.x]);
+		expect(vec.setup.directories.flatMap((d) => d.directory_keys.map((k) => k.x))).toEqual([present.jwk.x]);
 
 		const served = new Map<string, Origin>();
-		for (const [i, d] of vec.directories.entries()) {
+		for (const [i, d] of vec.setup.directories.entries()) {
 			const origin = await origins(i === 0 ? "publisher" : "exchange");
 			served.set(d.directory, origin);
 			const window = d.directory_keys[0];
@@ -70,7 +72,7 @@ describe("sdk/ts revoked() matches the sdk/go revocation-membership oracle", () 
 		const r = createWBAKeyResolver({ ca: first.trust, now: clock(vec.as_of).now });
 		// Load every directory's list, in the vector's order, by resolving its prime
 		// thumbprint. A keyless directory resolves nothing, yet its list still loads.
-		for (const d of vec.directories) {
+		for (const d of vec.setup.directories) {
 			const origin = served.get(d.directory) as Origin;
 			const key = await r.resolve(d.prime_thumbprint, origin.url);
 			expect(key !== undefined, `prime ${d.directory}`).toBe(d.prime_resolves);
@@ -82,6 +84,8 @@ describe("sdk/ts revoked() matches the sdk/go revocation-membership oracle", () 
 			return c.form === "bare" ? origin.host : `https://${origin.host}`;
 		};
 		for (const c of vec.cases) {
+			// The membership answer is a boolean, never a refusal.
+			expect(c.outcome, c.label).toBe(ACCEPTED);
 			expect(r.revoked(c.thumbprint, reference(c)), c.label).toBe(c.expected_revoked);
 		}
 		// Empty keyId is never revoked (parity with the Go accessor guard).

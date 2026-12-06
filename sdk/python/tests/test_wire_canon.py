@@ -55,7 +55,7 @@ from typing import Any
 
 import pytest
 import rfc8785
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json
 from harness.exchange import EXCHANGE_HOST
 
 # RED: fora_sdk.wire_canon does not exist yet (TDD red).
@@ -207,3 +207,4 @@ def test_from_wire_offer_matches_go_vector(vector: dict[str, Any]) -> None:
     got = rfc8785.dumps(stripped).decode()
     want = rfc8785.dumps(vector["canonical_json"]).decode()
     assert got == want, f"{vector['name']}: canonical mismatch:\nGOT:  {got}\nWANT: {want}"
+    assert vector["outcome"] == ACCEPTED

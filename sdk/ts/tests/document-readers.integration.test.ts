@@ -181,7 +181,7 @@ describe("the refusal token a read reports", () => {
 	});
 
 	// A redirect with no Location names no target, so it is the read's answer, as in Go and
-	// Python: a status that is not 200, refused for no reason token.
+	// Python: a status that is not 200, refused as document_unavailable.
 	test.for([
 		["no Location", {}],
 		["an empty Location", { location: "" }],
@@ -189,7 +189,7 @@ describe("the refusal token a read reports", () => {
 		serve(origin, WellKnownPath, { body: "", status: 302, ...fields });
 		const err = await rejection(readManifest(origin.host, { ca: origin.trust }), DirectoryUnavailable);
 		expect(err.message).toContain("status 302");
-		expect(refusalReason(err)).toBe("");
+		expect(refusalReason(err)).toBe("document_unavailable");
 		expect(origin.requests.map((r) => r.path)).toEqual([WellKnownPath]);
 	});
 

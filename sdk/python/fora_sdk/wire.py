@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 from wire import version as _version
 
+from .refusal import RefusalError
+
 if TYPE_CHECKING:
     from pydantic import BaseModel
 
@@ -97,12 +99,17 @@ def _parse_major(ver: str) -> str | None:
     return major
 
 
-def manifest_version_refusal(ver: object) -> str | None:
+def _refused(message: str) -> RefusalError:
+    return RefusalError("unsupported_manifest_version", message)
+
+
+def manifest_version_refusal(ver: object) -> RefusalError | None:
     """The receive-side rule for ``WellKnownManifest.ver``, as a pure verdict.
 
     Returns ``None`` when the document is accepted — its MAJOR equals the major of
-    :data:`WellKnownManifestVersion`, whatever the MINOR. Otherwise returns the
-    reason: an unrecognised major, a value that is not ``MAJOR.MINOR``, or an
+    :data:`WellKnownManifestVersion`, whatever the MINOR. Otherwise returns a
+    :class:`~fora_sdk.RefusalError` with the token ``unsupported_manifest_version``, whose
+    message is the reason: an unrecognised major, a value that is not ``MAJOR.MINOR``, or an
     absent member (``None``, or any non-string, is how a missing ``ver`` arrives
     from ``json.loads``). Absent is refused because a document with no version is
     one whose layout the reader cannot classify. Why a minor is accepted, and why
@@ -121,12 +128,12 @@ def manifest_version_refusal(ver: object) -> str | None:
         msg = f"WellKnownManifestVersion is not MAJOR.MINOR: {WellKnownManifestVersion!r}"
         raise RuntimeError(msg)
     if not isinstance(ver, str) or ver == "":
-        return f"ver is absent, accept major {accept_major}"
+        return _refused(f"ver is absent, accept major {accept_major}")
     major = _parse_major(ver)
     if major is None:
-        return f"ver {_echo_ver(ver)!r} is not MAJOR.MINOR, accept major {accept_major}"
+        return _refused(f"ver {_echo_ver(ver)!r} is not MAJOR.MINOR, accept major {accept_major}")
     if major != accept_major:
-        return f"ver {_echo_ver(ver)!r} has major {major}, accept major {accept_major}"
+        return _refused(f"ver {_echo_ver(ver)!r} has major {major}, accept major {accept_major}")
     return None
 
 

@@ -3,6 +3,8 @@ package helpers
 import (
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"google.golang.org/protobuf/proto"
 )
@@ -46,6 +48,7 @@ func buildLTFoldVectors() []ltFoldVector {
 			Kind:      c.kind.String(),
 			Token:     c.token,
 			Canonical: CanonicalRestrictionToken(c.kind, c.token), // REAL face
+			Outcome:   vectorio.Accepted,
 		})
 	}
 	return out
@@ -126,7 +129,10 @@ func buildLTNormalizeVectors(t *testing.T) []ltNormalizeVector {
 		if !proto.Equal(once, twice) {
 			t.Fatalf("%s: NormalizeLicenseTerm is not idempotent", c.name)
 		}
-		out = append(out, ltNormalizeVector{Name: c.name, Term: input, Normalized: ltProtoJSON(t, once)})
+		out = append(
+			out,
+			ltNormalizeVector{Name: c.name, Term: input, Normalized: ltProtoJSON(t, once), Outcome: vectorio.Accepted},
+		)
 	}
 	return out
 }
@@ -160,10 +166,11 @@ func buildLTKnownVectors() []ltKnownVector {
 	out := make([]ltKnownVector, 0, len(cases))
 	for _, c := range cases {
 		out = append(out, ltKnownVector{
-			Name:  c.name,
-			Kind:  c.kind.String(),
-			Token: c.token,
-			Known: KnownRestrictionToken(c.kind, c.token), // REAL face
+			Name:    c.name,
+			Kind:    c.kind.String(),
+			Token:   c.token,
+			Known:   KnownRestrictionToken(c.kind, c.token), // REAL face
+			Outcome: vectorio.Accepted,
 		})
 	}
 	return out
