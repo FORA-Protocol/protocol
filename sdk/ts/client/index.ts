@@ -11,6 +11,7 @@
 
 import type { DiscoveryResult, VerifiedOffer } from "../core/verifier.ts";
 import { clockWindow } from "../core/window.ts";
+import { secondsClock } from "../src/clock.ts";
 import { getAccountStatus, register } from "./accounts.ts";
 import type { Content } from "./content.ts";
 import { brokerResolve, discover } from "./discovery.ts";
@@ -181,7 +182,7 @@ async function fetchVerb(r: Resolved, signedURL: string): Promise<Content> {
 		// The proof window is the client's, not the signer's: core/sign.ts defaults to a Web
 		// Bot Auth signature's five-minute limit, and a delivery proof, minted for one GET,
 		// wants the short window, so the default is set here rather than inherited.
-		window: r.opts.proofWindow ?? clockWindow(() => Date.now() / 1000, DEFAULT_PROOF_WINDOW_SEC),
+		window: r.opts.proofWindow ?? clockWindow(secondsClock(), DEFAULT_PROOF_WINDOW_SEC),
 		...r.delivery,
 	});
 }

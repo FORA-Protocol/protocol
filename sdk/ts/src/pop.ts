@@ -3,6 +3,7 @@ import { buildSignatureBase, ComponentUnavailable, requestComponentValue } from 
 import { MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC, MAX_FUTURE_SKEW_SEC } from "../core/verify-signature.ts";
 import { keyed, plain, renderComponent, signatureDirectory } from "../core/wba.ts";
 import { decodeBase64Url, utf8Bytes } from "./base64url.ts";
+import { unixSeconds } from "./clock.ts";
 import { verifyEd25519 } from "./ed25519.ts";
 import { ED25519_PUBLIC_KEY_BYTES } from "./ed25519-key.ts";
 import { opaqueUrl } from "./opaque-url.ts";
@@ -216,7 +217,7 @@ function coversTheProfile(sig: ParsedSignature): boolean {
 }
 
 function freshnessFailure(sig: ParsedSignature, now?: () => number): PopFailure | undefined {
-	const nowSec = Math.floor((now?.() ?? Date.now()) / 1000);
+	const nowSec = unixSeconds(now);
 	if (sig.created === undefined) return "pop_missing_created";
 	if (sig.created > nowSec + MAX_FUTURE_SKEW_SEC) return "pop_future_created";
 	if (sig.expires === undefined) return "pop_missing_exp";
