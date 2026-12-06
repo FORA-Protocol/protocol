@@ -256,7 +256,7 @@ export function accept<T>(kind: DocumentKind<T>, fetched: Fetched): Document<T> 
 	if (kind.versionGate) {
 		const ver = typeof payload === "object" && payload !== null ? (payload as { ver?: unknown }).ver : undefined;
 		const refusal = manifestVersionRefusal(ver);
-		if (refusal !== undefined) throw new ManifestVersionRefused(refusal);
+		if (refusal !== undefined) throw new ManifestVersionRefused(refusal.message, { cause: refusal });
 	}
 	checkStrictOf(payload, kind.strict);
 	const parsed = parseWire<T>(kind.schema, payload);

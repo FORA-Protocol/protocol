@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // negMember is the Signature-Agent dictionary the hand-signed forms name.
@@ -44,8 +46,9 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 	// Derive the expectations from the REAL Go verify path — never hand-author them.
 	for i := range out {
 		assertExtraHeaderSpelling(t, out[i].Name, out[i].ExtraHeaders)
-		out[i].ExpectedReason, out[i].ExpectedAcceptSignature, _ = oracleNegOutcome(t, out[i])
-		if out[i].ExpectedReason == "" {
+		reason, accept, _ := oracleNegOutcome(t, out[i])
+		out[i].Outcome, out[i].ExpectedAcceptSignature = vectorio.Outcome(reason), accept
+		if reason == "" {
 			t.Fatalf("neg vector %s: the oracle accepted it", out[i].Name)
 		}
 	}
@@ -177,13 +180,13 @@ func (f negFixture) unsignedAndAlg() []verifyRequestNegVector {
 // other Web Bot Auth signers send them: the legacy String Signature-Agent on a
 // single-signature request, a member key that differs from the label, no nonce, a
 // foreign parameter order, and no alg. Same shape as the negative corpus, with
-// expected_reason "".
+// outcome "accepted".
 func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 	t.Helper()
 	seed := fixedSeed(0x77)
 	pubB64 := seedPublicB64(seed)
 	mk := func(name string, r negRequest) verifyRequestNegVector {
-		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, negFreshNow)}
+		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, negFreshNow), Outcome: vectorio.Accepted}
 	}
 	out := []verifyRequestNegVector{
 		mk("accept_signed_by_the_sdk", signNegBase(t, seed)),
@@ -304,9 +307,9 @@ func verifyNegVectorOutcome(t *testing.T, v verifyRequestNegVector) {
 		}
 	}
 	reason, accept, dir := verifyNegOutcome(t, v, resolverPub, seen)
-	if reason != v.ExpectedReason || accept != v.ExpectedAcceptSignature || dir != v.ExpectedSignatureAgent {
+	if vectorio.Outcome(reason) != v.Outcome || accept != v.ExpectedAcceptSignature || dir != v.ExpectedSignatureAgent {
 		t.Fatalf("vector %s: oracle (%q, %q, %q), recorded (%q, %q, %q)", v.Name,
-			reason, accept, dir, v.ExpectedReason, v.ExpectedAcceptSignature, v.ExpectedSignatureAgent)
+			vectorio.Outcome(reason), accept, dir, v.Outcome, v.ExpectedAcceptSignature, v.ExpectedSignatureAgent)
 	}
 }
 

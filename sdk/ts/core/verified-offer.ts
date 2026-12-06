@@ -27,6 +27,9 @@ export interface VerifiedOffer {
 export interface RejectedOffer {
 	readonly offer: unknown;
 	readonly reason: string;
+	/** The shared reason token (sdk/parity/reasons.json) of the refusal, or "" when the refusal is
+	 * not one the vocabulary names. */
+	readonly token: string;
 	/** The single, audit-visible escape hatch: mint an executable VerifiedOffer. */
 	unsafe(): VerifiedOffer;
 }
@@ -151,8 +154,8 @@ export function mintVerified(offer: unknown): VerifiedOffer {
 	return new MintedOffer(offer);
 }
 
-export function makeRejected(offer: unknown, reason: string): RejectedOffer {
-	return { offer, reason, unsafe: () => mintVerified(offer) };
+export function makeRejected(offer: unknown, reason: string, token = ""): RejectedOffer {
+	return { offer, reason, token, unsafe: () => mintVerified(offer) };
 }
 
 /** Runtime check that value is an instance the core's VerifiedOffer class constructed, not a copy of one. */

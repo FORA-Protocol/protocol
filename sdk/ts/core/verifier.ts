@@ -121,11 +121,11 @@ export class Verifier {
 			// caller's own offer can change while the check awaits without changing what
 			// was verified.
 			const held = structuredClone(offer);
-			const reason = await this.check(held);
-			if (reason === undefined) {
+			const refusal = await this.check(held);
+			if (refusal === undefined) {
 				result.verified.push(mintVerified(held));
 			} else {
-				result.rejected.push(makeRejected(offer, reason));
+				result.rejected.push(makeRejected(offer, refusal.reason, refusal.token));
 			}
 		}
 		return result;
@@ -191,24 +191,25 @@ export class Verifier {
 	// to carry no pricing, and require an estimate a metered offer states to be
 	// positive. Any step
 	// failing rejects the offer (fail-closed) — including an unresolvable key.
-	private async check(offer: unknown): Promise<string | undefined> {
-		if (typeof offer !== "object" || offer === null) return "offer is not an object";
+	private async check(offer: unknown): Promise<{ reason: string; token: string } | undefined> {
+		if (typeof offer !== "object" || offer === null) return { reason: "offer is not an object", token: "" };
 		const rec = offer as Record<string, unknown>;
 		const exchange = typeof rec.exchange === "string" ? rec.exchange : "";
 		const found = await this.offerKey(exchange);
-		if ("reason" in found) return found.reason;
+		if ("reason" in found) return { reason: found.reason, token: "" };
 		const pub = found.key;
 
 		const sigHex = typeof rec.signature === "string" ? rec.signature : "";
 		const sig = hexToBytes(sigHex);
-		if (!sig) return "offer signature is not valid hex";
+		if (!sig) return { reason: "offer signature is not valid hex", token: "bad_signature_hex" };
 
 		const payload = canonicalOfferPayload(rec);
 		const valid = await this.verifyEd25519(pub, sig, payload);
-		if (!valid) return "offer signature invalid";
+		if (!valid) return { reason: "offer signature invalid", token: "" };
 
-		if (this.expired(rec)) return "offer expires_at is in the past";
-		return termsRefusal(rec);
+		if (this.expired(rec)) return { reason: "offer expires_at is in the past", token: "" };
+		const terms = termsRefusal(rec);
+		return terms === undefined ? undefined : { reason: terms, token: "" };
 	}
 
 	// expired mirrors the Go oracle (core.Verifier.expired), fail-closed: an offer

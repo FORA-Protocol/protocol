@@ -253,7 +253,7 @@ def accept(kind: _Kind[M], fetched: Fetched) -> Document[M]:
         ver = payload.get("ver") if isinstance(payload, dict) else None
         refusal = manifest_version_refusal(ver)
         if refusal is not None:
-            raise ManifestVersionRefusedError(refusal)
+            raise ManifestVersionRefusedError(str(refusal)) from refusal
     check_strict(kind.message_name, payload)
     try:
         message = kind.model.model_validate_json(fetched.body)

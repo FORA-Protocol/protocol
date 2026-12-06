@@ -44,7 +44,10 @@ var ErrNoEndpoint = errors.New("resolvers: well-known manifest has no endpoint")
 // VERDICT — the Exchange answered, and the answer is not usable. A caller that
 // classifies retryability reads this as final rather than as something to try
 // again in a moment.
-var ErrEndpointRefused = errors.New("resolvers: well-known manifest advertises an unusable endpoint")
+var ErrEndpointRefused error = &helpers.RefusalError{
+	Reason: "endpoint_refused",
+	Err:    errors.New("resolvers: well-known manifest advertises an unusable endpoint"),
+}
 
 // ErrManifestVersionRefused re-exports helpers.ErrManifestVersionRefused — the
 // verdict CheckWellKnownManifestVersion returns for a /.well-known/fora.json

@@ -55,7 +55,7 @@ func buildRegSchemaCompileVectors(t *testing.T) []compileVector {
 	for _, c := range cases {
 		_, got := CompileRegistrationSchema([]byte(c.schema))
 		requireCompileVerdict(t, c.name, got, c.want)
-		out = append(out, compileVector{Name: c.name, Schema: c.schema, Verdict: got.String()})
+		out = append(out, compileVector{Name: c.name, Schema: c.schema, Outcome: verdictOutcome(got.String())})
 	}
 	// The byte-valued cases, carried as base64 because they are not expressible as a
 	// JSON string at all. The size cap and the encoding rule are both defined over
@@ -67,7 +67,7 @@ func buildRegSchemaCompileVectors(t *testing.T) []compileVector {
 		out = append(out, compileVector{
 			Name:      c.name,
 			SchemaB64: base64.StdEncoding.EncodeToString(c.raw),
-			Verdict:   got.String(),
+			Outcome:   verdictOutcome(got.String()),
 		})
 	}
 	return out

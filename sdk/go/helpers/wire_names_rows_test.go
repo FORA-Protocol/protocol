@@ -3,8 +3,12 @@ package helpers_test
 // The wire-names corpus: its path, its rows and the conversion its replay checks.
 
 import (
+	"crypto/ed25519"
 	"strings"
 	"unicode"
+
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
 const wireNamesVectorsPath = "testdata/wire-names-vectors.json"
@@ -22,8 +26,10 @@ type snakeCase struct {
 type hexCase struct {
 	Name string `json:"name"`
 	Hex  string `json:"hex"`
-	// Ok is whether this decodes at all. When false, Bytes is empty.
-	Ok bool `json:"ok"`
+	// Outcome is "refused:bad_signature_hex" when VerifyOffer refuses the value as no hex
+	// signature, and "accepted" when it decodes (the verification then fails on the
+	// signature itself, which this row does not judge). When refused, Bytes is empty.
+	Outcome string `json:"outcome"`
 	// Bytes is the decoding, lowercase hex of the result — trivially itself for a valid
 	// input, and present so a replay compares the VALUE rather than only the verdict.
 	Bytes string `json:"bytes"`
@@ -43,4 +49,11 @@ func snakeFromJSONName(jsonName string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// verifyOfferHex runs VerifyOffer on an empty offer with value as its signature, under an
+// all-zero key: it refuses the value as no hex signature, or decodes it and fails the
+// signature itself.
+func verifyOfferHex(value string) error {
+	return helpers.VerifyOffer(&forav1.Offer{}, value, make(ed25519.PublicKey, ed25519.PublicKeySize))
 }

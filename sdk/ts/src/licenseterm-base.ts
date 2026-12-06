@@ -51,6 +51,9 @@ export interface RuleWarning {
 export interface TermVerdict {
 	violation: RuleViolation | null;
 	warnings: RuleWarning[];
+	/** The reason token of the verdict: "rule_violation" when the term carries a violation, "" when it
+	 * does not. */
+	reason: string;
 }
 
 /** What validateResourceEntry reports: both tiers, wire tier first. */
@@ -58,4 +61,10 @@ export interface EntryVerdict {
 	ok: boolean;
 	violations: RuleViolation[];
 	warnings: RuleWarning[];
+	/** The reason token of the verdict: "rule_violation" when the entry carries a violation, "" when it
+	 * carries none. */
+	reason: string;
 }
+
+/** The reason token of a license term or resource entry that a rule refuses. */
+export const RULE_VIOLATION = "rule_violation";

@@ -97,6 +97,12 @@ class TermVerdict:
     violation: RuleViolation | None
     warnings: list[RuleWarning] = field(default_factory=list)
 
+    @property
+    def reason(self) -> str:
+        """The reason token of the verdict: ``rule_violation`` when the term carries a
+        violation, ``""`` when it does not."""
+        return "rule_violation" if self.violation is not None else ""
+
 
 @dataclass(frozen=True)
 class EntryVerdict:
@@ -109,6 +115,12 @@ class EntryVerdict:
     def ok(self) -> bool:
         """True when the entry carries no violation. Warnings do not fail it."""
         return not self.violations
+
+    @property
+    def reason(self) -> str:
+        """The reason token of the verdict: ``rule_violation`` when the entry carries a
+        violation, ``""`` when it carries none."""
+        return "" if self.ok else "rule_violation"
 
 
 def _as_obj(v: Any) -> dict[str, Any] | None:

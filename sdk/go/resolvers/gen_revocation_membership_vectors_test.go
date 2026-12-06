@@ -68,14 +68,23 @@ type revMembershipCase struct {
 	Directory       string `json:"directory"`
 	Form            string `json:"form"`
 	ExpectedRevoked bool   `json:"expected_revoked"`
+	// Outcome is always "accepted": the membership query answers a predicate and refuses nothing.
+	Outcome string `json:"outcome"`
 }
 
 // revMembershipVector is the whole served-doc + cases corpus.
-type revMembershipVector struct {
-	Note        string                   `json:"note"`
-	AsOf        string                   `json:"as_of"`
+// revMembershipSetup is the state the cases are asked against: the directories the resolver
+// is primed with. It is data for the cases, not cases, so it sits under one key and is not
+// a list of rows of its own.
+type revMembershipSetup struct {
 	Directories []revMembershipDirectory `json:"directories"`
-	Cases       []revMembershipCase      `json:"cases"`
+}
+
+type revMembershipVector struct {
+	Note  string              `json:"note"`
+	AsOf  string              `json:"as_of"`
+	Setup revMembershipSetup  `json:"setup"`
+	Cases []revMembershipCase `json:"cases"`
 }
 
 // revMembershipAnchor is the fixed instant the emitter clocks the resolver at —
@@ -127,6 +136,7 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 			Directory:       dir,
 			Form:            form,
 			ExpectedRevoked: r.Revoked(tp, ref),
+			Outcome:         vectorio.Accepted,
 		}
 	}
 	cases := []revMembershipCase{
@@ -144,7 +154,7 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 	return revMembershipVector{
 		Note: revMembershipNote,
 		AsOf: harness.Instant(revMembershipAnchor),
-		Directories: []revMembershipDirectory{
+		Setup: revMembershipSetup{Directories: []revMembershipDirectory{
 			{
 				Directory:       "B",
 				DirectoryKeys:   []revMembershipJWK{},
@@ -161,7 +171,7 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 				PrimeThumbprint: tpPresent,
 				PrimeResolves:   true,
 			},
-		},
+		}},
 		Cases: cases,
 	}
 }

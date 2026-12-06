@@ -268,9 +268,10 @@ func buildSSRFRedirectSchemeVectors(t *testing.T) []ssrfRedirectSchemeVector {
 // reserved (so a rebinding / round-robin DNS answer cannot land a later connect on
 // the reserved member). The Go emitter self-checks anyAddrBlocked; TS/Python replay it.
 type ssrfHostSetVector struct {
-	Name    string   `json:"name"`
-	Addrs   []string `json:"addrs"`
-	Blocked bool     `json:"blocked"`
+	Name  string   `json:"name"`
+	Addrs []string `json:"addrs"`
+	// Outcome is "accepted" when every address is public, else "refused:address_refused".
+	Outcome string `json:"outcome"`
 }
 
 // buildSSRFHostSetVectors is the shared multi-address corpus. The interesting
@@ -305,7 +306,10 @@ func buildSSRFHostSetVectors(t *testing.T) []ssrfHostSetVector {
 		if got := anyAddrBlocked(addrs); got != c.blocked {
 			t.Fatalf("ssrf hostset drift: %s anyAddrBlocked=%v want %v", c.name, got, c.blocked)
 		}
-		out = append(out, ssrfHostSetVector{Name: c.name, Addrs: c.addrs, Blocked: c.blocked})
+		out = append(
+			out,
+			ssrfHostSetVector{Name: c.name, Addrs: c.addrs, Outcome: refusedUnless(!c.blocked, reasonAddressRefused)},
+		)
 	}
 	return out
 }

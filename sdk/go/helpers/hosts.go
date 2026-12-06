@@ -28,6 +28,10 @@ import (
 // ErrInvalidHost signals a reference that cannot be read as a host at all.
 var ErrInvalidHost = errors.New("helpers: reference is not a usable host")
 
+// invalidHost reports err, a refusal of a reference that is no host, with the reason token
+// invalid_host (see RefusalReason).
+func invalidHost(err error) error { return &RefusalError{Reason: "invalid_host", Err: err} }
+
 // HostOf extracts the host (including any port) from a bare domain, a host:port
 // pair, or a full URL. A ref with no scheme is parsed as though it carried https,
 // since a bare domain is otherwise indistinguishable from a path.
@@ -51,7 +55,7 @@ func HostOf(ref string) (string, error) {
 // having named https.
 func parseRef(ref string) (parsed *url.URL, hadScheme bool, err error) {
 	if strings.TrimSpace(ref) == "" {
-		return nil, false, fmt.Errorf("%w: empty reference", ErrInvalidHost)
+		return nil, false, invalidHost(fmt.Errorf("%w: empty reference", ErrInvalidHost))
 	}
 	toParse := ref
 	hadScheme = strings.Contains(ref, "://")
@@ -69,10 +73,10 @@ func parseRef(ref string) (parsed *url.URL, hadScheme bool, err error) {
 		if errors.As(err, &urlErr) {
 			err = urlErr.Err
 		}
-		return nil, false, fmt.Errorf("%w: %q: %w", ErrInvalidHost, hostredact.Userinfo(ref), err)
+		return nil, false, invalidHost(fmt.Errorf("%w: %q: %w", ErrInvalidHost, hostredact.Userinfo(ref), err))
 	}
 	if parsed.Host == "" {
-		return nil, false, fmt.Errorf("%w: %q has no host", ErrInvalidHost, hostredact.Userinfo(ref))
+		return nil, false, invalidHost(fmt.Errorf("%w: %q has no host", ErrInvalidHost, hostredact.Userinfo(ref)))
 	}
 	// One colon separates a host from its port, and a second one means the value is
 	// not a host[:port] at all. Decided HERE rather than left to net/url, because
@@ -104,8 +108,8 @@ func parseRef(ref string) (parsed *url.URL, hadScheme bool, err error) {
 		authority = authority[bracket+1:]
 	}
 	if strings.Count(authority, ":") > 1 {
-		return nil, false, fmt.Errorf(
-			"%w: %q: more than one colon after the host", ErrInvalidHost, hostredact.Userinfo(ref))
+		return nil, false, invalidHost(fmt.Errorf(
+			"%w: %q: more than one colon after the host", ErrInvalidHost, hostredact.Userinfo(ref)))
 	}
 	return parsed, hadScheme, nil
 }

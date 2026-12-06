@@ -13,6 +13,7 @@ import {
 } from "../../../gen/ts/wire/schemas.ts";
 import { RULES_BY_MESSAGE } from "./crossfield-rules.ts";
 import { asObj } from "./loose-object.ts";
+import { RefusalError } from "./refusal.ts";
 
 /** Stable rule-id carried on each cross-field Zod issue via params.ruleId. */
 export interface CrossFieldIssueParams {
@@ -39,6 +40,18 @@ export function crossFieldRuleIds(message: string, json: unknown): string[] {
 	if (!fn) throw new Error(`crossFieldRuleIds: unknown message ${message}`);
 	const o = asObj(json);
 	return o ? fn(o) : [];
+}
+
+/**
+ * checkCrossField returns when the instance breaks no cross-field rule of `message`;
+ * otherwise it throws a RefusalError with the token validation_failed that names the
+ * rules. crossFieldRuleIds returns the same rules without throwing.
+ */
+export function checkCrossField(message: string, json: unknown): void {
+	const ids = crossFieldRuleIds(message, json);
+	if (ids.length > 0) {
+		throw new RefusalError("validation_failed", `${message} breaks the cross-field rule(s) ${ids.join(", ")}`);
+	}
 }
 
 // ---- composed schemas (generated field-level + cross-field refinements) ----

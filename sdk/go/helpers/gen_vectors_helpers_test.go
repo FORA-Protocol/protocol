@@ -33,6 +33,18 @@ func acceptanceRefusalOutcome(t *testing.T, row string, want error, faces map[st
 	return vectorio.Outcome(token)
 }
 
+// corpusOutcome is the corpus outcome of err, what the oracle answered for the row at
+// pointer: "accepted" for nil, else "refused:" and the RefusalReason token. A refusal
+// that carries no token fails t, because no row can state it.
+func corpusOutcome(t *testing.T, pointer string, err error) string {
+	t.Helper()
+	reason := RefusalReason(err)
+	if err != nil && reason == "" {
+		t.Fatalf("%s: refused without a reason token: %v", pointer, err)
+	}
+	return vectorio.Outcome(reason)
+}
+
 func b64urlNoPad(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 // sigAlg says what a hand-signed vector puts in its alg signature parameter. The

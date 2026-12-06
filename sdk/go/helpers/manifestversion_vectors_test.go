@@ -28,7 +28,7 @@ func TestManifestVersionCorpusReplays(t *testing.T) {
 		if !c.Present {
 			absent++
 		}
-		if c.Accepted {
+		if c.Outcome == vectorio.Accepted {
 			accepted++
 		} else {
 			refused++
@@ -47,14 +47,10 @@ func requireManifestVersionVerdict(t *testing.T, c manifestVersionVector) {
 		ver = "" // an absent member arrives as the zero value in Go
 	}
 	err := CheckWellKnownManifestVersion(ver)
-	switch {
-	case c.Accepted:
-		if err != nil {
-			t.Errorf("%s: ver=%q present=%v: refused (%v), corpus says accepted", c.Name, c.Ver, c.Present, err)
-		}
-	case err == nil:
-		t.Errorf("%s: ver=%q present=%v: accepted, corpus says refused", c.Name, c.Ver, c.Present)
-	case !errors.Is(err, ErrManifestVersionRefused):
+	if got := vectorio.Outcome(RefusalReason(err)); got != c.Outcome {
+		t.Errorf("%s: ver=%q present=%v: outcome %s (%v), corpus says %s", c.Name, c.Ver, c.Present, got, err, c.Outcome)
+	}
+	if c.Outcome != vectorio.Accepted && !errors.Is(err, ErrManifestVersionRefused) {
 		t.Errorf("%s: error %v does not carry ErrManifestVersionRefused", c.Name, err)
 	}
 }

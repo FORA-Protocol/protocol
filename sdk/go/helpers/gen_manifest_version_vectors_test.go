@@ -54,7 +54,15 @@ func buildManifestVersionVectors(t *testing.T) []manifestVersionVector {
 			t.Fatalf("%s: CheckWellKnownManifestVersion(%q) accepted=%v, table says %v; fix the table or the rule",
 				r.name, r.ver, got, r.want)
 		}
-		out = append(out, manifestVersionVector{Name: r.name, Ver: r.ver, Present: r.present, Accepted: got})
+		out = append(
+			out,
+			manifestVersionVector{
+				Name:    r.name,
+				Ver:     r.ver,
+				Present: r.present,
+				Outcome: corpusOutcome(t, "manifest-version#"+r.name, CheckWellKnownManifestVersion(r.ver)),
+			},
+		)
 	}
 	return out
 }

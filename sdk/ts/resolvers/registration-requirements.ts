@@ -118,7 +118,7 @@ export function createWellKnownRequirementsReader(opts: WellKnownRequirementsOpt
 			// read for what a registration owes.
 			const versionRefusal = manifestVersionRefusal((doc as { ver?: unknown } | null)?.ver);
 			if (versionRefusal !== undefined) {
-				throw new ManifestUnusable(versionRefusal);
+				throw new ManifestUnusable(versionRefusal.message, { cause: versionRefusal });
 			}
 			if (!describesExchange(doc)) {
 				throw new ManifestNotExchange(`host=${exchange}`);

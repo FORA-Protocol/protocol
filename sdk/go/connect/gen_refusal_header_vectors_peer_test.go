@@ -118,6 +118,7 @@ func buildRefusalHeaderVectors(t *testing.T) []refusalHeaderVector {
 		cerr := refusalHeaderFailure(t, c)
 		c.Carried, c.Hint = refusalHeaderOutcome(c, cerr)
 		c.Kind = refusalHeaderKind(c, cerr)
+		c.Outcome = vectorio.Outcome(cerr.ReasonOf())
 		// The emitter checks the rule it records, so a corpus that broke it could not be
 		// written in the first place.
 		if (len(c.Carried) > 0) != (c.Status >= http.StatusBadRequest) {

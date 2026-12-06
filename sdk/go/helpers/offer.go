@@ -26,6 +26,10 @@ const OfferSignatureAlgorithm = "EdDSA"
 // tampered payload — price, terms, expiry, …).
 var ErrOfferSignatureInvalid = errors.New("helpers: offer signature invalid")
 
+// reasonOfferSignatureInvalid is the reason token of an offer whose signature does not verify
+// under the key (see RefusalReason); a signature that is no hex at all reports bad_signature_hex.
+const reasonOfferSignatureInvalid = "offer_signature_invalid"
+
 // ErrOfferTermPriced signals an offer whose term carries pricing. An offer
 // states its price once, in Offer.pricing, and the term it sells carries none
 // (fora.proto Offer, the offer.terms.pricing_unset rule): a second copy could
@@ -42,7 +46,7 @@ func CheckOfferTermsUnpriced(offer *forav1.Offer) error {
 	}
 	for i, t := range offer.GetTerms() {
 		if t.GetPricing() != nil {
-			return fmt.Errorf("%w (terms[%d])", ErrOfferTermPriced, i)
+			return &RefusalError{Reason: "offer_term_priced", Err: fmt.Errorf("%w (terms[%d])", ErrOfferTermPriced, i)}
 		}
 	}
 	return nil
@@ -85,7 +89,10 @@ func VerifyOffer(offer *forav1.Offer, signatureHex string, pub ed25519.PublicKey
 		// Malformed encoding is a signature-verification failure like any
 		// other: callers branch on the sentinel (errors.Is), and a garbage
 		// signature must land on the same rejected path as a forged one.
-		return fmt.Errorf("%w: decode hex: %s", ErrOfferSignatureInvalid, err.Error())
+		return &RefusalError{
+			Reason: "bad_signature_hex",
+			Err:    fmt.Errorf("%w: decode hex: %s", ErrOfferSignatureInvalid, err.Error()),
+		}
 	}
 	payload, err := CanonicalOfferBytes(offer)
 	if err != nil {
@@ -96,12 +103,12 @@ func VerifyOffer(offer *forav1.Offer, signatureHex string, pub ed25519.PublicKey
 			// signed offer" is a signature failure, not an internal fault. BOTH
 			// sentinels are wrapped: the denial mapping resolves through the first,
 			// a caller wanting the specific reason gets the second.
-			return fmt.Errorf("%w: %w", ErrOfferSignatureInvalid, err)
+			return &RefusalError{Reason: reasonOfferSignatureInvalid, Err: fmt.Errorf("%w: %w", ErrOfferSignatureInvalid, err)}
 		}
 		return err
 	}
 	if !ed25519.Verify(pub, payload, sig) {
-		return ErrOfferSignatureInvalid
+		return &RefusalError{Reason: reasonOfferSignatureInvalid, Err: ErrOfferSignatureInvalid}
 	}
 	return nil
 }

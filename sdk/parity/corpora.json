@@ -1,8 +1,6 @@
 {
   "note": "Every conformance corpus: one entry per case list. The key is the corpus id, the part of a row pointer before '#'. file is the corpus file's path from the repository root, list the top-level key that holds the rows (empty when the file is a bare array), and row_key the column that names each row, the part of a row pointer after '#'. ADR-002 holds the rules; every gate that enumerates corpora reads this file. fixtures lists, as <file>#<list>, the top-level lists of rows that hold data for the cases rather than cases; every list of rows in a registered file is an entry or a fixture. reasons names the vocabulary of refusal tokens, and expected_failures each port's file of the rows it does not meet yet.",
-  "fixtures": [
-    "sdk/go/resolvers/testdata/revocation-membership-vectors.json#directories"
-  ],
+  "fixtures": [],
   "reasons": "sdk/parity/reasons.json",
   "expected_failures": {
     "python": "sdk/python/tests/expected-failures.json",

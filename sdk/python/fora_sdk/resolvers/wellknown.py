@@ -255,7 +255,7 @@ class WellKnownEndpointResolver:
         # at, and never caches: the next resolve fetches again.
         refusal = manifest_version_refusal(doc.get("ver") if isinstance(doc, dict) else None)
         if refusal is not None:
-            raise ManifestVersionRefusedError(refusal)
+            raise ManifestVersionRefusedError(str(refusal)) from refusal
         endpoint = doc.get("endpoint") if isinstance(doc, dict) else None
         if not isinstance(endpoint, str) or endpoint == "":
             raise NoEndpointError(f"host={host}")

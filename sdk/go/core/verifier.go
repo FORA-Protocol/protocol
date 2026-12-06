@@ -143,7 +143,7 @@ func (v Verifier) check(ctx context.Context, off *forav1.Offer) error {
 		return err
 	}
 	if expired(off, v.now()) {
-		return ErrOfferExpired
+		return &helpers.RefusalError{Reason: "offer_expired", Err: ErrOfferExpired}
 	}
 	// An offer states its price once, in Offer.pricing; a term carrying a second
 	// copy could disagree with it (fora.proto Offer). Wire validation refuses it

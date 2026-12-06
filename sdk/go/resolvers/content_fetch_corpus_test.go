@@ -21,6 +21,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -38,11 +39,11 @@ func TestContentFetchCorpusURLRefusalReplay(t *testing.T) {
 			}
 			// The split the corpus exists to hold: a fault in the VALUE is malformed
 			// and permanent, a refusal of the DIAL is unreachable and may not be.
-			if got := ferr.Failure.String(); got != v.Failure {
-				t.Errorf("failure = %q, want %q", got, v.Failure)
+			if got := ferr.Failure.String(); got != v.FailureClass {
+				t.Errorf("failure class = %q, want %q", got, v.FailureClass)
 			}
-			if got := ferr.ReasonOf(); got != v.ReasonOf {
-				t.Errorf("reason_of = %q, want %q", got, v.ReasonOf)
+			if got := vectorio.Outcome(ferr.ReasonOf()); got != v.Outcome {
+				t.Errorf("outcome = %q, want %q", got, v.Outcome)
 			}
 		})
 	}

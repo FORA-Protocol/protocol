@@ -149,7 +149,7 @@ func callServing(t *testing.T, v connectErrorVector) error {
 }
 
 // assertStrictRead replays the row through a client with strict decoding on. A row the
-// corpus marks strict_malformed is refused as CallMalformed, keeping the row's Connect
+// corpus marks malformed_when_strict is refused as CallMalformed, keeping the row's Connect
 // code and reporting no detail; any other row reads exactly as the lenient client read
 // it, kind, code and detail alike.
 func assertStrictRead(t *testing.T, v connectErrorVector, lenient *foraconnect.CallError) {
@@ -162,7 +162,7 @@ func assertStrictRead(t *testing.T, v connectErrorVector, lenient *foraconnect.C
 		t.Errorf("strict: status = %d, want %d", strict.Status, v.HTTPStatus)
 	}
 	detail, hasDetail := foraconnect.ErrorDetailFrom(strict)
-	if v.StrictMalformed {
+	if v.MalformedWhenStrict {
 		if strict.Kind != foraconnect.CallMalformed {
 			t.Errorf("strict: kind = %v, want malformed (%v)", strict.Kind, strict)
 		}

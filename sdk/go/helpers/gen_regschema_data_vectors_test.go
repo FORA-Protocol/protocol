@@ -264,5 +264,5 @@ func regDataVectorOf(t *testing.T, c regDataCase) regDataVector {
 		t.Fatalf("registration_data vector %s: CheckRegistrationDataStruct=%s, CheckRegistrationData=%s",
 			c.name, rawGot, got)
 	}
-	return regDataVector{Name: c.name, Data: data, Verdict: got.String()}
+	return regDataVector{Name: c.name, Data: data, Outcome: verdictOutcome(got.String())}
 }

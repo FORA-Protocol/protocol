@@ -22,6 +22,7 @@
 import { Ajv2020, type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import type { RegistrationFieldError as RegistrationFieldErrorShape } from "./errordetail.ts";
 import { rawNestingDepth } from "./jsondepth.ts";
+import { RefusalError } from "./refusal.ts";
 import { checkEvaluationCost } from "./regschema-cost.ts";
 import { clampPointer, clampText, describe } from "./regschema-describe.ts";
 import {
@@ -159,6 +160,20 @@ export class RegistrationSchema {
 	 */
 	validate(data: unknown): RegistrationFieldErrorShape[] {
 		return this.violations(data).map(({ path, error }) => ({ path, error: clampText(error) }));
+	}
+
+	/**
+	 * Returns when `data` conforms; otherwise throws a RefusalError with the token
+	 * invalid_registration_data that counts the constraints it breaks. `validate` names them.
+	 */
+	check(data: unknown): void {
+		const failures = this.validate(data);
+		if (failures.length > 0) {
+			throw new RefusalError(
+				"invalid_registration_data",
+				`registration_data breaks ${failures.length} constraint(s) of the data_schema`,
+			);
+		}
 	}
 
 	/**

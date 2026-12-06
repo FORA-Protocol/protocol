@@ -131,7 +131,9 @@ func (v AudienceVerdict) String() string {
 // without inspecting the text.
 func CheckAudience(self string, claimed ...string) (AudienceVerdict, error) {
 	if !IsBareDomain(self) {
-		return AudienceNoVerdict, fmt.Errorf("%w: %q", ErrAudienceIdentity, self)
+		return AudienceNoVerdict, &RefusalError{
+			Reason: "invalid_identity", Err: fmt.Errorf("%w: %q", ErrAudienceIdentity, self),
+		}
 	}
 	if len(claimed) == 0 {
 		return AudienceEmpty, nil

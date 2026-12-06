@@ -33,7 +33,7 @@ type errorCase struct {
 // whitespace deliberately, and the committed corpus is byte-compared. Re-encoding
 // through encoding/json (which sorts object keys) makes the file stable while leaving
 // the KEYS — the whole point of this corpus — exactly as connect-go spelled them.
-func captureEnvelope(t *testing.T, c errorCase) (int, any, string) {
+func captureEnvelope(t *testing.T, c errorCase) (status int, envelope any, peerMessage, reason string) {
 	t.Helper()
 	// The FORA JSON codec is registered so the capture is the shape a FORA deployment
 	// actually serves. It changes response BODIES to snake_case and leaves the error
@@ -62,7 +62,6 @@ func captureEnvelope(t *testing.T, c errorCase) (int, any, string) {
 	if err != nil {
 		t.Fatalf("read body: %v", err)
 	}
-	var envelope any
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		t.Fatalf("parse envelope %q: %v", body, err)
 	}
@@ -73,7 +72,8 @@ func captureEnvelope(t *testing.T, c errorCase) (int, any, string) {
 	// what a caller actually reads — including on the row where the envelope carries a
 	// message and the client reports none.
 	derr := discoverError(context.Background(), srv)
-	return resp.StatusCode, envelope, callErrorFrom(t, derr).PeerMessage
+	cerr := callErrorFrom(t, derr)
+	return resp.StatusCode, envelope, cerr.PeerMessage, cerr.ReasonOf()
 }
 
 // failingExchange answers ExecuteTransaction with one classified failure.

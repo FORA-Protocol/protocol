@@ -26,8 +26,9 @@ type transportFailureVector struct {
 	ContentType string `json:"content_type"`
 	// Kind is the failure class every SDK must report, as the Go client reports it.
 	Kind string `json:"kind"`
-	// Reason is the Connect code the client derived, or "" when it derived none.
-	Reason string `json:"reason"`
+	// Outcome is "refused:" and what the client reports for the failure (CallError.ReasonOf):
+	// the Connect code it derived, or the failure class when it derived none.
+	Outcome string `json:"outcome"`
 	// Retryable restates the consequence the class carries, so a replay that only
 	// compared the label would still be asserting the thing that matters.
 	Retryable bool `json:"retryable"`
@@ -65,7 +66,7 @@ func buildTransportFailureVectors(t *testing.T) []transportFailureVector {
 			Body:        c.body,
 			ContentType: c.contentType,
 			Kind:        callErr.Kind.String(),
-			Reason:      callErr.Reason,
+			Outcome:     vectorio.Outcome(callErr.ReasonOf()),
 			Retryable:   callErr.Kind == CallUnreachable,
 		})
 	}

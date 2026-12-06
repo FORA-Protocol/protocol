@@ -292,18 +292,6 @@ func popOracle(t *testing.T, v popVector) (outcome, accept, keyDirectory string)
 	return corpusOutcome(t, vectorio.PopPointer(v.Name), err), perr.AcceptSignature, ""
 }
 
-// corpusOutcome is the corpus outcome of err, what the oracle answered for the row at
-// pointer: "accepted" for nil, else "refused:" and the RefusalReason token. A refusal
-// that carries no token fails t, because no row can state it.
-func corpusOutcome(t *testing.T, pointer string, err error) string {
-	t.Helper()
-	reason := RefusalReason(err)
-	if err != nil && reason == "" {
-		t.Fatalf("%s: refused without a reason token: %v", pointer, err)
-	}
-	return vectorio.Outcome(reason)
-}
-
 // wba01PopSpecs are the WG-01 Signature-Agent cases of a delivery proof, each
 // signed by hand with the member as it appears on the wire, so a refusal comes
 // from the member rule and never from the Ed25519 check: the bare origin, which a

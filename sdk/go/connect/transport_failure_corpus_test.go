@@ -71,8 +71,8 @@ func assertTransportFailure(t *testing.T, i int, got, want transportFailureVecto
 	// status is classified by its code, and that code is the failure's Code. The
 	// status itself rides beside it.
 	callErr := transportFailureCallError(t, i)
-	if code := callErr.Code.String(); code != want.Reason {
-		t.Errorf("code = %q, want %q", code, want.Reason)
+	if got := vectorio.Outcome(callErr.ReasonOf()); got != want.Outcome {
+		t.Errorf("outcome = %q, want %q", got, want.Outcome)
 	}
 	if callErr.Status != want.Status {
 		t.Errorf("status = %d, want %d", callErr.Status, want.Status)

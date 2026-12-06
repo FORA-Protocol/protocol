@@ -60,8 +60,8 @@ type multisigHop struct {
 // multisigChainVector is one multi-signature case: the full wire request (every
 // label in Signature-Input, Signature and Signature-Agent), the signers, and the
 // outcome the REAL Go oracle reaches — the verified keyids and directories in
-// header order for a positive, or the reject reason token for a negative
-// (hop_budget / broken_chain / signature).
+// header order for a positive, or, for a negative, the reject reason token
+// (hop_budget / broken_chain / signature) in its outcome.
 type multisigChainVector struct {
 	Name string `json:"name"`
 	vectorWire
@@ -70,25 +70,17 @@ type multisigChainVector struct {
 	Hops    []multisigHop `json:"hops"`
 	// MaxSignatures is the hop budget the verifier is pinned to (0 = unbounded).
 	MaxSignatures int `json:"max_signatures"`
-	// ExpectedVerified is the verdict; ExpectedKeyIDs and ExpectedDirectories are
-	// the verified signatures' keyids and directories in header order (present
-	// only when verified); ExpectedReason is the RejectReason token for a
-	// negative ("" for a positive).
-	ExpectedVerified    bool     `json:"expected_verified"`
+	// ExpectedKeyIDs and ExpectedDirectories are the verified signatures' keyids and
+	// directories in header order (present only when verified).
 	ExpectedKeyIDs      []string `json:"expected_keyids"`
 	ExpectedDirectories []string `json:"expected_directories"`
-	ExpectedReason      string   `json:"expected_reason"`
 	// ExpectedAcceptSignature is the Accept-Signature value the refusal carries
 	// ("" for none). A refusal of a Signature-Agent form carries one, a tampered
 	// or misdirected signature does not, so a replay that asserts it cannot pass
 	// a tamper row on a Signature-Agent refusal.
 	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
-	// Outcome is "accepted", or "refused:<token>" with the reject reason. Only the
-	// rows added for WG-01 carry it (statesOutcome): they were added after the
-	// corpus contract, which holds a row added to a list to the outcome format, and
-	// the list's older rows move to it with the whole list.
-	Outcome       string `json:"outcome,omitempty"`
-	statesOutcome bool
+	// Outcome is "accepted", or "refused:<token>" with the RejectReason token.
+	Outcome string `json:"outcome"`
 }
 
 // hopSpec names a signer: its seed byte, its directory, its nonce and whether it
@@ -278,7 +270,6 @@ func (m msFixture) acceptedChains() []multisigChainVector {
 		m.agent.inOriginForm(),
 		covering(m.broker).inOriginForm(),
 	)
-	originPair.statesOutcome = true
 	out = append(out, originPair)
 	return out
 }

@@ -20,20 +20,20 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/endpointrule"
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // endpointVetVector is one Vet case: the host that SERVED the manifest, the
 // endpoint that manifest advertised, and whether the rule refuses to hand it
-// back. Refused carries no reason string on purpose — the three languages phrase
+// back, as the outcome: "accepted", or "refused:endpoint_refused". It carries no reason string on purpose — the three languages phrase
 // their errors in their own vocabularies, and pinning prose would make the corpus
 // a translation test instead of a rule test.
 type endpointVetVector struct {
 	Name     string `json:"name"`
 	Host     string `json:"host"`
 	Endpoint string `json:"endpoint"`
-	Refused  bool   `json:"refused"`
+	Outcome  string `json:"outcome"`
 }
 
 // buildEndpointVetVectors enumerates what a manifest may advertise about itself.
@@ -112,13 +112,14 @@ func buildEndpointVetVectors(t *testing.T) []endpointVetVector {
 	}
 	out := make([]endpointVetVector, 0, len(cases))
 	for _, c := range cases {
-		refused := endpointrule.Vet(c.host, c.endpoint) != nil
+		err := vetAdvertisedEndpoint(c.host, c.endpoint)
+		refused := err != nil
 		if refused != c.want {
 			t.Fatalf("endpoint_vet vector %s: oracle refused=%v, intended=%v (host=%q endpoint=%q)",
 				c.name, refused, c.want, c.host, c.endpoint)
 		}
 		out = append(out, endpointVetVector{
-			Name: c.name, Host: c.host, Endpoint: c.endpoint, Refused: refused,
+			Name: c.name, Host: c.host, Endpoint: c.endpoint, Outcome: vectorio.Outcome(helpers.RefusalReason(err)),
 		})
 	}
 	return out

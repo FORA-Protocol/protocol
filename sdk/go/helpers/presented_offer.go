@@ -38,11 +38,11 @@ func VerifyPresentedOffer(offer *forav1.Offer, exchangePub ed25519.PublicKey, no
 	}
 	ts := offer.GetExpiresAt()
 	if ts == nil {
-		return fmt.Errorf("%w: offer carries no expires_at", ErrOfferExpired)
+		return &RefusalError{Reason: "offer_expired", Err: fmt.Errorf("%w: offer carries no expires_at", ErrOfferExpired)}
 	}
 	if expiry := ts.AsTime(); expiry.Before(now) {
-		return fmt.Errorf("%w: expires_at %s is before now %s",
-			ErrOfferExpired, expiry.Format(time.RFC3339), now.Format(time.RFC3339))
+		return &RefusalError{Reason: "offer_expired", Err: fmt.Errorf("%w: expires_at %s is before now %s",
+			ErrOfferExpired, expiry.Format(time.RFC3339), now.Format(time.RFC3339))}
 	}
 	return nil
 }

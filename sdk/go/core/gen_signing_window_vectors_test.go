@@ -39,26 +39,28 @@ import (
 
 var signingWindowVectorsPath = filepath.Join("testdata", "signing-window-vectors.json")
 
-// refusedSignatureLifetime is the corpus token for a window the signer refuses. Go
+// refusedSignatureLifetime is the reason token of a window the signer refuses. Go
 // returns helpers.ErrSignatureLifetime, Python raises SignatureLifetimeError and
 // TypeScript throws a WebBotAuthError with reason "signature_lifetime".
 const refusedSignatureLifetime = "signature_lifetime"
 
-// windowExpectation is what one signed request carried: created and expires, or the
-// refusal token when nothing was sent. ExpectedReason is written on every expectation,
-// "" for a signed request, as in the other signing corpora that record a reason token.
+// windowExpectation is what one signed request carried: created and expires, both empty
+// when the transport refused and sent nothing (the row's outcome says so).
 type windowExpectation struct {
-	Created        int64  `json:"created,omitempty"`
-	Expires        int64  `json:"expires,omitempty"`
-	ExpectedReason string `json:"expected_reason"`
+	Created int64 `json:"created,omitempty"`
+	Expires int64 `json:"expires,omitempty"`
 }
 
 // signingWindowVector is one row: a window kind ("clock", "monotonic", or "default",
 // the window a transport built with no window option signs with), the TTL in seconds,
 // the clock readings in unix milliseconds, and one expectation per reading.
 type signingWindowVector struct {
-	Name     string              `json:"name"`
-	Window   string              `json:"window"`
+	Name   string `json:"name"`
+	Window string `json:"window"`
+	// Outcome is "accepted" when the transport signs every request of the row, or
+	// "refused:signature_lifetime" when it refuses every one: a TTL that is not positive, or
+	// longer than the limit, refuses the window itself, so no request of the row differs.
+	Outcome  string              `json:"outcome"`
 	TTLSec   int64               `json:"ttl_sec"`
 	ClockMS  []int64             `json:"clock_ms"`
 	Expected []windowExpectation `json:"expected"`
@@ -161,7 +163,7 @@ var createdExpiresRe = regexp.MustCompile(`;created=(\d+);expires=(\d+)`)
 // signOnce sends one bodied request through tr to peer and returns what the peer
 // received: created and expires, or the refusal token when the transport refused and
 // sent nothing.
-func signOnce(t *testing.T, tr harness.Sender, peer *harness.Peer) windowExpectation {
+func signOnce(t *testing.T, tr harness.Sender, peer *harness.Peer) (exp windowExpectation, reason string) {
 	t.Helper()
 	before := len(peer.Requests())
 	err := sendBodied(t, tr, peer, discoverPath)
@@ -172,7 +174,7 @@ func signOnce(t *testing.T, tr harness.Sender, peer *harness.Peer) windowExpecta
 		if got := len(peer.Requests()); got != before {
 			t.Fatal("a refused signature still reached the peer")
 		}
-		return windowExpectation{ExpectedReason: refusedSignatureLifetime}
+		return windowExpectation{}, helpers.RefusalReason(err)
 	}
 	if got := len(peer.Requests()); got != before+1 {
 		t.Fatalf("the peer received %d requests of the one sent", got-before)
@@ -184,7 +186,7 @@ func signOnce(t *testing.T, tr harness.Sender, peer *harness.Peer) windowExpecta
 	}
 	created, _ := strconv.ParseInt(m[1], 10, 64)
 	expires, _ := strconv.ParseInt(m[2], 10, 64)
-	return windowExpectation{Created: created, Expires: expires}
+	return windowExpectation{Created: created, Expires: expires}, ""
 }
 
 func buildSigningWindowVectors(t *testing.T) []signingWindowVector {
@@ -197,9 +199,15 @@ func buildSigningWindowVectors(t *testing.T) []signingWindowVector {
 		tr := newTransport(t, peer, signer, core.WithSignatureAgent(testDir),
 			windowOption(t, s.window, clk.now, s.ttlSec))
 		v := signingWindowVector{Name: s.name, Window: s.window, TTLSec: s.ttlSec, ClockMS: s.clockMS}
-		for _, ms := range s.clockMS {
+		for i, ms := range s.clockMS {
 			clk.at = time.UnixMilli(ms)
-			v.Expected = append(v.Expected, signOnce(t, tr, peer))
+			exp, reason := signOnce(t, tr, peer)
+			if i == 0 {
+				v.Outcome = vectorio.Outcome(reason)
+			} else if got := vectorio.Outcome(reason); got != v.Outcome {
+				t.Fatalf("%s: request %d is %s, the first was %s", s.name, i, got, v.Outcome)
+			}
+			v.Expected = append(v.Expected, exp)
 		}
 		out = append(out, v)
 	}
@@ -215,8 +223,13 @@ func checkSigningWindowVector(t *testing.T, v signingWindowVector) {
 	for i, got := range v.Expected {
 		second := v.ClockMS[i] / 1000
 		want := windowExpectation{Created: second, Expires: second + v.TTLSec}
+		wantOutcome := vectorio.Accepted
 		if v.TTLSec <= 0 || v.TTLSec > limit {
-			want = windowExpectation{ExpectedReason: refusedSignatureLifetime}
+			want, wantOutcome = windowExpectation{}, vectorio.Outcome(refusedSignatureLifetime)
+		}
+		if v.Outcome != wantOutcome {
+			t.Errorf("%s: outcome %s, want %s", v.Name, v.Outcome, wantOutcome)
+			return
 		}
 		if got != want {
 			t.Errorf("%s request %d at %d ms: got %+v; want %+v", v.Name, i, v.ClockMS[i], got, want)
@@ -259,7 +272,7 @@ func TestSigningWindow_NoClockReadsTheRealClock(t *testing.T) {
 	limit := int64(helpers.MaxSignatureLifetime.Seconds())
 	before := harness.Wall().Unix()
 	for i := range 200 {
-		got := signOnce(t, tr, peer)
+		got, _ := signOnce(t, tr, peer)
 		if after := harness.Wall().Unix(); got.Expires-got.Created != limit || got.Created < before || got.Created > after {
 			t.Fatalf("request %d: %+v; want a %ds lifetime created within [%d, %d]", i, got, limit, before, after)
 		}

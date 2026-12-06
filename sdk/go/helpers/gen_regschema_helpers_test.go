@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // compileVector is one CompileRegistrationSchema case. The schema is carried as the
@@ -17,18 +19,21 @@ type compileVector struct {
 	// string — invalid UTF-8. Exactly one of Schema and SchemaB64 is set; a replay
 	// prefers SchemaB64 when present and UTF-8-encodes Schema otherwise.
 	SchemaB64 string `json:"schema_b64,omitempty"`
-	Verdict   string `json:"expected_verdict"`
+	// Outcome is "accepted", or "refused:" and the verdict token that refuses the schema.
+	Outcome string `json:"outcome"`
 }
 
 // validateVector is one Validate case. Paths and Keywords run in parallel: entry i
 // of one belongs with entry i of the other, in the deterministic order the face
 // emits. An empty Paths list means the payload conforms.
 type validateVector struct {
-	Name     string         `json:"name"`
-	Schema   string         `json:"schema"`
-	Data     map[string]any `json:"data"`
-	Paths    []string       `json:"expected_paths"`
-	Keywords []string       `json:"expected_keywords"`
+	Name   string         `json:"name"`
+	Schema string         `json:"schema"`
+	Data   map[string]any `json:"data"`
+	// Outcome is "accepted" when the payload conforms, else "refused:invalid_registration_data".
+	Outcome  string   `json:"outcome"`
+	Paths    []string `json:"expected_paths"`
+	Keywords []string `json:"expected_keywords"`
 }
 
 // patternVector is one IsSafeSchemaPattern case, recorded separately from the
@@ -47,9 +52,19 @@ type patternVector struct {
 // text, because the rule is defined over the payload's CANONICAL encoding and a port
 // that replayed raw text would be testing its own JSON parser instead.
 type regDataVector struct {
-	Name    string         `json:"name"`
-	Data    map[string]any `json:"data"`
-	Verdict string         `json:"expected_verdict"`
+	Name string         `json:"name"`
+	Data map[string]any `json:"data"`
+	// Outcome is "accepted", or "refused:" and the verdict token that refuses the payload.
+	Outcome string `json:"outcome"`
+}
+
+// verdictOutcome is the corpus outcome of a verdict token: "accepted", or "refused:" and the
+// token, which is the reason the verdict gives.
+func verdictOutcome(verdict string) string {
+	if verdict == "accepted" {
+		return vectorio.Accepted
+	}
+	return vectorio.Outcome(verdict)
 }
 
 // objectSchema wraps a property schema in the object shape a registration schema

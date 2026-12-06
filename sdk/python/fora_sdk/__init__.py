@@ -59,7 +59,7 @@ from .core import (
     verify_offer_acceptance_jcs,
     verify_request_acceptance_jcs,
 )
-from .crossfield import cross_field_rule_ids
+from .crossfield import check_cross_field, cross_field_rule_ids
 from .directory_signature import (
     DirectoryResponseSignature,
     DirectoryResponseWindow,
@@ -370,6 +370,7 @@ __all__ = [
     "clock_window",
     "compile_registration_schema",
     "content_digest",
+    "check_cross_field",
     "cross_field_rule_ids",
     "directory_document",
     "dispute_failure_detail",

@@ -10,7 +10,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
-	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -98,7 +97,7 @@ func buildDirectoryResponseVectors(t *testing.T) []directoryResponseVector {
 		[]directoryResponseVector{appendixEDirectory()},
 	)
 	for i := range out {
-		out[i].ExpectedVerified, out[i].ExpectedError = directoryOracle(t, out[i])
+		out[i].VerifiedKeys, out[i].Outcome = directoryOracle(t, out[i])
 	}
 	requireAlgVerdicts(t, out)
 	return out
@@ -208,8 +207,8 @@ func requireAlgVerdicts(t *testing.T, out []directoryResponseVector) {
 	want := map[string]int{"no_alg": 1, appendixEDirectoryName: 1, "empty_alg": 0, "unsupported_alg": 0}
 	for _, v := range out {
 		keys, judged := want[v.Name]
-		if judged && (len(v.ExpectedVerified) != keys || v.ExpectedError != "") {
-			t.Fatalf("%s: verified %v (error %q), want %d key(s)", v.Name, v.ExpectedVerified, v.ExpectedError, keys)
+		if judged && (len(v.VerifiedKeys) != keys || v.Outcome != vectorio.Accepted) {
+			t.Fatalf("%s: verified %v (%s), want %d key(s)", v.Name, v.VerifiedKeys, v.Outcome, keys)
 		}
 	}
 }
@@ -266,20 +265,15 @@ func directoryOracle(t *testing.T, v directoryResponseVector) ([]string, string)
 		keys = append(keys, ed25519.PublicKey(raw))
 	}
 	verified, err := VerifyDirectoryResponse(v.Authority, h, []byte(v.Body), keys, time.Unix(v.Now, 0))
-	switch {
-	case errors.Is(err, ErrDigestMismatch):
-		return []string{}, "digest_mismatch"
-	case errors.Is(err, ErrDirectoryResponseUnsigned):
-		return []string{}, "unsigned"
-	case err != nil:
-		t.Fatalf("%s: unexpected error class: %v", v.Name, err)
+	if err != nil {
+		return []string{}, corpusOutcome(t, "directory-response#"+v.Name, err)
 	}
 	out := make([]string, 0, len(verified))
 	for tp := range verified {
 		out = append(out, tp)
 	}
 	slices.Sort(out)
-	return out, ""
+	return out, vectorio.Accepted
 }
 
 // checkDirectoryBase holds directoryResponseBaseFor, the base the verifier builds,
@@ -306,8 +300,8 @@ func TestGenerateDirectoryResponseVectors(t *testing.T) {
 	for _, v := range vectors {
 		checkDirectoryBase(t, v)
 		got, gotErr := directoryOracle(t, v)
-		if gotErr != v.ExpectedError || !slices.Equal(got, v.ExpectedVerified) {
-			t.Fatalf("%s: oracle (%v, %q), recorded (%v, %q)", v.Name, got, gotErr, v.ExpectedVerified, v.ExpectedError)
+		if gotErr != v.Outcome || !slices.Equal(got, v.VerifiedKeys) {
+			t.Fatalf("%s: oracle (%v, %q), recorded (%v, %q)", v.Name, got, gotErr, v.VerifiedKeys, v.Outcome)
 		}
 	}
 	path := filepath.Join("testdata", "directory-response-vectors.json")

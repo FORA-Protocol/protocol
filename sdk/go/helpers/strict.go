@@ -24,7 +24,10 @@ import (
 // in a form the canonical proto-JSON does not use, or a broken field-level or
 // cross-field rule. Peer of Python StrictViolationError and TypeScript
 // StrictViolation.
-var ErrStrictViolation = errors.New("helpers: message refused by the strict contract")
+var ErrStrictViolation error = &RefusalError{
+	Reason: "strict_violation",
+	Err:    errors.New("helpers: message refused by the strict contract"),
+}
 
 // CheckStrict refuses payload, the proto-JSON of the message name (for example
 // "fora.v1.WellKnownManifest"), unless the strict contract accepts it. It is the

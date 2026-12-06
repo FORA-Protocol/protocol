@@ -195,7 +195,7 @@ class EndpointResolverImpl implements WellKnownEndpointResolver {
 		// at, and never caches: the next resolve fetches again.
 		const versionRefusal = manifestVersionRefusal((doc as { ver?: unknown } | null)?.ver);
 		if (versionRefusal !== undefined) {
-			throw new ManifestVersionRefused(versionRefusal);
+			throw new ManifestVersionRefused(versionRefusal.message, { cause: versionRefusal });
 		}
 		const endpoint = (doc as { endpoint?: unknown }).endpoint;
 		if (typeof endpoint !== "string" || endpoint === "") {

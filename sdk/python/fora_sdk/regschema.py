@@ -30,6 +30,7 @@ import referencing.exceptions
 from referencing import Registry
 
 from fora_sdk._jsondepth import _raw_nesting_depth
+from fora_sdk.refusal import RefusalError
 from fora_sdk._regschema_cost import _check_evaluation_cost
 from fora_sdk._regschema_data import (
     MAX_REGISTRATION_DATA_BYTES,
@@ -237,6 +238,15 @@ class RegistrationSchema:
             {"path": path, "error": _clamp_text(text)}
             for path, _keyword, text in self.violations(data)
         ]
+
+    def check(self, data: dict[str, Any] | None) -> None:
+        """Return when ``data`` conforms; otherwise raise a :class:`~fora_sdk.RefusalError`
+        with the token ``invalid_registration_data`` that counts the constraints it breaks.
+        :meth:`validate` names them."""
+        failures = self.validate(data)
+        if failures:
+            msg = f"registration_data breaks {len(failures)} constraint(s) of the data_schema"
+            raise RefusalError("invalid_registration_data", msg)
 
     def violations(self, data: dict[str, Any] | None) -> list[tuple[str, str, str]]:
         """The whole answer as ``(pointer, keyword, text)`` triples.

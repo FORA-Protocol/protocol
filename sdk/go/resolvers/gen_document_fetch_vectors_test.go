@@ -38,6 +38,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -102,11 +104,11 @@ func TestGenerateDocumentFetchVectors(t *testing.T) {
 	cases := documentFetchCases()
 	vectors := make([]documentFetchVector, 0, len(cases))
 	for _, c := range cases {
-		verdict, ok := documentFetchVerdict(readDocumentAnswer(t, c))
+		outcome, ok := documentFetchOutcome(readDocumentAnswer(t, c))
 		if !ok {
 			t.Fatalf("%s: the read failed with an error the corpus has no verdict for", c.Name)
 		}
-		c.Verdict = verdict
+		c.Outcome = outcome
 		vectors = append(vectors, c)
 	}
 	vectorio.Require(t, filepath.Join("testdata", "document-fetch-vectors.json"), map[string]any{
@@ -118,20 +120,16 @@ func TestGenerateDocumentFetchVectors(t *testing.T) {
 	})
 }
 
-// documentFetchVerdict names the verdict err carries, the most specific first. ok is
+// documentFetchOutcome names the outcome err carries, the most specific first. ok is
 // false for a failure that is not ErrDirectoryUnavailable, which the emitter refuses
 // to record rather than invent a word for.
-func documentFetchVerdict(err error) (verdict string, ok bool) {
+func documentFetchOutcome(err error) (outcome string, ok bool) {
 	switch {
 	case err == nil:
-		return "ok", true
+		return vectorio.Accepted, true
 	case !errors.Is(err, ErrDirectoryUnavailable):
 		return "", false
-	case errors.Is(err, ErrRedirectRefused):
-		return "redirect_refused", true
-	case errors.Is(err, ErrDocumentNotFound):
-		return "not_found", true
 	default:
-		return "unavailable", true
+		return vectorio.Outcome(helpers.RefusalReason(err)), true
 	}
 }

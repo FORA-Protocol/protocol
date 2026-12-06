@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -34,7 +36,7 @@ func TestDocumentFetchCorpusReplay(t *testing.T) {
 	}
 	controls := map[string]bool{}
 	for _, v := range doc.Vectors {
-		if v.Verdict == "ok" {
+		if v.Outcome == vectorio.Accepted {
 			controls[v.Read] = true
 		}
 		t.Run(v.Name, func(t *testing.T) { replayDocumentFetch(t, v) })
@@ -53,7 +55,7 @@ func replayDocumentFetch(t *testing.T, v documentFetchVector) {
 		t.Fatalf("read %q is neither key_directory nor document", v.Read)
 	}
 	err := readDocumentAnswer(t, v)
-	if v.Verdict == "ok" {
+	if v.Outcome == vectorio.Accepted {
 		if err != nil {
 			t.Fatalf("the read failed for a vector recorded as ok: %v", err)
 		}
@@ -70,12 +72,15 @@ func checkDocumentRefusal(t *testing.T, v documentFetchVector, err error) {
 	}
 	// Which of the two narrower sentinels the failure carries, by verdict.
 	want, known := map[string][2]bool{
-		"not_found":        {true, false},
-		"redirect_refused": {false, true},
-		"unavailable":      {false, false},
-	}[v.Verdict]
+		vectorio.Outcome("document_not_found"):    {true, false},
+		vectorio.Outcome("redirect_refused"):      {false, true},
+		vectorio.Outcome("directory_unavailable"): {false, false},
+	}[v.Outcome]
 	if !known {
-		t.Fatalf("verdict %q is not one the corpus defines", v.Verdict)
+		t.Fatalf("outcome %q is not one the corpus defines", v.Outcome)
+	}
+	if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
+		t.Errorf("outcome = %q, want %q", got, v.Outcome)
 	}
 	got := [2]bool{errors.Is(err, ErrDocumentNotFound), errors.Is(err, ErrRedirectRefused)}
 	if got != want {

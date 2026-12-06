@@ -48,7 +48,8 @@ func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 		assertStringsEqual(t, c.name, "keywords", keywords, c.wantKeywords)
 		out = append(out, validateVector{
 			Name: c.name, Schema: c.schema, Data: c.data,
-			Paths: paths, Keywords: keywords,
+			Outcome: corpusOutcome(t, "registration-schema.validate#"+c.name, sch.Check(c.data)),
+			Paths:   paths, Keywords: keywords,
 		})
 	}
 	out = append(out, buildTruncationVector(t), buildAstralPointerVector(t))
@@ -286,7 +287,8 @@ func buildTruncationVector(t *testing.T) validateVector {
 	}
 	return validateVector{
 		Name: "more_failures_than_the_wire_carries", Schema: schema, Data: data,
-		Paths: paths, Keywords: keywords,
+		Outcome: corpusOutcome(t, "registration-schema.validate#more_failures_than_the_wire_carries", sch.Check(data)),
+		Paths:   paths, Keywords: keywords,
 	}
 }
 
@@ -320,6 +322,7 @@ func buildAstralPointerVector(t *testing.T) validateVector {
 	}
 	return validateVector{
 		Name: "a_member_named_in_astral_characters", Schema: schema, Data: data,
-		Paths: paths, Keywords: keywords,
+		Outcome: corpusOutcome(t, "registration-schema.validate#a_member_named_in_astral_characters", sch.Check(data)),
+		Paths:   paths, Keywords: keywords,
 	}
 }

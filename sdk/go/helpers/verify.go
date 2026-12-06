@@ -21,12 +21,15 @@ import (
 
 // Verifier-side error sentinels.
 var (
-	ErrMissingSignatureInput    = errors.New("helpers: missing Signature-Input header")
-	ErrMissingSignature         = errors.New("helpers: missing Signature header")
-	ErrMissingContentDigest     = errors.New("helpers: missing Content-Digest header")
-	ErrMalformedSignatureInput  = errors.New("helpers: malformed Signature-Input")
-	ErrUnsupportedAlgorithm     = errors.New("helpers: unsupported alg (ed25519 only)")
-	ErrDigestMismatch           = errors.New("helpers: content-digest mismatch")
+	ErrMissingSignatureInput         = errors.New("helpers: missing Signature-Input header")
+	ErrMissingSignature              = errors.New("helpers: missing Signature header")
+	ErrMissingContentDigest          = errors.New("helpers: missing Content-Digest header")
+	ErrMalformedSignatureInput       = errors.New("helpers: malformed Signature-Input")
+	ErrUnsupportedAlgorithm          = errors.New("helpers: unsupported alg (ed25519 only)")
+	ErrDigestMismatch          error = &RefusalError{
+		Reason: "digest_mismatch",
+		Err:    errors.New("helpers: content-digest mismatch"),
+	}
 	ErrSignatureVerify          = errors.New("helpers: signature verification failed")
 	ErrMissingRequiredComponent = errors.New("helpers: required covered component missing")
 	ErrExpired                  = errors.New("helpers: signature expired")

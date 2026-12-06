@@ -32,7 +32,7 @@ type offerVerifyVector struct {
 	ExchangePubB64URL string          `json:"exchange_pub_b64url"`
 	OfferJSON         json.RawMessage `json:"offer_json"`
 	NowUnix           int64           `json:"now_unix"`
-	ExpectedVerified  bool            `json:"expected_verified"`
+	Outcome           string          `json:"outcome"`
 	// ExchangeSeedHex is the exchange offer-signing seed (fixedSeed 0x66), so a
 	// sign-face port re-signs CanonicalOfferBytes(offer_json) and byte-matches
 	// the signature already embedded in offer_json.
@@ -108,21 +108,23 @@ func (e offerVectorEmitter) emit(
 	if tamper != nil {
 		tamper(offer)
 	}
-	verifyErr := VerifyOffer(offer, offer.GetSignature(), e.pub)
-	// Freshness is fail-closed and mirrors core.Verifier.expired: a missing
-	// expires_at is expired (not eternal); a present bound is inclusive at now.
-	expired := offer.GetExpiresAt() == nil || offer.GetExpiresAt().AsTime().Before(time.Unix(offerVectorNow, 0))
-	// The offer's term carries no pricing, and an estimate a metered offer
-	// states is positive (core.Verifier's last two checks).
-	termErr := CheckOfferTermsUnpriced(offer)
-	estimateErr := CheckMeteredEstimate(offer)
+	// The checks core.Verifier runs, in its order, the first refusal deciding: the signature
+	// and the freshness (fail-closed, inclusive at now), then that the offer's term carries no
+	// pricing, and that an estimate a metered offer states is positive.
+	refusal := VerifyPresentedOffer(offer, e.pub, time.Unix(offerVectorNow, 0))
+	if refusal == nil {
+		refusal = CheckOfferTermsUnpriced(offer)
+	}
+	if refusal == nil {
+		refusal = CheckMeteredEstimate(offer)
+	}
 	return offerVerifyVector{
 		Name:              name,
 		Exchange:          offerVectorExchange,
 		ExchangePubB64URL: b64urlNoPad(e.pub),
 		OfferJSON:         offerCanonicalProtoJSON(t, offer),
 		NowUnix:           offerVectorNow,
-		ExpectedVerified:  verifyErr == nil && !expired && termErr == nil && estimateErr == nil,
+		Outcome:           corpusOutcome(t, "offer-verify#"+name, refusal),
 		ExchangeSeedHex:   hex.EncodeToString(e.seed),
 	}
 }

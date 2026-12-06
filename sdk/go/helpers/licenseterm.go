@@ -118,6 +118,15 @@ type EntryVerdict struct {
 // OK reports whether the entry carries no violation. Warnings do not fail it.
 func (v EntryVerdict) OK() bool { return len(v.Violations) == 0 }
 
+// Reason is the reason token of the verdict: "rule_violation" when the entry carries a
+// violation, and "" when it carries none.
+func (v EntryVerdict) Reason() string {
+	if v.OK() {
+		return ""
+	}
+	return reasonRuleViolation
+}
+
 // CanonicalRestrictionToken returns the canonical form of a restriction token on
 // an axis: RFC 8259 whitespace trimmed, ASCII case folded (lower for FUNCTION and
 // USER_TYPE, upper for GEOGRAPHY) and, where the axis authors aliases, the alias
@@ -208,6 +217,18 @@ func NormalizeResourceEntry(entry *forav1.ResourceEntry) {
 // the first clears can still fail the second, and a term that fails both is
 // reported by both.
 func ValidateLicenseTerm(term *forav1.LicenseTerm) ([]RuleWarning, error) {
+	warnings, err := validateLicenseTerm(term)
+	if err != nil {
+		return nil, &RefusalError{Reason: reasonRuleViolation, Err: err}
+	}
+	return warnings, nil
+}
+
+// reasonRuleViolation is the reason token of a license term or resource entry that a rule
+// refuses (see RefusalReason and EntryVerdict.Reason).
+const reasonRuleViolation = "rule_violation"
+
+func validateLicenseTerm(term *forav1.LicenseTerm) ([]RuleWarning, error) {
 	if err := checkRegisteredTokens(term); err != nil {
 		return nil, err
 	}
