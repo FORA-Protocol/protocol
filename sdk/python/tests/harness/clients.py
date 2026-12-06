@@ -52,13 +52,6 @@ class FixedEndpoint:
         return self._endpoint
 
 
-class ApiSubdomain:
-    """An endpoint resolver that answers ``https://api.<host>``."""
-
-    def resolve_endpoint(self, host: str) -> str:
-        return f"https://api.{host}"
-
-
 class FixedRequirements:
     """A requirements reader that answers ``reqs``, or raises it, and counts its calls.
 
@@ -117,7 +110,10 @@ def discover_query() -> dict[str, Any]:
 class RoutedToPeer(httpx.BaseTransport):
     """The dial of a client that routes by its own rules, as a user's does: every request,
     whatever host its URL names, goes to ``peer`` over TLS under the peer's own name, which
-    is the name the certificate is checked against. The request's path and query are kept.
+    is the name the certificate is checked against. The request keeps its path, its query
+    and its ``Host`` field, so the URL the peer records names the host and port the request
+    was for. It keeps its scheme too: a plaintext request reaches the TLS peer as
+    plaintext, which the peer does not serve.
     A test vector names hosts (``exchange.example``, with or without a port) that no peer of
     the run's network is served under, and this is how a resolver reads them from one."""
 
@@ -126,10 +122,7 @@ class RoutedToPeer(httpx.BaseTransport):
         self._dial = httpx.HTTPTransport(verify=peer.trust, **options)
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        request.url = request.url.copy_with(
-            scheme=self._target.scheme, host=self._target.host, port=self._target.port
-        )
-        request.headers["host"] = self._target.netloc.decode()
+        request.url = request.url.copy_with(host=self._target.host, port=self._target.port)
         return self._dial.handle_request(request)
 
     def close(self) -> None:

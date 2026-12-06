@@ -5,9 +5,9 @@
 // by driving its own face through a recording client. This replay drives the same face
 // through the resolvers and client entries with the client a user supplies, which routes
 // every host a row names to the peer (the `ownClient` fixture). It compares the token
-// refusalReason reads from the face's error with the row's outcome, the path the face
-// requested with the path of `dials` (the peer is the one host, so the row's host and port
-// are not seen), and, for the two client rows, the ForaCallError kind with `call_kind`.
+// refusalReason reads from the face's error with the row's outcome, the URL the face
+// requested, as the peer records it (its host and port are the request's own), with
+// `dials`, and, for the two client rows, the ForaCallError kind with `call_kind`.
 //
 // The offer-directory fetch answers undefined for every failure of a fetch, but refuses a
 // deprecated option when it is built, so its refused rows are compared by token too.
@@ -75,7 +75,7 @@ function call(v: DeprecatedOptionVector, fetch: FetchLike): Promise<unknown> {
 }
 
 /** Run the row's face through the client a user supplies: what it rejected with, and the
- * path of each request the peer got. */
+ * URL of each request the peer got. */
 async function run(
 	v: DeprecatedOptionVector,
 	peer: Peer,
@@ -87,14 +87,18 @@ async function run(
 	} catch (e) {
 		err = e;
 	}
-	return { err, dialled: peer.requests.map((request) => request.path) };
+	return { err, dialled: peer.requests.map((request) => request.url) };
 }
 
 describe("deprecated-option-vectors.json", () => {
 	for (const v of VECTORS) {
 		test(`deprecated-option#${v.name}`, async ({ peer, ownClient }) => {
 			const { err, dialled } = await run(v, peer, ownClient(peer).fetch);
-			expect(dialled, String(err)).toEqual(v.dials === "" ? [] : [new URL(v.dials).pathname]);
+			// Read through URL, which drops a default port as the request's Host field already has.
+			const wanted = v.dials === "" ? [] : [new URL(v.dials).href];
+			expect(dialled, String(err)).toEqual(wanted);
+			// A plaintext request would reach the TLS peer and leave no record, only a connection.
+			expect(peer.connections, String(err)).toBe(wanted.length);
 			expect(refusalOutcome(err), String(err)).toBe(v.outcome);
 			expect(
 				causedBy(err, (e) => e instanceof SsrfBlockedError),
