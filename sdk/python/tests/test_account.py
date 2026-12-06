@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from harness.answers import Answer
 from harness.clients import ClientFactory, FixedEndpoint, FixedRequirements, client_config
-from harness.exchange import EXCHANGE_HOST, EXCHANGE_WITH_PATH
+from harness.exchange import EXCHANGE_HOST, EXCHANGE_URL, EXCHANGE_WITH_PATH
 from harness.verbs import TERMS_DIGEST
 from wire.models import RetrievalAuthFailureReason
 
@@ -35,8 +35,6 @@ if TYPE_CHECKING:
     from harness.faces import Face
     from harness.peers import Peer
 
-#: ``EXCHANGE_HOST`` as a URL: not a bare host, so an exchange field refuses it.
-EXCHANGE_URL = f"https://{EXCHANGE_HOST}"
 
 #: The answer an Exchange gives a register call.
 _REGISTERED = {"ver": ProtocolVersion, "billing_ref": "acct-1"}

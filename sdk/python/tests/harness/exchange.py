@@ -35,6 +35,8 @@ if TYPE_CHECKING:
 EXCHANGE_HOST = "exchange.fora.test"
 #: ``EXCHANGE_HOST`` with a path: not a bare host, so an exchange field refuses it.
 EXCHANGE_WITH_PATH = f"{EXCHANGE_HOST}/path"
+#: ``EXCHANGE_HOST`` as the https origin a caller writes it in.
+EXCHANGE_URL = f"https://{EXCHANGE_HOST}"
 #: Two other Exchanges, for a request that a broker splits across Exchanges.
 EXCHANGE_A = "exchange-a.fora.test"
 EXCHANGE_B = "exchange-b.fora.test"
@@ -43,6 +45,10 @@ DISCOVER_PATH = "/fora.v1.ExchangeService/DiscoverResources"
 EXECUTE_PATH = "/fora.v1.ExchangeService/ExecuteTransaction"
 REPORT_PATH = "/fora.v1.ExchangeService/ReportUsage"
 CONTENT_PATH = "/content/asset-1"
+#: The URLs of the two verbs a test signs a request for, and the body of an execute.
+DISCOVER_URL = f"{EXCHANGE_URL}{DISCOVER_PATH}"
+EXECUTE_URL = f"{EXCHANGE_URL}{EXECUTE_PATH}"
+EXECUTE_BODY = b'{"idempotency_key":"idem-1"}'
 
 #: The clock an offer verifier reads when a test gives none.
 OFFER_NOW = 1_700_000_000

@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from harness.exchange import EXCHANGE_HOST
+from harness.exchange import EXECUTE_BODY, EXECUTE_URL
 from harness.replay import NONCE_PARAM, MemoryReplayStore, RecordingResolver
 
 from fora_sdk import HttpRequest, SigningTransportOptions, SignOptions
@@ -26,8 +26,6 @@ if TYPE_CHECKING:
     from harness.agent import Agent
     from harness.keys import KeyPair, Keys
 
-_URL = f"https://{EXCHANGE_HOST}/fora.v1.ExchangeService/ExecuteTransaction"
-_BODY = b'{"idempotency_key":"idem-1"}'
 _CREATED = 1_700_000_000
 _EXPIRES = _CREATED + 300
 #: The directory that publishes the second signer's key, a Broker's.
@@ -37,7 +35,7 @@ _BROKER_DIR = "https://broker.example"
 def _verify(headers: dict[str, str], *published: tuple[str, KeyPair]) -> MultisigVerdict:
     """The peer's verdict, its keys each found only in the directory that publishes it."""
     return verify_multisig_request_server(
-        HttpRequest(method="POST", url=_URL, body=_BODY, headers=headers),
+        HttpRequest(method="POST", url=EXECUTE_URL, body=EXECUTE_BODY, headers=headers),
         resolver=RecordingResolver({(d, key.thumbprint): key.public for d, key in published}),
         replay_store=MemoryReplayStore(),
         now=_CREATED + 10,
@@ -67,7 +65,7 @@ def _transport(
 
 def _send(transport: SigningTransport, headers: dict[str, str] | None = None) -> dict[str, str]:
     signed = transport.sign_outbound(
-        method="POST", url=_URL, body=_BODY, authorization="", headers=headers
+        method="POST", url=EXECUTE_URL, body=EXECUTE_BODY, authorization="", headers=headers
     )
     return signed.headers
 
@@ -94,7 +92,7 @@ def test_a_signer_source_names_the_signer_per_request(agent: Agent) -> None:
         verdict = _verify(headers, (agent.directory_url, agent.keys))
         assert verdict.valid is True, verdict.reason
         assert verdict.directories == (agent.directory_url,)
-    assert [(r.method, r.url, r.body) for r in asked] == [("POST", _URL, _BODY)] * 2
+    assert [(r.method, r.url, r.body) for r in asked] == [("POST", EXECUTE_URL, EXECUTE_BODY)] * 2
 
 
 def test_a_failing_signer_source_signs_nothing() -> None:
@@ -128,7 +126,7 @@ def test_append_only_signs_a_fresh_request_as_sig1(agent: Agent) -> None:
     assert nonce is not None
     keyid = agent.keys.thumbprint
     fresh = sign_request(
-        HttpRequest(method="POST", url=_URL, body=_BODY),
+        HttpRequest(method="POST", url=EXECUTE_URL, body=EXECUTE_BODY),
         signer_seed=agent.keys.seed,
         keyid=keyid,
         options=SignOptions(

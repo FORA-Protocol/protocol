@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.answers import Answer
-from harness.exchange import EXCHANGE_HOST, EXCHANGE_WITH_PATH
+from harness.exchange import EXCHANGE_HOST, EXCHANGE_URL, EXCHANGE_WITH_PATH
 from harness.verbs import sample_push, verb_answer
 
 from fora_sdk.client import CallError
@@ -28,8 +28,6 @@ if TYPE_CHECKING:
     from harness.faces import Face
     from harness.peers import Peer
 
-#: ``EXCHANGE_HOST`` as a URL: not a bare domain, so a recipient field refuses it.
-EXCHANGE_URL = f"https://{EXCHANGE_HOST}"
 CREDENTIAL = "s3cr3t"
 WITH_USERINFO = f"publisher:{CREDENTIAL}@{EXCHANGE_HOST}"
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.exchange import EXCHANGE_HOST
+from harness.exchange import DISCOVER_URL
 
 from fora_sdk import (
     MAX_SIGNATURE_LIFETIME,
@@ -36,7 +36,6 @@ if TYPE_CHECKING:
 
     from harness.agent import Agent
 
-_URL = f"https://{EXCHANGE_HOST}/fora.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"ver":"1.0"}'
 _CREATED = 1_700_000_000
 
@@ -98,7 +97,7 @@ def _sign(agent: Agent, **overrides: object) -> SignedRequest:
         "signature_agent": agent.directory_url,
     }
     options.update(overrides)
-    request = HttpRequest(method="POST", url=_URL, body=_BODY)
+    request = HttpRequest(method="POST", url=DISCOVER_URL, body=_BODY)
     return sign_request(
         request, signer_seed=agent.keys.seed, keyid=agent.key_id, options=SignOptions(**options)
     )
@@ -191,7 +190,7 @@ def _verify(agent: Agent, signed: SignedRequest, **overrides: str) -> VerifiedRe
     fields.update(overrides)
     headers = {name.replace("_", "-"): value for name, value in fields.items() if value}
     headers.setdefault("authorization", "")
-    request = HttpRequest(method="POST", url=_URL, body=_BODY, headers=headers)
+    request = HttpRequest(method="POST", url=DISCOVER_URL, body=_BODY, headers=headers)
     return verify_request(request, pubkey=agent.keys.public, now=_CREATED + 10)
 
 

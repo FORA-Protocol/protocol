@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from harness.answers import Answer
 from harness.clocks import ANCHOR, HOUR
-from harness.exchange import EXCHANGE_HOST
+from harness.exchange import EXECUTE_BODY, EXECUTE_URL
 from harness.origin import NO_CONTENT_TYPE, PlainOrigin, active_jwk, wba_directory
 from harness.replay import MemoryReplayStore, vector_headers
 
@@ -40,8 +40,6 @@ if TYPE_CHECKING:
     from harness.keys import Keys
     from harness.origin import Origin
 
-_URL = f"https://{EXCHANGE_HOST}/fora.v1.ExchangeService/ExecuteTransaction"
-_BODY = b'{"idempotency_key":"idem-1"}'
 _CREATED = int(ANCHOR.timestamp())
 
 
@@ -137,7 +135,7 @@ def test_each_signature_resolves_in_its_own_directory(
     agent, broker = keys("profile-agent"), keys("profile-broker")
     origin.directory(wba_directory([active_jwk(agent.x)]))
     other.directory(wba_directory([active_jwk(broker.x)]))
-    request = HttpRequest(method="POST", url=_URL, body=_BODY)
+    request = HttpRequest(method="POST", url=EXECUTE_URL, body=EXECUTE_BODY)
     first = sign_request(
         request,
         signer_seed=agent.seed,
@@ -157,8 +155,8 @@ def test_each_signature_resolves_in_its_own_directory(
         return verify_multisig_request_server(
             HttpRequest(
                 method="POST",
-                url=_URL,
-                body=_BODY,
+                url=EXECUTE_URL,
+                body=EXECUTE_BODY,
                 headers={**headers, "signature-agent": signature_agent},
             ),
             resolver=_resolver(http, clock),
