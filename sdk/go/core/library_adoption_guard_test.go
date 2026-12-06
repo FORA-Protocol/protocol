@@ -36,35 +36,27 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/importclosure"
 )
 
-// assertComposes fails when the file at path lacks the L1 primitive it must compose.
-func assertComposes(t *testing.T, path, marker string) {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	for _, v := range (guardscan.Site{File: path, Required: []string{marker}}).Violations(string(b)) {
-		t.Error(v)
-	}
-}
-
 // TestLibraryAdoptionGuard_ClientSignComposesL1 pins that the client sign face
 // signs via helpers.SignRequest (the L1 primitive) rather than a bespoke RFC
 // 9421 signer.
 func TestLibraryAdoptionGuard_ClientSignComposesL1(t *testing.T) {
-	assertComposes(t, "transport.go", "helpers.SignRequest")
+	guardscan.Site{File: "transport.go", Required: []string{"helpers.SignRequest"}}.Check(t)
 }
 
 // TestLibraryAdoptionGuard_OfferVerifyComposesL1 pins that the unified offer
 // Verifier verifies via helpers.VerifyOffer rather than a bespoke check.
 func TestLibraryAdoptionGuard_OfferVerifyComposesL1(t *testing.T) {
-	assertComposes(t, "verifier.go", "helpers.VerifyOffer")
+	guardscan.Site{File: "verifier.go", Required: []string{"helpers.VerifyOffer"}}.Check(t)
 }
 
 // TestLibraryAdoptionGuard_ServerVerifyComposesL1 pins that the server verify
 // seam runs the L1 request verifier rather than a bespoke RFC 9421 verify.
 func TestLibraryAdoptionGuard_ServerVerifyComposesL1(t *testing.T) {
-	assertComposes(t, "../connectserver/verify.go", "helpers.VerifyMultisigRequestResolved")
+	site := guardscan.Site{
+		File:     "../connectserver/verify.go",
+		Required: []string{"helpers.VerifyMultisigRequestResolved"},
+	}
+	site.Check(t)
 }
 
 // TestCoreConnectrpcFree pins that no non-test .go file of a package core is built

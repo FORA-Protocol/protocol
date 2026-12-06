@@ -6,13 +6,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -22,39 +19,6 @@ import (
 // stored signature, so re-signing the same inputs must reproduce the stored
 // header bytes exactly (Ed25519 is deterministic). Python replays the same file
 // against its own signer, which is what makes the three faces one contract.
-
-type popVector = vectorio.PopRow
-
-func loadPopVectors(t *testing.T) []popVector {
-	t.Helper()
-	return readCorpusRows[popVector](t, vectorio.PopFile)
-}
-
-// readCorpusRows returns the rows of the corpus file testdata/<file>, a bare JSON array
-// of R, and fails t when the file cannot be read or holds no row.
-func readCorpusRows[R any](t *testing.T, file string) []R {
-	t.Helper()
-	var rows []R
-	if err := vectorio.Load(filepath.Join("testdata", file), &rows); err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) == 0 {
-		t.Fatalf("%s has no rows", file)
-	}
-	return rows
-}
-
-// validPopVector returns the vector the shipped signer produced with a nonce.
-func validPopVector(t *testing.T) popVector {
-	t.Helper()
-	for _, v := range loadPopVectors(t) {
-		if v.Name == "valid" {
-			return v
-		}
-	}
-	t.Fatal("no valid pop vector found")
-	return popVector{}
-}
 
 // signValidBinding signs the valid vector's inputs with its own key.
 func signValidBinding(t *testing.T) helpers.AgentBinding {
@@ -76,17 +40,6 @@ func popOptions(t *testing.T, v popVector) helpers.PoPOptions {
 		URL: v.URL, KeyID: v.AgentID, Created: created, Expires: expires, Method: v.Method,
 		SignatureAgent: v.AgentDirectory, Nonce: v.Nonce,
 	}
-}
-
-// signerFor rebuilds the keypair a vector was produced with.
-func signerFor(t *testing.T, seedHex, keyID string) (helpers.Signer, ed25519.PublicKey) {
-	t.Helper()
-	priv, pub := harness.KeyFromSeed(t, seedHex).Pair()
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatalf("build signer: %v", err)
-	}
-	return signer, pub
 }
 
 // parseWindow pulls created and expires back out of a stored Signature-Input, so

@@ -22,29 +22,16 @@ package helpers_test
 // primitive. This guard MUST NOT flag those sites, and it does not read them.
 
 import (
-	"os"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/guardscan"
 )
 
-// readHelperSource returns the source of a helper file in this package
-// directory. The guard reads source text on purpose: the disease it pins is a
-// source-level construction choice with no runtime-observable footprint.
-func readHelperSource(t *testing.T, name string) string {
-	t.Helper()
-	b, err := os.ReadFile(name)
-	if err != nil {
-		t.Fatalf("read %s: %v", name, err)
-	}
-	return string(b)
-}
-
 // TestLibraryAdoptionGuard_ThumbprintUsesGoJose pins that thumbprint.go no
 // longer hand-builds the canonical JWK string and hashes it directly, and
 // instead computes the RFC 7638 thumbprint via go-jose.
 func TestLibraryAdoptionGuard_ThumbprintUsesGoJose(t *testing.T) {
-	assertSite(t, guardscan.Site{
+	guardscan.Site{
 		File: "thumbprint.go",
 		Forbidden: []string{
 			`fmt.Sprintf(` + "`" + `{"crv":"Ed25519","kty":"OKP","x":%q}` + "`", // hand-built canonical JWK
@@ -54,7 +41,7 @@ func TestLibraryAdoptionGuard_ThumbprintUsesGoJose(t *testing.T) {
 			"go-jose/go-jose/v4", // go-jose import
 			".Thumbprint(",       // JSONWebKey.Thumbprint(crypto.SHA256)
 		},
-	})
+	}.Check(t)
 }
 
 // TestLibraryAdoptionGuard_KeyResolverUsesGoJoseJWKS moved to sdk/go/resolvers
@@ -71,7 +58,7 @@ func TestLibraryAdoptionGuard_ThumbprintUsesGoJose(t *testing.T) {
 // It deliberately does NOT touch sigbase.go's retained signature-BASE builder:
 // buildSignatureBase and its helpers stay hand-built: they are the byte contract the corpora pin.
 func TestLibraryAdoptionGuard_VerifyUsesHTTPSFVParser(t *testing.T) {
-	assertSite(t, guardscan.Site{
+	guardscan.Site{
 		File: "siginput.go",
 		Forbidden: []string{
 			"func parseSignatureInput(",
@@ -83,12 +70,5 @@ func TestLibraryAdoptionGuard_VerifyUsesHTTPSFVParser(t *testing.T) {
 			"dunglas/httpsfv",             // httpsfv import
 			"httpsfv.UnmarshalDictionary", // RFC 8941 parser entrypoint
 		},
-	})
-}
-
-func assertSite(t *testing.T, site guardscan.Site) {
-	t.Helper()
-	for _, v := range site.Violations(readHelperSource(t, site.File)) {
-		t.Error(v)
-	}
+	}.Check(t)
 }
