@@ -10,24 +10,12 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-// pairResolver resolves a keyid only under the directory it was registered with.
-type pairResolver map[string]ed25519.PublicKey
-
-func (p pairResolver) Resolve(ctx context.Context, keyID string) (ed25519.PublicKey, error) {
-	dir := SignatureAgentFromContext(ctx)
-	if pub, ok := p[dir+" "+keyID]; ok {
-		return pub, nil
-	}
-	return nil, fmt.Errorf("%w: keyid=%q directory=%q", ErrUnknownKey, keyID, dir)
-}
 
 // recordOracleOutcome stores on v what the REAL Go oracle reaches for it: the
 // verified keyids and directories, the reject reason and the Accept-Signature
@@ -47,13 +35,13 @@ func recordOracleOutcome(t *testing.T, v *multisigChainVector) {
 func multisigOracleOutcome(t *testing.T, v multisigChainVector) (keyids, dirs []string, reason, accept string) {
 	t.Helper()
 	req, body := v.request(t, v.Name)
-	resolver := pairResolver{}
+	resolver := DirectoryKeyResolver{}
 	for _, h := range v.Hops {
 		raw, derr := base64.RawURLEncoding.DecodeString(h.PubkeyB64URL)
 		if derr != nil {
 			t.Fatalf("%s: decode hop pub: %v", v.Name, derr)
 		}
-		resolver[h.Directory+" "+h.KeyID] = ed25519.PublicKey(raw)
+		resolver.Add(h.Directory, h.KeyID, ed25519.PublicKey(raw))
 	}
 	opts := VerifyOptions{Now: time.Unix(msNow, 0), MaxSignatures: v.MaxSignatures}
 	verified, verr := VerifyMultisigRequestResolved(context.Background(), req, body, resolver, opts)

@@ -177,7 +177,7 @@ func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 		t.Helper()
 		srv := recordingOrigin(t)
 		opts := append(append([]foraconnect.ClientOption{}, baseOpts...),
-			foraconnect.WithRootCAs(srv.Trust), foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: srv.URL}))
+			foraconnect.WithRootCAs(srv.Trust), foraconnect.WithEndpointResolver(foraconnect.FixedEndpoint{Endpoint: srv.URL}))
 		if err := run(foraconnect.NewClient(srv.URL, opts...), srv.Host); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

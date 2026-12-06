@@ -44,7 +44,7 @@ func issuerPeer(t *testing.T) *harness.Peer {
 func suppliedClient(t *testing.T, endpoint string, opts ...foraconnect.ClientOption) *foraconnect.Client {
 	t.Helper()
 	return foraconnect.NewClient(undialledHome, newSigningFixture(t).agentOptions(append(
-		[]foraconnect.ClientOption{foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: endpoint})}, opts...)...)...)
+		[]foraconnect.ClientOption{foraconnect.WithEndpointResolver(foraconnect.FixedEndpoint{Endpoint: endpoint})}, opts...)...)...)
 }
 
 // reportTo sends client's usage report for the Exchange issuer, which routes to the

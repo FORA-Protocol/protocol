@@ -5,24 +5,11 @@ package helpers_test
 import (
 	"context"
 	"crypto/ed25519"
-	"fmt"
 	"net/http"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
-
-// directoryResolver resolves a keyid only in the directory it was registered
-// under, so a signature resolved through the wrong member fails.
-type directoryResolver map[string]ed25519.PublicKey
-
-func (d directoryResolver) Resolve(ctx context.Context, keyID string) (ed25519.PublicKey, error) {
-	dir := helpers.SignatureAgentFromContext(ctx)
-	if pub, ok := d[dir+" "+keyID]; ok {
-		return pub, nil
-	}
-	return nil, fmt.Errorf("%w: %s in %s", helpers.ErrUnknownKey, keyID, dir)
-}
 
 type hop struct {
 	signer helpers.Signer
@@ -36,10 +23,10 @@ func newHop(t *testing.T, keyID, origin string) hop {
 	return hop{signer: signer, pub: pub, origin: origin}
 }
 
-func resolverFor(hops ...hop) directoryResolver {
-	r := directoryResolver{}
+func resolverFor(hops ...hop) helpers.DirectoryKeyResolver {
+	r := helpers.DirectoryKeyResolver{}
 	for _, h := range hops {
-		r[h.origin+" "+h.signer.KeyID()] = h.pub
+		r.Add(h.origin, h.signer.KeyID(), h.pub)
 	}
 	return r
 }

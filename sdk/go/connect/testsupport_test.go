@@ -174,15 +174,6 @@ func wantCallError(t *testing.T, err error, want foraconnect.CallErrorKind) {
 	}
 }
 
-// fixedEndpoint is an EndpointResolver that answers with one endpoint, so a test
-// can drive the dial without standing up a manifest server. It is the seam's
-// stated purpose.
-type fixedEndpoint struct{ endpoint string }
-
-func (f fixedEndpoint) ResolveEndpoint(_ context.Context, _ string) (string, error) {
-	return f.endpoint, nil
-}
-
 // signingFixture holds the request-signing keypair the L2 client injects as a
 // Signer and the resolver the server verify face resolves it through.
 type signingFixture struct {
