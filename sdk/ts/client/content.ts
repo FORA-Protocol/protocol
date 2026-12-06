@@ -7,6 +7,7 @@
 
 import { type Dispatcher, request as undiciRequest } from "undici";
 import type { Window } from "../core/window.ts";
+import { mediaTypeEssence } from "../resolvers/fetch.ts";
 import { dialAgent } from "../resolvers/http.ts";
 import { sharedUnlessRoots, type TrustOptions } from "../resolvers/trust.ts";
 import { vetDialable } from "./content-dial.ts";
@@ -192,7 +193,7 @@ async function deliver(signedURL: string, opts: ContentFetchOptions, dispatcher:
  */
 export function mimeTypeOf(header: string | undefined): string {
 	if (header === undefined || header === "") return DEFAULT_CONTENT_MIME_TYPE;
-	const mediaType = header.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+	const mediaType = mediaTypeEssence(header) ?? "";
 	return MEDIA_TYPE_SHAPE.test(mediaType) ? mediaType : DEFAULT_CONTENT_MIME_TYPE;
 }
 
