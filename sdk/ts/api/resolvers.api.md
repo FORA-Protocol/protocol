@@ -78,6 +78,7 @@ export class DigestMismatch extends ResolverError {
     constructor(message: string, options?: {
         cause?: unknown;
     });
+    readonly reasonToken = "digest_mismatch";
 }
 
 // @public
@@ -108,6 +109,7 @@ export class DocumentNotFound extends DirectoryUnavailable {
     constructor(message: string, options?: {
         cause?: unknown;
     });
+    readonly reasonToken = "document_not_found";
 }
 
 // @public
@@ -120,6 +122,7 @@ export class EndpointRefused extends ResolverError {
     constructor(message: string, options?: {
         cause?: unknown;
     });
+    readonly reasonToken = "endpoint_refused";
 }
 
 // @public
@@ -232,6 +235,7 @@ export class MediaTypeRefused extends ResolverError {
     constructor(message: string, options?: {
         cause?: unknown;
     });
+    readonly reasonToken = "media_type_refused";
 }
 
 // @public
@@ -266,6 +270,7 @@ export class RedirectRefused extends DirectoryUnavailable {
     constructor(message: string, options?: {
         cause?: unknown;
     });
+    readonly reasonToken = "redirect_refused";
 }
 
 // @public
@@ -311,6 +316,7 @@ export class StrictViolation extends Error {
         cause?: unknown;
     });
     readonly messageName: string;
+    readonly reasonToken = "strict_violation";
     readonly violation: string;
 }
 

@@ -115,7 +115,7 @@ export interface SignRequestOptions {
 }
 
 // @public
-export class WebBotAuthError extends Error {
+export class WebBotAuthError extends RefusalError {
     constructor(reason: WebBotAuthErrorReason, message: string);
     // (undocumented)
     readonly reason: WebBotAuthErrorReason;

@@ -26,7 +26,7 @@ export interface DirectoryResponse {
 }
 
 // @public
-export class DirectoryResponseError extends Error {
+export class DirectoryResponseError extends RefusalError {
     constructor(reason: "digest_mismatch" | "unsigned", message: string);
     // (undocumented)
     readonly reason: "digest_mismatch" | "unsigned";

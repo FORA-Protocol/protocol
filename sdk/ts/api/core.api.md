@@ -55,6 +55,7 @@ export interface RejectedOffer {
     readonly offer: unknown;
     // (undocumented)
     readonly reason: string;
+    readonly token: string;
     unsafe(): VerifiedOffer;
 }
 
