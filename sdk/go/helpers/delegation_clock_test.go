@@ -4,7 +4,6 @@ package helpers
 // own so that delegation_test.go stays under its length entry.
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"testing"
 	"testing/synctest"
@@ -16,16 +15,7 @@ import (
 
 func TestVerifyDelegation_LeewayBoundaries(t *testing.T) {
 	root := func(claims map[string]any) string {
-		return mintChain(
-			t,
-			[]ed25519.PrivateKey{dIssuerPriv},
-			dHolderPub,
-			"marketdata.example",
-			dAud,
-			"quote:*",
-			dExp,
-			[]tokenSpec{{claims: claims}},
-		)
+		return dChain(dIssuerPriv).mint(t, tokenSpec{claims: claims})
 	}
 	now := float64(dNow.Unix())
 	if _, err := dVerify(t, root(map[string]any{"exp": now - 59})); err != nil {
@@ -45,16 +35,7 @@ func TestVerifyDelegation_ZeroNowIsTheCurrentTime(t *testing.T) {
 		expired := float64(harness.Wall().Add(-365 * 24 * time.Hour).Unix())
 		in := dInput(
 			t,
-			mintChain(
-				t,
-				[]ed25519.PrivateKey{dIssuerPriv},
-				dHolderPub,
-				"marketdata.example",
-				dAud,
-				"quote:*",
-				expired,
-				[]tokenSpec{{}},
-			),
+			dChain(dIssuerPriv).expiring(expired).mint(t),
 		)
 		in.Now = time.Time{}
 		_, err := VerifyDelegation(in)
@@ -76,16 +57,7 @@ func TestVerifyDelegation_BadAudienceConfiguration(t *testing.T) {
 // and only the signature check can refuse it.
 func forgedChild(t *testing.T) string {
 	t.Helper()
-	root := mintChain(
-		t,
-		[]ed25519.PrivateKey{dIssuerPriv},
-		dPrincipalPub,
-		"marketdata.example",
-		dAud,
-		"quote:*",
-		dExp,
-		[]tokenSpec{{}},
-	)
+	root := dChain(dIssuerPriv).heldBy(dPrincipalPub).mint(t)
 	return signCompact(t, dOther,
 		map[string]any{"alg": "EdDSA", "typ": DelegationTokenType, "jwk": publicJWK(dPrincipalPub)},
 		map[string]any{

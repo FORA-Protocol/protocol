@@ -3,6 +3,7 @@ package helpers
 import (
 	"crypto/ed25519"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,6 +27,14 @@ var (
 	dExp                      = float64(dNow.Add(time.Hour).Unix())
 	dAud                      = []string{vectorio.ExchangeHost}
 )
+
+// dChain is the scenario's chain over the given signing keys, root first.
+func dChain(keys ...ed25519.PrivateKey) testChain {
+	return testChain{
+		keys: keys, holder: dHolderPub, issuer: "marketdata.example",
+		audience: dAud, scope: "quote:*", exp: dExp,
+	}
+}
 
 func dInput(t *testing.T, token string) DelegationInput {
 	t.Helper()
@@ -57,14 +66,16 @@ func wantFailure(t *testing.T, err error, f DelegationFailure) {
 	}
 }
 
-func TestVerifyDelegation_ChainsThatPass(t *testing.T) {
-	keys := []ed25519.PrivateKey{dIssuerPriv, dPrincipal, dAgent, dSub}
-	cases := []struct {
-		name  string
-		depth int
-		specs []tokenSpec
-		want  []string
-	}{
+type passingChain struct {
+	name  string
+	depth int
+	specs []tokenSpec
+	want  []string
+}
+
+// passingChains are chains of the scenario's keys that verify, with their scopes.
+func passingChains() []passingChain {
+	return []passingChain{
 		{"root_only_eddsa", 1, []tokenSpec{{}}, []string{"earnings:*", "quote:*"}},
 		{
 			"two_tokens_child_ed25519",
@@ -118,18 +129,13 @@ func TestVerifyDelegation_ChainsThatPass(t *testing.T) {
 			[]string{"earnings:*", "quote:*"},
 		},
 	}
-	for _, c := range cases {
+}
+
+func TestVerifyDelegation_ChainsThatPass(t *testing.T) {
+	keys := []ed25519.PrivateKey{dIssuerPriv, dPrincipal, dAgent, dSub}
+	for _, c := range passingChains() {
 		t.Run(c.name, func(t *testing.T) {
-			tok := mintChain(
-				t,
-				keys[:c.depth],
-				dHolderPub,
-				"marketdata.example",
-				dAud,
-				"quote:* earnings:*",
-				dExp,
-				c.specs,
-			)
+			tok := dChain(keys[:c.depth]...).scoped("quote:* earnings:*").mint(t, c.specs...)
 			got, err := dVerify(t, tok)
 			if err != nil {
 				t.Fatal(err)
@@ -150,9 +156,10 @@ func TestVerifyDelegation_ChainsThatPass(t *testing.T) {
 
 func TestVerifyDelegation_EffectiveExpiryIsTheEarliest(t *testing.T) {
 	keys := []ed25519.PrivateKey{dIssuerPriv, dPrincipal, dAgent}
-	tok := mintChain(t, keys, dHolderPub, "marketdata.example", dAud, "quote:*", dExp, []tokenSpec{
-		{}, {claims: map[string]any{"exp": dExp - 600}}, {claims: map[string]any{"exp": dExp - 600}},
-	})
+	tok := dChain(
+		keys...).mint(t, tokenSpec{},
+		tokenSpec{claims: map[string]any{"exp": dExp - 600}},
+		tokenSpec{claims: map[string]any{"exp": dExp - 600}})
 	got, err := dVerify(t, tok)
 	if err != nil {
 		t.Fatal(err)
@@ -162,35 +169,51 @@ func TestVerifyDelegation_EffectiveExpiryIsTheEarliest(t *testing.T) {
 	}
 }
 
+// delegationRefusal is one token and the failure it is refused with.
+type delegationRefusal struct {
+	name  string
+	token string
+	want  DelegationFailure
+}
+
+// runRefusals verifies each token and requires its declared failure.
+func runRefusals(t *testing.T, cases []delegationRefusal) {
+	t.Helper()
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := dVerify(t, c.token)
+			wantFailure(t, err, c.want)
+		})
+	}
+}
+
+// dRoot is the scenario's one-token chain with its token changed by spec.
+func dRoot(t *testing.T, spec tokenSpec) string {
+	t.Helper()
+	return dChain(dIssuerPriv).mint(t, spec)
+}
+
+// dPair is the scenario's two-token chain with its tokens changed by the specs.
+func dPair(t *testing.T, rootSpec, childSpec tokenSpec) string {
+	t.Helper()
+	return dChain(dIssuerPriv, dPrincipal).scoped("quote:* publisher:*:read").mint(t, rootSpec, childSpec)
+}
+
 func TestVerifyDelegation_Refusals(t *testing.T) {
-	keys := []ed25519.PrivateKey{dIssuerPriv, dPrincipal, dAgent, dSub}
-	root1 := func(spec tokenSpec) string {
-		return mintChain(t, keys[:1], dHolderPub, "marketdata.example", dAud, "quote:*", dExp, []tokenSpec{spec})
-	}
-	chain2 := func(rootSpec, childSpec tokenSpec) string {
-		return mintChain(
-			t,
-			keys[:2],
-			dHolderPub,
-			"marketdata.example",
-			dAud,
-			"quote:* publisher:*:read",
-			dExp,
-			[]tokenSpec{rootSpec, childSpec},
-		)
-	}
-	ecJWK := map[string]any{
-		"kty": "EC",
-		"crv": "P-256",
-		"x":   "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU",
-		"y":   "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0",
-	}
-	ed448JWK := map[string]any{"kty": "OKP", "crv": "Ed448", "x": strings.Repeat("A", 76)}
-	cases := []struct {
-		name  string
-		token string
-		want  DelegationFailure
-	}{
+	runRefusals(t, slices.Concat(
+		headerRefusals(t),
+		claimRefusals(t),
+		trustAndWindowRefusals(t),
+		linkageRefusals(t),
+		narrowingRefusals(t),
+	))
+}
+
+// headerRefusals are tokens refused for their syntax or protected header.
+func headerRefusals(t *testing.T) []delegationRefusal {
+	t.Helper()
+	root1 := func(spec tokenSpec) string { return dRoot(t, spec) }
+	return []delegationRefusal{
 		{"not_a_jws", "abc", DelegationMalformed},
 		{"alg_es256", root1(tokenSpec{alg: "ES256"}), DelegationBadAlg},
 		{"typ_missing", root1(tokenSpec{header: map[string]any{"typ": nil}}), DelegationBadTyp},
@@ -200,6 +223,14 @@ func TestVerifyDelegation_Refusals(t *testing.T) {
 			root1(tokenSpec{header: map[string]any{"crit": []string{"b64"}, "b64": false}}),
 			DelegationCritPresent,
 		},
+	}
+}
+
+// claimRefusals are missing, malformed and unsupported claims.
+func claimRefusals(t *testing.T) []delegationRefusal {
+	t.Helper()
+	root1 := func(spec tokenSpec) string { return dRoot(t, spec) }
+	return []delegationRefusal{
 		{"iss_missing", root1(tokenSpec{claims: map[string]any{"iss": nil}}), DelegationMissingClaim},
 		{"aud_missing", root1(tokenSpec{claims: map[string]any{"aud": nil}}), DelegationMissingClaim},
 		{"cnf_missing", root1(tokenSpec{claims: map[string]any{"cnf": nil}}), DelegationMissingClaim},
@@ -235,6 +266,14 @@ func TestVerifyDelegation_Refusals(t *testing.T) {
 			DelegationAdvisoryShadowsClaim,
 		},
 		{"advisory_not_object", root1(tokenSpec{claims: map[string]any{"fora_advisory": "x"}}), DelegationBadClaim},
+	}
+}
+
+// trustAndWindowRefusals are the issuer, the time window, the audience and the holder.
+func trustAndWindowRefusals(t *testing.T) []delegationRefusal {
+	t.Helper()
+	root1 := func(spec tokenSpec) string { return dRoot(t, spec) }
+	return []delegationRefusal{
 		{
 			"untrusted_issuer",
 			root1(tokenSpec{claims: map[string]any{"iss": "other.example"}}),
@@ -242,16 +281,7 @@ func TestVerifyDelegation_Refusals(t *testing.T) {
 		},
 		{
 			"root_signed_by_other_key",
-			mintChain(
-				t,
-				[]ed25519.PrivateKey{dOther},
-				dHolderPub,
-				"marketdata.example",
-				dAud,
-				"quote:*",
-				dExp,
-				[]tokenSpec{{}},
-			),
+			dChain(dOther).mint(t),
 			DelegationBadSignature,
 		},
 		{
@@ -276,23 +306,47 @@ func TestVerifyDelegation_Refusals(t *testing.T) {
 		},
 		{
 			"holder_mismatch",
-			mintChain(t, keys[:1], dOtherPub, "marketdata.example", dAud, "quote:*", dExp, []tokenSpec{{}}),
+			dChain(dIssuerPriv).heldBy(dOtherPub).mint(t),
 			DelegationHolderMismatch,
 		},
-		{"child_without_jwk", chain2(tokenSpec{}, tokenSpec{header: map[string]any{"jwk": nil}}), DelegationBadJWK},
-		{"child_jwk_ec", chain2(tokenSpec{}, tokenSpec{header: map[string]any{"jwk": ecJWK}}), DelegationBadJWK},
-		{"child_jwk_ed448", chain2(tokenSpec{}, tokenSpec{header: map[string]any{"jwk": ed448JWK}}), DelegationBadJWK},
+	}
+}
+
+// linkageRefusals are broken links from one token to the next.
+func linkageRefusals(t *testing.T) []delegationRefusal {
+	t.Helper()
+	chain2 := func(child tokenSpec) string { return dPair(t, tokenSpec{}, child) }
+	ecJWK := map[string]any{
+		"kty": "EC",
+		"crv": "P-256",
+		"x":   "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU",
+		"y":   "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0",
+	}
+	ed448JWK := map[string]any{"kty": "OKP", "crv": "Ed448", "x": strings.Repeat("A", 76)}
+	return []delegationRefusal{
+		{"child_without_jwk", chain2(tokenSpec{header: map[string]any{"jwk": nil}}), DelegationBadJWK},
+		{"child_jwk_ec", chain2(tokenSpec{header: map[string]any{"jwk": ecJWK}}), DelegationBadJWK},
+		{"child_jwk_ed448", chain2(tokenSpec{header: map[string]any{"jwk": ed448JWK}}), DelegationBadJWK},
 		{
 			"child_jwk_not_parents_cnf",
-			chain2(tokenSpec{}, tokenSpec{header: map[string]any{"jwk": publicJWK(dOtherPub)}}),
+			chain2(tokenSpec{header: map[string]any{"jwk": publicJWK(dOtherPub)}}),
 			DelegationJWKMismatch,
 		},
 		{
 			"child_iss_wrong_with_valid_linkage",
-			chain2(tokenSpec{}, tokenSpec{claims: map[string]any{"iss": "thistlecomb"}}),
+			chain2(tokenSpec{claims: map[string]any{"iss": "thistlecomb"}}),
 			DelegationChildIssuerMismatch,
 		},
 		{"child_signed_by_other_key", forgedChild(t), DelegationBadSignature},
+	}
+}
+
+// narrowingRefusals are children that widen their parent, and over-deep chains.
+func narrowingRefusals(t *testing.T) []delegationRefusal {
+	t.Helper()
+	root1 := func(spec tokenSpec) string { return dRoot(t, spec) }
+	chain2 := func(r, c tokenSpec) string { return dPair(t, r, c) }
+	return []delegationRefusal{
 		{
 			"child_exp_later_than_parent",
 			chain2(tokenSpec{}, tokenSpec{claims: map[string]any{"exp": dExp + 1}}),
@@ -326,25 +380,10 @@ func TestVerifyDelegation_Refusals(t *testing.T) {
 		},
 		{
 			"five_tokens",
-			mintChain(
-				t,
-				[]ed25519.PrivateKey{dIssuerPriv, dPrincipal, dAgent, dSub, dOther},
-				dHolderPub,
-				"marketdata.example",
-				dAud,
-				"quote:*",
-				dExp,
-				[]tokenSpec{{}, {}, {}, {}, {}},
-			),
+			dChain(dIssuerPriv, dPrincipal, dAgent, dSub, dOther).mint(t),
 			DelegationTooDeep,
 		},
 		{"fora_parent_not_a_jws", root1(tokenSpec{claims: map[string]any{"fora_parent": "nope"}}), DelegationMalformed},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			_, err := dVerify(t, c.token)
-			wantFailure(t, err, c.want)
-		})
 	}
 }
 
@@ -359,11 +398,7 @@ func TestVerifyDelegation_RawSyntax(t *testing.T) {
 	if _, err := dVerify(t, good); err != nil {
 		t.Fatalf("baseline raw token must verify: %v", err)
 	}
-	cases := []struct {
-		name  string
-		token string
-		want  DelegationFailure
-	}{
+	runRefusals(t, []delegationRefusal{
 		{"trailing_second_object", signCompactRaw(dIssuerPriv, header, payload+` {"scope":"*"}`), DelegationMalformed},
 		{"trailing_garbage", signCompactRaw(dIssuerPriv, header, payload+`junk`), DelegationMalformed},
 		{"payload_not_an_object", signCompactRaw(dIssuerPriv, header, `[1]`), DelegationMalformed},
@@ -392,13 +427,7 @@ func TestVerifyDelegation_RawSyntax(t *testing.T) {
 			signCompactRaw(dIssuerPriv, header, strings.Replace(payload, `"scope"`, `"nbf":253402300800,"scope"`, 1)),
 			DelegationBadClaim,
 		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			_, err := dVerify(t, c.token)
-			wantFailure(t, err, c.want)
-		})
-	}
+	})
 	max := signCompactRaw(dIssuerPriv, header, strings.Replace(payload, exp, "253402300799", 1))
 	got, err := dVerify(t, max)
 	if err != nil || got.ExpiresAt.Year() != 9999 {
@@ -419,27 +448,9 @@ func TestVerifyDelegation_ParentSubstitution(t *testing.T) {
 	// A child minted under one root is re-attached to another valid root whose
 	// cnf names a different principal: the child's jwk no longer matches.
 	keys := []ed25519.PrivateKey{dIssuerPriv, dPrincipal}
-	good := mintChain(t, keys, dHolderPub, "marketdata.example", dAud, "quote:*", dExp, []tokenSpec{{}, {}})
-	otherRoot := mintChain(
-		t,
-		[]ed25519.PrivateKey{dIssuerPriv},
-		dOtherPub,
-		"marketdata.example",
-		dAud,
-		"quote:*",
-		dExp,
-		[]tokenSpec{{}},
-	)
-	child := mintChain(
-		t,
-		keys,
-		dHolderPub,
-		"marketdata.example",
-		dAud,
-		"quote:*",
-		dExp,
-		[]tokenSpec{{}, {claims: map[string]any{"fora_parent": otherRoot}}},
-	)
+	good := dChain(keys...).mint(t)
+	otherRoot := dChain(dIssuerPriv).heldBy(dOtherPub).mint(t)
+	child := dChain(keys...).mint(t, tokenSpec{}, tokenSpec{claims: map[string]any{"fora_parent": otherRoot}})
 	if _, err := dVerify(t, good); err != nil {
 		t.Fatal(err)
 	}
