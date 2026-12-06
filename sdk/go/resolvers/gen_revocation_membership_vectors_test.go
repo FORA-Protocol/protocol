@@ -113,23 +113,7 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 	originB.setWBA(marshalKeylessWBAWithRevocation(originB.revocationURL()))
 	originB.setRevocation(marshalRevocation(revMembershipAnchor, tpPresent))
 
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		RootCAs: originA.Trust,
-		Now:     func() time.Time { return revMembershipAnchor },
-	})
-	// B first, so A's key is resolved against A after B's list naming it has loaded.
-	if _, err := r.Resolve(
-		helpers.WithSignatureAgent(context.Background(), originB.url),
-		tpUnknown,
-	); !errors.Is(
-		err,
-		resolvers.ErrUnknownKey,
-	) {
-		t.Fatalf("prime B: want ErrUnknownKey from a keyless directory, got %v", err)
-	}
-	if _, err := r.Resolve(helpers.WithSignatureAgent(context.Background(), originA.url), tpPresent); err != nil {
-		t.Fatalf("prime A: A's key must resolve although B's list names it: %v", err)
-	}
+	r := primedMembershipResolver(t, originA, originB, tpPresent, tpUnknown)
 
 	dirs := map[string]string{"A": originA.url, "B": originB.url, "": ""}
 	ask := func(label, tp, dir, form string) revMembershipCase {
@@ -180,6 +164,26 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 		},
 		Cases: cases,
 	}
+}
+
+// primedMembershipResolver is the oracle with both directories' revocation lists loaded.
+// B goes first, so A's key is resolved against A after B's list naming it has loaded.
+func primedMembershipResolver(
+	t *testing.T, originA, originB *wbaOrigin, tpPresent, tpUnknown string,
+) *resolvers.WBAKeyResolver {
+	t.Helper()
+	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
+		RootCAs: originA.Trust,
+		Now:     func() time.Time { return revMembershipAnchor },
+	})
+	ctxB := helpers.WithSignatureAgent(context.Background(), originB.url)
+	if _, err := r.Resolve(ctxB, tpUnknown); !errors.Is(err, resolvers.ErrUnknownKey) {
+		t.Fatalf("prime B: want ErrUnknownKey from a keyless directory, got %v", err)
+	}
+	if _, err := r.Resolve(helpers.WithSignatureAgent(context.Background(), originA.url), tpPresent); err != nil {
+		t.Fatalf("prime A: A's key must resolve although B's list names it: %v", err)
+	}
+	return r
 }
 
 // marshalKeylessWBAWithRevocation serializes a WBAFile that lists no key and

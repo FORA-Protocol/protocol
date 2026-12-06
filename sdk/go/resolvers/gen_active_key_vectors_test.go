@@ -184,32 +184,27 @@ func mutateActiveSelectable(seed string, mutate func(*activeKeyJWK)) kb {
 
 func intp(v int) *int { return &v }
 
-// buildVector is buildScreenedVector with an EMPTY revoked set: it exercises the
-// bare selection path (screened selection over an empty revoked set is identical to
-// the bare face). Most vectors — window, base64, timestamp, cap — take this form.
-func buildVector(t *testing.T, label, note string, maxScan *int, keys []kb, wantIndex int) activeKeyVector {
-	t.Helper()
-	return buildScreenedVector(t, label, note, maxScan, keys, nil, wantIndex)
+// activeKeyCase is one directory and the selection it is built to exercise.
+type activeKeyCase struct {
+	label, note string
+	maxScan     *int // nil keeps the selector's default
+	keys        []kb
+	revoked     []string // empty exercises the bare selection path
+	want        int      // the index the oracle must select, -1 for none
 }
 
-// buildScreenedVector assembles the directory, runs the real Go REVOCATION-AWARE
-// selector as the oracle (screening the given revoked thumbprint set), asserts it
-// selected wantIndex (the sanity gate), and returns the vector with oracle-produced
-// verdict fields. The plain and with-expiry screened faces are asserted to agree;
-// when the revoked set is empty, the BARE face is asserted to agree too, so the
-// non-screened path stays locked by the same vector.
-func buildScreenedVector(
-	t *testing.T,
-	label, note string,
-	maxScan *int,
-	keys []kb,
-	revoked []string,
-	wantIndex int,
-) activeKeyVector {
+// buildVector assembles the directory, runs the real Go REVOCATION-AWARE
+// selector as the oracle (screening the case's revoked thumbprint set), asserts it
+// selected the case's index (the sanity gate), and returns the vector with
+// oracle-produced verdict fields. The plain and with-expiry screened faces are asserted
+// to agree; when the revoked set is empty, the BARE face is asserted to agree too, so
+// the non-screened path stays locked by the same vector. Most cases — window, base64,
+// timestamp, cap — leave the revoked set empty.
+func buildVector(t *testing.T, c activeKeyCase) activeKeyVector {
 	t.Helper()
-	jwks := make([]*forav1.JsonWebKey, len(keys))
-	aks := make([]activeKeyJWK, len(keys))
-	for i, k := range keys {
+	jwks := make([]*forav1.JsonWebKey, len(c.keys))
+	aks := make([]activeKeyJWK, len(c.keys))
+	for i, k := range c.keys {
 		jwks[i] = &forav1.JsonWebKey{
 			Kty:       k.jwk.Kty,
 			Crv:       k.jwk.Crv,
@@ -220,36 +215,44 @@ func buildScreenedVector(
 		}
 		aks[i] = k.jwk
 	}
-	dir := &forav1.WBAFile{Keys: jwks}
-	var opts []resolvers.ActiveKeyScanOptions
-	if maxScan != nil {
-		opts = []resolvers.ActiveKeyScanOptions{{MaxScan: maxScan, Logger: discardActiveKeyLog()}}
-	}
-	pred := revokedPredicate(revoked)
+	pub, notAfter, err := selectActiveKey(t, &forav1.WBAFile{Keys: jwks}, c)
 
-	pub, notAfter, err := resolvers.ActiveEd25519KeyWithExpiryScreened(dir, wbaAnchor, pred, opts...)
-	plain, plainErr := resolvers.ActiveEd25519KeyScreened(dir, wbaAnchor, pred, opts...)
-	assertFacesAgree(t, label, pub, err, plain, plainErr)
-	if len(revoked) == 0 {
-		// Empty screening degrades to the bare selector — lock that too.
-		barePub, bareErr := resolvers.ActiveEd25519Key(dir, wbaAnchor, opts...)
-		assertFacesAgree(t, label+"/bare", pub, err, barePub, bareErr)
-	}
-
-	gotIndex, expPub, expNotAfter := oracleVerdict(keys, pub, notAfter, err)
-	if gotIndex != wantIndex {
-		t.Fatalf("%s: oracle selected index %d, vector was built for %d", label, gotIndex, wantIndex)
+	gotIndex, expPub, expNotAfter := oracleVerdict(c.keys, pub, notAfter, err)
+	if gotIndex != c.want {
+		t.Fatalf("%s: oracle selected index %d, vector was built for %d", c.label, gotIndex, c.want)
 	}
 	return activeKeyVector{
-		Label:            label,
-		Note:             note,
-		MaxScan:          maxScan,
+		Label:            c.label,
+		Note:             c.note,
+		MaxScan:          c.maxScan,
 		Keys:             aks,
-		Revoked:          normalizeRevoked(revoked),
+		Revoked:          normalizeRevoked(c.revoked),
 		ExpectedIndex:    gotIndex,
 		ExpectedPub:      expPub,
 		ExpectedNotAfter: expNotAfter,
 	}
+}
+
+// selectActiveKey runs the oracle's with-expiry screened selection of c over dir, and
+// fails t when another face of the selector disagrees with it.
+func selectActiveKey(t *testing.T, dir *forav1.WBAFile, c activeKeyCase) (ed25519.PublicKey, time.Time, error) {
+	t.Helper()
+	var opts []resolvers.ActiveKeyScanOptions
+	if c.maxScan != nil {
+		opts = []resolvers.ActiveKeyScanOptions{{MaxScan: c.maxScan, Logger: discardActiveKeyLog()}}
+	}
+	pred := revokedPredicate(c.revoked)
+
+	pub, notAfter, err := resolvers.ActiveEd25519KeyWithExpiryScreened(dir, wbaAnchor, pred, opts...)
+	want := keySelection{pub, err}
+	plain, plainErr := resolvers.ActiveEd25519KeyScreened(dir, wbaAnchor, pred, opts...)
+	assertFacesAgree(t, c.label, want, keySelection{plain, plainErr})
+	if len(c.revoked) == 0 {
+		// Empty screening degrades to the bare selector — lock that too.
+		barePub, bareErr := resolvers.ActiveEd25519Key(dir, wbaAnchor, opts...)
+		assertFacesAgree(t, c.label+"/bare", want, keySelection{barePub, bareErr})
+	}
+	return pub, notAfter, err
 }
 
 // revokedPredicate builds the thumbprint-revocation predicate the screened selector
@@ -304,19 +307,18 @@ func oracleVerdict(keys []kb, pub ed25519.PublicKey, notAfter time.Time, err err
 	return -1, base64.RawURLEncoding.EncodeToString(pub), rfc(notAfter)
 }
 
-func assertFacesAgree(
-	t *testing.T,
-	label string,
-	pub ed25519.PublicKey,
-	err error,
-	plain ed25519.PublicKey,
-	plainErr error,
-) {
+// keySelection is what one face of the selector answered.
+type keySelection struct {
+	pub ed25519.PublicKey
+	err error
+}
+
+func assertFacesAgree(t *testing.T, label string, withExpiry, plain keySelection) {
 	t.Helper()
-	if (err == nil) != (plainErr == nil) {
-		t.Fatalf("%s: faces disagree on error: withExpiry=%v plain=%v", label, err, plainErr)
+	if (withExpiry.err == nil) != (plain.err == nil) {
+		t.Fatalf("%s: faces disagree on error: withExpiry=%v plain=%v", label, withExpiry.err, plain.err)
 	}
-	if err == nil && !bytes.Equal(pub, plain) {
+	if withExpiry.err == nil && !bytes.Equal(withExpiry.pub, plain.pub) {
 		t.Fatalf("%s: faces disagree on selected key", label)
 	}
 }

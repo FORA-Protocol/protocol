@@ -149,7 +149,9 @@ type CallError struct {
 }
 
 func (e *CallError) Error() string {
-	return failure.Render("connect", e.Op, e.Kind.String(), e.Status, e.Reason, e.Err)
+	return failure.Render("connect", failure.Failure{
+		Op: e.Op, Kind: e.Kind.String(), Status: e.Status, Reason: e.Reason, Err: e.Err,
+	})
 }
 
 // Unwrap keeps the cause matchable, so errors.Is still reaches a custody or

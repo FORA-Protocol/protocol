@@ -288,19 +288,28 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 	if err != nil {
 		return nil, err
 	}
+	if err := r.usable(f, key, host, keyID); err != nil {
+		return nil, err
+	}
+	return wbaPublicKey(key)
+}
+
+// usable refuses a key found in f that is revoked, whose revocation could not be
+// evaluated where the caller requires it, or that is outside its validity window.
+func (r *WBAKeyResolver) usable(f *forav1.WBAFile, key *forav1.JsonWebKey, host, keyID string) error {
 	if r.isRevoked(host, keyID) {
-		return nil, fmt.Errorf("%w: keyid=%q", ErrKeyRevoked, keyID)
+		return fmt.Errorf("%w: keyid=%q", ErrKeyRevoked, keyID)
 	}
 	// Fail-closed on unevaluated revocation: the directory advertises a
 	// revocation channel but we hold no snapshot for it, so we cannot assert the
 	// key is un-revoked. Only enforced when the caller opted into RequireRevocation.
 	if r.requireRevocation && f.GetRevocationUrl() != "" && !r.revocationSnapshotPresent(host) {
-		return nil, fmt.Errorf("%w: keyid=%q host=%q", ErrRevocationUnevaluated, keyID, host)
+		return fmt.Errorf("%w: keyid=%q host=%q", ErrRevocationUnevaluated, keyID, host)
 	}
 	if !wbaKeyActiveAt(key, r.now()) {
-		return nil, fmt.Errorf("%w: keyid=%q", ErrKeyExpired, keyID)
+		return fmt.Errorf("%w: keyid=%q", ErrKeyExpired, keyID)
 	}
-	return wbaPublicKey(key)
+	return nil
 }
 
 // keyByThumbprint finds keyID in f, the directory just read. A thumbprint it does not hold

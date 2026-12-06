@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"reflect"
 	"strings"
 )
 
@@ -146,10 +147,19 @@ func SSRFGuard(base *http.Transport) *http.Transport {
 	// take the dial through the caller's dialer and the pin below would never run.
 	// The control would be silently absent rather than weaker, so both the current
 	// and the legacy field are cleared. Dial needs no such treatment: DialContext
-	// supersedes it whenever it is set, and it is set on the next line.
-	base.DialTLSContext, base.DialTLS = nil, nil
+	// supersedes it whenever it is set, and it is set below.
+	base.DialTLSContext = nil
+	clearLegacyTLSDialer(base)
 	base.DialContext = guardedDialContext
 	return base
+}
+
+// clearLegacyTLSDialer clears base's DialTLS field. The field is deprecated, and
+// net/http still calls it when DialTLSContext is nil, so the guard has to clear it
+// without using it: it is written by name. A Transport with no such field would make
+// this panic rather than leave a dialer installed.
+func clearLegacyTLSDialer(base *http.Transport) {
+	reflect.ValueOf(base).Elem().FieldByName("DialTLS").SetZero()
 }
 
 // guardedDialContext is the http.Transport.DialContext that closes the SSRF and

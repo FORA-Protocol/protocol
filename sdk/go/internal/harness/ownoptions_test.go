@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -88,7 +89,7 @@ func TestGuardOverAProxiedBaseDropsTheProxyAndRefusesTheBlockedAddressWithItsOwn
 		t.Fatal("the guard left the base's proxy installed")
 	}
 	_, err := harness.StatusOver(t, guarded, blocked.URL)
-	harness.RequireGuardRefusal(t, err, blocked)
+	stack.RequireGuardRefusal(t, err, blocked, "address_refused")
 }
 
 func TestGuardOverADialingBaseDropsTheDialerAndRefusesTheBlockedAddressWithItsOwnRefusal(t *testing.T) {
@@ -102,7 +103,7 @@ func TestGuardOverADialingBaseDropsTheDialerAndRefusesTheBlockedAddressWithItsOw
 		t.Fatal("the guard left the base's TLS dialer installed")
 	}
 	_, err := harness.StatusOver(t, guarded, blocked.URL)
-	harness.RequireGuardRefusal(t, err, blocked)
+	stack.RequireGuardRefusal(t, err, blocked, "address_refused")
 }
 
 func TestCallGetAndGetOverSendAGETToTheTargetsPath(t *testing.T) {

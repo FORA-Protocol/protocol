@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -39,37 +38,7 @@ func TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered(t *testing.T) {
 		t.Fatalf("the signed directory: keys %v, err %v; want its one key", f.GetKeys(), err)
 	}
 
-	status := func(code int) http.HandlerFunc {
-		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
-	}
-	all := []error{
-		resolvers.ErrDocumentNotFound, resolvers.ErrRedirectRefused, resolvers.ErrMediaTypeRefused,
-		helpers.ErrDirectoryResponseUnsigned, helpers.ErrDigestMismatch,
-	}
-	cases := []struct {
-		name    string
-		handler http.HandlerFunc
-		also    []error
-	}{
-		{"404", status(http.StatusNotFound), []error{resolvers.ErrDocumentNotFound}},
-		{"a redirect", func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, "/elsewhere", http.StatusFound)
-		}, []error{resolvers.ErrRedirectRefused}},
-		{"503", status(http.StatusServiceUnavailable), nil},
-		{"the JWK Set media type", func(w http.ResponseWriter, r *http.Request) {
-			rec := httptest.NewRecorder()
-			writeSignedDirectory(rec, r, body)
-			for k, v := range rec.Header() {
-				w.Header()[k] = v
-			}
-			w.Header().Set("Content-Type", "application/jwk-set+json")
-			_, _ = w.Write(rec.Body.Bytes())
-		}, []error{resolvers.ErrMediaTypeRefused}},
-		{"a Content-Digest that does not match", func(w http.ResponseWriter, r *http.Request) {
-			writeDirectoryWithWrongDigest(w, r, body)
-		}, []error{helpers.ErrDirectoryResponseUnsigned, helpers.ErrDigestMismatch}},
-	}
-	for _, tc := range cases {
+	for _, tc := range fetcherAnswerCases(body) {
 		t.Run(tc.name, func(t *testing.T) {
 			answer.Store(tc.handler)
 			before := len(srv.Requests())
@@ -80,12 +49,7 @@ func TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered(t *testing.T) {
 			if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, resolvers.ErrUnknownKey) {
 				t.Fatalf("err = %v, want ErrDirectoryUnavailable and never ErrUnknownKey", err)
 			}
-			for _, sentinel := range all {
-				want := slices.Contains(tc.also, sentinel)
-				if errors.Is(err, sentinel) != want {
-					t.Errorf("err = %v: errors.Is(%v) = %v, want %v", err, sentinel, !want, want)
-				}
-			}
+			requireOnlySentinels(t, err, tc.also...)
 		})
 	}
 
@@ -97,12 +61,50 @@ func TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered(t *testing.T) {
 		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
 			t.Fatalf("err = %v, want ErrDirectoryUnavailable", err)
 		}
-		for _, sentinel := range all {
-			if errors.Is(err, sentinel) {
-				t.Errorf("err = %v also matches %v", err, sentinel)
-			}
-		}
+		requireOnlySentinels(t, err)
 	})
+}
+
+// requireOnlySentinels holds err to matching exactly want among the sentinels that say
+// what the directory answered.
+func requireOnlySentinels(t *testing.T, err error, want ...error) {
+	t.Helper()
+	for _, sentinel := range []error{
+		resolvers.ErrDocumentNotFound, resolvers.ErrRedirectRefused, resolvers.ErrMediaTypeRefused,
+		helpers.ErrDirectoryResponseUnsigned, helpers.ErrDigestMismatch,
+	} {
+		if got, wanted := errors.Is(err, sentinel), slices.Contains(want, sentinel); got != wanted {
+			t.Errorf("err = %v: errors.Is(%v) = %v, want %v", err, sentinel, got, wanted)
+		}
+	}
+}
+
+type fetcherAnswerCase struct {
+	name    string
+	handler http.HandlerFunc
+	also    []error // the sentinels the failure carries beside ErrDirectoryUnavailable
+}
+
+// fetcherAnswerCases are the answers a directory of body can give that are not it.
+func fetcherAnswerCases(body []byte) []fetcherAnswerCase {
+	status := func(code int) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
+	}
+	return []fetcherAnswerCase{
+		{"404", status(http.StatusNotFound), []error{resolvers.ErrDocumentNotFound}},
+		{"a redirect", func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/elsewhere", http.StatusFound)
+		}, []error{resolvers.ErrRedirectRefused}},
+		{"503", status(http.StatusServiceUnavailable), nil},
+		{
+			"the JWK Set media type",
+			func(w http.ResponseWriter, r *http.Request) { writeDirectoryAsJWKSet(w, r, body) },
+			[]error{resolvers.ErrMediaTypeRefused},
+		},
+		{"a Content-Digest that does not match", func(w http.ResponseWriter, r *http.Request) {
+			writeDirectoryWithWrongDigest(w, r, body)
+		}, []error{helpers.ErrDirectoryResponseUnsigned, helpers.ErrDigestMismatch}},
+	}
 }
 
 // A directory's response signatures are judged at a clock. A fetcher built with

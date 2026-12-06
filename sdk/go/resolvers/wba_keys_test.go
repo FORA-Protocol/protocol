@@ -64,3 +64,43 @@ func wbaResolverTTL(trust *x509.CertPool, ttl time.Duration, now func() time.Tim
 		Now:     now,
 	})
 }
+
+// activeWindowJWK / expiredWindowJWK / futureWindowJWK build a directory JWK
+// member for the given x whose validity window straddles (or excludes) wbaAnchor.
+func activeWindowJWK(seed string) (ed25519.PublicKey, *forav1.JsonWebKey) {
+	priv, jwk := newSigningKey(seed, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
+	return priv.Public().(ed25519.PublicKey), jwk
+}
+
+func expiredWindowJWK(seed string) *forav1.JsonWebKey {
+	_, jwk := newSigningKey(seed, wbaAnchor.Add(-2*time.Hour), wbaAnchor.Add(-time.Hour))
+	return jwk
+}
+
+func futureWindowJWK(seed string) *forav1.JsonWebKey {
+	_, jwk := newSigningKey(seed, wbaAnchor.Add(time.Hour), wbaAnchor.Add(2*time.Hour))
+	return jwk
+}
+
+// longWindowJWK is window-active at wbaAnchor with a FAR not_after (anchor +
+// 1000h), so a with-expiry test can assert a not_after distinct from the short
+// activeWindowJWK bound.
+func longWindowJWK(seed string) (ed25519.PublicKey, *forav1.JsonWebKey) {
+	priv, jwk := newSigningKey(seed, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
+	return priv.Public().(ed25519.PublicKey), jwk
+}
+
+// naiveBoundsJWK builds a directory JWK whose validity bounds carry NO UTC
+// offset. The span (11:00..13:00) straddles wbaAnchor (12:00Z), so a parser that
+// wrongly accepted an offset-less bound would treat the key as active;
+// time.Parse(time.RFC3339) rejects it, so the key is inactive (fail closed).
+func naiveBoundsJWK(seed string) *forav1.JsonWebKey {
+	_, jwk := newSigningKey(seed, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
+	jwk.NotBefore = "2026-05-01T11:00:00"
+	jwk.NotAfter = "2026-05-01T13:00:00"
+	return jwk
+}
+
+func wbaDirectory(keys ...*forav1.JsonWebKey) *forav1.WBAFile {
+	return &forav1.WBAFile{Keys: keys}
+}

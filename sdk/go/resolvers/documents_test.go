@@ -174,33 +174,39 @@ func TestReadWBADirectoryRefusesARedirect(t *testing.T) {
 		{"304", http.StatusNotModified, ""},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			srv := harness.NewPeer(t)
-			answer := harness.Bytes(nil).WithStatus(tc.status)
-			if tc.location != "" {
-				answer = answer.WithHeader("Location", tc.location)
-			}
-			srv.Route(resolvers.WBADirectoryPath, answer)
-			srv.Handle("/elsewhere", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				writeSignedDirectory(w, r, []byte(`{"keys":[`+readerJWK+`]}`))
-			}))
-			plain := reading(srv)
-			if _, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/elsewhere", plain); err != nil {
-				t.Fatalf("the document the redirect names, fetched directly: %v", err)
-			}
-			_, err := resolvers.ReadWBADirectory(context.Background(), srv.Host, plain)
-			if !errors.Is(err, resolvers.ErrRedirectRefused) || !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
-				t.Fatalf("err = %v, want ErrRedirectRefused wrapped with ErrDirectoryUnavailable", err)
-			}
-			if errors.Is(err, resolvers.ErrDocumentNotFound) || errors.Is(err, resolvers.ErrUnknownKey) {
-				t.Errorf("err = %v also reads as not found or as an unknown key", err)
-			}
-			for _, part := range []string{"secret", "token", "elsewhere"} {
-				if strings.Contains(err.Error(), part) {
-					t.Errorf("err = %q carries the Location (%q)", err, part)
-				}
-			}
-		})
+		t.Run(tc.name, func(t *testing.T) { refusesRedirectedDirectory(t, tc.status, tc.location) })
+	}
+}
+
+// refusesRedirectedDirectory answers the directory read with status and location, and
+// holds the refusal to the redirect sentinel and to naming nothing of the Location. The
+// control reads the signed directory the redirect could lead to.
+func refusesRedirectedDirectory(t *testing.T, status int, location string) {
+	t.Helper()
+	srv := harness.NewPeer(t)
+	answer := harness.Bytes(nil).WithStatus(status)
+	if location != "" {
+		answer = answer.WithHeader("Location", location)
+	}
+	srv.Route(resolvers.WBADirectoryPath, answer)
+	srv.Handle("/elsewhere", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSignedDirectory(w, r, []byte(`{"keys":[`+readerJWK+`]}`))
+	}))
+	plain := reading(srv)
+	if _, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/elsewhere", plain); err != nil {
+		t.Fatalf("the document the redirect names, fetched directly: %v", err)
+	}
+	_, err := resolvers.ReadWBADirectory(context.Background(), srv.Host, plain)
+	if !errors.Is(err, resolvers.ErrRedirectRefused) || !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
+		t.Fatalf("err = %v, want ErrRedirectRefused wrapped with ErrDirectoryUnavailable", err)
+	}
+	if errors.Is(err, resolvers.ErrDocumentNotFound) || errors.Is(err, resolvers.ErrUnknownKey) {
+		t.Errorf("err = %v also reads as not found or as an unknown key", err)
+	}
+	for _, part := range []string{"secret", "token", "elsewhere"} {
+		if strings.Contains(err.Error(), part) {
+			t.Errorf("err = %q carries the Location (%q)", err, part)
+		}
 	}
 }
 

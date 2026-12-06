@@ -19,7 +19,7 @@ package connect_test
 //   - the delivery fetch: Fetch.
 //
 // Two tests drive this one table: TestEveryClientLegKeepsTheGuardUnderRootCAs in
-// process (harness.KeepGuard), and TestEveryClientLegTrustsOnlyItsRootCAs in
+// process (stack.KeepGuard), and TestEveryClientLegTrustsOnlyItsRootCAs in
 // the peer suite (harness.TrustLegs).
 
 import (

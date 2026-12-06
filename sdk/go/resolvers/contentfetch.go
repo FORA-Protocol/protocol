@@ -185,7 +185,9 @@ type FetchError struct {
 }
 
 func (e *FetchError) Error() string {
-	return failure.Render("resolvers", e.Op, e.Failure.String(), e.Status, e.Reason, e.Err)
+	return failure.Render("resolvers", failure.Failure{
+		Op: e.Op, Kind: e.Failure.String(), Status: e.Status, Reason: e.Reason, Err: e.Err,
+	})
 }
 
 // Unwrap keeps the cause matchable, so a caller can still reach a custody
