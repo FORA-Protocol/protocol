@@ -1404,6 +1404,11 @@
       "python": "verify_directory_response",
       "ts": "verifyDirectoryResponse"
     },
+    "helpers.DirectoryResponseWindow": {
+      "allowlist_reason": null,
+      "python": "DirectoryResponseWindow",
+      "ts": "DirectoryResponseWindow"
+    },
     "helpers.DirectoryResponseSignature": {
       "allowlist_reason": null,
       "python": "DirectoryResponseSignature",

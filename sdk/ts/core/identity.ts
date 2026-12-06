@@ -7,7 +7,7 @@
 // only the keys whose signature the response carries, so a directory is served as
 //
 //	const body = new TextEncoder().encode(JSON.stringify(await directoryDocument([pub])));
-//	const sig = await signDirectoryResponse("agent.example", body, [{ privKey, keyid }], created, expires);
+//	const sig = await signDirectoryResponse("agent.example", body, [{ privKey, keyid }], { created, expires });
 //
 // with Content-Type WBA_DIRECTORY_MEDIA_TYPE and sig's three headers.
 
@@ -22,6 +22,7 @@ export {
 	DirectoryResponseError,
 	type DirectoryResponseSignature,
 	type DirectoryResponseSigner,
+	type DirectoryResponseWindow,
 	type ResponseHeaders,
 	signDirectoryResponse,
 	type VerifyDirectoryResponseOptions,

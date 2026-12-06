@@ -70,8 +70,7 @@ async function signedDirectory() {
 		"pub.example",
 		new TextEncoder().encode(body),
 		[{ privKey: keyPair.privateKey, keyid: thumbprint }],
-		now - 60,
-		now + 3600,
+		{ created: now - 60, expires: now + 3600 },
 	);
 	const headers = {
 		"content-type": WBA_DIRECTORY_MEDIA_TYPE,

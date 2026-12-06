@@ -31,7 +31,8 @@ func seedSigner(t *testing.T, seedHex string) (helpers.Signer, ed25519.PublicKey
 func TestSignDirectoryResponse_reproducesTheDocumentedExample(t *testing.T) {
 	signer, pub := seedSigner(t, vectorio.RFC8037SeedHex)
 	got, err := helpers.SignDirectoryResponse(context.Background(), vectorio.DocAgentHost,
-		[]byte(vectorio.DocDirectoryBody), []helpers.Signer{signer}, 1790812200, 1790815800)
+		[]byte(vectorio.DocDirectoryBody), []helpers.Signer{signer},
+		helpers.DirectoryResponseWindow{Created: 1790812200, Expires: 1790815800})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,8 +68,7 @@ func TestVerifyDirectoryResponse_judgesEachSignature(t *testing.T) {
 			authority,
 			body,
 			[]helpers.Signer{signer},
-			created,
-			expires,
+			helpers.DirectoryResponseWindow{Created: created, Expires: expires},
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -124,8 +124,7 @@ func TestVerifyDirectoryResponse_eachKeySignsForItself(t *testing.T) {
 		harness.AgentHost,
 		body,
 		[]helpers.Signer{a},
-		1790812200,
-		1790815800,
+		helpers.DirectoryResponseWindow{Created: 1790812200, Expires: 1790815800},
 	)
 	if err != nil {
 		t.Fatal(err)

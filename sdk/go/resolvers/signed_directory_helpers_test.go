@@ -66,7 +66,8 @@ func writeSignedDirectoryWindow(w http.ResponseWriter, r *http.Request, body []b
 		signers = append(signers, s)
 	}
 	if len(signers) > 0 {
-		sig, err := helpers.SignDirectoryResponse(r.Context(), r.Host, body, signers, created, expires)
+		sig, err := helpers.SignDirectoryResponse(r.Context(), r.Host, body, signers,
+			helpers.DirectoryResponseWindow{Created: created, Expires: expires})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

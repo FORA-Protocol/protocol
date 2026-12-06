@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**The three SDKs' directory response signers take the signature window as one value (SDK API
+change; no wire change).** Go's `SignDirectoryResponse`, Python's `sign_directory_response` and
+TypeScript's `signDirectoryResponse` take a `DirectoryResponseWindow` of `created` and `expires`
+in place of the two arguments. The headers they sign are the same.
+
 **The Python SDK's annotations match what its code accepts and returns (SDK API
 additions; no wire change).** The blocking clients' `__enter__` returns `Self`, so
 `with Client(...) as client` types `client` as the client, not as its base class, and

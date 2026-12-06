@@ -47,16 +47,26 @@ func (d DirectoryResponseSignature) Apply(h http.Header) {
 	h.Set("Signature", d.Signature)
 }
 
+// DirectoryResponseWindow is the validity window of a directory response's
+// signatures, as unix-seconds: their created and expires parameters. The window is
+// the caller's, since a directory response is cached and may be signed for longer
+// than a request.
+type DirectoryResponseWindow struct {
+	Created int64
+	Expires int64
+}
+
 // SignDirectoryResponse signs a key directory response once per signer, labels
 // sig1..sigN in order. authority is the host[:port] the directory is served
 // under, exactly as a client's request names it: lowercase, and without a port
 // when it is the scheme's default. body is the exact response body. Each signer's
 // KeyID must be the RFC 7638 thumbprint of a key the body lists; a verifier
-// matches the two. The window is the caller's: a directory response is cached and
-// may be signed for longer than a request.
+// matches the two. window must have a positive Created and an Expires after it, or
+// signing fails with ErrSignatureLifetime.
 func SignDirectoryResponse(
-	ctx context.Context, authority string, body []byte, signers []Signer, created, expires int64,
+	ctx context.Context, authority string, body []byte, signers []Signer, window DirectoryResponseWindow,
 ) (DirectoryResponseSignature, error) {
+	created, expires := window.Created, window.Expires
 	if authority == "" {
 		return DirectoryResponseSignature{}, errors.New(
 			"helpers: directory response needs the authority it is served under",

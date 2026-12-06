@@ -183,7 +183,10 @@ describe("signDirectoryResponse reproduces the Go oracle", () => {
 	for (const v of vectors.filter((x) => RESIGNED.includes(x.name))) {
 		test(`${v.name}: Content-Digest, Signature-Input and Signature are byte-identical`, async ({ keys }) => {
 			const signers = await Promise.all((v.signer_seeds_hex ?? []).map((seed) => signerOf(keys, seed)));
-			const sig = await signDirectoryResponse(v.authority, utf8Bytes(v.body), signers, v.created ?? 0, v.expires ?? 0);
+			const sig = await signDirectoryResponse(v.authority, utf8Bytes(v.body), signers, {
+				created: v.created ?? 0,
+				expires: v.expires ?? 0,
+			});
 			expect(sig).toEqual({
 				contentDigest: v.content_digest,
 				signatureInput: v.signature_input,
@@ -194,8 +197,8 @@ describe("signDirectoryResponse reproduces the Go oracle", () => {
 
 	test("refuses no authority, no signer, or a window that is not positive", async ({ keys }) => {
 		const signer = await signerOf(keys, "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
-		await expect(signDirectoryResponse("", utf8Bytes("{}"), [signer], 1, 2)).rejects.toThrow(/authority/);
-		await expect(signDirectoryResponse("a.example", utf8Bytes("{}"), [], 1, 2)).rejects.toThrow(/signer/);
-		await expect(signDirectoryResponse("a.example", utf8Bytes("{}"), [signer], 2, 2)).rejects.toThrow(/window/);
+		await expect(signDirectoryResponse("", utf8Bytes("{}"), [signer], { created: 1, expires: 2 })).rejects.toThrow(/authority/);
+		await expect(signDirectoryResponse("a.example", utf8Bytes("{}"), [], { created: 1, expires: 2 })).rejects.toThrow(/signer/);
+		await expect(signDirectoryResponse("a.example", utf8Bytes("{}"), [signer], { created: 2, expires: 2 })).rejects.toThrow(/window/);
 	});
 });

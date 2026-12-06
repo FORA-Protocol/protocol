@@ -12,7 +12,7 @@ from typing import Any
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from fora_sdk.b64 import b64url_nopad
-from fora_sdk.directory_signature import sign_directory_response
+from fora_sdk.directory_signature import DirectoryResponseWindow, sign_directory_response
 from fora_sdk.thumbprint import thumbprint
 
 # base64url public key -> the seed that signs a directory listing it.
@@ -100,4 +100,6 @@ def sign_listed_directory(
         seeds = [_DIRECTORY_KEYS[x] for x in listed if isinstance(x, str) and x in _DIRECTORY_KEYS]
     if not seeds:
         return {}
-    return sign_directory_response(authority, body, seeds, created, expires).headers()
+    return sign_directory_response(
+        authority, body, seeds, DirectoryResponseWindow(created, expires)
+    ).headers()

@@ -1,7 +1,7 @@
 // The keys and documents the resolver suites serve.
 
 import { WBAFileSchema } from "../../../../gen/ts/wire/schemas.ts";
-import { type DirectoryResponseSigner, signDirectoryResponse } from "../../core/directory-response.ts";
+import { type DirectoryResponseSigner, type DirectoryResponseWindow, signDirectoryResponse } from "../../core/directory-response.ts";
 import { MANIFEST_MEDIA_TYPE, WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH } from "../../resolvers/documents.ts";
 import { encodeBase64Url } from "../../src/base64url.ts";
 import { refusalReason } from "../../src/refusal.ts";
@@ -70,7 +70,7 @@ export async function signedDirectoryHeaders(
 	authority: string,
 	body: string,
 	signedBy?: readonly string[] | readonly DirectoryResponseSigner[],
-	window: { created: number; expires: number } = { created: RESPONSE_CREATED, expires: RESPONSE_EXPIRES },
+	window: DirectoryResponseWindow = { created: RESPONSE_CREATED, expires: RESPONSE_EXPIRES },
 ): Promise<Record<string, string>> {
 	const headers: Record<string, string> = { "content-type": WBA_DIRECTORY_MEDIA_TYPE };
 	const signers =
@@ -82,8 +82,7 @@ export async function signedDirectoryHeaders(
 		authority,
 		new TextEncoder().encode(body) as Uint8Array<ArrayBuffer>,
 		signers,
-		window.created,
-		window.expires,
+		window,
 	);
 	headers["content-digest"] = sig.contentDigest;
 	headers["signature-input"] = sig.signatureInput;

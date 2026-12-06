@@ -19,3 +19,8 @@ API or its doc comments.
 [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rule.
 
 ## Unreleased
+
+### Breaking
+
+- `signDirectoryResponse` takes the signature window as one `DirectoryResponseWindow`, in
+  place of the `created` and `expires` arguments: pass `{ created, expires }`.
