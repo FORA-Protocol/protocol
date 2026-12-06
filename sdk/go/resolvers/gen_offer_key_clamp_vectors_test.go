@@ -31,6 +31,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -48,18 +50,16 @@ type offerKeyClampCorpus struct {
 	Vectors []offerKeyClampVector `json:"vectors"`
 }
 
-func rfc3339Sec(t time.Time) string { return t.UTC().Format(time.RFC3339) }
-
 func buildOfferKeyClampCorpus() offerKeyClampCorpus {
 	anchor := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	build := func(label string, now time.Time, ttl time.Duration, notAfter time.Time) offerKeyClampVector {
 		exp := clampOfferKeyExpiry(now, ttl, notAfter)
 		return offerKeyClampVector{
 			Label:          label,
-			Now:            rfc3339Sec(now),
+			Now:            harness.Instant(now),
 			TTLSeconds:     int(ttl / time.Second),
-			NotAfter:       rfc3339Sec(notAfter),
-			ExpectedExpiry: rfc3339Sec(exp),
+			NotAfter:       harness.Instant(notAfter),
+			ExpectedExpiry: harness.Instant(exp),
 		}
 	}
 	return offerKeyClampCorpus{

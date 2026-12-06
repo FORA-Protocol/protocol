@@ -9,6 +9,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -17,7 +18,8 @@ import (
 // all.
 func serveVersionedManifest(p *harness.Peer, ver *string, endpoint string) {
 	p.AnswerFunc(func(harness.Request) harness.Answer {
-		doc := map[string]any{"role": "ROLE_EXCHANGE", "endpoint": endpoint}
+		doc := stack.ManifestDoc(endpoint, nil)
+		delete(doc, "ver")
 		if ver != nil {
 			doc["ver"] = *ver
 		}

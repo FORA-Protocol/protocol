@@ -182,16 +182,3 @@ func TestWellKnownDoc_aMissingManifestIsNotFoundOnEveryFace(t *testing.T) {
 		}
 	}
 }
-
-// acceptedSchema is a registration data schema the SDK accepts.
-const acceptedSchema = `{"type":"object","required":["legal_entity"],` +
-	`"properties":{"legal_entity":{"type":"string"}}}`
-
-// repeat64 builds a 64-character hex body for a sha256 digest from a 2-char unit.
-func repeat64(unit string) string {
-	out := ""
-	for len(out) < 64 {
-		out += unit
-	}
-	return out[:64]
-}

@@ -17,14 +17,12 @@ package harnessboundary_test
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"go/types"
 	"io/fs"
 	"maps"
 	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,14 +32,6 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/guardscan"
 )
-
-type stubImporter struct{}
-
-func (stubImporter) Import(p string) (*types.Package, error) {
-	pkg := types.NewPackage(p, path.Base(p))
-	pkg.MarkComplete()
-	return pkg, nil
-}
 
 // isTestName reports whether the go tool runs a function of this name as a test.
 func isTestName(name string) bool {
@@ -63,9 +53,8 @@ func declaresTest(f *ast.File) bool {
 }
 
 // packages parses every Go file guardscan.Walk finds under fsys, the SDK's root, grouped
-// by directory and package clause. A file is named by its path under root, the
-// directory fsys reads.
-func packages(t *testing.T, fset *token.FileSet, fsys fs.FS, root string) map[string][]*ast.File {
+// by directory and package clause.
+func packages(t *testing.T, fset *token.FileSet, fsys fs.FS) map[string][]*ast.File {
 	t.Helper()
 	dirs, err := guardscan.Walk(fsys, guardscan.New())
 	if err != nil {
@@ -74,11 +63,7 @@ func packages(t *testing.T, fset *token.FileSet, fsys fs.FS, root string) map[st
 	groups := map[string][]*ast.File{}
 	for dir, names := range dirs {
 		for _, name := range names {
-			src, err := fs.ReadFile(fsys, path.Join(dir, name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			f, err := parser.ParseFile(fset, filepath.Join(root, dir, name), src, parser.SkipObjectResolution)
+			f, err := guardscan.Parse(fset, fsys, path.Join(dir, name))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -108,7 +93,7 @@ func crossings(fset *token.FileSet, groups map[string][]*ast.File, tests map[str
 	var found []string
 	for key, files := range groups {
 		info := &types.Info{Uses: map[*ast.Ident]types.Object{}}
-		conf := types.Config{Importer: stubImporter{}, Error: func(error) {}}
+		conf := types.Config{Importer: guardscan.StubImporter{}, Error: func(error) {}}
 		pkg, _ := conf.Check(key, fset, files, info)
 		for id, obj := range info.Uses {
 			user, owner := fset.File(id.Pos()).Name(), fset.File(obj.Pos())
@@ -259,14 +244,14 @@ func harnessImports(t *testing.T, f *ast.File) []*ast.ImportSpec {
 func readSDK(t *testing.T) (*token.FileSet, map[string][]*ast.File) {
 	t.Helper()
 	fset := token.NewFileSet()
-	return fset, packages(t, fset, os.DirFS(guardscan.Root), guardscan.Root)
+	return fset, packages(t, fset, os.DirFS(guardscan.Root))
 }
 
 func TestNoTestFileNamesADeclarationOfAnotherTestFileThatDeclaresTests(t *testing.T) {
 	fset, groups := readSDK(t)
 	tests := testFiles(fset, groups)
 	// The scan must have read the tests: a wrong root would find no crossing.
-	if self := filepath.Join(guardscan.Root, "internal", "harnessboundary", "harnessboundary_test.go"); !tests[self] {
+	if self := "internal/harnessboundary/harnessboundary_test.go"; !tests[self] {
 		t.Fatalf("harnessboundary: %s is not among the test files read: %d read", self, len(tests))
 	}
 	for _, c := range crossings(fset, groups, tests) {

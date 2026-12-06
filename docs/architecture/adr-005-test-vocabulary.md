@@ -91,8 +91,9 @@ stay under `harness/`:
 - TypeScript: `acceptance`, `client`, `requests`, `trust-legs`, `peernet`,
   `peernet-proxy`, `peer-material`, `loopback`, `doubles`, `edge-sandbox`, `paths`,
   `signed-peer`, `crossfield-instances`, and `wba01-pending`.
-- Go: `trustlegs.go`, `basetransport.go`, `globaltransport.go`, `keepguard.go`,
-  `guardrefusal.go`, `network.go`, `serverlog.go`, and `ownoptions.go`.
+- Go: `trustlegs.go`, `basetransport.go`, `globaltransport.go`, `roots.go`,
+  `network.go`, `serverlog.go`, `ownoptions.go`, and under `stack/`, `keepguard.go`
+  and `guardrefusal.go`.
 
 The modules `trust_legs` (Python), `trust-legs` (TypeScript), and `trustlegs.go` (Go)
 hold the cases that run once for each request path that carries the trust parameter.

@@ -7,7 +7,6 @@ package resolvers_test
 import (
 	"crypto/ed25519"
 	"crypto/x509"
-	"encoding/base64"
 	"testing"
 	"time"
 
@@ -30,15 +29,7 @@ func newSigningKey(seed string, notBefore, notAfter time.Time) (ed25519.PrivateK
 	copy(raw, []byte(seed))
 	priv, pub := harness.KeyFromSeedBytes(raw).Pair()
 	registerDirectoryKey(priv)
-	jwk := &forav1.JsonWebKey{
-		Kty:       "OKP",
-		Crv:       "Ed25519",
-		Use:       "sig",
-		Alg:       "EdDSA",
-		X:         base64.RawURLEncoding.EncodeToString(pub),
-		NotBefore: notBefore.UTC().Format(time.RFC3339),
-		NotAfter:  notAfter.UTC().Format(time.RFC3339),
-	}
+	jwk := harness.JWK(pub, notBefore, notAfter)
 	return priv, jwk
 }
 

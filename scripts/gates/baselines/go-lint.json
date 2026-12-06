@@ -429,6 +429,26 @@
       ]
     },
     {
+      "path": "sdk/go/connect/verbs_fetch_test.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function TestFetch_PresentsTheProofAndSurfacesATypedRefusal is N, max is 10",
+      "source": "func TestFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {",
+      "count": 1,
+      "sizes": [
+        11
+      ]
+    },
+    {
+      "path": "sdk/go/connect/verbs_fetch_test.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `TestFetch_PresentsTheProofAndSurfacesATypedRefusal` is high (> 10)",
+      "source": "func TestFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {",
+      "count": 1,
+      "sizes": [
+        11
+      ]
+    },
+    {
       "path": "sdk/go/connectserver/nonce_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestSigningTransport_NonceMakesIdenticalRequestsUnique is N, max is 10",

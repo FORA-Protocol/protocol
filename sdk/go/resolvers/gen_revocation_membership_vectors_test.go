@@ -143,7 +143,7 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 
 	return revMembershipVector{
 		Note: revMembershipNote,
-		AsOf: revMembershipAnchor.UTC().Format(time.RFC3339),
+		AsOf: harness.Instant(revMembershipAnchor),
 		Directories: []revMembershipDirectory{
 			{
 				Directory:       "B",

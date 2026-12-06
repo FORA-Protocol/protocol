@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -168,8 +170,8 @@ func buildTimestampVectors(t *testing.T) []activeKeyVector {
 		return withBounds(activeKB(seed), "2026-05-01", "2026-05-02", false)
 	}
 	empty := func(seed string) kb { return withBounds(activeKB(seed), "", "", false) }
-	nbEqNow := withBounds(activeKB("nbnow"), rfc(wbaAnchor), rfc(wbaAnchor.Add(time.Hour)), true)
-	naEqNow := withBounds(activeKB("nanow"), rfc(wbaAnchor.Add(-time.Hour)), rfc(wbaAnchor), false)
+	nbEqNow := withBounds(activeKB("nbnow"), harness.Instant(wbaAnchor), harness.Instant(wbaAnchor.Add(time.Hour)), true)
+	naEqNow := withBounds(activeKB("nanow"), harness.Instant(wbaAnchor.Add(-time.Hour)), harness.Instant(wbaAnchor), false)
 	return []activeKeyVector{
 		buildVector(t, activeKeyCase{
 			label: "offset-less-bound-then-valid",

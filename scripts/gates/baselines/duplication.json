@@ -113,24 +113,6 @@
       "rule": "clone",
       "message": "duplicated within this file, fragment c924d74277487ea9",
       "count": 1
-    },
-    {
-      "path": "sdk/go/profiles/music/filters_schema_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/profiles/music/schema_test.go, fragment 3e636cc8a50b2b83",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/cachedofferkeyresolver_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment b2d597f8268777a2",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbadirectoryfetcher_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/resolvers/wbakeyresolver_profile_test.go, fragment 6d3d62fa325b8bd0",
-      "count": 1
     }
   ]
 }

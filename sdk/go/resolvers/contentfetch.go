@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -455,7 +454,7 @@ var mediaTypeShape = regexp.MustCompile(
 // artifacts of that parser rather than decisions, and neither is reproducible in another
 // language without reimplementing RFC 2045 parameter parsing to inherit its quirks.
 func mimeTypeOf(header string) string {
-	mediaType := strings.ToLower(strings.TrimSpace(strings.SplitN(header, ";", 2)[0]))
+	mediaType := mediaTypeEssence(header)
 	if !mediaTypeShape.MatchString(mediaType) {
 		return defaultContentMIMEType
 	}

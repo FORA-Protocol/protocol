@@ -38,6 +38,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -97,8 +99,6 @@ type kb struct {
 	pub []byte
 }
 
-func rfc(t time.Time) string { return t.UTC().Format(time.RFC3339) }
-
 func toAKJWK(j *forav1.JsonWebKey) activeKeyJWK {
 	return activeKeyJWK{
 		Kty:       j.GetKty(),
@@ -109,21 +109,21 @@ func toAKJWK(j *forav1.JsonWebKey) activeKeyJWK {
 	}
 }
 
-// activeKB / expiredKB / futureKB build a valid OKP/Ed25519 key whose window
-// straddles (or excludes) wbaAnchor. pub is the real 32-byte public key.
+// activeKB / expiredKB / futureKB are activeWindowJWK, expiredWindowJWK and
+// futureWindowJWK in the corpus's shape. pub is the real 32-byte public key.
 func activeKB(seed string) kb {
-	priv, j := newSigningKey(seed, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	return kb{jwk: toAKJWK(j), pub: priv.Public().(ed25519.PublicKey)}
+	pub, j := activeWindowJWK(seed)
+	return kb{jwk: toAKJWK(j), pub: pub}
 }
 
-func expiredKB(seed string) kb {
-	priv, j := newSigningKey(seed, wbaAnchor.Add(-2*time.Hour), wbaAnchor.Add(-time.Hour))
-	return kb{jwk: toAKJWK(j), pub: priv.Public().(ed25519.PublicKey)}
-}
+func expiredKB(seed string) kb { return windowKB(expiredWindowJWK(seed)) }
 
-func futureKB(seed string) kb {
-	priv, j := newSigningKey(seed, wbaAnchor.Add(time.Hour), wbaAnchor.Add(2*time.Hour))
-	return kb{jwk: toAKJWK(j), pub: priv.Public().(ed25519.PublicKey)}
+func futureKB(seed string) kb { return windowKB(futureWindowJWK(seed)) }
+
+// windowKB is j in the corpus's shape, with the public key its x holds.
+func windowKB(j *forav1.JsonWebKey) kb {
+	pub, _ := base64.RawURLEncoding.DecodeString(j.GetX())
+	return kb{jwk: toAKJWK(j), pub: pub}
 }
 
 // withBounds overrides an active key's window bounds (for the naive/date-only/
@@ -301,10 +301,10 @@ func oracleVerdict(keys []kb, pub ed25519.PublicKey, notAfter time.Time, err err
 	}
 	for i, k := range keys {
 		if k.pub != nil && bytes.Equal(k.pub, pub) {
-			return i, base64.RawURLEncoding.EncodeToString(pub), rfc(notAfter)
+			return i, base64.RawURLEncoding.EncodeToString(pub), harness.Instant(notAfter)
 		}
 	}
-	return -1, base64.RawURLEncoding.EncodeToString(pub), rfc(notAfter)
+	return -1, base64.RawURLEncoding.EncodeToString(pub), harness.Instant(notAfter)
 }
 
 // keySelection is what one face of the selector answered.
@@ -334,7 +334,7 @@ func buildActiveKeyCorpus(t *testing.T) activeKeyCorpus {
 	return activeKeyCorpus{
 		Note: "active_ed25519_key document-order selection verdicts produced by the sdk/go oracle; py/ts replay and " +
 			"must match every vector",
-		Now:     rfc(wbaAnchor),
+		Now:     harness.Instant(wbaAnchor),
 		Vectors: vectors,
 	}
 }

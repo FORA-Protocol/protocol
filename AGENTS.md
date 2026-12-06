@@ -456,14 +456,12 @@ short:
   Python. The files of a Go package share one scope and never import each
   other, so in Go the rule reads: a helper that more than one file of a package
   uses lives in a `_test.go` file that declares no test, or in a harness
-  package. The test in `sdk/go/internal/harnessboundary` enforces one part of
-  that rule over the whole Go tree. It refuses a `_test.go` file that declares
-  no test and names something that a `_test.go` file declaring a test declares.
-  Review enforces the rest: a test file that names a helper declared in another
-  test file, and an import of a harness package from outside the harness.
-  Helpers written before this rule may sit in a test file and serve another
-  test file. Review moves such a helper when its file next changes. Every
-  helper you write or move follows the rule.
+  package. The tests in `sdk/go/internal/harnessboundary` enforce the Go rule
+  over the whole Go tree. They refuse a `_test.go` file that names something
+  declared by another `_test.go` file that declares a test, and an import of a
+  harness package from a file that is neither a `_test.go` file nor part of a
+  harness package. The list of harness packages is in that test; add a new one
+  to it.
 - The table that follows these rules lists, for each responsibility it names,
   the harness file that holds the responsibility. Add a row when you give the
   harness a new responsibility. Search for the call a helper wraps, not only
@@ -504,14 +502,14 @@ languages.
 | Peers: the TLS peer, its trust, its counted connections, the `blocked` listener | `peers.py`, `loopback.py` (`CountingServer`), `quiet_log.py` | `peers.ts`, `loopback.ts` | `harness/peers.go`, `blocked.go`, `serverlog.go` |
 | The peer network's material, names and proxy contract | `peers.py` (`leaf_names`, `host_name`), `corpus.py` (`peer_network`), `proxy.py` | `peer-material.ts` (`RESERVED_NAMES`, `AGENT_IDENTITY`), `peernet-proxy.ts` | `harness/tls.go`, `network.go`, `proxy.go` |
 | Answers and the requests a peer records | `answers.py` | `answers.ts`, `peers.ts` (`Request`) | `harness/answers.go`, `requests.go`, `requests_replay.go` |
-| Keys and bytes, and an Ed25519 check of raw bytes | `keys.py`; `origin.py` (`ed25519_verifies`) | `keys.ts` (the check is the SDK's own `ed25519Verify`) | `harness/keys.go`; `harness/stack/signers.go` (`Thumbprint`) |
+| Keys and bytes, and an Ed25519 check of raw bytes | `keys.py`; `origin.py` (`ed25519_verifies`) | `keys.ts` (the check is the SDK's own `ed25519Verify`) | `harness/keys.go`, `jwk.go` (`JWK`, `Instant`); `harness/stack/signers.go` (`Thumbprint`) |
 | The agent | `agent.py` | `agent.ts` | `harness/agent.go` |
 | Test clocks | `clocks.py` | `clocks.ts`; `requests.ts` (`fixedClock`) | `harness/clocks.go` |
 | The Exchange, signed offers, and the verbs' sample requests and answers | `exchange.py`, `verbs.py` | `exchange.ts`, `client.ts` (`samplePush`, `VERB_ANSWER`) | `harness/stack/origin.go` (`NewExchange`) |
 | Served well-known documents and their keys, and a response body that stalls after its first bytes | `origin.py` | `origin.ts` (`stalledBody`) | `harness/stack/origin.go` (`NewOrigin`) |
 | Clients, their roles and configs | `clients.py`, `faces.py` (`Face`; `Face.closing` runs a call and closes the client), `plugin.py` (`client`, `face`) | `clients.ts`, `client.ts` | `harness/stack/clients.go` |
 | A client the user supplies, and the guard's own transport | `plugin.py` (`own_client`, `guard_client`) | `clients.ts` (`ownClientFor`) | `harness/ownoptions.go`, `clientover.go`, `basetransport.go`, `globaltransport.go` |
-| The trust cases, one for each request path that the SDK builds (`trust_legs`, `trust-legs`, and `trustlegs` name this code) | `trust_legs.py` | `trust-legs.ts`, `peernet.ts` | `harness/trustlegs.go`, `keepguard.go`, `guardrefusal.go` (`RequireGuardRefusal`) |
+| The trust cases, one for each request path that the SDK builds (`trust_legs`, `trust-legs`, and `trustlegs` name this code) | `trust_legs.py` | `trust-legs.ts`, `peernet.ts` | `harness/trustlegs.go`, `roots.go`; `harness/stack/keepguard.go`, `guardrefusal.go` (`RequireGuardRefusal`) |
 | The guarded factories by name, each with the face its client is driven on, and one GET through a client each builds, sent the same way whichever factory built it | `trust_legs.py` (`FACTORIES`, `GETS`) | | `resolvers/corpus_harness_test.go` (`guardedGet`) |
 | The resolver faces that read a host another party named, by the name the corpora give each | `trust_legs.py` (`HOST_FACES`) | `trust-legs.ts` (`HOST_FACES`, `FaceOptions`) | `resolvers/faces_test.go` (`hostFaces`, `faceOptions`) |
 | Reason check, the failure a call ends in, and an error's cause chain | `refusals.py`; `origin.py` (`caused_by`) | `refusals.ts`, `corpus.ts` (`expectRecordedReason`), `client.ts` (`rejection`, `thrown`, `callError`); `origin.ts` (`causedBy`, `refusedByGuard`) | `harness/stack/refusal.go`; `vectorio` (`RefusalOf`) |

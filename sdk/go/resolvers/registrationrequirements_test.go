@@ -9,6 +9,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -20,11 +21,7 @@ import (
 // read is a fresh fetch.
 func serveRequirementsManifest(p *harness.Peer, role string, digest *string, schema json.RawMessage) {
 	p.AnswerFunc(func(harness.Request) harness.Answer {
-		doc := map[string]any{
-			"ver":      helpers.WellKnownManifestVersion,
-			"role":     role,
-			"endpoint": vectorio.ExchangeURL,
-		}
+		doc := stack.ManifestDoc(vectorio.ExchangeURL, map[string]any{"role": role})
 		if digest != nil {
 			doc["terms_digest"] = *digest
 		}

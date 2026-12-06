@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -74,67 +73,6 @@ func (f *wbaFixture) ctx() context.Context {
 	return helpers.WithSignatureAgent(context.Background(), f.origin.url)
 }
 
-// ── pollClock ──────────────────────────────────────────────────────────────
-
-// pollClock is a test-local deterministic clock: Now returns the mutable
-// current instant; After returns a channel that fires when Advance moves the
-// clock to or past the scheduled instant. It provides the same seam as the
-// app's DeterministicClock, using the func() time.Time / func(time.Duration)
-// <-chan time.Time API the SDK expects.
-type pollClock struct {
-	mu      sync.Mutex
-	now     time.Time
-	pending []clockTimer
-}
-
-type clockTimer struct {
-	fireAt time.Time
-	ch     chan time.Time
-}
-
-func newPollClock(start time.Time) *pollClock {
-	return &pollClock{now: start.UTC()}
-}
-
-func (c *pollClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *pollClock) After(d time.Duration) <-chan time.Time {
-	ch := make(chan time.Time, 1)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if d <= 0 {
-		ch <- c.now
-		close(ch)
-		return ch
-	}
-	c.pending = append(c.pending, clockTimer{fireAt: c.now.Add(d), ch: ch})
-	return ch
-}
-
-func (c *pollClock) Advance(d time.Duration) {
-	if d < 0 {
-		d = 0
-	}
-	c.mu.Lock()
-	c.now = c.now.Add(d)
-	due := c.now
-	remaining := c.pending[:0]
-	for _, t := range c.pending {
-		if !t.fireAt.After(due) {
-			t.ch <- due
-			close(t.ch)
-			continue
-		}
-		remaining = append(remaining, t)
-	}
-	c.pending = remaining
-	c.mu.Unlock()
-}
-
 // ── pollSignals ────────────────────────────────────────────────────────────
 
 // pollSignals bridges the WBAKeyResolver's OnPollArmed / OnPollCycle
@@ -159,7 +97,7 @@ func (p *pollSignals) cycled() { nonBlockingSendW(p.cycledCh) }
 // crossOne waits for the poller to arm its tick timer, advances clk by adv to
 // fire it, then waits for the resulting refresh to complete. adv MUST exceed
 // the jittered poll interval. No sleeps.
-func (p *pollSignals) crossOne(t *testing.T, clk *pollClock, adv time.Duration) {
+func (p *pollSignals) crossOne(t *testing.T, clk *harness.Clock, adv time.Duration) {
 	t.Helper()
 	<-p.armedCh
 	clk.Advance(adv)

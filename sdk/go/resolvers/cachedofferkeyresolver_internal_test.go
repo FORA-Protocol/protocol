@@ -8,7 +8,6 @@ package resolvers
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"testing"
 	"time"
@@ -22,15 +21,7 @@ import (
 func oneKeyDirectory(t *testing.T, now time.Time) OfferDirectoryFetcher {
 	t.Helper()
 	pub := harness.Key(t, "offer-key-cache").Public
-	dir := &forav1.WBAFile{Keys: []*forav1.JsonWebKey{{
-		Kty:       "OKP",
-		Crv:       "Ed25519",
-		Use:       "sig",
-		Alg:       "EdDSA",
-		X:         base64.RawURLEncoding.EncodeToString(pub),
-		NotBefore: now.Add(-time.Hour).UTC().Format(time.RFC3339),
-		NotAfter:  now.Add(time.Hour).UTC().Format(time.RFC3339),
-	}}}
+	dir := &forav1.WBAFile{Keys: []*forav1.JsonWebKey{harness.JWK(pub, now.Add(-time.Hour), now.Add(time.Hour))}}
 	return func(context.Context, string) (*forav1.WBAFile, error) { return dir, nil }
 }
 
