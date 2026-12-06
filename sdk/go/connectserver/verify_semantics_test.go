@@ -24,35 +24,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
-	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
-// serveHandler serves origin behind the SDK server face on a peer, with the
-// resolver and the replay store, followed by extra server options.
-func serveHandler(
-	t *testing.T, origin forav1connect.ExchangeServiceHandler,
-	resolver *helpers.StaticKeyResolver, replay core.ReplayStore,
-	extra ...foraserver.ServerOption,
-) *harness.Peer {
-	t.Helper()
-	opts := append([]foraserver.ServerOption{
-		foraserver.WithKeyResolver(resolver),
-		foraserver.WithReplayStore(replay),
-	}, extra...)
-	path, h := foraserver.NewExchangeServiceHandler(origin, opts...)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	return harness.NewPeer(t, harness.Serving(mux))
-}
-
-// TestServerVerify_DefaultGateRejectsUnsigned pins that every /fora. procedure is verified — an unsigned request is
+// TestServerVerify_DefaultGateRejectsUnsigned pins the DEFAULT: with no
+// injected gate, every /fora. procedure is verified — an unsigned request is
 // seam-rejected fail-closed and never reaches the origin.
 func TestServerVerify_DefaultGateRejectsUnsigned(t *testing.T) {
 	f := newServerFixture(t)
@@ -84,11 +64,6 @@ func unsignedDiscover(t *testing.T, target harness.Target) *http.Request {
 	return req
 }
 
-const discoverProcedure = "/fora.v1.ExchangeService/DiscoverResources"
-
-// sigWindow is the created and expires time of a signature, in Unix seconds.
-type sigWindow struct{ created, expires int64 }
-
 // signedDiscover builds a signed POST to the Discover procedure over body with
 // the given created/expires window.
 func signedDiscover(t *testing.T, target harness.Target, f serverFixture, body []byte, w sigWindow) *http.Request {
@@ -116,25 +91,14 @@ func signedDiscover(t *testing.T, target harness.Target, f serverFixture, body [
 	return req
 }
 
-func discoverBody(t *testing.T) []byte {
-	t.Helper()
-	query := stack.ValidQuery()
-	query.Ver = helpers.ProtocolVersion
-	raw, err := protojson.Marshal(query)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw
-}
-
-// TestServerVerify_RequestKeyResolverChoosesTheKeysAndCannotAdmit pins
-// WithRequestKeyResolver: the application chooses where a request's keys come from, per
-// request, and every /fora. request is still verified. An unsigned request is refused at
-// the seam whatever the function answers, so the origin never sees it; a request is
-// verified against the key source the function returned, a nil source refuses every
-// signature, and the function holds copies, so changing them changes neither what is
-// verified nor what the origin reads.
-func TestServerVerify_RequestKeyResolverChoosesTheKeysAndCannotAdmit(t *testing.T) {
+// TestServerVerify_UnsignedRequestReachesHandler pins the injectable gate: with
+// WithVerifyGate narrowed to signature-presenting requests, an unsigned /fora.
+// request is NOT rejected at the seam — it reaches the origin, which owns the
+// typed Unauthenticated fault and rejects before acting. The origin's marker in
+// the error body proves the rejection came from the handler, not the seam's
+// reject writer; the absence of business side effects (hits) proves fail-closed
+// held.
+func TestServerVerify_UnsignedRequestReachesHandler(t *testing.T) {
 	f := newServerFixture(t)
 	other := newStrangerFixture(t)
 	var asked atomic.Int32
