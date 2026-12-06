@@ -15,6 +15,7 @@
 // deadline is a timer the read races, and a signal reaches the transport only where the
 // runtime can make one.
 
+import { isRedirectClass } from "../src/http-status.ts";
 import { RefusalError } from "../src/refusal.ts";
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused } from "./errors.ts";
 import {
@@ -176,7 +177,7 @@ export async function fetchDocument(
 /** Refuses a response the read must not follow: one the transport followed although it was asked
  * not to, and any 3xx on a read that follows none. */
 function refuseUnfollowable(resp: FetchResponse, current: URL, url: string, noRedirect: boolean): void {
-	const isRedirect = resp.status >= 300 && resp.status < 400;
+	const isRedirect = isRedirectClass(resp.status);
 	if (resp.redirected !== true && !(isRedirect && noRedirect)) return;
 	discardBody(resp);
 	throw unfollowedRedirect(resp, current, url, noRedirect);

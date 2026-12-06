@@ -10,6 +10,7 @@ import type { Window } from "../core/window.ts";
 import { mediaTypeEssence } from "../resolvers/fetch.ts";
 import { dialAgent } from "../resolvers/http.ts";
 import { sharedUnlessRoots, type TrustOptions } from "../resolvers/trust.ts";
+import { isRedirectClass, isSuccessClass } from "../src/http-status.ts";
 import { vetDialable } from "./content-dial.ts";
 import { mintProof, proofHeaders } from "./content-proof.ts";
 import { edgeRefusal } from "./edge-refusal.ts";
@@ -140,7 +141,7 @@ async function deliver(signedURL: string, opts: ContentFetchOptions, dispatcher:
 			// the refusal reader, which would otherwise promote a token out of the redirect
 			// body: a 302 carrying {"reason":"moved"} surfaced as though the edge had named
 			// a typed refusal.
-			if (response.statusCode >= 300 && response.statusCode < 400) {
+			if (isRedirectClass(response.statusCode)) {
 				throw new ForaCallError({
 					kind: "unreachable",
 					op,
@@ -149,7 +150,7 @@ async function deliver(signedURL: string, opts: ContentFetchOptions, dispatcher:
 					cause: new Error("peer answered with a redirect, which this client does not follow"),
 				});
 			}
-			if (response.statusCode < 200 || response.statusCode >= 300) {
+			if (!isSuccessClass(response.statusCode)) {
 				throw await edgeRefusal(op, response.statusCode, response.body, answerHeaders(response.headers));
 			}
 			const body = await readBoundedBytes(response.body, maxBytes, op);

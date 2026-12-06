@@ -2,6 +2,7 @@
 
 import { undiciHeaderFields } from "../resolvers/http.ts";
 import { errorDetailFrom } from "../src/errordetail.ts";
+import { isRedirectClass, isSuccessClass } from "../src/http-status.ts";
 import { MAX_BODY_DEPTH, rawNestingDepth } from "../src/jsondepth.ts";
 import { isRecord } from "../src/loose-object.ts";
 import { connectCodeFromStatus, ForaCallError, kindOfConnectCode } from "./errors.ts";
@@ -88,7 +89,7 @@ export function decodeResponse(op: string, response: UnaryResponse, strict = fal
 	// purpose: a 302 carrying a Connect envelope would otherwise be read as the peer's own
 	// verdict, and connect-go has no answer to mirror here because its transport follows
 	// redirects and never surfaces one.
-	if (response.status >= 300 && response.status < 400) {
+	if (isRedirectClass(response.status)) {
 		throw new ForaCallError({
 			kind: "unreachable",
 			op,
@@ -100,7 +101,7 @@ export function decodeResponse(op: string, response: UnaryResponse, strict = fal
 		});
 	}
 	const payload = parseJSON(op, response);
-	if (response.status < 200 || response.status >= 300) {
+	if (!isSuccessClass(response.status)) {
 		const error = connectEnvelopeError(op, response.status, payload, response.headers);
 		if (strict && response.body.trim() !== "") {
 			checkStrictEnvelope(op, response.status, payload, error.code, response.headers);
@@ -138,7 +139,7 @@ function parseJSON(op: string, response: UnaryResponse): unknown {
 		// momentary 502 malformed would put a retryable outage in the "this peer is broken"
 		// class. A 2xx that is not JSON is a different thing: the service claimed to answer
 		// and did not, which IS malformed.
-		if (response.status < 200 || response.status >= 300) {
+		if (!isSuccessClass(response.status)) {
 			const code = connectCodeFromStatus(response.status);
 			throw new ForaCallError({
 				kind: kindOfConnectCode(code),
