@@ -76,12 +76,7 @@ export function signDirectoryResponse(authority: string, body: Uint8Array<ArrayB
 export function signingTransportFor<R>(keyPair: CryptoKeyPair, directory: string, send: OutboundSend<R>): Promise<OutboundSend<R>>;
 
 // @public
-export function verifyDirectoryResponse(input: DirectoryResponse, keys: readonly Uint8Array<ArrayBuffer>[], now: number, opts?: VerifyDirectoryResponseOptions): Promise<Set<string>>;
-
-// @public
-export interface VerifyDirectoryResponseOptions {
-    verifyEd25519?: Ed25519Verify | undefined;
-}
+export function verifyDirectoryResponse(input: DirectoryResponse, keys: readonly Uint8Array<ArrayBuffer>[], now: number): Promise<Set<string>>;
 
 // @public
 export type WBAFile = z.infer<typeof WBAFileSchema>;

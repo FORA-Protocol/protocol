@@ -63,8 +63,6 @@ export interface SigningTransportOptions {
     // (undocumented)
     keyid?: string;
     // (undocumented)
-    nonce?: () => string;
-    // (undocumented)
     predicate?: (req: OutboundRequest) => boolean;
     // (undocumented)
     privKey?: CryptoKey;
@@ -91,8 +89,6 @@ export interface SignOutboundOptions {
     keyid: string;
     // (undocumented)
     method: string;
-    // (undocumented)
-    nonce?: () => string;
     // (undocumented)
     prior?: PriorSignatures;
     // (undocumented)

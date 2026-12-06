@@ -3632,8 +3632,33 @@ TypeScript keeps built-in support for the Fastly Compute runtime, which has no E
   `NotSupportedError` selects the bundled verifier; any other failure is a refusal. No option,
   parameter, environment variable or global other than `crypto.subtle` is read.
 - Tests: the offer, signed-URL, delivery-proof, request and directory-response corpora run in
-  `tests/edge-fastly-globals.test.ts`'s sandbox, which hides Ed25519 from `crypto.subtle`, and
-  must give the verdicts and refusal tokens they give on WebCrypto, byte for byte; a guard
-  test fails on an exported symbol whose type takes a function that verifies a signature. Signing
-  primitives, which are custody, stay injectable.
+  `tests/edge-fastly-ed25519.test.ts`'s sandbox, which hides Ed25519 from `crypto.subtle`, and
+  must give the verdicts and refusal tokens they give on WebCrypto, byte for byte. The test
+  counts the calls the sandbox refuses, so it also shows that the probe is made once, however
+  many rows are verified, and that a probe that fails for any reason but "not supported" refuses
+  every signature instead of falling back. `tests/no-replaceable-verifier.guard.test.ts` fails on
+  an exported symbol whose type takes a function that verifies a signature. Signing primitives,
+  which are custody, stay injectable.
 
+**TypeScript, where it follows Go in its own way.** The ports copy Go's behavior; where the
+language gives the same rule another shape, this is the shape.
+
+- *Typed errors for a failed read.* Go's `CachedOfferKeyResolver` returns the error of a failed
+  read. The TypeScript cache throws `DirectoryUnavailable` or `RevocationUnevaluated` for it
+  (the `Verifier` already turns a throwing resolver into the rejection of that one offer), and
+  resolves to `undefined` only for a directory with no active, non-revoked key, as the WBA key
+  resolver does for an unknown thumbprint. The old rule that a resolver never throws existed because
+  the `Verifier` had no `try`; it has one, and a token has to reach the caller.
+- *Cross-field rules.* Go validates requests and answers with protovalidate, whose rules include the
+  proto's CEL. The TypeScript client holds every request, after its generated schema, and every
+  answer, before a verb reads it, to the same rules, found by walking the message's strict schema to
+  every nested message that carries any. It does not refuse a field the contract does not describe:
+  that is `strict`'s job.
+- *Replay.* Every server face takes a `replayStore` and throws a `TypeError` without one, and passes
+  `seenOrAdd` the seconds left until the signature expires, plus one, at least one. The Hono binding
+  is the face of a delivery proof, which has no key resolver: it records the proof's keyid and
+  signature, which `verifyAgentBinding` returns on a verified result.
+- *Numbers that are not bounds.* A TypeScript number can be `NaN` or `Infinity`, which compare false
+  against every cap. A limit that a caller may tighten (`maxSignatureAge`, `maxSignatures`) reads
+  any value that is not a positive number as its default; a client's size and time options raise a
+  `TypeError` for one when the client is built.
