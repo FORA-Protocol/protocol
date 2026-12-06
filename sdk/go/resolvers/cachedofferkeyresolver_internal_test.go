@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/protobuf/encoding/protojson"
-
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
@@ -27,10 +25,7 @@ func oneKeyDirectory(t *testing.T, now *time.Time, ttl time.Duration) CachedOffe
 	t.Helper()
 	key := harness.Key(t, "offer-key-cache")
 	dir := &forav1.WBAFile{Keys: []*forav1.JsonWebKey{harness.JWK(key.Public, now.Add(-time.Hour), now.Add(time.Hour))}}
-	body, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	body := harness.ProtoJSON(dir)
 	thumbprint, err := helpers.Thumbprint(key.Public)
 	if err != nil {
 		t.Fatal(err)

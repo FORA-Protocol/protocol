@@ -18,6 +18,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -111,8 +112,7 @@ func TestLicenseTermCorpus_Normalize(t *testing.T) {
 			t.Fatalf("%s: decode normalized: %v", v.Name, err)
 		}
 		helpers.NormalizeLicenseTerm(&term)
-		got, _ := protojson.MarshalOptions{UseProtoNames: true}.Marshal(&term)
-		wantJSON, _ := protojson.MarshalOptions{UseProtoNames: true}.Marshal(&want)
+		got, wantJSON := harness.ProtoJSON(&term), harness.ProtoJSON(&want)
 		if string(got) != string(wantJSON) {
 			t.Errorf("%s: normalized = %s, want %s", v.Name, got, wantJSON)
 		}

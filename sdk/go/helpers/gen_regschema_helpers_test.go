@@ -1,6 +1,7 @@
 package helpers
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -287,13 +288,8 @@ func anyOrEmpty(data map[string]any) any {
 
 func assertStringsEqual(t *testing.T, caseName, what string, got, want []string) {
 	t.Helper()
-	if len(got) != len(want) {
+	if !slices.Equal(got, want) {
 		t.Fatalf("validate vector %s: oracle %s=%v, intended %v", caseName, what, got, want)
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			t.Fatalf("validate vector %s: oracle %s=%v, intended %v", caseName, what, got, want)
-		}
 	}
 }
 

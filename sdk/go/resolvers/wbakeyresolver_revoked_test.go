@@ -94,7 +94,7 @@ func TestWBAKeyResolver_RevokedIsScopedToItsDirectory(t *testing.T) {
 
 	originB := newWBAOrigin(t, harness.Named("exchange"))
 	revB := originB.revocationURL()
-	rawB := marshalProtoJSON(&forav1.WBAFile{RevocationUrl: &revB})
+	rawB := harness.ProtoJSON(&forav1.WBAFile{RevocationUrl: &revB})
 	originB.setWBA(rawB)
 	originB.setRevocation(marshalRevocation(wbaAnchor, tpA))
 

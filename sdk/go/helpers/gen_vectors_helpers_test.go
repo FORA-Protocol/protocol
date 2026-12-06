@@ -91,11 +91,7 @@ func mustB64URL(s string) []byte {
 func seedThumbprint(t *testing.T, seed []byte) string {
 	t.Helper()
 	_, pub := harness.KeyFromSeedBytes(seed).Pair()
-	tp, err := Thumbprint(pub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tp
+	return mustThumbprint(t, pub)
 }
 
 // acceptanceSeedHex is the fixed seed shared with the app's committed

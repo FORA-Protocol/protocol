@@ -15,7 +15,6 @@ import (
 	"time"
 
 	connectrpc "connectrpc.com/connect"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -94,10 +93,7 @@ func directoryPeer(
 	t *testing.T, keyID string, priv ed25519.PrivateKey, doc proto.Message, now time.Time,
 ) *harness.Peer {
 	t.Helper()
-	body, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	body := harness.ProtoJSON(doc)
 	signer, err := helpers.NewEd25519Signer(keyID, priv)
 	if err != nil {
 		t.Fatal(err)

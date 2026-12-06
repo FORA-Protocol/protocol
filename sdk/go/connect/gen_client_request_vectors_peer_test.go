@@ -39,7 +39,6 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
@@ -120,10 +119,7 @@ func sentRequest(t *testing.T, origin *harness.Peer) (string, map[string]any) {
 	if err := proto.Unmarshal(r.Body, msg); err != nil {
 		t.Fatalf("the request to %s carries no %s: %v", r.Path, method.Input().FullName(), err)
 	}
-	raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(msg)
-	if err != nil {
-		t.Fatalf("render the request to %s: %v", r.Path, err)
-	}
+	raw := harness.ProtoJSON(msg)
 	body := map[string]any{}
 	if err := json.Unmarshal(raw, &body); err != nil {
 		t.Fatalf("the request to %s renders no JSON object (%v): %s", r.Path, err, raw)

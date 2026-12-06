@@ -60,22 +60,15 @@ func signFixture(t *testing.T, body []byte, mutate func(*http.Request)) (*http.R
 // signerFor rebuilds the keypair a vector was produced with.
 func signerFor(t *testing.T, seedHex, keyID string) (helpers.Signer, ed25519.PublicKey) {
 	t.Helper()
-	priv, pub := harness.KeyFromSeed(t, seedHex).Pair()
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatalf("build signer: %v", err)
-	}
-	return signer, pub
+	k := harness.KeyFromSeed(t, seedHex)
+	return stack.SignerUnder(t, k, keyID), k.Public
 }
 
 // seedSigner is a signer over the key the hex seed seedHex derives, under the key's
 // RFC 7638 thumbprint, and the key's public half.
 func seedSigner(t *testing.T, seedHex string) (helpers.Signer, ed25519.PublicKey) {
 	t.Helper()
-	_, pub := harness.KeyFromSeed(t, seedHex).Pair()
-	tp, err := helpers.Thumbprint(pub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return signerFor(t, seedHex, tp)
+	k := harness.KeyFromSeed(t, seedHex)
+	signer, _ := stack.Signer(t, k)
+	return signer, k.Public
 }
