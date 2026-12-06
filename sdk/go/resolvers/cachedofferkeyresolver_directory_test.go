@@ -1,7 +1,7 @@
 package resolvers_test
 
-// NewWBADirectoryFetcher, the offer-key cache's default directory read, as a caller
-// that classifies its failures sees them. Every failure is ErrDirectoryUnavailable,
+// The offer-key cache's directory read, as a caller that classifies its failures sees
+// them. Every failure is ErrDirectoryUnavailable,
 // so a fail-closed caller halts on all of them; a 404, a redirect, the wrong media
 // type and a response whose signatures cannot be checked also carry a sentinel of
 // their own, so a caller can tell what the directory answered from an outage
@@ -21,7 +21,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-func TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered(t *testing.T) {
+func TestCachedOfferKeyResolverNamesWhatTheDirectoryAnswered(t *testing.T) {
 	_, jwk := newSigningKey("fetcher-answers", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	body := marshalWBA(jwk)
 	var answer atomic.Value // http.HandlerFunc
@@ -29,20 +29,24 @@ func TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered(t *testing.T) {
 	srv.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		answer.Load().(http.HandlerFunc)(w, r)
 	}))
-	fetch := resolvers.NewWBADirectoryFetcher(nil, "", "", resolvers.WBADirectoryFetcherOptions{RootCAs: srv.Trust})
-	domain := srv.Host
-	ctx := context.Background()
+	// A zero TTL is the default five minutes and the clock never moves, so only a
+	// fresh resolver reads the directory again.
+	resolve := func() error {
+		now := wbaAnchor
+		_, err := offerKeyResolver(srv.Trust, 0, &now).Resolve(context.Background(), srv.Host)
+		return err
+	}
 
 	answer.Store(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { writeSignedDirectory(w, r, body) }))
-	if f, err := fetch(ctx, domain); err != nil || len(f.GetKeys()) != 1 {
-		t.Fatalf("the signed directory: keys %v, err %v; want its one key", f.GetKeys(), err)
+	if err := resolve(); err != nil {
+		t.Fatalf("the signed directory: %v; want its one key", err)
 	}
 
 	for _, tc := range fetcherAnswerCases(body) {
 		t.Run(tc.name, func(t *testing.T) {
 			answer.Store(tc.handler)
 			before := len(srv.Requests())
-			_, err := fetch(ctx, domain)
+			err := resolve()
 			if len(srv.Requests()) == before {
 				t.Fatal("the directory was never asked")
 			}
@@ -57,7 +61,7 @@ func TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered(t *testing.T) {
 		// The connection ends with no response: the read fails below HTTP, as it does
 		// against a host that is down.
 		srv.Answer(harness.Reset())
-		_, err := fetch(ctx, domain)
+		err := resolve()
 		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
 			t.Fatalf("err = %v, want ErrDirectoryUnavailable", err)
 		}
@@ -107,10 +111,11 @@ func fetcherAnswerCases(body []byte) []fetcherAnswerCase {
 	}
 }
 
-// A directory's response signatures are judged at a clock. A fetcher built with
-// WBADirectoryFetcherOptions.Now reads that clock on every fetch, so the cache that
-// selects keys and the fetch that checks the directory can run on one clock.
-func TestWBADirectoryFetcherJudgesResponseSignaturesAtItsClock(t *testing.T) {
+// A directory's response signatures are judged at the clock the resolver is given, the
+// one it selects keys with, so the two agree: a directory signed for a window the clock
+// is inside yields its key, and the same directory read on the wall clock, long past the
+// window, yields none.
+func TestCachedOfferKeyResolverJudgesResponseSignaturesAtItsClock(t *testing.T) {
 	created := int64(1_000_000_000)
 	expires := created + 60
 	inWindow := time.Unix(created+30, 0)
@@ -120,42 +125,25 @@ func TestWBADirectoryFetcherJudgesResponseSignaturesAtItsClock(t *testing.T) {
 	srv.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeSignedDirectoryWindow(w, r, body, created, expires)
 	}))
-	domain := srv.Host
 	ctx := context.Background()
 
 	// The wall clock is long past the window, so the response signature has expired
 	// and the key it signed is not handed out.
-	wall := resolvers.NewWBADirectoryFetcher(nil, "", "", resolvers.WBADirectoryFetcherOptions{RootCAs: srv.Trust})
-	if f, err := wall(ctx, domain); err != nil || len(f.GetKeys()) != 0 {
-		t.Fatalf("at the wall clock: keys %v, err %v; want none", f.GetKeys(), err)
+	wall := resolvers.NewCachedOfferKeyResolver(resolvers.CachedOfferKeyResolverConfig{RootCAs: srv.Trust})
+	if _, err := wall.Resolve(ctx, srv.Host); !errors.Is(err, resolvers.ErrUnknownKey) {
+		t.Fatalf("at the wall clock: err = %v, want ErrUnknownKey", err)
 	}
 
 	clk := harness.NewClock(t, inWindow)
-	clock := clk.Now
-	fetch := resolvers.NewWBADirectoryFetcher(
-		nil,
-		"",
-		"",
-		resolvers.WBADirectoryFetcherOptions{Now: clock, RootCAs: srv.Trust},
-	)
-	if f, err := fetch(ctx, domain); err != nil || len(f.GetKeys()) != 1 {
-		t.Fatalf("inside the window: keys %v, err %v; want the one key", f.GetKeys(), err)
+	shared := resolvers.NewCachedOfferKeyResolver(resolvers.CachedOfferKeyResolverConfig{
+		RootCAs: srv.Trust, Now: clk.Now, TTL: 10 * time.Second,
+	})
+	if key, err := shared.Resolve(ctx, srv.Host); err != nil || !key.Equal(priv.Public()) {
+		t.Fatalf("inside the window: key %x, err %v; want the key the directory signed for", key, err)
 	}
-	// Read on every fetch, never captured when the fetcher was built.
+	// Read on every fetch, never captured when the resolver was built.
 	clk.Advance(time.Unix(expires+1, 0).Sub(clk.Now()))
-	if f, err := fetch(ctx, domain); err != nil || len(f.GetKeys()) != 0 {
-		t.Fatalf("after the window: keys %v, err %v; want none", f.GetKeys(), err)
-	}
-
-	// One clock for the cache and the fetch it calls resolves the key; the same cache
-	// over a fetcher on the wall clock finds none to select.
-	clk.Advance(inWindow.Sub(clk.Now()))
-	shared := resolvers.NewCachedOfferKeyResolver(resolvers.CachedOfferKeyResolverConfig{Fetch: fetch, Now: clock})
-	if key, err := shared.Resolve(ctx, domain); err != nil || !key.Equal(priv.Public()) {
-		t.Fatalf("one clock: key %x, err %v; want the key the directory signed for", key, err)
-	}
-	split := resolvers.NewCachedOfferKeyResolver(resolvers.CachedOfferKeyResolverConfig{Fetch: wall, Now: clock})
-	if _, err := split.Resolve(ctx, domain); !errors.Is(err, resolvers.ErrUnknownKey) {
-		t.Fatalf("two clocks: err = %v, want ErrUnknownKey", err)
+	if _, err := shared.Resolve(ctx, srv.Host); !errors.Is(err, resolvers.ErrUnknownKey) {
+		t.Fatalf("after the window: err = %v, want ErrUnknownKey", err)
 	}
 }

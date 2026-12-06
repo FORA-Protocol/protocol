@@ -49,12 +49,11 @@ var (
 	// matches both.
 	ErrDirectoryUnavailable = errors.New("resolvers: document unavailable")
 	// ErrRevocationUnevaluated signals that the key resolved, but its directory
-	// declares a revocation_url whose snapshot has never been fetched (unreachable
-	// or not host-anchored) — so revocation was NEVER EVALUATED, which is distinct
-	// from "evaluated and not revoked". Only surfaced when RequireRevocation is
-	// set; the default keeps the prior best-effort behavior. It lets a caller that
-	// treats revocation as mandatory fail closed instead of trusting an
-	// unevaluated key.
+	// declares an anchored revocation_url whose snapshot has never been fetched
+	// (unreachable or unreadable) — so revocation was NEVER EVALUATED, which is
+	// distinct from "evaluated and not revoked". Every resolver fails closed on
+	// it. The refusal carries the token revocation_unevaluated
+	// (helpers.RefusalReason).
 	ErrRevocationUnevaluated = errors.New("resolvers: key revocation unevaluated")
 )
 
@@ -66,7 +65,7 @@ const WBADirectoryPath = wbadir.Path
 // already-joined host: scheme://host + WBADirectoryPath. An empty scheme defaults
 // to https. It is a PURE string function — the host arrives pre-formed (any
 // port-join / IPv6 bracketing is the caller's concern, e.g. net.JoinHostPort at
-// NewWBADirectoryFetcher), there is no env read, and no scheme-in-host detection.
+// CachedOfferKeyResolver), there is no env read, and no scheme-in-host detection.
 // It is the cross-language oracle for the wba-url-vectors.json parity corpus that
 // sdk/python wba_directory_url and sdk/ts wbaDirectoryURL replay. It joins the
 // origin and the path through wbadir.URL, the builder the directory fetches and the
@@ -137,27 +136,12 @@ type WBAKeyResolverOptions struct {
 	// Now overrides the clock for TTL and validity-window comparisons (nil →
 	// time.Now). Tests inject.
 	Now func() time.Time
-	// After overrides the poll-tick timer source (nil → time.After). Tests
-	// inject a deterministic clock.
+	// After overrides the poll-tick timer source (nil → time.After). Run calls it
+	// once each time it arms the next tick, after the previous refresh completed.
 	After func(time.Duration) <-chan time.Time
-	// RequireRevocation makes Resolve fail closed with ErrRevocationUnevaluated
-	// when a key's directory declares a revocation_url but no snapshot has been
-	// fetched (unreachable or not host-anchored) — i.e. revocation could not be
-	// evaluated. Default false keeps the best-effort behavior (a declared-but-
-	// unreachable revocation channel does not block resolution). Set it where a
-	// revoked-key must never resolve even if the revocation channel is down.
-	RequireRevocation bool
 	// Logger receives best-effort revocation-refresh diagnostics (nil →
 	// slog.Default()).
 	Logger *slog.Logger
-	// OnPollArmed and OnPollCycle are optional determinism seams for the Run
-	// poller (nil in production). OnPollArmed fires each time the poller has
-	// registered its next tick timer and is about to block; OnPollCycle fires
-	// after each completed refresh. A deterministic-clock test waits for
-	// OnPollArmed, advances the clock to fire the tick, then waits for
-	// OnPollCycle — proving a poll boundary was crossed without sleeping.
-	OnPollArmed func()
-	OnPollCycle func()
 }
 
 // WBAKeyResolver resolves signing keys from WBA identity directories
@@ -172,16 +156,12 @@ type WBAKeyResolverOptions struct {
 // fresh by the Run poller. See the sentinel var block for the authority
 // contract: revoked/expired/unavailable verdicts surface raw.
 type WBAKeyResolver struct {
-	http              *http.Client
-	ttl               time.Duration
-	pollInterval      time.Duration
-	syncDebounce      time.Duration
-	now               func() time.Time
-	after             func(time.Duration) <-chan time.Time
-	requireRevocation bool
-	logger            *slog.Logger
-	onPollArmed       func()
-	onPollCycle       func()
+	http         *http.Client
+	ttl          time.Duration
+	pollInterval time.Duration
+	syncDebounce time.Duration
+	now          func() time.Time
+	after        func(time.Duration) <-chan time.Time
 
 	dirMu    sync.Mutex
 	dirCache map[string]wbaDirEntry
@@ -195,18 +175,12 @@ type WBAKeyResolver struct {
 	syncMu   sync.Mutex
 	lastSync map[string]time.Time
 
-	revMu   sync.RWMutex
-	revoked map[string]wbaRevSet
+	book *revocationBook
 }
 
 type wbaDirEntry struct {
 	file *forav1.WBAFile
 	exp  time.Time
-}
-
-type wbaRevSet struct {
-	thumbprints map[string]struct{}
-	asOf        time.Time
 }
 
 // NewWBAKeyResolver constructs a WBAKeyResolver with defaults applied.
@@ -242,20 +216,16 @@ func NewWBAKeyResolver(opts WBAKeyResolverOptions) *WBAKeyResolver {
 		logger = slog.Default()
 	}
 	return &WBAKeyResolver{
-		http:              client,
-		ttl:               ttl,
-		pollInterval:      interval,
-		syncDebounce:      debounce,
-		now:               now,
-		after:             after,
-		requireRevocation: opts.RequireRevocation,
-		logger:            logger,
-		onPollArmed:       opts.OnPollArmed,
-		onPollCycle:       opts.OnPollCycle,
-		dirCache:          map[string]wbaDirEntry{},
-		dirBase:           map[string]string{},
-		lastSync:          map[string]time.Time{},
-		revoked:           map[string]wbaRevSet{},
+		http:         client,
+		ttl:          ttl,
+		pollInterval: interval,
+		syncDebounce: debounce,
+		now:          now,
+		after:        after,
+		dirCache:     map[string]wbaDirEntry{},
+		dirBase:      map[string]string{},
+		lastSync:     map[string]time.Time{},
+		book:         newRevocationBook(client, now, logger, 0),
 	}
 }
 
@@ -271,7 +241,7 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 	if dir == "" || keyID == "" {
 		return nil, fmt.Errorf("%w: no signature-agent directory for keyid=%q", helpers.ErrUnknownKey, keyID)
 	}
-	base, host, err := r.directoryBase(dir)
+	base, host, err := directoryBase(dir)
 	if err != nil {
 		// A Signature-Agent that does not name a fetchable directory cannot resolve
 		// a key here — this is "not a directory", not "the directory is down", so it
@@ -288,23 +258,20 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 	if err != nil {
 		return nil, err
 	}
-	if err := r.usable(f, key, host, keyID); err != nil {
+	if err := r.usable(f, key, base, host, keyID); err != nil {
 		return nil, err
 	}
 	return wbaPublicKey(key)
 }
 
 // usable refuses a key found in f that is revoked, whose revocation could not be
-// evaluated where the caller requires it, or that is outside its validity window.
-func (r *WBAKeyResolver) usable(f *forav1.WBAFile, key *forav1.JsonWebKey, host, keyID string) error {
-	if r.isRevoked(host, keyID) {
+// evaluated, or that is outside its validity window.
+func (r *WBAKeyResolver) usable(f *forav1.WBAFile, key *forav1.JsonWebKey, base, host, keyID string) error {
+	if r.book.isRevoked(host, keyID) {
 		return fmt.Errorf("%w: keyid=%q", ErrKeyRevoked, keyID)
 	}
-	// Fail-closed on unevaluated revocation: the directory advertises a
-	// revocation channel but we hold no snapshot for it, so we cannot assert the
-	// key is un-revoked. Only enforced when the caller opted into RequireRevocation.
-	if r.requireRevocation && f.GetRevocationUrl() != "" && !r.revocationSnapshotPresent(host) {
-		return fmt.Errorf("%w: keyid=%q host=%q", ErrRevocationUnevaluated, keyID, host)
+	if err := r.book.admit(base, host, f); err != nil {
+		return err
 	}
 	if !wbaKeyActiveAt(key, r.now()) {
 		return fmt.Errorf("%w: keyid=%q", ErrKeyExpired, keyID)
@@ -346,21 +313,12 @@ func (r *WBAKeyResolver) keyByThumbprint(
 func (r *WBAKeyResolver) Run(ctx context.Context) {
 	for {
 		timer := r.after(r.jitteredInterval())
-		wbaNotify(r.onPollArmed)
 		select {
 		case <-ctx.Done():
 			return
 		case <-timer:
 			r.refreshAllRevocations(ctx)
-			wbaNotify(r.onPollCycle)
 		}
-	}
-}
-
-// wbaNotify invokes a determinism-seam hook when set (nil in production).
-func wbaNotify(hook func()) {
-	if hook != nil {
-		hook()
 	}
 }
 
@@ -409,7 +367,7 @@ func (r *WBAKeyResolver) syncRefresh(ctx context.Context, base, host string) (*f
 		r.dirCache[host] = wbaDirEntry{file: f, exp: r.now().Add(r.ttl)}
 		r.dirBase[host] = base
 		r.dirMu.Unlock()
-		r.refreshRevocationFor(ctx, base, host, f)
+		r.book.refresh(ctx, base, host, f)
 		return f, nil
 	})
 	if err != nil {

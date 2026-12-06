@@ -9,29 +9,53 @@ package resolvers
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
-// oneKeyDirectory returns a fetcher that answers every domain with a directory
-// carrying one window-active key, so a Resolve reaches the cache write.
-func oneKeyDirectory(t *testing.T, now time.Time) OfferDirectoryFetcher {
+// oneKeyDirectory returns a client a user supplies that answers every directory read
+// with a directory of one window-active key, signed for the authority the request names,
+// so a Resolve reaches the cache write.
+func oneKeyDirectory(t *testing.T, now *time.Time, ttl time.Duration) CachedOfferKeyResolverConfig {
 	t.Helper()
-	pub := harness.Key(t, "offer-key-cache").Public
-	dir := &forav1.WBAFile{Keys: []*forav1.JsonWebKey{harness.JWK(pub, now.Add(-time.Hour), now.Add(time.Hour))}}
-	return func(context.Context, string) (*forav1.WBAFile, error) { return dir, nil }
+	key := harness.Key(t, "offer-key-cache")
+	dir := &forav1.WBAFile{Keys: []*forav1.JsonWebKey{harness.JWK(key.Public, now.Add(-time.Hour), now.Add(time.Hour))}}
+	body, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thumbprint, err := helpers.Thumbprint(key.Public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := helpers.NewEd25519Signer(thumbprint, key.Private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := harness.AnsweringClient(t, func(req *http.Request) (http.Header, []byte) {
+		sig, err := helpers.SignDirectoryResponse(req.Context(), req.Host, body, []helpers.Signer{signer},
+			helpers.DirectoryResponseWindow{Created: 1, Expires: 1 << 40})
+		if err != nil {
+			t.Error(err)
+			return nil, nil
+		}
+		header := http.Header{"Content-Type": {WBADirectoryMediaType}}
+		sig.Apply(header)
+		return header, body
+	})
+	return CachedOfferKeyResolverConfig{HTTP: client, TTL: ttl, Now: func() time.Time { return *now }}
 }
 
 func TestOfferKeyCache_IsBoundedAtTheCap(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
-	r := NewCachedOfferKeyResolver(CachedOfferKeyResolverConfig{
-		Fetch: oneKeyDirectory(t, now),
-		TTL:   time.Hour,
-		Now:   func() time.Time { return now },
-	})
+	r := NewCachedOfferKeyResolver(oneKeyDirectory(t, &now, time.Hour))
 	for i := range maxCachedOfferKeys + 10 {
 		if _, err := r.Resolve(context.Background(), fmt.Sprintf("ex%d.test", i)); err != nil {
 			t.Fatalf("resolve %d: %v", i, err)
@@ -50,11 +74,7 @@ func TestOfferKeyCache_IsBoundedAtTheCap(t *testing.T) {
 // exchange.
 func TestOfferKeyCache_RefreshingAKnownDomainKeepsOneSlot(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
-	r := NewCachedOfferKeyResolver(CachedOfferKeyResolverConfig{
-		Fetch: oneKeyDirectory(t, now),
-		TTL:   time.Minute,
-		Now:   func() time.Time { return now },
-	})
+	r := NewCachedOfferKeyResolver(oneKeyDirectory(t, &now, time.Minute))
 	if _, err := r.Resolve(context.Background(), "ex.test"); err != nil {
 		t.Fatalf("first resolve: %v", err)
 	}

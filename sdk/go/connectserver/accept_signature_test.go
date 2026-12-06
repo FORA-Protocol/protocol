@@ -86,7 +86,7 @@ type rejectProbe struct {
 func newRejectProbe(t *testing.T, f serverFixture) rejectProbe {
 	t.Helper()
 	// The server checks freshness against the wall clock, so the signatures are made at it.
-	return rejectProbe{peer: f.serve(t, newCountingReplayStore()), body: []byte(`{}`), now: harness.Wall().Unix()}
+	return rejectProbe{peer: f.serve(t, newCountingReplayStore()), body: discoverBody(t), now: harness.Wall().Unix()}
 }
 
 // signAs signs as signer with the SDK signer, naming harness.AgentDirectory.

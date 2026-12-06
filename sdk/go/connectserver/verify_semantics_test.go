@@ -3,10 +3,9 @@ package connectserver_test
 // Contract tests for two verify-face semantics the platform pins (each was a
 // platform-integration regression before being encoded here):
 //
-//  1. GATE PREDICATE — a /fora. request that carries NO Signature-Input is not
-//     seam-rejected: it reaches the origin handler, which owns the typed
-//     Unauthenticated fault (the reference-implementation ADR-019 ErrorDetail contract). Only a request
-//     that presents a signature is verified at the seam.
+//  1. KEY SOURCE — every /fora. request is verified at the seam, an unsigned one
+//     included. The application chooses where a request's keys come from
+//     (WithRequestKeyResolver) and cannot admit a request.
 //
 //  2. REPLAY NONCE — the replay guard keys on the SIGNATURE (per verified
 //     signature: keyid + signature bytes), never on the body digest. An
@@ -20,12 +19,16 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // TestServerVerify_DefaultGateRejectsUnsigned pins the DEFAULT: with no
@@ -97,27 +100,48 @@ func signedDiscover(t *testing.T, target harness.Target, f serverFixture, body [
 // held.
 func TestServerVerify_UnsignedRequestReachesHandler(t *testing.T) {
 	f := newServerFixture(t)
-	srv := serveHandler(t, f.origin, f.resolver, newCountingReplayStore(),
-		foraserver.WithVerifyGate(func(r *http.Request) bool {
-			return r.Header.Get("Signature-Input") != ""
-		}))
+	other := newStrangerFixture(t)
+	var asked atomic.Int32
+	choose := func(source helpers.KeyResolver) foraserver.ServerOption {
+		return foraserver.WithRequestKeyResolver(func(r *http.Request, body []byte) helpers.KeyResolver {
+			asked.Add(1)
+			// Changing the copies must change nothing the verifier reads.
+			clear(body)
+			r.Header.Set("Signature", "")
+			return source
+		})
+	}
+	now := harness.Wall().Unix()
+	body := discoverBody(t)
 
-	reply := srv.Do(t, unsignedDiscover(t, srv.Target))
+	srv := serveHandler(t, f.origin, other.resolver, newCountingReplayStore(), choose(f.resolver))
+	reply := srv.Do(t, signedDiscover(t, srv.Target, f, body, sigWindow{now, now + 60}))
+	if reply.Status != http.StatusOK {
+		t.Fatalf("a request signed under the key the function chose: status %d, want 200", reply.Status)
+	}
+	if reply := srv.Do(t, unsignedDiscover(t, srv.Target)); reply.Status != http.StatusUnauthorized {
+		t.Fatalf("an unsigned request: status %d, want 401 whatever the function answers", reply.Status)
+	}
+	if asked.Load() == 0 {
+		t.Fatal("the function was never asked")
+	}
+	if got := f.origin.hitCount(); got != 1 {
+		t.Fatalf("the origin ran %d times, want only for the signed request", got)
+	}
 
+	// A request key resolver replaces WithKeyResolver: the one the fixture would trust
+	// does not matter when the function answers with a source that does not know the key.
+	srv = serveHandler(t, f.origin, f.resolver, newCountingReplayStore(), choose(other.resolver))
+	reply = srv.Do(t, signedDiscover(t, srv.Target, f, body, sigWindow{now, now + 60}))
 	if reply.Status != http.StatusUnauthorized {
-		t.Fatalf("unsigned request: status %d, want 401 (typed handler fault)", reply.Status)
+		t.Fatalf("a key the chosen source does not know: status %d, want 401", reply.Status)
 	}
-	if !bytes.Contains(reply.Body, []byte("origin: unverified caller")) {
-		t.Errorf(
-			"rejection must come from the ORIGIN handler (typed-fault contract), not the seam; body = %s",
-			reply.Body,
-		)
-	}
-	if f.origin.hitCount() != 0 {
-		t.Errorf(
-			"origin business side effects must be absent on the unauthenticated path; hits = %d",
-			f.origin.hitCount(),
-		)
+
+	// A nil answer is no key source at all.
+	srv = serveHandler(t, f.origin, f.resolver, newCountingReplayStore(), choose(nil))
+	reply = srv.Do(t, signedDiscover(t, srv.Target, f, body, sigWindow{now, now + 60}))
+	if reply.Status != http.StatusUnauthorized {
+		t.Fatalf("no key source: status %d, want 401", reply.Status)
 	}
 }
 
@@ -158,5 +182,107 @@ func TestServerVerify_ResignedIdempotentRetryPasses(t *testing.T) {
 		signedDiscover(t, srv.Target, f, body, sigWindow{now, now + 60}),
 	); reply.Status != http.StatusUnauthorized {
 		t.Fatalf("exact signature replay must be rejected; status %d, want 401", reply.Status)
+	}
+}
+
+// recordingReplayStore keeps the ttl each nonce was recorded with.
+type recordingReplayStore struct {
+	*countingReplayStore
+	mu   sync.Mutex
+	ttls []time.Duration
+}
+
+func (r *recordingReplayStore) SeenOrAdd(ctx context.Context, nonce string, ttl time.Duration) (bool, error) {
+	r.mu.Lock()
+	r.ttls = append(r.ttls, ttl)
+	r.mu.Unlock()
+	return r.countingReplayStore.SeenOrAdd(ctx, nonce, ttl)
+}
+
+// TestServerVerify_ReplayNonceIsKeptUntilTheSignatureExpires pins how long the store is
+// told to remember a nonce: until the signature can no longer verify (its expiry, which
+// is inclusive to the second), so a replay is refused for as long as it would verify,
+// and never for less than a second.
+func TestServerVerify_ReplayNonceIsKeptUntilTheSignatureExpires(t *testing.T) {
+	f := newServerFixture(t)
+	for _, lifetime := range []int64{60, 120, 300} {
+		store := &recordingReplayStore{countingReplayStore: newCountingReplayStore()}
+		srv := serveHandler(t, f.origin, f.resolver, store)
+		now := harness.Wall().Unix()
+		reply := srv.Do(t, signedDiscover(t, srv.Target, f, discoverBody(t), sigWindow{now, now + lifetime}))
+		if reply.Status != http.StatusOK {
+			t.Fatalf("lifetime %ds: status %d, want 200", lifetime, reply.Status)
+		}
+		if len(store.ttls) != 1 {
+			t.Fatalf("lifetime %ds: the store recorded %d nonces, want 1", lifetime, len(store.ttls))
+		}
+		got := store.ttls[0]
+		want := time.Duration(lifetime) * time.Second
+		if got < want-2*time.Second || got > want+2*time.Second {
+			t.Fatalf("lifetime %ds: ttl = %v, want about %v, the time left until the signature expires", lifetime, got, want)
+		}
+	}
+}
+
+// TestServerVerify_ARequiredReplayStore pins that no handler is built without one.
+func TestServerVerify_ARequiredReplayStore(t *testing.T) {
+	f := newServerFixture(t)
+	for name, build := range map[string]func(){
+		"exchange": func() { foraserver.NewExchangeServiceHandler(f.origin, foraserver.WithKeyResolver(f.resolver)) },
+		"broker":   func() { foraserver.NewBrokerServiceHandler(nil, foraserver.WithKeyResolver(f.resolver)) },
+		"catalog":  func() { foraserver.NewCatalogServiceHandler(nil, foraserver.WithKeyResolver(f.resolver)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("a handler built without a ReplayStore must panic")
+				}
+			}()
+			build()
+		})
+	}
+}
+
+// TestServerVerify_MaxSignatureAgeTightens pins that WithMaxSignatureAge lowers how long
+// a signature may live (expires − created): a window over it is refused and one at it is
+// accepted. helpers.MaxAcceptedSignatureLifetime, the ceiling no option raises, is held by
+// the helpers tests, which can sign a window the signer itself refuses.
+func TestServerVerify_MaxSignatureAgeTightens(t *testing.T) {
+	f := newServerFixture(t)
+	srv := serveHandler(t, f.origin, f.resolver, newCountingReplayStore(), foraserver.WithMaxSignatureAge(30*time.Second))
+	now := harness.Wall().Unix()
+	if reply := srv.Do(t, signedDiscover(t, srv.Target, f, discoverBody(t), sigWindow{now, now + 31})); reply.Status !=
+		http.StatusUnauthorized {
+		t.Fatalf("a window over the maximum: status %d, want 401", reply.Status)
+	}
+	if reply := srv.Do(t, signedDiscover(t, srv.Target, f, discoverBody(t), sigWindow{now + 1, now + 31})); reply.Status !=
+		http.StatusOK {
+		t.Fatalf("a window equal to the maximum: status %d, want 200", reply.Status)
+	}
+}
+
+// TestServerVerify_InterceptorsCannotAdmitAnInvalidRequest pins the order of the handler's
+// stack: an application interceptor runs outside validation, so a request it breaks is
+// refused before the origin sees it, and the origin runs for the same request unchanged.
+func TestServerVerify_InterceptorsCannotAdmitAnInvalidRequest(t *testing.T) {
+	f := newServerFixture(t)
+	breaking := stack.InvalidatingInterceptor()
+	now := harness.Wall().Unix()
+	body := discoverBody(t)
+
+	plain := serveHandler(t, f.origin, f.resolver, newCountingReplayStore())
+	if reply := plain.Do(t, signedDiscover(t, plain.Target, f, body, sigWindow{now, now + 60})); reply.Status !=
+		http.StatusOK {
+		t.Fatalf("without the interceptor: status %d, want 200", reply.Status)
+	}
+	hits := f.origin.hitCount()
+
+	broken := serveHandler(t, f.origin, f.resolver, newCountingReplayStore(), foraserver.WithInterceptors(breaking))
+	if reply := broken.Do(t, signedDiscover(t, broken.Target, f, body, sigWindow{now + 1, now + 61})); reply.Status !=
+		http.StatusBadRequest {
+		t.Fatalf("with the breaking interceptor: status %d, want 400", reply.Status)
+	}
+	if got := f.origin.hitCount(); got != hits {
+		t.Fatalf("the origin ran %d more times for a request an interceptor broke", got-hits)
 	}
 }

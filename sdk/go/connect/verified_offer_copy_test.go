@@ -34,17 +34,11 @@ func TestVerifiedOffer_IsNotChangedThroughTheOffersItWasMintedFromOrHandsOut(t *
 
 	type mintFunc = func(*testing.T, *forav1.Offer, ed25519.PublicKey) core.VerifiedOffer
 	mints := map[string]mintFunc{
-		"Verifier.Sort strict": verifyStrict,
-		"Verifier.Sort off": func(t *testing.T, o *forav1.Offer, _ ed25519.PublicKey) core.VerifiedOffer {
-			return sortOne(t, core.Off, nil, o)
-		},
-		"RejectedOffer.Unsafe": func(_ *testing.T, o *forav1.Offer, _ ed25519.PublicKey) core.VerifiedOffer {
-			return core.RejectedOffer{Offer: o}.Unsafe()
-		},
-		"Verifier.Sort strict, changed during the check": func(
+		"Verifier.Sort": verifyStrict,
+		"Verifier.Sort, changed during the check": func(
 			t *testing.T, o *forav1.Offer, key ed25519.PublicKey,
 		) core.VerifiedOffer {
-			return sortOne(t, core.Strict, changingResolver{key: key, source: o}, o)
+			return sortOne(t, changingResolver{key: key, source: o}, o)
 		},
 	}
 	for name, mint := range mints {

@@ -209,10 +209,10 @@ func brokerSignatureAgentRefusal(t *testing.T, name, signatureAgent string) (pur
 	c := purchaseRefusalCase{
 		name, "broker_execute",
 		&purchaseRequester{ID: harness.AgentRequesterID, Domain: harness.AgentHost}, true, signatureAgent,
-		[]*purchaseOffer{{OfferID: "offer-a", Exchange: "exchange-a.test", Signature: "sig"}},
+		[]*purchaseOffer{{OfferID: "offer-a", Exchange: "exchange-a.test"}},
 	}
 	_, err := foraconnect.NewBrokerClient(serveBroker(t, sig, broker).URL, purchaseClientOptions(sig, c)...).
-		Execute(context.Background(), purchaseVerifiedOffers(c.offers))
+		Execute(context.Background(), purchaseVerifiedOffers(t, c.offers))
 	if broker.hits.Load() != 0 {
 		t.Fatalf("%s: the Broker was contacted; the refusal must be local", name)
 	}

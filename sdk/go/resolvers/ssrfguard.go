@@ -6,7 +6,8 @@ import (
 	"net/http"
 	"net/netip"
 	"reflect"
-	"strings"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
 // ssrfBlockedPrefixes returns the reserved / non-public address set the SSRF guard
@@ -73,20 +74,6 @@ func nat64EmbeddedV4(addr netip.Addr) (netip.Addr, bool) {
 	return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true
 }
 
-// allowedScheme is the deny-by-default URL-scheme allowlist for the guarded
-// transport: only http/https may be dialed, on the initial request AND every
-// redirect target. A scheme denylist is unwinnable (ftp, ftps, telnet, gopher,
-// file, data, dict, …), so the policy is an allowlist. Case-insensitive per
-// RFC 3986. Shared, corpus-tested across the three SDKs.
-func allowedScheme(scheme string) bool {
-	switch strings.ToLower(scheme) {
-	case "http", "https":
-		return true
-	default:
-		return false
-	}
-}
-
 // maxWBARedirects bounds redirect following: a client follows at most this many hops
 // and refuses the next. The Go CheckRedirect, httpx's max_redirects and the TypeScript
 // redirect step honor this SAME cap, and the shared redirect corpus pins it in all three.
@@ -130,8 +117,9 @@ func anyAddrBlocked(addrs []netip.Addr) bool {
 // Pair it with SSRFCheckRedirect on the *http.Client to also vet redirect schemes
 // and bound redirect depth.
 //
-// A caller's TLSClientConfig — client certificates, a pinned root set — is kept
-// and still applies; only the dialer itself is dropped.
+// A caller's TLSClientConfig is kept for its client certificates and root set, and
+// everything in it that would turn peer verification off is reset (internal/trust,
+// Harden); only the dialer itself is dropped.
 func SSRFGuard(base *http.Transport) *http.Transport {
 	if base == nil {
 		base = &http.Transport{}
@@ -150,6 +138,7 @@ func SSRFGuard(base *http.Transport) *http.Transport {
 	// supersedes it whenever it is set, and it is set below.
 	base.DialTLSContext = nil
 	clearLegacyTLSDialer(base)
+	base.TLSClientConfig = trust.Harden(base.TLSClientConfig)
 	base.DialContext = guardedDialContext
 	return base
 }
@@ -210,10 +199,9 @@ func ssrfResolveChecked(ctx context.Context, host string) ([]netip.Addr, error) 
 }
 
 // SSRFCheckRedirect is an http.Client.CheckRedirect with the guarded client's redirect
-// policy and the http/https allowlist (allowedScheme): the hop past the shared cap, and a
-// target carrying credentials, refused with redirect_refused, then a scheme out of http(s),
-// or a step down from https to http, with scheme_refused. Address re-vetting is automatic
-// over an SSRFGuard-wrapped transport.
+// policy: the hop past the shared cap, and a target carrying credentials, refused with
+// redirect_refused, then anything but https, for the target or a request before it, with
+// scheme_refused. Address re-vetting is automatic over an SSRFGuard-wrapped transport.
 func SSRFCheckRedirect(req *http.Request, via []*http.Request) error {
-	return checkRedirectHop(req, via, allowedScheme)
+	return checkRedirectHop(req, via)
 }

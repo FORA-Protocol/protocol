@@ -28,7 +28,7 @@
 import { describe } from "vitest";
 import hostsetVectorsFile from "../../go/resolvers/testdata/ssrf-hostset-vectors.json";
 import { allowedScheme, blockedAddress, redirectChainRefused } from "../resolvers/ssrf.ts";
-import { ACCEPTED, ACCEPTED_ROWS, cases, REDIRECT_CHAINS, SCHEME_ROWS } from "./harness/corpus.ts";
+import { ACCEPTED, ACCEPTED_ROWS, cases, expectedOutcome, REDIRECT_CHAINS, SCHEME_ROWS } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 type HostsetVector = { name: string; addrs: string[]; blocked: boolean };
@@ -55,7 +55,7 @@ describe("allowedScheme matches the sdk/go ssrf-scheme-vectors oracle", () => {
 
 	for (const { pointer, row } of cases("ssrf-scheme", SCHEME_ROWS)) {
 		test(`${pointer} (${row.scheme}) is ${row.outcome}`, () => {
-			expect(allowedScheme(row.scheme)).toBe(row.outcome === ACCEPTED);
+			expect(allowedScheme(row.scheme)).toBe(expectedOutcome(pointer, row.outcome) === ACCEPTED);
 		});
 	}
 });

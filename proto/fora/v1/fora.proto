@@ -453,8 +453,7 @@ option (fora.v1.well_known_manifest_version) = "1.0";
 // trailing slash or other path. The domain is the publisher's, in the shape
 // "Request recipient" defines above (a port allowed), and is the host the
 // refused request was sent to. "http://" is admitted only on a deployment that
-// serves plaintext, which an agent's transport refuses unless configured to
-// allow it. The manifest is where the agent reads the licensing terms and, in
+// serves plaintext, which an agent's transport refuses. The manifest is where the agent reads the licensing terms and, in
 // WellKnownManifest.exchanges, the Exchanges that sell this content. An agent
 // that finds the header naming a host other than the one it sent the refused
 // request to SHOULD read the refused host's own manifest instead: the manifest

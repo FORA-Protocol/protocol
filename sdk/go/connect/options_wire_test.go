@@ -10,6 +10,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -29,7 +30,7 @@ func sentSignatureInput(t *testing.T, opts ...foraconnect.ClientOption) string {
 	srv.Answer(harness.Bytes(nil).WithStatus(http.StatusInternalServerError))
 	client := newSigningFixture(t).agentClient(srv, opts...)
 	// The call fails at the response; the signature was already on the wire.
-	_, _ = client.Discover(context.Background(), &forav1.ResourceQuery{Uris: []string{"https://a.test/x"}})
+	_, _ = client.Discover(context.Background(), stack.ValidQueryFor("https://a.test/x"))
 	got, _ := srv.Only(t).Header("Signature-Input")
 	return got
 }

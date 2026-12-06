@@ -8,6 +8,7 @@
     "bad_signature_agent": "The request carries no Signature-Agent member the signature names, or a member that does not name the agent's key directory in a form the Web Bot Auth profile accepts.",
     "bad_tag": "The signature's tag parameter is not web-bot-auth.",
     "expired": "The signature verifies, and the verifier's clock is at or after `exp`.",
+    "hop_budget": "A request carries more signatures than the verifier's hop budget, which is the Exchange's published max_intermediary_hops or, when it sets none, 8 (DefaultMaxSignatures); refused before any signature is checked.",
     "malformed_url": "A URL built from the inputs, or named by a redirect's Location, does not form a request: a URL parser does not accept it (its authority, for example), so nothing is dialled.",
     "missing_exp": "No `exp` parameter.",
     "missing_sig": "There is no signature to verify: the request carries no Signature-Input or Signature header, or the URL has no sig parameter.",
@@ -17,10 +18,11 @@
     "no_requester": "A purchase has no requester configured, so it names no buyer.",
     "no_signer": "A purchase has no signer configured, so its detached acceptances cannot be signed.",
     "pop_expired": "The delivery proof's expires time is not after the verifier's clock.",
-    "port_refused": "A deprecated port option names a port other than https's default, 443; refused before anything is dialled. The offer-directory fetch reports it: Go's NewWBADirectoryFetcher on each fetch, and Python's create_wba_offer_directory_fetch and TypeScript's createWBAOfferDirectoryFetch when the fetch is built.",
-    "redirect_refused": "A redirect the client does not follow: the hop past the cap of five redirects, or, when the client follows redirects, one whose Location carries credentials; refused before that hop is dialled. The clients the SDKs build that follow redirects report it: the guarded clients of all three, the clients the well-known key resolvers build (Go's through SSRFCheckRedirect), and the TypeScript document reads, which take every redirect through the same step. A key-directory read follows no redirect: it refuses any 3xx with its own error (ErrRedirectRefused, RedirectRefusedError, RedirectRefused), which carries no token.",
+    "pop_lifetime": "The delivery proof's window, expires minus created, is longer than the verifier's ceiling, 24 hours (MaxAcceptedSignatureLifetime), whatever its options say.",
+    "redirect_refused": "A redirect the client does not follow: the hop past the cap of five redirects, or, when the client follows redirects, one whose Location carries credentials; refused before that hop is dialled. The clients the SDKs build that follow redirects report it: the guarded clients of all three, the clients the well-known key resolvers build, and the document reads, which vet every hop the same way on a client the caller supplies. A key-directory read follows no redirect: it refuses any 3xx with its own error (ErrRedirectRefused, RedirectRefusedError, RedirectRefused), which carries no token.",
     "requester_not_signer": "A purchase relayed through a Broker names a requester.domain that is not the host of the key directory the client signs as, which the Broker refuses.",
-    "scheme_refused": "A URL, a redirect target or a deprecated scheme option names a scheme the check does not allow: anything but https on the guarded clients and for the deprecated options; anything but http and https, and a redirect that steps down from https to plaintext http, for the allowlist that Go's SSRFCheckRedirect, the clients the well-known key resolvers build and the document reads apply. The same in all three SDKs; refused before anything is dialled.",
+    "revocation_unevaluated": "The key's directory declares a revocation_url on its own host whose list cannot be read, so revocation was never evaluated and no key is handed out; a revocation_url on another host names no channel and never causes it.",
+    "scheme_refused": "A URL, a redirect target or a directory reference names a scheme the check does not allow: anything but https, for every client the SDK builds, for every document read through a client the caller supplies (the first URL and each hop), and for every leg that signs. A hop that leaves plaintext is refused too. The same in all three SDKs; refused before anything is dialled.",
     "signature": "A request signature fails authenticity or freshness: it does not verify, its Signature-Input is missing or malformed, it has expired, or it was created in the future. It is the reject reason for any failure without a more specific one.",
     "signature_agent_form": "The covered Signature-Agent member has a form the Web Bot Auth profile refuses, such as a value that is not a String, or no member under the covered key.",
     "signature_agent_ignored": "The covered Signature-Agent member carries parameters, which draft-ietf-webbotauth-httpsig-protocol-01 section 5.2.1 has a verifier ignore, so the signature names no key directory.",
@@ -31,7 +33,6 @@
     "thumbprint_mismatch": "The JWK thumbprint of the presented key is not the agent_id the URL is bound to.",
     "unaddressed_offer": "An item of a purchase relayed through a Broker has an offer that names no Exchange, so the Broker has nowhere to route it.",
     "unnamed_requester": "A purchase's requester has an empty id or an empty domain; every acceptance the purchase carries names both.",
-    "unsigned_offer": "An item of a purchase has an offer with no signature, so an acceptance of it would name no concrete offer.",
     "unsupported_alg": "The signature names an algorithm other than ed25519."
   }
 }

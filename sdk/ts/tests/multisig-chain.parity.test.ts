@@ -34,7 +34,13 @@ import { readHeader } from "../core/verify-request.ts";
 import { WebBotAuthError } from "../core/wba.ts";
 import { rejection } from "./harness/client.ts";
 import type { NewClock } from "./harness/clocks.ts";
-import { namedCases, rowRefusal } from "./harness/corpus.ts";
+import {
+	outcomeOf as corpusOutcome,
+	expectedOutcome,
+	namedCases,
+	ownResultApplies,
+	rowRefusal,
+} from "./harness/corpus.ts";
 import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import { directoryResolver, headersFor, type MultisigChainVector, type MultisigHop } from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
@@ -71,6 +77,23 @@ function outcomeOf(verdict: { valid: boolean; reason?: string; acceptSignature?:
 function reportVerdict(v: MultisigChainVector, verdict: MultisigVerifyVerdict, observe: Observe): void {
 	observe(outcomeOf(verdict));
 	if (v.outcome !== undefined) expect(rowRefusal(v.outcome)).toBe(verdict.valid ? "" : verdict.reason);
+}
+
+/** The verdict of `v` when this port meets the row. A row its expected-failure entry lists is
+ * checked against the outcome the entry records, and no verdict is returned. */
+async function ownVerdict(
+	v: MultisigChainVector,
+	clock: Parameters<typeof verify>[1],
+	observe: Observe,
+): Promise<MultisigVerifyVerdict | undefined> {
+	const verdict = await verify(v, clock);
+	const pointer = `multisig-chain#${v.name}`;
+	if (!ownResultApplies(pointer)) {
+		expect(corpusOutcome(verdict.valid, verdict.reason)).toBe(expectedOutcome(pointer, v.outcome ?? ""));
+		return undefined;
+	}
+	reportVerdict(v, verdict, observe);
+	return verdict;
 }
 
 /** The sign options of one hop of `v`: the vector's request, signed as the hop. */
@@ -157,8 +180,8 @@ function coverageAndVerdicts(): void {
 		verifyRow(v.name)(
 			`${v.name} verifies and returns the Go-emitted keyids and directories`,
 			async (observe, { clock }) => {
-				const verdict = await verify(v, clock);
-				reportVerdict(v, verdict, observe);
+				const verdict = await ownVerdict(v, clock, observe);
+				if (verdict === undefined) return;
 				expect(verdict.valid, `${v.name}: ${verdict.reason}`).toBe(true);
 				expect(verdict.keyids).toEqual(v.expected_keyids);
 				expect(verdict.signatureAgents).toEqual(v.expected_directories);
@@ -170,8 +193,8 @@ function coverageAndVerdicts(): void {
 		verifyRow(v.name)(
 			`${v.name} rejects with the Go-emitted reason and Accept-Signature`,
 			async (observe, { clock }) => {
-				const verdict = await verify(v, clock);
-				reportVerdict(v, verdict, observe);
+				const verdict = await ownVerdict(v, clock, observe);
+				if (verdict === undefined) return;
 				expect(verdict.valid).toBe(false);
 				expect(verdict).toBeRefused(v.expected_reason as MultisigRejectReason);
 				// A refusal of a Signature-Agent form carries Accept-Signature, a tampered or

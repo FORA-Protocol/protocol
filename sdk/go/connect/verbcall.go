@@ -1,9 +1,8 @@
 package connect
 
-// How a verb sends. Every verb has the same two paths: raw mode sends the caller's
-// bytes as they are, and otherwise the client refuses a nil message, prepares its own
-// copy and sends that. Each path is written here once, for the verbs that go to a
-// configured address and for the verbs that route to the Exchange the message names.
+// How a verb sends: the client refuses a nil message, prepares its own copy and sends
+// that. It is written here once, for the verbs that go to a configured address and
+// for the verbs that route to the Exchange the message names.
 
 import (
 	"context"
@@ -30,18 +29,17 @@ type routable[T any] interface {
 // sendFunc is a generated unary client method.
 type sendFunc[Req, Res any] func(context.Context, *connectrpc.Request[Req]) (*connectrpc.Response[Res], error)
 
-// verb is what a client call is named, where its raw bytes go and how its message is
-// prepared: prepare stamps the client's own copy and refuses what is not sent.
+// verb is what a client call is named and how its message is prepared: prepare
+// stamps the client's own copy and refuses what is not sent.
 type verb[Req any] struct {
 	// op names the call in a CallError; noun names the message in the nil refusal.
-	op, noun  string
-	procedure string
-	prepare   func(*Req) error
+	op, noun string
+	prepare  func(*Req) error
 }
 
 // newVerb is a verb whose message is a request.
-func newVerb[Req any](op, procedure string, prepare func(*Req) error) verb[Req] {
-	return verb[Req]{op: op, noun: "request", procedure: procedure, prepare: prepare}
+func newVerb[Req any](op string, prepare func(*Req) error) verb[Req] {
+	return verb[Req]{op: op, noun: "request", prepare: prepare}
 }
 
 // ownCopy refuses a nil message, then returns the copy of it the client prepares and
@@ -73,18 +71,13 @@ func answered[Req, Res any](ctx context.Context, op string, send sendFunc[Req, R
 // configuredCall is a unary call of a verb whose address is configured.
 type configuredCall[Req, Res any] struct {
 	verb[Req]
-	to   rawTarget
 	send sendFunc[Req, Res]
 }
 
-// sendConfigured runs call for msg: the raw body when the options carry one,
-// otherwise the client's prepared copy of msg.
+// sendConfigured runs call for the client's prepared copy of msg.
 func sendConfigured[Req, Res any, P message[Req]](
-	ctx context.Context, call configuredCall[Req, Res], msg P, opts []CallOption,
+	ctx context.Context, call configuredCall[Req, Res], msg P,
 ) (*Res, error) {
-	if cc := resolveCall(opts); cc.rawSet {
-		return rawCall[Res](ctx, call.to, call.op, call.procedure, cc.rawBody)
-	}
 	sent, err := ownCopy(call.verb, msg)
 	if err != nil {
 		return nil, err
@@ -101,23 +94,11 @@ type routedCall[Req, Res any] struct {
 	) (*connectrpc.Response[Res], error)
 }
 
-// sendRouted runs call for msg. Raw mode routes on the exchange the body names;
-// otherwise the destination is the one the prepared copy names.
+// sendRouted runs call for the client's prepared copy of msg, to the Exchange that
+// copy names.
 func sendRouted[Req, Res any, P routable[Req]](
-	ctx context.Context, c *Client, call routedCall[Req, Res], msg P, opts []CallOption,
+	ctx context.Context, c *Client, call routedCall[Req, Res], msg P,
 ) (*Res, error) {
-	if cc := resolveCall(opts); cc.rawSet {
-		exchange, err := rawExchange(call.op, cc.rawBody, P(new(Req)))
-		if err != nil {
-			return nil, err
-		}
-		endpoint, err := vetExchangeEndpoint(ctx, c.endpoints, exchange, call.op)
-		if err != nil {
-			return nil, err
-		}
-		to := rawTarget{leg: c.rawPool, baseURL: endpoint}
-		return rawCall[Res](ctx, to, call.op, call.procedure, cc.rawBody)
-	}
 	sent, err := ownCopy(call.verb, msg)
 	if err != nil {
 		return nil, err

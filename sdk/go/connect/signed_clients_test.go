@@ -28,7 +28,8 @@ func (f signingFixture) signedOptions(
 // serveCatalog serves svc as a catalog peer that verifies requests with sig.
 func serveCatalog(t *testing.T, sig signingFixture, svc forav1connect.CatalogServiceHandler) *harness.Peer {
 	t.Helper()
-	path, h := foraserver.NewCatalogServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
+	path, h := foraserver.NewCatalogServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver),
+		foraserver.WithReplayStore(newMemReplayStore()))
 	mux := http.NewServeMux()
 	mux.Handle(path, h)
 	return harness.NewPeer(t, harness.Serving(mux))

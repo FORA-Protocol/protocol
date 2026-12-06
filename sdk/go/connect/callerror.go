@@ -218,7 +218,7 @@ func asCallError(err error) (*CallError, bool) {
 // The Connect error is kept in the chain with %w, so errors.As still reaches it
 // and ErrorDetailFrom still finds the typed detail the peer attached.
 func sendError(op string, err error) error {
-	// The client's own refusals come first: a pre-signing hook the SDK refused, and
+	// The client's own refusals come first: a request the signer refused to sign, and
 	// an answer strict decoding refused. Both are failures this client computed, so
 	// neither may be read as the peer's verdict or as a peer that did not answer.
 	if local := localRefusal(op, err); local != nil {
@@ -263,15 +263,17 @@ func sendError(op string, err error) error {
 }
 
 // localRefusal returns the CallError for a failure this client computed during the
-// round trip — a pre-signing hook it refused, a request the signer refused to
-// sign, or an answer strict decoding refused — and nil for anything else. connect-go
+// round trip — a request the signer refused to sign, a message validation refused,
+// or an answer strict decoding refused — and nil for anything else. connect-go
 // wraps an error a transport returns as CodeUnavailable and passes an interceptor's
 // through as given, so without this the first would read as a peer that never answered
 // and the second as an unclassified failure.
 func localRefusal(op string, err error) *CallError {
-	var hook *beforeSignError
-	if errors.As(err, &hook) {
-		return &CallError{Kind: CallMalformed, Op: op, Err: hook}
+	var invalid *invalidMessageError
+	if errors.As(err, &invalid) {
+		out := &CallError{Kind: CallMalformed, Op: op, Err: err}
+		out.withAnswer(err)
+		return out
 	}
 	if signingRefused(err) {
 		return &CallError{Kind: CallMalformed, Op: op, Err: err}

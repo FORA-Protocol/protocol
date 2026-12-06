@@ -1,4 +1,4 @@
-package helperstest_test
+package stack_test
 
 // The test signers reproduce what the shared corpora record for "a signer without the
 // check", answer exactly as the signers they twin for every other input, and produce
@@ -8,21 +8,16 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
-	"go/parser"
-	"go/token"
-	"io/fs"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/helperstest"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -33,7 +28,7 @@ type corpus[T any] struct {
 
 func load[T any](t *testing.T, name string) corpus[T] {
 	t.Helper()
-	path := filepath.Join("..", "helpers", "testdata", name)
+	path := filepath.Join("..", "..", "..", "helpers", "testdata", name)
 	var c corpus[T]
 	if err := vectorio.Load(path, &c); err != nil {
 		t.Fatal(err)
@@ -59,14 +54,14 @@ func reproduceRefusedOffer(t *testing.T, row vectorio.OfferAcceptanceRow) {
 	t.Helper()
 	priv, pub := harness.KeyFromSeed(t, row.SeedHex).Pair()
 	offer, requester := row.OfferInput()
-	canonical, err := helperstest.CanonicalAcceptanceBytesAnyRequester(offer, requester, row.IdempotencyKey)
+	canonical, err := stack.CanonicalAcceptanceBytesAnyRequester(offer, requester, row.IdempotencyKey)
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	if string(canonical) != row.CanonicalJCS {
 		t.Errorf("bytes = %s, want %s", canonical, row.CanonicalJCS)
 	}
-	sig, err := helperstest.SignOfferAcceptanceAnyRequester(priv, offer, requester, row.IdempotencyKey)
+	sig, err := stack.SignOfferAcceptanceAnyRequester(priv, offer, requester, row.IdempotencyKey)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
@@ -99,14 +94,14 @@ func TestTheRefusedRequestAcceptancesAreReproduced(t *testing.T) {
 func reproduceRefusedRequest(t *testing.T, row vectorio.RequestAcceptanceRow) {
 	t.Helper()
 	priv, pub := harness.KeyFromSeed(t, row.SeedHex).Pair()
-	canonical, err := helperstest.CanonicalRequestAcceptanceBytesAnyRequester(row.Payload())
+	canonical, err := stack.CanonicalRequestAcceptanceBytesAnyRequester(row.Payload())
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	if string(canonical) != row.CanonicalJCS {
 		t.Errorf("bytes = %s, want %s", canonical, row.CanonicalJCS)
 	}
-	acceptance, err := helperstest.SignRequestAcceptanceAnyRequester(priv, row.RequestInput())
+	acceptance, err := stack.SignRequestAcceptanceAnyRequester(priv, row.RequestInput())
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
@@ -149,7 +144,7 @@ func requireOfferTwinMatches(t *testing.T) {
 		priv, _ := harness.KeyFromSeed(t, row.SeedHex).Pair()
 		offer, requester := row.OfferInput()
 		want, wantErr := helpers.SignOfferAcceptance(priv, offer, requester, row.IdempotencyKey)
-		got, err := helperstest.SignOfferAcceptanceAnyRequester(priv, offer, requester, row.IdempotencyKey)
+		got, err := stack.SignOfferAcceptanceAnyRequester(priv, offer, requester, row.IdempotencyKey)
 		if wantErr != nil || err != nil || got != want || got != row.SignatureHex {
 			t.Errorf("%s: twin %q (%v), signer %q (%v), corpus %q", row.Name, got, err, want, wantErr, row.SignatureHex)
 		}
@@ -161,7 +156,7 @@ func requireRequestTwinMatches(t *testing.T) {
 	for _, row := range load[vectorio.RequestAcceptanceRow](t, "request-acceptance-vectors.json").Vectors {
 		priv, _ := harness.KeyFromSeed(t, row.SeedHex).Pair()
 		want, wantErr := helpers.SignRequestAcceptance(priv, row.RequestInput())
-		got, err := helperstest.SignRequestAcceptanceAnyRequester(priv, row.RequestInput())
+		got, err := stack.SignRequestAcceptanceAnyRequester(priv, row.RequestInput())
 		if wantErr != nil || err != nil || !proto.Equal(got, want) || got.GetSignature() != row.SignatureHex {
 			t.Errorf("%s: twin %v (%v), signer %v (%v)", row.Name, got, err, want, wantErr)
 		}
@@ -177,7 +172,7 @@ type refusalInputs struct {
 
 func newRefusalInputs(t *testing.T) refusalInputs {
 	t.Helper()
-	priv, _ := harness.Key(t, "helperstest-every-other-refusal").Pair()
+	priv, _ := harness.Key(t, "anyrequester-every-other-refusal").Pair()
 	return refusalInputs{
 		priv:     priv,
 		named:    harness.Requester(),
@@ -196,22 +191,22 @@ type otherRefusal struct {
 
 func offerBytesCalls(o *forav1.Offer, r *forav1.Requester) (func() error, func() error) {
 	return func() error { _, err := helpers.CanonicalAcceptanceBytes(o, r, "idem"); return err },
-		func() error { _, err := helperstest.CanonicalAcceptanceBytesAnyRequester(o, r, "idem"); return err }
+		func() error { _, err := stack.CanonicalAcceptanceBytesAnyRequester(o, r, "idem"); return err }
 }
 
 func offerSignCalls(k ed25519.PrivateKey, o *forav1.Offer, r *forav1.Requester) (func() error, func() error) {
 	return func() error { _, err := helpers.SignOfferAcceptance(k, o, r, "idem"); return err },
-		func() error { _, err := helperstest.SignOfferAcceptanceAnyRequester(k, o, r, "idem"); return err }
+		func() error { _, err := stack.SignOfferAcceptanceAnyRequester(k, o, r, "idem"); return err }
 }
 
 func requestBytesCalls(p *forav1.AgentRequestAcceptancePayload) (func() error, func() error) {
 	return func() error { _, err := helpers.CanonicalRequestAcceptanceBytes(p); return err },
-		func() error { _, err := helperstest.CanonicalRequestAcceptanceBytesAnyRequester(p); return err }
+		func() error { _, err := stack.CanonicalRequestAcceptanceBytesAnyRequester(p); return err }
 }
 
 func requestSignCalls(k ed25519.PrivateKey, q *forav1.TransactionRequest) (func() error, func() error) {
 	return func() error { _, err := helpers.SignRequestAcceptance(k, q); return err },
-		func() error { _, err := helperstest.SignRequestAcceptanceAnyRequester(k, q); return err }
+		func() error { _, err := stack.SignRequestAcceptanceAnyRequester(k, q); return err }
 }
 
 // Every refusal but the requester's is the signer's own, in text and in order.
@@ -298,48 +293,4 @@ func otherRequestRefusals(t *testing.T) []otherRefusal {
 			"helpers: transaction request has no items",
 		},
 	}
-}
-
-// Production code never imports this package: what it signs, a conforming party must
-// never send.
-func TestNothingButTestsImportThisPackage(t *testing.T) {
-	const self = "github.com/FORA-Protocol/protocol/sdk/go/helperstest"
-	root := filepath.Join("..", "..", "..")
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if skippedDir(path, root, d.Name()) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		return reportImportOf(t, path, self)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func skippedDir(path, root, name string) bool {
-	return name == "node_modules" || name == ".git" || strings.HasPrefix(name, ".") && path != root
-}
-
-// reportImportOf fails t when the Go file at path imports pkg.
-func reportImportOf(t *testing.T, path, pkg string) error {
-	t.Helper()
-	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
-	if err != nil {
-		return err
-	}
-	for _, imp := range file.Imports {
-		if p, _ := strconv.Unquote(imp.Path.Value); p == pkg {
-			t.Errorf("%s imports %s", path, pkg)
-		}
-	}
-	return nil
 }

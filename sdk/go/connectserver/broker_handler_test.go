@@ -21,6 +21,8 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // ---------------------------------------------------------------------------
@@ -42,7 +44,7 @@ func (e *contextCapturingExchange) DiscoverResources(
 	e.mu.Lock()
 	e.sigs = captured
 	e.mu.Unlock()
-	return connectrpc.NewResponse(&forav1.ResourceResponse{}), nil
+	return connectrpc.NewResponse(&forav1.ResourceResponse{Exchange: vectorio.ExchangeHost}), nil
 }
 
 func (e *contextCapturingExchange) capturedSigs() []helpers.VerifiedRequest {
@@ -88,16 +90,6 @@ func (b *brokerEcho) hitCount() int {
 // handler. Specifically:
 //   - len(sigs) == 1 (single-sig request)
 //   - sigs[0].KeyID matches the signing key's ID
-//
-// RED reason (assertion): verifyMiddleware (connectserver/verify.go) calls
-// cfg.verify(r, body) which returns only an error, never the []VerifiedRequest
-// slice needed for r.WithContext(helpers.NewMultisigContext(...)). On HEAD,
-// helpers.AllSignaturesFromContext inside the handler returns nil, so
-// len(captured) == 0 and the assertion fails.
-//
-// After Gap 3 fix: cfg.verify returns ([]VerifiedRequest, error); verifyMiddleware
-// calls r.WithContext(helpers.NewMultisigContext(r.Context(), sigs)); the handler
-// sees a non-nil slice; the test PASSES.
 func TestServerVerify_ContextPopulated(t *testing.T) {
 	t.Parallel()
 
@@ -105,7 +97,7 @@ func TestServerVerify_ContextPopulated(t *testing.T) {
 
 	origin := &contextCapturingExchange{}
 	srv := serveHandler(t, origin, f.resolver, newCountingReplayStore())
-	if _, err := f.client(srv).Discover(context.Background(), &forav1.ResourceQuery{}); err != nil {
+	if _, err := f.client(srv).Discover(context.Background(), stack.ValidQuery()); err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
 

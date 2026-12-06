@@ -6,7 +6,7 @@ without ``CachedOfferKeyResolver`` / ``SigningTransport``: no byte diverged beca
 simply was not there. This gate closes that hole from the symbol side.
 
 Go is the oracle. Every exported Go symbol under
-``sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`` must be, in
+``sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music}`` must be, in
 ``sdk/parity/symbol-map.json``, EITHER
 
   * a ``symbols`` entry — mapped to the public Python and/or TS name (or null where a
@@ -73,7 +73,6 @@ _GO_PACKAGES = (
     "connect",
     "connectserver",
     "profiles/music",
-    "helperstest",
 )
 
 

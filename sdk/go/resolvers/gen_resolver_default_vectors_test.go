@@ -12,6 +12,12 @@ package resolvers_test
 // listener and records what happened, and fails if that differs from the intended
 // outcome in the table below.
 //
+// Every document read is https alone, whatever client it runs on: a row whose target is
+// plaintext http is refused with scheme_refused before any connection, on the face's
+// default client and on one the caller injects. The well-known key resolver's default
+// dials the URL its operator configured with no address guard, so its loopback-https row
+// reaches the listener, and the same plaintext row is refused.
+//
 // A row's outcome is in the one corpus format: accepted when a connection reached the
 // listener, or refused:<token> with the token of the face's refusal, so a face refused
 // for the wrong reason (a host check, a decode) does not pass as guarded.
@@ -33,8 +39,8 @@ package resolvers_test
 // a guarded face reaching anything; each refusal row is its contract. The plain key
 // resolver gets no private or link-local row either: a plain transport would dial the
 // real address, so the row would wait on the network instead of observing anything.
-// Its plain-http and loopback-https rows show that its default is the plain client, and
-// that the listener sees a connection on each listener target.
+// Its loopback-https row shows that its default is the plain client, and that the
+// listener sees a connection on it.
 //
 // Redirect re-vetting is a property of the guarded transport, not of a face, and is
 // pinned at that level. The peer suites of all three SDKs
@@ -223,11 +229,13 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 	urlFaces := []string{faceRevocationReader, faceLicenseReader}
 	// Two key-resolver rows, three per host face, four per URL face, four Web Bot Auth
 	// rows.
-	rows := make([]row, 0, 2+3*len(hostFaceNames)+4*len(urlFaces)+4)
+	rows := make([]row, 0, 3+3*len(hostFaceNames)+5*len(urlFaces)+6)
 	// The plain key resolver gets only the targets a plain transport can reach without
-	// the network.
+	// the network, and a plaintext target on an injected client, which a read refuses
+	// all the same.
 	rows = append(rows,
-		row{faceKeyResolver, targetPlainHTTP, transportDefault, outcomeAccepted},
+		row{faceKeyResolver, targetPlainHTTP, transportDefault, outcomeRefusedScheme},
+		row{faceKeyResolver, targetPlainHTTP, transportPlain, outcomeRefusedScheme},
 		row{faceKeyResolver, targetLoopbackHTTPS, transportDefault, outcomeAccepted},
 	)
 	// Every guarded face gets every https target. A face that builds an https URL from
@@ -239,7 +247,10 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 			row{face, targetLinkLocal, transportDefault, outcomeRefusedAddress},
 		)
 		if slices.Contains(urlFaces, face) {
-			rows = append(rows, row{face, targetPlainHTTP, transportDefault, outcomeRefusedScheme})
+			rows = append(rows,
+				row{face, targetPlainHTTP, transportDefault, outcomeRefusedScheme},
+				row{face, targetPlainHTTP, transportPlain, outcomeRefusedScheme},
+			)
 		}
 		rows = append(rows, row{face, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress})
 	}
@@ -249,6 +260,8 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 	// refused before any connection. The offer-directory fetch's control row injects a
 	// plain client to show the same input reaches the listener.
 	rows = append(rows,
+		row{faceWBAKeyResolver, targetPlainHTTP, transportDefault, outcomeRefusedScheme},
+		row{faceWBAKeyResolver, targetPlainHTTP, transportPlain, outcomeRefusedScheme},
 		row{faceWBAKeyResolver, targetPrivate, transportDefault, outcomeRefusedAddress},
 		row{faceWBAKeyResolver, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress},
 		row{faceOfferDirectory, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress},

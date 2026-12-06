@@ -38,11 +38,9 @@ type groupExchange struct {
 func (g *groupExchange) DiscoverResources(
 	_ context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
-	return connectrpc.NewResponse(&forav1.ResourceResponse{
-		Exchange:    vectorio.ExchangeHost,
-		Offers:      g.flat,
-		OfferGroups: g.groups,
-	}), nil
+	answer := stack.Discovery(g.flat...)
+	answer.Msg.OfferGroups = g.groups
+	return answer, nil
 }
 
 func (g *groupExchange) ReportUsage(
@@ -70,7 +68,7 @@ func verifyingExchange(
 	sig signingFixture, svc forav1connect.ExchangeServiceHandler, opts ...foraserver.ServerOption,
 ) http.Handler {
 	path, h := foraserver.NewExchangeServiceHandler(svc, append([]foraserver.ServerOption{
-		foraserver.WithKeyResolver(sig.resolver),
+		foraserver.WithKeyResolver(sig.resolver), foraserver.WithReplayStore(newMemReplayStore()),
 	}, opts...)...)
 	mux := http.NewServeMux()
 	mux.Handle(path, h)
@@ -166,7 +164,7 @@ func (s *stubExchange) DiscoverResources(
 	if err := requireVerified(ctx); err != nil {
 		return nil, err
 	}
-	return connectrpc.NewResponse(&forav1.ResourceResponse{Offers: s.offers}), nil
+	return connectrpc.NewResponse(&forav1.ResourceResponse{Exchange: vectorio.ExchangeHost, Offers: s.offers}), nil
 }
 
 func (s *stubExchange) ExecuteTransaction(

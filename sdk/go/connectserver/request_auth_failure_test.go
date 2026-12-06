@@ -32,6 +32,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // agentURL is the key directory the signing clients of this file name.
@@ -92,7 +93,7 @@ func rejectingPeer(t *testing.T, code connectrpc.Code, err error) *harness.Peer 
 func discoverAt(peer *harness.Peer, opts ...foraconnect.ClientOption) error {
 	trust := foraconnect.WithRootCAs(peer.Trust)
 	client := foraconnect.NewClient(peer.URL, append([]foraconnect.ClientOption{trust}, opts...)...)
-	_, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
+	_, err := client.Discover(context.Background(), stack.ValidQuery())
 	return err
 }
 

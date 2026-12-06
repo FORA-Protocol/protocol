@@ -34,6 +34,11 @@ type verifyRequestNegVector struct {
 	// Replay marks the neg_replay case: the same request is presented twice; the
 	// SECOND presentation is the one that must be rejected as "replay".
 	Replay bool `json:"replay,omitempty"`
+	// Outcome is "accepted", or "refused:<token>" with the reject reason. Only the rows
+	// added for the ceiling on a signature's lifetime carry it (statesOutcome): the list's
+	// older rows move to the column with the whole list.
+	Outcome       string `json:"outcome,omitempty"`
+	statesOutcome bool
 }
 
 // verifyRequestRow is the request part of every single-signature verify vector: its

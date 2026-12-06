@@ -32,18 +32,6 @@ import (
 // anything is sent.
 const undialledHome = "https://home.invalid"
 
-// pushFails pushes validPush through a catalog client of the peer p that acts as the
-// fixture's agent and trusts p, with opts appended, and returns the CallError the push
-// must fail with.
-func pushFails(
-	t *testing.T, p *harness.Peer, sig signingFixture, opts ...foraconnect.ClientOption,
-) *foraconnect.CallError {
-	t.Helper()
-	_, err := foraconnect.NewCatalogClient(p.URL, sig.agentOptions(append(trusting(p), opts...)...)...).
-		PushResources(context.Background(), validPush())
-	return callErrorFrom(t, err)
-}
-
 // memReplayStore is a minimal in-memory nonce store: SeenOrAdd reports whether a
 // nonce has been observed and records it if not. It ignores TTL expiry (a test
 // double); the SDK owns WHEN SeenOrAdd is called in fail-closed verification. It
@@ -175,7 +163,8 @@ func homeFaces() []rpcFace {
 			"Broker", forav1connect.BrokerServiceResolveProcedure,
 			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
 				opts = append([]foraconnect.ClientOption{foraconnect.WithRequester(harness.Requester())}, opts...)
-				_, err := foraconnect.NewBrokerClient(baseURL, opts...).Resolve(ctx, &forav1.DiscoveryRequest{})
+				_, err := foraconnect.NewBrokerClient(baseURL, opts...).
+					Resolve(ctx, &forav1.DiscoveryRequest{Uris: []string{"https://publisher.test/a"}})
 				return err
 			},
 		},
@@ -183,7 +172,7 @@ func homeFaces() []rpcFace {
 			"Catalog", forav1connect.CatalogServicePushResourcesProcedure,
 			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
 				_, err := foraconnect.NewCatalogClient(baseURL, opts...).
-					PushResources(ctx, &forav1.PushResourcesRequest{Exchange: vectorio.ExchangeHost})
+					PushResources(ctx, validPush())
 				return err
 			},
 		},
@@ -191,7 +180,9 @@ func homeFaces() []rpcFace {
 			"Admin", foraadminv1connect.AdminServiceSetTenantFeeRateProcedure,
 			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
 				_, err := foraconnect.NewAdminClient(baseURL, opts...).
-					SetTenantFeeRate(ctx, &foraadminv1.SetTenantFeeRateRequest{})
+					SetTenantFeeRate(ctx, &foraadminv1.SetTenantFeeRateRequest{
+						Rate: &foraadminv1.TenantFeeRate{TenantId: "tenant-1", FeeRateBps: 250},
+					})
 				return err
 			},
 		},
@@ -199,18 +190,11 @@ func homeFaces() []rpcFace {
 }
 
 // onEachRPCFace calls the server that answers r on each RPC face of the client, the
-// home leg of each client (homeFaces) and a discover with a raw body, each in a
-// parallel subtest, and hands check the error the call ended in.
+// home leg of each client (homeFaces), each in a parallel subtest, and hands check the
+// error the call ended in.
 func onEachRPCFace(t *testing.T, r refusal, check func(t *testing.T, err error)) {
 	t.Helper()
-	rawBody := rpcFace{
-		name: "a raw body",
-		call: func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
-			_, err := foraconnect.NewClient(baseURL, opts...).Discover(ctx, nil, foraconnect.WithRawBody([]byte{}))
-			return err
-		},
-	}
-	for _, face := range append(homeFaces(), rawBody) {
+	for _, face := range homeFaces() {
 		t.Run(face.name, func(t *testing.T) {
 			t.Parallel()
 			p := r.serve(t)
@@ -277,7 +261,7 @@ func discoverError(ctx context.Context, p *harness.Peer, opts ...foraconnect.Cli
 // discoverAt is the error a discover of the test Exchange ends in, on a client of baseURL
 // built with opts.
 func discoverAt(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
-	_, err := foraconnect.NewClient(baseURL, opts...).Discover(ctx, &forav1.ResourceQuery{Exchange: vectorio.ExchangeHost})
+	_, err := foraconnect.NewClient(baseURL, opts...).Discover(ctx, stack.ValidQuery())
 	return err
 }
 
@@ -380,7 +364,8 @@ func (r refusal) discover(t *testing.T, opts ...foraconnect.ClientOption) error 
 
 func serveBroker(t *testing.T, sig signingFixture, svc forav1connect.BrokerServiceHandler) *harness.Peer {
 	t.Helper()
-	path, h := foraserver.NewBrokerServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
+	path, h := foraserver.NewBrokerServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver),
+		foraserver.WithReplayStore(newMemReplayStore()))
 	mux := http.NewServeMux()
 	mux.Handle(path, h)
 	return harness.NewPeer(t, harness.Serving(mux), harness.Named("broker"))
@@ -397,7 +382,7 @@ func brokerClient(srv *harness.Peer, sig signingFixture, extra ...foraconnect.Cl
 // discover fails.
 func discoverAll(t *testing.T, client *foraconnect.Client) core.DiscoveryResult {
 	t.Helper()
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
+	res, err := client.Discover(context.Background(), stack.ValidQuery())
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
@@ -443,21 +428,20 @@ func exchangePublishingSchema(
 	})
 }
 
-// sortOne sorts o with a Verifier in mode, reading keys from keys, and requires it
-// verified.
-func sortOne(t *testing.T, mode core.Mode, keys helpers.KeyResolver, o *forav1.Offer) core.VerifiedOffer {
+// sortOne sorts o with a Verifier reading keys from keys, and requires it verified.
+func sortOne(t *testing.T, keys helpers.KeyResolver, o *forav1.Offer) core.VerifiedOffer {
 	t.Helper()
-	sorted := core.NewVerifier(mode, keys, harness.Wall).Sort(context.Background(), []*forav1.Offer{o})
+	sorted := core.NewVerifier(keys, harness.Wall).Sort(context.Background(), []*forav1.Offer{o})
 	if len(sorted.Verified) != 1 {
 		t.Fatalf("the offer did not verify: %+v", sorted.Rejected)
 	}
 	return sorted.Verified[0]
 }
 
-// verifyStrict is o as a strict Verifier verifies it under key, the offer-signing key
-// of vectorio.ExchangeHost; it fails the test when o does not verify.
+// verifyStrict is o as a Verifier verifies it under key, the offer-signing key of
+// vectorio.ExchangeHost; it fails the test when o does not verify.
 func verifyStrict(t *testing.T, o *forav1.Offer, key ed25519.PublicKey) core.VerifiedOffer {
 	t.Helper()
 	keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{vectorio.ExchangeHost: key})
-	return sortOne(t, core.Strict, keys, o)
+	return sortOne(t, keys, o)
 }

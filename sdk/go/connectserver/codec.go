@@ -38,11 +38,11 @@ func EmitUnpopulatedJSONCodec() connectrpc.Codec {
 }
 
 // WithEmitUnpopulated registers EmitUnpopulatedJSONCodec on the handler —
-// sugar over WithHandlerOptions(connectrpc.WithCodec(...)) so a service mount
-// selects the FORA JSON wire policy without importing connectrpc.
+// so a service mount selects the FORA JSON wire policy without importing
+// connectrpc. It is the one codec choice the server face offers.
 func WithEmitUnpopulated() ServerOption {
 	return func(c *serverConfig) {
-		c.handlerOpts = append(c.handlerOpts, connectrpc.WithCodec(EmitUnpopulatedJSONCodec()))
+		c.emitUnpopulated = true
 	}
 }
 

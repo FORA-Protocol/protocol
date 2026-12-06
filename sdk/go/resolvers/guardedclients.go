@@ -21,27 +21,26 @@ import (
 // (WBAKeyResolverOptions) and the WBA directory fetcher (WBADirectoryFetcherOptions),
 // each of which passes its RootCAs field.
 func guardedClient(pool *x509.CertPool) *http.Client {
-	return redirectingClient(NewGuardedTransportWithRootCAs(nil, pool), schemeCheckRedirect)
+	return redirectingClient(NewGuardedTransportWithRootCAs(nil, pool))
 }
 
 // redirectingClient is the one constructor of each client the SDK builds that follows
-// redirects, the guarded client and the well-known key resolver's plain default: base
-// under hopCheck, each hop vetted by checkRedirect, bounded by the WBA read timeout.
+// redirects, the guarded client and the well-known key resolver's default: base
+// under hopCheck, each hop vetted by checkRedirectHop, bounded by the WBA read timeout.
 // Building such a client here, rather than as a literal, is what keeps the scheme and
 // Location checks on every one of them.
-func redirectingClient(base http.RoundTripper, checkRedirect func(*http.Request, []*http.Request) error) *http.Client {
+func redirectingClient(base http.RoundTripper) *http.Client {
 	return &http.Client{
 		Timeout:       defaultWBAHTTPTimeout,
 		Transport:     hopCheck{base: base},
-		CheckRedirect: checkRedirect,
+		CheckRedirect: checkRedirectHop,
 	}
 }
 
-// hopCheck is the transport redirectingClient puts over the base of each client the SDK
-// builds that follows redirects. A request whose scheme is not http or https is refused
-// with scheme_refused before base sees it, so the request URL meets the allowlist a
-// redirect target meets (allowedScheme), where net/http would answer an untyped
-// "unsupported protocol scheme"; a guarded base narrows it to https. A redirect answer
+// hopCheck is the transport over the base of each client the SDK builds that follows
+// redirects, and over a caller's client for a document read. A request that is not
+// https is refused with scheme_refused before base sees it, the first URL and every
+// hop alike. A redirect answer
 // whose Location does not parse is refused with malformed_url, its body closed: net/http
 // refuses such an answer itself, before CheckRedirect and whether or not the client follows
 // it, with an error that carries no token; this refuses it first, with the token, and
@@ -51,7 +50,7 @@ type hopCheck struct {
 }
 
 func (c hopCheck) RoundTrip(req *http.Request) (*http.Response, error) {
-	if !allowedScheme(req.URL.Scheme) {
+	if !peerleg.Allows(req.URL.Scheme) {
 		return nil, peerleg.SchemeRefusal(req.URL.Scheme)
 	}
 	resp, err := c.base.RoundTrip(req)

@@ -15,10 +15,10 @@ import (
 	"net/http"
 	"testing"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -40,8 +40,7 @@ func defaultLegs(origin string) map[string]func(t *testing.T) error {
 	return map[string]func(t *testing.T) error{
 		"signing transport, nil base": func(t *testing.T) error { return signWithNilBase(t, origin+"/signed") },
 		"home leg": func(t *testing.T) error {
-			query := &forav1.ResourceQuery{Exchange: "home.test", Uris: []string{"https://publisher.test/a"}}
-			_, err := foraconnect.NewClient(origin).Discover(t.Context(), query)
+			_, err := foraconnect.NewClient(origin).Discover(t.Context(), stack.ValidQuery())
 			return err
 		},
 		"WellKnownKeyResolver default": func(t *testing.T) error {

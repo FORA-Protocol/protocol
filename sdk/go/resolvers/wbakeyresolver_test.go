@@ -247,35 +247,30 @@ func TestWBAKeyResolver_RevocationURLHostNotAnchored(t *testing.T) {
 	}
 }
 
-// TestWBAKeyResolver_RequireRevocationUnevaluated: a directory that
-// declares a revocation_url whose snapshot never lands (here: cross-host, so the
-// poll is refused) leaves revocation UNEVALUATED. The default best-effort mode
-// still resolves the key; RequireRevocation makes Resolve fail closed with
-// ErrRevocationUnevaluated — distinct from ErrKeyRevoked ("evaluated, revoked").
-func TestWBAKeyResolver_RequireRevocationUnevaluated(t *testing.T) {
+// TestWBAKeyResolver_AnAnchoredListThatCannotBeReadFailsClosed: a directory that
+// declares a revocation_url on its own host whose list never lands (the host answers
+// 404) leaves revocation UNEVALUATED, and Resolve fails closed with
+// ErrRevocationUnevaluated and its refusal token, distinct from ErrKeyRevoked
+// ("evaluated, revoked"). Once the list is readable, the next read serves the key.
+func TestWBAKeyResolver_AnAnchoredListThatCannotBeReadFailsClosed(t *testing.T) {
 	t.Parallel()
 	fx := newWBAFixture(t, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	fx.revokeFromOtherHost(t)
-	ctx, tp := fx.ctx(), fx.tp
+	fx.origin.setWBA(marshalWBAWithRevocation(fx.jwk, fx.origin.revocationURL()))
 
-	// Default (best-effort): resolves despite the unevaluated revocation channel.
-	best := wbaResolver(fx.origin.Trust)
-	if _, err := best.Resolve(ctx, tp); err != nil {
-		t.Fatalf("best-effort default must resolve; got %v", err)
-	}
-
-	// RequireRevocation: fail closed — revocation_url declared, no snapshot.
-	strict := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		RootCAs:           fx.origin.Trust,
-		RequireRevocation: true,
-		Now:               func() time.Time { return wbaAnchor },
-	})
-	_, err := strict.Resolve(ctx, tp)
+	_, err := wbaResolver(fx.origin.Trust).Resolve(fx.ctx(), fx.tp)
 	if !errors.Is(err, resolvers.ErrRevocationUnevaluated) {
-		t.Fatalf("RequireRevocation must fail closed with ErrRevocationUnevaluated; got %v", err)
+		t.Fatalf("an unread anchored list must fail closed with ErrRevocationUnevaluated; got %v", err)
 	}
 	if errors.Is(err, resolvers.ErrKeyRevoked) {
 		t.Fatal("unevaluated must be distinct from revoked")
+	}
+	if got := helpers.RefusalReason(err); got != "revocation_unevaluated" {
+		t.Fatalf("refusal token = %q, want revocation_unevaluated", got)
+	}
+
+	fx.origin.setRevocation(marshalRevocation(wbaAnchor))
+	if _, err := wbaResolver(fx.origin.Trust).Resolve(fx.ctx(), fx.tp); err != nil {
+		t.Fatalf("with the list readable the key resolves: %v", err)
 	}
 }
 
@@ -283,8 +278,8 @@ func TestWBAKeyResolver_RequireRevocationUnevaluated(t *testing.T) {
 
 // TestWBAKeyResolver_Run_PollerAppliesRevocation verifies that the background
 // poller (Run) picks up a newly-published revocation without a directory
-// re-fetch. The test uses the OnPollArmed/OnPollCycle determinism seams and a
-// harness.Clock to advance time without sleeping.
+// re-fetch. The test observes the poller through the timer source it takes and
+// advances a harness.Clock, without sleeping.
 func TestWBAKeyResolver_Run_PollerAppliesRevocation(t *testing.T) {
 	t.Parallel()
 	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
@@ -295,16 +290,14 @@ func TestWBAKeyResolver_Run_PollerAppliesRevocation(t *testing.T) {
 
 	const pollInterval = 10 * time.Second
 	clk := harness.NewClock(t, wbaAnchor)
-	poll := newPollSignals()
+	poll := newPollSignals(clk)
 
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 		RootCAs:      origin.Trust,
 		TTL:          100 * time.Hour, // never expires during the test → isolate poller
 		PollInterval: pollInterval,
 		Now:          clk.Now,
-		After:        clk.After,
-		OnPollArmed:  poll.armed,
-		OnPollCycle:  poll.cycled,
+		After:        poll.after,
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -318,11 +311,11 @@ func TestWBAKeyResolver_Run_PollerAppliesRevocation(t *testing.T) {
 		t.Fatalf("prime: %v", err)
 	}
 
-	// Publish a newer snapshot revoking the key, then cross one poll boundary
-	// via the determinism seams: wait for armed, advance past interval, wait
-	// for cycle — no sleeps, no wall-clock deadline.
+	// Publish a newer snapshot revoking the key, then cross one poll boundary:
+	// wait for the poller to arm its tick, advance past the interval, wait for it
+	// to arm the next one — no sleeps, no wall-clock deadline.
 	origin.setRevocation(marshalRevocation(wbaAnchor, tp))
-	poll.crossOne(t, clk, 2*pollInterval)
+	poll.crossOne(2 * pollInterval)
 
 	if _, err := r.Resolve(ctxDir, tp); !errors.Is(err, resolvers.ErrKeyRevoked) {
 		t.Fatalf("running poller did not apply the revocation; got %v", err)

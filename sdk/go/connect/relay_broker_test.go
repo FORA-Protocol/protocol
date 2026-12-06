@@ -5,6 +5,7 @@ package connect_test
 
 import (
 	"context"
+	"crypto/ed25519"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -53,19 +54,21 @@ func (b *relayBroker) received() *forav1.TransactionRequest {
 }
 
 // signedOfferAt mints an offer issued by exchange, priced in currency, signed by
-// that Exchange's key, and hands it over as a VerifiedOffer the way a verifier
-// that resolved that key would.
+// that Exchange's key, and verifies it as a Verifier that resolved that key would.
 func signedOfferAt(t *testing.T, id, exchange, currency string) core.VerifiedOffer {
 	t.Helper()
 	priv := harness.Key(t, "exchange-key-"+exchange).Private
 	offer := sampleOffer(id)
 	offer.Exchange = exchange
-	offer.Pricing = &forav1.Pricing{Rate: "1.25", Currency: currency}
+	offer.Pricing = &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FLAT, Rate: "1.25", Currency: currency}
 	sigHex, err := helpers.SignOffer(priv, offer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	offer.Signature = sigHex
 	offer.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
-	return core.RejectedOffer{Offer: offer}.Unsafe()
+	keys := helpers.NewStaticKeyResolver(
+		map[string]ed25519.PublicKey{exchange: harness.Key(t, "exchange-key-"+exchange).Public},
+	)
+	return sortOne(t, keys, offer)
 }

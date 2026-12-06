@@ -110,3 +110,17 @@ func TestVerifyPresentedOffer_boundaryNowEqualsExpiry(t *testing.T) {
 		t.Errorf("now == expires_at must be valid (inclusive boundary): err = %v, want nil", err)
 	}
 }
+
+// A zero clock is the wall clock, never a verifier that skips freshness: an offer that
+// expired long ago is refused.
+func TestVerifyPresentedOffer_aZeroClockIsTheWallClock(t *testing.T) {
+	priv, pub := harness.Key(t, "helpers/TestVerifyPresentedOffer_zeroClock/1").Pair()
+	offer := sampleOffer() // ExpiresAt = 1700000300, long past
+	sig, _ := helpers.SignOffer(priv, offer)
+	offer.Signature = sig
+	offer.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
+
+	if err := helpers.VerifyPresentedOffer(offer, pub, time.Time{}); !errors.Is(err, helpers.ErrOfferExpired) {
+		t.Errorf("a zero now: err = %v, want ErrOfferExpired", err)
+	}
+}

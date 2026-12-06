@@ -25,7 +25,7 @@ import (
 // there is no parameter a configured origin could be passed as.
 //
 // Neither message carries an idempotency_key, so WithIdempotencyKey does nothing
-// here; the verbs take CallOptions for raw mode (WithRawBody) alone. That is the
+// here; the verbs take CallOptions as every verb does. That is the
 // contract's choice rather than an omission: registering again for the same agent
 // returns the same account handle, so a key would be ceremony rather than a
 // guarantee.
@@ -75,16 +75,16 @@ const clientErrorDomain = "fora.v1.Client"
 // A refused registration comes back as a non-OK call whose typed reason is
 // readable through ErrorDetailFrom as a RegistrationFailure.
 func (c *Client) Register(
-	ctx context.Context, req *forav1.RegisterRequest, opts ...CallOption,
+	ctx context.Context, req *forav1.RegisterRequest, _ ...CallOption,
 ) (*forav1.RegisterResponse, error) {
 	const op = "register"
 	prepare := func(sent *forav1.RegisterRequest) error {
 		return c.prepareRegistration(ctx, op, sent)
 	}
 	return sendRouted(ctx, c, routedCall[forav1.RegisterRequest, forav1.RegisterResponse]{
-		verb: newVerb(op, forav1connect.ExchangeServiceRegisterProcedure, prepare),
+		verb: newVerb(op, prepare),
 		send: forav1connect.ExchangeServiceClient.Register,
-	}, req, opts)
+	}, req)
 }
 
 // prepareRegistration stamps the client's copy of a registration, checks it, and
@@ -124,16 +124,16 @@ func (c *Client) prepareRegistration(ctx context.Context, op string, sent *forav
 // one wall-clock second still sign different bytes and a peer screening replays on
 // (key id, signature) accepts both.
 func (c *Client) GetAccountStatus(
-	ctx context.Context, req *forav1.GetAccountStatusRequest, opts ...CallOption,
+	ctx context.Context, req *forav1.GetAccountStatusRequest, _ ...CallOption,
 ) (*forav1.GetAccountStatusResponse, error) {
 	const op = "get account status"
 	prepare := func(sent *forav1.GetAccountStatusRequest) error {
 		return stampAddressed(op, &sent.Ver, sent.GetExchange())
 	}
 	return sendRouted(ctx, c, routedCall[forav1.GetAccountStatusRequest, forav1.GetAccountStatusResponse]{
-		verb: newVerb(op, forav1connect.ExchangeServiceGetAccountStatusProcedure, prepare),
+		verb: newVerb(op, prepare),
 		send: forav1connect.ExchangeServiceClient.GetAccountStatus,
-	}, req, opts)
+	}, req)
 }
 
 // applyRegistrationRequirements reads what the Exchange asks of a registration and

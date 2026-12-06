@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+**The Go SDK offers no way to relax a check, and holds limits no option can raise (SDK API
+breaking changes and behavior; no wire change).** The Go SDK drops what let a caller, or a
+test that shipped as a public symbol, turn a check off: the pre-signing hook and raw mode, the
+offer-verification mode and `RejectedOffer.Unsafe`, the validation switch (every client and
+every handler validates its messages), the verify gate (replaced by
+`connectserver.WithRequestKeyResolver`), the optional replay store (each handler constructor
+panics without one, and the store keeps a nonce until its signature expires), raw Connect
+options, the writers of the verified-signature context, the caller-supplied directory fetch of
+the offer-key cache, `RequireRevocation`, the poller hooks, `sdk/go/helperstest` and the
+deprecated scheme and port options. A verifier accepts a signature of at most 24 hours, at
+most the Exchange's published hop budget or 8, and created at most 300 seconds ahead,
+whatever its options say. A directory whose anchored `revocation_url` cannot be read fails
+closed with `revocation_unevaluated`. Every document read and every leg that signs is https
+alone, on a client the caller supplies as on one the SDK builds, and a base transport can no
+longer turn TLS verification off. `WithOfferKey` takes the Exchange it belongs to. The Go
+SDK's [changelog](https://github.com/FORA-Protocol/protocol/blob/main/sdk/go/CHANGELOG.md)
+lists each break and what to do instead; the Python and TypeScript SDKs follow, with the same
+reason tokens (`pop_lifetime`, `hop_budget`, `revocation_unevaluated`) and corpus rows, and
+`port_refused` and `unsigned_offer` leave the vocabulary. The TypeScript SDK keeps its built-in
+Fastly Compute support for Ed25519 verification through a bundled verifier it selects itself,
+in place of a verify function the caller passes.
+
 **The three SDKs' directory response signers take the signature window as one value (SDK API
 change; no wire change).** Go's `SignDirectoryResponse`, Python's `sign_directory_response` and
 TypeScript's `signDirectoryResponse` take a `DirectoryResponseWindow` of `created` and `expires`

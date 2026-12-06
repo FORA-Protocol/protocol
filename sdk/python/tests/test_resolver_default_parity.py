@@ -49,6 +49,7 @@ from wire.models import License
 from fora_sdk import refusal_reason
 from fora_sdk.resolvers import (
     WBAKeyResolver,
+    WBAKeyResolverOptions,
     WellKnownKeyResolver,
     read_license_document,
     read_revocation_list,
@@ -66,21 +67,22 @@ _LICENSE_DIGEST = load_json(GO_RESOLVERS_TESTDATA / "resolver-default-vectors.js
 ]
 
 
-def _license(base: str) -> None:
-    read_license_document(License(uri=f"{base}/license", uri_digest=_LICENSE_DIGEST))
-
-
-# The faces that read a URL given whole, called on base, which is scheme://host, as a
-# caller injecting nothing. The faces that build their URL from a host are the harness's
-# HOST_FACES; they read over https and are not given the scheme, which is
-# deprecated-option-vectors.json's subject.
-_URL_FACES: dict[str, Callable[[str], object]] = {
-    "wellknown_key_resolver": lambda base: WellKnownKeyResolver(
-        f"{base}/.well-known/fora.json"
+# The faces that read a URL given whole, called on base, which is scheme://host, with the
+# client a row injects (None for the face's own default). The faces that build their URL
+# from a host are the harness's HOST_FACES; they read over https.
+_URL_FACES: dict[str, Callable[[str, Any], object]] = {
+    "wellknown_key_resolver": lambda base, http: WellKnownKeyResolver(
+        f"{base}/.well-known/fora.json", http=http
     ).resolve("ex.v1"),
-    "revocation_list_reader": lambda base: read_revocation_list(f"{base}/revocation"),
-    "license_document_reader": _license,
-    "wba_key_resolver": lambda base: WBAKeyResolver().resolve("ex.v1", base),
+    "revocation_list_reader": lambda base, http: read_revocation_list(
+        f"{base}/revocation", http=http
+    ),
+    "license_document_reader": lambda base, http: read_license_document(
+        License(uri=f"{base}/license", uri_digest=_LICENSE_DIGEST), http=http
+    ),
+    "wba_key_resolver": lambda base, http: WBAKeyResolver(WBAKeyResolverOptions(http=http)).resolve(
+        "ex.v1", base
+    ),
 }
 
 
@@ -90,10 +92,8 @@ def _exercise(row: dict[str, Any], host: str, http: Any) -> None:
     face = row["face"]
     if face in HOST_FACES:
         HOST_FACES[face](host, **({} if http is None else {"http": http}))
-    elif http is None:
-        _URL_FACES[face](f"{row['scheme']}://{host}")
     else:
-        raise AssertionError(f"{face} takes no injected client in this replay")
+        _URL_FACES[face](f"{row['scheme']}://{host}", http)
 
 
 #: The face that contains every failure as None, so its refusal cannot be read here

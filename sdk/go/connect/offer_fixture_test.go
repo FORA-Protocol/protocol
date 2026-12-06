@@ -18,6 +18,7 @@ import (
 // exchange's genuine offer-signing key (good) and one signed by a foreign key
 // (doctored). The server returns both; the SDK Verifier must sort them.
 type offerFixture struct {
+	exchangeKey ed25519.PrivateKey
 	exchangePub ed25519.PublicKey
 	good        *forav1.Offer
 	doctored    *forav1.Offer
@@ -32,7 +33,7 @@ func newOfferFixture(t *testing.T) offerFixture {
 	attackerPriv := harness.Key(t, "attacker-offer-key").Private
 	good := signOffer(t, exPriv, sampleOffer("offer-good"))
 	doctored := signOffer(t, attackerPriv, sampleOffer("offer-doctored")) // wrong key
-	return offerFixture{exchangePub: exPub, good: good, doctored: doctored}
+	return offerFixture{exchangeKey: exPriv, exchangePub: exPub, good: good, doctored: doctored}
 }
 
 // signOffer signs o with priv, sets its signature and the algorithm, and returns
@@ -47,8 +48,16 @@ func signOffer(t *testing.T, priv ed25519.PrivateKey, o *forav1.Offer) *forav1.O
 	return o
 }
 
-// sampleOffer builds a minimal, valid Offer carrying a future expiry so it is not
-// rejected on freshness grounds.
+// modelessOffer is sampleOffer's offer with the pricing model left unset, which the
+// proto rules refuse (Pricing.model is not_in [0]).
+func modelessOffer() *forav1.Offer {
+	o := sampleOffer("offer-modeless")
+	o.Pricing.Model = forav1.PricingModel_PRICING_MODEL_UNSPECIFIED
+	return o
+}
+
+// sampleOffer builds a minimal Offer that passes the proto rules, carrying a future
+// expiry so it is not rejected on freshness grounds.
 func sampleOffer(id string) *forav1.Offer {
 	return &forav1.Offer{
 		OfferId: id,
@@ -57,6 +66,7 @@ func sampleOffer(id string) *forav1.Offer {
 		// empty would route every test around the production branch.
 		Exchange:  vectorio.ExchangeHost,
 		ExpiresAt: timestampProto(harness.Wall().Add(1 * time.Hour)),
-		Pricing:   &forav1.Pricing{Rate: "0.05", Currency: "USD"},
+		Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FLAT, Rate: "0.05", Currency: "USD"},
+		Terms:     []*forav1.LicenseTerm{{Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED}},
 	}
 }

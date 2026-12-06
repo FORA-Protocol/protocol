@@ -6,13 +6,13 @@ import (
 	"time"
 
 	connectrpc "connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/failure"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -40,16 +40,11 @@ type Client struct {
 	requirements RegistrationRequirementsReader
 	// fetcher is the content leg. It dials, so it lives one tier down.
 	fetcher *resolvers.ContentFetcher
-
-	// home is the leg and address a raw call to the home Exchange is sent to, and
-	// rawPool the offer-derived leg a routed raw call is sent over.
-	home    rawTarget
-	rawPool rawLeg
 }
 
 // resolvedConfig applies opts over the defaults every client shares.
 func resolvedConfig(opts ...ClientOption) clientConfig {
-	cfg := clientConfig{httpClient: &http.Client{}, mode: core.Strict}
+	cfg := clientConfig{httpClient: &http.Client{}}
 	for _, o := range opts {
 		o(&cfg)
 	}
@@ -62,7 +57,7 @@ func resolvedConfig(opts ...ClientOption) clientConfig {
 // a hostile or misconfigured peer can decompress an unbounded body into the
 // caller's memory. A FORA response for a realistic batch is small; the bound is
 // what stops a peer — including one an offer named — spending the caller's memory
-// on its behalf. Override it per client with WithClientOptions.
+// on its behalf. No option raises or removes it.
 const DefaultMaxRPCReadBytes = 1 << 20 // 1 MiB
 
 // plumbing assembles what every client face is built from: the signing HTTP
@@ -71,16 +66,16 @@ const DefaultMaxRPCReadBytes = 1 << 20 // 1 MiB
 // bound what they read.
 func plumbing(cfg clientConfig) (*http.Client, []connectrpc.ClientOption, core.Verifier) {
 	return signedHTTPClient(cfg, cfg.homeTransport()),
-		rpcOptions(cfg, cfg.validation == ValidationStrict),
-		core.NewVerifier(cfg.mode, cfg.resolveOfferResolver(), time.Now)
+		rpcOptions(cfg),
+		core.NewVerifier(cfg.resolveOfferResolver(), time.Now)
 }
 
 // NewClient builds a Client against baseURL — the agent's HOME Exchange, the one
 // its account lives on. The sign face is composed onto the HTTP client's
 // transport BEFORE the Connect client is built (Content-Digest needs the
-// marshaled body bytes), then the cross-cutting interceptors are wired in the
-// ADR order: sign(RoundTripper) · request-id · validate · (app extras). Offer
-// verification is Strict by default.
+// marshaled body bytes), then the cross-cutting interceptors are wired outermost
+// first: request-id · (app extras) · validate, with sign as the RoundTripper under
+// them. Every offer is verified and every message validated.
 //
 // Discovery and purchase go to baseURL. A usage report or a dispute does NOT:
 // those reach the Exchange that issued the offer, resolved per call from that
@@ -94,8 +89,6 @@ func NewClient(baseURL string, opts ...ClientOption) *Client {
 		rpc:      forav1connect.NewExchangeServiceClient(httpClient, baseURL, connectOpts...),
 		verifier: verifier,
 		cfg:      cfg,
-		home:     newHomeTarget(cfg, httpClient, baseURL),
-		rawPool:  newRawLeg(cfg, pooled),
 		// A SECOND signing client for the offer-derived leg, over the guarded
 		// transport unless WithPeerTransport supplied one: the caller names a domain, the manifest it serves names an
 		// endpoint, and a signed call then goes there. Without the guard one hop
@@ -114,19 +107,15 @@ func NewClient(baseURL string, opts ...ClientOption) *Client {
 
 // signedHTTPClient returns an *http.Client whose transport is the SDK signing
 // RoundTripper wrapping base (preserving a custom proxy/mTLS transport
-// underneath). Redirects are refused: a FORA RPC has no legitimate reason to be
+// underneath), with the https check between them: a signature never goes out over
+// plaintext, whichever transport carries it and whichever address the leg dials.
+// Redirects are refused: a FORA RPC has no legitimate reason to be
 // redirected, and following one would re-sign the caller's request for a target
 // the peer chose — which would also move the destination after the endpoint check
 // had run.
 func signedHTTPClient(cfg clientConfig, base http.RoundTripper) *http.Client {
 	signed := *cfg.httpClient
-	transport := core.NewSigningTransport(cfg.signer, base, signingOptions(cfg)...)
-	// The hook sits immediately in front of the signer, so the bytes it returns are
-	// the bytes signed, and behind the answer recorder, which must see the response
-	// whatever the hook did.
-	if cfg.beforeSign != nil {
-		transport = beforeSignTransport{hook: cfg.beforeSign, next: transport}
-	}
+	transport := core.NewSigningTransport(cfg.signer, peerleg.RequireHTTPS(base), signingOptions(cfg)...)
 	signed.Transport = answerRecorder{next: transport}
 	signed.CheckRedirect = refuseRPCRedirect
 	return &signed
@@ -182,35 +171,36 @@ func offerDerivedClient(cfg clientConfig, base http.RoundTripper) *http.Client {
 }
 
 // rpcOptions assembles the Connect options of a client leg. Sign is NOT among the
-// interceptors — it is the RoundTripper. The caller's options come last so an
-// application can tighten (or widen) a default the SDK chose.
-func rpcOptions(cfg clientConfig, validateRequests bool) []connectrpc.ClientOption {
-	return append([]connectrpc.ClientOption{
-		connectrpc.WithInterceptors(interceptorStack(cfg, validateRequests)...),
+// interceptors — it is the RoundTripper.
+func rpcOptions(cfg clientConfig) []connectrpc.ClientOption {
+	return []connectrpc.ClientOption{
+		connectrpc.WithInterceptors(interceptorStack(cfg)...),
 		connectrpc.WithReadMaxBytes(DefaultMaxRPCReadBytes),
-	}, cfg.connectOpts...)
+	}
 }
 
-// interceptorStack is the cross-cutting stack every client is built with (request-id ·
-// validate · app extras), optionally without the validate interceptor, which is
-// left out too if the shared validator fails to build. A raw call leaves it out: its request is caller bytes,
-// not a message to validate, and the answer still passes strict decoding.
+// interceptorStack is the cross-cutting stack every client is built with, outermost
+// first: answer · request-id · app extras · strict · validate. Validate is INNERMOST,
+// so it checks the request as it will be signed, after anything an application
+// interceptor did to it, and strict decoding sits with it for the answer.
 //
 // answerInterceptor is OUTERMOST so it observes the failure every inner layer
-// produced; strictInterceptor sits inside it, so a refused OK answer is never
-// mistaken for one the peer refused.
-func interceptorStack(cfg clientConfig, validateRequests bool) []connectrpc.Interceptor {
+// produced.
+//
+// It panics when the shared validator cannot be built, as the server face does: the
+// validator comes from the descriptor compiled into the binary, so a failure is a
+// broken build, and a client that sent unvalidated messages instead would be wrong.
+func interceptorStack(cfg clientConfig) []connectrpc.Interceptor {
 	out := []connectrpc.Interceptor{answerInterceptor, newRequestIDInterceptor(cfg.requestID)}
+	out = append(out, cfg.extra...)
 	if cfg.strictDecoding {
 		out = append(out, strictInterceptor)
 	}
-	if validateRequests {
-		if v, err := NewValidateInterceptor(); err == nil {
-			out = append(out, v)
-		}
+	v, err := NewValidateInterceptor()
+	if err != nil {
+		panic("connect: the validator could not be built: " + err.Error())
 	}
-	out = append(out, cfg.extra...)
-	return out
+	return append(out, localValidation(v))
 }
 
 // Discover issues DiscoverResources and returns one group per requested URI,
@@ -236,31 +226,23 @@ func interceptorStack(cfg clientConfig, validateRequests bool) []connectrpc.Inte
 // purpose — the point of the field is to state whom the SENDER meant, and a
 // value the transport filled in from the address it was already dialling would
 // restate the dial target instead of checking it.
-//
-// WithRawBody sends caller bytes instead; the answer's offers are still verified.
 func (c *Client) Discover(
 	ctx context.Context,
 	query *forav1.ResourceQuery,
-	opts ...CallOption,
+	_ ...CallOption,
 ) (core.DiscoveryResult, error) {
 	const op = "discover"
 	sent := &forav1.ResourceQuery{}
-	// The flat fallback attributes its offers to the query's only URI, which on a
-	// raw call is read off the body when it decodes as a query.
-	if cc := resolveCall(opts); cc.rawSet {
-		_ = proto.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(cc.rawBody, sent)
-	}
 	call := configuredCall[forav1.ResourceQuery, forav1.ResourceResponse]{
-		verb: newVerb(op, forav1connect.ExchangeServiceDiscoverResourcesProcedure, func(m *forav1.ResourceQuery) error {
+		verb: newVerb(op, func(m *forav1.ResourceQuery) error {
 			stampDiscovery(&m.Ver, &m.Requester, c.cfg.requester)
 			sent = m
 			return nil
 		}),
-		to:   c.home,
 		send: c.rpc.DiscoverResources,
 	}
 	call.noun = "query"
-	msg, err := sendConfigured(ctx, call, query, opts)
+	msg, err := sendConfigured(ctx, call, query)
 	if err != nil {
 		return core.DiscoveryResult{}, err
 	}
@@ -313,9 +295,8 @@ func (c *Client) discoveredGroups(
 	return []core.OfferGroupResult{{URI: uri, Result: c.verifier.Sort(ctx, flat)}}
 }
 
-// CallOption tunes a single call: the idempotency key of a state-mutating call,
-// and raw mode. Every verb takes
-// them; an option that does not apply to a verb is inert there.
+// CallOption tunes a single call: the idempotency key of a state-mutating call.
+// Every verb takes them; an option that does not apply to a verb is inert there.
 type CallOption func(*callConfig)
 
 // ExecuteOption is the original name for CallOption, kept because the option set
@@ -325,9 +306,6 @@ type ExecuteOption = CallOption
 
 type callConfig struct {
 	idempotencyKey string
-	// rawBody, when rawSet, replaces the request the verb would build (WithRawBody).
-	rawBody []byte
-	rawSet  bool
 }
 
 // resolveCall applies a call's options.
@@ -410,7 +388,7 @@ func (c *Client) executeDirect(
 	offers []core.VerifiedOffer,
 	opts []CallOption,
 ) (*forav1.TransactionResponse, error) {
-	return buy(ctx, c.home, forav1connect.ExchangeServiceExecuteTransactionProcedure, purchase{
+	return buy(ctx, purchase{
 		op: op, signer: c.cfg.signer, requester: c.cfg.requester, offers: offers,
 		admit: requireOneExchange, opts: opts,
 	}, c.rpc.ExecuteTransaction)

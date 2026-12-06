@@ -19,7 +19,6 @@ import (
 	"crypto/x509"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
@@ -41,23 +40,15 @@ func NewGuardedClient() *http.Client { return guardedClient(nil) }
 // error that names the empty pool, before any dial.
 func NewGuardedClientWithRootCAs(pool *x509.CertPool) *http.Client { return guardedClient(pool) }
 
-// NewGuardedClientFromEnv returns NewGuardedClient(). It reads nothing from the
-// environment.
-//
-// Deprecated: use NewGuardedClient. NewGuardedClientFromEnv is removed in 2.0.
-func NewGuardedClientFromEnv() *http.Client {
-	return NewGuardedClient()
-}
-
 // The reason tokens of the refusals the address check, the request build, the redirect
-// policy and the deprecated port option report (sdk/parity/reasons.json);
+// policy and the revocation check report (sdk/parity/reasons.json);
 // helpers.RefusalReason reads them from an error chain. The scheme check's token,
 // scheme_refused, is peerleg.ReasonSchemeRefused, with the check and its refusal.
 const (
-	reasonAddressRefused  = "address_refused"
-	reasonPortRefused     = "port_refused"
-	reasonMalformedURL    = "malformed_url"
-	reasonRedirectRefused = "redirect_refused"
+	reasonAddressRefused        = "address_refused"
+	reasonMalformedURL          = "malformed_url"
+	reasonRedirectRefused       = "redirect_refused"
+	reasonRevocationUnevaluated = "revocation_unevaluated"
 )
 
 // malformedURL is the one refusal of a URL that does not form a request (its authority
@@ -76,23 +67,6 @@ func addressRefusal(host string) error {
 	return &helpers.RefusalError{
 		Reason: reasonAddressRefused,
 		Err:    fmt.Errorf("resolvers: refusing to dial %q (SSRF guard)", host),
-	}
-}
-
-// refuseSchemeOption is the refusal for a deprecated scheme option that names a
-// scheme other than https, token scheme_refused (peerleg.ReasonSchemeRefused, the
-// scheme check's own), so a value that once reached a plaintext peer is refused before
-// anything is dialed, whatever client was injected. Its message names the option,
-// since no dial and no guard is involved. An empty
-// option means https and is not refused. Each face wraps it in the sentinel its
-// callers classify (ErrDirectoryUnavailable, ErrNoEndpoint, ErrExchangeNotPermitted).
-func refuseSchemeOption(scheme string) error {
-	if scheme == "" || peerleg.Allows(scheme) {
-		return nil
-	}
-	return &helpers.RefusalError{
-		Reason: peerleg.ReasonSchemeRefused,
-		Err:    fmt.Errorf("the scheme option %q is refused; the SDK dials https only", scheme),
 	}
 }
 
@@ -137,33 +111,22 @@ func redirectRefusal(why string) error {
 	return &helpers.RefusalError{Reason: reasonRedirectRefused, Err: fmt.Errorf("resolvers: refusing %s", why)}
 }
 
-// checkRedirectHop is the redirect policy the guarded client and SSRFCheckRedirect share,
-// with allows the scheme decision each applies: the depth cap (redirectChainRefused), a
-// target carrying credentials, then the target's scheme, refused when allows refuses it or
-// when the hop steps down from https to plaintext http (an on-path party could then answer
-// for the origin). The target's ADDRESS is re-pinned by the guarded dialer when the hop is
-// dialed.
-func checkRedirectHop(req *http.Request, via []*http.Request, allows func(string) bool) error {
+// checkRedirectHop is the redirect policy of the guarded client, SSRFCheckRedirect and
+// every document read: the depth cap (redirectChainRefused), a target carrying
+// credentials, then https for the target and for every request before it, so no hop
+// leaves or comes from plaintext. The target's ADDRESS is re-pinned by the guarded
+// dialer when the hop is dialled.
+func checkRedirectHop(req *http.Request, via []*http.Request) error {
 	if redirectChainRefused(len(via)) {
 		return redirectRefusal(fmt.Sprintf("more than %d redirects", maxWBARedirects))
 	}
 	if req.URL.User != nil {
 		return redirectRefusal("a redirect carrying credentials")
 	}
-	if !allows(req.URL.Scheme) || stepsDown(req, via) {
-		return fmt.Errorf("resolvers: refusing redirect: %w", peerleg.SchemeRefusal(req.URL.Scheme))
+	for _, hop := range append([]*http.Request{req}, via...) {
+		if !peerleg.Allows(hop.URL.Scheme) {
+			return fmt.Errorf("resolvers: refusing redirect: %w", peerleg.SchemeRefusal(hop.URL.Scheme))
+		}
 	}
 	return nil
-}
-
-// stepsDown reports whether the hop to req leaves https for plaintext http.
-func stepsDown(req *http.Request, via []*http.Request) bool {
-	return len(via) > 0 && strings.EqualFold(via[len(via)-1].URL.Scheme, "https") &&
-		strings.EqualFold(req.URL.Scheme, "http")
-}
-
-// schemeCheckRedirect is the guarded client's CheckRedirect: checkRedirectHop under the
-// https-only scheme check.
-func schemeCheckRedirect(req *http.Request, via []*http.Request) error {
-	return checkRedirectHop(req, via, peerleg.Allows)
 }

@@ -47,7 +47,7 @@ func (e *echoExchange) DiscoverResources(
 	e.hits++
 	e.verified = append(e.verified, *helpers.FromContext(ctx))
 	e.mu.Unlock()
-	return connectrpc.NewResponse(&forav1.ResourceResponse{}), nil
+	return stack.Discovery(), nil
 }
 
 // verifiedCalls is the verified signature of each business call so far, in order.

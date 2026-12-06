@@ -63,13 +63,13 @@ func (c *Client) ReportUsage(
 ) (*forav1.UsageReportResponse, error) {
 	const op = "report usage"
 	call := routedCall[forav1.UsageReport, forav1.UsageReportResponse]{
-		verb: newVerb(op, forav1connect.ExchangeServiceReportUsageProcedure, func(sent *forav1.UsageReport) error {
+		verb: newVerb(op, func(sent *forav1.UsageReport) error {
 			return stampEnvelope(&sent.Ver, &sent.IdempotencyKey, opts)
 		}),
 		send: forav1connect.ExchangeServiceClient.ReportUsage,
 	}
 	call.noun = "report"
-	return sendRouted(ctx, c, call, report, opts)
+	return sendRouted(ctx, c, call, report)
 }
 
 // Dispute files a dispute with the Exchange that issued the offer, over the same
@@ -94,12 +94,12 @@ func (c *Client) Dispute(
 ) (*forav1.DisputeResponse, error) {
 	const op = "dispute"
 	call := routedCall[forav1.DisputeRequest, forav1.DisputeResponse]{
-		verb: newVerb(op, forav1connect.ExchangeServiceDisputeTransactionProcedure, func(sent *forav1.DisputeRequest) error {
+		verb: newVerb(op, func(sent *forav1.DisputeRequest) error {
 			return stampEnvelope(&sent.Ver, &sent.IdempotencyKey, opts)
 		}),
 		send: forav1connect.ExchangeServiceClient.DisputeTransaction,
 	}
-	return sendRouted(ctx, c, call, req, opts)
+	return sendRouted(ctx, c, call, req)
 }
 
 // Fetch retrieves the content a signed delivery URL names, presenting proof of

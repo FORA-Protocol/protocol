@@ -28,6 +28,8 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -46,7 +48,7 @@ type offerExchange struct {
 func (o *offerExchange) DiscoverResources(
 	_ context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
-	return connectrpc.NewResponse(&forav1.ResourceResponse{Offers: []*forav1.Offer{o.offer}}), nil
+	return stack.Discovery(o.offer), nil
 }
 
 func (o *offerExchange) ExecuteTransaction(
@@ -69,7 +71,7 @@ func TestServerVerify_RejectsReplayViaInjectedStore(t *testing.T) {
 	f := newServerFixture(t)
 	srv := f.serve(t, alwaysReplayStore{}) // every nonce is a replay
 
-	_, err := f.client(srv).Discover(context.Background(), &forav1.ResourceQuery{})
+	_, err := f.client(srv).Discover(context.Background(), stack.ValidQuery())
 	if err == nil {
 		t.Fatal("a replayed request must be rejected by the verify face")
 	}
@@ -99,12 +101,12 @@ func TestServerVerify_ReExecuteWithSameKeyAndWindowPassesGate(t *testing.T) {
 
 	client := f.client(srv,
 		foraconnect.WithSignWindow(core.ClockWindow(func() time.Time { return now }, 5*time.Minute)),
-		foraconnect.WithOfferKey(off.exchangePub),
+		foraconnect.WithOfferKey(vectorio.ExchangeHost, off.exchangePub),
 		// A purchase carries a detached acceptance covering the requester, so a
 		// client that has not been told who it is cannot buy.
 		foraconnect.WithRequester(harness.Requester()),
 	)
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
+	res, err := client.Discover(context.Background(), stack.ValidQuery())
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
@@ -138,7 +140,7 @@ func TestServerVerify_RequestIDStampedOnRejectPath(t *testing.T) {
 	f := newServerFixture(t)
 	srv := f.serve(t, alwaysReplayStore{})
 
-	_, err := f.client(srv).Discover(context.Background(), &forav1.ResourceQuery{})
+	_, err := f.client(srv).Discover(context.Background(), stack.ValidQuery())
 	if err == nil {
 		t.Fatal("replay must be rejected")
 	}
@@ -168,8 +170,10 @@ func signedOffer(t *testing.T) serverOffer {
 	exPriv, exPub := harness.Key(t, "server-verify-exchange").Pair()
 	o := &forav1.Offer{
 		OfferId:   "offer-1",
+		Exchange:  vectorio.ExchangeHost,
 		ExpiresAt: timestamppb.New(harness.Wall().Add(time.Hour)),
-		Pricing:   &forav1.Pricing{Rate: "0.05", Currency: "USD"},
+		Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FLAT, Rate: "0.05", Currency: "USD"},
+		Terms:     []*forav1.LicenseTerm{{Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED}},
 	}
 	sig, err := helpers.SignOffer(exPriv, o)
 	if err != nil {

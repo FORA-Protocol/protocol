@@ -4,10 +4,14 @@ package connect_test
 // which refusal it reports.
 
 import (
+	"crypto/ed25519"
 	"errors"
 	"regexp"
 	"strconv"
 	"testing"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
@@ -81,18 +85,30 @@ func purchaseClientOptions(sig signingFixture, c purchaseRefusalCase) []foraconn
 	return opts
 }
 
-// purchaseVerifiedOffers mints each item through the public escape, the way an
-// application holding an unverified offer would; a null item is the zero value.
-func purchaseVerifiedOffers(items []*purchaseOffer) []core.VerifiedOffer {
+// purchaseOfferExpiry is when the offers of a row expire: far enough ahead that no run
+// finds one stale, and fixed so the signature the row records never changes.
+var purchaseOfferExpiry = time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// purchaseVerifiedOffers signs each item with the fixed key of its exchange, verifies it
+// as a Verifier does, records the signature on the item, and returns what the verifier
+// accepted; a null item is the zero value.
+func purchaseVerifiedOffers(t *testing.T, items []*purchaseOffer) []core.VerifiedOffer {
+	t.Helper()
 	offers := make([]core.VerifiedOffer, 0, len(items))
 	for _, item := range items {
 		if item == nil {
 			offers = append(offers, core.VerifiedOffer{})
 			continue
 		}
-		offers = append(offers, core.RejectedOffer{Offer: &forav1.Offer{
-			OfferId: item.OfferID, Exchange: item.Exchange, Signature: item.Signature,
-		}}.Unsafe())
+		key := harness.Key(t, "purchase-refusal-"+item.Exchange)
+		offer := signOffer(t, key.Private, &forav1.Offer{
+			OfferId: item.OfferID, Exchange: item.Exchange,
+			ExpiresAt: timestamppb.New(purchaseOfferExpiry),
+			Pricing:   &forav1.Pricing{Rate: "0.05", Currency: "USD"},
+		})
+		item.Signature = offer.GetSignature()
+		keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{item.Exchange: key.Public})
+		offers = append(offers, sortOne(t, keys, offer))
 	}
 	return offers
 }

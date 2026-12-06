@@ -1,19 +1,22 @@
 package resolvers
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 )
 
-// directoryBase normalizes a Signature-Agent value (bare host, host:port, or
-// full URL) into a scheme://host base and its host key.
+// directoryBase normalizes a directory reference, a bare host (with an optional
+// port) or an https origin, into an https://host base and its host key.
 //
-// A key directory must be something this resolver FETCHES, so the scheme has to
-// be one this resolver can fetch over. That is enforced ONCE, on the parsed URL,
+// A key directory is fetched over https alone, so any other scheme is refused with
+// scheme_refused. That is enforced ONCE, on the parsed URL,
 // rather than per syntactic form: a value may arrive with an authority
 // ("data://x", "ftp://x") or as an opaque URI ("data:{…}"), and a guard that saw
 // only one of those shapes would let the other through to fail later as a
@@ -27,7 +30,7 @@ import (
 // keys. The draft does substitute a boundary there — a certificate chain (x5c
 // validated to a CA via the AIA URI) — but this SDK implements no part of that,
 // so accepting data: would authenticate nothing.
-func (r *WBAKeyResolver) directoryBase(ref string) (base, host string, err error) {
+func directoryBase(ref string) (base, host string, err error) {
 	if !strings.Contains(ref, "://") {
 		if err := requireHostForm(ref); err != nil {
 			return "", "", err
@@ -40,19 +43,22 @@ func (r *WBAKeyResolver) directoryBase(ref string) (base, host string, err error
 		// surface whatever url.Parse happened to complain about — for the spec's
 		// dictionary form that is `invalid port ":application"`, which names a port
 		// nobody wrote and hides that the value was never a directory reference.
-		return "", "", fmt.Errorf("is not a directory reference: %w", err)
+		return "", "", malformedURL(fmt.Errorf("is not a directory reference: %w", err))
 	}
-	// Reference-level policy, independent of whose transport does the fetching: a
-	// directory must be named by something fetchable at all. Whether plaintext
-	// http is then permitted is a TRANSPORT decision and lives on the client — see
-	// NewGuardedClient. Reusing the predicate rather than re-deriving the
-	// verdict is the point: a second, differently-shaped rule here would be a
-	// place for the two to disagree.
-	if !allowedScheme(u.Scheme) {
-		return "", "", fmt.Errorf("%q directory is not fetchable; only http(s) directories are accepted", u.Scheme)
+	if !peerleg.Allows(u.Scheme) {
+		return "", "", fmt.Errorf("a key directory is fetched over https only: %w", peerleg.SchemeRefusal(u.Scheme))
 	}
+	if err := checkDirectoryURL(u, ref); err != nil {
+		return "", "", err
+	}
+	return "https://" + u.Host, u.Host, nil
+}
+
+// checkDirectoryURL refuses a parsed directory reference that names no host, carries
+// credentials or a path, query or fragment, or has a Host no host-port split reproduces.
+func checkDirectoryURL(u *url.URL, ref string) error {
 	if u.Host == "" {
-		return "", "", fmt.Errorf("no host in %q", ref)
+		return fmt.Errorf("no host in %q", ref)
 	}
 	// A reference that survives parsing can still carry a Host no host-port split
 	// reproduces — "data:" prefixed becomes "https://data:", whose Host keeps a
@@ -63,12 +69,15 @@ func (r *WBAKeyResolver) directoryBase(ref string) (base, host string, err error
 	// them — and url.Parse drops them silently from Host, so accepting the value
 	// would mean fetching a different URL than the caller wrote.
 	if u.User != nil {
-		return "", "", fmt.Errorf("directory reference carries credentials")
+		return fmt.Errorf("directory reference carries credentials")
 	}
 	if err := wellFormedHost(u); err != nil {
-		return "", "", err
+		return err
 	}
-	return u.Scheme + "://" + u.Host, u.Host, nil
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("a directory reference is an origin or a bare host, without a path, query or fragment")
+	}
+	return nil
 }
 
 // wellFormedHost reports whether u.Host is an addressable host[:port] rather than
@@ -180,7 +189,7 @@ func requireHostForm(ref string) error {
 	if opaque == "" || startsWithPort(opaque) {
 		return nil // host:port — the port's range is judged on the parsed URL
 	}
-	return fmt.Errorf("carries an inline %q URI; only fetchable http(s) directories are accepted", u.Scheme)
+	return fmt.Errorf("carries an inline %q URI; only fetchable https directories are accepted", u.Scheme)
 }
 
 // startsWithPort reports whether the text of opaque before its first "/" is all digits.

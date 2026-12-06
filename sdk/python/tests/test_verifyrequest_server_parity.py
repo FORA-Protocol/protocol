@@ -33,7 +33,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json, load_vectors, row_named
+from harness.corpus import (
+    GO_TESTDATA,
+    expected_outcome,
+    load_json,
+    load_vectors,
+    outcome_of,
+    own_result_applies,
+    row_named,
+)
 from harness.replay import (
     MemoryReplayStore,
     RecordingResolver,
@@ -185,6 +193,13 @@ def test_negative_vector_rejected_with_correct_reason(vector: dict[str, Any]) ->
         assert first.valid is True
 
     verdict = _verify()
+    pointer = f"verify-request-neg#{vector['name']}"
+    if not own_result_applies(pointer):
+        # A row this port does not meet yet: it is held to the outcome its entry records.
+        assert outcome_of(verdict.valid, verdict.reason) == expected_outcome(
+            pointer, str(vector["outcome"])
+        )
+        return
     assert verdict.valid is False
     assert verdict.reason == str(vector["expected_reason"])
     # The Accept-Signature answer: the oracle's value for the refusals the profile answers

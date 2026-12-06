@@ -1669,6 +1669,12 @@ non-2xx surfaces as a status rather than a crash) is covered behaviorally per la
 
 > **Superseded in part.** The `SKIP_SSRF` / `ALLOW_INSECURE` opt-out this section names
 > is removed from all three SDKs; see "The SSRF guard has no switch".
+>
+> **Superseded in part — the fixed address is dialled plain, and nothing else is.** The
+> well-known key resolver's default client dials the host and port of the URL its
+> operator configured with no address guard, over https alone. A redirect to another
+> host or port, which the server chose, is dialled through the guard. See "The SDKs
+> offer no way to relax a check".
 
 The rule behind the sentence above, stated because the ports mirrored the options struct
 that carries it without carrying the rule itself.
@@ -2795,6 +2801,11 @@ anything is dialed. `NewGuardedClientFromEnv` and `guardedFetchFromEnv` are rena
 `NewGuardedClient` and `createGuardedFetch`. The old names stay as deprecated aliases through
 1.x and go in 2.0.
 
+> **Superseded in part — the deprecated options are removed from Go.** `NewGuardedClientFromEnv`,
+> the `Scheme` options and the port argument of the offer-directory fetch are gone from the Go
+> SDK, and the `deprecated-option` corpus with them; a URL a reader builds is always https. The
+> Python and TypeScript SDKs follow. See "The SDKs offer no way to relax a check".
+
 ## The hop cap counts signatures; max_hops waits for multi-hop Broker discovery
 
 Under the forwarding chain both caps bounded the chain's depth: each party that passed a
@@ -3270,6 +3281,11 @@ shape this file already rules out for the SSRF guard ("An option that could sile
 the guard is exactly how a security property becomes advisory"), and the reasoning carries
 over unchanged.
 
+> **Superseded in part.** Go's twins moved from `sdk/go/helperstest` to the internal harness
+> package `sdk/go/internal/harness/stack`, which nothing outside the module can import, so
+> Go no longer ships the signer. The pre-signing hook and raw mode this section names are
+> removed. See "The SDKs offer no way to relax a check".
+
 **Not a client seam either.** The pre-signing hook and raw mode shape the message a
 conforming signer then signs. Neither makes the SDK produce a signature the protocol says a
 signer refuses to make. An artifact a conforming party must refuse to produce is a different
@@ -3522,3 +3538,102 @@ The site publishes the file at `/schemas/music/v1/`, and the Go module embeds it
 `schemas`. The offer schema's `$id`, `https://fora-protocol.org/schemas/music/v1/music-v1.schema.json`,
 names the same directory, but that URL answers 404: the offer schema exists only as the code
 block on the profile page, not as a file the route can serve.
+
+## The SDKs offer no way to relax a check
+
+An SDK's job is to refuse what the protocol refuses. A review of all three found places
+where a caller, or a test that shipped as a public symbol, could turn a check off, and where
+a caller's own HTTP client escaped checks that are not about the network. Two invariants
+state what was wrong:
+
+- **I1.** The SDK offers no way to relax any check.
+- **I2.** A caller may supply its own HTTP client. Then only the transport guard is the
+  caller's: the address check and TLS trust. Every protocol-level check still runs.
+
+Go is the oracle, so the Go SDK moved first, and the ports follow it. This section records
+what Go does, with the reason, and the decisions the ports copy.
+
+**Removed.** The pre-signing hook and raw mode: both alter a message after the SDK's checks
+ran, so a caller who needs an unsigned header adds it in its own transport below the signer,
+and a deliberately bad message goes through the L1 signing transport. The offer-verification
+mode (`Strict`, `Off`) and `RejectedOffer.Unsafe`: a `VerifiedOffer` comes only from a
+`Verifier`, whose constructor is `NewVerifier(resolver, now)`. The validation switch: every
+client and every server handler validates requests and answers, and a client that refuses its
+own message reports it as `CallMalformed`. The verify gate: replaced by
+`WithRequestKeyResolver`, where the application chooses only where a request's keys come from
+and every `/fora.` request is still verified. `WithClientOptions` and `WithHandlerOptions`: a
+raw `WithReadMaxBytes(0)` removed the read cap; the emit-unpopulated codec stays as its own
+typed option. The optional replay store: every handler constructor panics without one. The
+caller-supplied directory fetch: `CachedOfferKeyResolver` reads the directory itself, with the
+checks a directory has, and screens it against that exchange's own revocation list. The
+writers of the verified-signature context: they live in an internal package only the verify
+face can import. The poll hooks of the revocation poller, and the deprecated scheme and port
+options.
+
+**Limits no option relaxes.** A caller can tighten each of these and cannot relax it: a
+signature's lifetime is at most 24 hours (`MaxAcceptedSignatureLifetime`; Web Bot Auth signers
+may choose a longer window than FORA's own five minutes, and the draft allows up to 24
+hours, so 24 hours keeps that interop); the number of signatures on a request is at most the
+Exchange's published `max_intermediary_hops`, or 8 when it sets none; a signature may be
+created at most 300 seconds ahead of the verifier's clock. A zero clock is the wall clock, so
+a verifier never skips freshness for want of one. A delivery proof's window is held to the same 24
+hours (`pop_lifetime`). A directory response signature has its own, longer windows and is not
+held to it. The replay store is told to keep a nonce until its signature expires (expires
+plus one second, because the expiry is inclusive, minus now, and at least one second); a fixed
+five minutes let a signature that lives longer be replayed once the store forgot it.
+
+**Revocation is always screened.** A directory that sets a `revocation_url` on its own host
+makes the resolver fail closed with `revocation_unevaluated` until the list has been read. A
+`revocation_url` on another host names no channel (the protocol says a list named anywhere
+else revokes nothing), so it neither revokes nor blocks. The offer-key cache reads each
+exchange's own list and clamps its TTL to five minutes, so the answer a key was selected
+under is never older.
+
+**https everywhere a document is read or a signature is sent.** A document read requires
+https on the first URL and on every hop, caps the hops at five and refuses credentials in a
+target, on a client the caller supplied as on one the SDK built (the address check stays the
+caller's). A directory reference is an https origin or a bare host. Every leg that signs, the
+home Exchange, the Broker, a catalog and the operator plane, refuses a plaintext address:
+the address stays the operator's, but a signature never goes out over plaintext. An internal
+`http://` Exchange or admin listener stops working, and the way to run one is to terminate TLS
+in front of it. The well-known key resolver dials its configured origin with no address
+guard and a redirect off that origin through the guard. Settings of a base transport that
+would turn TLS verification off (`InsecureSkipVerify`, `ServerName`, a key log, a clock, a
+minimum below TLS 1.2) are reset on every transport the SDK builds over a caller's base;
+client certificates and root sets are kept.
+
+**Application interceptors run outside validation.** The stack is request-id, then the
+application's interceptors, then strict decoding, then validation, so what an interceptor
+does to a request is validated before it is signed.
+
+**Not changed, and why.** The key, endpoint and registration-requirements resolvers stay
+replaceable: they are trust inputs, and the endpoint rule re-runs on every answer. Strict
+decoding stays off by default, because the protocol is additive and strict only tightens.
+`ContentFetchOptions.dispatcher` is the documented own-client seam. The L1 verifiers
+(`helpers.VerifyRequest`, `VerifyAgentBinding`) stay pure and keep no state: the replay check
+belongs to the faces that hold a store.
+
+**The Ed25519 verify hook, and Fastly.** TypeScript and Python let a caller replace the
+Ed25519 verify function, for a runtime without WebCrypto Ed25519. A function that returns true
+disables every signature check, so the hook goes in both. Python verifies with `cryptography`.
+TypeScript keeps built-in support for the Fastly Compute runtime, which has no Ed25519 in
+`crypto.subtle`, through a closed path:
+
+- Verification is one internal function over raw bytes, `verifyEd25519(publicKey, signature,
+  message)`, with the 32-byte public key as `Uint8Array`, never a `CryptoKey`. Every public
+  verifier calls it and no public type, option or parameter names it. The functions that took
+  a `CryptoKey` from a caller's key resolver (the signed-URL verifier's `resolveKey`) take raw
+  key bytes instead.
+- It uses `crypto.subtle` when the runtime supports Ed25519 there, and otherwise a verifier
+  bundled with the package: `@noble/curves`' `ed25519.verify` with `zip215: false` (RFC 8032
+  strict), a dependency pinned to an exact version in `sdk/ts/package.json`.
+- The backend is chosen once per process by a probe that takes no input from the caller: it
+  imports a fixed public key with `crypto.subtle.importKey("raw", ..., "Ed25519")`. Only a
+  `NotSupportedError` selects the bundled verifier; any other failure is a refusal. No option,
+  parameter, environment variable or global other than `crypto.subtle` is read.
+- Tests: the offer, signed-URL, delivery-proof, request and directory-response corpora run in
+  `tests/edge-fastly-globals.test.ts`'s sandbox, which hides Ed25519 from `crypto.subtle`, and
+  must give the verdicts and refusal tokens they give on WebCrypto, byte for byte; a guard
+  test fails on an exported symbol whose type takes a function that verifies a signature. Signing
+  primitives, which are custody, stay injectable.
+

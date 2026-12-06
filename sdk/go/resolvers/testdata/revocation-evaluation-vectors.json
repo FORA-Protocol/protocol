@@ -1,0 +1,61 @@
+{
+  "note": "Whether a resolver hands out the key a directory lists, for a directory that sets no revocation_url, one on its own host (anchored) or one on another host (unanchored), and a list that is served or unreadable. An anchored list that cannot be read leaves revocation unevaluated and the resolver refuses with revocation_unevaluated; an unanchored one names no channel.",
+  "vectors": [
+    {
+      "name": "wba_key_resolver/none/served",
+      "face": "wba_key_resolver",
+      "revocation_url": "none",
+      "list": "served",
+      "outcome": "accepted"
+    },
+    {
+      "name": "wba_key_resolver/anchored/served",
+      "face": "wba_key_resolver",
+      "revocation_url": "anchored",
+      "list": "served",
+      "outcome": "accepted"
+    },
+    {
+      "name": "wba_key_resolver/anchored/unreadable",
+      "face": "wba_key_resolver",
+      "revocation_url": "anchored",
+      "list": "unreadable",
+      "outcome": "refused:revocation_unevaluated"
+    },
+    {
+      "name": "wba_key_resolver/unanchored/unreadable",
+      "face": "wba_key_resolver",
+      "revocation_url": "unanchored",
+      "list": "unreadable",
+      "outcome": "accepted"
+    },
+    {
+      "name": "offer_key_resolver/none/served",
+      "face": "offer_key_resolver",
+      "revocation_url": "none",
+      "list": "served",
+      "outcome": "accepted"
+    },
+    {
+      "name": "offer_key_resolver/anchored/served",
+      "face": "offer_key_resolver",
+      "revocation_url": "anchored",
+      "list": "served",
+      "outcome": "accepted"
+    },
+    {
+      "name": "offer_key_resolver/anchored/unreadable",
+      "face": "offer_key_resolver",
+      "revocation_url": "anchored",
+      "list": "unreadable",
+      "outcome": "refused:revocation_unevaluated"
+    },
+    {
+      "name": "offer_key_resolver/unanchored/unreadable",
+      "face": "offer_key_resolver",
+      "revocation_url": "unanchored",
+      "list": "unreadable",
+      "outcome": "accepted"
+    }
+  ]
+}
