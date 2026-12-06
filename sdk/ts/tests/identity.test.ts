@@ -24,6 +24,7 @@ import { createWBAKeyResolver } from "../resolvers/index.ts";
 import { WBA_DIRECTORY_PATH } from "../resolvers/wba.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
+import { endpointAt } from "./harness/client.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
 import { type Origin, signedDirectoryHeaders } from "./harness/origin.ts";
 import { serverVerdict } from "./harness/signed-peer.ts";
@@ -140,7 +141,7 @@ describe("identity helpers", () => {
 		const directory = agent.directoryOn(origin);
 		const account = client(peer, {
 			signatureAgent: directory,
-			endpointResolver: { resolveEndpoint: async () => peer.url },
+			endpointResolver: endpointAt(peer.url),
 		});
 		await account.getAccountStatus({ exchange: peer.host });
 		expect(peer.requests).toHaveLength(1);

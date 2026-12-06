@@ -17,17 +17,13 @@
 import { describe } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/endpoint-vet-vectors.json";
 import { vetExchangeEndpoint } from "../client/route.ts";
-import { callError } from "./harness/client.ts";
+import { callError, endpointAt } from "./harness/client.ts";
 import { ACCEPTED, refusalOutcome } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 const vectors = vectorsFile.endpoint_vet;
 
 /** An injected resolver that answers exactly what a vector says, checking nothing. */
-const answering = (endpoint: string) => ({
-	resolveEndpoint: async (): Promise<string> => endpoint,
-});
-
 describe("an injected endpoint resolver does not get to skip the rule", () => {
 	test("endpoint-vet vector set is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
@@ -40,7 +36,7 @@ describe("an injected endpoint resolver does not get to skip the rule", () => {
 		if (v.host === "") continue;
 
 		test(`${v.outcome}: ${v.name}`, async () => {
-			const call = vetExchangeEndpoint(answering(v.endpoint), v.host, "report usage");
+			const call = vetExchangeEndpoint(endpointAt(v.endpoint), v.host, "report usage");
 			if (v.outcome === ACCEPTED) {
 				await expect(call).resolves.toBe(v.endpoint);
 				return;

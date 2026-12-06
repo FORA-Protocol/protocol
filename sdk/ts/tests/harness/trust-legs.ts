@@ -54,6 +54,7 @@ import { encodeBase64Url } from "../../src/base64url.ts";
 import { WellKnownPath } from "../../src/wire.ts";
 import { agentOf } from "./agent.ts";
 import { Answer } from "./answers.ts";
+import { endpointAt } from "./client.ts";
 import { namedKey, sha256Digest } from "./keys.ts";
 import {
 	ANCHOR_MS,
@@ -91,7 +92,7 @@ function client(target: Target, trust: TrustOptions) {
 		signer: agent.signer,
 		agentPublicKey: agent.keys.public,
 		signatureAgent: agent.directoryUrl,
-		endpointResolver: { resolveEndpoint: async () => target.url },
+		endpointResolver: endpointAt(target.url),
 		...trust,
 	};
 	return createClient(target.url, options);

@@ -11,6 +11,7 @@ import { createSigningTransport, type SigningTransportOptions } from "../core/si
 import { type VerifyRequestHeaders, verifyRequestServer } from "../core/verify-request.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
+import { endpointAt } from "./harness/client.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
 import { headersFor, keyidResolver, memoryReplayStore } from "./harness/requests.ts";
 import { expect, type Fixtures, test } from "./harness/test.ts";
@@ -164,7 +165,7 @@ describe("client verbs sign with a fresh nonce", () => {
 		const f = fixture({ peer, ownClient, agent, clock });
 		peer.answer(Answer.json({ ver: ProtocolVersion, billing_ref: "acct-1", active: true }));
 		const account = client(peer, {
-			endpointResolver: { resolveEndpoint: async () => peer.url },
+			endpointResolver: endpointAt(peer.url),
 			signWindow: f.window,
 		});
 

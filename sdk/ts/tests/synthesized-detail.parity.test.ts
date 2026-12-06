@@ -18,7 +18,7 @@ import { ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
 import { Answer } from "./harness/answers.ts";
-import { callError } from "./harness/client.ts";
+import { callError, endpointAt } from "./harness/client.ts";
 import { edgeVectors, expectsRecordedDetail, precheckVectors, rowRefusal } from "./harness/corpus.ts";
 import { fetchFails } from "./harness/peernet.ts";
 import { expect, test } from "./harness/test.ts";
@@ -34,7 +34,7 @@ describe("the registration pre-check's synthesized detail", () => {
 				verdict,
 			};
 			const account = client(peer, {
-				endpointResolver: { resolveEndpoint: async () => peer.url },
+				endpointResolver: endpointAt(peer.url),
 				registrationRequirements: {
 					resolveRegistrationRequirements: async () => requirements,
 				},
