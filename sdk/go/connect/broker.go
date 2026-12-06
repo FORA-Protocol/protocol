@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 
-	connectrpc "connectrpc.com/connect"
-
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
@@ -38,8 +36,7 @@ type BrokerClient struct {
 	// requester.domain to name it, so Execute checks the two agree before sending.
 	signatureAgent string
 
-	baseURL string
-	raw     rawLeg
+	home rawTarget
 }
 
 // NewBrokerClient builds a BrokerClient against a Broker's base URL. It accepts
@@ -76,8 +73,7 @@ func NewBrokerClient(baseURL string, opts ...ClientOption) *BrokerClient {
 		requester:      cfg.requester,
 		signer:         cfg.signer,
 		signatureAgent: cfg.signatureAgent,
-		baseURL:        baseURL,
-		raw:            newRawLeg(cfg, httpClient),
+		home:           newHomeTarget(cfg, httpClient, baseURL),
 	}
 }
 
@@ -112,35 +108,25 @@ func (b *BrokerClient) Resolve(
 	opts ...CallOption,
 ) (core.DiscoveryResult, error) {
 	const op = "resolve"
-	if cc := resolveCall(opts); cc.rawSet {
-		msg, err := rawCall[forav1.DiscoveryResponse](ctx, b.raw, op, b.baseURL,
-			forav1connect.BrokerServiceResolveProcedure, cc.rawBody)
-		if err != nil {
-			return core.DiscoveryResult{}, err
-		}
-		return b.discoveryResult(ctx, msg), nil
-	}
-	if req == nil {
-		return core.DiscoveryResult{}, malformed(op, errors.New("request is nil"))
-	}
-	sent, err := cloneRequest(req, op)
+	msg, err := sendConfigured(ctx, configuredCall[forav1.DiscoveryRequest, forav1.DiscoveryResponse]{
+		verb: newVerb(op, forav1connect.BrokerServiceResolveProcedure, func(sent *forav1.DiscoveryRequest) error {
+			stampDiscovery(&sent.Ver, &sent.Requester, b.requester)
+			// Refused locally rather than sent: a Broker resolves the calling agent
+			// from the requester and declines a request that names none, so this is a
+			// verdict the client already knows, and naming the remedy beats relaying
+			// "requester required" from a round trip away. Execute refuses the same way.
+			if sent.Requester == nil {
+				return errors.New("no requester configured; a Broker resolves who is asking (see WithRequester)")
+			}
+			return nil
+		}),
+		to:   b.home,
+		send: b.rpc.Resolve,
+	}, req, opts)
 	if err != nil {
 		return core.DiscoveryResult{}, err
 	}
-	stampDiscovery(&sent.Ver, &sent.Requester, b.requester)
-	// Refused locally rather than sent: a Broker resolves the calling agent from
-	// the requester and declines a request that names none, so this is a verdict
-	// the client already knows, and naming the remedy beats relaying "requester
-	// required" from a round trip away. Execute refuses the same way.
-	if sent.Requester == nil {
-		return core.DiscoveryResult{}, malformed(op, errors.New(
-			"no requester configured; a Broker resolves who is asking (see WithRequester)"))
-	}
-	resp, err := b.rpc.Resolve(ctx, connectrpc.NewRequest(sent))
-	if err != nil {
-		return core.DiscoveryResult{}, sendError(op, err)
-	}
-	return b.discoveryResult(ctx, resp.Msg), nil
+	return b.discoveryResult(ctx, msg), nil
 }
 
 func (b *BrokerClient) discoveryResult(ctx context.Context, msg *forav1.DiscoveryResponse) core.DiscoveryResult {
@@ -199,24 +185,11 @@ func (b *BrokerClient) Execute(
 	opts ...CallOption,
 ) (*forav1.BrokerTransactionResponse, error) {
 	const op = "broker execute"
-	cc := resolveCall(opts)
-	if cc.rawSet {
-		return rawCall[forav1.BrokerTransactionResponse](ctx, b.raw, op, b.baseURL,
-			forav1connect.BrokerServiceExecuteTransactionProcedure, cc.rawBody)
-	}
-	req, err := buildTransaction(ctx, purchase{
+	return buy(ctx, b.home, forav1connect.BrokerServiceExecuteTransactionProcedure, purchase{
 		op: op, signer: b.signer, requester: b.requester, offers: offers,
 		vet: func(op string, requester *forav1.Requester) error {
 			return requireRequesterIsSigner(op, requester, b.signatureAgent)
 		},
 		admit: requireRoutable, opts: opts,
-	})
-	if err != nil {
-		return nil, err
-	}
-	resp, err := b.rpc.ExecuteTransaction(ctx, connectrpc.NewRequest(req))
-	if err != nil {
-		return nil, sendError(op, err)
-	}
-	return resp.Msg, nil
+	}, b.rpc.ExecuteTransaction)
 }

@@ -78,21 +78,26 @@ type rawLeg struct {
 }
 
 func newRawLeg(cfg clientConfig, httpClient connectrpc.HTTPClient) rawLeg {
-	opts := append([]connectrpc.ClientOption{
-		connectrpc.WithInterceptors(interceptorStack(cfg, false)...),
-		connectrpc.WithReadMaxBytes(DefaultMaxRPCReadBytes),
-	}, cfg.connectOpts...)
+	opts := rpcOptions(cfg, false)
 	return rawLeg{http: httpClient, opts: append(opts, connectrpc.WithCodec(rawCodec{}))}
 }
 
-// rawCall sends body to procedure at baseURL and decodes the answer as Res.
-func rawCall[Res any](ctx context.Context, leg rawLeg, op, baseURL, procedure string, body []byte) (*Res, error) {
-	client := connectrpc.NewClient[rawBody, Res](leg.http, strings.TrimRight(baseURL, "/")+procedure, leg.opts...)
-	resp, err := client.CallUnary(ctx, connectrpc.NewRequest(&rawBody{b: body}))
-	if err != nil {
-		return nil, sendError(op, err)
-	}
-	return resp.Msg, nil
+// rawTarget is a raw leg and the address a raw call on it goes to.
+type rawTarget struct {
+	leg     rawLeg
+	baseURL string
+}
+
+// newHomeTarget is the raw target of a client's configured address.
+func newHomeTarget(cfg clientConfig, httpClient connectrpc.HTTPClient, baseURL string) rawTarget {
+	return rawTarget{leg: newRawLeg(cfg, httpClient), baseURL: baseURL}
+}
+
+// rawCall sends body to procedure at the target and decodes the answer as Res.
+func rawCall[Res any](ctx context.Context, to rawTarget, op, procedure string, body []byte) (*Res, error) {
+	url := strings.TrimRight(to.baseURL, "/") + procedure
+	client := connectrpc.NewClient[rawBody, Res](to.leg.http, url, to.leg.opts...)
+	return answered(ctx, op, client.CallUnary, &rawBody{b: body})
 }
 
 // rawExchange reads the `exchange` member of a raw body decoded as msg's type, for

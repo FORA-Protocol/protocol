@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/httpbody"
 )
 
 // ErrReplayed is the verify-face sentinel for a nonce the injected ReplayStore
@@ -87,26 +88,33 @@ func (cfg serverConfig) verify(r *http.Request, body []byte) ([]helpers.Verified
 	if cfg.replay == nil || len(sigs) == 0 {
 		return sigs, nil
 	}
-	for i := range sigs {
-		seen, rerr := cfg.replay.Seen(r.Context(), replayNonce(&sigs[i]))
-		if rerr != nil {
-			return nil, rerr
-		}
-		if seen {
-			return nil, ErrReplayed
-		}
+	if err := refuseSeen(sigs, func(nonce string) (bool, error) {
+		return cfg.replay.Seen(r.Context(), nonce)
+	}); err != nil {
+		return nil, err
 	}
-	for i := range sigs {
-		seen, rerr := cfg.replay.SeenOrAdd(r.Context(), replayNonce(&sigs[i]), cfg.replayTTL)
-		if rerr != nil {
-			return nil, rerr
-		}
-		if seen {
-			// A concurrent duplicate raced between the phases.
-			return nil, ErrReplayed
-		}
+	// A duplicate this phase finds raced in between the two.
+	if err := refuseSeen(sigs, func(nonce string) (bool, error) {
+		return cfg.replay.SeenOrAdd(r.Context(), nonce, cfg.replayTTL)
+	}); err != nil {
+		return nil, err
 	}
 	return sigs, nil
+}
+
+// refuseSeen asks seen about each signature's nonce and refuses the first one it
+// reports as already recorded.
+func refuseSeen(sigs []helpers.VerifiedRequest, seen func(nonce string) (bool, error)) error {
+	for i := range sigs {
+		replayed, err := seen(replayNonce(&sigs[i]))
+		if err != nil {
+			return err
+		}
+		if replayed {
+			return ErrReplayed
+		}
+	}
+	return nil
 }
 
 // replayNonce derives a signature's replay-store key: the resolved keyid and
@@ -120,7 +128,7 @@ func replayNonce(v *helpers.VerifiedRequest) string {
 //
 // The read is unbounded HERE by design and bounded one layer out: the handler
 // composes http.MaxBytesHandler outside this face, so r.Body is already capped
-// when it arrives and a body past the cap fails this ReadAll with
+// when it arrives and a body past the cap fails this read with
 // http.MaxBytesError rather than being buffered whole.
 //
 // Outside rather than here, because where the bound sits decides what a refusal
@@ -136,11 +144,10 @@ func bufferBody(r *http.Request) ([]byte, error) {
 	if r.Body == nil {
 		return nil, nil
 	}
-	body, err := io.ReadAll(r.Body)
+	body, err := httpbody.Read(r.Body)
 	if err != nil {
 		return nil, err
 	}
-	_ = r.Body.Close()
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	return body, nil
 }

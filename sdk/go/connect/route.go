@@ -157,17 +157,22 @@ func resolveFailure(err error, exchangeDomain, op string) error {
 	// too, and a value that is not a host will not become one on a later attempt.
 	// This package checks it before resolving, so the SDK's own resolver never
 	// reaches here that way — an injected one can.
-	kind := CallUnreachable
-	if errors.Is(err, helpers.ErrInvalidHost) ||
-		errors.Is(err, resolvers.ErrManifestVersionRefused) ||
-		errors.Is(err, resolvers.ErrNoEndpoint) ||
-		errors.Is(err, resolvers.ErrEndpointRefused) {
-		kind = CallNotSent
-	}
 	return &CallError{
-		Kind: kind, Op: op,
+		Kind: resolutionKind(err, helpers.ErrInvalidHost, resolvers.ErrManifestVersionRefused,
+			resolvers.ErrNoEndpoint, resolvers.ErrEndpointRefused),
+		Op:  op,
 		Err: fmt.Errorf("resolve exchange %q: %w", exchangeDomain, err),
 	}
+}
+
+// resolutionKind classifies the failure of a read of an Exchange's manifest: a
+// verdict, one of the sentinels given, is CallNotSent and final; anything else is a
+// transport failure, CallUnreachable, and worth retrying.
+func resolutionKind(err error, verdicts ...error) CallErrorKind {
+	if isAny(err, verdicts...) {
+		return CallNotSent
+	}
+	return CallUnreachable
 }
 
 // maxPooledExchanges bounds the per-origin client pool. Which Exchanges appear is

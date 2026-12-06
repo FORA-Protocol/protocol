@@ -299,16 +299,6 @@
       ]
     },
     {
-      "path": "sdk/go/connect/raw.go",
-      "rule": "revive",
-      "message": "argument-limit: maximum number of arguments per function exceeded; max 5 but got N",
-      "source": "func rawCall[Res any](ctx context.Context, leg rawLeg, op, baseURL, procedure string, body []byte) (*Res, error) {",
-      "count": 1,
-      "sizes": [
-        6
-      ]
-    },
-    {
       "path": "sdk/go/connect/refusal_header_test.go",
       "rule": "gocognit",
       "message": "cognitive complexity N of func `TestARefusalCarriesItsStatusAndHeaderFields` is high (> 15)",
@@ -346,26 +336,6 @@
       "count": 1,
       "sizes": [
         15
-      ]
-    },
-    {
-      "path": "sdk/go/connect/strict_envelope.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function checkDetailEntry is N, max is 10",
-      "source": "func checkDetailEntry(i int, raw json.RawMessage) error {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/go/connect/strict_envelope.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `checkDetailEntry` is high (> 10)",
-      "source": "func checkDetailEntry(i int, raw json.RawMessage) error {",
-      "count": 1,
-      "sizes": [
-        11
       ]
     },
     {
@@ -416,16 +386,6 @@
       "count": 1,
       "sizes": [
         12
-      ]
-    },
-    {
-      "path": "sdk/go/connect/verbs.go",
-      "rule": "revive",
-      "message": "argument-limit: maximum number of arguments per function exceeded; max 5 but got N",
-      "source": "func routedRaw[Res any](",
-      "count": 1,
-      "sizes": [
-        6
       ]
     },
     {

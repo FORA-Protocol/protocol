@@ -234,15 +234,9 @@ func checkDetailEntry(i int, raw json.RawMessage) error {
 	if !isString || typ == "" {
 		return fmt.Errorf("details[%d] names no type", i)
 	}
-	var value []byte
-	valueRaw, hasValue := present(entry, "value")
-	if hasValue {
-		text, isString := jsonString(valueRaw)
-		decoded, err := decodeDetailValue(text)
-		if !isString || err != nil {
-			return fmt.Errorf("details[%d].value is not base64", i)
-		}
-		value = decoded
+	value, hasValue, err := detailValue(i, entry)
+	if err != nil {
+		return err
 	}
 	debug, hasDebug := present(entry, "debug")
 	if !hasValue && !hasDebug {
@@ -252,6 +246,20 @@ func checkDetailEntry(i int, raw json.RawMessage) error {
 		return nil
 	}
 	return checkErrorDetailPayload(i, value, hasValue, debug, hasDebug)
+}
+
+// detailValue reads the value member of a details entry, when it has one.
+func detailValue(i int, entry map[string]json.RawMessage) ([]byte, bool, error) {
+	raw, ok := present(entry, "value")
+	if !ok {
+		return nil, false, nil
+	}
+	text, isString := jsonString(raw)
+	value, err := decodeDetailValue(text)
+	if !isString || err != nil {
+		return nil, false, fmt.Errorf("details[%d].value is not base64", i)
+	}
+	return value, true, nil
 }
 
 // checkErrorDetailPayload checks the ErrorDetail a details entry carries, as its value, as

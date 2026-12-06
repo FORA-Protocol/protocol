@@ -1,13 +1,13 @@
 package connect
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"sort"
 	"strings"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/httpbody"
 )
 
 // BeforeSign is the pre-signing hook. It receives every RPC request the client is
@@ -64,12 +64,12 @@ func (t beforeSignTransport) RoundTrip(req *http.Request) (*http.Response, error
 // apply hands the hook a copy of req whose body is readable, then checks and
 // normalizes what it returned.
 func (t beforeSignTransport) apply(req *http.Request) (*http.Request, error) {
-	body, err := readBody(req.Body)
+	body, err := httpbody.Read(req.Body)
 	if err != nil {
 		return nil, fmt.Errorf("read the request body: %w", err)
 	}
 	handed := req.Clone(req.Context())
-	setBody(handed, body)
+	httpbody.Set(handed, body)
 	before := handed.Header.Clone()
 	returned, err := t.hook(handed)
 	if err != nil {
@@ -84,7 +84,7 @@ func (t beforeSignTransport) apply(req *http.Request) (*http.Request, error) {
 	if clash := signerOwned(before, returned.Header); len(clash) > 0 {
 		return nil, fmt.Errorf("the hook set headers the signer owns: %s", strings.Join(clash, ", "))
 	}
-	newBody, err := readBody(returned.Body)
+	newBody, err := httpbody.Read(returned.Body)
 	if err != nil {
 		return nil, fmt.Errorf("read the hook's request body: %w", err)
 	}
@@ -92,7 +92,7 @@ func (t beforeSignTransport) apply(req *http.Request) (*http.Request, error) {
 	out.Header = returned.Header.Clone()
 	out.Header.Del("Host")
 	out.Header.Del("Content-Length")
-	setBody(out, newBody)
+	httpbody.Set(out, newBody)
 	return out, nil
 }
 
@@ -106,18 +106,4 @@ func signerOwned(before, after http.Header) []string {
 	}
 	sort.Strings(clash)
 	return clash
-}
-
-func readBody(body io.ReadCloser) ([]byte, error) {
-	if body == nil || body == http.NoBody {
-		return nil, nil
-	}
-	defer func() { _ = body.Close() }()
-	return io.ReadAll(body)
-}
-
-func setBody(req *http.Request, body []byte) {
-	req.Body = io.NopCloser(bytes.NewReader(body))
-	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil }
-	req.ContentLength = int64(len(body))
 }

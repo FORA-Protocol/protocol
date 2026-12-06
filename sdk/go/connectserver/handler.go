@@ -23,11 +23,7 @@ import (
 // connect.Interceptors composed onto the generated handler. KeyResolver and
 // ReplayStore are injected by the application (reference-implementation ADR-020 §2/§3).
 func NewExchangeServiceHandler(svc forav1connect.ExchangeServiceHandler, opts ...ServerOption) (string, http.Handler) {
-	cfg := resolveServerConfig(opts)
-	path, connectHandler := forav1connect.NewExchangeServiceHandler(svc, cfg.connectHandlerOptions()...)
-	// verify wraps the connect handler; request-id wraps verify (outermost).
-	wrapped := core.RequestIDMiddleware(cfg.requestID, cfg.boundBody(verifyMiddleware(cfg, connectHandler)))
-	return path, wrapped
+	return mount(svc, forav1connect.NewExchangeServiceHandler, opts)
 }
 
 // NewBrokerServiceHandler builds the BrokerService HTTP handler wrapped by the
@@ -41,10 +37,7 @@ func NewExchangeServiceHandler(svc forav1connect.ExchangeServiceHandler, opts ..
 // names the directory that signature resolved from, and that every query the
 // Broker originates for a Resolve names that directory's host.
 func NewBrokerServiceHandler(svc forav1connect.BrokerServiceHandler, opts ...ServerOption) (string, http.Handler) {
-	cfg := resolveServerConfig(opts)
-	path, connectHandler := forav1connect.NewBrokerServiceHandler(svc, cfg.connectHandlerOptions()...)
-	wrapped := core.RequestIDMiddleware(cfg.requestID, cfg.boundBody(verifyMiddleware(cfg, connectHandler)))
-	return path, wrapped
+	return mount(svc, forav1connect.NewBrokerServiceHandler, opts)
 }
 
 // NewCatalogServiceHandler builds the CatalogService HTTP handler wrapped by the
@@ -79,8 +72,16 @@ func NewBrokerServiceHandler(svc forav1connect.BrokerServiceHandler, opts ...Ser
 // is destructive, so a stateless-edge deployment acknowledging WithoutReplayStore is
 // accepting replay of a delete within its signature window.
 func NewCatalogServiceHandler(svc forav1connect.CatalogServiceHandler, opts ...ServerOption) (string, http.Handler) {
+	return mount(svc, forav1connect.NewCatalogServiceHandler, opts)
+}
+
+// mount builds the generated handler of svc and wraps it in the server face:
+// request-id outermost, then the body bound, then verify.
+func mount[S any](
+	svc S, generated func(S, ...connectrpc.HandlerOption) (string, http.Handler), opts []ServerOption,
+) (string, http.Handler) {
 	cfg := resolveServerConfig(opts)
-	path, connectHandler := forav1connect.NewCatalogServiceHandler(svc, cfg.connectHandlerOptions()...)
+	path, connectHandler := generated(svc, cfg.connectHandlerOptions()...)
 	wrapped := core.RequestIDMiddleware(cfg.requestID, cfg.boundBody(verifyMiddleware(cfg, connectHandler)))
 	return path, wrapped
 }

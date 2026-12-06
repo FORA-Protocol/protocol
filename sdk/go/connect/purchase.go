@@ -115,7 +115,7 @@ func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionReque
 	for _, offer := range offers {
 		acceptance, signErr := helpers.SignOfferAcceptanceWith(ctx, p.signer, offer, p.requester, key)
 		if signErr != nil {
-			return nil, &CallError{Kind: CallNotSignable, Op: p.op, Err: signErr}
+			return nil, notSignable(p.op, signErr)
 		}
 		req.Items = append(req.Items, &forav1.TransactionItem{
 			Offer: offer,
@@ -128,11 +128,27 @@ func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionReque
 	if allAddressed {
 		requestAcceptance, signErr := helpers.SignRequestAcceptanceWith(ctx, p.signer, req)
 		if signErr != nil {
-			return nil, &CallError{Kind: CallNotSignable, Op: p.op, Err: signErr}
+			return nil, notSignable(p.op, signErr)
 		}
 		req.AgentRequestAcceptance = requestAcceptance
 	}
 	return req, nil
+}
+
+// buy sends the purchase p: the raw body when its options carry one, otherwise the
+// TransactionRequest built and signed from it.
+func buy[Res any](
+	ctx context.Context, to rawTarget, procedure string, p purchase,
+	send sendFunc[forav1.TransactionRequest, Res],
+) (*Res, error) {
+	if cc := resolveCall(p.opts); cc.rawSet {
+		return rawCall[Res](ctx, to, p.op, procedure, cc.rawBody)
+	}
+	req, err := buildTransaction(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return answered(ctx, p.op, send, req)
 }
 
 // requireNamedRequester refuses a requester with an empty id or an empty domain.
@@ -164,11 +180,11 @@ func admitConfiguration(p purchase) error {
 		// CallNotSignable, matching what Fetch answers for the same missing
 		// holder: a caller branching on the kind sees one condition under one
 		// class, whichever verb met it first.
-		return &CallError{Kind: CallNotSignable, Op: p.op, Err: &helpers.RefusalError{
+		return notSignable(p.op, &helpers.RefusalError{
 			Reason: reasonNoSigner,
 			Err: errors.New(
 				"no signer configured; a purchase carries a detached acceptance signed with the agent's own key (see WithSigner)"),
-		}}
+		})
 	}
 	if p.requester == nil {
 		return refused(p.op, reasonNoRequester, errors.New(

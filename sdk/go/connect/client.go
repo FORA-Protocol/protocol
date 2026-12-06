@@ -2,7 +2,6 @@ package connect
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -42,10 +41,10 @@ type Client struct {
 	// fetcher is the content leg. It dials, so it lives one tier down.
 	fetcher *resolvers.ContentFetcher
 
-	// baseURL is the home Exchange's origin, which a raw call addresses directly.
-	baseURL string
-	// raw and rawPool are the home and offer-derived legs a raw call is sent over.
-	raw, rawPool rawLeg
+	// home is the leg and address a raw call to the home Exchange is sent to, and
+	// rawPool the offer-derived leg a routed raw call is sent over.
+	home    rawTarget
+	rawPool rawLeg
 }
 
 // resolvedConfig applies opts over the defaults every client shares.
@@ -71,14 +70,8 @@ const DefaultMaxRPCReadBytes = 1 << 20 // 1 MiB
 // and broker faces cannot drift in how they sign, correlate, validate, verify, or
 // bound what they read.
 func plumbing(cfg clientConfig) (*http.Client, []connectrpc.ClientOption, core.Verifier) {
-	// The caller's options come last so an application can tighten (or widen) a
-	// default the SDK chose.
-	opts := append([]connectrpc.ClientOption{
-		connectrpc.WithInterceptors(clientInterceptors(cfg)...),
-		connectrpc.WithReadMaxBytes(DefaultMaxRPCReadBytes),
-	}, cfg.connectOpts...)
 	return signedHTTPClient(cfg, cfg.homeTransport()),
-		opts,
+		rpcOptions(cfg, cfg.validation == ValidationStrict),
 		core.NewVerifier(cfg.mode, cfg.resolveOfferResolver(), time.Now)
 }
 
@@ -101,8 +94,7 @@ func NewClient(baseURL string, opts ...ClientOption) *Client {
 		rpc:      forav1connect.NewExchangeServiceClient(httpClient, baseURL, connectOpts...),
 		verifier: verifier,
 		cfg:      cfg,
-		baseURL:  baseURL,
-		raw:      newRawLeg(cfg, httpClient),
+		home:     newHomeTarget(cfg, httpClient, baseURL),
 		rawPool:  newRawLeg(cfg, pooled),
 		// A SECOND signing client for the offer-derived leg, over the guarded
 		// transport unless WithPeerTransport supplied one: the caller names a domain, the manifest it serves names an
@@ -189,25 +181,28 @@ func offerDerivedClient(cfg clientConfig, base http.RoundTripper) *http.Client {
 	return client
 }
 
-// clientInterceptors assembles the cross-cutting interceptor stack (request-id ·
-// validate · app extras). Sign is NOT here — it is the RoundTripper. Panics only
-// if the shared validator fails to build, which is a programmer/config error, not
-// a runtime condition.
-func clientInterceptors(cfg clientConfig) []connectrpc.Interceptor {
-	return interceptorStack(cfg, cfg.validation == ValidationStrict)
+// rpcOptions assembles the Connect options of a client leg. Sign is NOT among the
+// interceptors — it is the RoundTripper. The caller's options come last so an
+// application can tighten (or widen) a default the SDK chose.
+func rpcOptions(cfg clientConfig, validateRequests bool) []connectrpc.ClientOption {
+	return append([]connectrpc.ClientOption{
+		connectrpc.WithInterceptors(interceptorStack(cfg, validateRequests)...),
+		connectrpc.WithReadMaxBytes(DefaultMaxRPCReadBytes),
+	}, cfg.connectOpts...)
 }
 
-// interceptorStack is the stack every client is built with, optionally without
-// the validate interceptor. A raw call leaves it out: its request is caller bytes,
+// interceptorStack is the cross-cutting stack every client is built with (request-id ·
+// validate · app extras), optionally without the validate interceptor, which is
+// left out too if the shared validator fails to build. A raw call leaves it out: its request is caller bytes,
 // not a message to validate, and the answer still passes strict decoding.
 //
 // answerInterceptor is OUTERMOST so it observes the failure every inner layer
 // produced; strictInterceptor sits inside it, so a refused OK answer is never
 // mistaken for one the peer refused.
 func interceptorStack(cfg clientConfig, validateRequests bool) []connectrpc.Interceptor {
-	out := []connectrpc.Interceptor{answerInterceptor{}, newRequestIDInterceptor(cfg.requestID)}
+	out := []connectrpc.Interceptor{answerInterceptor, newRequestIDInterceptor(cfg.requestID)}
 	if cfg.strictDecoding {
-		out = append(out, strictInterceptor{})
+		out = append(out, strictInterceptor)
 	}
 	if validateRequests {
 		if v, err := NewValidateInterceptor(); err == nil {
@@ -249,31 +244,27 @@ func (c *Client) Discover(
 	opts ...CallOption,
 ) (core.DiscoveryResult, error) {
 	const op = "discover"
+	sent := &forav1.ResourceQuery{}
+	// The flat fallback attributes its offers to the query's only URI, which on a
+	// raw call is read off the body when it decodes as a query.
 	if cc := resolveCall(opts); cc.rawSet {
-		msg, err := rawCall[forav1.ResourceResponse](ctx, c.raw, op, c.baseURL,
-			forav1connect.ExchangeServiceDiscoverResourcesProcedure, cc.rawBody)
-		if err != nil {
-			return core.DiscoveryResult{}, err
-		}
-		// The flat fallback attributes its offers to the query's only URI, read off
-		// the raw body when it decodes as a query.
-		sent := &forav1.ResourceQuery{}
 		_ = proto.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(cc.rawBody, sent)
-		return c.discoveryResult(ctx, sent, msg), nil
 	}
-	if query == nil {
-		return core.DiscoveryResult{}, malformed(op, errors.New("query is nil"))
+	call := configuredCall[forav1.ResourceQuery, forav1.ResourceResponse]{
+		verb: newVerb(op, forav1connect.ExchangeServiceDiscoverResourcesProcedure, func(m *forav1.ResourceQuery) error {
+			stampDiscovery(&m.Ver, &m.Requester, c.cfg.requester)
+			sent = m
+			return nil
+		}),
+		to:   c.home,
+		send: c.rpc.DiscoverResources,
 	}
-	sent, err := cloneRequest(query, op)
+	call.noun = "query"
+	msg, err := sendConfigured(ctx, call, query, opts)
 	if err != nil {
 		return core.DiscoveryResult{}, err
 	}
-	stampDiscovery(&sent.Ver, &sent.Requester, c.cfg.requester)
-	resp, err := c.rpc.DiscoverResources(ctx, connectrpc.NewRequest(sent))
-	if err != nil {
-		return core.DiscoveryResult{}, sendError(op, err)
-	}
-	return c.discoveryResult(ctx, sent, resp.Msg), nil
+	return c.discoveryResult(ctx, sent, msg), nil
 }
 
 func (c *Client) discoveryResult(
@@ -419,21 +410,8 @@ func (c *Client) executeDirect(
 	offers []core.VerifiedOffer,
 	opts []CallOption,
 ) (*forav1.TransactionResponse, error) {
-	cc := resolveCall(opts)
-	if cc.rawSet {
-		return rawCall[forav1.TransactionResponse](ctx, c.raw, op, c.baseURL,
-			forav1connect.ExchangeServiceExecuteTransactionProcedure, cc.rawBody)
-	}
-	req, err := buildTransaction(ctx, purchase{
+	return buy(ctx, c.home, forav1connect.ExchangeServiceExecuteTransactionProcedure, purchase{
 		op: op, signer: c.cfg.signer, requester: c.cfg.requester, offers: offers,
 		admit: requireOneExchange, opts: opts,
-	})
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.rpc.ExecuteTransaction(ctx, connectrpc.NewRequest(req))
-	if err != nil {
-		return nil, sendError(op, err)
-	}
-	return resp.Msg, nil
+	}, c.rpc.ExecuteTransaction)
 }
