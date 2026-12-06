@@ -364,16 +364,19 @@ it does to a comment.
 - When you add a public symbol to Go, map it in `sdk/parity/symbol-map.json` in
   the same change, with its Python and TypeScript names or the reason it has
   none.
-- Within a major version, an SDK's public API only grows. The API gates
+- Within a major version, an SDK's public API only grows, except for a break
+  the SDK's `CHANGELOG.md` lists. The API gates
   (`scripts/gates/gate-api-*.sh`) compare the API with the last release, which
   is the newest `vX.Y.Z` tag merged into HEAD other than a tag on HEAD. They fail
   on what each SDK's tool reports as incompatible: apidiff for the Go module,
   griffe for the Python SDK, and the committed API reports for the TypeScript
-  SDK. They allow one such change: a new value, within its major version, of
-  a protocol or manifest version constant. To rename a symbol, keep the old name
-  as a deprecated alias that calls the renamed symbol. Only a major release
-  removes the alias, and the gates do not compare a major release. List what a
-  major release breaks under `### Breaking` in that SDK's `CHANGELOG.md`. Export
+  SDK. They allow two such changes: a new value, within its major version, of
+  a protocol or manifest version constant, and a break that the unreleased
+  section of that SDK's `CHANGELOG.md` names under `### Breaking`, as the code
+  span the gate prints (`sdk/go/helpers.Name`, `fora_sdk.module.name`,
+  `./entry.Name`). To rename a symbol without a break, keep the old name as a
+  deprecated alias that calls the renamed symbol. The gates do not compare a
+  major release; list what it breaks there too. Export
   every hand-written type that a public signature names from an entry point. The
   TypeScript gate fails on a type that no entry point exports, because no report
   would hold its members.

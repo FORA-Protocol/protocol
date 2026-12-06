@@ -8,7 +8,8 @@
 # from the code, cannot be read as API Extractor's exports, or belongs to no entry
 # point is a finding, and so is a forgotten export and each line a report had in a declaration at the last release and no
 # longer has there; docs/architecture/adr-004-sdk-api-gates.md states what is
-# allowed. A major release is not compared. `python3 scripts/gates/api_diff.py ts
+# allowed, a break that sdk/ts/CHANGELOG.md lists among it. A major release is not
+# compared. `python3 scripts/gates/api_diff.py ts
 # --update` rewrites the reports. scripts/gates/api_diff.py runs tsc and API
 # Extractor; the pinned API Extractor is checked by scripts/gates/node-tools.sh.
 # Until a release carries the reports, those of the commit where HEAD left --base-ref

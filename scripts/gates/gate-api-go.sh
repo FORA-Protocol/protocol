@@ -6,7 +6,8 @@
 # scripts/gates/baselines/api-go.json. Each incompatible change apidiff reports is a
 # finding, and so is a module path that does not fit the major of the version in
 # the release manifest; docs/architecture/adr-004-sdk-api-gates.md states what is
-# allowed. A major release is not compared. scripts/gates/api_diff.py builds and runs
+# allowed, a break that sdk/go/CHANGELOG.md lists among it. A major release is not
+# compared. scripts/gates/api_diff.py builds and runs
 # scripts/gates/goapi, a Go module of its own whose go.mod pins its libraries, so
 # they are not requirements of the published module. --base-ref reaches
 # only the baseline's own shrink check: the API is always compared with the release.

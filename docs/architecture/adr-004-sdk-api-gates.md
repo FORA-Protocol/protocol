@@ -71,7 +71,8 @@ that way.
    that stand for the release (decision 3). Without such a tag the gate fails and
    says how to fetch the tags. CI's checkouts fetch the whole history with its tags.
 3. Within a major version, an incompatible change that the SDK's tool reports
-   fails, and a compatible addition passes. What each tool compares:
+   fails unless decision 5 allows it, and a compatible addition passes. What each
+   tool compares:
    - apidiff reports as incompatible a removed object (a rename reads as one), a
      changed signature or type, a method added to an interface, and a changed
      constant value. `goapi` also reports a package that the release has and the
@@ -134,12 +135,11 @@ that way.
    reads a module's major (`golang.org/x/mod/module.CheckPathMajor`): v2 and above
    need the major's suffix (`/v2`), and v0 and v1 need none. A release-preparation change raises the version, so
    every change merged after it, until the tag, goes into that release. The
-   changelog of the SDK (`sdk/<sdk>/CHANGELOG.md`) lists what a major release
-   breaks, for its reviewers; the gate does not read it. Every other change to an
-   SDK's public API is in `proto/CHANGELOG.md` and the site changelog, as one entry
-   for all the SDKs it touches. A major release's `Breaking against` section there
-   summarizes each SDK's list and links to it.
-5. Within a major version one change is allowed: a new value, with the same
+   changelog of the SDK (`sdk/<sdk>/CHANGELOG.md`) lists what a release breaks.
+   Every other change to an SDK's public API is in `proto/CHANGELOG.md` and the
+   site changelog, as one entry for all the SDKs it touches. A major release's
+   `Breaking against` section there summarizes each SDK's list and links to it.
+5. Within a major version two changes are allowed. The first is a new value, with the same
    major and not empty, of a protocol or manifest version constant
    (`ProtocolVersion` and `WellKnownManifestVersion`: in Go, the re-exports in
    `sdk/go/helpers` of the generated package's constants, which are not compared;
@@ -147,12 +147,36 @@ that way.
    that the SDK implements, which a minor release moves within its major. A party
    reads the value instead of depending on an old one, and a manifest reader gates
    only on the major. Any other change to them, a new major included, fails like
-   any other. The exception is written once, in `api_rules.kept()`; the Python
-   gate needs no entry, because its tool compares no attribute values.
+   any other. The Python gate needs no entry for it, because its tool compares no
+   attribute values.
+
+   The second is a break that the SDK's changelog lists. The gate drops a finding
+   when its symbol is written as a code span, exactly, under a `### Breaking`
+   heading of a section of `sdk/<sdk>/CHANGELOG.md` that is not released yet: the
+   `## Unreleased` section, or the section of the version in the SDK's release
+   manifest while that version is not the last release's, so that a release's run
+   still reads the section the release preparation renamed. A symbol is:
+   - Go: the package directory, a dot and the object as apidiff names it
+     (`sdk/go/helpers.Name`, `sdk/go/helpers.Type.Field`,
+     `sdk/go/helpers.(*Type).Method`), or the directory alone for a removed package.
+   - Python: the dotted module, a dot and the object as griffe names it, without a
+     parameter (`fora_sdk.httpsig.sign_request`).
+   - TypeScript: the entry point, a dot and the declaration (`./wire.Name`). A
+     declaration that several entry points export is listed once for each.
+
+   The name is qualified so that listing a symbol never accepts the break of a
+   symbol of the same name elsewhere. A change of a member is accepted by the name
+   the tool gives it, so for Go and Python listing a type does not accept a break of
+   its members, and for TypeScript, whose finding names the declaration, listing a
+   declaration accepts every line it lost. A finding that names no symbol is never
+   accepted: a module path that does not fit the major, a committed report that is
+   missing, differs or cannot be read, a forgotten export, and a report no entry
+   point has. The gate prints the name to write beside each break it keeps. Both
+   exceptions are written once, in `api_rules.kept()`.
 6. A finding names a package, an object, or a report line, not a line number, so
    its identity does not move with edits elsewhere. The three baselines are empty,
    and every baseline only shrinks, so an incompatible change is never baselined:
-   it waits for a major release.
+   the changelog lists it, or it waits for a major release.
 7. A declaration that an entry point's API names, and that no entry point exports,
    is in no report: API Extractor leaves such a forgotten export out. Its members
    would therefore not be compared, so the TypeScript gate fails on each one
@@ -171,9 +195,9 @@ that way.
 
 ## Consequences
 
-- Removing or renaming an exported symbol within a major version takes two
-  steps: add the new name and deprecate the old one within the major version, and
-  remove the old one in the next major release.
+- Removing or renaming an exported symbol within a major version either keeps the
+  old name as a deprecated alias until the next major release, or is a break the
+  SDK's changelog lists, which an integrator reads before upgrading.
 - A package that leaves the Go module's public API keeps its exported API,
   deprecated, until the next major version: `conformance/docgo/requestflows` is
   one.
