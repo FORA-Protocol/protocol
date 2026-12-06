@@ -4,9 +4,8 @@
 import { describe } from "vitest";
 import { buildSignatureBase, requestComponentValue, signatureInputInner } from "../core/sign-request.ts";
 import { type CoveredComponent, keyed, plain } from "../core/wba.ts";
-import { encodeBase64Url, stdBase64 } from "../src/base64url.ts";
+import { encodeBase64Url, stdBase64, utf8Bytes } from "../src/base64url.ts";
 import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
-
 import { AGENT_DIRECTORY } from "./harness/agent.ts";
 import type { NewClock } from "./harness/clocks.ts";
 import type { KeyPair } from "./harness/keys.ts";
@@ -39,7 +38,7 @@ async function rawProof(
 	} catch {
 		base = "unresolvable";
 	}
-	const sig = await id.sign(new TextEncoder().encode(base));
+	const sig = await id.sign(utf8Bytes(base));
 	return { input: `${label}=${inner}`, signature: `${label}=:${stdBase64(sig)}:` };
 }
 

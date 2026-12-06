@@ -35,6 +35,17 @@ export function refusalOutcome(err: unknown): string {
 	return outcomeOf(token === "", token);
 }
 
+/** The corpus outcome of `run`: "accepted" when it returns, else "refused:<token>" with the token
+ * of what it threw. */
+export function runOutcome(run: () => unknown): string {
+	try {
+		run();
+		return ACCEPTED;
+	} catch (err) {
+		return refusalOutcome(err);
+	}
+}
+
 /** rowRefusal is the refusal token a corpus row's outcome records: "" for "accepted",
  * the token for "refused:<token>". ADR-002 holds the format. */
 export function rowRefusal(outcome: string): string {

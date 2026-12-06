@@ -8,6 +8,7 @@
 
 import { describe } from "vitest";
 import type { UnaryResponse, UnarySend } from "../client/index.ts";
+import { utf8Bytes } from "../src/base64url.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { callError, EXCHANGE_HOST, expectCodingRefused } from "./harness/client.ts";
 import { expect, test } from "./harness/test.ts";
@@ -48,7 +49,7 @@ describe("the body bound holds above a supplied send", () => {
 		const home = answering({ status: 200, body });
 		const read = await client(peer, {
 			send: home.send,
-			maxRPCReadBytes: new TextEncoder().encode(body).length,
+			maxRPCReadBytes: utf8Bytes(body).length,
 		}).discover({
 			exchange: peer.host,
 		});

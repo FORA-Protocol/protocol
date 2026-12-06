@@ -37,7 +37,7 @@ import * as crossfieldModule from "../src/crossfield.ts";
 import { checkCrossField, crossFieldRuleIds } from "../src/crossfield.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { TERMS_DIGEST } from "./harness/client.ts";
-import { ACCEPTED, refusalOutcome } from "./harness/corpus.ts";
+import { ACCEPTED, runOutcome } from "./harness/corpus.ts";
 import { ACCOUNT, validInstances } from "./harness/crossfield-instances.ts";
 import { expect, test } from "./harness/test.ts";
 
@@ -56,16 +56,6 @@ type CorpusCase = {
 };
 
 const check = crossFieldRuleIds as CrossFieldRuleIds;
-
-/** The outcome of `run`: accepted when it returns, else the token it refuses with. */
-function outcomeOfCheck(run: () => void): string {
-	try {
-		run();
-		return ACCEPTED;
-	} catch (err) {
-		return refusalOutcome(err);
-	}
-}
 
 // The registered cross-field rule set, named once. The corpus shape assertion and
 // the valid-instance coverage pin both read it, so a message can never be added to
@@ -96,7 +86,7 @@ describe("sdk/ts cross-field refinements reject the Go crossfield mutants with m
 		test(`${c.id} rejected with rule-ids ${JSON.stringify(c.rules)}`, () => {
 			// checkCrossField throws the RefusalError whose token the row records.
 			expect(
-				outcomeOfCheck(() => checkCrossField(c.message, c.json)),
+				runOutcome(() => checkCrossField(c.message, c.json)),
 				c.id,
 			).toBe(c.outcome);
 			const got = check(c.message, c.json);
@@ -128,7 +118,7 @@ describe("sdk/ts every registered cross-field message has a valid instance", () 
 describe("sdk/ts cross-field refinements do not over-reject valid instances", () => {
 	for (const v of validInstances) {
 		test(`${v.name} passes cross-field with no rule-ids`, () => {
-			expect(outcomeOfCheck(() => checkCrossField(v.message, v.json))).toBe(ACCEPTED);
+			expect(runOutcome(() => checkCrossField(v.message, v.json))).toBe(ACCEPTED);
 			const got = check(v.message, v.json);
 			expect(got, `${v.name}: unexpected cross-field rule-ids ${JSON.stringify(got)}`).toEqual([]);
 		});

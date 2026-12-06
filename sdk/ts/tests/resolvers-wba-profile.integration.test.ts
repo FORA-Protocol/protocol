@@ -11,6 +11,7 @@ import {
 	RedirectRefused,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
+import { utf8Bytes } from "../src/base64url.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { Answer } from "./harness/answers.ts";
 import { rejection } from "./harness/client.ts";
@@ -151,7 +152,7 @@ describe("createWBAKeyResolver under the Web Bot Auth profile (part 3)", () => {
 		const agentDir = `https://${origin.host}`;
 		const brokerDir = `https://${brokerOrigin.host}`;
 
-		const body = new TextEncoder().encode('{"q":1}') as Uint8Array<ArrayBuffer>;
+		const body = utf8Bytes('{"q":1}');
 		const created = Math.floor(ANCHOR_MS / 1000);
 		const base = {
 			method: "POST",

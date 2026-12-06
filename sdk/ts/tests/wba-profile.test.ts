@@ -18,7 +18,7 @@ import {
 import { verifyMultisigRequestServer } from "../core/verify-multisig-request.ts";
 import { type VerifyVerdict, verifyRequestServer } from "../core/verify-request.ts";
 import { type CoveredComponent, keyed, plain } from "../core/wba.ts";
-import { stdBase64 } from "../src/base64url.ts";
+import { stdBase64, utf8Bytes } from "../src/base64url.ts";
 import { AGENT_DIRECTORY, AGENT_KEY_ID } from "./harness/agent.ts";
 import { EXCHANGE_URL, thrown } from "./harness/client.ts";
 import type { NewClock } from "./harness/clocks.ts";
@@ -31,7 +31,7 @@ const SEED = "55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374";
 const PUB = "rGv1a5oEriM-jaKs3KzrFzzn4Hb180dA4XuZ0bAs_gk";
 const URL_ = `${EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources`;
 const CREATED = 1_700_000_000;
-const BODY = new TextEncoder().encode("x") as Uint8Array<ArrayBuffer>;
+const BODY = utf8Bytes("x");
 const FORA_RPC = ["@method", "@target-uri", "content-digest", "authorization"].map(plain);
 
 describe("checkHttpsOrigin", () => {
@@ -164,7 +164,7 @@ async function rawSigned(
 	} catch {
 		base = "unresolvable";
 	}
-	const raw = await (await keys.fromSeed(SEED)).sign(new TextEncoder().encode(base));
+	const raw = await (await keys.fromSeed(SEED)).sign(utf8Bytes(base));
 	headers["signature-input"] = `${label}=${inner}`;
 	headers.signature = `${label}=:${stdBase64(raw)}:`;
 	return verifyRequestServer({
@@ -274,7 +274,7 @@ describe("the legacy String form is accepted on one signature only", () => {
 				requestComponentValue({ method: "POST", url: URL_, header: (n) => fields[n] }),
 				inner,
 			);
-			const sig = await key.sign(new TextEncoder().encode(base));
+			const sig = await key.sign(utf8Bytes(base));
 			return { input: `${label}=${inner}`, signature: `${label}=:${stdBase64(sig)}:` };
 		};
 		const [a, b] = [await sign("sig1"), await sign("sig2")];

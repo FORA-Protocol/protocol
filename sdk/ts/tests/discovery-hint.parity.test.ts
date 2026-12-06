@@ -8,6 +8,7 @@
 
 import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/discovery-hint-vectors.json";
+import { utf8Bytes } from "../src/base64url.ts";
 import { type DiscoveryHint, parseDiscoveryHint, reconcileDiscoveryHint } from "../src/discovery-hint.ts";
 import { ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
@@ -47,7 +48,7 @@ const doc = vectorsFile as DiscoveryHintFile;
 // A received header value is a byte string, so a non-ASCII row reaches Headers
 // as its UTF-8 bytes read one per character, the way undici hands a raw header to
 // Headers. Decoding back gives the string the Go oracle saw.
-const toByteString = (v: string): string => String.fromCharCode(...new TextEncoder().encode(v));
+const toByteString = (v: string): string => String.fromCharCode(...utf8Bytes(v));
 const fromByteString = (v: string): string => new TextDecoder().decode(Uint8Array.from(v, (c) => c.charCodeAt(0)));
 
 function headersOf(pairs: [string, string][]): Headers {

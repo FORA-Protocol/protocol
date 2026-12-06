@@ -19,8 +19,9 @@ import {
 } from "../resolvers/documents.ts";
 import { DigestMismatch } from "../resolvers/errors.ts";
 import { mediaTypeEssence } from "../resolvers/http.ts";
+import { utf8Bytes } from "../src/base64url.ts";
 import { rejection } from "./harness/client.ts";
-import { ACCEPTED, refusalOutcome } from "./harness/corpus.ts";
+import { ACCEPTED, refusalOutcome, runOutcome } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 interface DocumentVector {
@@ -48,16 +49,11 @@ const KINDS: Record<string, DocumentKind<unknown>> = {
 function outcomeOfRow(v: DocumentVector): string {
 	const fetched = {
 		url: "https://party.example/doc",
-		body: new TextEncoder().encode(v.body),
+		body: utf8Bytes(v.body),
 		// "" means the header was absent.
 		mediaType: mediaTypeEssence(v.content_type === "" ? null : v.content_type),
 	};
-	try {
-		accept(KINDS[v.document] as DocumentKind<unknown>, fetched);
-		return ACCEPTED;
-	} catch (err) {
-		return refusalOutcome(err);
-	}
+	return runOutcome(() => accept(KINDS[v.document] as DocumentKind<unknown>, fetched));
 }
 
 const documentVectors = (documents as { vectors: DocumentVector[] }).vectors;
@@ -83,7 +79,7 @@ describe("license-digest corpus", () => {
 		const altered = ok.uri_digest.slice(0, -1) + (last === "0" ? "1" : "0");
 		const fetched = {
 			url: "https://publisher.example/terms",
-			body: new TextEncoder().encode(ok.body),
+			body: utf8Bytes(ok.body),
 			mediaType: undefined,
 		};
 		await expect(verifyDigest(altered, fetched)).rejects.toThrow(DigestMismatch);
@@ -93,7 +89,7 @@ describe("license-digest corpus", () => {
 		test(v.label, async () => {
 			const fetched = {
 				url: "https://publisher.example/terms",
-				body: new TextEncoder().encode(v.body),
+				body: utf8Bytes(v.body),
 				mediaType: undefined,
 			};
 			if (v.outcome !== ACCEPTED) {

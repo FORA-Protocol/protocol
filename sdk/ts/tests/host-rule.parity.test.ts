@@ -19,7 +19,7 @@
 import { describe } from "vitest";
 import type vectorsFile from "../../go/helpers/testdata/host-rule-vectors.json";
 import { hostAnchored, hostOf, isBareHost } from "../src/hosts.ts";
-import { ACCEPTED, refusalOutcome, rows } from "./harness/corpus.ts";
+import { ACCEPTED, rows, runOutcome } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 type HostOfVector = (typeof vectorsFile.host_of)[number];
@@ -31,16 +31,6 @@ const bareHostCases = rows<IsBareHostVector>("host-rule.is_bare_host");
 const anchoredCases = rows<HostAnchoredVector>("host-rule.host_anchored");
 
 const INVALID_HOST = "refused:invalid_host";
-
-/** The outcome of `face`: what it refused with, or accepted when it returned. */
-function outcomeOfFace(face: () => unknown): string {
-	try {
-		face();
-		return ACCEPTED;
-	} catch (err) {
-		return refusalOutcome(err);
-	}
-}
 
 // Partitioned by outcome. The partitions matter on their own: a corpus that lost every
 // unreadable-reference row would leave the refusal contract untested while this file
@@ -57,17 +47,17 @@ describe("sdk/ts host predicates match the sdk/go oracle vectors", () => {
 	});
 
 	test.for(hostOfCases)("$pointer: hostOf reports the row's outcome and host", ({ row }) => {
-		expect(outcomeOfFace(() => hostOf(row.ref))).toBe(row.outcome);
+		expect(runOutcome(() => hostOf(row.ref))).toBe(row.outcome);
 		if (row.outcome === ACCEPTED) expect(hostOf(row.ref)).toBe(row.host);
 	});
 
 	test.for(bareHostCases)("$pointer: isBareHost reports the row's outcome and bare", ({ row }) => {
-		expect(outcomeOfFace(() => isBareHost(row.ref))).toBe(row.outcome);
+		expect(runOutcome(() => isBareHost(row.ref))).toBe(row.outcome);
 		if (row.outcome === ACCEPTED) expect(isBareHost(row.ref)).toBe(row.bare);
 	});
 
 	test.for(anchoredCases)("$pointer: hostAnchored reports the row's outcome and anchored", ({ row }) => {
-		expect(outcomeOfFace(() => hostAnchored(row.anchor, row.candidate))).toBe(row.outcome);
+		expect(runOutcome(() => hostAnchored(row.anchor, row.candidate))).toBe(row.outcome);
 		if (row.outcome === ACCEPTED) expect(hostAnchored(row.anchor, row.candidate)).toBe(row.anchored);
 	});
 });

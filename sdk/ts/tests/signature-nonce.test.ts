@@ -9,6 +9,7 @@ import { describe } from "vitest";
 import { appendSignature, signRequest } from "../core/sign-request.ts";
 import { createSigningTransport, type SigningTransportOptions } from "../core/signing-transport.ts";
 import { type VerifyRequestHeaders, verifyRequestServer } from "../core/verify-request.ts";
+import { utf8Bytes } from "../src/base64url.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
 import { endpointAt } from "./harness/client.ts";
@@ -17,7 +18,7 @@ import { headersFor, keyidResolver, memoryReplayStore } from "./harness/requests
 import { expect, type Fixtures, test } from "./harness/test.ts";
 
 const PATH = "/fora.v1.ExchangeService/DiscoverResources";
-const BODY = new Uint8Array(new TextEncoder().encode('{"ver":"1"}')) as Uint8Array<ArrayBuffer>;
+const BODY = utf8Bytes('{"ver":"1"}') as Uint8Array<ArrayBuffer>;
 const CREATED = 1_700_000_000;
 const EXPIRES = 1_700_000_300;
 const NONCE = /;nonce="([^"]*)"/;
