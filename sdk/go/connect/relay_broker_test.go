@@ -17,6 +17,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // relayBroker records the purchase it received and answers with a canned
@@ -35,7 +36,7 @@ func (b *relayBroker) ExecuteTransaction(
 	ctx context.Context, req *connectrpc.Request[forav1.TransactionRequest],
 ) (*connectrpc.Response[forav1.BrokerTransactionResponse], error) {
 	b.hits.Add(1)
-	if err := requireVerified(ctx); err != nil {
+	if _, err := stack.RequireVerified(ctx); err != nil {
 		return nil, err
 	}
 	b.mu.Lock()

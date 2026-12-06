@@ -42,9 +42,7 @@ func captureEnvelope(t *testing.T, c errorCase) (status int, envelope any, peerM
 		&failingExchange{c: c},
 		connectrpc.WithCodec(connectserver.EmitUnpopulatedJSONCodec()),
 	)
-	mux := http.NewServeMux()
-	mux.Handle(path, handler)
-	srv := harness.NewPeer(t, harness.Serving(mux))
+	srv := harness.NewPeer(t, harness.ServingAt(path, handler))
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost,
 		srv.URL+"/fora.v1.ExchangeService/ExecuteTransaction", strings.NewReader("{}"))

@@ -8,8 +8,6 @@ package connectserver_test
 import (
 	"context"
 	"crypto/ed25519"
-	"errors"
-	"net/http"
 	"sync"
 	"testing"
 
@@ -65,8 +63,8 @@ func (b *brokerEcho) Resolve(
 ) (*connectrpc.Response[forav1.DiscoveryResponse], error) {
 	// Like a real platform handler: no verified signature in context → typed
 	// Unauthenticated BEFORE any side effect (hits counts business effects only).
-	if helpers.FromContext(ctx) == nil {
-		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
+	if _, err := stack.RequireVerified(ctx); err != nil {
+		return nil, err
 	}
 	b.mu.Lock()
 	b.hits++
@@ -96,7 +94,7 @@ func TestServerVerify_ContextPopulated(t *testing.T) {
 	f := newServerFixture(t)
 
 	origin := &contextCapturingExchange{}
-	srv := serveHandler(t, origin, f.resolver, newCountingReplayStore())
+	srv := serveHandler(t, origin, f.resolver, harness.NewReplayStore())
 	if _, err := f.client(srv).Discover(context.Background(), stack.ValidQuery()); err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
@@ -142,11 +140,9 @@ func TestServerVerify_BrokerHandlerRejectsUnsigned(t *testing.T) {
 	path, h := foraserver.NewBrokerServiceHandler(
 		origin,
 		foraserver.WithKeyResolver(resolver),
-		foraserver.WithReplayStore(alwaysReplayStore{}),
+		foraserver.WithReplayStore(harness.ReplayAll{}),
 	)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := harness.NewPeer(t, harness.Serving(mux))
+	srv := harness.NewPeer(t, harness.ServingAt(path, h))
 
 	// Send an UNSIGNED request through a client that has no signer (so no signing
 	// transport). The seam passes an unsigned request through (typed-fault

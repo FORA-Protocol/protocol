@@ -65,6 +65,15 @@ func (c *Clock) Advance(d time.Duration) {
 	c.fire()
 }
 
+// Set moves the clock to at, backward as well as forward, for a test of a clock that
+// steps back. It fires every timer of After that is due.
+func (c *Clock) Set(at time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = at
+	c.fire()
+}
+
 // fire sends the time to each due timer and drops it. The caller holds mu.
 func (c *Clock) fire() {
 	c.pending = slices.DeleteFunc(c.pending, func(t timer) bool {

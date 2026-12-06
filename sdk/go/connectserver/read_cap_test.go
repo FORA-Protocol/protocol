@@ -25,6 +25,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -92,7 +93,7 @@ func gzipCatalogClient(
 	t.Helper()
 	f := newServerFixture(t)
 	srv := mountCatalog(t, origin, append([]foraserver.ServerOption{
-		foraserver.WithKeyResolver(f.resolver), foraserver.WithReplayStore(newCountingReplayStore()),
+		foraserver.WithKeyResolver(f.resolver), foraserver.WithReplayStore(harness.NewReplayStore()),
 	}, opts...)...)
 	signing := core.NewSigningTransport(f.signer, harness.OwnTransport(t, srv.Target),
 		core.WithSignatureAgent(harness.AgentDirectory))
@@ -156,7 +157,7 @@ func TestReadCap_CompressedRequestWithinBothBoundsIsApplied(t *testing.T) {
 	origin := &catalogEcho{}
 	client := gzipCatalogClient(t, origin, foraserver.WithMaxRequestBytes(64<<10))
 
-	resp, err := client.PushResources(context.Background(), connectrpc.NewRequest(validPush()))
+	resp, err := client.PushResources(context.Background(), connectrpc.NewRequest(stack.ValidPush()))
 	if err != nil {
 		t.Fatalf("under-cap compressed push: %v", err)
 	}
@@ -195,7 +196,7 @@ func TestReadCap_DefaultIsAppliedAndNonPositiveRestoresIt(t *testing.T) {
 func TestReadCap_AppliesToEveryHandlerBinding(t *testing.T) {
 	t.Parallel()
 	const capBytes = 32 << 10
-	opt, store := foraserver.WithMaxRequestBytes(capBytes), foraserver.WithReplayStore(newCountingReplayStore())
+	opt, store := foraserver.WithMaxRequestBytes(capBytes), foraserver.WithReplayStore(harness.NewReplayStore())
 
 	exchangePath, exchangeHandler := foraserver.NewExchangeServiceHandler(
 		forav1connect.UnimplementedExchangeServiceHandler{}, opt, store)
@@ -215,9 +216,7 @@ func TestReadCap_AppliesToEveryHandlerBinding(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			mux := http.NewServeMux()
-			mux.Handle(tc.mountPath, tc.handler)
-			srv := harness.NewPeer(t, harness.Serving(mux))
+			srv := harness.NewPeer(t, harness.ServingAt(tc.mountPath, tc.handler))
 
 			resp := postRaw(t, srv.Target, tc.procedure, oversizeJSON(capBytes*2))
 			if resp.Status != http.StatusRequestEntityTooLarge {

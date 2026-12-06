@@ -145,7 +145,7 @@ func TestCachedOfferKeyResolver_AnotherExchangesListRevokesNothing(t *testing.T)
 	other := exchangeServing(t, []string{mustThumbprint(t, pub)})
 	origin := newWBAOrigin(t, harness.Named("exchange"))
 	revURL := other.revocationURL()
-	origin.setWBA(marshalProtoJSON(&forav1.WBAFile{Keys: []*forav1.JsonWebKey{jwk}, RevocationUrl: &revURL}))
+	origin.setWBA(harness.ProtoJSON(&forav1.WBAFile{Keys: []*forav1.JsonWebKey{jwk}, RevocationUrl: &revURL}))
 	now := wbaAnchor
 	got, err := offerKeyResolver(origin.Trust, 0, &now).Resolve(context.Background(), origin.Host)
 	if err != nil || !got.Equal(pub) {
@@ -185,7 +185,7 @@ func TestCachedOfferKeyResolver_AnUnanchoredListIsNoChannel(t *testing.T) {
 	elsewhere := newWBAOrigin(t, harness.Named("exchange"))
 	origin := newWBAOrigin(t)
 	revURL := elsewhere.revocationURL() // unreadable: nothing is served there
-	origin.setWBA(marshalProtoJSON(&forav1.WBAFile{Keys: []*forav1.JsonWebKey{jwk}, RevocationUrl: &revURL}))
+	origin.setWBA(harness.ProtoJSON(&forav1.WBAFile{Keys: []*forav1.JsonWebKey{jwk}, RevocationUrl: &revURL}))
 	now := wbaAnchor
 	got, err := offerKeyResolver(origin.Trust, 0, &now).Resolve(context.Background(), origin.Host)
 	if err != nil || !got.Equal(pub) {

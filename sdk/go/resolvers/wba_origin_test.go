@@ -14,8 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -28,25 +26,18 @@ const wbaRevocationPath = "/.well-known/fora-key-revocations.json"
 
 // marshalWBA serializes a WBAFile (carrying keys) as canonical protojson.
 func marshalWBA(keys ...*forav1.JsonWebKey) []byte {
-	return marshalProtoJSON(&forav1.WBAFile{Keys: keys})
+	return harness.ProtoJSON(&forav1.WBAFile{Keys: keys})
 }
 
 // marshalWBAWithRevocation serializes a WBAFile carrying keys and a
 // revocation_url pointing at revURL.
 func marshalWBAWithRevocation(jwk *forav1.JsonWebKey, revURL string) []byte {
-	return marshalProtoJSON(&forav1.WBAFile{Keys: []*forav1.JsonWebKey{jwk}, RevocationUrl: &revURL})
+	return harness.ProtoJSON(&forav1.WBAFile{Keys: []*forav1.JsonWebKey{jwk}, RevocationUrl: &revURL})
 }
 
 // marshalRevocation serializes a KeyRevocationList as canonical protojson.
 func marshalRevocation(asOf time.Time, revoked ...string) []byte {
-	return marshalProtoJSON(&forav1.KeyRevocationList{AsOf: timestamppb.New(asOf.UTC()), Revoked: revoked})
-}
-
-// marshalProtoJSON serializes m as protojson with the proto field names, the shape a
-// directory and a revocation list are served in.
-func marshalProtoJSON(m proto.Message) []byte {
-	raw, _ := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(m)
-	return raw
+	return harness.ProtoJSON(&forav1.KeyRevocationList{AsOf: timestamppb.New(asOf.UTC()), Revoked: revoked})
 }
 
 // fetchGate counts the fetches a test origin serves, so a test can assert how many

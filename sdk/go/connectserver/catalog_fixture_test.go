@@ -4,8 +4,6 @@ package connectserver_test
 
 import (
 	"context"
-	"errors"
-	"net/http"
 	"sync"
 	"testing"
 
@@ -17,7 +15,7 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // catalogEcho is a minimal CatalogServiceHandler that, like a real Exchange, refuses
@@ -32,9 +30,9 @@ type catalogEcho struct {
 func (c *catalogEcho) PushResources(
 	ctx context.Context, req *connectrpc.Request[forav1.PushResourcesRequest],
 ) (*connectrpc.Response[forav1.PushResourcesResponse], error) {
-	sig := helpers.FromContext(ctx)
-	if sig == nil {
-		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
+	sig, err := stack.RequireVerified(ctx)
+	if err != nil {
+		return nil, err
 	}
 	c.mu.Lock()
 	c.hits++
@@ -58,21 +56,9 @@ func mountCatalog(
 ) *harness.Peer {
 	t.Helper()
 	path, h := foraserver.NewCatalogServiceHandler(origin, append([]foraserver.ServerOption{
-		foraserver.WithReplayStore(newCountingReplayStore()),
+		foraserver.WithReplayStore(harness.NewReplayStore()),
 	}, opts...)...)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	return harness.NewPeer(t, harness.Serving(mux))
-}
-
-func validPush() *forav1.PushResourcesRequest {
-	return &forav1.PushResourcesRequest{
-		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
-		Entries: []*forav1.ResourceEntry{{Domain: "publisher.test", Path: "/x", Terms: []*forav1.LicenseTerm{{
-			Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
-			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"},
-		}}}},
-	}
+	return harness.NewPeer(t, harness.ServingAt(path, h))
 }
 
 // catalogClient is a client that signs with f's key, followed by clientOpts, for a
@@ -83,7 +69,7 @@ func (f serverFixture) catalogClient(
 ) *foraconnect.CatalogClient {
 	t.Helper()
 	srv := mountCatalog(t, origin, append([]foraserver.ServerOption{
-		foraserver.WithKeyResolver(f.resolver), foraserver.WithReplayStore(newCountingReplayStore()),
+		foraserver.WithKeyResolver(f.resolver), foraserver.WithReplayStore(harness.NewReplayStore()),
 	}, serverOpts...)...)
 	return foraconnect.NewCatalogClient(srv.URL, f.clientOptions(srv, clientOpts...)...)
 }

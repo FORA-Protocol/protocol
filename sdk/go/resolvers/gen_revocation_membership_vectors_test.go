@@ -30,8 +30,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 
-	"google.golang.org/protobuf/encoding/protojson"
-
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
@@ -199,8 +197,7 @@ func primedMembershipResolver(
 // marshalKeylessWBAWithRevocation serializes a WBAFile that lists no key and
 // names revURL as its revocation list.
 func marshalKeylessWBAWithRevocation(revURL string) []byte {
-	raw, _ := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(&forav1.WBAFile{RevocationUrl: &revURL})
-	return raw
+	return harness.ProtoJSON(&forav1.WBAFile{RevocationUrl: &revURL})
 }
 
 func assertRevMembershipSemantics(t *testing.T, cases []revMembershipCase) {

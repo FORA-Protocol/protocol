@@ -88,7 +88,7 @@ func newNonceScene(t *testing.T) *nonceScene {
 		agentKeyID: agentKey.Public, brokerKeyID: brokerKey.Public,
 	})
 	scene := &nonceScene{rejects: &rejectRecorder{}, agent: agent, broker: broker}
-	scene.srv = serveHandler(t, &echoExchange{}, resolver, newCountingReplayStore(),
+	scene.srv = serveHandler(t, &echoExchange{}, resolver, harness.NewReplayStore(),
 		foraserver.WithMaxSignatureAge(5*time.Minute),
 		foraserver.WithOnReject(scene.rejects.observe))
 

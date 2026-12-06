@@ -15,6 +15,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -46,11 +47,7 @@ func assertRefusals(t *testing.T, cases []refusal) {
 }
 
 // offAlgSigner is a Signer offering an algorithm the acceptances do not accept.
-type offAlgSigner struct{}
-
-func (offAlgSigner) KeyID() string                                { return "k" }
-func (offAlgSigner) Algorithm() string                            { return "ecdsa-p256-sha256" }
-func (offAlgSigner) Sign(context.Context, []byte) ([]byte, error) { return nil, nil }
+var offAlgSigner = stack.AlgorithmSigner{ID: "k", Alg: "ecdsa-p256-sha256"}
 
 var (
 	signedOffer   = &forav1.Offer{Signature: "sig", Exchange: "one.example"}
@@ -102,7 +99,7 @@ func TestOfferAcceptanceRefusals(t *testing.T) {
 		{"sign with: nil signer", signWith(nil, signedOffer, named), "helpers: acceptance signer is nil", nil},
 		{
 			"sign with: an algorithm other than ed25519",
-			signWith(offAlgSigner{}, signedOffer, noID),
+			signWith(offAlgSigner, signedOffer, noID),
 			`helpers: unsupported alg (ed25519 only): offer acceptance requires "ed25519", signer offers "ecdsa-p256-sha256"`,
 			helpers.ErrUnsupportedAlgorithm,
 		},
@@ -254,7 +251,7 @@ func requestSignRefusals(signer helpers.Signer, priv ed25519.PrivateKey) []refus
 		},
 		{
 			"sign with: an algorithm other than ed25519",
-			signWith(offAlgSigner{}, req(noID, "idem")),
+			signWith(offAlgSigner, req(noID, "idem")),
 			`helpers: unsupported alg (ed25519 only): request acceptance requires "ed25519", signer offers "ecdsa-p256-sha256"`,
 			helpers.ErrUnsupportedAlgorithm,
 		},

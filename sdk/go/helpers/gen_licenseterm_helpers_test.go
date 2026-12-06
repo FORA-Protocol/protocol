@@ -2,7 +2,6 @@ package helpers
 
 import (
 	"encoding/json"
-	"sort"
 	"strings"
 	"testing"
 
@@ -178,18 +177,6 @@ const (
 	ltKindOther       = forav1.RestrictionKind_RESTRICTION_KIND_OTHER
 	ltKindUnspecified = forav1.RestrictionKind_RESTRICTION_KIND_UNSPECIFIED
 )
-
-// ltSortedAliases returns an axis's alias spellings in a fixed order, so the
-// derived case list is stable across runs — Go randomises map iteration and the
-// corpus is compared byte for byte.
-func ltSortedAliases(aliases map[string]string) []string {
-	out := make([]string, 0, len(aliases))
-	for alias := range aliases {
-		out = append(out, alias)
-	}
-	sort.Strings(out)
-	return out
-}
 
 // ltCaseToken renders a token as a case-name segment. Only the hyphen needs
 // folding: every registered spelling is otherwise lowercase alphanumerics and

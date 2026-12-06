@@ -38,7 +38,7 @@ func TestReportUsage_GuardRefusesAPrivateEndpoint(t *testing.T) {
 		// compares it, so an endpoint on a port the exchange value does not carry
 		// would be refused by the routing check and this test would prove nothing
 		// about the guard. Only the dial-time address guard can refuse this.
-		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "https://localhost:1"}),
+		foraconnect.WithEndpointResolver(foraconnect.FixedEndpoint{Endpoint: "https://localhost:1"}),
 	)
 
 	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
@@ -71,7 +71,7 @@ func TestReportUsage_GuardSurvivesACallerSuppliedTransport(t *testing.T) {
 			sig := newSigningFixture(t)
 			client := sig.undialledClient(
 				foraconnect.WithGuardedBaseTransport(base),
-				foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "https://localhost:1"}),
+				foraconnect.WithEndpointResolver(foraconnect.FixedEndpoint{Endpoint: "https://localhost:1"}),
 			)
 
 			// Port named on both sides so the routing check passes and the dial is
@@ -145,7 +145,7 @@ func TestNewClient_LeavesTheCallerSuppliedTransportUnchanged(t *testing.T) {
 func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
 	client := newSigningFixture(t).undialledClient(
 		// Anchored to the domain, so only the userinfo arm can refuse it.
-		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "http://agent:s3cret@" + vectorio.ExchangeHost}),
+		foraconnect.WithEndpointResolver(foraconnect.FixedEndpoint{Endpoint: "http://agent:s3cret@" + vectorio.ExchangeHost}),
 	)
 
 	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
@@ -217,7 +217,7 @@ func TestReportUsage_PeerRefusalIsATypedCallError(t *testing.T) {
 func TestReportUsage_RefusesAPlaintextEndpointBeforeDialing(t *testing.T) {
 	origin := harness.NewBlocked(t, harness.Plain())
 	client := newSigningFixture(t).undialledClient(
-		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: origin.URL}))
+		foraconnect.WithEndpointResolver(foraconnect.FixedEndpoint{Endpoint: origin.URL}))
 
 	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
 		Exchange:      origin.Host,

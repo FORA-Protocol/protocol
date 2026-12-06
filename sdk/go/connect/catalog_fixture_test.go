@@ -13,6 +13,7 @@ import (
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // recordingCatalog answers every catalog RPC and records what reached it. Like a
@@ -30,8 +31,8 @@ type recordingCatalog struct {
 // admit refuses a caller the verify face did not admit, and otherwise counts the call and
 // holds the origin's lock until the returned function runs.
 func (c *recordingCatalog) admit(ctx context.Context) (func(), error) {
-	if helpers.FromContext(ctx) == nil {
-		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
+	if _, err := stack.RequireVerified(ctx); err != nil {
+		return nil, err
 	}
 	c.mu.Lock()
 	c.hits++

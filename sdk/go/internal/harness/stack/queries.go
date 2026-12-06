@@ -22,6 +22,24 @@ func ValidQueryFor(uris ...string) *forav1.ResourceQuery {
 	return &forav1.ResourceQuery{Exchange: vectorio.ExchangeHost, Uris: uris, Requester: harness.Requester()}
 }
 
+// CatalogEntry is one resource entry that passes the proto rules: a free, enumerated term
+// on one path of the cast's publisher.
+func CatalogEntry() *forav1.ResourceEntry {
+	return &forav1.ResourceEntry{Domain: "publisher.test", Path: "/x", Terms: []*forav1.LicenseTerm{{
+		Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
+		Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"},
+	}}}
+}
+
+// ValidPush is a catalog push that passes every check a client or a server makes: it
+// names the cast's Exchange and carries one CatalogEntry.
+func ValidPush() *forav1.PushResourcesRequest {
+	return &forav1.PushResourcesRequest{
+		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
+		Entries: []*forav1.ResourceEntry{CatalogEntry()},
+	}
+}
+
 // Discovery is the answer of an Exchange that offers offers: a response that names the
 // cast's Exchange.
 func Discovery(offers ...*forav1.Offer) *connectrpc.Response[forav1.ResourceResponse] {

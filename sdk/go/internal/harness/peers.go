@@ -83,6 +83,19 @@ func Serving(h http.Handler) Option {
 	return func(s *settings) { s.handler = h }
 }
 
+// ServingAt is Serving for a handler mounted at one path, such as the one a Connect
+// service constructor returns with its path.
+func ServingAt(path string, h http.Handler) Option {
+	return Serving(Mount(path, h))
+}
+
+// Mount returns a handler that serves h at path, and answers 404 elsewhere.
+func Mount(path string, h http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle(path, h)
+	return mux
+}
+
 // NewPeer starts a peer on a free port of the address its name resolves to, and closes
 // it when the test ends. A peer with no Answer, route or handler answers 404 with an
 // empty body.
@@ -119,6 +132,14 @@ func NewPeer(tb testing.TB, opts ...Option) *Peer {
 		p.fallback = ignoringRecord(cfg.handler)
 	}
 	p.serve(tb, ln, m)
+	return p
+}
+
+// AnsweringPeer starts a peer, as NewPeer does, that answers every request with a.
+func AnsweringPeer(tb testing.TB, a Answer, opts ...Option) *Peer {
+	tb.Helper()
+	p := NewPeer(tb, opts...)
+	p.Answer(a)
 	return p
 }
 

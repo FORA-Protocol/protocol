@@ -2,6 +2,8 @@ package helpers
 
 import (
 	"context"
+	"crypto/ed25519"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -25,6 +27,26 @@ func RefusingSchemaLoaderForTest() jsonschema.URLLoader { return refusingSchemaL
 // AgentRequestAcceptancePayload.items. Declared in a _test.go file, so it never
 // reaches the API-parity gate.
 const MaxRequestAcceptanceItemsForTest = canonicalsign.MaxRequestAcceptanceItems
+
+// DirectoryKeyResolver is a KeyResolver for a multi-signature test: it resolves a key id
+// only under the key directory it was registered with, keyed by the directory, a space and
+// the key id, so a signature resolved through the wrong member fails. Declared in a
+// _test.go file, so it never reaches the API-parity gate.
+type DirectoryKeyResolver map[string]ed25519.PublicKey
+
+// Add registers pub under keyID in directory.
+func (d DirectoryKeyResolver) Add(directory, keyID string, pub ed25519.PublicKey) {
+	d[directory+" "+keyID] = pub
+}
+
+// Resolve returns the key registered under keyID in the directory the request names.
+func (d DirectoryKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.PublicKey, error) {
+	dir := SignatureAgentFromContext(ctx)
+	if pub, ok := d[dir+" "+keyID]; ok {
+		return pub, nil
+	}
+	return nil, fmt.Errorf("%w: keyid=%q directory=%q", ErrUnknownKey, keyID, dir)
+}
 
 // RawSignature describes a signature by its exact covered set and parameters, for
 // the tests that need a signature the shipped signers refuse to make: no tag, a

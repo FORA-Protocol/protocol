@@ -50,9 +50,7 @@ func serveWithOnReject(
 		foraserver.WithReplayStore(replay),
 		foraserver.WithOnReject(obs.observe),
 	)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	return harness.NewPeer(t, harness.Serving(mux))
+	return harness.NewPeer(t, harness.ServingAt(path, h))
 }
 
 // TestOnReject_ReplayIsObservedAsErrReplayed pins that a replay rejection reaches
@@ -62,7 +60,7 @@ func TestOnReject_ReplayIsObservedAsErrReplayed(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
 	obs := &capturedReject{}
-	srv := serveWithOnReject(t, f, alwaysReplayStore{}, obs)
+	srv := serveWithOnReject(t, f, harness.ReplayAll{}, obs)
 
 	if _, err := f.client(srv).Discover(context.Background(), stack.ValidQuery()); err == nil {
 		t.Fatal("a replayed request must be rejected")
@@ -87,7 +85,7 @@ func TestOnReject_SignatureFailureIsObservedNotAsReplay(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
 	obs := &capturedReject{}
-	srv := serveWithOnReject(t, f, newCountingReplayStore(), obs)
+	srv := serveWithOnReject(t, f, harness.NewReplayStore(), obs)
 
 	// A client with NO signer: the request carries no RFC 9421 signature, so the
 	// verify face rejects it before any replay check.

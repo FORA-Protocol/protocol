@@ -39,7 +39,6 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
@@ -51,6 +50,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -93,8 +93,7 @@ type clientRequestVector struct {
 // too.
 func recordingOrigin(t *testing.T) *harness.Peer {
 	t.Helper()
-	origin := harness.NewPeer(t)
-	origin.Answer(harness.Bytes(nil).WithHeader("Content-Type", helpers.ContentTypeProto))
+	origin := harness.AnsweringPeer(t, harness.Bytes(nil).WithHeader("Content-Type", helpers.ContentTypeProto))
 	// The one answer that is not empty: a discovery answer names its Exchange, and the
 	// client refuses one that does not, as it refuses any answer that breaks the proto rules.
 	discovered, err := proto.Marshal(&forav1.ResourceResponse{Exchange: vectorio.ExchangeHost})
@@ -120,10 +119,7 @@ func sentRequest(t *testing.T, origin *harness.Peer) (string, map[string]any) {
 	if err := proto.Unmarshal(r.Body, msg); err != nil {
 		t.Fatalf("the request to %s carries no %s: %v", r.Path, method.Input().FullName(), err)
 	}
-	raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(msg)
-	if err != nil {
-		t.Fatalf("render the request to %s: %v", r.Path, err)
-	}
+	raw := harness.ProtoJSON(msg)
 	body := map[string]any{}
 	if err := json.Unmarshal(raw, &body); err != nil {
 		t.Fatalf("the request to %s renders no JSON object (%v): %s", r.Path, err, raw)
@@ -177,7 +173,7 @@ func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 		t.Helper()
 		srv := recordingOrigin(t)
 		opts := append(append([]foraconnect.ClientOption{}, baseOpts...),
-			foraconnect.WithRootCAs(srv.Trust), foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: srv.URL}))
+			foraconnect.WithRootCAs(srv.Trust), foraconnect.WithEndpointResolver(foraconnect.FixedEndpoint{Endpoint: srv.URL}))
 		if err := run(foraconnect.NewClient(srv.URL, opts...), srv.Host); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -270,10 +266,7 @@ func catalogVectors(t *testing.T, baseOpts []foraconnect.ClientOption) []clientR
 			IdempotencyKey: key, KeyMinted: false, RequesterID: requesterIDOf(body),
 		})
 	}
-	entry := &forav1.ResourceEntry{Domain: "publisher.test", Path: "/x", Terms: []*forav1.LicenseTerm{{
-		Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
-		Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"},
-	}}}
+	entry := stack.CatalogEntry()
 	capture("push_resources", "pushResources", func(c *foraconnect.CatalogClient, exchange string) error {
 		_, err := c.PushResources(context.Background(), &forav1.PushResourcesRequest{
 			Exchange: exchange, TenantId: "tenant-1",

@@ -15,7 +15,6 @@ import (
 	"time"
 
 	connectrpc "connectrpc.com/connect"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -49,10 +48,8 @@ func TestIdentityHelpers_MintAFreshAgent(t *testing.T) {
 
 	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{RootCAs: directory.Trust})
 	path, h := foraserver.NewCatalogServiceHandler(&recordingCatalog{}, foraserver.WithKeyResolver(keys),
-		foraserver.WithReplayStore(newMemReplayStore()))
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	exchange := harness.NewPeer(t, harness.Serving(mux))
+		foraserver.WithReplayStore(harness.NewReplayStore()))
+	exchange := harness.NewPeer(t, harness.ServingAt(path, h))
 
 	// The signing transport sits over the transport a user would bring, the one that
 	// trusts the exchange's peer.
@@ -94,10 +91,7 @@ func directoryPeer(
 	t *testing.T, keyID string, priv ed25519.PrivateKey, doc proto.Message, now time.Time,
 ) *harness.Peer {
 	t.Helper()
-	body, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	body := harness.ProtoJSON(doc)
 	signer, err := helpers.NewEd25519Signer(keyID, priv)
 	if err != nil {
 		t.Fatal(err)

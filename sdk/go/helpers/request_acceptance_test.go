@@ -14,6 +14,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -339,15 +340,9 @@ func TestRequestAcceptance_wrongAlgorithmRejected(t *testing.T) {
 	}
 }
 
-// notEd25519Signer satisfies helpers.Signer but reports an unsupported
-// algorithm, standing in for a KMS configured with the wrong key type.
-type notEd25519Signer struct{}
-
-func (notEd25519Signer) KeyID() string     { return "kms.v1" }
-func (notEd25519Signer) Algorithm() string { return "rsa-pss-sha512" }
-func (notEd25519Signer) Sign(context.Context, []byte) ([]byte, error) {
-	return nil, errors.New("must not be reached")
-}
+// notEd25519Signer reports an unsupported algorithm, standing in for a KMS configured
+// with the wrong key type.
+var notEd25519Signer = stack.AlgorithmSigner{ID: "kms.v1", Alg: "rsa-pss-sha512"}
 
 // SignRequestAcceptanceWith is the face the connect client calls in production:
 // it must produce an acceptance the verifier accepts, and refuse a signer whose
@@ -365,7 +360,7 @@ func TestSignRequestAcceptanceWith_roundTripAndAlgorithmGate(t *testing.T) {
 
 	if _, err := helpers.SignRequestAcceptanceWith(
 		context.Background(),
-		notEd25519Signer{},
+		notEd25519Signer,
 		req,
 	); !errors.Is(
 		err,

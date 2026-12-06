@@ -99,7 +99,7 @@ func TestWellKnownEndpointResolver_ttlRefresh(t *testing.T) {
 // transport failure and must surface as an error (no endpoint returned).
 func TestWellKnownEndpointResolver_non200(t *testing.T) {
 	unavailable := harness.Bytes([]byte("nope\n")).WithStatus(http.StatusServiceUnavailable)
-	if got, err := resolveServed(servedBy(t, unavailable)); err == nil {
+	if got, err := resolveServed(harness.AnsweringPeer(t, unavailable)); err == nil {
 		t.Errorf("ResolveEndpoint = %q, nil; want error on non-200", got)
 	}
 }
@@ -107,7 +107,7 @@ func TestWellKnownEndpointResolver_non200(t *testing.T) {
 // TestWellKnownEndpointResolver_decodeFailure — a malformed body must surface as
 // an error, not a silent empty endpoint.
 func TestWellKnownEndpointResolver_decodeFailure(t *testing.T) {
-	if got, err := resolveServed(servedBy(t, harness.Bytes([]byte("{not json")))); err == nil {
+	if got, err := resolveServed(harness.AnsweringPeer(t, harness.Bytes([]byte("{not json")))); err == nil {
 		t.Errorf("ResolveEndpoint = %q, nil; want error on malformed body", got)
 	}
 }

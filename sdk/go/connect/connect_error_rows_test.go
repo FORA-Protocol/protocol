@@ -9,8 +9,8 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -74,12 +74,8 @@ type connectErrorExpectation struct {
 // protoJSONOf renders a message as canonical proto-JSON under the proto field names,
 // parsed back so the committed corpus stores it as a JSON value.
 func protoJSONOf(m proto.Message) any {
-	b, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(m)
-	if err != nil {
-		panic(fmt.Sprintf("render %T: %v", m, err))
-	}
 	var v any
-	if err := json.Unmarshal(b, &v); err != nil {
+	if err := json.Unmarshal(harness.ProtoJSON(m), &v); err != nil {
 		panic(fmt.Sprintf("parse rendered %T: %v", m, err))
 	}
 	return v

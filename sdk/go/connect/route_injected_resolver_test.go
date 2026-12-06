@@ -31,13 +31,6 @@ type endpointVetVector struct {
 	Outcome  string `json:"outcome"`
 }
 
-// answeringResolver answers exactly what a vector says, checking nothing.
-type answeringResolver struct{ endpoint string }
-
-func (r answeringResolver) ResolveEndpoint(context.Context, string) (string, error) {
-	return r.endpoint, nil
-}
-
 // loadEndpointVet reads the corpus, which must hold refusals to assert anything.
 func loadEndpointVet(t *testing.T) []endpointVetVector {
 	t.Helper()
@@ -69,7 +62,7 @@ func TestInjectedResolverAnswerIsRecheckedAgainstTheEndpointRule(t *testing.T) {
 		}
 		t.Run(v.Name, func(t *testing.T) {
 			got, err := vetExchangeEndpoint(
-				context.Background(), answeringResolver{endpoint: v.Endpoint}, v.Host, "report usage")
+				context.Background(), FixedEndpoint{Endpoint: v.Endpoint}, v.Host, "report usage")
 			if v.Outcome != vectorio.Accepted {
 				assertEndpointRefused(t, v.Endpoint, err)
 				return

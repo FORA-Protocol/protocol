@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sync"
 	"testing"
 	"time"
 
@@ -31,42 +30,6 @@ import (
 // such a test drives route to the Exchange the request names, or are refused before
 // anything is sent.
 const undialledHome = "https://home.invalid"
-
-// memReplayStore is a minimal in-memory nonce store: SeenOrAdd reports whether a
-// nonce has been observed and records it if not. It ignores TTL expiry (a test
-// double); the SDK owns WHEN SeenOrAdd is called in fail-closed verification. It
-// implements the SDK's injected core.ReplayStore, a dependency the application
-// supplies, so it stands in for the application's store, not for the code under test.
-type memReplayStore struct {
-	mu   sync.Mutex
-	seen map[string]struct{}
-}
-
-func newMemReplayStore() *memReplayStore {
-	return &memReplayStore{seen: map[string]struct{}{}}
-}
-
-// SeenOrAdd returns true when nonce was already recorded (a replay), false when
-// it is new (and records it). It satisfies the SDK's injected core.ReplayStore.
-func (m *memReplayStore) Seen(_ context.Context, nonce string) (bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	_, ok := m.seen[nonce]
-	return ok, nil
-}
-
-func (m *memReplayStore) SeenOrAdd(_ context.Context, nonce string, _ time.Duration) (bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if _, ok := m.seen[nonce]; ok {
-		return true, nil
-	}
-	m.seen[nonce] = struct{}{}
-	return false, nil
-}
-
-// Compile-time assertion that the double satisfies the injected SDK interface.
-var _ core.ReplayStore = (*memReplayStore)(nil)
 
 func timestampProto(t time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(t)
@@ -172,7 +135,7 @@ func homeFaces() []rpcFace {
 			"Catalog", forav1connect.CatalogServicePushResourcesProcedure,
 			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
 				_, err := foraconnect.NewCatalogClient(baseURL, opts...).
-					PushResources(ctx, validPush())
+					PushResources(ctx, stack.ValidPush())
 				return err
 			},
 		},
@@ -211,15 +174,6 @@ func wantCallError(t *testing.T, err error, want foraconnect.CallErrorKind) {
 	}
 }
 
-// fixedEndpoint is an EndpointResolver that answers with one endpoint, so a test
-// can drive the dial without standing up a manifest server. It is the seam's
-// stated purpose.
-type fixedEndpoint struct{ endpoint string }
-
-func (f fixedEndpoint) ResolveEndpoint(_ context.Context, _ string) (string, error) {
-	return f.endpoint, nil
-}
-
 // signingFixture holds the request-signing keypair the L2 client injects as a
 // Signer and the resolver the server verify face resolves it through.
 type signingFixture struct {
@@ -242,14 +196,8 @@ func newSigningFixture(t *testing.T) signingFixture {
 	// an edge checks on a bound fetch, and the value an Exchange binds a delivery
 	// URL to. A fixture that used an opaque label could never mint a fetch proof.
 	k := harness.Key(t, "signing-fixture")
-	signer, keyID := stack.Signer(t, k)
-	pub := k.Public
-	return signingFixture{
-		signer:   signer,
-		resolver: helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub}),
-		keyID:    keyID,
-		pub:      pub,
-	}
+	signer, keyID, resolver := stack.SignerWithResolver(t, k)
+	return signingFixture{signer: signer, resolver: resolver, keyID: keyID, pub: k.Public}
 }
 
 // discoverError is the error a discover of the test Exchange ends in, on a client of the
@@ -274,26 +222,6 @@ func reportUsageError(ctx context.Context, t *testing.T, exchange *harness.Peer)
 		foraconnect.WithRootCAs(exchange.Trust))
 	cerr := callErrorFrom(t, err)
 	return cerr, err
-}
-
-// catalogEntry is one resource entry a catalog push carries.
-func catalogEntry() *forav1.ResourceEntry {
-	return &forav1.ResourceEntry{
-		Domain: "publisher.test",
-		Path:   "/premium/article-42.html",
-		Terms: []*forav1.LicenseTerm{{
-			Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
-			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"},
-		}},
-	}
-}
-
-// validPush is a catalog push that passes every client-side check.
-func validPush() *forav1.PushResourcesRequest {
-	return &forav1.PushResourcesRequest{
-		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
-		Entries: []*forav1.ResourceEntry{catalogEntry()},
-	}
 }
 
 // fieldLine is one header line an answer is served with.
@@ -327,8 +255,7 @@ func (r refusal) answer() harness.Answer {
 // serve is a peer that answers r to every request.
 func (r refusal) serve(t *testing.T) *harness.Peer {
 	t.Helper()
-	peer := harness.NewPeer(t)
-	peer.Answer(r.answer())
+	peer := harness.AnsweringPeer(t, r.answer())
 	return peer
 }
 
@@ -365,10 +292,8 @@ func (r refusal) discover(t *testing.T, opts ...foraconnect.ClientOption) error 
 func serveBroker(t *testing.T, sig signingFixture, svc forav1connect.BrokerServiceHandler) *harness.Peer {
 	t.Helper()
 	path, h := foraserver.NewBrokerServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver),
-		foraserver.WithReplayStore(newMemReplayStore()))
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	return harness.NewPeer(t, harness.Serving(mux), harness.Named("broker"))
+		foraserver.WithReplayStore(harness.NewReplayStore()))
+	return harness.NewPeer(t, harness.ServingAt(path, h), harness.Named("broker"))
 }
 
 // brokerClient is a Broker client of the peer srv, trusting it, built with sig's agent

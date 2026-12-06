@@ -13,6 +13,7 @@ import (
 
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -27,13 +28,12 @@ func TestWithSignatureAgent_ARefusedValueIsMalformedAndNothingIsSent(t *testing.
 	}
 	for name, value := range refused {
 		t.Run(name, func(t *testing.T) {
-			srv := harness.NewPeer(t)
-			srv.Answer(harness.Bytes(nil).WithStatus(http.StatusInternalServerError))
+			srv := harness.AnsweringPeer(t, harness.Bytes(nil).WithStatus(http.StatusInternalServerError))
 			sig := newSigningFixture(t)
 			client := foraconnect.NewCatalogClient(srv.URL, foraconnect.WithRootCAs(srv.Trust),
 				foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(value))
 
-			_, err := client.PushResources(context.Background(), validPush())
+			_, err := client.PushResources(context.Background(), stack.ValidPush())
 			wantCallError(t, err, foraconnect.CallMalformed)
 			if n := srv.Connections(); n != 0 {
 				t.Errorf("the server accepted %d connection(s)", n)

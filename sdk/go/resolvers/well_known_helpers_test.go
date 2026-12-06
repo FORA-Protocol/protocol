@@ -5,7 +5,6 @@ package resolvers_test
 
 import (
 	"context"
-	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
@@ -27,14 +26,6 @@ func serveManifest(p *harness.Peer, endpoint *string) {
 		doc := stack.ManifestDoc(named, nil)
 		return harness.JSON(doc)
 	})
-}
-
-// servedBy starts a peer that answers every path with a.
-func servedBy(t *testing.T, a harness.Answer) *harness.Peer {
-	t.Helper()
-	p := harness.NewPeer(t)
-	p.Answer(a)
-	return p
 }
 
 // endpointResolver is a well-known endpoint resolver that trusts the peer's test CA

@@ -43,7 +43,7 @@ func reportAtTarget(c harness.Call, opts ...foraconnect.ClientOption) error {
 // play, with extra options on the client.
 func routedReport(c harness.Call, extra ...foraconnect.ClientOption) error {
 	return reportAtTarget(c, append([]foraconnect.ClientOption{
-		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: c.Target.URL}),
+		foraconnect.WithEndpointResolver(foraconnect.FixedEndpoint{Endpoint: c.Target.URL}),
 	}, extra...)...)
 }
 

@@ -18,6 +18,7 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 func TestServerVerify_CatalogHandlerRejectsUnsigned(t *testing.T) {
@@ -28,11 +29,11 @@ func TestServerVerify_CatalogHandlerRejectsUnsigned(t *testing.T) {
 		t,
 		origin,
 		foraserver.WithKeyResolver(f.resolver),
-		foraserver.WithReplayStore(alwaysReplayStore{}),
+		foraserver.WithReplayStore(harness.ReplayAll{}),
 	)
 
 	unsigned := foraconnect.NewCatalogClient(srv.URL, foraconnect.WithRootCAs(srv.Trust))
-	_, err := unsigned.PushResources(context.Background(), validPush())
+	_, err := unsigned.PushResources(context.Background(), stack.ValidPush())
 	if err == nil {
 		t.Fatal("unsigned push must be rejected by the catalog server face")
 	}
@@ -49,7 +50,7 @@ func TestServerVerify_CatalogHandlerProvesTheSignerToTheOrigin(t *testing.T) {
 	f := newServerFixture(t)
 	origin := &catalogEcho{}
 	client := f.catalogClient(t, origin, nil)
-	resp, err := client.PushResources(context.Background(), validPush())
+	resp, err := client.PushResources(context.Background(), stack.ValidPush())
 	if err != nil {
 		t.Fatalf("PushResources: %v", err)
 	}
@@ -70,7 +71,7 @@ func TestServerVerify_CatalogHandlerValidatesTheEnvelope(t *testing.T) {
 	f := newServerFixture(t)
 	origin := &catalogEcho{}
 	srv := mountCatalog(t, origin, foraserver.WithKeyResolver(f.resolver),
-		foraserver.WithReplayStore(newCountingReplayStore()))
+		foraserver.WithReplayStore(harness.NewReplayStore()))
 	// The client's own validation would refuse a malformed entry before it is sent, so the
 	// push goes over the signing transport directly, as a client that sends what the
 	// contract forbids would.
@@ -78,7 +79,7 @@ func TestServerVerify_CatalogHandlerValidatesTheEnvelope(t *testing.T) {
 		harness.ClientOver(t, core.NewSigningTransport(f.signer, harness.OwnTransport(t, srv.Target),
 			core.WithSignatureAgent(harness.AgentDirectory))),
 		srv.URL)
-	bad := validPush()
+	bad := stack.ValidPush()
 	bad.Entries[0].Path = "no-leading-slash"
 	_, err := client.PushResources(context.Background(), connectrpc.NewRequest(bad))
 	if err == nil {

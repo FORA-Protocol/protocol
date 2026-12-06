@@ -8,6 +8,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -23,7 +24,7 @@ func TestCatalog_PushIsSignedStampedAndAnswered(t *testing.T) {
 	origin := &recordingCatalog{}
 	client := signedCatalogClient(t, sig, origin)
 
-	req := validPush()
+	req := stack.ValidPush()
 	resp, err := client.PushResources(context.Background(), req)
 	if err != nil {
 		t.Fatalf("PushResources: %v", err)
@@ -95,7 +96,7 @@ func TestCatalog_RefusesAnUnaddressedRequestBeforeSending(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := client.PushResources(context.Background(), &forav1.PushResourcesRequest{
-				Exchange: exchange, TenantId: "tenant-1", Entries: []*forav1.ResourceEntry{catalogEntry()},
+				Exchange: exchange, TenantId: "tenant-1", Entries: []*forav1.ResourceEntry{stack.CatalogEntry()},
 			})
 			wantCallError(t, err, foraconnect.CallNotSent)
 		})
@@ -117,7 +118,7 @@ func TestCatalog_RefusesAnUnaddressedRequestBeforeSending(t *testing.T) {
 	// one, both because the deployment's own catalog carries them.
 	for _, exchange := range []string{"exchange.test", "exchange.test:8443", "edge"} {
 		if _, err := client.PushResources(context.Background(), &forav1.PushResourcesRequest{
-			Exchange: exchange, TenantId: "tenant-1", Entries: []*forav1.ResourceEntry{catalogEntry()},
+			Exchange: exchange, TenantId: "tenant-1", Entries: []*forav1.ResourceEntry{stack.CatalogEntry()},
 		}); err != nil {
 			t.Errorf("exchange %q was refused: %v", exchange, err)
 		}
@@ -135,7 +136,7 @@ func TestCatalog_UnsignedPushNeverReachesTheOrigin(t *testing.T) {
 	srv := serveCatalog(t, sig, origin)
 	client := foraconnect.NewCatalogClient(srv.URL, trusting(srv)...)
 
-	_, err := client.PushResources(context.Background(), validPush())
+	_, err := client.PushResources(context.Background(), stack.ValidPush())
 	if err == nil {
 		t.Fatal("unsigned push must be refused")
 	}
@@ -153,7 +154,7 @@ func TestCatalog_TypedRejectionIsReadable(t *testing.T) {
 		forav1.CatalogRejectionReason_CATALOG_REJECTION_REASON_NOT_CATALOG_CONTRIBUTOR)}
 	client := signedCatalogClient(t, sig, origin)
 
-	_, err := client.PushResources(context.Background(), validPush())
+	_, err := client.PushResources(context.Background(), stack.ValidPush())
 	if err == nil {
 		t.Fatal("expected the rejection")
 	}

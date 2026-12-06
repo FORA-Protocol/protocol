@@ -153,7 +153,7 @@ func TestPeerContentFetcher_MIMEFallback(t *testing.T) {
 				// carries none and the server sniffs none.
 				answer = answer.WithoutContentType()
 			}
-			srv := servedBy(t, answer)
+			srv := harness.AnsweringPeer(t, answer)
 
 			got, err := fetcherFor(srv, resolvers.ContentFetchOptions{}).
 				Fetch(context.Background(), srv.URL+"/doc", signer)
@@ -171,7 +171,7 @@ func TestPeerContentFetcher_MIMEFallback(t *testing.T) {
 // is never contacted: following one would hand a fresh proof of possession of the
 // agent's key to whatever host the first hop named.
 func TestPeerContentFetcher_RefusesRedirectsAndNeverContactsTheTarget(t *testing.T) {
-	target := servedBy(t, harness.Bytes([]byte("attacker content")))
+	target := harness.AnsweringPeer(t, harness.Bytes([]byte("attacker content")))
 	origin := harness.NewPeer(t, harness.Named("exchange"))
 	origin.Answer(harness.Redirect(target.URL + "/stolen"))
 
@@ -192,7 +192,7 @@ func TestPeerContentFetcher_RefusesRedirectsAndNeverContactsTheTarget(t *testing
 // An oversized body is DETECTED, not truncated: content that looks whole but is
 // not is worse than a refusal, because it has been paid for.
 func TestPeerContentFetcher_OversizedBodyIsDetectedNotTruncated(t *testing.T) {
-	srv := servedBy(t, harness.Bytes(make([]byte, 64)))
+	srv := harness.AnsweringPeer(t, harness.Bytes(make([]byte, 64)))
 
 	_, err := fetcherFor(srv, resolvers.ContentFetchOptions{MaxBytes: 16}).
 		Fetch(context.Background(), srv.URL+"/doc", newPopSigner(t))
@@ -204,7 +204,7 @@ func TestPeerContentFetcher_OversizedBodyIsDetectedNotTruncated(t *testing.T) {
 
 // A body exactly at the cap is served, so the boundary is inclusive.
 func TestPeerContentFetcher_BodyAtTheCapIsServed(t *testing.T) {
-	srv := servedBy(t, harness.Bytes(make([]byte, 16)))
+	srv := harness.AnsweringPeer(t, harness.Bytes(make([]byte, 16)))
 
 	got, err := fetcherFor(srv, resolvers.ContentFetchOptions{MaxBytes: 16}).
 		Fetch(context.Background(), srv.URL+"/doc", newPopSigner(t))
@@ -229,7 +229,7 @@ func TestPeerContentFetcher_EdgeRefusal(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			srv := servedBy(t, harness.Bytes([]byte(tc.body)).WithStatus(http.StatusForbidden))
+			srv := harness.AnsweringPeer(t, harness.Bytes([]byte(tc.body)).WithStatus(http.StatusForbidden))
 
 			ferr := fetchRefused(t, srv)
 			if ferr.Status != http.StatusForbidden {
@@ -264,7 +264,7 @@ func TestPeerContentFetcher_ARefusalCarriesItsHeaderFields(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			srv := servedBy(t, harness.Bytes(nil).WithStatus(tc.status).
+			srv := harness.AnsweringPeer(t, harness.Bytes(nil).WithStatus(tc.status).
 				WithHeader(helpers.AcceptSignatureHeader, helpers.PoPAcceptSignature))
 
 			ferr := fetchRefused(t, srv)

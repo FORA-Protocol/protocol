@@ -21,7 +21,5 @@ func answeringPeer(t *testing.T, status int, body, contentType string) *harness.
 	} else {
 		answer = answer.WithoutContentType()
 	}
-	peer := harness.NewPeer(t)
-	peer.Answer(answer)
-	return peer
+	return harness.AnsweringPeer(t, answer)
 }

@@ -120,13 +120,13 @@ func TestRequestAuthFailure_EachReasonFromARealRefusal(t *testing.T) {
 	}{
 		{
 			name:   "unsigned request",
-			replay: newCountingReplayStore(),
+			replay: harness.NewReplayStore(),
 			call:   func(p *harness.Peer) error { return discoverAt(p) },
 			want:   reasonMissing,
 		},
 		{
 			name:   "signature headers that do not parse",
-			replay: newCountingReplayStore(),
+			replay: harness.NewReplayStore(),
 			call: func(p *harness.Peer) error {
 				return discoverAt(p, withHeaders(map[string]string{
 					"Signature-Input": "sig1=(((",
@@ -137,7 +137,7 @@ func TestRequestAuthFailure_EachReasonFromARealRefusal(t *testing.T) {
 		},
 		{
 			name:   "signed by a key the resolver does not know",
-			replay: newCountingReplayStore(),
+			replay: harness.NewReplayStore(),
 			call: func(p *harness.Peer) error {
 				return discoverAt(p, foraconnect.WithSigner(stranger.signer), foraconnect.WithSignatureAgent(agentURL))
 			},
@@ -145,19 +145,19 @@ func TestRequestAuthFailure_EachReasonFromARealRefusal(t *testing.T) {
 		},
 		{
 			name:   "expired signature",
-			replay: newCountingReplayStore(),
+			replay: harness.NewReplayStore(),
 			call:   func(p *harness.Peer) error { return discoverAt(p, append(signed, window(now.Add(-time.Hour)))...) },
 			want:   reasonStale,
 		},
 		{
 			name:   "signature created in the future",
-			replay: newCountingReplayStore(),
+			replay: harness.NewReplayStore(),
 			call:   func(p *harness.Peer) error { return discoverAt(p, append(signed, window(now.Add(time.Hour)))...) },
 			want:   reasonStale,
 		},
 		{
 			name:   "replayed signature",
-			replay: alwaysReplayStore{},
+			replay: harness.ReplayAll{},
 			call:   func(p *harness.Peer) error { return discoverAt(p, signed...) },
 			want:   reasonStale,
 		},
@@ -184,7 +184,7 @@ func TestRequestAuthFailure_EachReasonFromARealRefusal(t *testing.T) {
 func TestRequestAuthFailure_ASignedRequestCarriesNoRefusal(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
-	srv := f.serve(t, newCountingReplayStore())
+	srv := f.serve(t, harness.NewReplayStore())
 
 	err := discoverAt(srv, foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent(agentURL))
 	if err != nil {

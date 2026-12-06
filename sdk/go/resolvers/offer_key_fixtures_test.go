@@ -9,6 +9,7 @@ import (
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -32,7 +33,7 @@ func exchangeServing(t *testing.T, revoked []string, jwks ...*forav1.JsonWebKey)
 		return origin
 	}
 	revURL := origin.revocationURL()
-	origin.setWBA(marshalProtoJSON(&forav1.WBAFile{Keys: jwks, RevocationUrl: &revURL}))
+	origin.setWBA(harness.ProtoJSON(&forav1.WBAFile{Keys: jwks, RevocationUrl: &revURL}))
 	origin.setRevocation(marshalRevocation(wbaAnchor, revoked...))
 	return origin
 }
