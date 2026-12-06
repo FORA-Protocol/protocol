@@ -5,8 +5,8 @@ package connectserver_test
 import (
 	"testing"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -17,7 +17,9 @@ type sigWindow struct{ created, expires int64 }
 
 func discoverBody(t *testing.T) []byte {
 	t.Helper()
-	raw, err := protojson.Marshal(&forav1.ResourceQuery{Ver: helpers.ProtocolVersion})
+	query := stack.ValidQuery()
+	query.Ver = helpers.ProtocolVersion
+	raw, err := protojson.Marshal(query)
 	if err != nil {
 		t.Fatal(err)
 	}
