@@ -25,6 +25,7 @@
 // does, because it refuses an ErrorDetail carrying a field the contract does not define,
 // which is what Go's decoder reports for the same bytes.
 
+import { decodeBase64Url } from "./base64url.ts";
 import { ERROR_DETAIL_WIRE_ENUMS, ERROR_DETAIL_WIRE_MESSAGES, type WireField } from "./errordetail-wire-tables.ts";
 
 export type { WireField } from "./errordetail-wire-tables.ts";
@@ -270,14 +271,7 @@ function decodeBase64(value: string): Uint8Array | undefined {
 	const normalized = value.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
 	if (!/^[A-Za-z0-9+/]*$/.test(normalized) || normalized.length % 4 === 1) return undefined;
 	const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-	try {
-		const binary = atob(padded);
-		const out = new Uint8Array(binary.length);
-		for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
-		return out;
-	} catch {
-		return undefined;
-	}
+	return decodeBase64Url(padded);
 }
 
 /**

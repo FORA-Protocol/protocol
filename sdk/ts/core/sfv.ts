@@ -10,6 +10,8 @@
 // undefined for input that is not a well-formed value, so a caller refuses a header
 // rather than reading half of it.
 
+import { decodeBase64Url, stdBase64 } from "../src/base64url.ts";
+
 /** One RFC 8941 bare item, tagged with its type so a String and a Token that spell the
  * same characters stay distinct (Signature-Agent refuses the second). */
 export type SfBareItem =
@@ -253,15 +255,11 @@ function parseBytes(input: Input): SfBareItem | undefined {
 	if (input.done()) return undefined; // unterminated
 	const encoded = input.s.slice(start, input.pos);
 	input.pos += 1; // closing ":"
-	let bin: string;
-	try {
-		bin = atob(encoded);
-	} catch {
-		return undefined;
-	}
-	const value = new Uint8Array(bin.length);
-	for (let i = 0; i < bin.length; i += 1) value[i] = bin.charCodeAt(i);
-	return { type: "bytes", value };
+	// A byte sequence may leave its padding off but may not put it in the wrong place; the
+	// decoder below pads whatever is missing, so refuse a short, padded one first.
+	if (encoded.length % 4 !== 0 && encoded.includes("=")) return undefined;
+	const value = decodeBase64Url(encoded);
+	return value === undefined ? undefined : { type: "bytes", value };
 }
 
 function parseBoolean(input: Input): SfBareItem | undefined {
@@ -288,7 +286,7 @@ export function serializeBareItem(item: SfBareItem): string {
 		case "boolean":
 			return item.value ? "?1" : "?0";
 		case "bytes":
-			return `:${base64(item.value)}:`;
+			return `:${stdBase64(item.value)}:`;
 	}
 }
 
@@ -296,12 +294,6 @@ export function serializeBareItem(item: SfBareItem): string {
 function serializeDecimal(value: number): string {
 	const rounded = (Math.round(value * 1000) / 1000).toString();
 	return rounded.includes(".") ? rounded : `${rounded}.0`;
-}
-
-function base64(bytes: Uint8Array): string {
-	let bin = "";
-	for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i] as number);
-	return btoa(bin);
 }
 
 /** Serialize parameters: `;key` for a Boolean true, `;key=value` otherwise. */
