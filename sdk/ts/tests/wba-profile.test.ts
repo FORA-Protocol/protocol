@@ -23,7 +23,7 @@ import { AGENT_DIRECTORY, AGENT_KEY_ID } from "./harness/agent.ts";
 import { EXCHANGE_URL, thrown } from "./harness/client.ts";
 import type { NewClock } from "./harness/clocks.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
-import { directoryResolver } from "./harness/requests.ts";
+import { directoryResolver, memoryReplayStore } from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
 
 const SEED = "55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374";
@@ -173,6 +173,7 @@ async function rawSigned(
 		body: BODY,
 		headers,
 		resolve: directoryResolver([{ directory: AGENT_DIRECTORY, keyid: AGENT_KEY_ID, pub: b64urlToBytes(PUB) }]),
+		replayStore: memoryReplayStore(),
 		now: clock(CREATED * 1000 + 100_000).unix,
 	});
 }
@@ -285,6 +286,7 @@ describe("the legacy String form is accepted on one signature only", () => {
 			body: BODY,
 			headers: { ...fields, "signature-input": `${a.input}, ${b.input}`, signature: `${a.signature}, ${b.signature}` },
 			resolve: directoryResolver([{ directory: AGENT_DIRECTORY, keyid: AGENT_KEY_ID, pub: b64urlToBytes(PUB) }]),
+			replayStore: memoryReplayStore(),
 			now: clock(CREATED * 1000 + 100_000).unix,
 		});
 		expect(verdict).toEqual({ valid: false, reason: "signature", acceptSignature: acceptSignature(false) });

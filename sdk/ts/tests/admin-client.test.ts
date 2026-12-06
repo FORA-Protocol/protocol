@@ -6,7 +6,7 @@
 // through the injected send against a peer that verifies the signature.
 import { readFileSync } from "node:fs";
 import { describe } from "vitest";
-import { type AdminClient, RawBody } from "../client/index.ts";
+import type { AdminClient } from "../client/index.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
 import { callError, EXCHANGE_HOST, EXCHANGE_URL } from "./harness/client.ts";
@@ -107,12 +107,6 @@ describe("AdminClient", () => {
 		const f = await callError(admin.setTenantFeeRate({ rate: { tenant_id: "t-1", fee_rate_bps: 10000 } }));
 		expect(f.kind).toBe("malformed");
 		expect(peer.requests).toHaveLength(0);
-	});
-
-	test("sends a RawBody as given", async ({ peer, agent, client }) => {
-		const admin = fixture({ peer, agent, client });
-		await admin.setReportingPolicy(new RawBody('{"policy":{}}'));
-		expect(peer.only().text()).toBe('{"policy":{}}');
 	});
 
 	test("surfaces the Exchange's refusal as a typed failure", async ({ peer, client }) => {

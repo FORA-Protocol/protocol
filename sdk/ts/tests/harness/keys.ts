@@ -53,6 +53,16 @@ export async function importSigningKey(seed: string | Uint8Array, extractable = 
 	return crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, extractable, ["sign"]);
 }
 
+/** Whether `signature` is a valid Ed25519 signature of `message` under the raw public key `pub`,
+ * by WebCrypto: the check a test makes of what a signer produced, with no SDK verifier in it. */
+export async function ed25519Verifies(
+	pub: Uint8Array<ArrayBuffer>,
+	signature: Uint8Array<ArrayBuffer>,
+	message: Uint8Array<ArrayBuffer>,
+): Promise<boolean> {
+	return crypto.subtle.verify("Ed25519", await importVerifyKey(pub), signature, message);
+}
+
 /** Import a raw 32-byte Ed25519 public key, given as bytes or as base64 or base64url
  * text, as a verify key; extractable when a test hands it to a signer that exports it. */
 export async function importVerifyKey(pub: Uint8Array<ArrayBuffer> | string, extractable = false): Promise<CryptoKey> {

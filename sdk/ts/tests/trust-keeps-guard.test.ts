@@ -48,13 +48,9 @@ describe("a leg with `ca` set to a well-formed root", () => {
 		}
 		test(`${leg.name} still refuses a loopback target, before any connection`, async ({ blocked }) => {
 			const outcome = await settle(() => leg.drive(targetOf(blocked), { ca: UNUSED_CA }));
-			if (leg.soft === true) {
-				expect(outcome).toEqual({ ok: true, value: undefined });
-			} else {
-				expect(outcome.ok, "the leg answered a loopback target").toBe(false);
-				if (!outcome.ok)
-					expect(refusedByGuard(outcome.error), `not the address check's refusal: ${String(outcome.error)}`).toBe(true);
-			}
+			expect(outcome.ok, "the leg answered a loopback target").toBe(false);
+			if (!outcome.ok)
+				expect(refusedByGuard(outcome.error), `not the address check's refusal: ${String(outcome.error)}`).toBe(true);
 			expect(blocked.connections, "the leg dialled the loopback target").toBe(0);
 		});
 	}

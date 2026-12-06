@@ -63,9 +63,6 @@ export interface Leg {
 	 * parameter. The peer suite drives it at the peer; the in-process cases drive it at a
 	 * loopback origin. */
 	drive(target: Target, trust: TrustOptions): Promise<unknown>;
-	/** Set for a leg that answers a failed read with undefined instead of an error: its
-	 * refusal is observed at the peer alone. */
-	soft?: true;
 	/** Set for a leg the SDK builds without the SSRF guard, by design: the client's home
 	 * send, to the base URL the caller configured, and the key resolver for a fixed,
 	 * operator-chosen URL. Such a leg dials a loopback target, so the in-process case that
@@ -96,12 +93,8 @@ export function describeTrustLegs(legs: readonly Leg[]): void {
 				const outcome = await settle(() => leg.drive(peer, {}));
 				expect(peer.connections, "the leg never dialled the peer").toBeGreaterThan(0);
 				expect(peer.requests, "a request reached the peer over an untrusted chain").toEqual([]);
-				if (leg.soft === true) {
-					expect(outcome).toEqual({ ok: true, value: undefined });
-				} else {
-					expect(outcome.ok, "the leg succeeded over an untrusted chain").toBe(false);
-					if (!outcome.ok) expect(untrustedChain(outcome.error), String(outcome.error)).toBe(true);
-				}
+				expect(outcome.ok, "the leg succeeded over an untrusted chain").toBe(false);
+				if (!outcome.ok) expect(untrustedChain(outcome.error), String(outcome.error)).toBe(true);
 			});
 
 			// `ca` takes one PEM certificate or a list of them; each form names the test CA.

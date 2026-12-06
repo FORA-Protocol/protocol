@@ -16,10 +16,12 @@
 // answered 401 with Accept-Signature; any other refusal is 403.
 //
 import { describe } from "vitest";
-import { foraVerify } from "../hono/middleware.ts";
+import type { ReplayStore } from "../core/replay.ts";
+import { type ForaVerifyOptions, foraVerify } from "../hono/middleware.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import type { Agent } from "./harness/agent.ts";
 import type { WireResponse } from "./harness/answers.ts";
+import { memoryReplayStore } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
 
 /** A Hono-style context around a request that carries no signature. */
@@ -29,10 +31,10 @@ function unsignedContext() {
 }
 
 /** The binding under test, and what says whether the guarded handler ran. */
-function binding() {
+function binding(replayStore: ReplayStore = memoryReplayStore()) {
 	let reachedHandler = false;
 	return {
-		mw: foraVerify({}),
+		mw: foraVerify({ replayStore }),
 		next: async () => {
 			reachedHandler = true;
 		},
@@ -112,7 +114,7 @@ describe("sdk/ts Hono server-verify binding — Accept-Signature on a fixable re
 			res: undefined as WireResponse | undefined,
 		};
 		let reachedHandler = false;
-		await foraVerify({})(ctx, async () => {
+		await foraVerify({ replayStore: memoryReplayStore() })(ctx, async () => {
 			reachedHandler = true;
 		});
 		expect(reachedHandler).toBe(false);
@@ -158,3 +160,45 @@ async function signInboundRequest(_kp: CryptoKeyPair, agent: Agent): Promise<Req
 	const { signInbound } = await import("../core/sign.ts");
 	return signInbound(_kp, "https://edge.example/fora.v1/resource", { signatureAgent: agent.directoryUrl });
 }
+
+describe("sdk/ts Hono server-verify binding — replay", () => {
+	test("a proof it already accepted is refused 403, and the handler runs once", async ({ agent }) => {
+		const { mw, next, reached } = binding();
+		const signed = await signInboundRequest(agent.keys.keyPair, agent);
+		const first = { req: { raw: signed }, res: undefined as WireResponse | undefined };
+		await mw(first, next);
+		expect(reached(), "the control: the first presentation of the proof is accepted").toBe(true);
+
+		const again = {
+			req: { raw: new Request(signed.url, { method: "GET", headers: signed.headers }) },
+			res: undefined as WireResponse | undefined,
+		};
+		let handlerRanAgain = false;
+		await mw(again, async () => {
+			handlerRanAgain = true;
+		});
+		expect(handlerRanAgain).toBe(false);
+		expect(again.res?.status).toBe(403);
+	});
+
+	test("the store is told to keep the nonce until the proof expires", async ({ agent, clock }) => {
+		const store = memoryReplayStore();
+		const wall = clock().wall();
+		const mw = foraVerify({ replayStore: store, now: () => wall });
+		const signed = await signInboundRequest(agent.keys.keyPair, agent);
+		await mw({ req: { raw: signed }, res: undefined }, async () => undefined);
+
+		const expires = Number(/;expires=(\d+)/.exec(signed.headers.get("signature-input") ?? "")?.[1]);
+		expect(store.kept.size, "the proof was recorded once").toBe(1);
+		// Under its keyid and its signature, NUL-separated: the nonce a request signature is recorded under.
+		const keyid = /keyid="([^"]+)"/.exec(signed.headers.get("signature-input") ?? "")?.[1];
+		const signature = /:([^:]+):/.exec(signed.headers.get("signature") ?? "")?.[1];
+		expect([...store.kept.keys()]).toEqual([`${keyid}\u0000${signature}`]);
+		// Until the last second the proof is accepted (expiry is inclusive), counted from the clock.
+		expect([...store.kept.values()]).toEqual([expires - Math.floor(wall / 1000) + 1]);
+	});
+
+	test("a binding built with no store is refused at construction", () => {
+		expect(() => foraVerify({} as ForaVerifyOptions)).toThrow(TypeError);
+	});
+});

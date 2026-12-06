@@ -1,6 +1,6 @@
 // The refusals of the acceptance canonicalizers and signers, pinned: the exact text, and
 // which refusal wins when an input has several faults. The renderer and the checks around
-// it are shared with code that skips one of them (src/testing.ts), so the order and the
+// it are shared with code that skips one of them (the harness's acceptance signers), so the order and the
 // wording are part of what must not move. Mirrors sdk/python/tests/test_acceptance_refusals.py.
 import { describe } from "vitest";
 import {

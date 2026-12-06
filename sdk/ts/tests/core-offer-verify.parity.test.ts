@@ -99,10 +99,10 @@ describe("sdk/ts/core Verifier offer-verify matches the shared JCS oracle matrix
 	for (const v of vectors.vectors) {
 		test(`${v.name} -> verified=${v.expected_verified}`, async ({ clock }) => {
 			const exchangePub = b64urlToBytes(v.exchange_pub_b64url);
-			// Strict mode (fail-closed default): resolver knows exactly this exchange's
-			// offer-signing key; the Verifier reproduces JCS(protojson(offer)) and
-			// ed25519-verifies. Clock injected for the freshness gate.
-			const verifier = createVerifier("strict", {
+			// Fail-closed: the resolver knows exactly this exchange's offer-signing key; the
+			// Verifier reproduces JCS(protojson(offer)) and ed25519-verifies. Clock injected for
+			// the freshness gate.
+			const verifier = createVerifier({
 				resolve: async (exchange: string) => (exchange === v.exchange ? exchangePub : undefined),
 				now: clock(v.now_unix * 1000).now,
 			});

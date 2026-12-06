@@ -29,7 +29,7 @@ import { EXCHANGE_URL } from "./harness/client.ts";
 import { namedCases } from "./harness/corpus.ts";
 import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import { ed25519Jwk } from "./harness/origin.ts";
-import { directoryResolver, headersFor } from "./harness/requests.ts";
+import { directoryResolver, headersFor, memoryReplayStore } from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
 
 const URL_ = `${EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources`;
@@ -143,6 +143,7 @@ describe("the TS verifier accepts what web-bot-auth signs", () => {
 				...fields,
 			}),
 			resolve: directoryResolver([{ directory: agent.directoryUrl, keyid, pub: b64urlToBytes(jwk.x ?? "") }]),
+			replayStore: memoryReplayStore(),
 			now: clock((CREATED + 10) * 1000).unix,
 		});
 		expect(verdict).toEqual({ valid: true, keyid, signatureAgent: agent.directoryUrl });

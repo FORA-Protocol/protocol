@@ -26,7 +26,6 @@ import multisigVectors from "../../go/helpers/testdata/multisig-chain-vectors.js
 import { appendSignature, type SignedRequest, signRequest } from "../core/sign-request.ts";
 import {
 	type MultisigRejectReason,
-	type MultisigVerifyHeaders,
 	type MultisigVerifyVerdict,
 	verifyMultisigRequestServer,
 } from "../core/verify-multisig-request.ts";
@@ -41,25 +40,17 @@ import {
 	ownResultApplies,
 	rowRefusal,
 } from "./harness/corpus.ts";
-import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
-import { directoryResolver, headersFor, type MultisigChainVector, type MultisigHop } from "./harness/requests.ts";
+import { hexToBytes } from "./harness/keys.ts";
+import {
+	headersFor,
+	hopResolver,
+	type MultisigChainVector,
+	type MultisigHop,
+	memoryReplayStore,
+	verifyChain as verify,
+} from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
 import { type Observe, signOutcome, verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
-
-const hopResolver = (hops: MultisigHop[]) =>
-	directoryResolver(hops.map((h) => ({ directory: h.directory, keyid: h.keyid, pub: b64urlToBytes(h.pubkey_b64url) })));
-
-function verify(v: MultisigChainVector, clock: NewClock, headers: MultisigVerifyHeaders = headersFor(v)) {
-	return verifyMultisigRequestServer({
-		method: v.method,
-		url: v.url,
-		body: hexToBytes(v.body_hex),
-		headers,
-		resolve: hopResolver(v.hops),
-		now: clock(Math.floor((v.created + v.expires) / 2) * 1000).unix,
-		maxSignatures: v.max_signatures,
-	});
-}
 
 // PER_SIGNATURE_CHAINS are the chains the per-signature checks (entitlement coverage,
 // the MaxSignatureAge clamp) run over: the WG-01 set, pending until the reader moves,
@@ -336,7 +327,7 @@ describe("sdk/ts multi-signature append+verify mirrors the Go oracle", () => {
 });
 
 // The MaxSignatureAge clamp, enforced on EVERY signature exactly like the single-sig
-// path. The bound is inclusive; 0/undefined is unbounded.
+// path. The bound is inclusive; an undefined one is the 24-hour ceiling, which no value raises.
 for (const name of PER_SIGNATURE_CHAINS) {
 	describe(`${name}: per-signature MaxSignatureAge clamp on the multisig path`, () => {
 		const v = byName(name);
@@ -349,6 +340,7 @@ for (const name of PER_SIGNATURE_CHAINS) {
 				body: hexToBytes(v.body_hex),
 				headers: headersFor(v),
 				resolve: hopResolver(v.hops),
+				replayStore: memoryReplayStore(),
 				now: clock(Math.floor((v.created + v.expires) / 2) * 1000).unix,
 				...(maxSignatureAge !== undefined ? { maxSignatureAge } : {}),
 			});

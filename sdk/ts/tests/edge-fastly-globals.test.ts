@@ -28,8 +28,8 @@ import { viewAs } from "./harness/view.ts";
 
 const PROBE = `
 import {
+	createCachedOfferKeyResolver,
 	createWBAKeyResolver,
-	createWBAOfferDirectoryFetch,
 	readLicenseDocument,
 	readManifest,
 	readRevocationList,
@@ -93,7 +93,7 @@ async function sha256(text) {
 globalThis.readers = async () => {
 	const directory = await signedDirectory();
 	const keys = recording(directory.answer);
-	const file = await createWBAOfferDirectoryFetch({ fetch: keys.fetch })("pub.example");
+	const offerKey = await createCachedOfferKeyResolver({ fetch: keys.fetch }).resolve("pub.example");
 	const key = await createWBAKeyResolver({ fetch: keys.fetch }).resolve(directory.thumbprint, "https://pub.example");
 	const manifest = JSON.stringify({
 		ver: WellKnownManifestVersion,
@@ -110,7 +110,7 @@ globalThis.readers = async () => {
 	);
 	return {
 		directory: await outcome(() => readWBADirectory("pub.example", { fetch: keys.fetch })),
-		offerDirectoryKeys: file?.keys?.length ?? "absent",
+		offerKeyBytes: offerKey?.byteLength ?? "absent",
 		resolvedKeyBytes: key?.byteLength ?? "absent",
 		manifest: await outcome(() => readManifest("pub.example", { fetch: documents.fetch })),
 		revocations: await outcome(() => readRevocationList("https://pub.example/revoked.json", { fetch: documents.fetch })),
@@ -143,9 +143,9 @@ globalThis.bounds = async () => {
 		downgradeCalls: downgrade.inits.length,
 		keyDirectoryRedirect: await outcome(() => readWBADirectory("pub.example", { fetch: keyDirectory.fetch })),
 		keyDirectoryRedirectCalls: keyDirectory.inits.length,
-		offerDirectoryControl: await outcome(() => createWBAOfferDirectoryFetch({ fetch: control.fetch })("pub.example")),
-		offerDirectoryRedirect: await outcome(() => createWBAOfferDirectoryFetch({ fetch: offerDirectory.fetch })("pub.example")),
-		offerDirectoryRedirectCalls: offerDirectory.inits.length,
+		offerKeyControl: await outcome(() => createCachedOfferKeyResolver({ fetch: control.fetch }).resolve("pub.example")),
+		offerKeyRedirect: await outcome(() => createCachedOfferKeyResolver({ fetch: offerDirectory.fetch }).resolve("pub.example")),
+		offerKeyRedirectCalls: offerDirectory.inits.length,
 		redirectsAtCap: await outcome(() => readRevocationList("https://pub.example/${MAX_REDIRECTS}", { fetch: atCap.fetch })),
 		redirectsPastCap: await outcome(() => readRevocationList("https://pub.example/${MAX_REDIRECTS + 1}", { fetch: pastCap.fetch })),
 		redirectsPastCapCalls: pastCap.inits.length,
@@ -188,7 +188,7 @@ describe("the edge entry where only Fastly Compute's globals exist", () => {
 	test("reads every document, a signed key directory included, and hands the transport no signal", async () => {
 		expect(await fastly().readers()).toEqual({
 			directory: "ok",
-			offerDirectoryKeys: 1,
+			offerKeyBytes: 32,
 			resolvedKeyBytes: 32,
 			manifest: "ok",
 			revocations: "ok",
@@ -207,9 +207,9 @@ describe("the edge entry where only Fastly Compute's globals exist", () => {
 				/^RedirectRefused: a key directory is never fetched through a redirect/,
 			),
 			keyDirectoryRedirectCalls: 1,
-			offerDirectoryControl: "ok",
-			offerDirectoryRedirect: "absent",
-			offerDirectoryRedirectCalls: 1,
+			offerKeyControl: "ok",
+			offerKeyRedirect: expect.stringMatching(/^RedirectRefused: a key directory is never fetched through a redirect/),
+			offerKeyRedirectCalls: 1,
 			redirectsAtCap: "ok",
 			redirectsPastCap: expect.stringMatching(/^DirectoryUnavailable: more than /),
 			redirectsPastCapCalls: MAX_REDIRECTS + 1,

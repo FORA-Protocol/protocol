@@ -18,10 +18,10 @@ import directoryVectors from "../../go/helpers/testdata/directory-response-vecto
 import appendixE from "../../go/helpers/testdata/wba-appendix-e-vectors.json";
 import { algAccepted, type ParsedSignature, parseSignatureHeaders } from "../core/multisig-parse.ts";
 import { buildSignatureBase, requestComponentValue } from "../core/sign-request.ts";
-import { ed25519Verify, verifiableRequest, verifyRequestServer } from "../core/verify-request.ts";
+import { verifiableRequest, verifyRequestServer } from "../core/verify-request.ts";
 import { utf8Bytes } from "../src/base64url.ts";
-import { b64urlToBytes } from "./harness/keys.ts";
-import { headersFor } from "./harness/requests.ts";
+import { b64urlToBytes, ed25519Verifies } from "./harness/keys.ts";
+import { headersFor, memoryReplayStore } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
 
 type RequestVector = {
@@ -74,7 +74,7 @@ describe("request vectors replay against the Go oracle", () => {
 			const pub = v.pubkey_b64url !== undefined ? b64urlToBytes(v.pubkey_b64url) : new Uint8Array(32);
 			if (v.expected_signature === "verified") {
 				expect(algAccepted(sig)).toBe(true);
-				expect(await ed25519Verify(pub, sig.signature, utf8Bytes(base))).toBe(true);
+				expect(await ed25519Verifies(pub, sig.signature, utf8Bytes(base))).toBe(true);
 			} else {
 				expect(algAccepted(sig)).toBe(false);
 			}
@@ -85,6 +85,7 @@ describe("request vectors replay against the Go oracle", () => {
 				body: EMPTY,
 				headers: headersFor(v),
 				resolve: { resolve: () => pub },
+				replayStore: memoryReplayStore(),
 				now: clock(v.now * 1000).unix,
 			});
 			expect(verdict.valid).toBe(false);

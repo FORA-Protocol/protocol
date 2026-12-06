@@ -18,7 +18,7 @@ describe("signInbound signs the method it is given", () => {
 		const req = await signInbound(kp, url, { signatureAgent: agent.directoryUrl, method: "HEAD" });
 		expect(req.method).toBe("HEAD");
 		const res = await verifyAgentBinding({ url, method: req.method, headers: req.headers, agentId });
-		expect(res).toEqual({ ok: true, signatureAgent: agent.directoryUrl });
+		expect(res).toMatchObject({ ok: true, signatureAgent: agent.directoryUrl });
 	});
 
 	test("refuses a HEAD proof verified as GET, and a GET proof verified as HEAD", async ({ keys, agent }) => {

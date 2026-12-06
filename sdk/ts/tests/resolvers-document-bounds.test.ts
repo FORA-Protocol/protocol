@@ -170,11 +170,22 @@ describe.each(RUNTIMES)("on $name: the document read follows redirects itself (p
 		lackAbortUnless(abort);
 	});
 
-	test("follows http to http, where the read started in plaintext", async () => {
-		const { fetch } = fetchRouting((url) =>
+	test("refuses a read that starts in plaintext, before the transport is called", async () => {
+		const { fetch, calls } = fetchRouting((url) =>
 			url === "http://doc.example/start" ? redirect("http://doc.example/next") : ok("{}"),
 		);
-		expect((await fetchDocument(fetch, "http://doc.example/start")).body.byteLength).toBe(2);
+		const err = await rejection(fetchDocument(fetch, "http://doc.example/start"), DirectoryUnavailable);
+		expect(refusalReason(err)).toBe("scheme_refused");
+		expect(calls).toHaveLength(0);
+	});
+
+	test("refuses a hop to plaintext http, whichever scheme the read started in", async () => {
+		const { fetch, calls } = fetchRouting((url) =>
+			url === "https://doc.example/start" ? redirect("http://doc.example/next") : ok("{}"),
+		);
+		const err = await rejection(fetchDocument(fetch, "https://doc.example/start"), DirectoryUnavailable);
+		expect(refusalReason(err)).toBe("scheme_refused");
+		expect(calls).toHaveLength(1);
 	});
 
 	test("refuses a 3xx that names no new location, and any 3xx for a key directory", async () => {

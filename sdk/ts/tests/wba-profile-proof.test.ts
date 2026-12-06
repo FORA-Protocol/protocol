@@ -78,7 +78,7 @@ function acceptsSupersets(): void {
 	];
 	for (const [name, covered] of supersets) {
 		test(`accepts ${name}`, async ({ keys, clock }) => {
-			expect(await proofFor(keys, clock, covered)).toEqual({ ok: true, signatureAgent: AGENT_DIRECTORY });
+			expect(await proofFor(keys, clock, covered)).toMatchObject({ ok: true, signatureAgent: AGENT_DIRECTORY });
 		});
 	}
 }

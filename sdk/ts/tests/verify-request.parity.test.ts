@@ -21,13 +21,7 @@ import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.j
 import acceptVerifyVectors from "../../go/helpers/testdata/verify-request-accept-vectors.json";
 import negVerifyVectors from "../../go/helpers/testdata/verify-request-neg-vectors.json";
 import { signRequest } from "../core/sign-request.ts";
-import {
-	type RejectReason,
-	type ReplayStore,
-	type RequestKeyResolver,
-	type VerifyRequestHeaders,
-	verifyRequestServer,
-} from "../core/verify-request.ts";
+import { type RejectReason, type VerifyRequestHeaders, verifyRequestServer } from "../core/verify-request.ts";
 import { AGENT_DIRECTORY, AGENT_KEY_ID } from "./harness/agent.ts";
 import { BROKER_URL } from "./harness/client.ts";
 import type { NewClock } from "./harness/clocks.ts";
@@ -36,29 +30,13 @@ import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import {
 	directoryResolver,
 	headersFor,
-	keyidResolver,
 	memoryReplayStore,
+	requestOfRow,
+	type SignRequestVector,
 	type VerifyRequestRow,
 } from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
 import { verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
-
-type SignRequestVector = {
-	name: string;
-	method: string;
-	url: string;
-	body_hex: string;
-	authorization: string;
-	signature_agent: string;
-	keyid: string;
-	created: number;
-	expires: number;
-	pubkey_b64url: string;
-	content_digest: string;
-	signature_input: string;
-	signature: string;
-	emitted_headers: Record<string, string[]>;
-};
 
 // A Go-emitted verify vector: a fully-formed request, the key the resolver serves for
 // resolver_keyid, the pinned clock, and the verdict. `signature_agent` is the
@@ -73,24 +51,6 @@ type VerifyVector = VerifyRequestRow & {
 	// the outcome its expected-failure entry records.
 	outcome?: string;
 };
-
-function requestFor(v: VerifyVector, resolve: RequestKeyResolver, replayStore: ReplayStore, clock: NewClock) {
-	return {
-		method: v.method,
-		url: v.url,
-		body: hexToBytes(v.body_hex),
-		headers: headersFor(v),
-		resolve,
-		replayStore,
-		now: clock(v.now * 1000).unix,
-	};
-}
-
-function resolverFor(v: VerifyVector): RequestKeyResolver & { calls: string[] } {
-	const keys: Record<string, Uint8Array<ArrayBuffer>> = {};
-	if (v.resolver_pubkey_b64url) keys[v.resolver_keyid ?? v.keyid] = b64urlToBytes(v.resolver_pubkey_b64url);
-	return keyidResolver(keys);
-}
 
 const LIVE_SEED = "55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374";
 const LIVE_URL = `${BROKER_URL}/fora.v1.BrokerService/Fetch`;
@@ -192,7 +152,10 @@ function positiveVectors(): void {
 					pub: b64urlToBytes(v.resolver_pubkey_b64url ?? ""),
 				},
 			]);
-			const verdict = await verifyRequestServer(requestFor(v, resolver, memoryReplayStore(), clock));
+			const verdict = await verifyRequestServer({
+				...requestOfRow(v, memoryReplayStore(), clock(v.now * 1000).unix),
+				resolve: resolver,
+			});
 			expect(verdict.valid, verdict.reason).toBe(true);
 			expect(verdict.signatureAgent).toBe(v.expected_signature_agent);
 			expect(verdict.acceptSignature).toBeUndefined();
@@ -205,7 +168,7 @@ function negativeVectors(): void {
 	// Accept-Signature the oracle answers with.
 	for (const v of negDoc.vectors) {
 		test(`${v.name}: rejected with reason "${v.expected_reason}" and its Accept-Signature`, async ({ clock }) => {
-			const req = requestFor(v, resolverFor(v), memoryReplayStore(), clock);
+			const req = requestOfRow(v, memoryReplayStore(), clock(v.now * 1000).unix);
 			if (v.replay) {
 				// The first presentation is accepted and records the nonce; the SECOND is
 				// the one that must be rejected as "replay".
@@ -225,10 +188,11 @@ function negativeVectors(): void {
 }
 
 function liveRoundTrip(): void {
-	test("a request signed live by core/sign-request.ts round-trips through the server face", async ({ keys, clock }) => {
+	/** The verdict of the server face on a request signed live, whose key is published in `directory`. */
+	async function liveVerdict(keys: Keys, clock: NewClock, directory: string) {
 		const created = 1_700_000_000;
 		const { body, headers } = await liveSigned(keys, created, created + 300);
-		const resolver = await liveResolver(keys);
+		const resolver = await liveResolver(keys, directory);
 		const verdict = await verifyRequestServer({
 			method: "POST",
 			url: LIVE_URL,
@@ -238,6 +202,11 @@ function liveRoundTrip(): void {
 			replayStore: memoryReplayStore(),
 			now: clock((created + 100) * 1000).unix,
 		});
+		return { verdict, resolver };
+	}
+
+	test("a request signed live by core/sign-request.ts round-trips through the server face", async ({ keys, clock }) => {
+		const { verdict } = await liveVerdict(keys, clock, AGENT_DIRECTORY);
 		expect(verdict).toEqual({ valid: true, keyid: AGENT_KEY_ID, signatureAgent: AGENT_DIRECTORY });
 	});
 
@@ -245,17 +214,7 @@ function liveRoundTrip(): void {
 		keys,
 		clock,
 	}) => {
-		const created = 1_700_000_000;
-		const { body, headers } = await liveSigned(keys, created, created + 300);
-		const resolver = await liveResolver(keys, "https://other.example");
-		const verdict = await verifyRequestServer({
-			method: "POST",
-			url: LIVE_URL,
-			body,
-			headers,
-			resolve: resolver,
-			now: clock((created + 100) * 1000).unix,
-		});
+		const { verdict, resolver } = await liveVerdict(keys, clock, "https://other.example");
 		expect(verdict).toEqual({ valid: false, reason: "signature" });
 		expect(resolver.calls).toEqual([[AGENT_DIRECTORY, AGENT_KEY_ID]]);
 	});

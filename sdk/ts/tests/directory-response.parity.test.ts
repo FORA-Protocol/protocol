@@ -6,13 +6,11 @@
 // "unsigned" where the oracle does. signDirectoryResponse, given a vector's seeds,
 // authority and window, must reproduce the oracle's three headers byte for byte — the
 // documented example included. A vector that states expected_base (the Web Bot Auth draft
-// -01's own Appendix E.2.3 response) must also have that base rebuilt byte for byte: the
-// verifier hands the base it rebuilt to its Ed25519 primitive, which the replay records.
+// -01's own Appendix E.2.3 response) verifies only if its base was rebuilt byte for byte.
 
 import { describe } from "vitest";
 import directoryVectors from "../../go/helpers/testdata/directory-response-vectors.json";
 import { DirectoryResponseError, signDirectoryResponse, verifyDirectoryResponse } from "../core/directory-response.ts";
-import { ed25519Verify } from "../core/verify-request.ts";
 import { utf8Bytes } from "../src/base64url.ts";
 import { rejection } from "./harness/client.ts";
 import { namedCases } from "./harness/corpus.ts";
@@ -73,25 +71,19 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 
 	for (const v of vectors) {
 		test(`${v.name}: ${v.expected_error || `verifies ${v.expected_verified.length} key(s)`}`, async () => {
-			const bases: string[] = [];
 			const run = verifyDirectoryResponse(
 				{ authority: v.authority, headers: headersFor(v), body: utf8Bytes(v.body) },
 				v.keys.map(b64urlToBytes),
 				v.now,
-				{
-					verifyEd25519: async (pub, sig, message) => {
-						bases.push(new TextDecoder().decode(message));
-						return ed25519Verify(pub, sig, message);
-					},
-				},
 			);
 			if (v.expected_error !== "") {
 				const err = await rejection(run, DirectoryResponseError);
 				expect(err).toBeRefused(v.expected_error);
 				return;
 			}
+			// A signature verifies only over the base the corpus records, so the verified set is also the
+			// proof that the base was rebuilt byte for byte.
 			expect([...(await run)].sort()).toEqual(v.expected_verified);
-			if (v.expected_base !== undefined) expect(bases).toEqual([v.expected_base]);
 		});
 	}
 
@@ -106,9 +98,8 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 	});
 });
 
-describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive", () => {
-	// corrupted flips one byte of every signature the Signature header carries, so the
-	// WebCrypto default refuses each.
+describe("verifyDirectoryResponse refuses a signature that does not verify", () => {
+	// corrupted flips one byte of every signature the Signature header carries.
 	function corrupted(v: DirectoryVector): Record<string, string> {
 		const h = headersFor(v);
 		const sig = h.signature as string;
@@ -116,43 +107,19 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 		return { ...h, signature: sig.replace(/:([^:]+):/g, (_m, b64: string) => `:${flip(b64)}:`) };
 	}
 
-	test("the default primitive refuses a corrupted signature", async () => {
+	test("a corrupted signature verifies no key, where the documented example verifies its own", async () => {
 		const v = DOC_EXAMPLE;
-		const verified = await verifyDirectoryResponse(
-			{ authority: v.authority, headers: corrupted(v), body: utf8Bytes(v.body) },
-			v.keys.map(b64urlToBytes),
-			v.now,
-		);
-		expect(verified.size).toBe(0);
-	});
-
-	test("an injected primitive that always answers true accepts the corrupted signature", async () => {
-		const v = DOC_EXAMPLE;
-		const calls: number[] = [];
-		const verified = await verifyDirectoryResponse(
-			{ authority: v.authority, headers: corrupted(v), body: utf8Bytes(v.body) },
-			v.keys.map(b64urlToBytes),
-			v.now,
-			{
-				verifyEd25519: async (pub, sig, msg) => {
-					calls.push(pub.length + sig.length + msg.length);
-					return true;
-				},
-			},
-		);
-		expect([...verified].sort()).toEqual(v.expected_verified);
-		expect(calls.length).toBeGreaterThan(0);
-	});
-
-	test("an injected primitive that always answers false refuses the documented example", async () => {
-		const v = DOC_EXAMPLE;
-		const verified = await verifyDirectoryResponse(
+		const keys = v.keys.map(b64urlToBytes);
+		const intact = await verifyDirectoryResponse(
 			{ authority: v.authority, headers: headersFor(v), body: utf8Bytes(v.body) },
-			v.keys.map(b64urlToBytes),
+			keys,
 			v.now,
-			{
-				verifyEd25519: async () => false,
-			},
+		);
+		expect([...intact].sort()).toEqual(v.expected_verified);
+		const verified = await verifyDirectoryResponse(
+			{ authority: v.authority, headers: corrupted(v), body: utf8Bytes(v.body) },
+			keys,
+			v.now,
 		);
 		expect(verified.size).toBe(0);
 	});

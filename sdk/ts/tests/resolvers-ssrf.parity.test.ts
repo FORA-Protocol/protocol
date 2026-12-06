@@ -12,11 +12,10 @@
 //     are replayed here at blockedAddress, which fails if a prefix refuses a public
 //     address.
 //   sdk/go/resolvers/testdata/ssrf-scheme-vectors.json   {vectors:[{name,scheme,port,outcome}]}
-//     deny-by-default http/https allowlist (allowedScheme), replayed here at allowedScheme;
-//     the guarded fetch narrows it to https alone. It is also replayed at the request URL of
-//     createWellKnownKeyResolver's default client, at a live peer; the same allowlist at a
-//     redirect hop, with the step down from https to plaintext http, is the redirect-scheme
-//     corpus, replayed through live redirects. Both replays are in
+//     the scheme rule, https alone (schemeGuardAllows), replayed here at that predicate. It is
+//     also replayed at the request URL of createWellKnownKeyResolver's default client, at a live
+//     peer; the same rule at a redirect hop, with the step down from https to plaintext http, is
+//     the redirect-scheme corpus, replayed through live redirects. Both replays are in
 //     resolvers-guarded-redirects.peer.test.ts.
 //   sdk/go/resolvers/testdata/ssrf-redirect-vectors.json and ssrf-hostset-vectors.json
 //     the redirect-depth cap and the any-reserved rule over a host's addresses. The redirect
@@ -27,7 +26,7 @@
 
 import { describe } from "vitest";
 import hostsetVectorsFile from "../../go/resolvers/testdata/ssrf-hostset-vectors.json";
-import { allowedScheme, blockedAddress, redirectChainRefused } from "../resolvers/ssrf.ts";
+import { blockedAddress, redirectChainRefused, schemeGuardAllows } from "../resolvers/ssrf.ts";
 import { ACCEPTED, ACCEPTED_ROWS, cases, expectedOutcome, REDIRECT_CHAINS, SCHEME_ROWS } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
@@ -48,14 +47,14 @@ describe("blockedAddress passes every address the sdk/go ssrf-address-vectors or
 	}
 });
 
-describe("allowedScheme matches the sdk/go ssrf-scheme-vectors oracle", () => {
+describe("schemeGuardAllows matches the sdk/go ssrf-scheme-vectors oracle", () => {
 	test("scheme vector set is non-empty (guard against vacuous parity)", () => {
 		expect(SCHEME_ROWS.length).toBeGreaterThan(0);
 	});
 
 	for (const { pointer, row } of cases("ssrf-scheme", SCHEME_ROWS)) {
 		test(`${pointer} (${row.scheme}) is ${row.outcome}`, () => {
-			expect(allowedScheme(row.scheme)).toBe(expectedOutcome(pointer, row.outcome) === ACCEPTED);
+			expect(schemeGuardAllows(row.scheme)).toBe(expectedOutcome(pointer, row.outcome) === ACCEPTED);
 		});
 	}
 });

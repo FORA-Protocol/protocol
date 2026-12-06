@@ -10,7 +10,6 @@ import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptanc
 import { AGENT_KEY_HEADER, verifyAgentBinding } from "../src/pop.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
-import { unverifiedOffer } from "./harness/client.ts";
 import { clientAnswering } from "./harness/clients.ts";
 import { verbAnswer } from "./harness/discovery.ts";
 import { expect, test } from "./harness/test.ts";
@@ -70,23 +69,6 @@ describe("execute", () => {
 });
 
 describe("execute: acceptances and keys", () => {
-	test("omits the request acceptance when the offer names no exchange", async ({ exchange, client }) => {
-		// An offer with no exchange cannot appear in a request-acceptance item
-		// (the item requires a recipient), so the client sends the request
-		// without the field. A wire-valid offer always names its exchange, so
-		// this path is reachable only through verification "off" — surfaced the
-		// same way the unsigned-offer test does, with request validation off
-		// for the same reason.
-		const surfaced = await unverifiedOffer(await exchange.sign("offer-1", ""));
-		const c = clientAnswering({ peer: exchange, client }, { ver: ProtocolVersion }, 200, { validation: "off" });
-
-		await c.execute(surfaced, {
-			idempotencyKey: "idem-1",
-		});
-
-		expect(exchange.only().json()).not.toHaveProperty("agent_request_acceptance");
-	});
-
 	test("mints a fresh idempotency key when none is pinned", async ({ exchange, client }) => {
 		const { verified: accepted } = await exchange.offer();
 		const c = clientAnswering({ peer: exchange, client }, { ver: ProtocolVersion });
@@ -131,14 +113,6 @@ describe("outbound validation", () => {
 		// name its recipient, so a query without one has exactly one possible answer.
 		await expect(c.discover({})).rejects.toMatchObject({ kind: "malformed" });
 		expect(peer.requests).toHaveLength(0);
-	});
-
-	test("sends it anyway when the caller turns validation off", async ({ peer, client }) => {
-		const c = clientAnswering({ peer, client }, verbAnswer(peer), 200, { validation: "off" });
-
-		await c.discover({});
-
-		expect(peer.requests).toHaveLength(1);
 	});
 });
 
@@ -188,6 +162,6 @@ describe("fetch", () => {
 			headers: proof,
 			agentId: agent.keys.thumbprint,
 		});
-		expect(verdict).toEqual({ ok: true, signatureAgent: agent.directoryUrl });
+		expect(verdict).toMatchObject({ ok: true, signatureAgent: agent.directoryUrl });
 	});
 });

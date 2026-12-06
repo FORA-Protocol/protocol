@@ -11,6 +11,7 @@ import {
 	type WBAKeyResolver,
 	type WBAKeyResolverOptions,
 } from "../resolvers/index.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { Answer } from "./harness/answers.ts";
 import { rejection } from "./harness/client.ts";
 import type { Clock } from "./harness/clocks.ts";
@@ -184,34 +185,30 @@ describe("createWBAKeyResolver.resolve", () => {
 		expect(extra.hits(REVOCATION_PATH)).toBe(0);
 	});
 
-	// A directory that declares a revocation_url whose snapshot never lands
-	// (here: cross-host, so the poll is refused) leaves revocation UNEVALUATED. The
-	// default best-effort mode still resolves the key; requireRevocation makes
-	// resolve fail closed with RevocationUnevaluated — DISTINCT from KeyRevoked
-	// ("evaluated, revoked").
-	test("fails closed with RevocationUnevaluated when requireRevocation and the snapshot never landed", async ({
+	// A directory that declares an anchored revocation_url whose list cannot be read leaves
+	// revocation UNEVALUATED, and resolve always fails closed with RevocationUnevaluated, whose
+	// token is revocation_unevaluated — DISTINCT from KeyRevoked ("evaluated, revoked"). No
+	// option turns this off. Once the list is served, the same resolver hands the key out.
+	test("fails closed with RevocationUnevaluated while the anchored list cannot be read", async ({
 		origin,
-		origins,
 		keys,
 		clock,
 	}) => {
 		const k = await keys("k");
-		const extra = await origins("exchange"); // a revocation host the resolver must not follow
-		extra.revocations(revocations(iso(ANCHOR_MS), [k.thumbprint]));
+		origin.directory(wbaDirectory([k], origin.urlFor(REVOCATION_PATH), longJwk)); // the list is not served: 404
 
-		// Declares a revocation_url, but cross-host → never anchored → no snapshot.
-		origin.directory(wbaDirectory([k], extra.urlFor(REVOCATION_PATH)));
-
-		// Default (best-effort): resolves despite the unevaluated revocation channel.
-		const best = resolverOf(origin, clock());
-		expect(await best.resolve(k.thumbprint, origin.url)).toEqual(k.pub);
-
-		// requireRevocation: fail closed — revocation_url declared, no snapshot.
-		const strict = resolverOf(origin, clock(), { requireRevocation: true });
-		const rejects = expect(strict.resolve(k.thumbprint, origin.url)).rejects;
+		const c = clock();
+		const r = resolverOf(origin, c);
+		const rejects = expect(r.resolve(k.thumbprint, origin.url)).rejects;
 		await rejects.toBeInstanceOf(RevocationUnevaluated);
 		// Unevaluated must be distinct from revoked.
 		await rejects.not.toBeInstanceOf(KeyRevoked);
+		const err = await rejection(r.resolve(k.thumbprint, origin.url));
+		expect(refusalReason(err)).toBe("revocation_unevaluated");
+
+		origin.revocations(revocations(iso(ANCHOR_MS), []));
+		expireTtl(c); // the directory is read again, and with it the list
+		expect(await r.resolve(k.thumbprint, origin.url)).toEqual(k.pub);
 	});
 });
 
@@ -266,5 +263,22 @@ describe("createWBAKeyResolver.resolve", () => {
 		const r = resolverOf(origin, clock());
 		const missing = await rejection(r.resolve("any-thumbprint", origin.url), DocumentNotFound);
 		expect(missing).toBeInstanceOf(DirectoryUnavailable);
+	});
+});
+
+describe("a revocation_url the directory cannot anchor names no channel", () => {
+	// A directory cannot downgrade its own revocation channel: a plaintext url on its own host is not its
+	// scheme, so it is never polled, and a list that is never polled is no list the key waits for.
+	test("a plaintext revocation_url on the directory's own host neither blocks the key nor is read", async ({
+		origin,
+		keys,
+		clock,
+	}) => {
+		const k = await keys("k");
+		origin.directory(wbaDirectory([k], `http://${origin.host}${REVOCATION_PATH}`, longJwk));
+		const r = resolverOf(origin, clock());
+
+		expect(await r.resolve(k.thumbprint, origin.url)).toEqual(k.pub);
+		expect(origin.hits(REVOCATION_PATH), "the plaintext list was read").toBe(0);
 	});
 });

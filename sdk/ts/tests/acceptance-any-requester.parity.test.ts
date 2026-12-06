@@ -1,11 +1,9 @@
-// @fora-protocol/sdk/testing: acceptance signers that admit an empty requester.
+// The harness's acceptance signers that admit an empty requester (tests/harness/acceptance.ts).
 //
 // They must reproduce byte for byte what the shared corpora record for "a signer without
-// the check", answer exactly as the signers they twin for every other input, produce
-// nothing the SDK's verifiers accept, and stay out of the SDK: no source file imports
-// them. Mirrors sdk/python/tests/test_testing_any_requester.py.
-import { join, resolve } from "node:path";
-import ts from "typescript";
+// the check", answer exactly as the signers they twin for every other input, and produce
+// nothing the SDK's verifiers accept. The SDK ships no such signer: a verifier's refusal of an
+// empty requester is tested with these, or with the canonical bytes the corpora's `refused` lists record.
 import { describe } from "vitest";
 import acceptanceVectors from "../../go/helpers/testdata/acceptance-vectors.json";
 import requestVectors from "../../go/helpers/testdata/request-acceptance-vectors.json";
@@ -18,22 +16,19 @@ import {
 	verifyRequestAcceptance,
 } from "../src/acceptance.ts";
 import {
-	acceptancePayloadAnyRequester,
-	requestAcceptancePayloadAnyRequester,
-	signOfferAcceptanceAnyRequester,
-	signRequestAcceptanceAnyRequester,
-} from "../src/testing.ts";
-import {
 	type AcceptanceRequester,
 	type AcceptanceSigned,
+	acceptancePayloadAnyRequester,
 	expectTheRecordedSignatureVerifies,
 	offerInput,
+	requestAcceptancePayloadAnyRequester,
 	requestInput,
+	signOfferAcceptanceAnyRequester,
+	signRequestAcceptanceAnyRequester,
 } from "./harness/acceptance.ts";
 import { AGENT_REQUESTER } from "./harness/agent.ts";
 import { thrown } from "./harness/client.ts";
 import { importVerifyKey } from "./harness/keys.ts";
-import { here, sourcesUnder, sourceText } from "./harness/paths.ts";
 import { expect, test } from "./harness/test.ts";
 import { viewAs } from "./harness/view.ts";
 
@@ -133,83 +128,5 @@ describe("every other refusal is the signers'", () => {
 		expect(() => requestAcceptancePayloadAnyRequester({ ...named, requesterId: "", items: [] })).toThrow(
 			new Error("fora/acceptance: request acceptance requires at least one item"),
 		);
-	});
-});
-
-// An import is checked by the module it resolves to, the way the compiler resolves it
-// under this package's tsconfig, as the Go and Python guards read imports with their
-// languages' parsers. So an extensionless or .js specifier, the package's own name and
-// a literal import() are all caught, and a comment or a string that merely names the
-// module is not. Only an import() of a computed string is beyond a static check.
-const root = here("..");
-
-const tsconfig = ts.parseJsonConfigFileContent(
-	ts.readConfigFile(join(root, "tsconfig.json"), ts.sys.readFile).config,
-	ts.sys,
-	root,
-);
-
-const testing = join(root, "src", "testing.ts");
-
-const renderer = join(root, "src", "acceptance-render.ts");
-
-/** Whether source, written as file, imports module (an absolute path). */
-const imports = (file: string, source: string, module: string): boolean =>
-	ts.preProcessFile(source, true, true).importedFiles.some(({ fileName }) => {
-		const resolved = ts.resolveModuleName(fileName, file, tsconfig.options, ts.sys).resolvedModule;
-		return resolved !== undefined && resolve(resolved.resolvedFileName) === module;
-	});
-
-const files = ["src", "core", "client", "resolvers", "hono"].flatMap(sourcesUnder);
-
-const importsOf = (file: string, module: string): boolean => imports(join(root, file), sourceText(file), module);
-
-describe("the test signers stay out of the SDK", () => {
-	test("no source file imports ./testing", () => {
-		expect(tsconfig.errors).toEqual([]);
-		expect(files.length).toBeGreaterThan(0);
-		expect(files.filter((f) => importsOf(f, testing))).toEqual([]);
-	});
-
-	test("only the two signers import the shared renderer", () => {
-		expect(files.filter((f) => importsOf(f, renderer)).sort()).toEqual([
-			join("src", "acceptance.ts"),
-			join("src", "testing.ts"),
-		]);
-	});
-});
-
-describe("the check itself", () => {
-	const inSrc = join(root, "src", "probe.ts");
-	const inClient = join(root, "client", "probe.ts");
-	const bt = "`";
-
-	test.each([
-		["an extensionless specifier", inSrc, `import { a } from "./testing";`],
-		["a .js specifier", inSrc, `import { a } from "./testing.js";`],
-		["a .ts specifier", inSrc, `import { a } from "./testing.ts";`],
-		["a path from another directory", inClient, `import { a } from "../src/testing";`],
-		["a re-export", inSrc, `export * from "./testing.ts";`],
-		["a side-effect import", inSrc, `import "./testing.ts";`],
-		["a dynamic import", inSrc, `const m = await import("./testing.ts");`],
-		["a dynamic import of a template literal", inSrc, `const m = await import(${bt}./testing.ts${bt});`],
-		["a type-only import", inSrc, `import type { A } from "./testing.ts";`],
-		["the package's own name", inSrc, `import { a } from "@fora-protocol/sdk-l1/testing";`],
-	])("catches %s", (_, file, source) => {
-		expect(imports(file, source, testing)).toBe(true);
-	});
-
-	test.each([
-		["a line comment", `// import { a } from "./testing.ts";`],
-		["a block comment", `/* import { a } from "./testing.ts"; */`],
-		["a string", `const s = "./testing.ts";`],
-		["the protocol's signers", `import { a } from "./acceptance.ts";`],
-		["a dependency", `import { describe } from "vitest";`],
-	])("ignores %s", (_, source) => {
-		expect(imports(inSrc, source, testing)).toBe(false);
-	});
-
-	test("catches an extensionless import of the shared renderer", () => {
-		expect(imports(inClient, `import { r } from "../src/acceptance-render";`, renderer)).toBe(true);
 	});
 });

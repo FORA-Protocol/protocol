@@ -165,6 +165,7 @@ async function replaySigner(v: SignerRow, observe: Observe, agent: Agent, clock:
 			"signature-agent": headers["signature-agent"] ?? "",
 		},
 		resolve: { resolve: (k) => (k === keyid ? pub : undefined) },
+		replayStore: memoryReplayStore(),
 		now: clock((SIGNER_WINDOW[0] + 10) * 1000).unix,
 	});
 	expect(verdict.valid, verdict.reason).toBe(true);
