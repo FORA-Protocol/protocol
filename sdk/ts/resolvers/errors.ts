@@ -8,6 +8,8 @@
 // catchable class of that same verdict for consumers and composite stacks that
 // need the error-shaped face Go and Python expose.
 
+import { RefusalError } from "../src/refusal.ts";
+
 /** Base of every resolver verdict. */
 export class ResolverError extends Error {}
 
@@ -87,16 +89,15 @@ export class KeyExpired extends ResolverError {
 	}
 }
 
-/** The key resolved, but its directory declares a revocation_url whose snapshot
- * has never been fetched (unreachable or not host-anchored) — so revocation was
- * NEVER EVALUATED, DISTINCT from KeyRevoked ("evaluated and revoked"). Only
- * thrown when the resolver's `requireRevocation` option is set; the default
- * keeps the prior best-effort behavior (a declared-but-unreachable revocation
- * channel does not block resolution). It lets a caller that treats revocation as
- * mandatory fail closed instead of trusting an unevaluated key. */
+/** The key resolved, but its directory declares a revocation_url on its own host whose
+ * list has never been read (unreachable, or not served as a list), so revocation was NEVER
+ * EVALUATED. DISTINCT from KeyRevoked ("evaluated and revoked"). Every resolver that
+ * reads a directory throws it: no option turns the screening off. A revocation_url on
+ * another host names no channel, since a list named anywhere else revokes nothing, so it
+ * never causes this. Its cause is the RefusalError whose token is revocation_unevaluated. */
 export class RevocationUnevaluated extends ResolverError {
 	constructor(message: string, options?: { cause?: unknown }) {
-		super(message, options);
+		super(message, { cause: new RefusalError("revocation_unevaluated", message), ...options });
 		this.name = "RevocationUnevaluated";
 	}
 }

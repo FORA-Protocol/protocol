@@ -1,17 +1,11 @@
 // The directory reads judge a directory's response signatures at a clock.
 //
-// readWBADirectory takes it as `now`, and so does createWBAOfferDirectoryFetch, which
-// reads it on every fetch, so the offer-key cache that selects keys and the fetch that
-// checks the directory can run on one clock. Each case serves a directory whose response
-// signature is good only inside a narrow window long before the wall clock.
+// readWBADirectory takes it as `now`, and so does the offer-key cache, which reads the
+// directory itself, so the cache selects keys and checks the directory on one clock. Each case
+// serves a directory whose response signature is good only inside a narrow window long before
+// the wall clock.
 import { describe } from "vitest";
-import {
-	createCachedOfferKeyResolver,
-	createWBAOfferDirectoryFetch,
-	DirectoryResponseUnsigned,
-	type FetchLike,
-	readWBADirectory,
-} from "../resolvers/edge.ts";
+import { createCachedOfferKeyResolver, DirectoryResponseUnsigned, readWBADirectory } from "../resolvers/edge.ts";
 import { WBA_DIRECTORY_PATH } from "../resolvers/index.ts";
 import { Answer } from "./harness/answers.ts";
 import type { KeyPair } from "./harness/keys.ts";
@@ -40,11 +34,6 @@ async function serve(origin: Origin, keys: (name: string) => Promise<KeyPair>): 
 	return key;
 }
 
-/** The offer-directory fetch, which reads the directory of the domain it is given, port included. */
-function offerFetch(fetch: FetchLike, now?: () => number) {
-	return createWBAOfferDirectoryFetch({ fetch, ...(now === undefined ? {} : { now }) });
-}
-
 describe("readWBADirectory", () => {
 	test("judges the response signatures at `now`, and at the wall clock by default", async ({
 		origin,
@@ -60,33 +49,23 @@ describe("readWBADirectory", () => {
 	});
 });
 
-describe("createWBAOfferDirectoryFetch", () => {
-	test("judges the response signatures at `now`, read on every fetch", async ({ origin, keys, ownClient, clock }) => {
+describe("createCachedOfferKeyResolver", () => {
+	test("judges the directory's response signatures at its clock, on every directory read", async ({
+		origin,
+		keys,
+		ownClient,
+		clock,
+	}) => {
 		const key = await serve(origin, keys);
 		const { fetch } = ownClient(origin);
-		expect((await offerFetch(fetch)(origin.host))?.keys ?? []).toHaveLength(0);
+		// The wall clock is long past the window, so no listed key signed the response.
+		expect(await createCachedOfferKeyResolver({ fetch }).resolve(origin.host)).toBeUndefined();
+
 		const c = clock(IN_WINDOW_MS);
-		const read = offerFetch(fetch, c.now);
-		expect((await read(origin.host))?.keys?.map((k) => k.x)).toEqual([key.jwk.x]);
-		c.advance((EXPIRES + 1) * 1000 - IN_WINDOW_MS);
-		expect((await read(origin.host))?.keys ?? []).toHaveLength(0);
-	});
-
-	test("shares one clock with the offer-key cache", async ({ origin, keys, ownClient, clock }) => {
-		const key = await serve(origin, keys);
-		const { fetch } = ownClient(origin);
-		const { now } = clock(IN_WINDOW_MS);
-		const shared = createCachedOfferKeyResolver({ fetch: offerFetch(fetch, now), now });
-		expect(await shared.resolve(origin.host)).toEqual(key.pub);
-		const split = createCachedOfferKeyResolver({ fetch: offerFetch(fetch), now });
-		expect(await split.resolve(origin.host)).toBeUndefined();
-	});
-
-	test("contains a clock that throws as undefined", async ({ origin, keys, ownClient }) => {
-		await serve(origin, keys);
-		const read = offerFetch(ownClient(origin).fetch, () => {
-			throw new Error("no clock");
-		});
-		expect(await read(origin.host)).toBeUndefined();
+		const resolver = createCachedOfferKeyResolver({ fetch, now: c.now });
+		expect(await resolver.resolve(origin.host)).toEqual(key.pub);
+		// Past the cache's TTL the directory is read again, and its signature has expired.
+		c.advance((EXPIRES + 1) * 1000 - IN_WINDOW_MS + 300_000);
+		expect(await resolver.resolve(origin.host)).toBeUndefined();
 	});
 });

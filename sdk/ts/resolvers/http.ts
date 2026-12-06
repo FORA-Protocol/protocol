@@ -23,7 +23,6 @@ import { type FetchLike, type FetchResponse, MAX_DOC_BYTES } from "./fetch.ts";
 import { redirectStep } from "./redirect.ts";
 import {
 	addressRefusal,
-	allowedScheme,
 	blockedAddress,
 	malformedURLRefusal,
 	SsrfBlockedError,
@@ -124,15 +123,16 @@ export function dialAgent(mode: DialMode, trust: TrustOptions = {}): Agent {
 	return new Agent({ connect: mode === "guarded" ? ssrfGuard(trust) : tlsSettings(trust) });
 }
 
-/** A FetchLike over `base`, which follows no redirect, gating every hop's scheme with
- * `allowScheme`. A call that asks for `redirect: "manual"` is one hop, and its 3xx is the
- * answer; any other call follows its redirects (followRedirects), each hop a fresh
- * request through the same scheme check and the same connector. One deadline covers the
- * whole call: it starts here, above the hops, and every hop and body runs under it. */
-function transport(base: Agent, allowScheme: (scheme: string) => boolean): FetchLike {
+/** A FetchLike over the Agents `pick` chooses between, none of which follows a redirect,
+ * gating every hop's scheme: https alone. A call that asks for `redirect: "manual"` is one
+ * hop, and its 3xx is the answer; any other call follows its redirects (followRedirects),
+ * each hop a fresh request through the same scheme check and the Agent `pick` names for
+ * it. One deadline covers the whole call: it starts here, above the hops, and every hop and
+ * body runs under it. */
+function transport(pick: (url: string) => Agent): FetchLike {
 	return (url, init) => {
 		const signal = requestSignal(init?.signal);
-		const hop = (target: string) => requestBounded(target, base, allowScheme, signal);
+		const hop = (target: string) => requestBounded(target, pick(target), signal);
 		return init?.redirect === "manual" ? hop(url) : followRedirects(hop, url);
 	};
 }
@@ -171,19 +171,14 @@ function boundedResponse(status: number, body: Uint8Array, header: (name: string
 }
 
 /** GET `url` through `dispatcher` (an Agent from dialAgent, which follows no
- * redirect), under `signal`, gating the scheme with `allowScheme` and bounding the body to
+ * redirect), under `signal`, gating the scheme (https alone) and bounding the body to
  * MAX_DOC_BYTES. undici owns status/1xx/decompress, and followRedirects owns the
  * redirect chain, so this owns only the scheme gate and the body cap. A blocked target
  * surfaces as the precise SsrfBlockedError (the connector rejects directly or via
  * `err.cause`); non-guard errors propagate. The one request path every transport here
  * shares, so their wiring cannot drift. */
-async function requestBounded(
-	url: string,
-	dispatcher: Dispatcher,
-	allowScheme: (scheme: string) => boolean,
-	signal: AbortSignal,
-): Promise<FetchResponse> {
-	gateScheme(url, allowScheme);
+async function requestBounded(url: string, dispatcher: Dispatcher, signal: AbortSignal): Promise<FetchResponse> {
+	requireScheme(url);
 	let resp: Awaited<ReturnType<typeof undiciRequest>>;
 	try {
 		resp = await undiciRequest(url, { dispatcher, signal });
@@ -235,13 +230,9 @@ export function undiciHeaderFields(record: Record<string, string | string[] | un
  * scheme_refused; a URL that does not parse raises the RefusalError malformed_url.
  */
 export function requireScheme(url: string): void {
-	gateScheme(url, schemeGuardAllows);
-}
-
-/** The scheme gate every dial of this module passes, before the dial: a URL that does not
- * parse is refused with malformed_url, and one whose scheme `allowScheme` refuses with the
- * scheme refusal. Neither message carries the URL, whose query may be a credential. */
-function gateScheme(url: string, allowScheme: (scheme: string) => boolean): void {
+	// A URL that does not parse is refused with malformed_url, and one whose scheme is not
+	// https with the scheme refusal. Neither message carries the URL, whose query may be a
+	// credential.
 	let parsed: URL;
 	try {
 		parsed = new URL(url);
@@ -250,7 +241,7 @@ function gateScheme(url: string, allowScheme: (scheme: string) => boolean): void
 	}
 	// URL.protocol carries a trailing colon ("https:").
 	const scheme = parsed.protocol.replace(/:$/, "");
-	if (!allowScheme(scheme)) {
+	if (!schemeGuardAllows(scheme)) {
 		throw schemeRefusal(scheme);
 	}
 }
@@ -295,7 +286,8 @@ export function createGuardedFetch(): FetchLike;
  * default roots. The roots sit under the address guard and never relax it. */
 export function createGuardedFetch(trust: TrustOptions): FetchLike;
 export function createGuardedFetch(trust: TrustOptions = {}): FetchLike {
-	return transport(dialAgent("guarded", trust), schemeGuardAllows);
+	const agent = dialAgent("guarded", trust);
+	return transport(() => agent);
 }
 
 /** The guarded transport over `trust`'s roots, shared when it names none. */
@@ -311,28 +303,33 @@ export function guardedFetchFor(trust: TrustOptions): FetchLike {
 	return sharedGuardedTransport(trust)();
 }
 
-/** The guarded fetch factory under its former name. It reads nothing from the
- * environment and returns createGuardedFetch().
- * @deprecated Use createGuardedFetch. Removed in 2.0. */
-export function guardedFetchFromEnv(): FetchLike;
-/** guardedFetchFromEnv, every dial trusting `trust.ca` in place of Node's default roots:
- * createGuardedFetch(trust).
- * @deprecated Use createGuardedFetch. Removed in 2.0. */
-export function guardedFetchFromEnv(trust: TrustOptions): FetchLike;
-export function guardedFetchFromEnv(trust: TrustOptions = {}): FetchLike {
-	return createGuardedFetch(trust);
+/** The unguarded Agent over `trust`'s roots, shared when it names none. */
+const sharedPlainAgent = sharedUnlessRoots((trust) => dialAgent("plain", trust));
+
+/** The guarded Agent over `trust`'s roots, shared when it names none. */
+const sharedGuardedAgent = sharedUnlessRoots((trust) => dialAgent("guarded", trust));
+
+/** A URL's authority as a dial reads it: the host lowercased, with https's port written out
+ * when the URL names none. Undefined for a URL that does not parse. */
+function authorityOf(url: string): string | undefined {
+	try {
+		const parsed = new URL(url);
+		return `${parsed.hostname.toLowerCase()}:${parsed.port === "" ? "443" : parsed.port}`;
+	} catch {
+		return undefined;
+	}
 }
 
-/** The unguarded transport over `trust`'s roots, shared when it names none. */
-const plainTransport = sharedUnlessRoots((trust) => transport(dialAgent("plain", trust), allowedScheme));
-
 /** Default transport for a resolver whose URL is a FIXED, operator-chosen address
- * (the well-known JWKS), with `trust`'s roots: NOT SSRF-guarded. An on-prem JWKS may
- * legitimately be private, and the operator rather than an attacker chose it.
+ * (the well-known JWKS), with `trust`'s roots. The operator chose `rawURL`'s address, so its
+ * host and port are dialled with no address guard (an on-prem JWKS may legitimately be
+ * private); a redirect to another host or port, which the server chose, is dialled through
+ * the guard, and every hop is https. A URL that does not parse names no origin, so every
+ * dial is guarded.
  *
  * Which default a resolver takes follows its URL's PROVENANCE, and that is the
  * whole rule — the Go oracle states it in the options struct these ports mirror.
- * A fixed operator-chosen URL takes this transport. A REQUEST-DERIVED host — the
+ * A fixed operator-chosen URL takes this transport for its own origin. A REQUEST-DERIVED host — the
  * WBA directory named by a Signature-Agent header, an Exchange domain read off an
  * offer or a registration — takes `createGuardedFetch`, because the party
  * choosing the address is not the party running the process.
@@ -340,14 +337,17 @@ const plainTransport = sharedUnlessRoots((trust) => transport(dialAgent("plain",
  * Do not reach for this transport for a new resolver without first asking where
  * its URL comes from.
  *
- * It runs on an undici Agent rather than the global fetch, which a Node release that
+ * It runs on undici Agents rather than the global fetch, which a Node release that
  * supports NODE_USE_ENV_PROXY (or --use-env-proxy) routes through the proxy HTTP_PROXY
  * names when that is set; an Agent takes no proxy from the environment. Like the
  * guarded transport, it bounds the body to MAX_DOC_BYTES, follows at most
  * MAX_REDIRECTS redirects and gives up on a request after DEFAULT_HTTP_TIMEOUT_MS
- * (10 seconds), inside the whole read's own deadline. When `trust` names no roots, one
- * Agent backs it, shared by every resolver that takes it; when it names roots, the
- * transport is the caller's own, built for it and held by it. */
-export function defaultFetchFor(trust: TrustOptions): FetchLike {
-	return plainTransport(trust)();
+ * (10 seconds), inside the whole read's own deadline. When `trust` names no roots, the
+ * Agents are shared by every resolver that takes them; when it names roots, they are the
+ * caller's own, built for it and held by it. */
+export function configuredOriginFetch(rawURL: string, trust: TrustOptions): FetchLike {
+	const origin = authorityOf(rawURL);
+	const plain = sharedPlainAgent(trust);
+	const guarded = sharedGuardedAgent(trust);
+	return transport((url) => (origin !== undefined && authorityOf(url) === origin ? plain() : guarded()));
 }

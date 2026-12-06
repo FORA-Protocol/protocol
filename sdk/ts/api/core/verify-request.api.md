@@ -32,9 +32,6 @@ export interface CoveredComponent {
     params: readonly ComponentParam[];
 }
 
-// @public (undocumented)
-export function ed25519Verify(pub: Uint8Array<ArrayBuffer>, sig: Uint8Array<ArrayBuffer>, message: Uint8Array<ArrayBuffer>): Promise<boolean>;
-
 // @public
 export const ENTITLEMENT_COVERED = "x-entitlement-token";
 
@@ -92,7 +89,7 @@ export interface ReplayStore {
     // (undocumented)
     seenNonce(nonce: string): Promise<boolean>;
     // (undocumented)
-    seenOrAdd(nonce: string): Promise<boolean>;
+    seenOrAdd(nonce: string, ttlSeconds: number): Promise<boolean>;
 }
 
 // @public
@@ -155,11 +152,11 @@ export interface VerifyRequestServerInput {
     body: Uint8Array<ArrayBuffer>;
     // (undocumented)
     headers: VerifyRequestHeaders;
-    maxSignatureAge?: number;
+    maxSignatureAge?: number | undefined;
     // (undocumented)
     method: string;
     now: () => number;
-    replayStore?: ReplayStore;
+    replayStore: ReplayStore;
     // (undocumented)
     resolve: RequestKeyResolver;
     // (undocumented)

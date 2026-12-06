@@ -19,6 +19,7 @@ import {
 import { Answer } from "./answers.ts";
 import { close, countConnections, LOOPBACK, listen } from "./loopback.ts";
 import { type CastName, castHost, guardedPeerAddress, tlsMaterial } from "./peer-material.ts";
+import { memoryReplayStore } from "./requests.ts";
 
 /** One request a peer received. */
 export class Request {
@@ -153,6 +154,7 @@ export async function bind(name: CastName, opts: PeerOptions = {}): Promise<Boun
 /** A live TLS peer on the peer network. */
 export class Peer {
 	private verifier: RequestKeyResolver | undefined;
+	private readonly replayStore = memoryReplayStore();
 	private verifierNow: () => number = wallSeconds;
 	private fallback: Responder = () => NOT_FOUND;
 	private readonly routes = new Map<string, Responder>();
@@ -316,6 +318,7 @@ export class Peer {
 			body: request.body,
 			headers: request.fields() as VerifyRequestHeaders,
 			resolve,
+			replayStore: this.replayStore,
 			now,
 		});
 	}

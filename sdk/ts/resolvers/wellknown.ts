@@ -15,14 +15,13 @@ import { fetchManifest, manifestURL } from "./documents.ts";
 import { DirectoryUnavailable, EndpointRefused, ManifestVersionRefused, NoEndpoint } from "./errors.ts";
 import { type FetchLike, fetchStrict } from "./fetch.ts";
 import { ed25519KeysFromJwks } from "./jwks.ts";
-import { refuseSchemeOption } from "./scheme-option.ts";
 
 const DEFAULT_TTL_MS = 300_000; // 5 minutes
 
 /** Options for the well-known fetching resolvers. `now` is epoch-ms; tests inject
  * it for deterministic TTL expiry. `fetch` is required here. The Node entry's
  * factories default it by the URL's provenance: the key resolver's fixed,
- * operator-chosen JWKS URL to the plain transport (defaultFetchFor), the endpoint
+ * operator-chosen JWKS URL to the configured-origin transport (configuredOriginFetch), the endpoint
  * resolver's request-derived host to the SSRF-guarded createGuardedFetch(). */
 export interface WellKnownOptions {
 	ttlMs?: number;
@@ -33,15 +32,8 @@ export interface WellKnownOptions {
 	allow?: (id: string) => boolean;
 }
 
-/** Options for the endpoint resolver. */
-export interface EndpointOptions extends WellKnownOptions {
-	/** The scheme of the manifest URL. Only "https", in any letter case, is accepted, or
-	 * nothing; any other value fails every resolve with NoEndpoint, caused by the
-	 * RefusalError whose reason is scheme_refused, before anything is dialled.
-	 * @deprecated The manifest is always read over https, so leave it unset. Removed in
-	 * 2.0. */
-	scheme?: string;
-}
+/** Options for the endpoint resolver. The manifest is always read over https. */
+export type EndpointOptions = WellKnownOptions;
 
 /** The well-known JWKS key face. */
 export interface WellKnownKeyResolver {
@@ -63,11 +55,22 @@ export function createWellKnownEndpointResolver(opts: EndpointOptions): WellKnow
 	return new EndpointResolverImpl(opts);
 }
 
-class KeyResolverImpl implements WellKnownKeyResolver {
-	private readonly fetchFn: FetchLike;
-	private readonly ttlMs: number;
-	private readonly now: () => number;
-	private readonly allow: ((id: string) => boolean) | undefined;
+/** What both faces read of their options: the transport, the cache TTL, the clock and the allowlist. */
+abstract class WellKnownResolver {
+	protected readonly fetchFn: FetchLike;
+	protected readonly ttlMs: number;
+	protected readonly now: () => number;
+	protected readonly allow: ((id: string) => boolean) | undefined;
+
+	constructor(opts: WellKnownOptions) {
+		this.fetchFn = opts.fetch;
+		this.ttlMs = opts.ttlMs && opts.ttlMs > 0 ? opts.ttlMs : DEFAULT_TTL_MS;
+		this.now = opts.now ?? Date.now;
+		this.allow = opts.allow;
+	}
+}
+
+class KeyResolverImpl extends WellKnownResolver implements WellKnownKeyResolver {
 	private cache = new Map<string, Uint8Array>();
 	private cacheExp = 0;
 	private inflight: Promise<void> | undefined;
@@ -76,10 +79,7 @@ class KeyResolverImpl implements WellKnownKeyResolver {
 		private readonly url: string,
 		opts: WellKnownOptions,
 	) {
-		this.fetchFn = opts.fetch;
-		this.ttlMs = opts.ttlMs && opts.ttlMs > 0 ? opts.ttlMs : DEFAULT_TTL_MS;
-		this.now = opts.now ?? Date.now;
-		this.allow = opts.allow;
+		super(opts);
 	}
 
 	async resolve(keyid: string): Promise<Uint8Array | undefined> {
@@ -124,22 +124,9 @@ interface EndpointEntry {
 	exp: number;
 }
 
-class EndpointResolverImpl implements WellKnownEndpointResolver {
-	private readonly fetchFn: FetchLike;
-	private readonly ttlMs: number;
-	private readonly now: () => number;
-	private readonly scheme: string | undefined;
-	private readonly allow: ((id: string) => boolean) | undefined;
+class EndpointResolverImpl extends WellKnownResolver implements WellKnownEndpointResolver {
 	private readonly cache = new Map<string, EndpointEntry>();
 	private readonly flight = new Map<string, Promise<string>>();
-
-	constructor(opts: EndpointOptions) {
-		this.fetchFn = opts.fetch;
-		this.ttlMs = opts.ttlMs && opts.ttlMs > 0 ? opts.ttlMs : DEFAULT_TTL_MS;
-		this.now = opts.now ?? Date.now;
-		this.scheme = opts.scheme;
-		this.allow = opts.allow;
-	}
 
 	async resolveEndpoint(host: string): Promise<string> {
 		// Checked BEFORE the allow overlay and before the cache. The fetch URL is
@@ -159,11 +146,6 @@ class EndpointResolverImpl implements WellKnownEndpointResolver {
 		if (!isBareHost(host)) {
 			throw invalidHost(host, "not a bare host");
 		}
-		// The deprecated scheme option accepts only https (removed in 2.0); any other
-		// value refuses every resolution, undialled, with the allow overlay's own verdict,
-		// which the client reports as not sent rather than retrying. Checked before the
-		// overlay, as Go and Python check it.
-		refuseSchemeOption(this.scheme, "resolve endpoint", NoEndpoint);
 		if (this.allow && !this.allow(host)) throw new NoEndpoint(`host ${host} not allowed`);
 		const hit = this.cached(host);
 		if (hit !== undefined) return hit;

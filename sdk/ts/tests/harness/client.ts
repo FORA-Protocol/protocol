@@ -160,11 +160,10 @@ export async function signedOffer(
 	return { offer: await signedWireOffer(keyPair.privateKey, id, exchange, fields), publicKey: pub };
 }
 
-/** A strict verifier at 2024-01-01 that resolves every offer's key to `key`, or asks `key`
- * for it. */
+/** A verifier at 2024-01-01 that resolves every offer's key to `key`, or asks `key` for it. */
 export function strictVerifier(key: Uint8Array<ArrayBuffer> | undefined | VerifierOptions["resolve"]): Verifier {
 	const resolve = typeof key === "function" ? key : async () => key;
-	return createVerifier("strict", { resolve, now: fixedClock(Date.parse("2024-01-01T00:00:00Z")) });
+	return createVerifier({ resolve, now: fixedClock(Date.parse("2024-01-01T00:00:00Z")) });
 }
 
 /** The VerifiedOffer `verifier` surfaces for `offer`; throws when it rejects it. */
@@ -175,15 +174,4 @@ export async function surfacedBy(verifier: Verifier, offer: Record<string, unkno
 		throw new Error(`fixture offer ${String(offer.offer_id)} did not verify: ${sorted.rejected[0]?.reason}`);
 	}
 	return verified;
-}
-
-/** A verifier with verification off: it surfaces every offer it is handed, whatever it
- * carries. */
-export function offVerifier(): Verifier {
-	return createVerifier("off", { resolve: async () => undefined, now: fixedClock(0) });
-}
-
-/** `offer` as verification off surfaces it, whatever it carries. */
-export function unverifiedOffer(offer: Record<string, unknown>): Promise<VerifiedOffer> {
-	return surfacedBy(offVerifier(), offer);
 }

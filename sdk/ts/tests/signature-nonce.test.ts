@@ -128,31 +128,6 @@ describe("signing transport nonce", () => {
 	});
 });
 
-describe("signing transport nonce", () => {
-	test("rejects and sends nothing when random generation fails", async ({ peer, ownClient, agent, clock }) => {
-		const f = fixture({ peer, ownClient, agent, clock });
-		const signing = f.transport({
-			nonce: () => {
-				throw new Error("entropy source unavailable");
-			},
-		});
-		await expect(signing(f.url, { method: "POST", body: BODY })).rejects.toThrow("entropy");
-		expect(f.sent).toHaveLength(0);
-	});
-
-	test("refuses a nonce source that returns an empty nonce and sends nothing", async ({
-		peer,
-		ownClient,
-		agent,
-		clock,
-	}) => {
-		const f = fixture({ peer, ownClient, agent, clock });
-		const signing = f.transport({ nonce: () => "" });
-		await expect(signing(f.url, { method: "POST", body: BODY })).rejects.toThrow("empty nonce");
-		expect(f.sent).toHaveLength(0);
-	});
-});
-
 describe("signing helpers nonce validation", () => {
 	// A quote would end the quoted parameter early, and the SDKs would write
 	// different bytes for the same input. Go and Python test the same cases.

@@ -11,7 +11,7 @@
 // - createWBAKeyResolver: the shared guarded transport, or one of its own for its roots;
 // - createWellKnownKeyResolver: the unguarded transport for a fixed, operator-chosen URL;
 // - createWellKnownEndpointResolver, createWellKnownRequirementsReader and
-//   createWBAOfferDirectoryFetch: a createGuardedFetch built once per face;
+//   createCachedOfferKeyResolver: a createGuardedFetch built once per face;
 // - the legs the client's resolve() builds, each driven through a verb: the home send
 //   (createUnarySend, unguarded), with discover, to the configured base URL; the guarded
 //   send (createUnarySend, guarded), with reportUsage, to the endpoint the offer's
@@ -36,9 +36,9 @@ import { expect } from "vitest";
 import { type ClientOptions, createClient } from "../../client/index.ts";
 import type { FetchLike } from "../../resolvers/fetch.ts";
 import {
+	createCachedOfferKeyResolver,
 	createGuardedFetch,
 	createWBAKeyResolver,
-	createWBAOfferDirectoryFetch,
 	createWellKnownEndpointResolver,
 	createWellKnownKeyResolver,
 	createWellKnownRequirementsReader,
@@ -181,14 +181,13 @@ const RESOLVER_LEGS: readonly Leg[] = [
 		accepted: (value) => expect(value).toMatchObject({ termsDigest: undefined, verdict: "not_published" }),
 	},
 	{
-		name: "createWBAOfferDirectoryFetch",
+		name: "createCachedOfferKeyResolver",
 		path: WBA_DIRECTORY_PATH,
 		answer: (peer) => directory(peer),
 		drive: (target, trust) =>
 			// The domain carries the peer's port, as an offer's domain does.
-			createWBAOfferDirectoryFetch({ ...trust, now: () => ANCHOR_MS })(new URL(target.url).host),
-		soft: true,
-		accepted: (value) => expect(value).toMatchObject({ keys: [{ x: key.x }] }),
+			createCachedOfferKeyResolver({ ...trust, now: () => ANCHOR_MS }).resolve(new URL(target.url).host),
+		accepted: (value) => expect(value).toEqual(key.rawPub),
 	},
 ];
 
@@ -257,7 +256,7 @@ export interface FaceOptions {
 }
 
 /** Each face that reads a host another party named, by the name the Go corpora give it
- * (resolver-default-vectors.json and deprecated-option-vectors.json), called for `host`
+ * (resolver-default-vectors.json), called for `host`
  * through the Node entry with the options a row sets. */
 export const HOST_FACES: Readonly<Record<string, (host: string, opts: FaceOptions) => Promise<unknown>>> = {
 	manifest_reader: (host, opts) => readManifest(host, opts),
@@ -265,5 +264,5 @@ export const HOST_FACES: Readonly<Record<string, (host: string, opts: FaceOption
 	wellknown_endpoint_resolver: (host, opts) => createWellKnownEndpointResolver(opts).resolveEndpoint(host),
 	registration_requirements_reader: (host, opts) =>
 		createWellKnownRequirementsReader(opts).resolveRegistrationRequirements(host),
-	offer_directory_fetch: (host, opts) => createWBAOfferDirectoryFetch(opts)(host),
+	offer_directory_fetch: (host, opts) => createCachedOfferKeyResolver(opts).resolve(host),
 };

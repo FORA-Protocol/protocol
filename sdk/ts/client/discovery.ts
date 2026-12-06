@@ -9,9 +9,8 @@ import {
 import type { DiscoveryResult, OfferGroupResult, Verifier } from "../core/verifier.ts";
 import { fromWireOffer } from "../core/wire-canon.ts";
 import { malformed } from "./errors.ts";
-import type { DiscoveryRequest, ResourceQuery } from "./messages.ts";
+import type { DiscoveryRequest, Request, ResourceQuery } from "./messages.ts";
 import { call, type Resolved } from "./options.ts";
-import { RawBody, type Request, rawObject } from "./raw.ts";
 import { BROKER_SERVICE, EXCHANGE_SERVICE } from "./routed.ts";
 import { isRecord, stampDiscovery } from "./stamp.ts";
 import { parseMessage, validateRequest } from "./transport.ts";
@@ -38,17 +37,8 @@ import { parseMessage, validateRequest } from "./transport.ts";
  */
 export async function discover(r: Resolved, baseURL: string, query: Request<ResourceQuery>): Promise<DiscoveryResult> {
 	const op = "discover";
-	let sent: Record<string, unknown>;
-	let message: unknown;
-	if (query instanceof RawBody) {
-		// Only to attribute a flat answer to the URI asked about; never checked.
-		sent = rawObject(query) ?? {};
-		message = query;
-	} else {
-		sent = stampDiscovery(op, query, r.opts.requester);
-		validateRequest(op, sent, ResourceQuerySchema, r.opts.validation ?? "strict");
-		message = sent;
-	}
+	const sent = stampDiscovery(op, query, r.opts.requester);
+	validateRequest(op, sent, ResourceQuerySchema, "fora.v1.ResourceQuery");
 	const raw = await call(
 		r,
 		{
@@ -59,7 +49,7 @@ export async function discover(r: Resolved, baseURL: string, query: Request<Reso
 			guarded: false,
 			response: "fora.v1.ResourceResponse",
 		},
-		message,
+		sent,
 	);
 	const msg = parseMessage<Record<string, unknown>>(op, raw, ResourceResponseSchema);
 	return {
@@ -156,19 +146,15 @@ export async function brokerResolve(
 	request: Request<DiscoveryRequest>,
 ): Promise<DiscoveryResult> {
 	const op = "resolve";
-	let message: unknown = request;
-	if (!(request instanceof RawBody)) {
-		const sent = stampDiscovery(op, request, r.opts.requester);
-		// Refused locally rather than sent: a Broker resolves the calling agent from the
-		// requester and declines a request that names none, so this is a verdict the
-		// client already knows, and naming the remedy beats relaying "requester required"
-		// from a round trip away. execute refuses the same way.
-		if (sent.requester === undefined) {
-			throw malformed(op, new Error("no requester configured; a Broker resolves who is asking"));
-		}
-		validateRequest(op, sent, DiscoveryRequestSchema, r.opts.validation ?? "strict");
-		message = sent;
+	const sent = stampDiscovery(op, request, r.opts.requester);
+	// Refused locally rather than sent: a Broker resolves the calling agent from the
+	// requester and declines a request that names none, so this is a verdict the
+	// client already knows, and naming the remedy beats relaying "requester required"
+	// from a round trip away. execute refuses the same way.
+	if (sent.requester === undefined) {
+		throw malformed(op, new Error("no requester configured; a Broker resolves who is asking"));
 	}
+	validateRequest(op, sent, DiscoveryRequestSchema, "fora.v1.DiscoveryRequest");
 	const raw = await call(
 		r,
 		{
@@ -179,7 +165,7 @@ export async function brokerResolve(
 			guarded: false,
 			response: "fora.v1.DiscoveryResponse",
 		},
-		message,
+		sent,
 	);
 	const msg = parseMessage<Record<string, unknown>>(op, raw, DiscoveryResponseSchema);
 	// Read from the RAW answer for the same reason discover does: a parse normalizes, and

@@ -7,8 +7,9 @@
 // Signature-Input/Signature, enforces the profile and the FORA RPC covered set,
 // resolves the keyid in the key directory the signature's own Signature-Agent member
 // names through an INJECTED resolver (the SDK owns no keys), runs the two-phase replay
-// check over an INJECTED store (the SDK owns no replay state), reads time through an
-// INJECTED clock (the SDK owns no wall clock), and returns a VERDICT — never throws.
+// check over an INJECTED store the caller must supply (the SDK owns no replay state), reads time through an
+// INJECTED clock (the SDK owns no wall clock), and returns a VERDICT — never throws for a request,
+// whatever it carries; a call that passes no replay store is a programmer error and throws a TypeError.
 //
 // The first signature in header order is the one judged; a request carrying several is
 // the multisig sibling's (core/verify-multisig-request.ts). The reject reasons are the
@@ -17,14 +18,14 @@
 // unresolvable key, a tampered covered field, a missing component, a refused form) and
 // "replay".
 
-import { stdBase64 } from "../src/base64url.ts";
 import { type ParsedSignature, parseSignatureHeaders } from "./multisig-parse.ts";
+import { checkReplay, type ReplayStore, requireReplayStore } from "./replay.ts";
 import { type RequestKeyResolver, readHeader, verifiableRequest, verifyParsedSignature } from "./verify-signature.ts";
 import { acceptSignatureFor, type Refusal } from "./wba.ts";
 
 export type { ParsedSignature } from "./multisig-parse.ts";
+export type { ReplayStore } from "./replay.ts";
 export {
-	ed25519Verify,
 	type RequestKeyResolver,
 	readHeader,
 	type SignatureChecks,
@@ -48,17 +49,6 @@ export {
  * and profile failures) and "replay".
  */
 export type RejectReason = "signature" | "replay";
-
-/**
- * The injected replay-nonce store (mirrors Go core.ReplayStore). The SDK ships NO
- * default — replay state lives entirely in the injected implementation.
- * `seenNonce` is the read-only first phase; `seenOrAdd` is the commit phase
- * (resolves true if the nonce was already present).
- */
-export interface ReplayStore {
-	seenNonce(nonce: string): Promise<boolean>;
-	seenOrAdd(nonce: string): Promise<boolean>;
-}
 
 /**
  * The request headers a server-verify reads.
@@ -100,17 +90,20 @@ export interface VerifyRequestServerInput {
 	body: Uint8Array<ArrayBuffer>;
 	headers: VerifyRequestHeaders;
 	resolve: RequestKeyResolver;
-	/** Omit to disable replay detection (verify-only), matching Go WithReplayStore-absent. */
-	replayStore?: ReplayStore;
+	/** The nonce store the replay check runs over. REQUIRED: a face that kept no replay state
+	 * would accept a signature it already accepted. The SDK owns no store; a stateless edge
+	 * supplies an in-memory one per instance, or a shared one. */
+	replayStore: ReplayStore;
 	/** Injected clock returning unix seconds — verify reads time ONLY through this. */
 	now: () => number;
 	/**
-	 * The per-signature lifetime clamp in SECONDS (mirrors Go
-	 * VerifyOptions.MaxSignatureAge). When > 0, a signature whose declared window
-	 * (expires − created) EXCEEDS this is rejected as "signature"; the bound is
-	 * inclusive (a window exactly equal to it is accepted). 0/undefined = unbounded.
+	 * The per-signature lifetime bound in SECONDS (mirrors Go VerifyOptions.MaxSignatureAge).
+	 * A signature whose declared window (expires − created) EXCEEDS it is rejected as
+	 * "signature"; the bound is inclusive (a window exactly equal to it is accepted). It can
+	 * only tighten the ceiling of 24 hours, which absent, zero, negative, non-finite and
+	 * larger values all mean.
 	 */
-	maxSignatureAge?: number;
+	maxSignatureAge?: number | undefined;
 }
 
 /** The returned verdict: valid with what the signature proved, or invalid with the
@@ -147,13 +140,6 @@ export interface VerifyVerdict {
 	acceptSignature?: string;
 }
 
-// The replay nonce mirrors connectserver.replayNonce: keyid + NUL +
-// STANDARD-base64(signature bytes), so neither part can forge the boundary and
-// the value is independent of incidental wire whitespace.
-function replayNonce(keyid: string, sigBytes: Uint8Array<ArrayBuffer>): string {
-	return `${keyid}\u0000${stdBase64(sigBytes)}`;
-}
-
 /** finerRefusal is the part of a refusal the public verdict reports beside reason
  * "signature": the unsupported alg, or the missing component and its name. */
 function finerRefusal(refusal: Refusal): Pick<VerifyVerdict, "refusal" | "missingComponent"> {
@@ -185,10 +171,11 @@ function rejected(refusal: Refusal): VerifyVerdict {
  * authenticity/freshness/key/covered-set/form failure collapses to "signature" (the Go
  * default branch), with an unsupported alg or a missing component named in `refusal`
  * and `missingComponent`; a replayed signature is "replay". Keys resolve ONLY through
- * `resolve`; replay state lives ONLY in `replayStore` when supplied; time is read ONLY
- * through `now`.
+ * `resolve`; replay state lives ONLY in `replayStore`, which every call supplies and which is
+ * told to keep the nonce until the signature expires; time is read ONLY through `now`.
  */
 export async function verifyRequestServer(input: VerifyRequestServerInput): Promise<VerifyVerdict> {
+	requireReplayStore(input.replayStore);
 	const parsed = parseSignatureHeaders(
 		readHeader(input.headers, "signature-input"),
 		readHeader(input.headers, "signature"),
@@ -204,13 +191,10 @@ export async function verifyRequestServer(input: VerifyRequestServerInput): Prom
 	});
 	if (!verified.ok) return rejected(verified.refusal);
 
-	if (input.replayStore) {
-		// Two-phase (read-only Seen, then SeenOrAdd) mirrors connectserver.verify so a
-		// part-way rejection never burns the nonce (single-sig: one signature).
-		const nonce = replayNonce(sig.keyid, sig.signature);
-		if (await input.replayStore.seenNonce(nonce)) return { valid: false, reason: "replay" };
-		if (await input.replayStore.seenOrAdd(nonce)) return { valid: false, reason: "replay" };
-	}
+	// Two-phase (read-only Seen, then SeenOrAdd) mirrors connectserver.verify so a
+	// part-way rejection never burns the nonce (single-sig: one signature).
+	const entry = { keyid: sig.keyid, signature: sig.signature, expires: sig.expires ?? 0 };
+	if (await checkReplay(input.replayStore, [entry], nowSec)) return { valid: false, reason: "replay" };
 
 	return { valid: true, keyid: verified.value.keyid, signatureAgent: verified.value.directory };
 }

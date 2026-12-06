@@ -6,11 +6,13 @@
 // transport so it holds for whatever base a caller injected. TypeScript dials undici
 // directly on these two legs, so it needs the gate stated at the dial.
 //
-// The RPC leg is gated only when guarded. That mirrors Go: the configured home Exchange
-// gets a plain transport, the offer-derived leg gets NewGuardedTransport. The delivery leg
-// is always guarded — its host is always named by another party.
+// Every RPC leg is gated, the configured home Exchange's included: the address of a configured
+// leg is the operator's, but a signature never goes out over plaintext. That mirrors Go, whose
+// signed clients put the https check under the signer, on a transport the caller supplied or not.
+// The delivery leg is always guarded as well — its host is always named by another party.
 import { describe } from "vitest";
 import type { ForaCallError } from "../client/errors.ts";
+import type { AdminClient, BrokerClient, CatalogClient } from "../client/index.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
@@ -77,7 +79,10 @@ describe("the guarded RPC leg refuses plaintext", () => {
 		expect(peer.requests, "the injected send was reached over plaintext").toEqual([]);
 	});
 
-	test("but the configured home Exchange keeps its plain transport, as in Go", async ({ peer, client }) => {
+	test("and the configured home Exchange keeps its plain transport for the address, as in Go", async ({
+		peer,
+		client,
+	}) => {
 		peer.answer(Answer.json({ ver: ProtocolVersion, exchange: peer.host }));
 		await client(peer).discover({ exchange: peer.host });
 		expect(peer.only().path).toBe(RPC_PATH);
@@ -159,5 +164,44 @@ describe("the delivery leg over https", () => {
 		const content = await c.fetch(peer.urlFor("/a?token=t"));
 		expect(peer.requests, "the supplied dispatcher was not the one dialled").toHaveLength(1);
 		expect(new TextDecoder().decode(content.body)).toBe("licensed");
+	});
+});
+
+// A signature never goes out over plaintext, whichever leg carries it. The home leg's ADDRESS is
+// the operator's, but its scheme is not, so a base URL that names http is refused above the send, as
+// the guarded leg's is: a supplied send is never handed a signed request for a plaintext address.
+describe("the home leg refuses plaintext, on every face", () => {
+	test("an agent client's call to an http base is refused before anything is signed or sent", async ({
+		peer,
+		client,
+		ownClient,
+	}) => {
+		peer.answer(Answer.json({ ver: ProtocolVersion, exchange: peer.host }));
+		const own = ownClient(peer);
+		const http = client(peer, { send: own.send, base: `http://${peer.host}` });
+		const failure = await refusalOf(() => http.discover({ exchange: peer.host }));
+		expect(refusalReason(failure)).toBe("scheme_refused");
+		expect(peer.requests, "a signed request reached the listener over plaintext").toEqual([]);
+	});
+
+	for (const role of ["broker", "catalog", "admin"] as const) {
+		test(`the ${role} client's call to an http base is refused the same way`, async ({ peer, client, ownClient }) => {
+			const own = ownClient(peer);
+			const http = client(peer, { role, send: own.send, base: `http://${peer.host}` });
+			const call = {
+				broker: () => (http as BrokerClient).resolve({ uris: ["https://site.test/a"] }),
+				catalog: () => (http as CatalogClient).refreshCatalog({ exchange: peer.host, tenant_id: "t" }),
+				admin: () => (http as AdminClient).setTenantFeeRate({ rate: { tenant_id: "t", fee_rate_bps: 10 } }),
+			}[role];
+			const failure = await refusalOf(call);
+			expect(refusalReason(failure)).toBe("scheme_refused");
+			expect(peer.requests).toEqual([]);
+		});
+	}
+
+	test("an https base reaches the listener: the control that the refusal is the scheme's", async ({ peer, client }) => {
+		peer.answer(Answer.json({ ver: ProtocolVersion, exchange: peer.host }));
+		await client(peer).discover({ exchange: peer.host });
+		expect(peer.requests.length).toBeGreaterThan(0);
 	});
 });

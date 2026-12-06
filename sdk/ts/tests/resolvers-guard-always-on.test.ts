@@ -18,7 +18,7 @@
 // not at all is one the run's DNS server answers (harness/dns.ts).
 
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
-import { createGuardedFetch, guardedFetchFor, guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
+import { createGuardedFetch, guardedFetchFor, SsrfBlockedError } from "../resolvers/http.ts";
 import { blockedAddress, createWBAKeyResolver, ssrfGuard } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { rejection } from "./harness/client.ts";
@@ -55,9 +55,8 @@ test("refuses every reserved address for its address and a plaintext URL for its
 		RESERVED_ROWS.some((row) => row.expected !== undefined),
 		"the expected-failure file lists no address row",
 	).toBe(true);
-	// The deprecated name and the module's shared instance are the same fetch, so they are
-	// held to the same refusals.
-	for (const fetchFn of [createGuardedFetch(), guardedFetchFromEnv(), guardedFetchFor({})]) {
+	// The module's shared instance is the same fetch, so it is held to the same refusals.
+	for (const fetchFn of [createGuardedFetch(), guardedFetchFor({})]) {
 		const get = (url: string) => refusalOf(fetchFn, url);
 		for (const row of RESERVED_ROWS) {
 			expectReservedRefusal(row, await get(`https://${urlHost(row.addr)}:${portOf(blocked.url)}/`));

@@ -27,27 +27,21 @@ export function activeEd25519KeyWithExpiryScreened(directory: WBAFile, now: numb
 } | null>;
 
 // @public
-export function allowedScheme(scheme: string): boolean;
-
-// @public
 export function blockedAddress(ip: string): boolean;
 
 // @public
 export type CachedOfferKeyResolver = OfferKeyResolver;
 
 // @public
-export interface CachedOfferKeyResolverOptions {
-    fetch: OfferDirectoryFetch;
-    now?: () => number;
-    revoked?: (thumbprint: string, exchange: string) => boolean;
-    ttlMs?: number;
-}
+export type CachedOfferKeyResolverOptions = Omit<CachedOfferKeyResolverOptions_2, "fetch"> & {
+    fetch?: FetchLike;
+} & TrustOptions;
 
 // @public
 export function clampOfferKeyExpiry(nowMs: number, ttlMs: number, notAfterMs: number): number;
 
 // @public
-export function createCachedOfferKeyResolver(opts: CachedOfferKeyResolverOptions): CachedOfferKeyResolver;
+export function createCachedOfferKeyResolver(opts?: CachedOfferKeyResolverOptions): CachedOfferKeyResolver;
 
 // @public
 export function createGuardedFetch(): FetchLike;
@@ -60,9 +54,6 @@ export function createStaticKeyResolver(keys?: Record<string, Uint8Array>): Stat
 
 // @public
 export function createWBAKeyResolver(opts?: WBAKeyResolverOptions): WBAKeyResolver;
-
-// @public
-export function createWBAOfferDirectoryFetch(opts?: WBAOfferDirectoryFetchOptions): OfferDirectoryFetch;
 
 // @public
 export function createWellKnownEndpointResolver(opts?: EndpointOptions): WellKnownEndpointResolver;
@@ -172,12 +163,6 @@ export interface FetchResponse {
     text(): Promise<string>;
 }
 
-// @public @deprecated
-export function guardedFetchFromEnv(): FetchLike;
-
-// @public @deprecated
-export function guardedFetchFromEnv(trust: TrustOptions): FetchLike;
-
 // @public
 export class KeyExpired extends ResolverError {
     constructor(message: string, options?: {
@@ -244,9 +229,6 @@ export class NoEndpoint extends ResolverError {
         cause?: unknown;
     });
 }
-
-// @public
-export type OfferDirectoryFetch = (domain: string) => Promise<WBAFile | undefined>;
 
 // @public
 export type ReadDocumentOptions = Omit<ReadDocumentOptions_2, "fetch"> & {
@@ -358,11 +340,6 @@ export interface WBAKeyResolver {
 
 // @public
 export type WBAKeyResolverOptions = Omit<WBAKeyResolverOptions_2, "fetch"> & {
-    fetch?: FetchLike;
-} & TrustOptions;
-
-// @public
-export type WBAOfferDirectoryFetchOptions = Omit<WBAOfferDirectoryFetchOptions_2, "fetch"> & {
     fetch?: FetchLike;
 } & TrustOptions;
 

@@ -17,11 +17,11 @@
 
 import canonicalize from "canonicalize";
 import { utf8Bytes } from "../src/base64url.ts";
+import { verifyEd25519 } from "../src/ed25519.ts";
 import { hexToBytes } from "../src/hex.ts";
 import { checkMeteredEstimate, checkOfferTermsUnpriced } from "../src/money.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { makeRejected, mintVerified, type OfferGroupResult, type Result } from "./verified-offer.ts";
-import { ed25519Verify } from "./verify-request.ts";
 
 export type { DiscoveryResult, OfferGroupResult, RejectedOffer, Result, VerifiedOffer } from "./verified-offer.ts";
 export { isVerifiedOffer, rejectedOffers, verifiedOffers } from "./verified-offer.ts";
@@ -31,36 +31,14 @@ export { isVerifiedOffer, rejectedOffers, verifiedOffers } from "./verified-offe
 // EdDSA for Ed25519 (mirror helpers.OfferSignatureAlgorithm).
 export const OFFER_SIGNATURE_ALGORITHM = "EdDSA";
 
-// Mode selects offer-verification strictness. "strict" (the default) is
-// fail-closed: an offer that does not verify against the exchange's offer-signing
-// key lands in rejected and cannot reach execute. "off" is the single, loud,
-// named opt-out — it surfaces every offer as verified WITHOUT checking a signature.
-export type Mode = "strict" | "off";
-
 /**
  * OfferKeyResolver resolves an exchange identity to its raw 32-byte Ed25519
  * offer-signing public key. Injected — the core owns no key state. Returns
- * undefined when no key is known for the exchange (→ fail-closed reject under
- * strict).
+ * undefined when no key is known for the exchange (→ fail-closed reject).
  */
 export interface OfferKeyResolver {
 	resolve(exchange: string): Promise<Uint8Array<ArrayBuffer> | undefined>;
 }
-
-/**
- * Ed25519 verify primitive: (publicKey, signature, message) -> valid?. Injected
- * so a non-WebCrypto runtime can supply its own without changing the byte
- * contract. Defaults to WebCrypto crypto.subtle. Byte params are
- * `Uint8Array<ArrayBuffer>` (never SharedArrayBuffer-backed) so the default can
- * hand them to WebCrypto's BufferSource without casts.
- */
-export type Ed25519Verify = (
-	publicKey: Uint8Array<ArrayBuffer>,
-	signature: Uint8Array<ArrayBuffer>,
-	message: Uint8Array<ArrayBuffer>,
-) => Promise<boolean>;
-
-const defaultVerifyEd25519: Ed25519Verify = ed25519Verify;
 
 // stringOr returns a wire string, or the fallback. A responder that sent the wrong JSON
 // type for an enum or a URI has said nothing usable, and reading it as its own text
@@ -99,25 +77,19 @@ export function canonicalOfferPayload(offer: Record<string, unknown>): Uint8Arra
  */
 export class Verifier {
 	constructor(
-		private readonly mode: Mode,
 		private readonly resolver: OfferKeyResolver,
 		private readonly now: () => number,
-		private readonly verifyEd25519: Ed25519Verify,
 	) {}
 
 	/**
-	 * sort splits offers into verified and rejected per the configured mode. Under
-	 * "off" every offer is surfaced verified with no check. Under "strict" each offer
-	 * is verified against its resolved exchange key and its expiry — a failure of
-	 * either lands it in rejected with the reason.
+	 * sort splits offers into verified and rejected. Each offer is verified against its
+	 * resolved exchange key and its expiry — a failure of either lands it in rejected
+	 * with the reason. There is no mode that skips the check: a VerifiedOffer comes only
+	 * from here.
 	 */
 	async sort(offers: unknown[]): Promise<Result> {
 		const result: Result = { verified: [], rejected: [] };
 		for (const offer of offers) {
-			if (this.mode === "off") {
-				result.verified.push(mintVerified(offer));
-				continue;
-			}
 			// The copy is what is checked and what the VerifiedOffer is minted from, so the
 			// caller's own offer can change while the check awaits without changing what
 			// was verified.
@@ -205,7 +177,7 @@ export class Verifier {
 		if (!sig) return { reason: "offer signature is not valid hex", token: "bad_signature_hex" };
 
 		const payload = canonicalOfferPayload(rec);
-		const valid = await this.verifyEd25519(pub, sig, payload);
+		const valid = await verifyEd25519(pub, sig, payload);
 		if (!valid) return { reason: "offer signature invalid", token: "offer_signature_invalid" };
 
 		if (this.expired(rec)) return { reason: "offer expires_at is in the past", token: "offer_expired" };
@@ -259,15 +231,14 @@ function parseUtcMillis(s: string): number {
 export interface VerifierOptions {
 	resolve: (exchange: string) => Promise<Uint8Array<ArrayBuffer> | undefined>;
 	now: () => number;
-	verifyEd25519?: Ed25519Verify;
 }
 
 /**
  * createVerifier is the transport-neutral constructor. Mirror of sdk/go
- * core.NewVerifier: the verification mode, offer KeyResolver, and clock are all
- * injected; the Ed25519 primitive defaults to WebCrypto.
+ * core.NewVerifier(resolver, now): the offer KeyResolver and the clock are injected.
+ * Every offer is verified; the constructor takes no mode.
  */
-export function createVerifier(mode: Mode, opts: VerifierOptions): Verifier {
+export function createVerifier(opts: VerifierOptions): Verifier {
 	const resolver: OfferKeyResolver = { resolve: opts.resolve };
-	return new Verifier(mode, resolver, opts.now, opts.verifyEd25519 ?? defaultVerifyEd25519);
+	return new Verifier(resolver, opts.now);
 }

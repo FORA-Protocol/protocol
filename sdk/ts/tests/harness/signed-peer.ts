@@ -7,6 +7,7 @@ import {
 	type VerifyVerdict,
 	verifyRequestServer,
 } from "../../core/verify-request.ts";
+import { memoryReplayStore } from "./requests.ts";
 
 /** The SDK's server-side verdict on a request the client sent: POST, its header names
  * lowercased, keys from `resolve`, at the wall clock. */
@@ -22,6 +23,7 @@ export async function serverVerdict(
 		body: req.body,
 		headers: headers as VerifyRequestHeaders,
 		resolve,
+		replayStore: memoryReplayStore(),
 		now: () => Math.floor(Date.now() / 1000),
 	});
 }

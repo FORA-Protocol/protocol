@@ -3,6 +3,7 @@ import { describe } from "vitest";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
 import { ACCEPTED, casesWithOutcome, outcomeOf } from "./harness/corpus.ts";
+import { b64urlToBytes } from "./harness/keys.ts";
 import { recordingKeyResolver, verifySignedUrlRow } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
 
@@ -45,7 +46,7 @@ describe("sdk/ts signed-URL verify: the verdict on corpus URLs", () => {
 	test.for(expired)("an expired URL whose kid resolves to no key is a signature_mismatch (URL of $pointer)", async ({
 		row: v,
 	}, { clock }) => {
-		const resolver = recordingKeyResolver<CryptoKey>(() => undefined);
+		const resolver = recordingKeyResolver(() => undefined);
 		const res = await verifyEd25519SignedUrl(v.signed_url, {
 			now: clock(v.now_unix * 1000).now,
 			resolveKey: resolver.resolveKey,
@@ -60,7 +61,7 @@ describe("sdk/ts signed-URL verify: the verdict on corpus URLs", () => {
 		row: v,
 	}, { clock }) => {
 		const down = new Error(`resolver down for ${pointer}`);
-		const resolver = recordingKeyResolver<CryptoKey>(() => {
+		const resolver = recordingKeyResolver(() => {
 			throw down;
 		});
 		const call = verifyEd25519SignedUrl(v.signed_url, {
@@ -69,5 +70,25 @@ describe("sdk/ts signed-URL verify: the verdict on corpus URLs", () => {
 		});
 		await expect(call).rejects.toBe(down);
 		expect(resolver.asked).toEqual([v.kid]);
+	});
+
+	// The verifier takes the signer's raw 32-byte key from the resolver, and nothing else is a key.
+	test.for(accepted.slice(0, 1))("a key that is not 32 bytes is no key: signature_mismatch (URL of $pointer)", async ({
+		row: v,
+	}, { clock }) => {
+		const real = b64urlToBytes(v.pub_b64url);
+		for (const key of [real.slice(0, 31), new Uint8Array(33).fill(1) as Uint8Array<ArrayBuffer>, new Uint8Array(0)]) {
+			const res = await verifyEd25519SignedUrl(v.signed_url, {
+				now: clock(v.now_unix * 1000).now,
+				resolveKey: async () => key as Uint8Array<ArrayBuffer>,
+			});
+			expect(outcomeOf(res.valid, res.reason), `${key.length} bytes`).toBe("refused:signature_mismatch");
+		}
+		// The control: the row's own key verifies the same URL at the same clock.
+		const ok = await verifyEd25519SignedUrl(v.signed_url, {
+			now: clock(v.now_unix * 1000).now,
+			resolveKey: async () => real,
+		});
+		expect(ok.valid).toBe(true);
 	});
 });

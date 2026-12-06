@@ -171,3 +171,46 @@ export function fastlyGlobals(): Record<string, unknown> {
 export function sandbox(globals: Record<string, unknown>): vm.Context {
 	return vm.createContext(globals, { codeGeneration: { strings: false, wasm: false } });
 }
+
+/** What a runtime without Ed25519 in crypto.subtle throws for it. */
+export function notSupported(): Error {
+	return Object.assign(new Error("Unrecognized name."), { name: "NotSupportedError" });
+}
+
+const isEd25519 = (algorithm: unknown): boolean =>
+	(typeof algorithm === "string" ? algorithm : (algorithm as { name?: string } | undefined)?.name) === "Ed25519";
+
+/** A crypto whose crypto.subtle is the host's for everything but Ed25519, which it refuses with
+ * `failure`, recording each such call in `attempts`: what Fastly Compute has. */
+export function cryptoWithoutEd25519(attempts: string[], failure: () => Error) {
+	const real = crypto.subtle;
+	const subtle = {
+		digest: (algorithm: AlgorithmIdentifier, data: BufferSource) => real.digest(algorithm, data),
+		importKey: async (
+			format: "raw",
+			data: BufferSource,
+			algorithm: unknown,
+			extractable: boolean,
+			usages: KeyUsage[],
+		) => {
+			if (isEd25519(algorithm)) {
+				attempts.push("importKey");
+				throw failure();
+			}
+			return real.importKey(format, data, algorithm as Algorithm, extractable, usages);
+		},
+		verify: async (algorithm: unknown) => {
+			attempts.push("verify");
+			throw isEd25519(algorithm) ? failure() : new Error("this sandbox verifies nothing but Ed25519 through the host");
+		},
+		sign: async () => {
+			attempts.push("sign");
+			throw failure();
+		},
+		generateKey: async () => {
+			attempts.push("generateKey");
+			throw failure();
+		},
+	};
+	return { subtle, getRandomValues: (array: Uint8Array<ArrayBuffer>) => crypto.getRandomValues(array) };
+}

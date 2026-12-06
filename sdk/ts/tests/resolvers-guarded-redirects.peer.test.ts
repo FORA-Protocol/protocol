@@ -206,10 +206,37 @@ describe("createWellKnownKeyResolver's default client follows or refuses each ho
 			start.answer(Answer.redirect(`${row.to}://${target.host}${JWKS_PATH}`));
 			expect(start.url.startsWith(`${row.from}://`), start.url).toBe(true);
 			const read = await readKey(`${start.url}/start`, target);
-			expect(pathsOf(start), "the start URL reached its peer").toEqual(["/start"]);
+			// A plaintext start URL is refused before it is dialled, as every request is that is not
+			// https; an https one is read, and its redirect is the hop the row judges.
+			expect(pathsOf(start), "the start URL's peer").toEqual(row.from === "https" ? ["/start"] : []);
 			expectKeyRead(pointer, row.outcome, read, target, key);
 		});
 	}
+});
+
+// The configured address is the operator's, so the key resolver dials it with no address guard; where a
+// redirect leads is the server's choice, so a hop to another host or port is dialled through the guard.
+describe("createWellKnownKeyResolver's default client guards a redirect off the configured origin", () => {
+	test("a redirect to another origin is refused for its address, and never dialled", async ({ peer, blocked }) => {
+		peer.answer(Answer.redirect(`https://${blocked.host}${JWKS_PATH}`));
+		const read = await settle(() => createWellKnownKeyResolver(`${peer.url}/start`, { ca: peer.trust }).resolve("k1"));
+
+		expect(read.ok, "the redirect was followed").toBe(false);
+		if (!read.ok) expect(refusalReason(read.error), String(read.error)).toBe("address_refused");
+		expect(pathsOf(peer), "the configured origin was read").toEqual(["/start"]);
+		expect(blocked.connections, "the refused origin was dialled").toBe(0);
+	});
+
+	test("a redirect inside the configured origin is followed: the control", async ({ peer, keys }) => {
+		const key = await keys("jwks-key");
+		peer.answer((request) =>
+			request.path === JWKS_PATH
+				? Answer.json(jwks([jwksEntry("k1", String(key.jwk.x))]))
+				: Answer.redirect(`${peer.url}${JWKS_PATH}`),
+		);
+		const read = await readKey(`${peer.url}/start`, peer);
+		expect(read).toEqual({ ok: true, value: key.pub });
+	});
 });
 
 describe("createGuardedFetch re-checks the address of every hop", () => {

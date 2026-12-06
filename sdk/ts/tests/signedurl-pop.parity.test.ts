@@ -22,7 +22,6 @@ import { describe } from "vitest";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { signInbound } from "../core/sign.ts";
-import { ed25519Verify } from "../core/verify-request.ts";
 import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies, rows } from "./harness/corpus.ts";
 import { importVerifyKey } from "./harness/keys.ts";
@@ -114,32 +113,18 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 		expect(vectors.filter((v) => v.expected_accept_signature !== undefined).length).toBeGreaterThan(0);
 	});
 
-	// The DEFAULT primitive is verifyAgentBinding's built-in WebCrypto Ed25519 verify; the
-	// INJECTED one is a caller-supplied primitive (the Fastly-style non-WebCrypto path). The
-	// verdict MUST be the same on both: the byte contract is the signature base, not the
-	// primitive.
-	const primitives = [
-		["default primitive", {}],
-		["injected primitive", { verifyEd25519: ed25519Verify }],
-	] as const;
-	for (const [primitive, verify] of primitives) {
-		for (const { pointer, row: v } of cases("pop", vectors)) {
-			verifyRow(v.name)(
-				`[${primitive}] ${pointer} -> ${expectedOutcome(pointer, v.outcome)}`,
-				async (observe, { clock }) => {
-					const res = await verifyAgentBinding({
-						method: v.method,
-						url: v.url,
-						headers: headersFor(v),
-						agentId: v.agent_id,
-						now: clock(v.now_unix * 1000).now,
-						...verify,
-					});
-					expectVerdict(pointer, v, res, observe);
-					if (res.ok) expect(res.signatureAgent).toBe(v.agent_directory);
-				},
-			);
-		}
+	for (const { pointer, row: v } of cases("pop", vectors)) {
+		verifyRow(v.name)(`${pointer} -> ${expectedOutcome(pointer, v.outcome)}`, async (observe, { clock }) => {
+			const res = await verifyAgentBinding({
+				method: v.method,
+				url: v.url,
+				headers: headersFor(v),
+				agentId: v.agent_id,
+				now: clock(v.now_unix * 1000).now,
+			});
+			expectVerdict(pointer, v, res, observe);
+			if (res.ok) expect(res.signatureAgent).toBe(v.agent_directory);
+		});
 	}
 
 	// RE-SIGN: signInbound, given the vector's seed, directory, nonce and window,

@@ -26,7 +26,7 @@ import {
 	startDeadline,
 } from "./fetch-read.ts";
 import { type RedirectStep, redirectStep, redirectTarget } from "./redirect.ts";
-import { allowedScheme, malformedURLRefusal, schemeRefusal } from "./ssrf.ts";
+import { malformedURLRefusal, schemeGuardAllows, schemeRefusal } from "./ssrf.ts";
 
 export type { FetchBodyReader, FetchResponse } from "./fetch-read.ts";
 export { DOCUMENT_READ_TIMEOUT_MS, MAX_DOC_BYTES } from "./fetch-read.ts";
@@ -111,11 +111,11 @@ function unfollowedRedirect(resp: FetchResponse, current: URL, url: string, noRe
  *  - the body is read up to MAX_DOC_BYTES and refused past it, never truncated;
  *  - the whole read, every hop and the body included, ends at DOCUMENT_READ_TIMEOUT_MS,
  *    on a runtime with AbortController or without one;
- *  - only http and https URLs are fetched, the first one included;
+ *  - only https URLs are fetched, the first one included;
  *  - a redirect is followed by the read itself, never by the transport, through
  *    redirectStep (redirect.ts), the step the Node transports' own follower takes too: at most
  *    MAX_REDIRECTS hops, a relative Location resolved against the current URL, and a
- *    hop refused when it leaves http(s), steps down from https to plaintext http, or
+ *    hop refused when it leaves https (a step down to plaintext http included) or
  *    carries credentials;
  *  - `noRedirect` is set for a key directory, which is never fetched through a redirect:
  *    its address is the origin its signer committed to, and a redirect would hand key
@@ -202,7 +202,7 @@ function readInit(signal: AbortSignal | undefined): FetchInit {
 	return signal === undefined ? { redirect: "manual" } : { redirect: "manual", signal };
 }
 
-/** The URL a read starts at: absolute, and http or https. Any other scheme names no
+/** The URL a read starts at: absolute, and https. Any other scheme, plaintext http included, names no
  * document this SDK fetches, whatever the injected transport would do with it, and is
  * refused with the scheme refusal (scheme_refused), as the same scheme in a redirect's
  * Location is; a URL that does not parse is refused with malformed_url. */
@@ -214,7 +214,7 @@ function documentURL(url: string): URL {
 		throw new DirectoryUnavailable(`not an absolute URL: ${url}`, { cause: malformedURLRefusal(String(err)) });
 	}
 	const scheme = parsed.protocol.replace(/:$/, "");
-	if (!allowedScheme(scheme)) {
+	if (!schemeGuardAllows(scheme)) {
 		throw new DirectoryUnavailable(`a ${parsed.protocol} URL is not fetched: ${url}`, { cause: schemeRefusal(scheme) });
 	}
 	return parsed;

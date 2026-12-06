@@ -21,11 +21,7 @@
 // fora:example imports
 import { createClient } from "@fora-protocol/sdk/client";
 import { rejectedOffers, verifiedOffers } from "@fora-protocol/sdk/core";
-import {
-	createCachedOfferKeyResolver,
-	createWBAOfferDirectoryFetch,
-	createWellKnownEndpointResolver,
-} from "@fora-protocol/sdk/resolvers";
+import { createCachedOfferKeyResolver, createWellKnownEndpointResolver } from "@fora-protocol/sdk/resolvers";
 
 // fora:/example imports
 
@@ -45,11 +41,10 @@ function agentClient(
 ) {
 	// fora:example client
 	// Offer-signing keys come from the issuing Exchange's Web Bot Auth directory --
-	// the only place they are published. The directory fetch is SSRF-guarded by
-	// default, because the exchange domain arrives inside an offer.
-	const offerKeys = createCachedOfferKeyResolver({
-		fetch: createWBAOfferDirectoryFetch({}),
-	});
+	// the only place they are published. The resolver reads the directory and the
+	// exchange's own revocation list itself, over an SSRF-guarded transport by default,
+	// because the exchange domain arrives inside an offer.
+	const offerKeys = createCachedOfferKeyResolver({});
 
 	const client = createClient(baseURL, {
 		signer: { privKey, keyid }, // a non-extractable CryptoKey; key bytes never enter the SDK

@@ -4,11 +4,11 @@
 // and differ only in the error a refusal raises. Edge-safe, like the read.
 
 import {
-	allowedScheme,
 	MAX_REDIRECTS,
 	malformedURLRefusal,
 	redirectChainRefused,
 	redirectRefusal,
+	schemeGuardAllows,
 	schemeRefusal,
 } from "./ssrf.ts";
 
@@ -63,8 +63,8 @@ export function redirectTarget(current: URL, status: number, location: string | 
  * does not parse is refused. A redirect past MAX_REDIRECTS is refused. The Location is
  * resolved against the current URL, as a browser resolves it, and the hop is refused
  * when it carries credentials, which would send a different request from the one the URL
- * names, when it leaves http(s), or when it steps down from https to plaintext http (an
- * on-path party could then answer for the origin). Go's guarded clients check in this order
+ * names, or when it leaves https, a step down to plaintext http (an on-path party could
+ * then answer for the origin) included. Go's guarded clients check in this order
  * too. The protocol says what is checked, not in what order, so a redirect that breaks two
  * rules may be refused for either: the Python clients check the Location before httpx
  * counts the hop against the cap.
@@ -81,11 +81,11 @@ export function redirectStep(
 	if (redirectChainRefused(followed + 1)) return refuseHop(`more than ${MAX_REDIRECTS} redirects`);
 	if (next.username !== "" || next.password !== "") return refuseHop("a redirect carrying credentials");
 	const scheme = next.protocol.replace(/:$/, "");
-	if (!allowedScheme(scheme)) {
-		return { kind: "refuse", reason: `a redirect to a ${next.protocol} URL`, refusal: schemeRefusal(scheme) };
-	}
 	if (current.protocol === "https:" && next.protocol === "http:") {
 		return { kind: "refuse", reason: "a redirect from https to plaintext http", refusal: schemeRefusal(scheme) };
+	}
+	if (!schemeGuardAllows(scheme)) {
+		return { kind: "refuse", reason: `a redirect to a ${next.protocol} URL`, refusal: schemeRefusal(scheme) };
 	}
 	return { kind: "follow", next };
 }

@@ -9,65 +9,51 @@
 // createVerifier({ resolve }) injects it directly.
 //
 // It ASSEMBLES existing SDK primitives rather than reinventing them:
-//   - activeEd25519KeyWithExpiryScreened (wba.ts) — the revocation-aware
+//   - activeEd25519KeyWithExpiryScreened (wba-keys.ts) — the revocation-aware
 //     document-order active-key selector with the not_after to clamp against.
 //   - the host-keyed TTL-cache + per-host single-flight shape mirrored from
 //     EndpointResolverImpl (wellknown.ts).
-//   - the SSRF-guarded fetch seam (http.ts) for the default directory fetcher.
+//   - the SSRF-guarded fetch seam (http.ts), which the Node entry defaults the transport to.
 //
-// CORE INVARIANT (fail-closed): core.Verifier awaits resolve() with NO try/catch
-// (verifier.ts check()), so a throw would fail-CRASH the whole verification batch
-// instead of fail-closed-REJECTING the one offer. resolve() therefore NEVER
-// throws: every fallible step — the injected fetch, the async selector (its
-// thumbprint screening), and the caller-supplied revoked() callback — is wrapped
-// so any throw or absence becomes `undefined`. Only a successful selection caches
-// and returns a key. TS is fail-closed by ABSENCE (undefined), matching Python's
-// absence-from-map — NOT Go's error return. The one exception is a MISSING fetch
-// seam, which is a programmer error surfaced at CONSTRUCTION (TypeError), never a
-// per-resolve absence — mirroring Go's PanicsWithoutFetch.
+// It reads the directory ITSELF, with the checks a directory has: https, no redirect, the
+// directory media type, and only the keys that signed the response. A caller supplies the
+// transport (`fetch`), never the read, so no directory a party did not publish reaches the
+// selector. It screens each exchange's keys against that exchange's own revocation list, and
+// fails closed (RevocationUnevaluated) when an anchored list cannot be read; the list is
+// read on every directory read, which the TTL (at most five minutes) bounds. Failures
+// surface as the resolvers' typed errors (DirectoryUnavailable, RevocationUnevaluated), which
+// core/verifier.ts turns into the rejection of that one offer; a directory with no active,
+// non-revoked key resolves to undefined. Mirrors Go's CachedOfferKeyResolver.
 
 import type { OfferKeyResolver } from "../core/verifier.ts";
-import type { Ed25519Verify } from "../src/pop.ts";
-import { fetchWBAFile, type WBAFile, wbaDirectoryURL } from "./documents.ts";
+import { parseDirectoryRef } from "./directory-ref.ts";
+import { fetchWBAFile, WBA_DIRECTORY_PATH } from "./documents.ts";
+import { DirectoryUnavailable } from "./errors.ts";
 import type { FetchLike } from "./fetch.ts";
-import { refusePortOption, refuseSchemeOption } from "./scheme-option.ts";
-import { activeEd25519KeyWithExpiryScreened } from "./wba.ts";
+import { activeEd25519KeyWithExpiryScreened } from "./wba-keys.ts";
+import { RevocationBook } from "./wba-revocation.ts";
 
-/** Default per-domain cache TTL (5 min), matching the Go/Python resolver. */
+/** The per-domain cache TTL (5 min), matching the Go/Python resolver, and the longest an
+ * option can ask for: the TTL bounds how stale a key's revocation answer can be. */
 const DEFAULT_TTL_MS = 300_000;
 
-/**
- * OfferDirectoryFetch resolves one exchange domain to its WBA directory, or
- * `undefined` when the directory is unresolvable (unreachable, malformed, blocked).
- * The injected IO seam of the cache: a test injects a directory table with no
- * network, an app wraps its shared well-known fetch. The seam SHOULD contain its
- * own failures as `undefined` rather than throw — but resolve() defends against a
- * throwing seam anyway (Core Invariant), so a hand-rolled fetcher that raises still
- * fails closed. Mirrors Python's `DirectoryFetch` None-absence contract.
- */
-export type OfferDirectoryFetch = (domain: string) => Promise<WBAFile | undefined>;
+/** The most domains the revocation book holds at once. The domain is off Offer.exchange, so
+ * which entries appear is driven by incoming offers: an open-ended key space. */
+const MAX_BOOKED_DIRECTORIES = 256;
 
 /** Wires a {@link createCachedOfferKeyResolver}. `fetch` is REQUIRED. */
 export interface CachedOfferKeyResolverOptions {
-	/** Resolves a domain to its WBA directory. REQUIRED — the factory throws a
-	 * TypeError at construction when it is missing (a resolver with no directory
-	 * source can never resolve anything). */
-	fetch: OfferDirectoryFetch;
-	/** Per-domain cache TTL in ms; ≤0/undefined → {@link DEFAULT_TTL_MS}. The stored
-	 * entry's expiry is clamped to min(now+ttlMs, not_after). */
+	/** The transport the directory and its revocation list are read through. REQUIRED. The
+	 * Node entry defaults it to the SSRF-guarded transport; an edge runtime supplies its own,
+	 * used as given and the caller's responsibility for the address check. Every check of the
+	 * documents runs all the same. */
+	fetch: FetchLike;
+	/** Tightens how long a key, and the revocation answer it was selected under, is reused,
+	 * in ms. Undefined, a value that is not positive and a value above 5 minutes all mean 5
+	 * minutes. The stored entry's expiry is clamped to min(now+ttlMs, not_after). */
 	ttlMs?: number;
 	/** The cache-freshness + selection clock; undefined → Date.now. Tests inject. */
 	now?: () => number;
-	/** Screens a candidate key by its RFC 7638 thumbprint and the exchange whose
-	 * directory it came from — a revoked key is skipped during selection so a
-	 * window-active-but-revoked key is never served. It must answer from that
-	 * exchange's own revocation list only: no party's list revokes another party's key.
-	 * undefined screens nothing; inject a predicate on any verification path.
-	 * `WBAKeyResolver.revoked` has this shape and can be passed directly (bind it,
-	 * `(tp, ex) => wba.revoked(tp, ex)`); it knows a directory's list only once that
-	 * resolver has fetched the directory. A throwing predicate fails closed
-	 * (resolve → undefined), never propagates. */
-	revoked?: (thumbprint: string, exchange: string) => boolean;
 }
 
 /** The public face: the OfferKeyResolver core.Verifier resolves offer keys through. */
@@ -90,23 +76,23 @@ export function clampOfferKeyExpiry(nowMs: number, ttlMs: number, notAfterMs: nu
 }
 
 class CachedOfferKeyResolverImpl implements OfferKeyResolver {
-	private readonly fetchFn: OfferDirectoryFetch;
+	private readonly fetchFn: FetchLike;
 	private readonly ttlMs: number;
 	private readonly now: () => number;
-	private readonly revoked: (thumbprint: string, exchange: string) => boolean;
+	private readonly book: RevocationBook;
 	private readonly cache = new Map<string, OfferKeyEntry>();
 	private readonly flight = new Map<string, Promise<Uint8Array<ArrayBuffer> | undefined>>();
 
 	constructor(opts: CachedOfferKeyResolverOptions) {
-		// A missing fetch seam is a programmer error, surfaced at CONSTRUCTION — never
-		// a per-resolve fail-closed absence (mirrors Go PanicsWithoutFetch).
+		// A missing transport is a programmer error, surfaced at CONSTRUCTION — never a
+		// per-resolve failure.
 		if (typeof opts.fetch !== "function") {
-			throw new TypeError("CachedOfferKeyResolver requires a fetch directory seam");
+			throw new TypeError("CachedOfferKeyResolver requires a fetch transport");
 		}
 		this.fetchFn = opts.fetch;
-		this.ttlMs = opts.ttlMs && opts.ttlMs > 0 ? opts.ttlMs : DEFAULT_TTL_MS;
+		this.ttlMs = opts.ttlMs !== undefined && opts.ttlMs > 0 ? Math.min(opts.ttlMs, DEFAULT_TTL_MS) : DEFAULT_TTL_MS;
 		this.now = opts.now ?? Date.now;
-		this.revoked = opts.revoked ?? (() => false);
+		this.book = new RevocationBook(opts.fetch, this.now, MAX_BOOKED_DIRECTORIES);
 	}
 
 	async resolve(exchange: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
@@ -118,8 +104,6 @@ class CachedOfferKeyResolverImpl implements OfferKeyResolver {
 			this.flight.set(exchange, flight);
 		}
 		try {
-			// fetchAndSelect is total (all failures → undefined), so awaiting the flight
-			// cannot throw — resolve() upholds the never-throw Core Invariant.
 			return await flight;
 		} finally {
 			this.flight.delete(exchange);
@@ -136,98 +120,35 @@ class CachedOfferKeyResolverImpl implements OfferKeyResolver {
 	}
 
 	private async fetchAndSelect(exchange: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
-		try {
-			const hit = this.cached(exchange);
-			if (hit !== undefined) return hit; // filled while we queued behind the flight
-			const dir = await this.fetchFn(exchange);
-			if (dir === undefined) return undefined; // unresolvable directory → fail closed
-			const nowMs = this.now();
-			// The selector screens by thumbprint alone; the exchange names whose list
-			// answers, so the predicate never consults another party's list.
-			const selected = await activeEd25519KeyWithExpiryScreened(dir, nowMs, (thumbprint) =>
-				this.revoked(thumbprint, exchange),
-			);
-			if (selected === null) return undefined; // no active, non-revoked key
-			// The decoded key bytes are ArrayBuffer-backed at runtime; the selector widens
-			// them to ArrayBufferLike, so pin the generic (base64url.ts convention) to
-			// satisfy OfferKeyResolver's Uint8Array<ArrayBuffer> contract under tsc --strict.
-			const key = selected.key as Uint8Array<ArrayBuffer>;
-			const exp = clampOfferKeyExpiry(nowMs, this.ttlMs, selected.notAfter);
-			this.cache.set(exchange, { key, exp });
-			return key;
-		} catch {
-			// Core Invariant: ANY throw (fetch seam, async thumbprint screening, or the
-			// caller-supplied revoked() callback) fails closed to undefined — never
-			// propagates, since core.Verifier awaits resolve() with no try/catch.
-			return undefined;
-		}
+		const hit = this.cached(exchange);
+		if (hit !== undefined) return hit; // filled while we queued behind the flight
+		const nowMs = this.now();
+		const read = parseDirectoryRef(exchange);
+		if (!read.ok) throw new DirectoryUnavailable(`offer directory ${exchange}`, { cause: read.refusal });
+		const { base, host } = read.ref;
+		const dir = await fetchWBAFile(this.fetchFn, base + WBA_DIRECTORY_PATH, { now: nowMs });
+		await this.book.refresh(base, host, dir);
+		this.book.admit(base, host, dir);
+		// The selector screens by thumbprint alone; the host names whose list answers, so
+		// the predicate never consults another party's list.
+		const selected = await activeEd25519KeyWithExpiryScreened(dir, nowMs, (thumbprint) =>
+			this.book.isRevoked(host, thumbprint),
+		);
+		if (selected === null) return undefined; // no active, non-revoked key
+		// The decoded key bytes are ArrayBuffer-backed at runtime; the selector widens
+		// them to ArrayBufferLike, so pin the generic (base64url.ts convention) to
+		// satisfy OfferKeyResolver's Uint8Array<ArrayBuffer> contract under tsc --strict.
+		const key = selected.key as Uint8Array<ArrayBuffer>;
+		this.cache.set(exchange, { key, exp: clampOfferKeyExpiry(nowMs, this.ttlMs, selected.notAfter) });
+		return key;
 	}
 }
 
 /**
  * createCachedOfferKeyResolver builds a domain-keyed offer-key cache implementing
- * OfferKeyResolver. `newX` for family consistency with the sibling resolver
- * factories (createWBAKeyResolver, createWellKnownKeyResolver, …). Throws TypeError when
- * opts.fetch is missing; every other failure fails closed at resolve() time.
+ * OfferKeyResolver. Throws TypeError when opts.fetch is missing; every other failure
+ * surfaces at resolve() time as the resolvers' typed errors.
  */
 export function createCachedOfferKeyResolver(opts: CachedOfferKeyResolverOptions): CachedOfferKeyResolver {
 	return new CachedOfferKeyResolverImpl(opts);
-}
-
-/** Wires a {@link createWBAOfferDirectoryFetch}. */
-export interface WBAOfferDirectoryFetchOptions {
-	fetch: FetchLike;
-	/** Only "https", in any letter case, is accepted, or nothing; for any other value
-	 * createWBAOfferDirectoryFetch throws DirectoryUnavailable, caused by the RefusalError
-	 * scheme_refused, before anything is dialled.
-	 * @deprecated The directory is always fetched over https, so leave it unset. Removed
-	 * in 2.0. */
-	scheme?: string;
-	/** Only "443" is accepted, or nothing; for any other value createWBAOfferDirectoryFetch
-	 * throws DirectoryUnavailable, caused by the RefusalError port_refused, before anything
-	 * is dialled. The domain an offer names carries its own port when it needs one.
-	 * @deprecated Leave it unset. Removed in 2.0. */
-	port?: string;
-	/** The Ed25519 verify primitive the directory's response signatures are checked with,
-	 * for a runtime without WebCrypto Ed25519. Defaults to WebCrypto. */
-	verifyEd25519?: Ed25519Verify;
-	/** The clock, in epoch milliseconds, the directory's response signatures are judged
-	 * against, read on every fetch. Defaults to Date.now. Pass the clock the offer-key
-	 * cache selects keys with (CachedOfferKeyResolverOptions.now), so the two agree. */
-	now?: () => number;
-}
-
-/**
- * createWBAOfferDirectoryFetch returns the default {@link OfferDirectoryFetch}: it
- * GETs https://{domain}{WBA_DIRECTORY_PATH} (built by the shared
- * wbaDirectoryURL) with no redirect, checks its media type and response signatures, and
- * parses the body as a WBAFile listing only the keys that signed the response,
- * returning `undefined` on ANY transport/status/media-type/signature/decode failure so
- * the default fetcher itself upholds the undefined-not-throw seam contract.
- *
- * A refused deprecated `scheme` or `port` option is the caller's configuration error, not
- * a failure of a fetch, so this function throws for it, as described on those options,
- * and builds no fetch.
- *
- * `opts.fetch` is required here. The Node entry's factory defaults it to the
- * SSRF-guarded transport (createGuardedFetch): the exchange domain is
- * signature-covered but attacker-influenceable and the fetch runs before the offer
- * signature is checked, so an unguarded default would be a pre-auth SSRF lever
- * (mirrors Go NewWBADirectoryFetcher). A fetch the caller supplies, such as one wrapping
- * its shared well-known client, is used as given and is the caller's responsibility.
- */
-export function createWBAOfferDirectoryFetch(opts: WBAOfferDirectoryFetchOptions): OfferDirectoryFetch {
-	refuseSchemeOption(opts.scheme, "WBA directory");
-	refusePortOption(opts.port, "WBA directory");
-	const fetchFn = opts.fetch;
-	return async (domain: string) => {
-		try {
-			return await fetchWBAFile(fetchFn, wbaDirectoryURL("", domain), {
-				now: opts.now?.(),
-				verifyEd25519: opts.verifyEd25519,
-			});
-		} catch {
-			return undefined;
-		}
-	};
 }

@@ -5,15 +5,17 @@ import { appendSignature, signRequest } from "../core/sign-request.ts";
 import { verifyMultisigRequestServer } from "../core/verify-multisig-request.ts";
 import type { FetchLike } from "../resolvers/http.ts";
 import {
+	createCachedOfferKeyResolver,
 	createWBAKeyResolver,
-	createWBAOfferDirectoryFetch,
 	DirectoryUnavailable,
 	RedirectRefused,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { Answer } from "./harness/answers.ts";
+import { rejection } from "./harness/client.ts";
 import { ANCHOR_MS, longJwk, signedDirectoryHeaders, wbaDirectory } from "./harness/origin.ts";
-import { headersFor } from "./harness/requests.ts";
+import { headersFor, memoryReplayStore } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
 
 // The Web Bot Auth profile at the resolver (ported from Go
@@ -31,21 +33,22 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 		expect(await r.resolve(unsigned.thumbprint, origin.host)).toBeUndefined();
 	});
 
-	test("the offer-directory fetch keeps only the signing keys, and refuses an unsigned directory", async ({
+	test("the offer-key cache selects among the signing keys only, and refuses an unsigned directory", async ({
 		keys,
 		origin,
 		clock,
 	}) => {
 		const signed = await keys("signed");
 		const unsigned = await keys("unsigned");
-		// The exchange domain is the origin's host, its port included, as an offer names it.
-		const fetchDir = createWBAOfferDirectoryFetch({ ca: origin.trust, now: clock().now });
+		// The exchange domain is the origin's host, its port included, as an offer names it. The
+		// unsigned key is listed first, so a read that kept it would select it.
+		const offerKeys = () => createCachedOfferKeyResolver({ ca: origin.trust, now: clock().now });
 
-		origin.directory(wbaDirectory([signed, unsigned]), [String(signed.jwk.x)]);
-		expect((await fetchDir(origin.host))?.keys?.map((k) => k.x)).toEqual([signed.jwk.x]);
+		origin.directory(wbaDirectory([unsigned, signed]), [String(signed.jwk.x)]);
+		expect(await offerKeys().resolve(origin.host)).toEqual(signed.pub);
 
 		origin.directory(wbaDirectory([signed]), []);
-		expect(await fetchDir(origin.host)).toBeUndefined();
+		await expect(offerKeys().resolve(origin.host)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 
 	test("refuses a directory with no response signature at all", async ({ keys, origin, clock }) => {
@@ -99,6 +102,45 @@ describe("createWBAKeyResolver under the Web Bot Auth profile (part 2)", () => {
 	});
 });
 
+describe("a directory reference is an https origin or a bare host, and nothing else", () => {
+	/** `origin.host`, as the Signature-Agent member may spell it. */
+	const REFERENCES: readonly [string, (host: string) => string][] = [
+		["a path", (host) => `https://${host}/extra`],
+		["a query", (host) => `https://${host}/?a=1`],
+		["a fragment", (host) => `https://${host}/#f`],
+		["credentials", (host) => `https://user:secret@${host}`],
+	];
+
+	for (const [what, reference] of REFERENCES) {
+		test(`a reference with ${what} names no directory: no key, and nothing is dialled`, async ({
+			keys,
+			origin,
+			clock,
+		}) => {
+			const k = await keys("k");
+			origin.directory(wbaDirectory([k], undefined, longJwk));
+			const r = createWBAKeyResolver({ ca: origin.trust, now: clock().now });
+
+			expect(await r.resolve(k.thumbprint, reference(origin.host))).toBeUndefined();
+			expect(origin.requests, "a reference that names no directory was dialled").toEqual([]);
+			// The control: the same key, named by the origin alone, resolves.
+			expect(await r.resolve(k.thumbprint, `https://${origin.host}`)).toEqual(k.pub);
+		});
+	}
+
+	test("a reference that names plaintext is refused as scheme_refused, with nothing dialled", async ({
+		origin,
+		clock,
+	}) => {
+		const r = createWBAKeyResolver({ ca: origin.trust, now: clock().now });
+		const err = await rejection(r.resolve("tp", `http://${origin.host}`));
+
+		expect(err).toBeInstanceOf(DirectoryUnavailable);
+		expect(refusalReason(err)).toBe("scheme_refused");
+		expect(origin.requests).toEqual([]);
+	});
+});
+
 describe("createWBAKeyResolver under the Web Bot Auth profile (part 3)", () => {
 	test("resolves each signature in its own signer's directory", async ({ keys, origin, origins, clock }) => {
 		const agentKey = await keys("agent");
@@ -148,6 +190,7 @@ describe("createWBAKeyResolver under the Web Bot Auth profile (part 3)", () => {
 				...base,
 				headers: headersFor({ ...sig2, signatureAgent }),
 				resolve,
+				replayStore: memoryReplayStore(),
 				now: clock(ANCHOR_MS + 10_000).unix,
 			});
 		expect(await verify(sig2.signatureAgent)).toEqual({

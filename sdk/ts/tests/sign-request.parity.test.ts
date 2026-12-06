@@ -20,56 +20,17 @@
 import { utf8Bytes } from "@fora-protocol/sdk-l1/base64url";
 import { describe } from "vitest";
 import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.json";
-import { appendSignature, type SignedRequest, signRequest } from "../core/sign-request.ts";
-import { ed25519Verify } from "../core/verify-request.ts";
 import { ACCEPTED } from "./harness/corpus.ts";
-import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
-import { headersFor } from "./harness/requests.ts";
-import { expect, type Keys, test } from "./harness/test.ts";
+import { b64urlToBytes, ed25519Verifies } from "./harness/keys.ts";
+import { headersFor, type SignRequestVector, signVector } from "./harness/requests.ts";
+import { expect, test } from "./harness/test.ts";
 import { signOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
-type SignRequestVector = {
-	outcome: string;
-	name: string;
-	method: string;
-	url: string;
-	body_hex: string;
-	authorization: string;
-	signature_agent: string;
-	append_only?: boolean;
-	keyid: string;
-	created: number;
-	expires: number;
-	nonce?: string;
-	signer_seed_hex: string;
-	pubkey_b64url: string;
-	content_digest: string;
-	signature_base: string;
-	signature_input: string;
-	signature: string;
-	emitted_headers: Record<string, string[]>;
-};
-
-async function sign(keys: Keys, v: SignRequestVector): Promise<SignedRequest> {
-	const priv = (await keys.fromSeed(v.signer_seed_hex)).private;
-	const opts = {
-		method: v.method,
-		url: v.url,
-		body: hexToBytes(v.body_hex),
-		authorization: v.authorization,
-		signatureAgent: v.signature_agent,
-		keyid: v.keyid,
-		created: v.created,
-		expires: v.expires,
-		nonce: v.nonce ?? "",
-	};
-	return v.append_only === true
-		? appendSignature(priv, { signatureInput: "", signature: "" }, opts)
-		: signRequest(priv, opts);
-}
+/** A row of the corpus: the signer's inputs and what it signed, and its outcome. */
+type Row = SignRequestVector & { outcome: string };
 
 describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", () => {
-	const doc = signRequestVectors as { vectors: SignRequestVector[] };
+	const doc = signRequestVectors as { vectors: Row[] };
 
 	test("vector matrix carries the empty-authorization, append and documented cases", () => {
 		const names = new Set(doc.vectors.map((v) => v.name));
@@ -87,7 +48,7 @@ describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", 
 		)(
 			`${v.name}: signature base, Signature-Input and Signature are byte-identical to the Go oracle`,
 			async (observe, { keys }) => {
-				const result = await sign(keys, v);
+				const result = await signVector((await keys.fromSeed(v.signer_seed_hex)).private, v);
 				expect(v.outcome).toBe(ACCEPTED);
 				observe(signOutcome(result.signatureAgent));
 				expect(result.signatureBase).toBe(v.signature_base);
@@ -102,17 +63,17 @@ describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", 
 			v.name,
 			"sign",
 		)(`${v.name}: the emitted header set is the oracle's`, async (observe, { keys }) => {
-			const result = await sign(keys, v);
+			const result = await signVector((await keys.fromSeed(v.signer_seed_hex)).private, v);
 			observe(signOutcome(result.signatureAgent));
 			const emitted = Object.fromEntries(Object.entries(headersFor(result)).map(([name, value]) => [name, [value]]));
 			expect(emitted).toEqual(v.emitted_headers);
 		});
 
 		test(`${v.name}: round-trips — the signature verifies over the base under the vector's key`, async ({ keys }) => {
-			const result = await sign(keys, v);
+			const result = await signVector((await keys.fromSeed(v.signer_seed_hex)).private, v);
 			const raw = result.signature.replace(/^sig1=:/, "").replace(/:$/, "");
 			const sig = b64urlToBytes(raw);
-			expect(await ed25519Verify(b64urlToBytes(v.pubkey_b64url), sig, utf8Bytes(result.signatureBase))).toBe(true);
+			expect(await ed25519Verifies(b64urlToBytes(v.pubkey_b64url), sig, utf8Bytes(result.signatureBase))).toBe(true);
 		});
 	}
 	wba01Owns("sign-request-vectors", "sign");

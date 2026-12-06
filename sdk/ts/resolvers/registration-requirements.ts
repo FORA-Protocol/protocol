@@ -27,7 +27,6 @@ import { manifestVersionRefusal } from "../src/wire.ts";
 import { fetchManifest, manifestURL } from "./documents.ts";
 import { ExchangeNotPermitted, ManifestNotExchange, ManifestUnusable } from "./errors.ts";
 import type { FetchLike } from "./fetch.ts";
-import { refuseSchemeOption } from "./scheme-option.ts";
 
 /** What one Exchange asks of a registration. Both members are optional in the
  * contract, and their absence is a normal answer rather than a failure. */
@@ -69,18 +68,11 @@ export interface WellKnownRequirementsOptions {
 	/** Trust allowlist consulted BEFORE the fetch. A domain it rejects never
 	 * reaches the network. */
 	allow?: (domain: string) => boolean;
-	/** The scheme of the manifest URL. Only "https", in any letter case, is accepted, or
-	 * nothing; any other value fails every read with ExchangeNotPermitted, caused by the
-	 * RefusalError whose reason is scheme_refused, before anything is dialled.
-	 * @deprecated The manifest is always read over https, so leave it unset. Removed in
-	 * 2.0. */
-	scheme?: string;
 }
 
 /** Read registration requirements from an Exchange's own well-known manifest. */
 export function createWellKnownRequirementsReader(opts: WellKnownRequirementsOptions): WellKnownRequirementsReader {
 	const fetchFn: FetchLike = opts.fetch;
-	const scheme = opts.scheme;
 	const allow = opts.allow;
 
 	return {
@@ -98,7 +90,6 @@ export function createWellKnownRequirementsReader(opts: WellKnownRequirementsOpt
 			if (!isBareDomain(exchange)) {
 				throw invalidHost(exchange, "not a bare domain");
 			}
-			refuseSchemeOption(scheme, "registration requirements", ExchangeNotPermitted);
 			if (allow && !allow(exchange)) {
 				throw new ExchangeNotPermitted(`exchange ${exchange} not permitted by policy`);
 			}

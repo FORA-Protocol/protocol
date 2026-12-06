@@ -15,13 +15,13 @@
 //
 // The rows name their own host when they dial an address the guard refuses ("10.0.0.5:9",
 // "169.254.169.254:9"); no listener is there, and the address check refuses before any dial. The
-// key resolver's default is the plain transport, so its rows are reached.
+// key resolver's default is the plain transport for its configured origin, so its rows are
+// reached.
 //
 // A row's outcome is "accepted" when a connection reached the listener, or
 // refused:<token> with the token of the face's refusal (refusalOutcome), so a face refused
-// for another reason does not pass. The offer-directory fetch answers undefined for every
-// failure, so its refused row is replayed as nothing reached and nothing thrown (ADR-002
-// rule 4). Nothing in the SDK is mocked: the transport under test is the face's own
+// for another reason does not pass. The offer-directory face is the offer-key cache, which
+// reads the directory itself. Nothing in the SDK is mocked: the transport under test is the face's own
 // default, except in the control row, which injects the transport of `ownClient`, a client
 // a user supplies.
 //
@@ -94,10 +94,6 @@ const dialsBlocked = (v: ResolverDefaultVector): boolean =>
 	v.target === "loopback_https" &&
 	v.outcome === "refused:address_refused";
 
-/** The face that answers undefined for every failure, so its refusal cannot be read here
- * (ADR-002 rule 4). */
-const CONTAINS_FAILURES = "offer_directory_fetch";
-
 /** The outcome of a row that reached no listener: refused:<token> with the token of the
  * face's refusal, or, when there is none, a description that matches no outcome. */
 function unreachedOutcome(err: unknown): string {
@@ -105,14 +101,8 @@ function unreachedOutcome(err: unknown): string {
 }
 
 /** The outcome the row's run came to: "accepted" when a connection reached the listener, else
- * the refusal. The face that contains its failures reports nothing for a refusal, so its
- * refused row is checked as nothing reached and nothing thrown, and stands for `want`. */
-function observedOutcome(v: ResolverDefaultVector, want: string, reached: boolean, err: unknown): string {
-	if (v.face === CONTAINS_FAILURES && want !== ACCEPTED) {
-		expect(reached, `${v.name}: a refused fetch reached the listener`).toBe(false);
-		expect(err, `${v.name}: the fetch threw`).toBeUndefined();
-		return want;
-	}
+ * the refusal. */
+function observedOutcome(reached: boolean, err: unknown): string {
 	return reached ? ACCEPTED : unreachedOutcome(err);
 }
 
@@ -128,7 +118,7 @@ describe("resolver default transports match the Go oracle", () => {
 			const fetch = v.transport === "plain" ? ownClient(peer).fetch : undefined;
 			const err = await rejection(exercise(v.face, v.scheme, host, fetch));
 			const want = expectedOutcome(pointer, v.outcome);
-			const got = observedOutcome(v, want, v.host === "" && target.connections > 0, err);
+			const got = observedOutcome(v.host === "" && target.connections > 0, err);
 
 			expect(
 				got,

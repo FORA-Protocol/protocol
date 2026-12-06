@@ -11,25 +11,33 @@
 // split is not re-implemented per group, which is what "no second verification path"
 // means.
 import { describe } from "vitest";
-import { createVerifier, type DiscoveryResult, type Mode, rejectedOffers, verifiedOffers } from "../core/verifier.ts";
-import { EXCHANGE_HOST } from "./harness/client.ts";
+import { createVerifier, type DiscoveryResult, rejectedOffers, verifiedOffers } from "../core/verifier.ts";
+import { EXCHANGE_HOST, signedWireOffer } from "./harness/client.ts";
 import type { NewClock } from "./harness/clocks.ts";
+import { ed25519Identity } from "./harness/keys.ts";
 import { expect, test } from "./harness/test.ts";
 
 const NOW = 1_700_000_000_000;
 
-// An EMPTY key map: under "strict" nothing resolves, so every offer is rejected
-// fail-closed. That is what makes "the group's offers went through the Verifier"
-// observable without any key material.
-const verifier = (mode: Mode, clock: NewClock) =>
-	createVerifier(mode, { resolve: async () => undefined, now: clock(NOW).now });
+// An EMPTY key map: nothing resolves, so every offer is rejected fail-closed. That is what
+// makes "the group's offers went through the Verifier" observable without any key material.
+const refusing = (clock: NewClock) => createVerifier({ resolve: async () => undefined, now: clock(NOW).now });
+
+// A verifier that knows the one key that signs `signed`'s offers, and a signed offer under it.
+async function signing(clock: NewClock) {
+	const { keyPair, pub } = await ed25519Identity();
+	const verifier = createVerifier({ resolve: async () => pub, now: clock(NOW).now });
+	const signed = (id: string) => signedWireOffer(keyPair.privateKey, id, EXCHANGE_HOST);
+	return { verifier, signed };
+}
 
 const group = (uri: string, rest: Record<string, unknown> = {}) => ({ uri, ...rest });
 
 describe("sdk/ts Verifier.sortGroups keeps the per-URI answer", () => {
 	test("every requested URI keeps its group and its reason", async ({ clock }) => {
-		const groups = await verifier("off", clock).sortGroups([
-			group("https://site.test/a", { offers: [{ offer_id: "one" }] }),
+		const { verifier, signed } = await signing(clock);
+		const groups = await verifier.sortGroups([
+			group("https://site.test/a", { offers: [await signed("one")] }),
 			group("https://site.test/b", {
 				absence_reason: "OFFER_ABSENCE_REASON_TEMPORARILY_UNAVAILABLE",
 			}),
@@ -49,7 +57,7 @@ describe("sdk/ts Verifier.sortGroups keeps the per-URI answer", () => {
 	});
 
 	test("a responder that stated no reason says nothing rather than unspecified", async ({ clock }) => {
-		const [g] = await verifier("off", clock).sortGroups([group("https://site.test/a")]);
+		const [g] = await refusing(clock).sortGroups([group("https://site.test/a")]);
 		expect(g).toBeDefined();
 		expect(g && "absenceReason" in g).toBe(false);
 		expect(g && "discoveryMethod" in g).toBe(false);
@@ -57,7 +65,7 @@ describe("sdk/ts Verifier.sortGroups keeps the per-URI answer", () => {
 	});
 
 	test("group offers run through the same fail-closed Verifier", async ({ clock }) => {
-		const groups = await verifier("strict", clock).sortGroups([
+		const groups = await refusing(clock).sortGroups([
 			group("https://site.test/a", {
 				offers: [{ exchange: EXCHANGE_HOST, signature: "00" }],
 			}),
@@ -68,7 +76,7 @@ describe("sdk/ts Verifier.sortGroups keeps the per-URI answer", () => {
 	});
 
 	test("a non-group element is skipped rather than given an empty URI", async ({ clock }) => {
-		const groups = await verifier("off", clock).sortGroups([
+		const groups = await refusing(clock).sortGroups([
 			null,
 			"not a group",
 			7,
@@ -79,19 +87,20 @@ describe("sdk/ts Verifier.sortGroups keeps the per-URI answer", () => {
 	});
 
 	test("no groups yields no groups", async ({ clock }) => {
-		expect(await verifier("off", clock).sortGroups([])).toEqual([]);
+		expect(await refusing(clock).sortGroups([])).toEqual([]);
 	});
 });
 
 describe("sdk/ts Verifier.sortGroups keeps the per-URI answer (part 2)", () => {
 	test("the flatteners span groups and ignore the ones that carry nothing", async ({ clock }) => {
+		const { verifier, signed } = await signing(clock);
 		const result: DiscoveryResult = {
-			groups: await verifier("off", clock).sortGroups([
-				group("https://site.test/a", { offers: [{ offer_id: "one" }] }),
+			groups: await verifier.sortGroups([
+				group("https://site.test/a", { offers: [await signed("one")] }),
 				group("https://site.test/b", {
 					absence_reason: "OFFER_ABSENCE_REASON_NOT_IN_CATALOG",
 				}),
-				group("https://site.test/c", { offers: [{ offer_id: "two" }] }),
+				group("https://site.test/c", { offers: [await signed("two")] }),
 			]),
 			exchange: EXCHANGE_HOST,
 		};

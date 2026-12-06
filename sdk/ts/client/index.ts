@@ -25,13 +25,13 @@ import type {
 	GetAccountStatusResponse,
 	RegisterRequest,
 	RegisterResponse,
+	Request,
 	ResourceQuery,
 	TransactionResponse,
 	UsageReport,
 	UsageReportResponse,
 } from "./messages.ts";
 import { type CallOptions, type ClientOptions, type Resolved, resolve } from "./options.ts";
-import type { RawBody, Request } from "./raw.ts";
 import { dispute, reportUsage } from "./reports.ts";
 
 /** How long a delivery-fetch proof stays valid, in seconds.
@@ -47,7 +47,7 @@ export interface Client {
 	/** Buy one offer, or several issued by ONE Exchange, in one request. The retrieval
 	 * URLs in the answer are returned as the Exchange issued them; the delivery edge
 	 * verifies them. */
-	execute(offer: VerifiedOffer | readonly VerifiedOffer[] | RawBody, opts?: CallOptions): Promise<TransactionResponse>;
+	execute(offer: VerifiedOffer | readonly VerifiedOffer[], opts?: CallOptions): Promise<TransactionResponse>;
 	reportUsage(report: Request<UsageReport>, opts?: CallOptions): Promise<UsageReportResponse>;
 	dispute(request: Request<DisputeRequest>, opts?: CallOptions): Promise<DisputeResponse>;
 	/** Create this agent's account at the Exchange the request names. Takes no
@@ -69,7 +69,7 @@ export interface BrokerClient {
 	/** Buy offers from any number of Exchanges in one call; the Broker re-packages the
 	 * purchase into one sub-request per Exchange (BrokerService.ExecuteTransaction). The
 	 * retrieval URLs in the answer are returned as each Exchange issued them. */
-	execute(offers: readonly VerifiedOffer[] | RawBody, opts?: CallOptions): Promise<BrokerTransactionResponse>;
+	execute(offers: readonly VerifiedOffer[], opts?: CallOptions): Promise<BrokerTransactionResponse>;
 }
 
 /**
@@ -231,21 +231,15 @@ export type {
 	RegisterResponse,
 	RemoveResourcesRequest,
 	RemoveResourcesResponse,
+	Request,
 	ResourceQuery,
 	TransactionResponse,
 	UsageReport,
 	UsageReportResponse,
 } from "./messages.ts";
 export type { CallOptions, ClientOptions, RegistrationRequirementsReader } from "./options.ts";
-export { RawBody, type Request } from "./raw.ts";
 export type { EndpointResolver } from "./route.ts";
-export type {
-	BeforeSign,
-	UnaryRequest,
-	UnaryResponse,
-	UnarySend,
-	Validation,
-} from "./transport.ts";
+export type { UnaryRequest, UnaryResponse, UnarySend } from "./transport.ts";
 export {
 	DEFAULT_CALL_TIMEOUT_MS,
 	DEFAULT_MAX_RPC_READ_BYTES,

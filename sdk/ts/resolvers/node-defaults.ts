@@ -4,7 +4,7 @@
 // default transport is chosen, so the Node-only undici client stays out of the edge
 // entry's import graph.
 //
-// Which default a resolver takes follows its URL's PROVENANCE (see defaultFetchFor in
+// Which default a resolver takes follows its URL's PROVENANCE (see configuredOriginFetch in
 // http.ts): a fixed, operator-chosen address takes the plain transport, a host another
 // party named takes a guarded one.
 //
@@ -24,10 +24,10 @@ import type {
 } from "./documents.ts";
 import * as documents from "./documents.ts";
 import type { FetchLike } from "./fetch.ts";
-import { createGuardedFetch, defaultFetchFor, guardedFetchFor } from "./http.ts";
+import { configuredOriginFetch, createGuardedFetch, guardedFetchFor } from "./http.ts";
 import type {
-	WBAOfferDirectoryFetchOptions as BaseWBAOfferDirectoryFetchOptions,
-	OfferDirectoryFetch,
+	CachedOfferKeyResolverOptions as BaseCachedOfferKeyResolverOptions,
+	CachedOfferKeyResolver,
 } from "./offer-key-cache.ts";
 import * as offerKeyCache from "./offer-key-cache.ts";
 import type {
@@ -61,8 +61,8 @@ export type WBAKeyResolverOptions = Omit<BaseWBAKeyResolverOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
 
-/** Options for the well-known key resolver. `fetch` defaults to the plain transport
- * (defaultFetchFor); the endpoint resolver's defaults to a guarded one (EndpointOptions). A
+/** Options for the well-known key resolver. `fetch` defaults to the configured-origin
+ * transport (configuredOriginFetch); the endpoint resolver's defaults to a guarded one (EndpointOptions). A
  * `fetch` the caller supplies is used as given and is the caller's responsibility
  * (AGENTS.md, "SDK code"). */
 export type WellKnownOptions = Omit<BaseWellKnownOptions, "fetch"> & {
@@ -83,10 +83,11 @@ export type WellKnownRequirementsOptions = Omit<BaseWellKnownRequirementsOptions
 	fetch?: FetchLike;
 } & TrustOptions;
 
-/** Options for createWBAOfferDirectoryFetch. `fetch` defaults to the SSRF-guarded
- * createGuardedFetch(), built once per fetcher. A `fetch` the caller supplies is used as
- * given and is the caller's responsibility (AGENTS.md, "SDK code"). */
-export type WBAOfferDirectoryFetchOptions = Omit<BaseWBAOfferDirectoryFetchOptions, "fetch"> & {
+/** Options for the offer-key cache. `fetch` defaults to the SSRF-guarded
+ * createGuardedFetch(), built once per resolver. A `fetch` the caller supplies is used as
+ * given and is the caller's responsibility for the transport (AGENTS.md, "SDK code"); every
+ * check of the directory and its revocation list runs all the same. */
+export type CachedOfferKeyResolverOptions = Omit<BaseCachedOfferKeyResolverOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
 
@@ -124,10 +125,14 @@ export function createWBAKeyResolver(opts: WBAKeyResolverOptions = {}): WBAKeyRe
 	return wba.createWBAKeyResolver(withDefaultFetch(opts, guardedFetchFor));
 }
 
-/** wellknown.createWellKnownKeyResolver, the transport defaulted to the plain one: the
- * JWKS URL is fixed and operator-chosen. */
+/** wellknown.createWellKnownKeyResolver, the transport defaulted to one that dials the
+ * configured URL's origin with no address guard (the JWKS URL is fixed and operator-chosen)
+ * and a redirect to another host or port through the guard. */
 export function createWellKnownKeyResolver(url: string, opts: WellKnownOptions = {}): WellKnownKeyResolver {
-	return wellknown.createWellKnownKeyResolver(url, withDefaultFetch(opts, defaultFetchFor));
+	return wellknown.createWellKnownKeyResolver(
+		url,
+		withDefaultFetch(opts, (trust) => configuredOriginFetch(url, trust)),
+	);
 }
 
 /** wellknown.createWellKnownEndpointResolver, the transport defaulted to
@@ -152,8 +157,9 @@ export function createWellKnownRequirementsReader(
 	return requirements.createWellKnownRequirementsReader(withDefaultFetch(opts, createGuardedFetch));
 }
 
-/** offerKeyCache.createWBAOfferDirectoryFetch, the transport defaulted to
- * createGuardedFetch(). */
-export function createWBAOfferDirectoryFetch(opts: WBAOfferDirectoryFetchOptions = {}): OfferDirectoryFetch {
-	return offerKeyCache.createWBAOfferDirectoryFetch(withDefaultFetch(opts, createGuardedFetch));
+/** offerKeyCache.createCachedOfferKeyResolver, the transport defaulted to
+ * createGuardedFetch(): the exchange domain is signature-covered but attacker-influenceable,
+ * and the read runs before the offer signature is checked. */
+export function createCachedOfferKeyResolver(opts: CachedOfferKeyResolverOptions = {}): CachedOfferKeyResolver {
+	return offerKeyCache.createCachedOfferKeyResolver(withDefaultFetch(opts, createGuardedFetch));
 }

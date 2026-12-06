@@ -1,7 +1,7 @@
 // A VerifiedOffer holds its own copy of the offer it was minted from (mirror of the Go
 // oracle's sdk/go/connect/verified_offer_copy_test.go).
 //
-// Neither the offer the caller passed to sort or unsafe(), nor the offer `offer` hands
+// Neither the offer the caller passed to sort, nor the offer `offer` hands
 // out, can change it afterwards, nested fields included, and a change the caller makes
 // while sort checks the offer does not reach what was verified. So execute sends the
 // offer exactly as it was minted. A minted one cannot be changed in place. execute refuses
@@ -12,7 +12,7 @@ import type { VerifiedOffer } from "../core/verifier.ts";
 import { RefusalError } from "../src/refusal.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
-import { callError, signedOffer, strictVerifier, surfacedBy, unverifiedOffer } from "./harness/client.ts";
+import { callError, signedOffer, strictVerifier, surfacedBy } from "./harness/client.ts";
 import { expect, test } from "./harness/test.ts";
 
 type Offer = Record<string, unknown> & { pricing: { rate: string } };
@@ -20,10 +20,8 @@ const pricing = { model: "PRICING_MODEL_FLAT", rate: "0.05", currency: "USD" };
 
 const mints: Record<string, (source: Offer, publicKey: Uint8Array<ArrayBuffer>) => Promise<VerifiedOffer | undefined>> =
 	{
-		"Verifier.sort strict": (source, publicKey) => surfacedBy(strictVerifier(publicKey), source),
-		"Verifier.sort off": (source) => unverifiedOffer(source),
-		"RejectedOffer.unsafe": async (source) => (await strictVerifier(undefined).sort([source])).rejected[0]?.unsafe(),
-		"Verifier.sort strict, changed during the check": (source, publicKey) =>
+		"Verifier.sort": (source, publicKey) => surfacedBy(strictVerifier(publicKey), source),
+		"Verifier.sort, changed during the check": (source, publicKey) =>
 			surfacedBy(
 				strictVerifier(async () => {
 					source.pricing.rate = "0.00";
@@ -56,7 +54,8 @@ describe("a verified offer", () => {
 	}
 
 	test("cannot be changed in place", async () => {
-		const minted = await unverifiedOffer((await signedOffer()).offer);
+		const { offer, publicKey } = await signedOffer();
+		const minted = await surfacedBy(strictVerifier(publicKey), offer);
 		expect(() => Object.defineProperty(minted, "offer", { value: { offer_id: "forged" } })).toThrow(TypeError);
 	});
 });
@@ -73,10 +72,12 @@ const notMinted: Record<string, (minted: VerifiedOffer, offer: Record<string, un
 describe("an item that is not a VerifiedOffer the core minted", () => {
 	for (const [name, make] of Object.entries(notMinted)) {
 		test(`is refused as no_offer, with nothing sent: ${name}`, async ({ peer, client }) => {
-			const { offer } = await signedOffer();
+			const { offer, publicKey } = await signedOffer();
 			peer.answer(Answer.json({ ver: ProtocolVersion }));
 
-			const err = await callError(client(peer).execute(make(await unverifiedOffer(offer), offer)));
+			const err = await callError(
+				client(peer).execute(make(await surfacedBy(strictVerifier(publicKey), offer), offer)),
+			);
 
 			expect(err.kind).toBe("malformed");
 			expect(err.cause).toBeInstanceOf(RefusalError);

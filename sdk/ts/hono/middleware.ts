@@ -16,7 +16,7 @@
 // and the standard Response it assigns to ctx.res, so it is testable without a
 // running Hono app and stays byte-neutral to the web standard.
 
-import type { Ed25519Verify } from "../core/verifier.ts";
+import { checkReplay, type ReplayStore, requireReplayStore } from "../core/replay.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
 import { AGENT_KEY_HEADER, verifyAgentBinding } from "../src/pop.ts";
 import { thumbprint } from "../src/thumbprint.ts";
@@ -37,13 +37,18 @@ export interface ForaVerifyContext {
 
 export type ForaVerifyNext = () => Promise<void> | void;
 
-/** Options for the server-verify binding. The clock + verify primitive are
- * injected exactly as the core Verifier's are; the binding owns no state. The
+/** Options for the server-verify binding. The clock is
+ * injected exactly as the core Verifier's is; the binding owns no state. The
  * delivery-proof path is self-verifying via the presented key, so no key resolver is
  * accepted — a resolver here would be dead weight the middleware never reads. */
 export interface ForaVerifyOptions {
 	now?: () => number;
-	verifyEd25519?: Ed25519Verify;
+	/** The nonce store the replay check runs over, keyed on the proof's keyid and signature
+	 * and told to keep it until the proof expires. REQUIRED: a proof is a signature over a
+	 * method and a URL alone, so one that was seen is otherwise repeatable for as long as its
+	 * window is open. A stateless edge supplies an in-memory store per instance, or a shared
+	 * one. */
+	replayStore: ReplayStore;
 }
 
 /**
@@ -63,36 +68,38 @@ export interface ForaVerifyOptions {
  * self-consistent presenter.
  */
 export function foraVerify(opts: ForaVerifyOptions): (ctx: ForaVerifyContext, next: ForaVerifyNext) => Promise<void> {
+	requireReplayStore(opts.replayStore);
 	return async (ctx, next) => {
-		const req = ctx.req.raw;
-
-		// The presented key is the PoP authority; its thumbprint is the identity the
-		// 3-way check anchors on (keyid == thumbprint(presented) == agent_id). Derive
-		// agent_id from the presented key so a request that omits the URL param still
-		// verifies self-consistently.
-		const presentedRaw = req.headers.get(AGENT_KEY_HEADER);
-		const presented = presentedRaw ? decodeBase64Url(presentedRaw) : undefined;
-		if (!presented || presented.length !== ED25519_PUBLIC_KEY_BYTES) {
-			ctx.res = deny();
-			return;
-		}
-		const agentId = await thumbprint(presented);
-
-		const result = await verifyAgentBinding({
-			url: req.url,
-			method: req.method,
-			headers: req.headers,
-			agentId,
-			...(opts.now ? { now: opts.now } : {}),
-			...(opts.verifyEd25519 ? { verifyEd25519: opts.verifyEd25519 } : {}),
-		});
-
-		if (!result.ok) {
-			ctx.res = result.acceptSignature !== undefined ? challenge(result.acceptSignature) : deny();
+		const refusal = await refusalOf(ctx.req.raw, opts);
+		if (refusal !== undefined) {
+			ctx.res = refusal;
 			return;
 		}
 		await next();
 	};
+}
+
+/** The response that refuses `req`, or undefined when its proof verifies and has not been seen. */
+async function refusalOf(req: Request, opts: ForaVerifyOptions): Promise<Response | undefined> {
+	// The presented key is the PoP authority; its thumbprint is the identity the
+	// 3-way check anchors on (keyid == thumbprint(presented) == agent_id). Derive
+	// agent_id from the presented key so a request that omits the URL param still
+	// verifies self-consistently.
+	const presentedRaw = req.headers.get(AGENT_KEY_HEADER);
+	const presented = presentedRaw ? decodeBase64Url(presentedRaw) : undefined;
+	if (!presented || presented.length !== ED25519_PUBLIC_KEY_BYTES) return deny();
+	const result = await verifyAgentBinding({
+		url: req.url,
+		method: req.method,
+		headers: req.headers,
+		agentId: await thumbprint(presented),
+		...(opts.now ? { now: opts.now } : {}),
+	});
+	if (!result.ok || result.proof === undefined) {
+		return result.acceptSignature !== undefined ? challenge(result.acceptSignature) : deny();
+	}
+	const nowSec = Math.floor((opts.now ?? Date.now)() / 1000);
+	return (await checkReplay(opts.replayStore, [result.proof], nowSec)) ? deny() : undefined;
 }
 
 function deny(): Response {

@@ -2,48 +2,76 @@
 // Regenerate: scripts/gen-sdk-types.sh
 
 import type { StrictMessage } from "./types.ts";
-import { strict as m0 } from "./fora.admin.v1.SetReportingPolicyResponse.ts";
-import { strict as m1 } from "./fora.admin.v1.SetTenantFeeRateResponse.ts";
-import { strict as m2 } from "./fora.v1.BrokerTransactionResponse.ts";
-import { strict as m3 } from "./fora.v1.DiscoveryResponse.ts";
-import { strict as m4 } from "./fora.v1.DisputeResponse.ts";
-import { strict as m5 } from "./fora.v1.DomainVerificationChallenge.ts";
-import { strict as m6 } from "./fora.v1.DomainVerificationResult.ts";
-import { strict as m7 } from "./fora.v1.ErrorDetail.ts";
-import { strict as m8 } from "./fora.v1.GetAccountStatusResponse.ts";
-import { strict as m9 } from "./fora.v1.KeyRevocationList.ts";
-import { strict as m10 } from "./fora.v1.License.ts";
-import { strict as m11 } from "./fora.v1.PushResourcesResponse.ts";
-import { strict as m12 } from "./fora.v1.RefreshCatalogResponse.ts";
-import { strict as m13 } from "./fora.v1.RegisterResponse.ts";
-import { strict as m14 } from "./fora.v1.RemoveResourcesResponse.ts";
-import { strict as m15 } from "./fora.v1.ResourceResponse.ts";
-import { strict as m16 } from "./fora.v1.TransactionResponse.ts";
-import { strict as m17 } from "./fora.v1.UsageReportResponse.ts";
-import { strict as m18 } from "./fora.v1.WBAFile.ts";
-import { strict as m19 } from "./fora.v1.WellKnownManifest.ts";
+import { strict as m0 } from "./fora.admin.v1.SetReportingPolicyRequest.ts";
+import { strict as m1 } from "./fora.admin.v1.SetReportingPolicyResponse.ts";
+import { strict as m2 } from "./fora.admin.v1.SetTenantFeeRateRequest.ts";
+import { strict as m3 } from "./fora.admin.v1.SetTenantFeeRateResponse.ts";
+import { strict as m4 } from "./fora.v1.BrokerTransactionResponse.ts";
+import { strict as m5 } from "./fora.v1.DiscoveryRequest.ts";
+import { strict as m6 } from "./fora.v1.DiscoveryResponse.ts";
+import { strict as m7 } from "./fora.v1.DisputeRequest.ts";
+import { strict as m8 } from "./fora.v1.DisputeResponse.ts";
+import { strict as m9 } from "./fora.v1.DomainVerificationChallenge.ts";
+import { strict as m10 } from "./fora.v1.DomainVerificationConfirmation.ts";
+import { strict as m11 } from "./fora.v1.DomainVerificationRequest.ts";
+import { strict as m12 } from "./fora.v1.DomainVerificationResult.ts";
+import { strict as m13 } from "./fora.v1.ErrorDetail.ts";
+import { strict as m14 } from "./fora.v1.GetAccountStatusRequest.ts";
+import { strict as m15 } from "./fora.v1.GetAccountStatusResponse.ts";
+import { strict as m16 } from "./fora.v1.KeyRevocationList.ts";
+import { strict as m17 } from "./fora.v1.License.ts";
+import { strict as m18 } from "./fora.v1.PushResourcesRequest.ts";
+import { strict as m19 } from "./fora.v1.PushResourcesResponse.ts";
+import { strict as m20 } from "./fora.v1.RefreshCatalogRequest.ts";
+import { strict as m21 } from "./fora.v1.RefreshCatalogResponse.ts";
+import { strict as m22 } from "./fora.v1.RegisterRequest.ts";
+import { strict as m23 } from "./fora.v1.RegisterResponse.ts";
+import { strict as m24 } from "./fora.v1.RemoveResourcesRequest.ts";
+import { strict as m25 } from "./fora.v1.RemoveResourcesResponse.ts";
+import { strict as m26 } from "./fora.v1.ResourceQuery.ts";
+import { strict as m27 } from "./fora.v1.ResourceResponse.ts";
+import { strict as m28 } from "./fora.v1.TransactionRequest.ts";
+import { strict as m29 } from "./fora.v1.TransactionResponse.ts";
+import { strict as m30 } from "./fora.v1.UsageReport.ts";
+import { strict as m31 } from "./fora.v1.UsageReportResponse.ts";
+import { strict as m32 } from "./fora.v1.WBAFile.ts";
+import { strict as m33 } from "./fora.v1.WellKnownManifest.ts";
 
 /** The precompiled strict check of every message the SDK checks by name. Importing this
  * module carries all of them; a program that checks one message imports its module. */
 export const STRICT_MESSAGES: Readonly<Record<string, StrictMessage>> = {
-	"fora.admin.v1.SetReportingPolicyResponse": m0,
-	"fora.admin.v1.SetTenantFeeRateResponse": m1,
-	"fora.v1.BrokerTransactionResponse": m2,
-	"fora.v1.DiscoveryResponse": m3,
-	"fora.v1.DisputeResponse": m4,
-	"fora.v1.DomainVerificationChallenge": m5,
-	"fora.v1.DomainVerificationResult": m6,
-	"fora.v1.ErrorDetail": m7,
-	"fora.v1.GetAccountStatusResponse": m8,
-	"fora.v1.KeyRevocationList": m9,
-	"fora.v1.License": m10,
-	"fora.v1.PushResourcesResponse": m11,
-	"fora.v1.RefreshCatalogResponse": m12,
-	"fora.v1.RegisterResponse": m13,
-	"fora.v1.RemoveResourcesResponse": m14,
-	"fora.v1.ResourceResponse": m15,
-	"fora.v1.TransactionResponse": m16,
-	"fora.v1.UsageReportResponse": m17,
-	"fora.v1.WBAFile": m18,
-	"fora.v1.WellKnownManifest": m19,
+	"fora.admin.v1.SetReportingPolicyRequest": m0,
+	"fora.admin.v1.SetReportingPolicyResponse": m1,
+	"fora.admin.v1.SetTenantFeeRateRequest": m2,
+	"fora.admin.v1.SetTenantFeeRateResponse": m3,
+	"fora.v1.BrokerTransactionResponse": m4,
+	"fora.v1.DiscoveryRequest": m5,
+	"fora.v1.DiscoveryResponse": m6,
+	"fora.v1.DisputeRequest": m7,
+	"fora.v1.DisputeResponse": m8,
+	"fora.v1.DomainVerificationChallenge": m9,
+	"fora.v1.DomainVerificationConfirmation": m10,
+	"fora.v1.DomainVerificationRequest": m11,
+	"fora.v1.DomainVerificationResult": m12,
+	"fora.v1.ErrorDetail": m13,
+	"fora.v1.GetAccountStatusRequest": m14,
+	"fora.v1.GetAccountStatusResponse": m15,
+	"fora.v1.KeyRevocationList": m16,
+	"fora.v1.License": m17,
+	"fora.v1.PushResourcesRequest": m18,
+	"fora.v1.PushResourcesResponse": m19,
+	"fora.v1.RefreshCatalogRequest": m20,
+	"fora.v1.RefreshCatalogResponse": m21,
+	"fora.v1.RegisterRequest": m22,
+	"fora.v1.RegisterResponse": m23,
+	"fora.v1.RemoveResourcesRequest": m24,
+	"fora.v1.RemoveResourcesResponse": m25,
+	"fora.v1.ResourceQuery": m26,
+	"fora.v1.ResourceResponse": m27,
+	"fora.v1.TransactionRequest": m28,
+	"fora.v1.TransactionResponse": m29,
+	"fora.v1.UsageReport": m30,
+	"fora.v1.UsageReportResponse": m31,
+	"fora.v1.WBAFile": m32,
+	"fora.v1.WellKnownManifest": m33,
 };

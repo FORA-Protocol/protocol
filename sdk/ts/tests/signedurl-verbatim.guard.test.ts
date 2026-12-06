@@ -40,7 +40,10 @@ const EXP_UNIX = 1_700_000_300;
 describe("sdk/ts signed-URL canonicalization is VERBATIM (no host/port/path normalization)", () => {
 	for (const source of TRICKY_SOURCE_URLS) {
 		test(`self-signed tricky URL verifies (verbatim contract): ${source}`, async ({ keys }) => {
-			const { privateKey: priv, publicKey: pub } = (await keys.fromSeed(SEED_HEX)).keyPair;
+			const {
+				keyPair: { privateKey: priv },
+				pub,
+			} = await keys.fromSeed(SEED_HEX);
 
 			const signed = await signEd25519SignedUrl(source, { kid: "ex.v1", agentId: "", expUnix: EXP_UNIX }, priv);
 

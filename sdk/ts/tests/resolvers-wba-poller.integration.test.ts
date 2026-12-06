@@ -1,5 +1,5 @@
 // The WBA key resolver's background revocation poller and the revocation anchor wrapper,
-// driven by a deterministic clock and the poller's armed/cycle seams, so no test sleeps.
+// driven by a deterministic clock and its timer source (`after`), so no test sleeps.
 
 import { describe } from "vitest";
 // RED: the WBA face and its typed sentinels do not exist yet.
@@ -19,8 +19,9 @@ import {
 import { expect, test } from "./harness/test.ts";
 
 // Test 11 — the background Run poller applies a newly-published revocation
-// without a directory re-fetch, driven by the deterministic clock + armed/cycle
-// seams (no sleeps).
+// without a directory re-fetch, driven by the deterministic clock and its timer: the poller
+// arms the next tick by calling `after`, after the previous refresh completed, so a call to
+// `after` is "armed" and the next call is "the cycle is done" (no sleeps).
 describe("createWBAKeyResolver.run poller", () => {
 	test("applies a revocation published after priming, on the next poll boundary", async ({ keys, origin, clock }) => {
 		const k = await keys("k");
@@ -29,17 +30,17 @@ describe("createWBAKeyResolver.run poller", () => {
 
 		const pollIntervalMs = 10_000;
 		const clk = clock();
-		const armed = signal();
-		const cycled = signal();
+		const arms = signal();
 
 		const r = createWBAKeyResolver({
 			ca: origin.trust,
 			ttlMs: 100 * HOUR_MS, // never expires during the test → isolate the poller
 			pollIntervalMs,
 			now: clk.now,
-			after: clk.after,
-			onPollArmed: armed.fire,
-			onPollCycle: cycled.fire,
+			after: (ms) => {
+				arms.fire();
+				return clk.after(ms);
+			},
 		});
 
 		const ac = new AbortController();
@@ -49,11 +50,11 @@ describe("createWBAKeyResolver.run poller", () => {
 			expect(await r.resolve(k.thumbprint, origin.url)).toEqual(k.pub);
 
 			// Publish a newer snapshot revoking the key, then cross one poll
-			// boundary: wait armed → advance past interval → wait cycle.
+			// boundary: wait for the first timer → advance past interval → wait for the next.
 			origin.revocations(revocations(iso(ANCHOR_MS), [k.thumbprint]));
-			await armed.wait();
+			await arms.wait();
 			clk.advance(2 * pollIntervalMs);
-			await cycled.wait();
+			await arms.wait();
 
 			await expect(r.resolve(k.thumbprint, origin.url)).rejects.toBeInstanceOf(KeyRevoked);
 		} finally {
@@ -99,10 +100,10 @@ describe("the WBA revocation anchor wrapper", () => {
 		expect(await polled(origin, origin.host, `https://${origin.host}/rev.json`)).toEqual(["/rev.json"]);
 	});
 
-	// The anchoring compares authorities, so a revocation_url that spells the port out in
-	// plaintext is polled too. The user's own fetch is handed the URL as the resolver asks
-	// for it; its plaintext request reaches no TLS peer, which the poll contains.
-	test("polls a plaintext revocation_url that spells the directory's own port out", async ({ origin, ownClient }) => {
+	// A directory cannot downgrade its own revocation channel: a plaintext url on its own host
+	// is not the directory's scheme, so it names no channel and is never requested, not even
+	// through the user's own fetch, which is handed every URL the resolver asks for.
+	test("does not poll a plaintext revocation_url on the directory's own host", async ({ origin, ownClient }) => {
 		const revocationURL = `http://${origin.host}/rev.json`;
 		origin.directory({ keys: [], revocation_url: revocationURL });
 		const own = ownClient(origin);
@@ -114,7 +115,11 @@ describe("the WBA revocation anchor wrapper", () => {
 			},
 		});
 		await r.resolve("unknown-thumbprint", origin.host).catch(() => undefined);
-		expect([...new Set(asked.filter((url) => !url.includes(WBA_DIRECTORY_PATH)))]).toEqual([revocationURL]);
+		expect(
+			asked.some((url) => url.includes(WBA_DIRECTORY_PATH)),
+			"the directory was read",
+		).toBe(true);
+		expect(asked.filter((url) => !url.includes(WBA_DIRECTORY_PATH))).toEqual([]);
 	});
 
 	// And the guard still holds where it matters.

@@ -48,8 +48,8 @@ export type DisputeResponse = z.infer<typeof DisputeResponseSchema>;
 /**
  * The request types a verb accepts, inferred from the generated schemas: the shape a
  * caller writes, with every defaulted field optional. Each verb also takes a plain record
- * (the same object, untyped) and a RawBody. There is no `toWire`: an object of one of
- * these types already is the JSON the SDK sends.
+ * (the same object, untyped). There is no `toWire`: an object of one of these types
+ * already is the JSON the SDK sends.
  */
 export type ResourceQuery = z.input<typeof ResourceQuerySchema>;
 
@@ -90,3 +90,6 @@ export type RemoveResourcesResponse = z.infer<typeof RemoveResourcesResponseSche
 
 /** The answer to a catalog refresh request. */
 export type RefreshCatalogResponse = z.infer<typeof RefreshCatalogResponseSchema>;
+
+/** A request a verb accepts: its typed shape, or the same object as a plain record. */
+export type Request<T> = T | Record<string, unknown>;

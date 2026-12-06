@@ -1,12 +1,14 @@
 // The collaborators and row types the request-signature and signed-URL replays share.
 
-import type { SignedRequest } from "@fora-protocol/sdk-l1/core/sign-request";
+import { appendSignature, type SignedRequest, signRequest } from "@fora-protocol/sdk-l1/core/sign-request";
 import type { OutboundInit, OutboundSend } from "@fora-protocol/sdk-l1/core/signing-transport";
+import { type MultisigVerifyHeaders, verifyMultisigRequestServer } from "../../core/verify-multisig-request.ts";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../../core/verify-request.ts";
 import { wbaDirectoryURL } from "../../resolvers/edge.ts";
 import { type VerifyDeps, type VerifyResult, verifyEd25519SignedUrl } from "../../src/verify.ts";
 import { SignatureAgentHeader } from "../../src/wire.ts";
-import { importVerifyKey } from "./keys.ts";
+import type { NewClock } from "./clocks.ts";
+import { b64urlToBytes, hexToBytes } from "./keys.ts";
 
 /** A resolver that finds a key only under the directory it was registered in, and
  * records every (directory, keyid) it was asked for. */
@@ -37,16 +39,21 @@ export function keyidResolver(keys: Record<string, Uint8Array<ArrayBuffer>>): Re
 	};
 }
 
-/** A replay store over one in-memory set; the SDK ships none. */
-export function memoryReplayStore(): ReplayStore {
+/** A replay store over one in-memory set; the SDK ships none. It also records the time each
+ * nonce was asked to be kept (`kept`, in seconds), for a test of how long the SDK says a store
+ * must hold one. */
+export function memoryReplayStore(): ReplayStore & { kept: Map<string, number> } {
 	const seen = new Set<string>();
+	const kept = new Map<string, number>();
 	return {
+		kept,
 		async seenNonce(nonce) {
 			return seen.has(nonce);
 		},
-		async seenOrAdd(nonce) {
+		async seenOrAdd(nonce, ttlSeconds) {
 			if (seen.has(nonce)) return true;
 			seen.add(nonce);
+			kept.set(nonce, ttlSeconds);
 			return false;
 		},
 	};
@@ -173,9 +180,9 @@ export const SIGNATURE_AGENT_EMITTED = SignatureAgentHeader.toLowerCase();
 
 /** A signed-URL key resolver that records every kid it was asked for, then returns what
  * `answer` returns for it, or rejects with what `answer` throws. */
-export function recordingKeyResolver<K>(answer: (kid: string | undefined) => K | undefined): {
+export function recordingKeyResolver(answer: (kid: string | undefined) => Uint8Array<ArrayBuffer> | undefined): {
 	asked: Array<string | undefined>;
-	resolveKey: VerifyDeps<K>["resolveKey"];
+	resolveKey: VerifyDeps["resolveKey"];
 } {
 	const asked: Array<string | undefined> = [];
 	return {
@@ -188,7 +195,7 @@ export function recordingKeyResolver<K>(answer: (kid: string | undefined) => K |
 }
 
 /** The verify deps at `nowMs` whose resolver answers `key` for `kid` alone. */
-export function signedUrlDepsUnder(kid: string, key: CryptoKey, nowMs: number): VerifyDeps<CryptoKey> {
+export function signedUrlDepsUnder(kid: string, key: Uint8Array<ArrayBuffer>, nowMs: number): VerifyDeps {
 	return { now: fixedClock(nowMs), resolveKey: async (asked) => (asked === kid ? key : undefined) };
 }
 
@@ -196,7 +203,7 @@ export function signedUrlDepsUnder(kid: string, key: CryptoKey, nowMs: number): 
 export function verifySignedUrlUnder(
 	signedUrl: string,
 	kid: string,
-	key: CryptoKey,
+	key: Uint8Array<ArrayBuffer>,
 	nowMs: number,
 ): Promise<VerifyResult> {
 	return verifyEd25519SignedUrl(signedUrl, signedUrlDepsUnder(kid, key, nowMs));
@@ -208,7 +215,7 @@ export async function verifySignedUrlRow(
 	row: { signed_url: string; pub_b64url: string; kid: string },
 	nowMs: number,
 ): Promise<VerifyResult> {
-	return verifySignedUrlUnder(row.signed_url, row.kid, await importVerifyKey(row.pub_b64url), nowMs);
+	return verifySignedUrlUnder(row.signed_url, row.kid, b64urlToBytes(row.pub_b64url), nowMs);
 }
 
 /** keyDirectoryOf is the key directory URL an accepted verdict names, computed from its
@@ -217,4 +224,110 @@ export async function verifySignedUrlRow(
  * verdict. */
 export function keyDirectoryOf(verdict: { signatureAgent?: string }): string {
 	return wbaDirectoryURL("https", new URL(verdict.signatureAgent ?? "").host);
+}
+
+/** A row of sign-request-vectors.json: a request, the signer that signed it, and what it signed and sent. */
+export type SignRequestVector = {
+	name: string;
+	method: string;
+	url: string;
+	body_hex: string;
+	authorization: string;
+	/** The key-directory ORIGIN the signer was given; the header it emits is in `emitted_headers`. */
+	signature_agent: string;
+	append_only?: boolean;
+	keyid: string;
+	created: number;
+	expires: number;
+	/** The RFC 9421 nonce the oracle signed with; absent when it signed without one. */
+	nonce?: string;
+	signer_seed_hex: string;
+	pubkey_b64url: string;
+	content_digest: string;
+	signature_base: string;
+	signature_input: string;
+	signature: string;
+	/** What the SIGNER puts on a bare request: what is SENT, as against every other field, which
+	 * records what was SIGNED. A LIST per name because that is what the verifier reads: it joins
+	 * repeated values with ", " before rebuilding the base. */
+	emitted_headers: Record<string, string[]>;
+};
+
+/** What the L1 signer signs for the request `v` describes, under `nonce` (the vector's own by
+ * default). An append-only vector goes through the appender on an unsigned request, which must
+ * equal signRequest. */
+export function signVector(
+	priv: CryptoKey,
+	v: SignRequestVector,
+	nonce: string = v.nonce ?? "",
+): Promise<SignedRequest> {
+	const opts = {
+		method: v.method,
+		url: v.url,
+		body: hexToBytes(v.body_hex),
+		authorization: v.authorization,
+		signatureAgent: v.signature_agent,
+		keyid: v.keyid,
+		created: v.created,
+		expires: v.expires,
+		nonce,
+	};
+	return v.append_only === true
+		? appendSignature(priv, { signatureInput: "", signature: "" }, opts)
+		: signRequest(priv, opts);
+}
+
+/** A resolver that publishes each hop of a multi-signature row under the directory it names. */
+export const hopResolver = (hops: MultisigHop[]) =>
+	directoryResolver(hops.map((h) => ({ directory: h.directory, keyid: h.keyid, pub: b64urlToBytes(h.pubkey_b64url) })));
+
+/** What a test sets on the multi-signature verifier beside the row: the budget, the lifetime
+ * bound and the store. */
+export interface VerifyChainOptions {
+	maxSignatures?: number | undefined;
+	maxSignatureAge?: number | undefined;
+	replayStore?: ReplayStore;
+}
+
+/** The multi-signature face's verdict on the row `v`, at the middle of its window, with a store of its
+ * own and the row's budget unless `options` say otherwise. */
+export function verifyChain(
+	v: MultisigChainVector,
+	clock: NewClock,
+	headers: MultisigVerifyHeaders = headersFor(v),
+	options: VerifyChainOptions = {},
+) {
+	return verifyMultisigRequestServer({
+		method: v.method,
+		url: v.url,
+		body: hexToBytes(v.body_hex),
+		headers,
+		resolve: hopResolver(v.hops),
+		replayStore: memoryReplayStore(),
+		now: clock(Math.floor((v.created + v.expires) / 2) * 1000).unix,
+		maxSignatures: v.max_signatures,
+		...options,
+	});
+}
+
+/** A resolver that serves the key a verify row names for the keyid it names, recording every keyid asked for. */
+export function resolverForRow(v: VerifyRequestRow): RequestKeyResolver & { calls: string[] } {
+	const keys: Record<string, Uint8Array<ArrayBuffer>> = {};
+	if (v.resolver_pubkey_b64url) keys[v.resolver_keyid ?? v.keyid] = b64urlToBytes(v.resolver_pubkey_b64url);
+	return keyidResolver(keys);
+}
+
+/** The request a verify row describes, as the single-signature face takes it: its request line, body and
+ * headers, the key its row serves, `replayStore`, and `now`, a clock of epoch seconds (the row's own
+ * instant is `v.now`). */
+export function requestOfRow(v: VerifyRequestRow, replayStore: ReplayStore, now: () => number) {
+	return {
+		method: v.method,
+		url: v.url,
+		body: hexToBytes(v.body_hex),
+		headers: headersFor(v),
+		resolve: resolverForRow(v),
+		replayStore,
+		now,
+	};
 }

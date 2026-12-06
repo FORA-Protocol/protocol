@@ -31,14 +31,13 @@
 import { describe } from "vitest";
 import { signInbound } from "../core/sign.ts";
 import { signRequest } from "../core/sign-request.ts";
-import { ed25519Verify, verifyRequestServer } from "../core/verify-request.ts";
+import { verifyRequestServer } from "../core/verify-request.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
-import { importVerifyKey } from "./harness/keys.ts";
-import { headersFor, signedUrlDepsUnder, verifySignedUrlUnder } from "./harness/requests.ts";
+import { headersFor, memoryReplayStore, signedUrlDepsUnder, verifySignedUrlUnder } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
-import { present, viewAs } from "./harness/view.ts";
+import { viewAs } from "./harness/view.ts";
 
 // A "tricky" URL whose WHATWG-normalized form differs from its verbatim bytes:
 // mixed-case host, explicit default :443, and a %20 in the path. If the SDK ever
@@ -66,7 +65,7 @@ class FastlyLikeUrl {
 describe("signed-URL verify accepts a Fastly-like URL-like object (verbatim bytes preserved)", () => {
 	test("URL-object input reaches the SAME verdict as the string input", async ({ agent }) => {
 		const priv = agent.signer.privKey;
-		const pub = await importVerifyKey(agent.keys.pub);
+		const pub = agent.keys.pub;
 		const signed = await signEd25519SignedUrl(TRICKY_PREFIX, { kid: "k1", agentId: "", expUnix: NOW_SEC + 300 }, priv);
 		const stringResult = await verifySignedUrlUnder(signed, "k1", pub, NOW_SEC * 1000);
 		expect(stringResult.valid).toBe(true);
@@ -88,25 +87,11 @@ describe("delivery-proof verify accepts a Fastly-like URL-like object (verbatim 
 			await signInbound(kp, url, { signatureAgent: agent.directoryUrl, now: clock(NOW_MS).now, ttlSec: 300 })
 		).headers;
 
-		// A capturing primitive records the exact signature-base bytes the verifier
-		// reconstructs, so we can assert byte-identity between the string and object
-		// shapes rather than merely comparing the boolean verdict.
-		const captured: Uint8Array[] = [];
-		const capturingVerify = async (
-			pub: Uint8Array<ArrayBuffer>,
-			s: Uint8Array<ArrayBuffer>,
-			msg: Uint8Array<ArrayBuffer>,
-		): Promise<boolean> => {
-			captured.push(msg);
-			return ed25519Verify(pub, s, msg);
-		};
-
 		const base_input = {
 			method: "GET",
 			headers,
 			agentId,
 			now: clock(NOW_MS).now,
-			verifyEd25519: capturingVerify,
 		};
 
 		const stringResult = await verifyAgentBinding({ ...base_input, url });
@@ -118,12 +103,10 @@ describe("delivery-proof verify accepts a Fastly-like URL-like object (verbatim 
 		});
 		expect(objectResult.ok).toBe(true);
 
-		// Both faces reconstructed the SAME @target-uri bytes. On a revert of the pop
-		// boundary coercion, the object shape's template-literal @target-uri diverges.
-		expect(captured).toHaveLength(2);
-		expect(Array.from(present(captured[1], "the second message"))).toEqual(
-			Array.from(present(captured[0], "the first message")),
-		);
+		// Both shapes reconstructed the SAME @target-uri bytes: the proof is a signature over the
+		// string shape's base, so the object shape verifies only if its base is byte-identical. On a
+		// revert of the pop boundary coercion, the object shape's template-literal @target-uri diverges.
+		expect(objectResult).toEqual(stringResult);
 	});
 });
 
@@ -180,12 +163,14 @@ describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => 
 			now: clock(NOW_MS).unix,
 		};
 
-		const stringVerdict = await verifyRequestServer({ ...base, url });
+		// A store of its own per verification: the two spellings of the URL are one request.
+		const stringVerdict = await verifyRequestServer({ ...base, url, replayStore: memoryReplayStore() });
 		expect(stringVerdict.valid).toBe(true);
 
 		const objectVerdict = await verifyRequestServer({
 			...base,
 			url: viewAs<string>(new FastlyLikeUrl(url)),
+			replayStore: memoryReplayStore(),
 		});
 		expect(objectVerdict).toEqual(stringVerdict);
 		expect(objectVerdict.valid).toBe(true);

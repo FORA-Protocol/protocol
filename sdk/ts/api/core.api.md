@@ -8,7 +8,7 @@
 export function canonicalOfferPayload(offer: Record<string, unknown>): Uint8Array<ArrayBuffer>;
 
 // @public
-export function createVerifier(mode: Mode, opts: VerifierOptions): Verifier;
+export function createVerifier(opts: VerifierOptions): Verifier;
 
 // @public
 export interface DiscoveryResult {
@@ -19,13 +19,7 @@ export interface DiscoveryResult {
 }
 
 // @public
-export type Ed25519Verify = (publicKey: Uint8Array<ArrayBuffer>, signature: Uint8Array<ArrayBuffer>, message: Uint8Array<ArrayBuffer>) => Promise<boolean>;
-
-// @public
 export function isVerifiedOffer(value: unknown): value is VerifiedOffer;
-
-// @public (undocumented)
-export type Mode = "strict" | "off";
 
 // @public (undocumented)
 export const OFFER_SIGNATURE_ALGORITHM = "EdDSA";
@@ -56,7 +50,6 @@ export interface RejectedOffer {
     // (undocumented)
     readonly reason: string;
     readonly token: string;
-    unsafe(): VerifiedOffer;
 }
 
 // @public
@@ -83,7 +76,7 @@ export function verifiedOffers(result: DiscoveryResult): VerifiedOffer[];
 
 // @public
 export class Verifier {
-    constructor(mode: Mode, resolver: OfferKeyResolver, now: () => number, verifyEd25519: Ed25519Verify);
+    constructor(resolver: OfferKeyResolver, now: () => number);
     sort(offers: unknown[]): Promise<Result>;
     sortGroups(groups: readonly unknown[]): Promise<OfferGroupResult[]>;
 }
@@ -94,8 +87,6 @@ export interface VerifierOptions {
     now: () => number;
     // (undocumented)
     resolve: (exchange: string) => Promise<Uint8Array<ArrayBuffer> | undefined>;
-    // (undocumented)
-    verifyEd25519?: Ed25519Verify;
 }
 
 // (No @packageDocumentation comment for this package)

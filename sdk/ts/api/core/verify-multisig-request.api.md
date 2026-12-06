@@ -11,7 +11,7 @@ export function enforceEarlierCoverage(sigs: readonly ParsedSignature[]): boolea
 export type MultisigKeyResolver = RequestKeyResolver;
 
 // @public
-export type MultisigRejectReason = "signature" | "broken_chain" | "hop_budget";
+export type MultisigRejectReason = "signature" | "broken_chain" | "hop_budget" | "replay";
 
 // @public
 export type MultisigVerifyHeaders = VerifyRequestHeaders;
@@ -57,11 +57,12 @@ export interface VerifyMultisigRequestInput {
     body: Uint8Array<ArrayBuffer>;
     // (undocumented)
     headers: MultisigVerifyHeaders;
-    maxSignatureAge?: number;
-    maxSignatures?: number;
+    maxSignatureAge?: number | undefined;
+    maxSignatures?: number | undefined;
     // (undocumented)
     method: string;
     now: () => number;
+    replayStore: ReplayStore;
     // (undocumented)
     resolve: MultisigKeyResolver;
     // (undocumented)
