@@ -60,26 +60,31 @@ interface ResolverDefaultVector {
 const CORPUS = vectorsFile as { license_digest: string; resolver_defaults: ResolverDefaultVector[] };
 const VECTORS = CORPUS.resolver_defaults;
 
-/** The faces that read a URL given whole, called on `base`, which is scheme://host, as a
- * caller injecting nothing. The faces that build their URL from a host are the harness's
- * HOST_FACES; they read over https and are not given the scheme, which is
- * deprecated-option-vectors.json's subject. */
-const URL_FACES: Record<string, (base: string) => Promise<unknown>> = {
-	wellknown_key_resolver: (base) => createWellKnownKeyResolver(`${base}/.well-known/fora.json`).resolve("ex.v1"),
-	revocation_list_reader: (base) => readRevocationList(`${base}/revocation`),
-	license_document_reader: (base) => readLicenseDocument({ uri: `${base}/license`, uri_digest: CORPUS.license_digest }),
-	wba_key_resolver: (base) => createWBAKeyResolver().resolve("ex.v1", base),
+/** The faces that read a URL given whole, called on `base`, which is scheme://host, with the
+ * `fetch` a row injects (undefined for the face's own default transport). The faces that
+ * build their URL from a host are the harness's HOST_FACES; they read over https. */
+const URL_FACES: Record<string, (base: string, fetch: FetchLike | undefined) => Promise<unknown>> = {
+	wellknown_key_resolver: (base, fetch) =>
+		createWellKnownKeyResolver(`${base}/.well-known/fora.json`, fetch === undefined ? {} : { fetch }).resolve("ex.v1"),
+	revocation_list_reader: (base, fetch) =>
+		readRevocationList(`${base}/revocation`, fetch === undefined ? {} : { fetch }),
+	license_document_reader: (base, fetch) =>
+		readLicenseDocument(
+			{ uri: `${base}/license`, uri_digest: CORPUS.license_digest },
+			fetch === undefined ? {} : { fetch },
+		),
+	wba_key_resolver: (base, fetch) =>
+		createWBAKeyResolver(fetch === undefined ? {} : { fetch }).resolve("ex.v1", base),
 };
 
 /** Run one face against `scheme://host` as a caller would: with its own default transport,
- * or with `fetch` injected. Only a host face takes an injected transport here. */
+ * or with `fetch` injected. */
 function exercise(face: string, scheme: string, host: string, fetch: FetchLike | undefined): Promise<unknown> {
 	const hostFace = HOST_FACES[face];
 	if (hostFace !== undefined) return hostFace(host, fetch === undefined ? {} : { fetch });
 	const urlFace = URL_FACES[face];
 	if (urlFace === undefined) throw new Error(`unknown face ${face}`);
-	if (fetch !== undefined) throw new Error(`${face} takes no injected transport in this replay`);
-	return urlFace(`${scheme}://${host}`);
+	return urlFace(`${scheme}://${host}`, fetch);
 }
 
 /** Whether the row's target is this run's loopback address: a default that refuses the address is

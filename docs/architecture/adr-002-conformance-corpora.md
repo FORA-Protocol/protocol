@@ -122,9 +122,7 @@ its own conventions:
    fetch a directory, so a refusal at fetch time reports no token there. Their
    replay of such a refused row asserts what the contract reports: nothing was
    dialled, and the fetch answered `None` or `undefined`. Go's replay compares the
-   token. The row is met, not an expected failure. A refused deprecated option is
-   not a failure of a fetch: those two SDKs refuse it with its token when the fetch
-   is built, and their replays compare it. No other face contains a refusal. A function
+   token. The row is met, not an expected failure. No other face contains a refusal. A function
    that refuses with an error reports the token through one public refusal type,
    under one name: `helpers.RefusalError` with a `Reason` field in Go,
    `fora_sdk.RefusalError` with a `reason` attribute in Python, and `RefusalError`

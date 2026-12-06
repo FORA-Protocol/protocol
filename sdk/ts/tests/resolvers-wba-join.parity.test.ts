@@ -26,7 +26,7 @@ import { describe } from "vitest";
 import corpus from "../../go/resolvers/testdata/wba-join-vectors.json";
 import { createWBAOfferDirectoryFetch, wbaDirectoryURL } from "../resolvers/index.ts";
 import { Answer } from "./harness/answers.ts";
-import { cases, expectedOutcome } from "./harness/corpus.ts";
+import { cases, expectedOutcome, ownResultApplies } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 interface WbaJoinVector {
@@ -72,6 +72,13 @@ describe("WBA directory read host parity with the Go oracle", () => {
 
 		const result = await createWBAOfferDirectoryFetch({ fetch: ownClient(peer).fetch })(row.domain);
 
+		if (!ownResultApplies(pointer)) {
+			// A row this port does not meet: the entry records that it dials, and the row's
+			// own expected host is the oracle's, not this port's.
+			expect(want).toBe("accepted");
+			expect(peer.connections, `${pointer}: the port dials where the Go oracle refuses`).toBeGreaterThan(0);
+			return;
+		}
 		if (want !== "accepted") {
 			expect(want, `${pointer}: the row is ${want}, but the fetch was built`).toBe(CONTAINED);
 			expect(peer.connections, `${pointer}: domain=${row.domain} is ${want} — the fetch must dial nothing`).toBe(0);

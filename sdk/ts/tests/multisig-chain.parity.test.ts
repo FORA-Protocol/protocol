@@ -158,6 +158,11 @@ function coverageAndVerdicts(): void {
 			`${v.name} verifies and returns the Go-emitted keyids and directories`,
 			async (observe, { clock }) => {
 				const verdict = await verify(v, clock);
+				const pointer = `multisig-chain#${v.name}`;
+				if (!ownResultApplies(pointer)) {
+					expect(corpusOutcome(verdict.valid, verdict.reason)).toBe(expectedOutcome(pointer, v.outcome ?? ""));
+					return;
+				}
 				reportVerdict(v, verdict, observe);
 				expect(verdict.valid, `${v.name}: ${verdict.reason}`).toBe(true);
 				expect(verdict.keyids).toEqual(v.expected_keyids);
