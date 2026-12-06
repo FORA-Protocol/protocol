@@ -26,7 +26,8 @@ import (
 
 // endpointVetVector is one Vet case: the host that SERVED the manifest, the
 // endpoint that manifest advertised, and whether the rule refuses to hand it
-// back, as the outcome: "accepted", or "refused:endpoint_refused". It carries no reason string on purpose — the three languages phrase
+// back, as the outcome: "accepted", or "refused:endpoint_refused". It carries no reason
+// string on purpose — the three languages phrase
 // their errors in their own vocabularies, and pinning prose would make the corpus
 // a translation test instead of a rule test.
 type endpointVetVector struct {

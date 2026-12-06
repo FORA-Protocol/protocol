@@ -160,24 +160,31 @@ func TestLicenseTermCorpus_Validate(t *testing.T) {
 		if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
 			t.Errorf("%s: outcome = %s, want %s", v.Name, got, v.Outcome)
 		}
-		if v.Finding == nil {
-			if err != nil {
-				t.Errorf("%s: unexpected violation %v", v.Name, err)
-			}
-		} else {
-			var rv *helpers.RuleViolation
-			if !errors.As(err, &rv) {
-				t.Errorf("%s: want violation %+v, got err=%v", v.Name, *v.Finding, err)
-				continue
-			}
-			got := corpusFinding{Rule: rv.Rule, Path: rv.Path, Token: rv.Token, Message: rv.Message}
-			if got != *v.Finding {
-				t.Errorf("%s: violation = %+v, want %+v", v.Name, got, *v.Finding)
-			}
-		}
+		assertTermFinding(t, v.Name, v.Finding, err)
 		if got := findingsOf(warnings); !sameFindings(got, v.Warnings) {
 			t.Errorf("%s: warnings = %+v, want %+v", v.Name, got, v.Warnings)
 		}
+	}
+}
+
+// assertTermFinding holds the violation err carries to the finding the row records, and no
+// violation to none.
+func assertTermFinding(t *testing.T, name string, want *corpusFinding, err error) {
+	t.Helper()
+	if want == nil {
+		if err != nil {
+			t.Errorf("%s: unexpected violation %v", name, err)
+		}
+		return
+	}
+	var rv *helpers.RuleViolation
+	if !errors.As(err, &rv) {
+		t.Errorf("%s: want violation %+v, got err=%v", name, *want, err)
+		return
+	}
+	got := corpusFinding{Rule: rv.Rule, Path: rv.Path, Token: rv.Token, Message: rv.Message}
+	if got != *want {
+		t.Errorf("%s: violation = %+v, want %+v", name, got, *want)
 	}
 }
 

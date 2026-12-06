@@ -358,16 +358,19 @@ func malformedExchangeHintRows() []discoveryHintParseVector {
 	}
 }
 
-func buildDiscoveryHintReconcileVectors(t *testing.T) []discoveryHintReconcileVector {
-	t.Helper()
+// discoveryHintReconcileRow is a reconcile case before its outcome is derived.
+type discoveryHintReconcileRow struct {
+	name    string
+	status  int
+	headers [][2]string
+	listed  []string
+	want    HintAgreement
+}
+
+// discoveryHintReconcileRows are the cases the reconcile corpus records.
+func discoveryHintReconcileRows() []discoveryHintReconcileRow {
 	both := [][2]string{cr(hintManifestURL), ex(hintExchange)}
-	rows := []struct {
-		name    string
-		status  int
-		headers [][2]string
-		listed  []string
-		want    HintAgreement
-	}{
+	return []discoveryHintReconcileRow{
 		{"listed", 403, both, []string{hintExchange}, HintListed},
 		{"listed_among_several", 403, both, []string{"other-exchange.example", hintExchange}, HintListed},
 		{
@@ -430,6 +433,11 @@ func buildDiscoveryHintReconcileVectors(t *testing.T) []discoveryHintReconcileVe
 		},
 		{"no_exchange_not_a_403", 200, both, []string{hintExchange}, HintNoExchange},
 	}
+}
+
+func buildDiscoveryHintReconcileVectors(t *testing.T) []discoveryHintReconcileVector {
+	t.Helper()
+	rows := discoveryHintReconcileRows()
 	out := make([]discoveryHintReconcileVector, 0, len(rows))
 	for _, r := range rows {
 		got := ReconcileDiscoveryHint(ParseDiscoveryHint(r.status, headerOf(r.headers)), r.listed)
