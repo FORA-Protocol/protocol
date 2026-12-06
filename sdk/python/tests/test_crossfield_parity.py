@@ -32,7 +32,7 @@ from typing import Any
 import pydantic
 import pytest
 import wire.models as _wire
-from harness.corpus import CONFORMANCE_CORPUS, load_rows
+from harness.corpus import ACCEPTED, CONFORMANCE_CORPUS, load_rows, refusal_outcome
 from harness.exchange import EXCHANGE_HOST
 from harness.verbs import TERMS_DIGEST
 
@@ -42,7 +42,7 @@ from vocab.functiontokens import AI_INPUT, AI_TRAIN
 
 # RED: sdk/python/fora_sdk/crossfield.py (exposing cross_field_rule_ids) does not
 # exist yet (TDD red).
-from fora_sdk import cross_field_rule_ids
+from fora_sdk import RefusalError, check_cross_field, cross_field_rule_ids
 from fora_sdk import crossfield as _cf
 from fora_sdk.wire import ProtocolVersion, WellKnownManifestVersion
 
@@ -70,7 +70,12 @@ def test_crossfield_corpus_shape() -> None:
 
 @pytest.mark.parametrize("case", _CASES, ids=[c["id"] for c in _CASES])
 def test_crossfield_mutant_rejected_with_matching_rule_ids(case: dict[str, Any]) -> None:
-    assert case["valid"] is False, f"corpus case {case['id']} must be invalid"
+    assert case["outcome"] != ACCEPTED, f"corpus case {case['id']} must be invalid"
+
+    # The public face refuses with the row's token.
+    with pytest.raises(RefusalError) as caught:
+        check_cross_field(str(case["message"]), case["json"])
+    assert refusal_outcome(caught.value) == case["outcome"]
 
     got = cross_field_rule_ids(str(case["message"]), case["json"])
 
@@ -354,7 +359,7 @@ def test_the_composed_model_actually_refuses_a_corpus_mutant() -> None:
 
     checked = 0
     for case in _CASES:
-        if case["valid"]:
+        if case["outcome"] == ACCEPTED:
             continue
         model = getattr(_cf, f"{case['message']}CrossField", None)
         assert model is not None, f"no composed model for {case['message']}"

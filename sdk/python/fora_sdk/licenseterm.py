@@ -24,14 +24,32 @@ from __future__ import annotations
 
 import copy
 import string
-from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import ValidationError
 from vocab import functiontokens, geographytokens, pricingunits, quotametrics, usertypes
 from wire.models import ResourceEntry
 
+from ._licenseterm_verdicts import EntryVerdict, RuleViolation, RuleWarning, TermVerdict
 from .crossfield import cross_field_rule_ids
+
+__all__ = [
+    "RULE_OBLIGATION_OTHER_REQUIRES_DETAIL",
+    "RULE_PRICING_UNIT_REGISTERED",
+    "RULE_QUOTA_METRIC_REGISTERED",
+    "RULE_RESTRICTION_CANONICAL_DISJOINT",
+    "RULE_RESTRICTION_TOKENS_REGISTERED",
+    "EntryVerdict",
+    "RuleViolation",
+    "RuleWarning",
+    "TermVerdict",
+    "canonical_restriction_token",
+    "known_restriction_token",
+    "normalize_license_term",
+    "normalize_resource_entry",
+    "validate_license_term",
+    "validate_resource_entry",
+]
 
 #: Rejects a bare (non-namespaced) Pricing.unit that is not a registered metering token.
 RULE_PRICING_UNIT_REGISTERED = "pricing.unit.registered"
@@ -57,70 +75,6 @@ _OBLIGATION_KIND_OTHER = "OBLIGATION_KIND_OTHER"
 _JSON_WHITESPACE = " \t\n\r"
 _ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 _ASCII_UPPER = str.maketrans(string.ascii_lowercase, string.ascii_uppercase)
-
-
-@dataclass(frozen=True)
-class RuleViolation:
-    """One reason an entry or a term would be refused.
-
-    ``rule`` is the rule id (an ingest-tier id above, a cross-field CEL id, or
-    ``field.<pydantic error type>`` for a field-level refusal — the field-level ids
-    are language-local); ``path`` is the snake_case proto-JSON field path relative
-    to the checked message; ``token`` is the offending value when the rule is about
-    one token, else ``""``.
-    """
-
-    rule: str
-    path: str
-    token: str
-    message: str
-
-
-@dataclass(frozen=True)
-class RuleWarning:
-    """One non-fatal finding; ``message`` is the exact wire string of the warning."""
-
-    rule: str
-    path: str
-    token: str
-    message: str
-
-
-@dataclass(frozen=True)
-class TermVerdict:
-    """What :func:`validate_license_term` reports for one term.
-
-    Every check but the disjointness one reads the term as already canonical; that one
-    folds what it compares, so it is correct on a term as authored too.
-    """
-
-    violation: RuleViolation | None
-    warnings: list[RuleWarning] = field(default_factory=list)
-
-    @property
-    def reason(self) -> str:
-        """The reason token of the verdict: ``rule_violation`` when the term carries a
-        violation, ``""`` when it does not."""
-        return "rule_violation" if self.violation is not None else ""
-
-
-@dataclass(frozen=True)
-class EntryVerdict:
-    """What :func:`validate_resource_entry` reports: both tiers, wire tier first."""
-
-    violations: list[RuleViolation] = field(default_factory=list)
-    warnings: list[RuleWarning] = field(default_factory=list)
-
-    @property
-    def ok(self) -> bool:
-        """True when the entry carries no violation. Warnings do not fail it."""
-        return not self.violations
-
-    @property
-    def reason(self) -> str:
-        """The reason token of the verdict: ``rule_violation`` when the entry carries a
-        violation, ``""`` when it carries none."""
-        return "" if self.ok else "rule_violation"
 
 
 def _as_obj(v: Any) -> dict[str, Any] | None:

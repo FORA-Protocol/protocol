@@ -21,15 +21,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.answers import Answer
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_RESOLVERS_TESTDATA, load_json, refusal_outcome
 
 from fora_sdk.resolvers._fetch import fetch_document
-from fora_sdk.resolvers.errors import (
-    DirectoryUnavailableError,
-    DocumentNotFoundError,
-    RedirectRefusedError,
-    UnknownKeyError,
-)
+from fora_sdk.resolvers.errors import DirectoryUnavailableError, UnknownKeyError
 
 if TYPE_CHECKING:
     from harness.clients import ClientFactory
@@ -61,23 +56,16 @@ def test_document_fetch_vector(
     vector: dict[str, Any], peer: Peer, own_client: ClientFactory
 ) -> None:
     failure = _read(vector, peer, own_client)
-    if vector["verdict"] == "ok":
-        assert failure is None, f"the read failed for a vector recorded as ok: {failure!r}"
+    if vector["outcome"] == ACCEPTED:
+        assert failure is None, f"the read failed for a vector recorded as accepted: {failure!r}"
         return
     assert failure is not None, "the read succeeded for a vector recorded as a failure"
     assert not isinstance(failure, UnknownKeyError)
-    # Specific before generic: both subclasses are DirectoryUnavailableError too.
-    if isinstance(failure, RedirectRefusedError):
-        got = "redirect_refused"
-    elif isinstance(failure, DocumentNotFoundError):
-        got = "not_found"
-    else:
-        got = "unavailable"
-    assert got == vector["verdict"], f"{failure!r}"
+    assert refusal_outcome(failure) == vector["outcome"], f"{failure!r}"
     if vector["location"]:
         assert vector["location"] not in str(failure), "the failure carries the Location"
 
 
 def test_the_corpus_has_a_control_for_each_read() -> None:
-    reads = {v["read"] for v in _VECTORS if v["verdict"] == "ok"}
+    reads = {v["read"] for v in _VECTORS if v["outcome"] == ACCEPTED}
     assert reads == {"key_directory", "document"}, reads

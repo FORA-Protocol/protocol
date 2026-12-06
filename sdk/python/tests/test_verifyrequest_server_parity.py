@@ -33,7 +33,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json, load_vectors, row_named
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, load_vectors, row_named, row_refusal
 from harness.replay import (
     MemoryReplayStore,
     RecordingResolver,
@@ -186,7 +186,7 @@ def test_negative_vector_rejected_with_correct_reason(vector: dict[str, Any]) ->
 
     verdict = _verify()
     assert verdict.valid is False
-    assert verdict.reason == str(vector["expected_reason"])
+    assert verdict.reason == row_refusal(vector)
     # The Accept-Signature answer: the oracle's value for the refusals the profile answers
     # that way, none for every other.
     assert verdict.accept_signature == (vector.get("expected_accept_signature") or None)
@@ -198,7 +198,7 @@ def test_accept_vector_verifies_and_names_the_directory(vector: dict[str, Any]) 
     # signature, a member key that differs from the label, type=directory as a String
     # and as a Token, no nonce, a nonce of another length, other members beside the
     # signer's. Each verifies, and the key is resolved in the directory the oracle names.
-    assert vector["expected_reason"] == ""
+    assert vector["outcome"] == ACCEPTED
     resolver = vector_resolver(vector)
     verdict = verify_request_server(
         HttpRequest(
@@ -223,7 +223,7 @@ def test_replay_uses_the_injected_store_only() -> None:
     # passes and mutates OUR store; the second trips OUR store's `seen`. Assert the
     # store actually recorded the nonce (state lives here, not in the SDK).
     replay = row_named(_NEG_VECTORS, "neg_replay")
-    assert replay["expected_reason"] == "replay"
+    assert row_refusal(replay) == "replay"
 
     store = MemoryReplayStore()
 

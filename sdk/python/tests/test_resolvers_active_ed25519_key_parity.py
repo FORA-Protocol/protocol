@@ -79,11 +79,8 @@ def test_active_key_matches_go_oracle(vec: dict[str, Any]) -> None:
         assert result == active_ed25519_key(directory, _NOW, **kwargs)
         assert with_expiry == active_ed25519_key_with_expiry(directory, _NOW, **kwargs)
 
-    # The rows added for WG-01 also state their decision as ``outcome``, "accepted" for a
-    # selected key; the list's older rows move to that column with the whole list.
-    if "outcome" in vec:
-        assert row_refusal(vec) == ""
-        assert result is not None
+    # A selection answers which key, and none at all is an answer: every row is accepted.
+    assert row_refusal(vec) == ""
     if vec["expected_index"] == -1:
         assert result is None
         assert with_expiry is None

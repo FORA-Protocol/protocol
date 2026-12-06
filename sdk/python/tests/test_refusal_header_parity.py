@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from harness.answers import Answer
 from harness.clients import discover_query
-from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.corpus import GO_CONNECT_TESTDATA, load_json, outcome_of
 
 from fora_sdk import parse_discovery_hint
 from fora_sdk.client import CallError
@@ -50,6 +50,7 @@ def test_a_failure_carries_what_the_corpus_records(
     face: Face, peer: Peer, client: ClientFactory, row: dict[str, Any]
 ) -> None:
     failure = _failure(face, peer, client, row)
+    assert outcome_of(False, failure.reason_of()) == row["outcome"]
 
     if not row["carried"]:
         # The whole set, not only the row's names: a failure that carries nothing carries

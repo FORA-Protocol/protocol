@@ -22,7 +22,7 @@ import base64
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import ACCEPTED, GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, outcome_of
 from harness.exchange import EXCHANGE_HOST, offer_verifier
 
 from fora_sdk._wire_names import snake_from_json_name
@@ -35,11 +35,14 @@ _DOC = load_json(GO_TESTDATA / "wire-names-vectors.json")
 _SNAKE: list[dict[str, Any]] = _DOC["snake_from_json_name"]
 _HEX: list[dict[str, Any]] = _DOC["hex_decode"]
 
+#: What a rejected offer reports when the decode of its signature refused the value.
+_HEX_REFUSAL = "bad_signature_hex"
+
 
 def test_the_vector_sets_assert_both_outcomes() -> None:
     assert _SNAKE and _HEX
-    assert any(not v["ok"] for v in _HEX), "no refused hex vector"
-    assert any(v["ok"] for v in _HEX), "no accepted hex vector"
+    assert any(v["outcome"] != ACCEPTED for v in _HEX), "no refused hex vector"
+    assert any(v["outcome"] == ACCEPTED for v in _HEX), "no accepted hex vector"
 
 
 @pytest.mark.parametrize("vector", _SNAKE, ids=[v["name"] for v in _SNAKE])
@@ -50,11 +53,11 @@ def test_snake_from_json_name(vector: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("vector", _HEX, ids=[v["name"] for v in _HEX])
 def test_hex_decode(vector: dict[str, Any]) -> None:
-    """Driven through the Verifier, whose REJECTION REASON separates the two outcomes.
+    """Driven through the Verifier, whose REJECTION TOKEN separates the two outcomes.
 
-    ``"offer signature is not valid hex"`` means the decode refused the value; ``"offer
-    signature invalid"`` means it decoded and did not match. Both languages already word it
-    that way, so the corpus is asserted through a public face and nothing new is exported.
+    ``bad_signature_hex`` means the decode refused the value; any other token
+    (``offer_signature_invalid``) means it decoded and did not match, which is the row's
+    ``accepted``. The corpus is asserted through a public face and nothing new is exported.
 
     Asserting only that verification failed would assert nothing: it fails for every vector
     either way, which is how the TypeScript half of this replay stayed green while its
@@ -70,11 +73,10 @@ def test_hex_decode(vector: dict[str, Any]) -> None:
         ]
     )
     assert not result.verified
-    reason = result.rejected[0].reason
-    refused_the_decode = "not valid hex" in reason
-    assert refused_the_decode is (not vector["ok"]), (
-        f"{vector['name']}: oracle says decodes={vector['ok']}, "
-        f"this reader says decodes={not refused_the_decode} ({reason})"
+    rejection = result.rejected[0]
+    decoded = rejection.token != _HEX_REFUSAL
+    assert outcome_of(decoded, rejection.token) == vector["outcome"], (
+        f"{vector['name']}: {rejection.reason}"
     )
 
 

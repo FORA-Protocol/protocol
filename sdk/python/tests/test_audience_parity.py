@@ -9,10 +9,10 @@ rule ITSELF (pattern + length bound) beside the case lists, so this suite assert
 the constants too: a port that quietly kept its own copy of the pattern would
 otherwise pass every case that copy happens to agree on.
 
-The identity fault is a RAISE here and a (verdict, error) pair in Go, so the
-vectors carry ``identity_error`` alongside the token and this suite branches on
-it. Without that field a port could collapse a deployment fault into a request
-rejection and still look green.
+The identity fault is a RAISE here and a (verdict, error) pair in Go. The vectors
+record it as the outcome ``refused:invalid_identity``, a verdict as ``refused:<verdict>``,
+and this suite branches on that outcome. Without the distinction a port could collapse a
+deployment fault into a request rejection and still look green.
 
 Python needs one thing the other two do not: its ``$`` also matches just before a
 trailing newline, so the pattern must be applied with ``fullmatch``. The
@@ -24,7 +24,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, refusal_outcome, row_refusal
 
 from fora_sdk.hosts import (
     BARE_DOMAIN_PATTERN,
@@ -36,8 +36,8 @@ from fora_sdk.hosts import (
 _DOC = load_json(GO_TESTDATA / "audience-vectors.json")
 _BARE_DOMAIN = _DOC["bare_domain"]
 _AUDIENCE = _DOC["audience"]
-_IDENTITY_FAULT = [v for v in _AUDIENCE if v["identity_error"]]
-_REQUEST_CASES = [v for v in _AUDIENCE if not v["identity_error"]]
+_IDENTITY_FAULT = [v for v in _AUDIENCE if row_refusal(v) == "invalid_identity"]
+_REQUEST_CASES = [v for v in _AUDIENCE if row_refusal(v) != "invalid_identity"]
 
 
 def test_audience_vector_sets_nonempty() -> None:
@@ -55,17 +55,22 @@ def test_carries_the_same_bare_domain_rule_as_the_oracle() -> None:
 
 @pytest.mark.parametrize("vector", _BARE_DOMAIN, ids=[v["name"] for v in _BARE_DOMAIN])
 def test_is_bare_domain_matches_the_oracle(vector: dict[str, Any]) -> None:
-    assert is_bare_domain(vector["value"]) is vector["valid"]
+    assert vector["outcome"] == ACCEPTED
+    assert is_bare_domain(vector["value"]) is vector["bare"]
 
 
 @pytest.mark.parametrize("vector", _REQUEST_CASES, ids=[v["name"] for v in _REQUEST_CASES])
 def test_check_audience_matches_the_oracle(vector: dict[str, Any]) -> None:
-    assert check_audience(vector["self"], *vector["claimed"]) == vector["expected_verdict"]
+    verdict = check_audience(vector["self"], *vector["claimed"])
+    assert verdict != "no_verdict"
+    outcome = ACCEPTED if verdict == "accepted" else f"refused:{verdict}"
+    assert outcome == vector["outcome"]
 
 
 @pytest.mark.parametrize("vector", _IDENTITY_FAULT, ids=[v["name"] for v in _IDENTITY_FAULT])
 def test_check_audience_refuses_an_unusable_identity(vector: dict[str, Any]) -> None:
     # A fault in this deployment, not in the request — so it is raised, never
     # returned as a verdict a caller could mistake for a rejection.
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError) as caught:
         check_audience(vector["self"], *vector["claimed"])
+    assert refusal_outcome(caught.value) == vector["outcome"]

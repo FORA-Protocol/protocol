@@ -29,7 +29,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, refusal_outcome
 
 if TYPE_CHECKING:
     from harness.keys import Keys
@@ -43,7 +43,7 @@ from fora_sdk.core import (
 )
 
 _VECTORS = load_json(GO_TESTDATA / "offer-verify-vectors.json")["vectors"]
-_POSITIVE = [v for v in _VECTORS if bool(v.get("expected_verified"))]
+_POSITIVE = [v for v in _VECTORS if v["outcome"] == ACCEPTED]
 
 
 def test_offer_verify_vector_matrix_is_nonempty() -> None:
@@ -100,8 +100,9 @@ def test_offer_verify_matrix_carries_a_priced_term() -> None:
 def test_offer_sign_refuses_a_priced_term(vector: dict[str, Any]) -> None:
     # An offer states its price once, in Offer.pricing; the sign face refuses an offer
     # whose term carries pricing, as Go helpers.SignOffer does (ErrOfferTermPriced),
-    # and every verifier rejects one (expected_verified is false).
-    assert vector["expected_verified"] is False
+    # and every verifier rejects one (the row is refused).
+    assert vector["outcome"] != ACCEPTED
     seed = bytes.fromhex(str(vector["exchange_seed_hex"]))
-    with pytest.raises(ValueError, match=r"Offer\.pricing"):
+    with pytest.raises(ValueError, match=r"Offer\.pricing") as caught:
         sign_offer_jcs(seed=seed, offer=vector["offer_json"])
+    assert refusal_outcome(caught.value) == vector["outcome"]

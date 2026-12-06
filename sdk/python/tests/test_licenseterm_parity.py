@@ -7,8 +7,10 @@ sdk/go/helpers/testdata/licenseterm-vectors.json carry five lists:
   - fold:      {name, kind, token, canonical}
   - normalize: {name, term, normalized}          (proto-JSON, snake_case)
   - known:     {name, kind, token, known}
-  - validate:  {name, term, violation|null, warnings[]}
-  - entry:     {name, entry, ok, structural, term_rules[], warnings[]}
+  - validate:  {name, term, finding|null, warnings[], outcome}
+  - entry:     {name, entry, structural_violation, term_rules[], cross_field_rules[],
+                warnings[], outcome}
+A verdict's ``outcome`` is ``accepted`` or ``refused:`` and the verdict's ``reason``.
 Every finding is {rule, path, token, message}; the message is the exact wire
 string, so the comparison is byte-for-byte, not shape-for-shape.
 """
@@ -20,7 +22,7 @@ from dataclasses import asdict
 from typing import Any
 
 import pytest
-from harness.corpus import ACCEPTED, CONFORMANCE_CORPUS, GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, CONFORMANCE_CORPUS, GO_TESTDATA, load_json, outcome_of
 
 from fora_sdk.licenseterm import (
     RULE_PRICING_UNIT_REGISTERED,
@@ -42,7 +44,7 @@ _ENTRY = _VECTORS["entry"]
 # ingest-tier reject IS an id that list can carry as a violation. Reading them beats
 # listing them here, the same trade the cross-field set below already makes: a
 # classification written down in four places is one that can disagree with itself.
-_TERM_RULES = {case["violation"]["rule"] for case in _VALIDATE if case["violation"] is not None}
+_TERM_RULES = {case["finding"]["rule"] for case in _VALIDATE if case["finding"] is not None}
 
 # Guard the guard. A derivation that stopped reading the column would leave an empty
 # set and quietly move every term reject into the structural bucket, where the entry
@@ -98,7 +100,8 @@ def test_known_matches_go_oracle(vector: dict[str, Any]) -> None:
 def test_validate_matches_go_oracle(vector: dict[str, Any]) -> None:
     verdict = validate_license_term(vector["term"])
     got_violation = None if verdict.violation is None else asdict(verdict.violation)
-    assert got_violation == vector["violation"]
+    assert got_violation == vector["finding"]
+    assert outcome_of(verdict.reason == "", verdict.reason) == vector["outcome"]
     assert [asdict(w) for w in verdict.warnings] == vector["warnings"]
 
 
@@ -107,7 +110,7 @@ def test_entry_matches_go_oracle(vector: dict[str, Any]) -> None:
     before = copy.deepcopy(vector["entry"])
     verdict = validate_resource_entry(vector["entry"])
     assert vector["entry"] == before
-    assert verdict.ok is vector["ok"]
+    assert outcome_of(verdict.reason == "", verdict.reason) == vector["outcome"]
     # Three columns, three strengths — the same split the emitter records: whole
     # findings for the SDK-owned ingest tier, ids for the cross-field rules the proto
     # owns, and a bare boolean for the field-level ids that are Pydantic's here and
@@ -117,7 +120,7 @@ def test_entry_matches_go_oracle(vector: dict[str, Any]) -> None:
     structural = any(
         v.rule not in _TERM_RULES and v.rule not in _CROSS_FIELD_RULES for v in verdict.violations
     )
-    assert structural is vector["structural"]
+    assert structural is vector["structural_violation"]
     assert cross_field == vector["cross_field_rules"]
     assert term_rules == vector["term_rules"]
     assert [asdict(w) for w in verdict.warnings] == vector["warnings"]

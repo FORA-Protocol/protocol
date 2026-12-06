@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import GO_TESTDATA, load_json, row_refusal
 from harness.origin import ed25519_verifies
 from harness.replay import vector_headers
 
@@ -58,11 +58,12 @@ def test_request_vector_base_and_signature(v: dict[str, Any]) -> None:
     p = all_params[0]
     base = build_signature_base(v["method"], v["url"], headers, p)
     assert base == v["expected_base"]
-    if v["expected_signature"] == "verified":
+    assert p.alg == v["alg"]
+    if v["alg"] == "ed25519":
         assert alg_accepted(p)
         assert ed25519_verifies(_pubkey(v), sig_map[p.label], base.encode())
     else:
-        assert v["expected_signature"] == "unsupported_alg"
+        assert v["alg"] == "rsa-pss-sha512"
         assert not alg_accepted(p)
 
 
@@ -85,7 +86,7 @@ def test_request_vector_is_refused_by_the_fora_request_verifier(v: dict[str, Any
         now=v["now"],
     )
     assert not verdict.valid
-    assert verdict.reason == v["expected_verify_request_refusal"]
+    assert verdict.reason == row_refusal(v)
     assert verdict.missing_component == v.get("expected_missing_component")
     # A missing component is answered with Accept-Signature; an unsupported alg is not.
     assert (verdict.accept_signature is not None) == (verdict.reason == "missing_component")

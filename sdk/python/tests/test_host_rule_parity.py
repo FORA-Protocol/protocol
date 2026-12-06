@@ -14,19 +14,23 @@ decides which scheme is in play. A port built on either passes the ordinary case
 and fails the crossings, which is what the crossings are here for.
 
 A reference the oracle cannot read is an ERROR there and a ``ValueError`` here, so
-every case carries ``error`` alongside its value and this suite branches on it.
-Without that field a port could answer "not anchored" where the oracle says "not a
-reference" and still look green.
+every case's ``outcome`` is ``refused:invalid_host`` or ``accepted`` and this suite
+branches on it, comparing the token the error reports. Without that distinction a port
+could answer "not anchored" where the oracle says "not a reference" and still look
+green.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, row_refusal
 
 from fora_sdk.hosts import host_anchored, host_of, is_bare_host
+
+if TYPE_CHECKING:
+    from harness.refusals import RefusedMatcher
 
 _DOC = load_json(GO_TESTDATA / "host-rule-vectors.json")
 
@@ -34,12 +38,12 @@ _DOC = load_json(GO_TESTDATA / "host-rule-vectors.json")
 # on their own: each case picks a raises-assertion or a value assertion, so a
 # corpus that lost every unreadable-reference case would register zero raises
 # assertions and this file would report green with that contract untested.
-_HOST_OF_FAULTS = [v for v in _DOC["host_of"] if v["error"]]
-_HOST_OF_VALUES = [v for v in _DOC["host_of"] if not v["error"]]
-_BARE_HOST_FAULTS = [v for v in _DOC["is_bare_host"] if v["error"]]
-_BARE_HOST_VALUES = [v for v in _DOC["is_bare_host"] if not v["error"]]
-_ANCHOR_FAULTS = [v for v in _DOC["host_anchored"] if v["error"]]
-_ANCHOR_VALUES = [v for v in _DOC["host_anchored"] if not v["error"]]
+_HOST_OF_FAULTS = [v for v in _DOC["host_of"] if v["outcome"] != ACCEPTED]
+_HOST_OF_VALUES = [v for v in _DOC["host_of"] if v["outcome"] == ACCEPTED]
+_BARE_HOST_FAULTS = [v for v in _DOC["is_bare_host"] if v["outcome"] != ACCEPTED]
+_BARE_HOST_VALUES = [v for v in _DOC["is_bare_host"] if v["outcome"] == ACCEPTED]
+_ANCHOR_FAULTS = [v for v in _DOC["host_anchored"] if v["outcome"] != ACCEPTED]
+_ANCHOR_VALUES = [v for v in _DOC["host_anchored"] if v["outcome"] == ACCEPTED]
 
 
 def test_every_partition_of_the_corpus_is_nonempty() -> None:
@@ -57,8 +61,10 @@ def test_host_of_matches_the_oracle(vector: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize("vector", _HOST_OF_FAULTS, ids=[v["name"] for v in _HOST_OF_FAULTS])
-def test_host_of_refuses_an_unusable_reference(vector: dict[str, Any]) -> None:
-    with pytest.raises(ValueError, match="not a usable host"):
+def test_host_of_refuses_an_unusable_reference(
+    vector: dict[str, Any], refused: RefusedMatcher
+) -> None:
+    with refused(row_refusal(vector), error=ValueError):
         host_of(vector["ref"])
 
 
@@ -68,8 +74,10 @@ def test_is_bare_host_matches_the_oracle(vector: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize("vector", _BARE_HOST_FAULTS, ids=[v["name"] for v in _BARE_HOST_FAULTS])
-def test_is_bare_host_refuses_an_unusable_reference(vector: dict[str, Any]) -> None:
-    with pytest.raises(ValueError, match="not a usable host"):
+def test_is_bare_host_refuses_an_unusable_reference(
+    vector: dict[str, Any], refused: RefusedMatcher
+) -> None:
+    with refused(row_refusal(vector), error=ValueError):
         is_bare_host(vector["ref"])
 
 
@@ -79,6 +87,8 @@ def test_host_anchored_matches_the_oracle(vector: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize("vector", _ANCHOR_FAULTS, ids=[v["name"] for v in _ANCHOR_FAULTS])
-def test_host_anchored_refuses_an_unusable_reference(vector: dict[str, Any]) -> None:
-    with pytest.raises(ValueError, match="not a usable host"):
+def test_host_anchored_refuses_an_unusable_reference(
+    vector: dict[str, Any], refused: RefusedMatcher
+) -> None:
+    with refused(row_refusal(vector), error=ValueError):
         host_anchored(vector["anchor"], vector["candidate"])

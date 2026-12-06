@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json, refusal_outcome
+from harness.corpus import ACCEPTED, GO_RESOLVERS_TESTDATA, load_json, refusal_outcome
 from harness.origin import caused_by
 from harness.trust_legs import HOST_FACES
 
@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 
 _VECTORS = load_json(GO_RESOLVERS_TESTDATA / "deprecated-option-vectors.json")["vectors"]
 _HOME = "https://home.example"
+_NOT_FOUND = "refused:document_not_found"
 
 
 def _options(vector: dict[str, Any], http: Any) -> dict[str, Any]:
@@ -107,7 +108,12 @@ def test_deprecated_option_matches_the_oracle(
     assert dialled == want_dials, f"dialled {dialled}, want {want_dials} (error: {exc!r})"
     # A plaintext request would reach the TLS peer and leave no record, only a connection.
     assert peer.connections == len(want_dials), f"connections (error: {exc!r})"
-    assert refusal_outcome(exc) == vector["outcome"], f"error: {exc!r}"
+    # An accepted row dials the peer, whose default answer to a document read is a 404:
+    # that answer is the peer's, after the argument was accepted, not a refusal of it.
+    outcome = refusal_outcome(exc)
+    if vector["outcome"] == ACCEPTED and want_dials and outcome == _NOT_FOUND:
+        outcome = ACCEPTED
+    assert outcome == vector["outcome"], f"error: {exc!r}"
     assert caused_by(exc, SsrfError) is None, f"error: {exc!r}"
     if vector["call_kind"]:
         assert isinstance(exc, CallError)

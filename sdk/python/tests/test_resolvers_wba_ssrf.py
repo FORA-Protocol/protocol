@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 from harness.answers import Answer
-from harness.corpus import ACCEPTED_ROWS, GO_RESOLVERS_TESTDATA, load_json
+from harness.corpus import ACCEPTED_ROWS, GO_RESOLVERS_TESTDATA, load_json, outcome_of
 from harness.faces import run_async
 from harness.trust_legs import closing
 
@@ -61,8 +61,8 @@ def test_hostset_corpus_parity(vec: dict[str, Any]) -> None:
     agree with the Go oracle on EVERY host-set vector."""
     assert _HOSTSET_VECTORS, "host-set corpus must be non-empty"
     any_blocked = any(blocked_address(addr) for addr in vec["addrs"])
-    assert any_blocked is vec["blocked"], (
-        f"{vec['name']} ({vec['addrs']}): expected blocked={vec['blocked']}"
+    assert outcome_of(not any_blocked, "address_refused") == vec["outcome"], (
+        f"{vec['name']} ({vec['addrs']}): expected {vec['outcome']}"
     )
 
 

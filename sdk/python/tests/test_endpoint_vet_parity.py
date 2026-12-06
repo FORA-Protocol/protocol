@@ -24,7 +24,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_RESOLVERS_TESTDATA, load_json, row_refusal
 from harness.origin import manifest
 
 from fora_sdk.hosts import is_bare_host
@@ -33,10 +33,11 @@ from fora_sdk.resolvers import EndpointRefusedError, WellKnownEndpointResolver
 if TYPE_CHECKING:
     from harness.clients import ClientFactory
     from harness.origin import Origin
+    from harness.refusals import RefusedMatcher
 
 _DOC = load_json(GO_RESOLVERS_TESTDATA / "endpoint-vet-vectors.json")
-_REFUSED = [v for v in _DOC["endpoint_vet"] if v["refused"]]
-_ACCEPTED = [v for v in _DOC["endpoint_vet"] if not v["refused"]]
+_REFUSED = [v for v in _DOC["endpoint_vet"] if v["outcome"] != ACCEPTED]
+_ACCEPTED = [v for v in _DOC["endpoint_vet"] if v["outcome"] == ACCEPTED]
 
 
 def _serving_host_is_usable(host: str) -> bool:
@@ -92,24 +93,27 @@ def test_an_accepted_endpoint_is_handed_back(
     "vector", _REFUSED_BY_THE_RULE, ids=[v["name"] for v in _REFUSED_BY_THE_RULE]
 )
 def test_a_refused_endpoint_is_refused_by_the_rule(
-    vector: dict[str, Any], origin: Origin, own_client: ClientFactory
+    vector: dict[str, Any], origin: Origin, own_client: ClientFactory, refused: RefusedMatcher
 ) -> None:
     r = _resolver(vector, origin, own_client)
-    with pytest.raises(EndpointRefusedError):
+    with refused(row_refusal(vector), error=EndpointRefusedError):
         r.resolve_endpoint(vector["host"])
 
 
 # The one fault that is NOT a verdict on the Exchange: the caller's own argument is
 # not a host, so nothing was fetched and there is nothing to have a verdict on. It is
-# the plain ValueError is_bare_host itself raises, and it must not be dressed up as a
-# refusal of the manifest.
+# the ValueError is_bare_host itself raises, with its own token, ``invalid_host``, and it
+# must not be dressed up as a refusal of the manifest. The Go oracle emits the row from
+# the rule alone, as ``refused:endpoint_refused``; here the resolver refuses the argument
+# first, so the row is asserted refused and by the argument check's own token.
 @pytest.mark.parametrize(
     "vector", _REFUSED_BEFORE_THE_FETCH, ids=[v["name"] for v in _REFUSED_BEFORE_THE_FETCH]
 )
 def test_an_unusable_serving_host_is_the_callers_fault(
-    vector: dict[str, Any], origin: Origin, own_client: ClientFactory
+    vector: dict[str, Any], origin: Origin, own_client: ClientFactory, refused: RefusedMatcher
 ) -> None:
+    assert row_refusal(vector) == "endpoint_refused"
     r = _resolver(vector, origin, own_client)
-    with pytest.raises(ValueError) as caught:
+    with refused("invalid_host", error=ValueError) as caught:
         r.resolve_endpoint(vector["host"])
     assert not isinstance(caught.value, EndpointRefusedError)

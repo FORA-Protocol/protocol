@@ -34,7 +34,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json, row_named, row_refusal
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, row_named, row_refusal
 from harness.replay import RecordingResolver, vector_headers
 from harness.wba01_pending import (
     Wba01Observer,
@@ -131,10 +131,10 @@ def _verify(v: dict[str, Any], **overrides: Any) -> MultisigVerdict:
 
 
 _NEGATIVE = wba01_cases(
-    "multisig-chain", [v for v in _VECTORS if not v["expected_verified"]], _CORPUS, "verify"
+    "multisig-chain", [v for v in _VECTORS if v["outcome"] != ACCEPTED], _CORPUS, "verify"
 )
 _POSITIVE = wba01_cases(
-    "multisig-chain", [v for v in _VECTORS if v["expected_verified"]], _CORPUS, "verify"
+    "multisig-chain", [v for v in _VECTORS if v["outcome"] == ACCEPTED], _CORPUS, "verify"
 )
 
 
@@ -147,11 +147,7 @@ def test_negative_case_rejects_with_go_reason(
     verdict = _verify(v)
     wba01.observe(_outcome(verdict))
     assert verdict.valid is False
-    assert verdict.reason == str(v["expected_reason"]), pointer
-    # The rows added for WG-01 also state their decision as ``outcome``; the list's older
-    # rows move to that column with the whole list.
-    if "outcome" in v:
-        assert row_refusal(v) == verdict.reason
+    assert verdict.reason == row_refusal(v), pointer
     # A refusal of a Signature-Agent form carries Accept-Signature, a tampered or
     # misdirected signature does not, so a tamper row cannot pass on a form refusal.
     expected_accept = v.get("expected_accept_signature") or None
@@ -168,10 +164,7 @@ def test_positive_case_verifies_with_go_keyids_and_directories(
     verdict = _verify(v)
     wba01.observe(_outcome(verdict))
     assert verdict.valid is True, f"{pointer}: {verdict.reason}"
-    # The rows added for WG-01 also state their decision as ``outcome``; the list's older
-    # rows move to that column with the whole list.
-    if "outcome" in v:
-        assert row_refusal(v) == ""
+    assert row_refusal(v) == ""
     assert list(verdict.keyids) == list(v["expected_keyids"])
     assert list(verdict.directories) == list(v["expected_directories"])
 
@@ -211,7 +204,7 @@ def _resign(v: dict[str, Any]) -> tuple[str, str, str]:
     lines = [str(v["authorization"])]
     extra = (v.get("extra_headers") or {}).get("Authorization")
     omitted = "Authorization" in (v.get("omit_headers") or [])
-    if v["expected_verified"] and extra is not None and not omitted:
+    if v["outcome"] == ACCEPTED and extra is not None and not omitted:
         lines.append(str(extra))
     authorization = ", ".join(lines)
     signature_input = signature = signature_agent = ""

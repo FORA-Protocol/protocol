@@ -18,15 +18,13 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json, row_named
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, refusal_outcome, row_named
 from harness.replay import vector_headers
 
 import fora_sdk
 from fora_sdk._sigbase import parse_all_signatures
 from fora_sdk.b64 import b64url_decode_strict
 from fora_sdk.directory_signature import (
-    DirectoryResponseDigestError,
-    DirectoryResponseUnsignedError,
     _base_for,
     sign_directory_response,
     verify_directory_response,
@@ -49,11 +47,6 @@ _RESIGNABLE = [
     "created_in_the_future",
     "key_not_listed",
 ]
-
-_ERRORS: dict[str, type[Exception]] = {
-    "digest_mismatch": DirectoryResponseDigestError,
-    "unsigned": DirectoryResponseUnsignedError,
-}
 
 
 def test_the_corpus_covers_every_case() -> None:
@@ -89,11 +82,12 @@ def test_verify_directory_response_matches_the_oracle(pointer: str, row: dict[st
             row["authority"], vector_headers(row), row["body"].encode(), keys, row["now"]
         )
 
-    if row["expected_error"]:
-        with pytest.raises(_ERRORS[row["expected_error"]]):
+    if row["outcome"] != ACCEPTED:
+        with pytest.raises(ValueError) as caught:
             verify()
+        assert refusal_outcome(caught.value) == row["outcome"], pointer
         return
-    assert sorted(verify()) == row["expected_verified"], pointer
+    assert sorted(verify()) == row["verified_keys"], pointer
 
 
 @pytest.mark.corpus("directory-response", where=lambda row: row["name"] in _RESIGNABLE)

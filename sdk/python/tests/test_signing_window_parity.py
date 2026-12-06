@@ -3,8 +3,10 @@
 Each row names a window kind, its TTL and a sequence of clock readings in unix
 milliseconds. Every reading is one request through ``SigningTransport.sign_outbound``
 with the clock set to that reading, and the row records, per request, the ``created``
-and ``expires`` the Go signing transport stamped, and ``expected_reason``: ``""`` for a
-signed request, the refusal token when it refused and sent nothing. The window kinds
+and ``expires`` the Go signing transport stamped. The row's ``outcome`` is ``accepted``
+when every request is signed, and ``refused:<token>`` when the window is one the signer
+refuses, so every request is refused and sends nothing (its ``expected`` entries are
+empty). The window kinds
 map to ``clock_window``, ``monotonic_window`` and, for ``default``, a transport given
 only ``now``, which builds its own window with the default TTL.
 """
@@ -16,7 +18,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_CORE_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_CORE_TESTDATA, load_json, refusal_outcome
 from harness.exchange import EXCHANGE_HOST
 
 from fora_sdk.wba import MAX_SIGNATURE_LIFETIME, SignatureLifetimeError
@@ -34,8 +36,6 @@ _VECTORS: list[dict[str, Any]] = _CORPUS["vectors"]
 _URL = f"https://{EXCHANGE_HOST}/fora.exchange.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"test":true}'
 _CREATED_EXPIRES = re.compile(r";created=(\d+);expires=(\d+)")
-# The corpus token for a window the signer refuses, and the error this SDK raises for it.
-_REFUSALS: dict[str, type[Exception]] = {"signature_lifetime": SignatureLifetimeError}
 
 
 def _transport(vector: dict[str, Any], clock: Clock, agent: Agent) -> SigningTransport:
@@ -66,9 +66,11 @@ def test_signing_window_vector(vector: dict[str, Any], clock: Clock, agent: Agen
     transport = _transport(vector, clock, agent)
     for i, (ms, want) in enumerate(zip(vector["clock_ms"], vector["expected"], strict=True)):
         clock.set(datetime.fromtimestamp(ms / 1000, UTC))
-        if want["expected_reason"]:
-            with pytest.raises(_REFUSALS[want["expected_reason"]]):
+        if vector["outcome"] != ACCEPTED:
+            assert want == {}
+            with pytest.raises(SignatureLifetimeError) as caught:
                 transport.sign_outbound(method="POST", url=_URL, body=_BODY, authorization="")
+            assert refusal_outcome(caught.value) == vector["outcome"]
             continue
         headers = transport.sign_outbound(
             method="POST", url=_URL, body=_BODY, authorization=""
