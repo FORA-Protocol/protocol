@@ -76,10 +76,6 @@ export function stringField(record: Record<string, unknown>, key: string): strin
 	return typeof value === "string" ? value : "";
 }
 
-export function isRecord(v: unknown): v is Record<string, unknown> {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
 export function stampVer(op: string, message: Record<string, unknown>): Record<string, unknown> {
 	const sent = clone(op, message);
 	if (sent.ver === undefined || sent.ver === "") sent.ver = ProtocolVersion;

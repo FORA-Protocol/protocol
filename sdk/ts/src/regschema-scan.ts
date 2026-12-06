@@ -1,5 +1,6 @@
 // The keyword scan of a registration schema: the dialect, the references, the patterns (see regschema.ts).
 
+import { isRecord } from "./loose-object.ts";
 import { registrationSchemaDialect, type SchemaVerdict } from "./regschema-limits.ts";
 import { isSafeSchemaPattern } from "./regschema-pattern.ts";
 
@@ -61,10 +62,6 @@ export function sortedKeys(o: Record<string, unknown>): string[] {
 	return Object.keys(o).sort(cmp);
 }
 
-export function isPlainObject(v: unknown): v is Record<string, unknown> {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
 /** Per-object rules, in the fixed order a document breaking two must answer. */
 function checkKeywords(obj: Record<string, unknown>): SchemaVerdict {
 	const dialect = obj.$schema;
@@ -81,7 +78,7 @@ function checkKeywords(obj: Record<string, unknown>): SchemaVerdict {
 	// patternProperties states its regexes as KEYS, so they are checked here rather
 	// than by the generic pattern branch above.
 	const patternProperties = obj.patternProperties;
-	if (isPlainObject(patternProperties)) {
+	if (isRecord(patternProperties)) {
 		for (const key of sortedKeys(patternProperties)) {
 			if (!isSafeSchemaPattern(key)) return "unsafe_pattern";
 		}
@@ -95,7 +92,7 @@ function checkKeywords(obj: Record<string, unknown>): SchemaVerdict {
  * schemas.
  */
 function scanSchemaMap(child: unknown): SchemaVerdict {
-	if (!isPlainObject(child)) {
+	if (!isRecord(child)) {
 		// Not the shape the keyword takes; walk it generically rather than guess. An
 		// invalid schema is the compiler's to reject.
 		return scan(child);
@@ -121,7 +118,7 @@ export function scan(node: unknown): SchemaVerdict {
 		}
 		return "accepted";
 	}
-	if (!isPlainObject(node)) return "accepted";
+	if (!isRecord(node)) return "accepted";
 
 	const own = checkKeywords(node);
 	if (own !== "accepted") return own;

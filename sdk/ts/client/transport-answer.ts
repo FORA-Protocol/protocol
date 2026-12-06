@@ -3,6 +3,7 @@
 import { undiciHeaderFields } from "../resolvers/http.ts";
 import { errorDetailFrom } from "../src/errordetail.ts";
 import { MAX_BODY_DEPTH, rawNestingDepth } from "../src/jsondepth.ts";
+import { isRecord } from "../src/loose-object.ts";
 import { connectCodeFromStatus, ForaCallError, kindOfConnectCode } from "./errors.ts";
 import { checkStrictEnvelope } from "./strict-envelope.ts";
 import type { UnaryResponse } from "./transport.ts";
@@ -191,8 +192,4 @@ function connectEnvelopeError(
 		code,
 		headers,
 	});
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
 }

@@ -27,6 +27,7 @@
 
 import { decodeBase64Url } from "./base64url.ts";
 import { ERROR_DETAIL_WIRE_ENUMS, ERROR_DETAIL_WIRE_MESSAGES, type WireField } from "./errordetail-wire-tables.ts";
+import { isRecord } from "./loose-object.ts";
 
 export type { WireField } from "./errordetail-wire-tables.ts";
 export { ERROR_DETAIL_WIRE_ENUMS, ERROR_DETAIL_WIRE_MESSAGES } from "./errordetail-wire-tables.ts";
@@ -218,7 +219,7 @@ function readMessage(reader: Reader, field: WireField, target: Message, unknown:
 	// A singular message written twice merges: decode the second occurrence onto the
 	// first rather than replacing it.
 	const existing = target[field.name];
-	const into: Message = isMessage(existing) ? existing : {};
+	const into: Message = isRecord(existing) ? existing : {};
 	decodeInto(bytes, type, into, NO_ONEOF, unknown);
 	defineMember(target, field.name, finish(into, type));
 }
@@ -239,7 +240,7 @@ function readMapEntry(reader: Reader, field: WireField, target: Message): void {
 			entry.skip(wireType);
 		}
 	}
-	const map = isMessage(target[field.name]) ? (target[field.name] as Message) : {};
+	const map = isRecord(target[field.name]) ? (target[field.name] as Message) : {};
 	defineMember(map, key, value);
 	defineMember(target, field.name, map);
 }
@@ -250,10 +251,6 @@ function appendTo(target: Message, name: string, value: unknown): void {
 	const list = Array.isArray(target[name]) ? (target[name] as unknown[]) : [];
 	list.push(value);
 	defineMember(target, name, list);
-}
-
-function isMessage(v: unknown): v is Message {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 /** Drop the singular scalars at their zero value, which proto-JSON leaves out. */

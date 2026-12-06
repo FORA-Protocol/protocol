@@ -1,17 +1,12 @@
 // The evaluation-cost bound of a registration schema (see regschema.ts).
 
+import { isRecord } from "./loose-object.ts";
 import {
 	maxRegistrationSchemaEvaluations,
 	maxRegistrationSchemaRefHops,
 	type SchemaVerdict,
 } from "./regschema-limits.ts";
-import {
-	isPlainObject,
-	nonSchemaKeywords,
-	referenceKeywords,
-	schemaMapKeywords,
-	sortedKeys,
-} from "./regschema-scan.ts";
+import { nonSchemaKeywords, referenceKeywords, schemaMapKeywords, sortedKeys } from "./regschema-scan.ts";
 
 // Keywords holding a LIST of subschemas, each of which may be evaluated against the
 // same instance. They are what makes cost multiply along a reference chain.
@@ -46,7 +41,7 @@ function collectAnchors(node: unknown, out: Map<string, unknown>): void {
 		for (const item of node) collectAnchors(item, out);
 		return;
 	}
-	if (!isPlainObject(node)) return;
+	if (!isRecord(node)) return;
 	const anchor = node.$anchor;
 	if (typeof anchor === "string" && !out.has(anchor)) out.set(anchor, node);
 	for (const key of sortedKeys(node)) collectAnchors(node[key], out);
@@ -75,7 +70,7 @@ interface RefFacts {
 
 /** One step of an RFC 6901 pointer: the child `token` names in `node`, or undefined when it names none. */
 function pointerStep(node: unknown, token: string): { node: unknown } | undefined {
-	if (isPlainObject(node)) return token in node ? { node: node[token] } : undefined;
+	if (isRecord(node)) return token in node ? { node: node[token] } : undefined;
 	if (Array.isArray(node)) {
 		return /^[0-9]+$/.test(token) && Number(token) < node.length ? { node: node[Number(token)] } : undefined;
 	}
@@ -86,7 +81,7 @@ function pointerStep(node: unknown, token: string): { node: unknown } | undefine
 function subschemasOf(key: string, value: unknown): unknown[] {
 	if (branchKeywords.has(key)) return Array.isArray(value) ? value : [value];
 	if (singleSubschemaKeywords.has(key)) return [value];
-	if (schemaMapKeywords.has(key)) return isPlainObject(value) ? sortedKeys(value).map((name) => value[name]) : [value];
+	if (schemaMapKeywords.has(key)) return isRecord(value) ? sortedKeys(value).map((name) => value[name]) : [value];
 	return [];
 }
 
@@ -123,7 +118,7 @@ class CostWalker {
 	 */
 	cost(node: unknown, hops: number): RefFacts {
 		if (this.verdict !== "accepted") return { cost: costCeiling, below: 0 };
-		if (!isPlainObject(node)) return { cost: 1, below: 0 };
+		if (!isRecord(node)) return { cost: 1, below: 0 };
 		let total = 1;
 		let below = 0;
 		for (const key of sortedKeys(node)) {

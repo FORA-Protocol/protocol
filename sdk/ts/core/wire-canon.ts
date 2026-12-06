@@ -27,6 +27,7 @@
 // never silently accepted.
 
 import { OfferSchema } from "../../../gen/ts/wire/schemas.ts";
+import { isRecord } from "../src/loose-object.ts";
 
 // A structural view of the pieces of a Zod schema this inversion reads — enough to
 // walk the generated OfferSchema tree without coupling to the zod value import.
@@ -109,10 +110,6 @@ function isPresenceTracked(schema: AnyZod): boolean {
 	return false;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 // snake inverts protojson's lowerCamel json_name back to the proto name. It is
 // idempotent on already-snake keys (the shared corpus is snake_case wire).
 function snake(key: string): string {
@@ -134,12 +131,10 @@ function canonField(field: AnyZod, value: unknown): unknown {
 	if (Array.isArray(value)) {
 		const elem = kind === "ZodArray" ? coreType(innerOf(core)) : undefined;
 		const elemIsMessage = elem !== undefined && kindOf(elem) === "ZodObject";
-		const items = value.map((v) =>
-			elemIsMessage && elem !== undefined && isPlainObject(v) ? canonMessage(elem, v) : v,
-		);
+		const items = value.map((v) => (elemIsMessage && elem !== undefined && isRecord(v) ? canonMessage(elem, v) : v));
 		return items.length > 0 ? items : OMIT; // canonical omits empty repeated
 	}
-	if (isPlainObject(value)) {
+	if (isRecord(value)) {
 		if (kind === "ZodObject") return canonMessage(core, value); // set-but-empty {} stays
 		if (kind === "ZodRecord") return Object.keys(value).length > 0 ? value : OMIT; // map keys verbatim
 		return value;

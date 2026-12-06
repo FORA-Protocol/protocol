@@ -10,11 +10,12 @@ import { checkHttpsOrigin } from "../core/wba.ts";
 import { ACCEPTANCE_SIGNATURE_ALGORITHM, signOfferAcceptance, signRequestAcceptance } from "../src/acceptance.ts";
 import { checkAudience } from "../src/hosts.ts";
 import { generateIdempotencyKey } from "../src/idempotency.ts";
+import { isRecord } from "../src/loose-object.ts";
 import { RefusalError } from "../src/refusal.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { ForaCallError, malformed } from "./errors.ts";
 import type { CallOptions, Resolved } from "./options.ts";
-import { isRecord, stringField } from "./stamp.ts";
+import { stringField } from "./stamp.ts";
 
 /** refused is a purchase's local refusal: malformed, nothing sent, the reason named by its
  * token from the conformance vocabulary (the Go oracle's tokens). */
