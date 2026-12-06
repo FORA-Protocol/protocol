@@ -1,10 +1,8 @@
 package helpers_test
 
-// What the source guards of this package read: the package's sources and its import
-// closure.
+// What the purity guards of this package read: its import closure.
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -33,16 +31,4 @@ func helpersClosure(t *testing.T) (root, module string, closure map[string]strin
 		}
 	}
 	return root, module, closure
-}
-
-// readHelperSource returns the source of a helper file in this package
-// directory. The guard reads source text on purpose: the disease it pins is a
-// source-level construction choice with no runtime-observable footprint.
-func readHelperSource(t *testing.T, name string) string {
-	t.Helper()
-	b, err := os.ReadFile(name)
-	if err != nil {
-		t.Fatalf("read %s: %v", name, err)
-	}
-	return string(b)
 }

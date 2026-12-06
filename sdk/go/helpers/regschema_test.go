@@ -20,6 +20,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/guardscan"
 )
 
 // TestSchemaVerdictZeroValueIsNotAnAcceptance pins the ordering of the enum. A
@@ -257,27 +258,22 @@ func TestTheCompilerRefusesToResolveAnythingOffThisProcess(t *testing.T) {
 // the intent survives a refactor: the library's own renderings quote the submitted
 // value, so this file must never call them.
 func TestTheFaceNeverRendersTheLibrarysMessages(t *testing.T) {
-	src := readHelperSource(t, "regschema.go")
-	for _, forbidden := range []string{
-		"LocalizedString", // the library's rendering — quotes the offending value
-		"LocalizedError",
-		"LocalizedGoString",
-		"BasicOutput", // carries the library's messages too
-		"DetailedOutput",
-	} {
-		if strings.Contains(src, forbidden) {
-			t.Errorf("regschema.go names %q — the library's own messages quote the submitted "+
-				"value, and a refusal must carry the constraint and nothing else", forbidden)
-		}
-	}
-	// Guard the guard: if the file stopped using the library entirely the checks
-	// above would pass vacuously.
-	if !strings.Contains(src, "jsonschema.NewCompiler()") {
-		t.Fatal("regschema.go no longer builds a compiler — this guard would assert nothing")
-	}
-	// And the backstop must be installed, not merely absent-by-default.
-	if !strings.Contains(src, "c.UseLoader(refusingSchemaLoader{})") {
-		t.Error("regschema.go no longer installs the refusing loader — the library's " +
-			"default reads references off local disk")
-	}
+	guardscan.Site{
+		File: "regschema.go",
+		Forbidden: []string{
+			"LocalizedString", // the library's rendering — quotes the offending value
+			"LocalizedError",
+			"LocalizedGoString",
+			"BasicOutput", // carries the library's messages too
+			"DetailedOutput",
+		},
+		Required: []string{
+			// Guard the guard: if the file stopped using the library entirely the
+			// checks above would pass vacuously.
+			"jsonschema.NewCompiler()",
+			// And the backstop must be installed, not merely absent-by-default: the
+			// library's default reads references off local disk.
+			"c.UseLoader(refusingSchemaLoader{})",
+		},
+	}.Check(t)
 }
