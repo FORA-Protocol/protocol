@@ -191,66 +191,64 @@ func missingHeaderAndStatusHintRows() []discoveryHintParseVector {
 // malformedContentRulesHintRows are refused X-Content-Rules values. Each header is
 // judged on its own, so a valid X-FORA-Exchange beside one survives.
 func malformedContentRulesHintRows() []discoveryHintParseVector {
-	crMalformed := func(exchangeState, exchange string) hintExpectation {
-		return hintExpectation{"", hintMalformed, exchange, exchangeState}
-	}
+	crMalformed := hintExpectation{"", hintMalformed, hintExchange, "valid"}
 	return []discoveryHintParseVector{
 		// X-Content-Rules malformed. Each header is judged on its own, so the
 		// valid X-FORA-Exchange beside it survives.
 		{
 			"content_rules_points_at_an_exchange", 403,
 			[][2]string{cr("https://exchange.example/v1/info"), ex(hintExchange)},
-			crMalformed("valid", hintExchange),
+			crMalformed,
 		},
 		{
 			"content_rules_relative", 403,
 			[][2]string{cr(WellKnownPath), ex(hintExchange)},
-			crMalformed("valid", hintExchange),
+			crMalformed,
 		},
 		{
 			"content_rules_schemeless", 403,
 			[][2]string{cr("publisher.example/.well-known/fora.json"), ex(hintExchange)},
-			crMalformed("valid", hintExchange),
+			crMalformed,
 		},
 		{
 			"content_rules_scheme_relative", 403,
 			[][2]string{cr("//publisher.example/.well-known/fora.json"), ex(hintExchange)},
-			crMalformed("valid", hintExchange),
+			crMalformed,
 		},
 		{
 			"content_rules_other_scheme", 403,
 			[][2]string{cr("ftp://publisher.example/.well-known/fora.json"), ex(hintExchange)},
-			crMalformed("valid", hintExchange),
+			crMalformed,
 		},
 		{
 			"content_rules_uppercase_scheme", 403,
 			[][2]string{cr("HTTPS://publisher.example/.well-known/fora.json"), ex(hintExchange)},
-			crMalformed("valid", hintExchange),
+			crMalformed,
 		},
 		{
 			"content_rules_other_path", 403,
 			[][2]string{cr("https://publisher.example/fora.json"), ex(hintExchange)},
-			crMalformed("valid", hintExchange),
+			crMalformed,
 		},
 		{
 			"content_rules_path_prefix", 403,
 			[][2]string{cr("https://publisher.example/x/.well-known/fora.json"), ex(hintExchange)},
-			crMalformed("valid", hintExchange),
+			crMalformed,
 		},
 		{
 			"content_rules_trailing_slash", 403,
 			[][2]string{cr(hintManifestURL + "/"), ex(hintExchange)},
-			crMalformed("valid", hintExchange),
+			crMalformed,
 		},
 		{
 			"content_rules_query", 403,
 			[][2]string{cr(hintManifestURL + "?v=1"), ex(hintExchange)},
-			crMalformed("valid", hintExchange),
+			crMalformed,
 		},
 		{
 			"content_rules_fragment", 403,
 			[][2]string{cr(hintManifestURL + "#terms"), ex(hintExchange)},
-			crMalformed("valid", hintExchange),
+			crMalformed,
 		},
 	}
 }
