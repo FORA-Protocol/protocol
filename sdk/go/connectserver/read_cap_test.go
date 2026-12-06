@@ -25,6 +25,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -156,7 +157,7 @@ func TestReadCap_CompressedRequestWithinBothBoundsIsApplied(t *testing.T) {
 	origin := &catalogEcho{}
 	client := gzipCatalogClient(t, origin, foraserver.WithMaxRequestBytes(64<<10))
 
-	resp, err := client.PushResources(context.Background(), connectrpc.NewRequest(validPush()))
+	resp, err := client.PushResources(context.Background(), connectrpc.NewRequest(stack.ValidPush()))
 	if err != nil {
 		t.Fatalf("under-cap compressed push: %v", err)
 	}

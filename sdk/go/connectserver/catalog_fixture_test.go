@@ -17,7 +17,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // catalogEcho is a minimal CatalogServiceHandler that, like a real Exchange, refuses
@@ -63,16 +62,6 @@ func mountCatalog(
 	mux := http.NewServeMux()
 	mux.Handle(path, h)
 	return harness.NewPeer(t, harness.Serving(mux))
-}
-
-func validPush() *forav1.PushResourcesRequest {
-	return &forav1.PushResourcesRequest{
-		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
-		Entries: []*forav1.ResourceEntry{{Domain: "publisher.test", Path: "/x", Terms: []*forav1.LicenseTerm{{
-			Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
-			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"},
-		}}}},
-	}
 }
 
 // catalogClient is a client that signs with f's key, followed by clientOpts, for a

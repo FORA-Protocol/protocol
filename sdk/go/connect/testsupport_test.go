@@ -135,7 +135,7 @@ func homeFaces() []rpcFace {
 			"Catalog", forav1connect.CatalogServicePushResourcesProcedure,
 			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
 				_, err := foraconnect.NewCatalogClient(baseURL, opts...).
-					PushResources(ctx, validPush())
+					PushResources(ctx, stack.ValidPush())
 				return err
 			},
 		},
@@ -228,26 +228,6 @@ func reportUsageError(ctx context.Context, t *testing.T, exchange *harness.Peer)
 		foraconnect.WithRootCAs(exchange.Trust))
 	cerr := callErrorFrom(t, err)
 	return cerr, err
-}
-
-// catalogEntry is one resource entry a catalog push carries.
-func catalogEntry() *forav1.ResourceEntry {
-	return &forav1.ResourceEntry{
-		Domain: "publisher.test",
-		Path:   "/premium/article-42.html",
-		Terms: []*forav1.LicenseTerm{{
-			Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
-			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"},
-		}},
-	}
-}
-
-// validPush is a catalog push that passes every client-side check.
-func validPush() *forav1.PushResourcesRequest {
-	return &forav1.PushResourcesRequest{
-		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
-		Entries: []*forav1.ResourceEntry{catalogEntry()},
-	}
 }
 
 // fieldLine is one header line an answer is served with.

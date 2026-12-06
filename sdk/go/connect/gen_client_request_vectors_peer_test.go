@@ -51,6 +51,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -269,10 +270,7 @@ func catalogVectors(t *testing.T, baseOpts []foraconnect.ClientOption) []clientR
 			IdempotencyKey: key, KeyMinted: false, RequesterID: requesterIDOf(body),
 		})
 	}
-	entry := &forav1.ResourceEntry{Domain: "publisher.test", Path: "/x", Terms: []*forav1.LicenseTerm{{
-		Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
-		Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"},
-	}}}
+	entry := stack.CatalogEntry()
 	capture("push_resources", "pushResources", func(c *foraconnect.CatalogClient, exchange string) error {
 		_, err := c.PushResources(context.Background(), &forav1.PushResourcesRequest{
 			Exchange: exchange, TenantId: "tenant-1",
