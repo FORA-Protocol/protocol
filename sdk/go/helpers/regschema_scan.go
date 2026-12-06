@@ -235,52 +235,60 @@ func (w *costWalker) cost(node any, hops int) (int, int) {
 	}
 	total, below := 1, 0
 	for _, k := range sortedKeys(obj) {
-		v := obj[k]
-		switch {
-		case nonSchemaKeywords[k] || k == "$defs" || k == "definitions":
-			// Data, or a declaration that costs nothing until it is referenced.
+		// Data, or a declaration that costs nothing until it is referenced.
+		if nonSchemaKeywords[k] || k == "$defs" || k == "definitions" {
 			continue
-		case isReferenceKeyword(k):
-			ref, isString := v.(string)
-			if !isString {
-				continue
-			}
-			c, b := w.refCost(ref, hops+1)
-			total = addCost(total, c)
-			// The reference is itself a hop, so the chain through it is one longer
-			// than whatever chain remains below its target.
-			below = max(below, 1+b)
-		case branchKeywords[k]:
-			items, isList := v.([]any)
-			if !isList {
-				c, b := w.cost(v, hops)
-				total, below = addCost(total, c), max(below, b)
-				continue
-			}
-			for _, item := range items {
-				c, b := w.cost(item, hops)
-				total, below = addCost(total, c), max(below, b)
-			}
-		case singleSubschemaKeywords[k]:
-			c, b := w.cost(v, hops)
-			total, below = addCost(total, c), max(below, b)
-		case schemaMapKeywords[k]:
-			sub, isMap := v.(map[string]any)
-			if !isMap {
-				c, b := w.cost(v, hops)
-				total, below = addCost(total, c), max(below, b)
-				continue
-			}
-			for _, name := range sortedKeys(sub) {
-				c, b := w.cost(sub[name], hops)
-				total, below = addCost(total, c), max(below, b)
-			}
 		}
+		c, b := w.keywordCost(k, obj[k], hops)
+		total, below = addCost(total, c), max(below, b)
 		if total >= costCeiling {
 			return costCeiling, below
 		}
 	}
 	return total, below
+}
+
+// keywordCost is what the keyword k, holding v, adds to its schema object: the
+// summed cost of what it delegates to, and the longest $ref chain below it.
+func (w *costWalker) keywordCost(k string, v any, hops int) (int, int) {
+	if isReferenceKeyword(k) {
+		ref, isString := v.(string)
+		if !isString {
+			return 0, 0
+		}
+		c, b := w.refCost(ref, hops+1)
+		// The reference is itself a hop, so the chain through it is one longer
+		// than whatever chain remains below its target.
+		return c, 1 + b
+	}
+	total, below := 0, 0
+	for _, sub := range subschemasOf(k, v) {
+		c, b := w.cost(sub, hops)
+		total, below = addCost(total, c), max(below, b)
+	}
+	return total, below
+}
+
+// subschemasOf lists the subschemas the keyword k applies, and none for a keyword
+// that applies none. A value without the keyword's shape is read as one subschema.
+func subschemasOf(k string, v any) []any {
+	switch {
+	case branchKeywords[k]:
+		if items, isList := v.([]any); isList {
+			return items
+		}
+	case schemaMapKeywords[k]:
+		if sub, isMap := v.(map[string]any); isMap {
+			values := make([]any, 0, len(sub))
+			for _, name := range sortedKeys(sub) {
+				values = append(values, sub[name])
+			}
+			return values
+		}
+	case !singleSubschemaKeywords[k]:
+		return nil
+	}
+	return []any{v}
 }
 
 // refCost counts a reference's target once and remembers it, and enforces the chain
@@ -363,25 +371,29 @@ func (w *costWalker) resolve(ref string) (any, bool) {
 	}
 	node := w.root
 	for _, tok := range strings.Split(strings.TrimPrefix(frag, "/"), "/") {
-		tok = strings.NewReplacer("~1", "/", "~0", "~").Replace(tok)
-		switch n := node.(type) {
-		case map[string]any:
-			next, ok := n[tok]
-			if !ok {
-				return nil, false
-			}
-			node = next
-		case []any:
-			i, err := strconv.Atoi(tok)
-			if err != nil || i < 0 || i >= len(n) {
-				return nil, false
-			}
-			node = n[i]
-		default:
+		next, ok := pointerStep(node, strings.NewReplacer("~1", "/", "~0", "~").Replace(tok))
+		if !ok {
 			return nil, false
 		}
+		node = next
 	}
 	return node, true
+}
+
+// pointerStep follows one unescaped RFC 6901 token from node.
+func pointerStep(node any, tok string) (any, bool) {
+	switch n := node.(type) {
+	case map[string]any:
+		next, ok := n[tok]
+		return next, ok
+	case []any:
+		i, err := strconv.Atoi(tok)
+		if err != nil || i < 0 || i >= len(n) {
+			return nil, false
+		}
+		return n[i], true
+	}
+	return nil, false
 }
 
 // collectAnchors indexes every $anchor in the document so a "#name" reference can be
