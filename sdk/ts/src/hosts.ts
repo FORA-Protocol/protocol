@@ -24,6 +24,7 @@
 // shared vectors at sdk/go/helpers/testdata/audience-vectors.json.
 
 import { anchoredParsed, parseRef } from "./host-ref.ts";
+import { HTTPS_DEFAULT_PORT } from "./ports.ts";
 import { RefusalError } from "./refusal.ts";
 
 /**
@@ -153,7 +154,7 @@ function normalizeDomain(v: string): string {
 	// A schemeless domain is read as https everywhere in this SDK, so 443 spelled
 	// out and 443 left implicit are the same port. Any other port is kept, 80
 	// included: folding it would be reading a scheme into a value that names none.
-	if (port === "" || port === "443") {
+	if (port === "" || port === String(HTTPS_DEFAULT_PORT)) {
 		return host;
 	}
 	return `${host}:${port}`;

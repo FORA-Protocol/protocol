@@ -2,14 +2,9 @@
 
 import { requireScheme } from "../resolvers/http.ts";
 import { escapePair } from "../src/host-ref.ts";
+import { MAX_PORT, MIN_PORT } from "../src/ports.ts";
 import { ForaCallError } from "./errors.ts";
 import { dialFailure } from "./redaction.ts";
-
-/** The range a TCP port has. A delivery URL naming one outside it names nothing
- * reachable, whatever a URL parser makes of the value. */
-const MIN_PORT = 1;
-
-const MAX_PORT = 65535;
 
 /**
  * vetDialable refuses a delivery URL this SDK will not dial, before anything is spent on

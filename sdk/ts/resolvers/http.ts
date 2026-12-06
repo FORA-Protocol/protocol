@@ -19,6 +19,7 @@ import { lookup as dnsLookup } from "node:dns/promises";
 
 import { Agent, buildConnector, type Dispatcher, request as undiciRequest } from "undici";
 
+import { HTTPS_DEFAULT_PORT } from "../src/ports.ts";
 import { type FetchLike, type FetchResponse, MAX_DOC_BYTES } from "./fetch.ts";
 import { redirectStep } from "./redirect.ts";
 import {
@@ -314,7 +315,7 @@ const sharedGuardedAgent = sharedUnlessRoots((trust) => dialAgent("guarded", tru
 function authorityOf(url: string): string | undefined {
 	try {
 		const parsed = new URL(url);
-		return `${parsed.hostname.toLowerCase()}:${parsed.port === "" ? "443" : parsed.port}`;
+		return `${parsed.hostname.toLowerCase()}:${parsed.port === "" ? String(HTTPS_DEFAULT_PORT) : parsed.port}`;
 	} catch {
 		return undefined;
 	}
