@@ -7,11 +7,11 @@ the four header values against the stored ones (Ed25519 is deterministic).
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.corpus import GO_TESTDATA, load_json, row_named
+from harness.replay import signature_window
 from harness.wba01_pending import Wba01Observer, sign_outcome, wba01_pending
 
 import fora_sdk
@@ -41,18 +41,9 @@ def _seed_of(v: dict[str, Any]) -> bytes:
     return bytes.fromhex(str(v["signer_seed_hex"]))
 
 
-def _parse_created_expires(signature_input: str) -> tuple[int, int]:
-    """Extract the created and expires integers from a Signature-Input string."""
-    created_m = re.search(r";created=(\d+)", signature_input)
-    expires_m = re.search(r";expires=(\d+)", signature_input)
-    assert created_m is not None, "no created in signature_input"
-    assert expires_m is not None, "no expires in signature_input"
-    return int(created_m.group(1)), int(expires_m.group(1))
-
-
 def _sign_valid(**overrides: object) -> AgentBinding:
     v = row_named(_POP_VECTORS, "valid")
-    created, expires = _parse_created_expires(str(v["signature_input"]))
+    created, expires = signature_window(str(v["signature_input"]))
     kwargs: dict[str, Any] = {
         "url": str(v["url"]),
         "created": created,
@@ -103,7 +94,7 @@ def test_the_binding_headers_are_the_four_the_edge_reads() -> None:
 def test_sign_then_verify_round_trips() -> None:
     """Signing then verifying within the window succeeds and names the directory."""
     v = row_named(_POP_VECTORS, "valid")
-    created, _ = _parse_created_expires(str(v["signature_input"]))
+    created, _ = signature_window(str(v["signature_input"]))
     binding = _sign_valid()
     result = _verify_valid(
         headers=binding.headers(),
@@ -116,7 +107,7 @@ def test_sign_then_verify_round_trips() -> None:
 def test_sign_agent_binding_rejects_when_expired() -> None:
     """verify_agent_binding rejects a valid signature once now reaches expires."""
     v = row_named(_POP_VECTORS, "valid")
-    _, expires = _parse_created_expires(str(v["signature_input"]))
+    _, expires = signature_window(str(v["signature_input"]))
     binding = _sign_valid()
     result = _verify_valid(
         headers=binding.headers(),
@@ -129,7 +120,7 @@ def test_sign_agent_binding_rejects_when_expired() -> None:
 def test_a_proof_whose_member_was_repointed_does_not_verify() -> None:
     """The member is covered: moving it to another directory breaks the signature."""
     v = row_named(_POP_VECTORS, "valid")
-    created, _ = _parse_created_expires(str(v["signature_input"]))
+    created, _ = signature_window(str(v["signature_input"]))
     headers = _sign_valid().headers()
     headers["signature-agent"] = 'sig1="https://evil.example"'
     result = _verify_valid(headers, now=created + 1)

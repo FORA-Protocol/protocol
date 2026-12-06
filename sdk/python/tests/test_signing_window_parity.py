@@ -13,13 +13,13 @@ only ``now``, which builds its own window with the default TTL.
 
 from __future__ import annotations
 
-import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.corpus import ACCEPTED, GO_CORE_TESTDATA, load_json, refusal_outcome
 from harness.exchange import EXCHANGE_HOST
+from harness.replay import signature_window
 
 from fora_sdk.wba import MAX_SIGNATURE_LIFETIME, SignatureLifetimeError
 from fora_sdk.window import clock_window, monotonic_window
@@ -35,7 +35,6 @@ _VECTORS: list[dict[str, Any]] = _CORPUS["vectors"]
 
 _URL = f"https://{EXCHANGE_HOST}/fora.exchange.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"test":true}'
-_CREATED_EXPIRES = re.compile(r";created=(\d+);expires=(\d+)")
 
 
 def _transport(vector: dict[str, Any], clock: Clock, agent: Agent) -> SigningTransport:
@@ -75,7 +74,5 @@ def test_signing_window_vector(vector: dict[str, Any], clock: Clock, agent: Agen
         headers = transport.sign_outbound(
             method="POST", url=_URL, body=_BODY, authorization=""
         ).headers
-        m = _CREATED_EXPIRES.search(headers["signature-input"])
-        assert m is not None, headers["signature-input"]
-        got = (int(m.group(1)), int(m.group(2)))
+        got = signature_window(headers["signature-input"])
         assert got == (want["created"], want["expires"]), f"request {i} at {ms} ms"

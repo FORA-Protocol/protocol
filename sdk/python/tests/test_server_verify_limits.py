@@ -8,7 +8,6 @@ The rows are the Go oracle's, replayed through the public faces.
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -16,6 +15,7 @@ from harness.corpus import GO_TESTDATA, load_json, row_named
 from harness.replay import (
     MemoryReplayStore,
     hop_resolver,
+    signature_window,
     vector_headers,
     vector_resolver,
 )
@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 _NEG = load_json(GO_TESTDATA / "verify-request-neg-vectors.json")["vectors"]
 _ACCEPT = load_json(GO_TESTDATA / "verify-request-accept-vectors.json")["vectors"]
 _CHAINS = load_json(GO_TESTDATA / "multisig-chain-vectors.json")["vectors"]
-_EXPIRES = re.compile(r";expires=(\d+);")
 _DAY = 24 * 60 * 60
 #: Values a caller may pass as a lifetime limit that name no tightening.
 _NO_LIMIT = [0, -1, 10**9, float("inf"), float("nan"), None]
@@ -87,9 +86,7 @@ def test_a_server_face_without_a_store_raises_before_it_reads_the_request(
 
 
 def _expiry(row: dict[str, Any]) -> int:
-    found = _EXPIRES.search(str(row["signature_input"]))
-    assert found is not None
-    return int(found.group(1))
+    return signature_window(str(row["signature_input"]))[1]
 
 
 def test_the_single_face_tells_the_store_to_keep_a_nonce_until_its_signature_expires() -> None:
