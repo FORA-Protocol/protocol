@@ -21,7 +21,7 @@ compared; list what it breaks the same way.
 
 ### Breaking
 
-- `sign_directory_response` takes the signature window as one `DirectoryResponseWindow`,
+- `fora_sdk.directory_signature.sign_directory_response` takes the signature window as one `DirectoryResponseWindow`,
   in place of the `created` and `expires` arguments: pass
   `DirectoryResponseWindow(created, expires)`.
 - Request signing takes the request, the key and the options apart:

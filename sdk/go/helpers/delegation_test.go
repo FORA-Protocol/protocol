@@ -2,7 +2,6 @@ package helpers
 
 import (
 	"crypto/ed25519"
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,36 +10,6 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-func dInput(t *testing.T, token string) DelegationInput {
-	t.Helper()
-	return DelegationInput{
-		Token:          []byte(token),
-		TrustedIssuers: []TrustedIssuer{{Identity: "marketdata.example", Key: dIssuerPub}},
-		Audience:       vectorio.ExchangeHost,
-		Holder:         mustThumbprint(t, dHolderPub),
-		Now:            dNow,
-	}
-}
-
-func dVerify(t *testing.T, token string) (*VerifiedDelegation, error) {
-	t.Helper()
-	return VerifyDelegation(dInput(t, token))
-}
-
-func wantFailure(t *testing.T, err error, f DelegationFailure) {
-	t.Helper()
-	var de *DelegationError
-	if !errors.As(err, &de) {
-		t.Fatalf("want DelegationError %s, got %v", f, err)
-	}
-	if de.Failure != f {
-		t.Fatalf("want failure %s, got %s (%v)", f, de.Failure, err)
-	}
-	if !errors.Is(err, ErrDelegationInvalid) {
-		t.Fatal("DelegationError must unwrap to ErrDelegationInvalid")
-	}
-}
 
 type passingChain struct {
 	name  string

@@ -51,17 +51,3 @@ func TestVerifyDelegation_BadAudienceConfiguration(t *testing.T) {
 		t.Fatalf("a bad verifier identity is a configuration error, not a refusal: %v", err)
 	}
 }
-
-// forgedChild is a child whose jwk and iss name the principal the root's cnf
-// names, but whose signature was made with another key: linkage looks right
-// and only the signature check can refuse it.
-func forgedChild(t *testing.T) string {
-	t.Helper()
-	root := dChain(dIssuerPriv).heldBy(dPrincipalPub).mint(t)
-	return signCompact(t, dOther,
-		map[string]any{"alg": "EdDSA", "typ": DelegationTokenType, "jwk": publicJWK(dPrincipalPub)},
-		map[string]any{
-			"iss": mustThumbprint(t, dPrincipalPub), "aud": dAud, "exp": dExp,
-			"cnf": map[string]any{"jkt": mustThumbprint(t, dHolderPub)}, "scope": "quote:*", "fora_parent": root,
-		})
-}

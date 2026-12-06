@@ -11,12 +11,8 @@ package connect
 // usage report over a momentary outage.
 
 import (
-	"context"
-	"errors"
 	"testing"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -81,22 +77,4 @@ func assertTransportFailure(t *testing.T, i int, got, want transportFailureVecto
 	if callErr.Status != want.Status {
 		t.Errorf("status = %d, want %d", callErr.Status, want.Status)
 	}
-}
-
-// transportFailureCallError replays case i through the real client and returns its
-// CallError.
-func transportFailureCallError(t *testing.T, i int) *CallError {
-	t.Helper()
-	c := transportFailureCases[i]
-	srv := harness.NewPeer(t)
-	srv.Answer(harness.Bytes([]byte(c.body)).WithStatus(c.status).WithHeader("Content-Type", c.contentType))
-	_, err := NewClient(
-		srv.URL,
-		WithRootCAs(srv.Trust),
-	).Discover(context.Background(), &forav1.ResourceQuery{Exchange: vectorio.ExchangeHost})
-	var callErr *CallError
-	if !errors.As(err, &callErr) {
-		t.Fatalf("%s: not a typed failure: %v", c.name, err)
-	}
-	return callErr
 }

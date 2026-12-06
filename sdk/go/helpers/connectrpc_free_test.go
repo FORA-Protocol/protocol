@@ -13,7 +13,7 @@ package helpers_test
 // package-boundary invariant those suites cannot see.
 //
 // SCOPE — every package of this module that helpers is built from, helpers
-// included (helpersClosure, in io_leaf_guard_test.go). A scan of this directory
+// included (helpersClosure, in source_fixture_test.go). A scan of this directory
 // alone could not see a Connect import pulled in through another package, such
 // as an internal package helpers calls; the closure follows imports through
 // them. The generated wire packages under gen/ are scanned too: the check reads

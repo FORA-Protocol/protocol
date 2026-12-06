@@ -19,6 +19,6 @@ path ends with its major (`/v2`), is not compared; list what it breaks the same 
 
 ### Breaking
 
-- `helpers.SignDirectoryResponse` takes the signature window as one
+- `sdk/go/helpers.SignDirectoryResponse` takes the signature window as one
   `helpers.DirectoryResponseWindow` value, in place of the `created` and `expires`
   arguments: pass `helpers.DirectoryResponseWindow{Created: created, Expires: expires}`.
