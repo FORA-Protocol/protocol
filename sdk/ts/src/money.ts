@@ -7,10 +7,17 @@
 // STRING. canonicalizeMoney reproduces the Go bytes: strip insignificant
 // LEADING integer zeros AND trailing fractional zeros + a bare trailing dot.
 
+import { RefusalError } from "./refusal.ts";
+
 // moneyWire mirrors the protovalidate constraint `^([0-9]+([.][0-9]+)?)?$`
 // exactly (kept in lockstep with fora.proto Pricing.rate). The empty string
 // matches the pattern but is rejected by parseMoney as "unset".
 const moneyWire = /^([0-9]+([.][0-9]+)?)?$/;
+
+/** A money string the wire does not carry, refused with the reason token malformed_money. */
+function malformedMoney(message: string): RefusalError {
+	return new RefusalError("malformed_money", message);
+}
 
 /**
  * parseMoney validates a canonical wire decimal string, rejecting the empty
@@ -20,15 +27,15 @@ const moneyWire = /^([0-9]+([.][0-9]+)?)?$/;
  */
 export function parseMoney(s: string): string {
 	if (s === "") {
-		throw new Error("money: empty money string (field is unset)");
+		throw malformedMoney("money: empty money string (field is unset)");
 	}
 	// Mirror protovalidate string.max_len = 32 (fora.proto Pricing.rate) so a
 	// pattern-valid but over-length value is rejected here, not only server-side.
 	if (s.length > 32) {
-		throw new Error(`money: string length ${s.length} exceeds max 32`);
+		throw malformedMoney(`money: string length ${s.length} exceeds max 32`);
 	}
 	if (!moneyWire.test(s)) {
-		throw new Error(`money: ${JSON.stringify(s)} is not a canonical money string`);
+		throw malformedMoney(`money: ${JSON.stringify(s)} is not a canonical money string`);
 	}
 	return s;
 }
@@ -42,7 +49,7 @@ export function parseMoney(s: string): string {
  */
 export function formatMoney(s: string): string {
 	if (s.startsWith("-")) {
-		throw new Error(`money: negative money ${JSON.stringify(s)} is not representable on the wire`);
+		throw malformedMoney(`money: negative money ${JSON.stringify(s)} is not representable on the wire`);
 	}
 	const dot = s.indexOf(".");
 	let intPart = dot === -1 ? s : s.slice(0, dot);

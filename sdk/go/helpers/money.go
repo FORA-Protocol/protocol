@@ -33,27 +33,38 @@ const moneyMaxLen = 32
 // ErrEmptyMoney is returned by ParseMoney for the empty (unset) wire string.
 var ErrEmptyMoney = errors.New("helpers: empty money string (field is unset)")
 
+// reasonMalformedMoney is the reason token of a money string the wire does not carry: empty,
+// over-length, off the wire pattern, or negative. Every refusal of ParseMoney, FormatMoney and
+// CanonicalizeMoney reports it (see RefusalReason).
+const reasonMalformedMoney = "malformed_money"
+
+// malformedMoney reports err, a refusal of a money string, with its reason token.
+func malformedMoney(err error) error {
+	return &RefusalError{Reason: reasonMalformedMoney, Err: err}
+}
+
 // ParseMoney parses a canonical wire decimal string into an exact decimal.
 // It rejects the empty string (ErrEmptyMoney) and any value the wire pattern
 // forbids — signs, exponents, a leading dot — so a value that would fail the
 // server's protovalidate never silently parses here.
 func ParseMoney(s string) (decimal.Decimal, error) {
 	if s == "" {
-		return decimal.Decimal{}, ErrEmptyMoney
+		return decimal.Decimal{}, malformedMoney(ErrEmptyMoney)
 	}
 	if len(s) > moneyMaxLen {
-		return decimal.Decimal{}, fmt.Errorf("helpers: money string length %d exceeds max %d", len(s), moneyMaxLen)
+		return decimal.Decimal{}, malformedMoney(
+			fmt.Errorf("helpers: money string length %d exceeds max %d", len(s), moneyMaxLen))
 	}
 	if !moneyWire.MatchString(s) {
-		return decimal.Decimal{}, fmt.Errorf(
+		return decimal.Decimal{}, malformedMoney(fmt.Errorf(
 			"helpers: %q is not a canonical money string (want %s)",
 			s,
 			moneyWire.String(),
-		)
+		))
 	}
 	d, err := decimal.NewFromString(s)
 	if err != nil {
-		return decimal.Decimal{}, fmt.Errorf("helpers: parse money %q: %w", s, err)
+		return decimal.Decimal{}, malformedMoney(fmt.Errorf("helpers: parse money %q: %w", s, err))
 	}
 	return d, nil
 }
@@ -64,7 +75,7 @@ func ParseMoney(s string) (decimal.Decimal, error) {
 // money is non-negative. The result always satisfies the wire pattern.
 func FormatMoney(d decimal.Decimal) (string, error) {
 	if d.IsNegative() {
-		return "", fmt.Errorf("helpers: negative money %s is not representable on the wire", d.String())
+		return "", malformedMoney(fmt.Errorf("helpers: negative money %s is not representable on the wire", d.String()))
 	}
 	s := d.String() // shopspring never emits exponent notation for finite values.
 	if strings.ContainsRune(s, '.') {

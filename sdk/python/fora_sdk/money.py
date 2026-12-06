@@ -18,6 +18,8 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
+from .refusal import RefusalError
+
 # _MONEY_WIRE mirrors the protovalidate constraint ``^([0-9]+([.][0-9]+)?)?$``
 # exactly (kept in lockstep with fora.proto Pricing.rate). The empty string
 # matches the pattern but is rejected by parse_money as "unset".
@@ -28,6 +30,15 @@ _MONEY_WIRE = re.compile(r"^([0-9]+([.][0-9]+)?)?$")
 _MONEY_MAX_LEN = 32
 
 
+class _MalformedMoneyError(RefusalError, ValueError):
+    """A money string the wire does not carry: a :class:`~fora_sdk.RefusalError` with the
+    token ``malformed_money``, and a ``ValueError`` so an ``except ValueError`` still catches
+    it."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("malformed_money", message)
+
+
 def parse_money(s: str) -> Decimal:
     """Parse a canonical wire decimal string into an exact ``Decimal``.
 
@@ -36,16 +47,13 @@ def parse_money(s: str) -> Decimal:
     protovalidate never silently parses here.
     """
     if s == "":
-        msg = "money: empty money string (field is unset)"
-        raise ValueError(msg)
+        raise _MalformedMoneyError("money: empty money string (field is unset)")
     # Mirror protovalidate string.max_len = 32 (fora.proto Pricing.rate) so a
     # pattern-valid but over-length value is rejected here, not only server-side.
     if len(s) > _MONEY_MAX_LEN:
-        msg = f"money: string length {len(s)} exceeds max {_MONEY_MAX_LEN}"
-        raise ValueError(msg)
+        raise _MalformedMoneyError(f"money: string length {len(s)} exceeds max {_MONEY_MAX_LEN}")
     if not _MONEY_WIRE.match(s):
-        msg = f"money: {s!r} is not a canonical money string"
-        raise ValueError(msg)
+        raise _MalformedMoneyError(f"money: {s!r} is not a canonical money string")
     return Decimal(s)
 
 
@@ -56,8 +64,7 @@ def format_money(d: Decimal) -> str:
     rejected — FORA money is non-negative.
     """
     if d < 0:
-        msg = f"money: negative money {d} is not representable on the wire"
-        raise ValueError(msg)
+        raise _MalformedMoneyError(f"money: negative money {d} is not representable on the wire")
     s = format(d, "f")  # plain notation — never scientific, matching Go's String().
     if "." in s:
         s = s.rstrip("0").rstrip(".")

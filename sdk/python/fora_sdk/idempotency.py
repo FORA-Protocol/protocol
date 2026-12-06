@@ -11,9 +11,19 @@ from __future__ import annotations
 import os
 
 from .b64 import b64url_nopad
+from .refusal import RefusalError
 
 # _IDEMPOTENCY_KEY_BYTES is the entropy per key (128 bits -> 22 base64url chars).
 _IDEMPOTENCY_KEY_BYTES = 16
+
+
+class _EmptyIdempotencyKeyError(RefusalError, ValueError):
+    """An empty idempotency key: a :class:`~fora_sdk.RefusalError` with the token
+    ``empty_idempotency_key``, and a ``ValueError`` so an ``except ValueError`` still catches
+    it."""
+
+    def __init__(self) -> None:
+        super().__init__("empty_idempotency_key", "idempotency: idempotency_key must be non-empty")
 
 
 def generate_idempotency_key() -> str:
@@ -29,5 +39,4 @@ def validate_idempotency_key(key: str) -> None:
     key before the server does.
     """
     if key == "":
-        msg = "idempotency: idempotency_key must be non-empty"
-        raise ValueError(msg)
+        raise _EmptyIdempotencyKeyError

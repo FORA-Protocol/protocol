@@ -3,27 +3,27 @@
     {
       "name": "empty_rejected",
       "key": "",
-      "valid": false
+      "outcome": "refused:empty_idempotency_key"
     },
     {
       "name": "typical_22char_b64url",
       "key": "AAAAAAAAAAAAAAAAAAAAAA",
-      "valid": true
+      "outcome": "accepted"
     },
     {
       "name": "single_char",
       "key": "x",
-      "valid": true
+      "outcome": "accepted"
     },
     {
       "name": "with_dash_underscore",
       "key": "a-b_c",
-      "valid": true
+      "outcome": "accepted"
     },
     {
       "name": "long_key",
       "key": "0123456789abcdef0123456789abcdef",
-      "valid": true
+      "outcome": "accepted"
     }
   ]
 }

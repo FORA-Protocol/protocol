@@ -136,15 +136,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/testdata/idempotency-validate-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "idempotency-validate: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        5
-      ]
-    },
-    {
       "path": "sdk/go/helpers/testdata/licenseterm-vectors.json",
       "rule": "corpus-outcome",
       "message": "licenseterm.entry: rows without an outcome, accepted or refused:<token>",
@@ -169,15 +160,6 @@
       "count": 1,
       "sizes": [
         15
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/money-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "money: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        18
       ]
     },
     {

@@ -58,20 +58,20 @@ type scopesSubsetVector struct {
 }
 
 // moneyVector is one CanonicalizeMoney case: an input wire string, the canonical
-// form the REAL face returns (empty when invalid), and whether it is valid.
+// form the REAL face returns (empty when invalid), and and its outcome.
 type moneyVector struct {
 	Name      string `json:"name"`
 	Input     string `json:"input"`
 	Canonical string `json:"canonical"`
-	Valid     bool   `json:"valid"`
+	Outcome   string `json:"outcome"`
 }
 
 // idempotencyValidateVector is one ValidateIdempotencyKey case: a key and
 // whether the REAL face accepts it (only rule: non-empty).
 type idempotencyValidateVector struct {
-	Name  string `json:"name"`
-	Key   string `json:"key"`
-	Valid bool   `json:"valid"`
+	Name    string `json:"name"`
+	Key     string `json:"key"`
+	Outcome string `json:"outcome"`
 }
 
 // hashURLVector is one HashURL case: a signed-URL string and the hex-encoded
@@ -198,14 +198,20 @@ func buildMoneyVectors() []moneyVector {
 			// bug — surface it loudly rather than emit a wrong golden.
 			panic("buildMoneyVectors: expected valid but face rejected " + v.input + ": " + err.Error())
 		}
-		out = append(out, moneyVector{Name: v.name, Input: v.input, Canonical: canonical, Valid: true})
+		out = append(out, moneyVector{Name: v.name, Input: v.input, Canonical: canonical, Outcome: vectorio.Accepted})
 	}
 	for _, v := range invalid {
 		canonical, err := CanonicalizeMoney(v.input) // REAL face
 		if err == nil {
 			panic("buildMoneyVectors: expected invalid but face accepted " + v.input + " → " + canonical)
 		}
-		out = append(out, moneyVector{Name: v.name, Input: v.input, Canonical: "", Valid: false})
+		if RefusalReason(err) == "" {
+			panic("buildMoneyVectors: the face refused " + v.input + " without a reason token: " + err.Error())
+		}
+		out = append(
+			out,
+			moneyVector{Name: v.name, Input: v.input, Canonical: "", Outcome: vectorio.Outcome(RefusalReason(err))},
+		)
 	}
 	return out
 }
@@ -222,10 +228,13 @@ func buildIdempotencyValidateVectors() []idempotencyValidateVector {
 	}
 	out := make([]idempotencyValidateVector, 0, len(keys))
 	for _, k := range keys {
+		if err := ValidateIdempotencyKey(k.key); err != nil && RefusalReason(err) == "" {
+			panic("buildIdempotencyValidateVectors: the face refused a key without a reason token: " + err.Error())
+		}
 		out = append(out, idempotencyValidateVector{
-			Name:  k.name,
-			Key:   k.key,
-			Valid: ValidateIdempotencyKey(k.key) == nil, // REAL face
+			Name:    k.name,
+			Key:     k.key,
+			Outcome: vectorio.Outcome(RefusalReason(ValidateIdempotencyKey(k.key))), // REAL face
 		})
 	}
 	return out

@@ -8,6 +8,15 @@ and protocol history, see [`proto/CHANGELOG.md`](https://github.com/FORA-Protoco
 
 ## Unreleased
 
+**Malformed money and an empty idempotency key are refused with a reason token (SDK API
+additions; no wire change).** Go's `ParseMoney`, `FormatMoney` and `CanonicalizeMoney` wrap
+their refusals in a `RefusalError` with the token `malformed_money`, and `ValidateIdempotencyKey`
+wraps `ErrEmptyIdempotencyKey` in one with the token `empty_idempotency_key`, so `errors.Is` still
+matches. Python's `parse_money`, `format_money`, `canonicalize_money` and
+`validate_idempotency_key` raise, and TypeScript's `parseMoney`, `formatMoney`, `canonicalizeMoney`
+and `validateIdempotencyKey` throw, a `RefusalError` with the same token; in Python it is also a
+`ValueError`.
+
 **An acceptance that names an empty requester is refused with a reason token (SDK API
 additions; no wire change).** Go's `CanonicalAcceptanceBytes`, `SignOfferAcceptance`,
 `VerifyOfferAcceptance`, `RequestAcceptancePayload`, `CanonicalRequestAcceptanceBytes`,

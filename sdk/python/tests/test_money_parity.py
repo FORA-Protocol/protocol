@@ -17,17 +17,20 @@ RED now purely because ``fora_sdk.money`` does not exist yet (collection error).
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, row_refusal
+
+if TYPE_CHECKING:
+    from harness.refusals import RefusedMatcher
 
 # RED: sdk/python/fora_sdk/money.py does not exist yet (TDD red — missing face).
 from fora_sdk.money import canonicalize_money
 
 _VECTORS = load_json(GO_TESTDATA / "money-vectors.json")["vectors"]
-_VALID = [v for v in _VECTORS if v["valid"]]
-_INVALID = [v for v in _VECTORS if not v["valid"]]
+_VALID = [v for v in _VECTORS if v["outcome"] == ACCEPTED]
+_INVALID = [v for v in _VECTORS if v["outcome"] != ACCEPTED]
 
 
 def test_money_vector_set_nonempty() -> None:
@@ -41,6 +44,8 @@ def test_canonicalize_matches_go_oracle(vector: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize("vector", _INVALID, ids=[v["name"] for v in _INVALID])
-def test_canonicalize_rejects_invalid_wire_money(vector: dict[str, Any]) -> None:
-    with pytest.raises(ValueError):
+def test_canonicalize_rejects_invalid_wire_money(
+    vector: dict[str, Any], refused: RefusedMatcher
+) -> None:
+    with refused(row_refusal(vector), error=ValueError):
         canonicalize_money(vector["input"])
