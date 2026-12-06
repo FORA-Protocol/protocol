@@ -9,7 +9,6 @@ proto-binary form. :mod:`fora_sdk.core` re-exports every public name here.
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable
 
 import rfc8785
 from cryptography.exceptions import InvalidSignature
@@ -82,35 +81,9 @@ def jcs_acceptance_payload(
     concrete offer. Fail-closed the same way on an empty ``requester_id`` or
     ``requester_domain``: an acceptance must name the requester it binds.
     """
-    return _acceptance_payload(
-        offer_sig=offer_sig,
-        requester_id=requester_id,
-        requester_domain=requester_domain,
-        idempotency_key=idempotency_key,
-        requester_check=_require_named_requester,
-    )
-
-
-#: Refuses a requester an acceptance may not name, given its id and domain, by raising
-#: ``ValueError``. The protocol's signer passes :func:`_require_named_requester`;
-#: :mod:`fora_sdk.testing` passes one that admits an empty requester.
-_RequesterCheck = Callable[[str, str], None]
-
-
-def _acceptance_payload(
-    *,
-    offer_sig: str,
-    requester_id: str,
-    requester_domain: str,
-    idempotency_key: str,
-    requester_check: _RequesterCheck,
-) -> bytes:
-    """The canonical AgentAcceptancePayload bytes, refusing an unsigned offer and then
-    whatever ``requester_check`` refuses. The one renderer both the protocol's signer and
-    the test signers use."""
     if offer_sig == "":
         raise ValueError("cannot accept an unsigned offer (empty offer signature)")
-    requester_check(requester_id, requester_domain)
+    _require_named_requester(requester_id, requester_domain)
     payload: dict[str, str] = {
         "offer_sig": offer_sig,
         "requester_id": requester_id,
@@ -192,27 +165,7 @@ def jcs_request_acceptance_payload(
     Raises ``ValueError`` on no items, an item with an empty offer signature or exchange,
     and an empty ``requester_id`` or ``requester_domain`` (see the offer acceptance).
     """
-    return _request_acceptance_payload(
-        items=items,
-        requester_id=requester_id,
-        requester_domain=requester_domain,
-        idempotency_key=idempotency_key,
-        requester_check=_require_named_requester,
-    )
-
-
-def _request_acceptance_payload(
-    *,
-    items: list[tuple[str, str]],
-    requester_id: str,
-    requester_domain: str,
-    idempotency_key: str,
-    requester_check: _RequesterCheck,
-) -> bytes:
-    """The canonical request-set bytes, refusing whatever ``requester_check`` refuses, then
-    no items, then an item's empty offer signature or exchange. The one renderer both the
-    protocol's signer and the test signers use."""
-    requester_check(requester_id, requester_domain)
+    _require_named_requester(requester_id, requester_domain)
     if not items:
         raise ValueError("request acceptance requires at least one item")
     refs: list[dict[str, str]] = []

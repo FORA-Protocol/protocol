@@ -1,8 +1,7 @@
 """The refusals of the acceptance canonicalizers and signers, pinned.
 
-The exact text, and which refusal wins when an input has several faults. The renderer and
-the checks around it are shared with code that skips one of them (``fora_sdk.testing``), so
-the order and the wording are part of what must not move; downstream suites match the text.
+The exact text, and which refusal wins when an input has several faults. The order and the
+wording are part of what must not move; downstream suites match the text.
 """
 
 from __future__ import annotations

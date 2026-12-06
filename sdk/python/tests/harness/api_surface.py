@@ -13,7 +13,7 @@ import shutil
 from typing import TYPE_CHECKING, Any
 
 import fora_sdk
-from fora_sdk import client, music, resolvers, testing
+from fora_sdk import client, music, resolvers
 from fora_sdk import sync as blocking
 from harness.corpus import load_json
 from harness.paths import SYMBOL_MAP, TS_PACKAGE, TS_SDK
@@ -60,14 +60,9 @@ Entry = dict[str, Any]
 # class constructor exactly as every other NewX does, and its reason is that same
 # recorded one. One entry, one already-recorded class, and the bump is the review tell.
 #
-# Then 17 -> 16, a RESOLUTION rather than a fold: resolvers.NewWBADirectoryFetcher now
-# maps to Python's create_wba_offer_directory_fetch. Its allowlist reason had claimed the
-# face folded into "the Python WBAKeyResolver's injected directory-fetch seam (constructor
-# default)", and that was false in three ways at once — WBAKeyResolver takes no fetch
-# argument, the seam described belongs to CachedOfferKeyResolver on a different resolution
-# path, and that one has no default at all. The gate could not catch it, because it checks
-# the mapping and never the prose. Shipping the factory makes the entry a real 1:1 mapping
-# and the ratchet tightens with it.
+# Then 17 -> 16, a RESOLUTION rather than a fold: the Go offer-directory fetcher factory
+# mapped 1:1 to a Python factory, so its allowlist entry went. Both factories are removed
+# since: every SDK reads an offer directory through its cached offer-key resolver.
 #
 # Then 16 -> 17 under the sanctioned shape again: connect.NewAdminClient, the operator
 # client's Go factory, folds into the Python AdminClient class constructor exactly as
@@ -91,7 +86,7 @@ BASELINE_ALLOWLIST = 28
 # gaps. The PRESENCE check skips nulls, so absent this ceiling a NEW Python-null gap
 # would ship GREEN — the exact blind spot this gate closes, in the Python direction.
 # The original 19 were resolved to zero: 9 became exported Python symbols (the
-# Verifier/Result/Mode/VerifiedOffer/RejectedOffer family, the two *_SIGNATURE_ALGORITHM
+# Verifier/Result/VerifiedOffer/RejectedOffer family, the two *_SIGNATURE_ALGORITHM
 # constants, content_digest, and the RejectReason Literal), and 10 genuine language-idiom
 # folds (Go NewX -> Python class ctor; Go/TS options types -> Python ctor kwargs) moved
 # under BASELINE_ALLOWLIST with per-entry reasons. Both directions now sit at hard zero:
@@ -113,7 +108,7 @@ def go_available() -> bool:
 #: in one and absent from the other.
 def public_modules() -> list[ModuleType]:
 
-    return [fora_sdk, resolvers, client, blocking, music, testing]
+    return [fora_sdk, resolvers, client, blocking, music]
 
 
 def enumerate_python() -> set[str]:

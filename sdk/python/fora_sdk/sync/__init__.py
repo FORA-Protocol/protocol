@@ -68,7 +68,6 @@ if TYPE_CHECKING:
         UsageReportResponse,
     )
 
-    from fora_sdk.client._call import RawBody
     from fora_sdk.client._planning import RequestMessage
     from fora_sdk.core import DiscoveryResult, VerifiedOffer
 
@@ -135,10 +134,10 @@ class _Face:
         """Send one RPC and read its answer under the cap. The async twin's own docstring
         carries the reasoning; only the iteration differs."""
         self._refuse_if_closed(plan.op)
-        # The scheme, before the transport — which an injected client replaces. Only the
-        # guarded legs: the configured home Exchange is the operator's own address.
-        if plan.guarded:
-            require_dialable_scheme(plan.op, plan.url)
+        # The scheme, before the transport, which an injected client replaces: every leg
+        # signs, and a signature never goes out over plaintext. The address of the home
+        # Exchange stays the operator's own; only the scheme is held to https.
+        require_dialable_scheme(plan.op, plan.url)
         http = self._guarded if plan.guarded else self._http
         try:
             with http.stream("POST", plan.url, **rpc_stream_args(plan)) as response:
@@ -161,7 +160,7 @@ class Client(_Face):
 
     def execute(
         self,
-        offer: VerifiedOffer | Sequence[VerifiedOffer] | RawBody,
+        offer: VerifiedOffer | Sequence[VerifiedOffer],
         *,
         idempotency_key: str | None = None,
     ) -> TransactionResponse:
@@ -233,7 +232,7 @@ class BrokerClient(_Face):
         return _verbs.finish_resolve(self._config, plan, answer)
 
     def execute(
-        self, offers: Sequence[VerifiedOffer] | RawBody, *, idempotency_key: str | None = None
+        self, offers: Sequence[VerifiedOffer], *, idempotency_key: str | None = None
     ) -> BrokerTransactionResponse:
         plan = _verbs.plan_broker_execute(self._config, offers, idempotency_key)
         answer = self._send(plan)

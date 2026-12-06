@@ -9,20 +9,22 @@ SDK's public constructor, against the harness's two targets:
 
 - the ``peer``, on a public address the guard passes, which counts the TCP connections it
   accepts, so a refusal before the dial is observable as zero connections. A row that expects
-  a connection (``reached``), or a refusal of the scheme, runs against it;
+  a connection (``reached``), or a refusal of the scheme, runs against it: a URL that names
+  plaintext http is refused before any dial, on a default client and on a client the caller
+  supplies alike;
 - the ``blocked`` target, a loopback listener the guard refuses, for a row whose outcome is a
   refusal of the address. The fixture fails the test if a connection arrives.
 
 The rows name their own host when they dial an address the guard refuses
 (``10.0.0.5:9``, ``169.254.169.254:9``); no listener is there, and the address check refuses
-before any dial. The key resolver's default is the plain client, so its rows are reached.
+before any dial. The key resolver's default dials its configured origin with no address
+guard, so its https row is reached.
 
 A row's outcome is ``accepted`` when a connection reached the listener, or
 ``refused:<token>`` with the token of the face's refusal (``harness.corpus``), so a face
-refused for another reason does not pass. The offer-directory fetch contains every failure
-as None, so its refused row is replayed as nothing reached and nothing raised (ADR-002
-rule 4). Nothing in the SDK is replaced: the transport under test is the face's own
-default, except in the control row, which injects ``own_client``, a client a user supplies.
+refused for another reason does not pass. Nothing in the SDK is replaced: the transport
+under test is the face's own default, except in the control rows, which inject ``own_client``,
+a client a user supplies.
 
 The rule the rows pin is that a resolver's default follows its URL's provenance: a fixed,
 operator-chosen address takes the plain client, a host another party named takes the guarded
@@ -96,11 +98,6 @@ def _exercise(row: dict[str, Any], host: str, http: Any) -> None:
         _URL_FACES[face](f"{row['scheme']}://{host}", http)
 
 
-#: The face that contains every failure as None, so its refusal cannot be read here
-#: (ADR-002 rule 4).
-_CONTAINS_FAILURES = "offer_directory_fetch"
-
-
 def _refusal(exc: BaseException | None) -> str:
     """The outcome of a row that reached no listener: ``refused:<token>`` with the token of
     the face's refusal, or, when there is none, a description that matches no outcome."""
@@ -135,12 +132,6 @@ def test_a_resolver_default_matches_the_oracle_or_its_recorded_failure(
         exc = raised
     connections = 0 if row["host"] else target.connections
     want = expected_outcome(pointer, row["outcome"])
-    if row["face"] == _CONTAINS_FAILURES and want != ACCEPTED:
-        # The fetch answers None for every failure: with no connection made and nothing
-        # raised, that is all its seam reports.
-        assert connections == 0, f"{pointer}: a refused fetch reached the listener"
-        assert exc is None, f"{pointer}: the fetch raised {exc!r}"
-        return
     got = ACCEPTED if connections > 0 else _refusal(exc)
 
     assert got == want, (

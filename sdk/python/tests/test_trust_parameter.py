@@ -29,7 +29,6 @@ from harness.trust_legs import (
     NOT_A_CONTEXT,
     UNCHECKED_CONTEXTS,
     Leg,
-    Outcome,
     Verify,
     certificate_refused,
     drive,
@@ -49,10 +48,7 @@ def _goes_on_to_its_request(leg: Leg, peer: Peer, verify: Verify) -> None:
     the peer, and the TLS check then refused the test CA the context does not hold."""
     outcome = drive(leg, peer, verify)
     assert peer.connections >= 1, f"the leg never dialled the peer: {outcome!r}"
-    if leg.soft:
-        assert outcome == Outcome(), repr(outcome)
-    else:
-        assert certificate_refused(outcome.raised), repr(outcome.raised)
+    assert certificate_refused(outcome.raised), repr(outcome.raised)
 
 
 @pytest.mark.parametrize("value", NOT_A_CONTEXT.values(), ids=NOT_A_CONTEXT.keys())

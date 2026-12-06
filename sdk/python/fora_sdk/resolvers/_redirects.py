@@ -1,8 +1,8 @@
 """The redirect policy of the clients the resolvers build.
 
 Those are :func:`~fora_sdk.resolvers.guarded_client`,
-:func:`~fora_sdk.resolvers.guarded_async_client` and
-:func:`~fora_sdk.resolvers.default_client`.
+:func:`~fora_sdk.resolvers.guarded_async_client` and the plain client of the well-known key
+resolver.
 
 httpx follows the redirects; this module adds what httpx does not do and gives its own
 refusals their reason tokens, so the three SDKs report the same token for a redirect that
@@ -19,20 +19,24 @@ its redirect step):
   so does the hook;
 - a ``Location`` that carries credentials is refused, when the send follows redirects, with
   an ``httpx.RequestError`` caused by the ``redirect_refused`` refusal;
-- a ``Location`` whose scheme is not http or https, or that steps down from https to
-  plaintext http (an on-path party could then answer for the origin), is refused, when the
-  send follows redirects, with the scheme refusal, ``scheme_refused``, as Go's
-  ``SSRFCheckRedirect`` and the TypeScript redirect step refuse it. httpx alone would follow
-  ``ws`` and ``wss`` as http.
+- a ``Location`` whose scheme is not https is refused, when the send follows redirects, with
+  the scheme refusal, ``scheme_refused``, as Go's ``SSRFCheckRedirect`` and the TypeScript
+  redirect step refuse it. httpx alone would follow ``http``, ``ws`` and ``wss``.
+
+The document reads (:mod:`fora_sdk.resolvers._fetch`) send with ``follow_redirects=False``
+and take every hop through the same two checks, :func:`parse_location` and
+:func:`vet_target`, so a client the caller supplies gets the verdicts these clients give.
 
 A send that does not follow gets the 3xx, as in Go and TypeScript. httpx does not pass its
 follow setting to the hook, so :class:`PolicyClient`'s ``send`` puts it in a context variable
 the hook reads; a context variable, so each thread and each asyncio task sees its own send's
 setting.
 
-``send`` refuses a request whose scheme is not http or https with the scheme refusal, as the
+``send`` refuses a request whose scheme is not https with the scheme refusal, as the
 TypeScript reads refuse one, and gives httpx's refusal of the redirect past ``max_redirects``
-(``TooManyRedirects``) the ``redirect_refused`` refusal as its cause.
+(``TooManyRedirects``) the ``redirect_refused`` refusal as its cause. ``max_redirects`` is
+the shared cap, :data:`~fora_sdk.resolvers._ssrf.MAX_REDIRECTS`, or less: a client refuses a
+larger value, at construction and when one is assigned later.
 
 The hook stays first however a client's hooks are set: when it is built with
 ``event_hooks``, and when a new mapping is assigned to its ``event_hooks`` later. A change
@@ -60,10 +64,6 @@ _FOLLOWING: ContextVar[bool] = ContextVar("fora_sdk_resolvers_following", defaul
 _CREDENTIALS = "a redirect carrying credentials"
 
 
-#: The schemes these clients dial, on a request and on every redirect they follow.
-_SCHEMES = ("http", "https")
-
-
 def _malformed_location(request: httpx.Request, exc: httpx.InvalidURL) -> httpx.RemoteProtocolError:
     """The error of a redirect whose ``Location`` gives no request: one the hook cannot
     parse, or one httpx cannot build the next hop from. The caller raises it from the
@@ -73,6 +73,25 @@ def _malformed_location(request: httpx.Request, exc: httpx.InvalidURL) -> httpx.
     )
 
 
+def parse_location(request: httpx.Request, location: str) -> httpx.URL:
+    """The URL a redirect's ``Location`` names, joined to the URL of ``request``, or the
+    ``malformed_url`` refusal, caused by httpx's own, raised as httpx's error."""
+    try:
+        return request.url.join(location)
+    except httpx.InvalidURL as exc:
+        raise _malformed_location(request, exc) from _ssrf.malformed_url(exc)
+
+
+def vet_target(request: httpx.Request, target: httpx.URL) -> None:
+    """Refuse a redirect ``target`` that carries credentials (``redirect_refused``) or is
+    not https (``scheme_refused``). A redirect that leaves https is refused with the rest."""
+    if target.userinfo:
+        raise httpx.RequestError(
+            f"refusing {_CREDENTIALS}", request=request
+        ) from _ssrf.redirect_refusal(_CREDENTIALS)
+    _ssrf.require_https(target.scheme)
+
+
 def vet_answer(response: httpx.Response) -> None:
     """The response hook: the rules of the module docstring, on one answer."""
     if response.headers.get("Location") == "":
@@ -80,19 +99,9 @@ def vet_answer(response: httpx.Response) -> None:
     if not response.has_redirect_location:
         return
     request = response.request
-    try:
-        target = request.url.join(response.headers["Location"])
-    except httpx.InvalidURL as exc:
-        raise _malformed_location(request, exc) from _ssrf.malformed_url(exc)
-    if not _FOLLOWING.get():
-        return
-    if target.userinfo:
-        raise httpx.RequestError(
-            f"refusing {_CREDENTIALS}", request=request
-        ) from _ssrf.redirect_refusal(_CREDENTIALS)
-    steps_down = request.url.scheme == "https" and target.scheme == "http"
-    if target.scheme not in _SCHEMES or steps_down:
-        raise _ssrf.SchemeRefusedError(target.scheme)
+    target = parse_location(request, response.headers["Location"])
+    if _FOLLOWING.get():
+        vet_target(request, target)
 
 
 async def _vet_answer_async(response: httpx.Response) -> None:
@@ -132,8 +141,7 @@ def _policy(
     """Around one send of ``client``: the scheme of the request, the follow setting for the
     hook, the token of httpx's own refusal of the redirect past the cap, and the refusal of
     a Location httpx cannot build a request from."""
-    if request.url.scheme not in _SCHEMES:
-        raise _ssrf.SchemeRefusedError(request.url.scheme)
+    _ssrf.require_https(request.url.scheme)
     token = _FOLLOWING.set(_follows(client, follow_redirects))
     try:
         yield
@@ -150,7 +158,10 @@ def _policy(
 
 class _PolicyHooks:
     """What both policy clients share: their ``event_hooks`` is httpx's own, except that
-    assigning a new mapping keeps the client's policy hook first."""
+    assigning a new mapping keeps the client's policy hook first, and their
+    ``max_redirects`` can be lowered but never raised above the shared cap."""
+
+    _max_redirects: int
 
     def _policy_hook(self) -> Callable[..., Any]:
         """The hook the client keeps first: :func:`vet_answer`, or its async twin."""
@@ -166,6 +177,22 @@ class _PolicyHooks:
         _EVENT_HOOKS.fset(
             cast("httpx.Client", self), _policy_first(event_hooks, self._policy_hook())
         )
+
+    @property
+    def max_redirects(self) -> int:
+        return self._max_redirects
+
+    @max_redirects.setter
+    def max_redirects(self, value: int) -> None:
+        """Set the redirect cap, refusing a value above the shared cap: ``TypeError`` for
+        one that is not an integer (a ``nan`` would never trip), ``ValueError`` above it."""
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise TypeError(f"max_redirects must be an int, not {type(value).__name__}")
+        if value > _ssrf.MAX_REDIRECTS:
+            raise ValueError(
+                f"max_redirects {value} is above the cap of {_ssrf.MAX_REDIRECTS} redirects"
+            )
+        self._max_redirects = value
 
 
 class PolicyClient(_PolicyHooks, httpx.Client):

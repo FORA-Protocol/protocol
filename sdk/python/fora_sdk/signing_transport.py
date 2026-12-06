@@ -129,9 +129,6 @@ class SigningTransport:
         # Source (created, expires) from an injected Window, defaulting to a
         # clock_window over now/ttl_sec. clock_window int()-truncates to whole seconds.
         self._window = options.window or clock_window(self._now, self._ttl_sec)
-        # Nonce source for each signature. Tests replace it to get deterministic bytes.
-        # sign_outbound refuses an empty nonce.
-        self._nonce: Callable[[], str] = _new_nonce
 
     @property
     def signature_agent(self) -> str:
@@ -216,7 +213,7 @@ class SigningTransport:
         carries a fresh 64-byte nonce, as every request signature does.
         """
         created, expires = window()
-        nonce = self._fresh_nonce()
+        nonce = _new_nonce()
         options = PoPOptions(
             url=url,
             created=created,
@@ -225,13 +222,6 @@ class SigningTransport:
             nonce=nonce,
         )
         return sign_agent_binding(signer_seed=self._fixed_seed(), options=options)
-
-    def _fresh_nonce(self) -> str:
-        nonce = self._nonce()
-        if not nonce:
-            # A missing nonce brings back the same-second collision: never sign without one.
-            raise ValueError("signing transport: nonce source returned an empty nonce")
-        return nonce
 
     def _identity_for(self, request: HttpRequest) -> tuple[bytes, str, str]:
         """The signer and directory for ``request``: the source's when one is configured,
@@ -277,7 +267,7 @@ class SigningTransport:
             HttpRequest(method=method, url=url, body=body, headers=carried)
         )
         created, expires = (window or self._window)()
-        nonce = self._fresh_nonce()
+        nonce = _new_nonce()
         # The authorization argument is the one bound, whatever ``headers`` carries.
         bound = {k: v for k, v in carried.items() if k.lower() != "authorization"}
         bound["authorization"] = authorization

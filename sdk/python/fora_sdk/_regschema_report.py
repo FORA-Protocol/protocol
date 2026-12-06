@@ -6,6 +6,7 @@ Split from :mod:`fora_sdk.regschema`.
 
 from __future__ import annotations
 
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from fora_sdk._regschema_pattern import _authored_pattern_source
@@ -113,19 +114,21 @@ _BOUND_KEYWORDS = frozenset(
 # off the schema and would be safe, but they can be long and are not needed to act.
 # `additionalProperties` omits the offending member NAMES, which come off the payload
 # — a member name an operator chose is as much their data as its value.
-_FIXED_TEXT = {
-    "additionalProperties": "additional properties are not allowed",
-    "allOf": "must match every branch of allOf",
-    "anyOf": "must match at least one branch of anyOf",
-    "const": "must equal the value the schema fixes",
-    "contains": "must contain a matching item",
-    "dependentRequired": "dependentRequired",
-    "enum": "must be one of the values the schema enumerates",
-    "not": "must not match the schema under not",
-    "oneOf": "must match exactly one branch of oneOf",
-    "propertyNames": "property name does not match propertyNames",
-    "uniqueItems": "items must be unique",
-}
+_FIXED_TEXT = MappingProxyType(
+    {
+        "additionalProperties": "additional properties are not allowed",
+        "allOf": "must match every branch of allOf",
+        "anyOf": "must match at least one branch of anyOf",
+        "const": "must equal the value the schema fixes",
+        "contains": "must contain a matching item",
+        "dependentRequired": "dependentRequired",
+        "enum": "must be one of the values the schema enumerates",
+        "not": "must not match the schema under not",
+        "oneOf": "must match exactly one branch of oneOf",
+        "propertyNames": "property name does not match propertyNames",
+        "uniqueItems": "items must be unique",
+    }
+)
 
 
 def _missing_properties(error: jsonschema.ValidationError) -> list[str]:

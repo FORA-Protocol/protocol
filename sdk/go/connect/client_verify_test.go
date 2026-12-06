@@ -2,8 +2,8 @@ package connect_test
 
 // Integration suite for the sdk/go L2 low-tier CLIENT face (connect.Client +
 // core.Verifier + the fail-closed {verified, rejected} contract + the VerifiedOffer
-// compile guard + WithVerification opt-out). The Client and its options live in
-// sdk/go/connect, the Verifier / Result / VerifiedOffer / Mode in sdk/go/core, and
+// compile guard). The Client and its options live in
+// sdk/go/connect, the Verifier / Result / VerifiedOffer in sdk/go/core, and
 // the server handler the closed round-trip verifies against in sdk/go/connectserver.
 //
 // TESTING DOCTRINE: these tests drive behavior through the OUTERMOST public

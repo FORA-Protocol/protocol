@@ -545,7 +545,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `resolvers.NewGuardedTransport` | Go constructor composing the SSRF dial guard and the https-only scheme check in one transport over a caller's base transport; py/ts keep the dial guard separate (ssrf_guard / ssrfGuard, the counterparts of SSRFGuard) and add the scheme check in their guarded client. |
 | `resolvers.NewGuardedTransportWithRootCAs` | NewGuardedTransport with a root pool: it composes the SSRF dial guard, the https-only scheme check and the pool in one transport; py/ts keep the dial guard separate (ssrf_guard / ssrfGuard, the counterparts of SSRFGuard only), take the roots through verify= / ca, and add the scheme check in their guarded client. |
 | `resolvers.ProofSigner` | Go interface seam that keeps key custody out of the dialing tier; py/ts inject a signing callable instead of a named interface. |
-| `resolvers.ReadOptions` | Go options struct for the document readers; Python takes the same values as keyword arguments (http=, scheme=, now=, verify=) and TS as an options object (ReadDocumentOptions). |
+| `resolvers.ReadOptions` | Go options struct for the document readers; Python takes the same values as keyword arguments (http=, now=, verify=) and TS as an options object (ReadDocumentOptions). |
 | `resolvers.SSRFCheckRedirect` | Go redirect-policy hook; py/ts apply the same checks inside the clients they build (Python's guarded_client, guarded_async_client and the well-known key resolver's client; TypeScript's createGuardedFetch and the document reads) and expose none as a separate hook. |
 
 ## Cross-language conformance-vector replay

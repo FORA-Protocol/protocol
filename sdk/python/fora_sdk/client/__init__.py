@@ -18,7 +18,7 @@ each would be a Python-only public face with no Go or TypeScript counterpart —
 parity map would have to carry forever for a seam a thread already crosses correctly.
 
 It owns NO state. The signer, the keys, the HTTP client, the endpoint resolver and the
-verification policy are all injected.
+offer verifier are all injected.
 """
 
 from __future__ import annotations
@@ -34,13 +34,7 @@ from fora_sdk.strict import StrictViolationError, check_strict
 from fora_sdk.window import clock_window
 
 from . import _admin, _catalog, _registration, _verbs
-from ._call import (
-    DEFAULT_CALL_TIMEOUT_SEC,
-    DEFAULT_MAX_RPC_READ_BYTES,
-    BeforeSign,
-    RawBody,
-    Validation,
-)
+from ._call import DEFAULT_CALL_TIMEOUT_SEC, DEFAULT_MAX_RPC_READ_BYTES
 from ._face import _Face
 from ._planning import ClientConfig
 from ._read import (
@@ -95,7 +89,6 @@ __all__ = [
     "DEFAULT_PROOF_WINDOW_SEC",
     "NOT_CANONICAL_WIRE_NAMING",
     "AdminClient",
-    "BeforeSign",
     "BrokerClient",
     "CallError",
     "CallErrorFields",
@@ -105,10 +98,8 @@ __all__ = [
     "ClientConfig",
     "Content",
     "EndpointResolver",
-    "RawBody",
     "RegistrationRequirementsReader",
     "StrictViolationError",
-    "Validation",
     "check_strict",
 ]
 
@@ -138,7 +129,7 @@ class Client(_Face):
 
     async def execute(
         self,
-        offer: VerifiedOffer | Sequence[VerifiedOffer] | RawBody,
+        offer: VerifiedOffer | Sequence[VerifiedOffer],
         *,
         idempotency_key: str | None = None,
     ) -> TransactionResponse:
@@ -271,7 +262,7 @@ class BrokerClient(_Face):
         return await asyncio.to_thread(_verbs.finish_resolve, self._config, plan, answer)
 
     async def execute(
-        self, offers: Sequence[VerifiedOffer] | RawBody, *, idempotency_key: str | None = None
+        self, offers: Sequence[VerifiedOffer], *, idempotency_key: str | None = None
     ) -> BrokerTransactionResponse:
         """Buy VERIFIED offers through the Broker in one call, however many Exchanges issued
         them (BrokerService.ExecuteTransaction).
@@ -343,7 +334,7 @@ class AdminClient(_Face):
     The two domain-verification requests name their recipient in ``exchange``, and one
     that names none is refused before it is sent. Requests are signed when a ``signer``
     is configured; the admin plane does not require it. Each verb accepts a generated
-    model, a dict or a :class:`RawBody`.
+    model or a dict.
     """
 
     async def set_tenant_fee_rate(self, request: RequestMessage) -> SetTenantFeeRateResponse:
@@ -405,7 +396,7 @@ def _fetch_inputs(config: ClientConfig, signed_url: str) -> tuple[dict[str, str]
                 "— the same key the request is signed with"
             ),
         )
-    budget = config.content_timeout_sec or DEFAULT_CONTENT_TIMEOUT_SEC
+    budget = config.content_timeout_sec
     started = time.monotonic()
     window = config.proof_window or clock_window(_now, DEFAULT_PROOF_WINDOW_SEC)
     headers = proof_headers(
@@ -421,7 +412,7 @@ def _fetch_inputs(config: ClientConfig, signed_url: str) -> tuple[dict[str, str]
             "fetch content",
             cause=f"minting the proof of possession took the whole {budget}s budget",
         )
-    return (headers, remaining, config.max_content_bytes or DEFAULT_MAX_CONTENT_BYTES)
+    return (headers, remaining, config.max_content_bytes)
 
 
 def _now() -> float:

@@ -45,7 +45,11 @@ def _with_defaults(
     clients, or read it back — so the filled-in default rides on a copy. The second
     return is the transport this client OWNS: none for a seam the caller injected,
     because then the transport inside it is theirs.
+
+    The bounds are checked again here, whatever the caller assigned to a field since the
+    config was built, so no client holds a timeout or a cap that removes itself.
     """
+    config.check_limits()
     requirements: httpx.Client | None = None
     if config.registration_requirements is None:
         requirements = guarded_client(verify=verify)

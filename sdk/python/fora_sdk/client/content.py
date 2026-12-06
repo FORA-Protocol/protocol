@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -305,20 +306,22 @@ def edge_refusal(response: httpx.Response, body: bytes) -> CallError:
 #: which ran. An unmapped token still reaches the caller as the raw refusal string; only
 #: the typed reason is withheld, which is the honest outcome when the wire cannot say
 #: which failure occurred. The edge's parse-level tokens have no enum value at all.
-_EDGE_REASON_TOKENS = {
-    # Signed-URL checks.
-    "expired": "RETRIEVAL_AUTH_FAILURE_REASON_URL_EXPIRED",
-    "missing_exp": "RETRIEVAL_AUTH_FAILURE_REASON_URL_EXPIRY_MISSING",
-    "signature_mismatch": "RETRIEVAL_AUTH_FAILURE_REASON_URL_SIGNATURE_MISMATCH",
-    # Proof-of-possession checks.
-    "missing_agent_key": "RETRIEVAL_AUTH_FAILURE_REASON_AGENT_KEY_MISSING",
-    "keyid_mismatch": "RETRIEVAL_AUTH_FAILURE_REASON_KEYID_MISMATCH",
-    "thumbprint_mismatch": "RETRIEVAL_AUTH_FAILURE_REASON_THUMBPRINT_MISMATCH",
-    "pop_missing_created": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_CREATED_MISSING",
-    "pop_missing_exp": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_EXPIRY_MISSING",
-    "pop_expired": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_EXPIRED",
-    "pop_sig_invalid": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_SIGNATURE_INVALID",
-}
+_EDGE_REASON_TOKENS = MappingProxyType(
+    {
+        # Signed-URL checks.
+        "expired": "RETRIEVAL_AUTH_FAILURE_REASON_URL_EXPIRED",
+        "missing_exp": "RETRIEVAL_AUTH_FAILURE_REASON_URL_EXPIRY_MISSING",
+        "signature_mismatch": "RETRIEVAL_AUTH_FAILURE_REASON_URL_SIGNATURE_MISMATCH",
+        # Proof-of-possession checks.
+        "missing_agent_key": "RETRIEVAL_AUTH_FAILURE_REASON_AGENT_KEY_MISSING",
+        "keyid_mismatch": "RETRIEVAL_AUTH_FAILURE_REASON_KEYID_MISMATCH",
+        "thumbprint_mismatch": "RETRIEVAL_AUTH_FAILURE_REASON_THUMBPRINT_MISMATCH",
+        "pop_missing_created": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_CREATED_MISSING",
+        "pop_missing_exp": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_EXPIRY_MISSING",
+        "pop_expired": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_EXPIRED",
+        "pop_sig_invalid": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_SIGNATURE_INVALID",
+    }
+)
 
 
 def _typed_reason(token: str) -> Any:

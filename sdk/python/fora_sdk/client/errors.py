@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 import httpx
@@ -150,8 +151,8 @@ class CallError(Exception):
     def reason_of(self) -> str:
         """The peer's own token when it sent one, otherwise the failure class.
 
-        It reads only those two; a refusal the SDK made itself, such as a deprecated
-        ``scheme=`` argument, answers the class here (``not_sent``), and
+        It reads only those two; a refusal the SDK made itself, such as a plaintext
+        address, answers the class here (``not_sent``), and
         :func:`fora_sdk.refusal_reason` reads that refusal's token from the cause chain."""
         return self.reason or self.kind.value
 
@@ -210,26 +211,28 @@ def malformed(op: str, cause: BaseException | str) -> CallError:
 #: Not a rule invented here: it is connect-go's own table (protocol.go, httpToCode), and the
 #: transport-failure corpus is captured from a real client so a future change to it is
 #: reported rather than mirrored by hand.
-_STATUS_CODES = {
-    # A 3xx reached this client only because the send refused to follow it, and every leg
-    # refuses. That is a server that did not answer the call, not one that declined it —
-    # which is what all three failure taxonomies say a redirect is. connect-go maps these
-    # to CodeUnknown, but it never sees one: its transport follows redirects, so the row is
-    # unreachable there rather than decided.
-    301: "unavailable",
-    302: "unavailable",
-    303: "unavailable",
-    307: "unavailable",
-    308: "unavailable",
-    400: "internal",
-    401: "unauthenticated",
-    403: "permission_denied",
-    404: "unimplemented",
-    429: "unavailable",
-    502: "unavailable",
-    503: "unavailable",
-    504: "unavailable",
-}
+_STATUS_CODES = MappingProxyType(
+    {
+        # A 3xx reached this client only because the send refused to follow it, and every leg
+        # refuses. That is a server that did not answer the call, not one that declined it —
+        # which is what all three failure taxonomies say a redirect is. connect-go maps these
+        # to CodeUnknown, but it never sees one: its transport follows redirects, so the row is
+        # unreachable there rather than decided.
+        301: "unavailable",
+        302: "unavailable",
+        303: "unavailable",
+        307: "unavailable",
+        308: "unavailable",
+        400: "internal",
+        401: "unauthenticated",
+        403: "permission_denied",
+        404: "unimplemented",
+        429: "unavailable",
+        502: "unavailable",
+        503: "unavailable",
+        504: "unavailable",
+    }
+)
 
 
 def connect_code_from_status(status: int) -> str:

@@ -163,12 +163,12 @@ def test_read_manifest_dials_through_the_ssrf_guard(blocked: Blocked) -> None:
     assert blocked.connections == 0
 
 
-def test_read_manifest_refuses_plaintext(origin: Origin) -> None:
-    origin.manifest(manifest())
+def test_read_revocation_list_refuses_plaintext(origin: Origin) -> None:
+    origin.revocations(revocations(ANCHOR, []))
     with pytest.raises(DirectoryUnavailableError) as caught:
-        read_manifest(origin.host, scheme="http", verify=origin.trust)
+        read_revocation_list(f"http://{origin.host}{REVOCATION_PATH}", verify=origin.trust)
     assert refusal_reason(caught.value) == "scheme_refused"
-    assert origin.hits(WellKnownPath) == 0
+    assert origin.hits(REVOCATION_PATH) == 0
 
 
 def test_read_wba_directory_refuses_a_plaintext_url(origin: Origin) -> None:

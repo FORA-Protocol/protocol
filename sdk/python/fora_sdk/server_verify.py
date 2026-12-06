@@ -9,8 +9,11 @@ every keyid through an INJECTED :class:`~fora_sdk.keyresolver.KeyResolver` in th
 directory that signature's own covered Signature-Agent member names (the SDK owns no
 keys), (d) reads time through an INJECTED clock, and (e) returns a VERDICT carrying the
 reject reason of the Go connectserver taxonomy (classify.go ``RejectReason.String()``)
-— never a thrown exception at the SDK boundary. The single-signature face also runs the
-two-phase replay check over an INJECTED store (the SDK owns no replay state).
+— never a thrown exception at the SDK boundary. Both faces run the two-phase replay check
+over an INJECTED store, which is required: the SDK owns no replay state, and a verifier that
+keeps no store accepts a signature it has already accepted. The pure primitives
+(:func:`fora_sdk.httpsig.verify_request`, :func:`fora_sdk.pop.verify_agent_binding`) keep
+no state and check no replay: the faces that hold a store do.
 
 A verdict refusing a request for a missing component, a wrong tag, a Signature-Agent
 form the profile refuses, or no signature at all carries ``accept_signature``: the
@@ -29,7 +32,7 @@ from ._verified_request import VerifiedRequest
 from .wba import SignatureProfileError, accept_signature_for
 
 if TYPE_CHECKING:
-    from ._sigverify import Resolve
+    from ._sigverify import Resolve, VerifiedSignature
     from .http_request import HttpRequest
     from .keyresolver import KeyResolver
 
@@ -47,10 +50,6 @@ _REASON_REPLAY: RejectReason = "replay"
 _REASON_HOP_BUDGET: RejectReason = "hop_budget"
 _REASON_BROKEN_CHAIN: RejectReason = "broken_chain"
 
-# Default replay TTL, mirroring connectserver WithReplayTTL(5m). The injected
-# store may ignore it; it is passed through unchanged.
-_DEFAULT_REPLAY_TTL_SEC = 300
-
 
 @runtime_checkable
 class ReplayStore(Protocol):
@@ -58,7 +57,9 @@ class ReplayStore(Protocol):
 
     The SDK ships NO default store — replay state lives entirely in the injected
     implementation. ``seen_nonce`` is the read-only first phase; ``seen_or_add``
-    is the commit phase (returns True if the nonce was already present).
+    is the commit phase (returns True if the nonce was already present). The commit is
+    told how long to keep the nonce: until the last second the verifier accepts the
+    signature has passed (see :func:`_replay_ttl_seconds`).
     """
 
     def seen_nonce(self, nonce: str) -> bool:
@@ -85,13 +86,42 @@ def _replay_nonce(keyid: str, signature: bytes) -> str:
     return keyid + "\x00" + base64.b64encode(signature).decode()
 
 
+def _require_store(replay_store: object) -> None:
+    """Refuse a call that brings no replay store, as Go's handler constructors panic
+    without one: ``TypeError``, before anything is read from the request."""
+    if not isinstance(replay_store, ReplayStore):
+        raise TypeError("a replay store is required: pass one with seen_nonce and seen_or_add")
+
+
+def _replay_ttl_seconds(expires: int, now: int) -> int:
+    """How long a store keeps the nonce of a signature expiring at ``expires``: until the
+    last second the verifier accepts it has passed (expiry is inclusive to the second),
+    and at least one second. A fixed TTL shorter than the signature's lifetime would let
+    a store forget a nonce while its signature still verifies."""
+    return max(1, expires - now + 1)
+
+
+def _replayed(store: ReplayStore, signatures: list[VerifiedSignature], now: int) -> bool:
+    """Whether the store already holds any of ``signatures``.
+
+    Two phases: a read-only ``seen_nonce`` over every signature, then ``seen_or_add``
+    commits them all, so a request refused part-way never burns its other signatures'
+    nonces; a duplicate the second phase finds raced in between the two."""
+    nonces = [_replay_nonce(v.keyid, v.signature) for v in signatures]
+    if any(store.seen_nonce(nonce) for nonce in nonces):
+        return True
+    return any(
+        store.seen_or_add(nonce, _replay_ttl_seconds(v.expires, now))
+        for nonce, v in zip(nonces, signatures, strict=True)
+    )
+
+
 def verify_request_server(
     request: HttpRequest,
     *,
     resolver: KeyResolver,
-    replay_store: ReplayStore | None = None,
+    replay_store: ReplayStore,
     now: int,
-    replay_ttl_seconds: int = _DEFAULT_REPLAY_TTL_SEC,
     max_signature_age: int = 0,
 ) -> VerifiedRequest:
     """Verify an inbound FORA request's first signature; return a reason-tagged verdict.
@@ -107,15 +137,17 @@ def verify_request_server(
     does; the others still count toward the rule that the legacy String Signature-Agent
     is accepted only on a request carrying one signature. Its keyid resolves ONLY
     through ``resolver``, in the directory its covered Signature-Agent member names;
-    replay state lives ONLY in ``replay_store`` when supplied (omit it to disable replay
-    detection); time is ``now`` (unix seconds). ``max_signature_age`` (seconds) clamps
-    the declared lifetime (``expires - created``); 0 / omitted means unbounded,
-    inclusive at the bound.
+    replay state lives ONLY in ``replay_store``, which is required (``TypeError`` without
+    one): the store is told to keep the nonce until the signature expires; time is ``now``
+    (unix seconds). ``max_signature_age`` (seconds) tightens the declared lifetime
+    (``expires - created``) a signature may have: 0, a negative value or one above 24 hours
+    means 24 hours, and a window equal to the bound passes.
 
     The verdict's reason is ``"signature"`` (every authenticity, freshness, key,
     covered-set, form and lifetime failure) or ``"replay"``. A valid verdict carries
     the signer's directory in ``signature_agent``.
     """
+    _require_store(replay_store)
     try:
         verified = verify_first(
             request, _resolve_through(resolver), now=now, max_signature_age=max_signature_age
@@ -124,12 +156,8 @@ def verify_request_server(
         return VerifiedRequest(
             valid=False, reason=_REASON_SIGNATURE, accept_signature=accept_signature_for(exc)
         )
-    if replay_store is not None:
-        nonce = _replay_nonce(verified.keyid, verified.signature)
-        # Two-phase (read-only seen, then seen_or_add) mirrors connectserver.verify so a
-        # part-way rejection never burns the nonce.
-        if replay_store.seen_nonce(nonce) or replay_store.seen_or_add(nonce, replay_ttl_seconds):
-            return VerifiedRequest(valid=False, reason=_REASON_REPLAY)
+    if _replayed(replay_store, [verified], now):
+        return VerifiedRequest(valid=False, reason=_REASON_REPLAY)
     return VerifiedRequest(valid=True, signature_agent=verified.signature_agent)
 
 
@@ -153,6 +181,7 @@ def verify_multisig_request_server(
     request: HttpRequest,
     *,
     resolver: KeyResolver,
+    replay_store: ReplayStore,
     now: int,
     max_signatures: int = 0,
     max_signature_age: int = 0,
@@ -160,8 +189,9 @@ def verify_multisig_request_server(
     """Verify EVERY signature on an inbound FORA request; return a reason-tagged verdict.
 
     The hop budget comes FIRST (``hop_budget``; every signature counts, 0 / omitted
-    means unbounded; an Exchange passes the ``max_intermediary_hops`` it publishes,
-    whose refusal the protocol answers with ``resource_exhausted``, HTTP 429), then
+    means 8, never unbounded; an Exchange passes the ``max_intermediary_hops`` it
+    publishes, whose refusal the protocol answers with ``resource_exhausted``, HTTP 429),
+    then
     the completeness of every coverage of an earlier signature
     (``broken_chain``: a signature covering ``"signature";key=X`` must cover
     ``"signature-input";key=X`` and every component X lists, and X must appear earlier),
@@ -169,11 +199,15 @@ def verify_multisig_request_server(
     ``VerifyMultisigRequest``. Each keyid resolves ONLY through ``resolver``, in the
     directory that signature's own covered Signature-Agent member names; a signature
     covering several members follows the one keyed to its label. Labels carry no
-    meaning. ``max_signature_age`` clamps each signature's lifetime as in
-    :func:`verify_request_server`. No replay check: the Go helpers oracle performs none.
+    meaning. ``max_signature_age`` tightens each signature's lifetime as in
+    :func:`verify_request_server`. Once every signature verifies, the replay check runs
+    over ``replay_store`` as there, for every signature of the request: a request any of
+    whose signatures the store already holds is refused as ``replay``, and none of its
+    signatures is recorded when another is refused first.
 
     ``request.headers`` is read as for :func:`verify_request_server`.
     """
+    _require_store(replay_store)
     try:
         verified = verify_all(
             request,
@@ -190,6 +224,8 @@ def verify_multisig_request_server(
         return MultisigVerdict(False, _REASON_SIGNATURE, accept_signature=accept_signature_for(exc))
     except SignatureProfileError as exc:
         return MultisigVerdict(False, _REASON_SIGNATURE, accept_signature=accept_signature_for(exc))
+    if _replayed(replay_store, verified, now):
+        return MultisigVerdict(False, _REASON_REPLAY)
     return MultisigVerdict(
         True,
         None,

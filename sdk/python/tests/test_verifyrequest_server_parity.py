@@ -255,9 +255,9 @@ def test_replay_uses_the_injected_store_only() -> None:
         replay_store=store,
         now=int(replay["now"]),
     )
-    # The nonce landed in OUR store — the SDK held none of it — kept for the server
-    # face's default replay TTL.
-    assert list(store.seen.values()) == [300]
+    # The nonce landed in OUR store — the SDK held none of it — kept until the signature
+    # expires (the TTL is pinned in test_server_verify_limits.py).
+    assert len(store.seen) == 1
 
 
 def _live_signed_call(

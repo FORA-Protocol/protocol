@@ -13,10 +13,11 @@ the same refusal comes out of the RoundTripper, so the client reads it as a dial
 not happen. Nothing was sent either way, and a caller who retries gets the identical
 refusal.
 
-Which legs, mirroring Go: the offer-derived legs and the delivery fetch, whose hosts
-another party names. The configured home Exchange keeps a plain transport, as it does in
-Go and TypeScript, because an operator that points the SDK at a private origin chose that
-address.
+Which legs: every one that signs or presents a proof, the home Exchange, the Broker, the
+catalog and the operator plane as well as the offer-derived legs and the delivery fetch,
+are https alone. Only the offer-derived legs and the delivery fetch, whose hosts another
+party names, also run over the address guard: the configured address stays the operator's,
+because an operator that points the SDK at a private origin chose that address.
 
 A refusal before the dial is observed on the peer network by what did not arrive: the
 ``blocked`` listener, which fails its test if the guard lets a connection through, for the
@@ -26,20 +27,22 @@ address passes the pin and only the scheme can stop a dial to it.
 
 from __future__ import annotations
 
-import contextlib
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from harness.agent import the_agent
 from harness.answers import Answer
-from harness.clients import FixedEndpoint, client_config
-from harness.exchange import EXCHANGE_HOST
-from harness.verbs import verb_answer
+from harness.clients import ROLES, FixedEndpoint, client_config, role_config
+from harness.exchange import EXCHANGE_HOST, signed_offer, verified_offer
+from harness.verbs import VERB_CASES, VerbCase, verb_answer
 
 from fora_sdk import refusal_reason
 from fora_sdk import sync as blocking
 from fora_sdk.client.errors import CallError, CallErrorKind
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from harness.agent import Agent
     from harness.blocked import Blocked
     from harness.clients import ClientFactory
@@ -186,23 +189,94 @@ def test_an_injected_client_cannot_carry_a_delivery_proof_over_plaintext(
     assert "live-credential" not in str(caught)
 
 
-def test_but_the_home_exchange_keeps_its_latitude(
+#: The verbs that go to the configured address: one of each client class, and the four
+#: admin ones. The verbs routed by a request's ``exchange`` run on the offer-derived leg.
+_HOME_VERBS = {
+    "discover",
+    "resolve",
+    "push_resources",
+    "remove_resources",
+    "refresh_catalog",
+    "set_tenant_fee_rate",
+    "set_reporting_policy",
+    "request_domain_verification",
+    "confirm_domain_verification",
+}
+_HOME_CASES = [c for c in VERB_CASES if c.verb in _HOME_VERBS][:1] + [
+    c for c in VERB_CASES if c.verb in _HOME_VERBS and c.verb != "discover"
+]
+
+
+def _home_sdk(face: Face, peer: Peer, role: str, make: ClientFactory, *, supplied: bool) -> Any:
+    """A client of ``role`` whose configured address is the peer's, in plaintext: built by
+    the SDK with ``make`` as the ``client`` fixture, or over the plain httpx client that
+    ``make`` is as the ``own_client`` fixture, the caller's own."""
+    plaintext = f"http://{peer.host}"
+    if not supplied:
+        return make(peer, role=role, base_url=plaintext)
+    config = role_config(role, peer, the_agent(), base_url=plaintext)
+    injected = make(peer, asynchronous=face.is_async, guarded=False)
+    return face.client_class(ROLES[role].face_class)(config, http=injected)
+
+
+def _require_plaintext_refused(peer: Peer, send: Callable[[], Any]) -> None:
+    """``send`` fails as a call that did not happen, with ``scheme_refused``, and the peer
+    saw no connection."""
+    with pytest.raises(CallError) as info:
+        send()
+    assert info.value.kind is CallErrorKind.UNREACHABLE
+    assert refusal_reason(info.value) == "scheme_refused"
+    assert peer.requests == []
+    assert peer.connections == 0, "the plaintext address was dialled"
+
+
+@pytest.mark.parametrize("supplied", [False, True], ids=["built", "supplied"])
+@pytest.mark.parametrize("case", _HOME_CASES, ids=[c.verb for c in _HOME_CASES])
+def test_every_signing_leg_refuses_a_plaintext_home_address(
+    face: Face,
+    peer: Peer,
+    client: ClientFactory,
+    own_client: ClientFactory,
+    case: VerbCase,
+    *,
+    supplied: bool,
+) -> None:
+    """The address of the home Exchange, the Broker, a catalog and the operator plane is the
+    operator's, so no address guard applies to it, but a signature never goes out over
+    plaintext: not on a client the SDK builds, and not on one the caller supplies. A built
+    client refuses it above its transport, and a supplied client has no transport of the
+    SDK's, so only the check above both can stop the dial."""
+    peer.answer(case.answer())
+    make = own_client if supplied else client
+    sdk = _home_sdk(face, peer, case.role, make, supplied=supplied)
+    message = case.at(peer).message
+    _require_plaintext_refused(
+        peer, lambda: face.closing(sdk, lambda c: getattr(c, case.verb)(message))
+    )
+
+
+@pytest.mark.parametrize("supplied", [False, True], ids=["built", "supplied"])
+def test_a_purchase_refuses_a_plaintext_home_address(
+    face: Face,
+    peer: Peer,
+    client: ClientFactory,
+    own_client: ClientFactory,
+    *,
+    supplied: bool,
+) -> None:
+    peer.answer(Answer.json(verb_answer()))
+    make = own_client if supplied else client
+    sdk = _home_sdk(face, peer, "agent", make, supplied=supplied)
+    offer = verified_offer(*signed_offer(peer.host, "offer-good"))
+    _require_plaintext_refused(peer, lambda: face.closing(sdk, lambda c: c.execute(offer)))
+
+
+def test_the_home_exchange_keeps_its_address_and_dials_over_https(
     face: Face, peer: Peer, client: ClientFactory
 ) -> None:
-    # The operator configured that address. Same split as TypeScript's unaryCall and Go's
-    # NewGuardedTransport: only the legs whose host another party named are gated.
-    #
-    # This is the only case that catches the gate firing too WIDELY, and it has to run on
-    # both faces for the same reason the two above do: dropping the guarded-leg condition in
-    # the async client alone would otherwise refuse an address the operator chose and
-    # nothing would say so.
-    #
-    # The peer speaks TLS only, so the plaintext request cannot complete; what shows the home
-    # leg was not refused is that it dialled, and that it dialled in plaintext: the peer
-    # accepted the connection and no TLS handshake began.
+    """The positive control of the refusals above: the same client at the peer's https
+    address is dialled and answered, so the refusal is the scheme's doing and the address
+    the operator chose is still its own."""
     peer.answer(Answer.json(verb_answer()))
-    sdk = client(peer, base_url=f"http://{peer.host}")
-    with contextlib.suppress(CallError):
-        face.run(sdk.discover({"exchange": EXCHANGE_HOST}))
-    assert peer.connections > 0, "the home leg was refused before it dialed"
-    assert peer.handshakes == 0, "the home leg dialled over TLS, not as configured"
+    face.run(client(peer).discover({"exchange": EXCHANGE_HOST}))
+    assert peer.only().path.endswith("/DiscoverResources")

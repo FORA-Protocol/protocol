@@ -14,7 +14,6 @@ from pydantic import BaseModel
 
 from fora_sdk._hostref import _redact_userinfo as redact_userinfo
 from fora_sdk.core import (
-    Mode,
     StaticOfferKeyResolver,
     Verifier,
 )
@@ -27,14 +26,13 @@ from ._answer import decode
 from ._call import (
     DEFAULT_CALL_TIMEOUT_SEC,
     DEFAULT_MAX_RPC_READ_BYTES,
-    BeforeSign,
-    RawBody,
-    Validation,
     prepare,
     rpc_url,
     validate_request,
 )
 from ._fields import _str_field
+from ._limits import positive_bytes, positive_seconds
+from .content import DEFAULT_CONTENT_TIMEOUT_SEC, DEFAULT_MAX_CONTENT_BYTES
 from .errors import malformed, not_sent
 from .route import (
     EndpointResolver,
@@ -56,9 +54,8 @@ EXCHANGE_SERVICE = "fora.v1.ExchangeService"
 BROKER_SERVICE = "fora.v1.BrokerService"
 
 
-#: A request a verb accepts: the generated wire model, the equivalent dict, or a
-#: :class:`RawBody` sent exactly as given.
-RequestMessage = dict[str, Any] | BaseModel | RawBody
+#: A request a verb accepts: the generated wire model or the equivalent dict.
+RequestMessage = dict[str, Any] | BaseModel
 
 
 @dataclass
@@ -70,16 +67,12 @@ class ClientConfig:
     signer: SigningTransport | None = None
     #: The agent's own identity. A query and a purchase must name a requester, and a
     #: request without one is refused, so the client stamps it on every query that names
-    #: none and on every purchase, where the detached acceptance also binds it. Under
-    #: strict validation (the default) a query left with no requester is refused before
-    #: it is sent.
+    #: none and on every purchase, where the detached acceptance also binds it. A query
+    #: left with no requester is refused before it is sent.
     requester: dict[str, Any] | None = None
-    #: The fail-closed offer Verifier. Defaults to STRICT with nothing resolvable, so an
+    #: The fail-closed offer Verifier. Defaults to one with nothing resolvable, so an
     #: unconfigured client rejects every offer rather than surfacing it unchecked.
     verifier: Verifier | None = None
-    #: Whether an outbound request is checked against its generated model first.
-    #: Orthogonal to offer verification: this one is about the message going out.
-    validation: Validation = "strict"
     #: Turns an offer's exchange domain into that Exchange's own advertised origin. Never
     #: configuration — a usage report and a dispute go where the signed offer says.
     endpoint_resolver: EndpointResolver | None = None
@@ -102,12 +95,6 @@ class ClientConfig:
     sign_window: Window | None = None
     #: Mints the X-Request-ID correlation value. ``None`` sends no header.
     request_id: Callable[[], str] | None = None
-    #: Called with every request just before it is signed, as an ``httpx.Request``; the
-    #: request it returns is what gets signed and sent, and the reply is decoded as usual.
-    #: For a test that must send a deliberately altered message through the SDK's own
-    #: signer and decoder. The method and URL cannot change, and a header the signer
-    #: emits cannot be set: either refuses the call as malformed.
-    before_sign: BeforeSign | None = None
     #: Refuse an answer the contract does not describe: an unknown field at any depth, a
     #: field-level rule broken, or a cross-field rule broken. The shape is the published
     #: strict JSON Schema of the response message and the SDK's cross-field rules, so it
@@ -121,23 +108,43 @@ class ClientConfig:
     strict: bool = False
     #: The freshness window stamped on a delivery-fetch proof.
     proof_window: Window | None = None
+    #: The most of an RPC answer a call reads, in bytes. It may only lower the default
+    #: (1 MiB); a value that is not a positive integer within it is refused when the
+    #: configuration is built.
     max_rpc_read_bytes: int = DEFAULT_MAX_RPC_READ_BYTES
+    #: What one RPC call may take, in seconds. A value that is not a finite number above
+    #: zero is refused when the configuration is built; ``None`` removes no bound.
     call_timeout_sec: float = DEFAULT_CALL_TIMEOUT_SEC
-    content_timeout_sec: float | None = None
-    max_content_bytes: int | None = None
+    #: What one delivery fetch may take, in seconds, proof minting included. A finite
+    #: number above zero.
+    content_timeout_sec: float = DEFAULT_CONTENT_TIMEOUT_SEC
+    #: The most of a delivery a fetch reads, in bytes. A positive integer.
+    max_content_bytes: int = DEFAULT_MAX_CONTENT_BYTES
     #: Refuse a request the contract does not describe, before it is signed. A verb then
-    #: takes only its own generated request model from ``wire.models``, or a
-    #: :class:`RawBody`, which is sent exactly as given and never checked: a plain dict,
-    #: or a model of another message, is refused as MALFORMED before anything is
-    #: resolved, read or sent. The message as stamped, with ``ver``, the configured
-    #: ``requester`` and a purchase's reflected offers in it, must then pass the
-    #: published strict JSON Schema of the request message and the SDK's cross-field
-    #: rules, so an unknown member at any depth is refused and named. Applies whatever
-    #: ``validation`` says. Off by default, because a dict is the common way to build a
-    #: request and a purchase reflects offers that may carry a member a newer minor
-    #: version added. A keyword argument a generated model does not declare is dropped
-    #: by the model before the SDK sees it, so that mistake is a type checker's to catch.
+    #: takes only its own generated request model from ``wire.models``: a plain dict, or a
+    #: model of another message, is refused as MALFORMED before anything is resolved, read
+    #: or sent. The message as stamped, with ``ver``, the configured ``requester`` and a
+    #: purchase's reflected offers in it, must then pass the published strict JSON Schema
+    #: of the request message and the SDK's cross-field rules, so an unknown member at any
+    #: depth is refused and named. Off by default, because a dict is the common way to build
+    #: a request and a purchase reflects offers that may carry a member a newer minor
+    #: version added. A keyword argument a generated model does not declare is dropped by
+    #: the model before the SDK sees it, so that mistake is a type checker's to catch.
     strict_requests: bool = False
+
+    def __post_init__(self) -> None:
+        self.check_limits()
+
+    def check_limits(self) -> None:
+        """Refuse a bound that would remove itself: see :mod:`fora_sdk.client._limits`.
+        Run when the configuration is built and again when a client is built from it, so a
+        field assigned afterwards is checked too."""
+        positive_seconds("call_timeout_sec", self.call_timeout_sec)
+        positive_seconds("content_timeout_sec", self.content_timeout_sec)
+        positive_bytes("max_content_bytes", self.max_content_bytes)
+        positive_bytes(
+            "max_rpc_read_bytes", self.max_rpc_read_bytes, at_most=DEFAULT_MAX_RPC_READ_BYTES
+        )
 
     def resolved_verifier(self) -> Verifier:
         if self.verifier is not None:
@@ -145,7 +152,7 @@ class ClientConfig:
         return _NULL_VERIFIER
 
 
-_NULL_VERIFIER = Verifier(mode=Mode.STRICT, resolver=StaticOfferKeyResolver(), now=lambda: 0)
+_NULL_VERIFIER = Verifier(resolver=StaticOfferKeyResolver(), now=lambda: 0)
 
 
 @dataclass(frozen=True)
@@ -162,9 +169,8 @@ class Plan:
     #: and so goes over the address-guarded transport. Mirrors the Go client, which keeps
     #: a second guarded client for exactly these two verbs.
     guarded: bool = False
-    #: The caller's message, before any ``before_sign`` hook altered it. Kept so the
-    #: finish step can read the query back: the flat fallback's attribution needs the
-    #: URIs the caller asked about.
+    #: The caller's message. Kept so the finish step can read the query back: the flat
+    #: fallback's attribution needs the URIs the caller asked about.
     sent: dict[str, Any] = field(default_factory=dict)
     #: Whether the answer is decoded strictly (``ClientConfig.strict``).
     strict: bool = False
@@ -208,7 +214,7 @@ def _plan_routed_keyless(cfg: ClientConfig, verb: _Routed, sent: dict[str, Any])
     """
     op = verb.op
     endpoint = vet_exchange_endpoint(cfg.endpoint_resolver, _str_field(sent, "exchange"), op)
-    validate_request(op, sent, verb.model, cfg.validation, strict_requests=cfg.strict_requests)
+    validate_request(op, sent, verb.model, strict_requests=cfg.strict_requests)
     # The manifest-derived leg, so the guarded transport: the caller named a domain, the
     # manifest it serves named this endpoint, and a signed call now goes there.
     return _plan(cfg, _Route(op, endpoint, EXCHANGE_SERVICE, verb.method), sent, guarded=True)
@@ -338,8 +344,7 @@ def _clone(
         )
         raise malformed(
             op,
-            f"strict_requests refuses {given}; pass wire.models.{model.__name__}, "
-            "or RawBody to send a body exactly as given",
+            f"strict_requests refuses {given}; pass wire.models.{model.__name__}",
         )
     if isinstance(message, BaseModel):
         return to_wire(message)
@@ -362,7 +367,7 @@ class _Route:
 def _plan(
     cfg: ClientConfig,
     route: _Route,
-    sent: dict[str, Any] | RawBody,
+    sent: dict[str, Any],
     *,
     guarded: bool = False,
 ) -> Plan:
@@ -377,19 +382,6 @@ def _plan(
         timeout=cfg.call_timeout_sec,
         max_bytes=cfg.max_rpc_read_bytes,
         guarded=guarded,
-        sent=sent.parsed() if isinstance(sent, RawBody) else sent,
+        sent=sent,
         strict=cfg.strict,
     )
-
-
-def _plan_raw_routed(cfg: ClientConfig, op: str, method: str, raw: RawBody) -> Plan:
-    """A raw call to a manifest-routed verb: the destination is the body's ``exchange``.
-
-    The address a signed call goes to is vetted whatever the message says, so the
-    resolution and its address checks run as for any routed call; a body that names no
-    usable Exchange has nothing to dial and is refused as not sent.
-    """
-    endpoint = vet_exchange_endpoint(
-        cfg.endpoint_resolver, _str_field(raw.parsed(), "exchange"), op
-    )
-    return _plan(cfg, _Route(op, endpoint, EXCHANGE_SERVICE, method), raw, guarded=True)

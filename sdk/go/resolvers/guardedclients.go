@@ -18,8 +18,8 @@ import (
 // NewGuardedClient and NewGuardedClientWithRootCAs return, and the default client of
 // the document readers (ReadOptions), the endpoint resolver and the
 // registration-requirements reader (WellKnownOptions), the WBA key resolver
-// (WBAKeyResolverOptions) and the WBA directory fetcher (WBADirectoryFetcherOptions),
-// each of which passes its RootCAs field.
+// (WBAKeyResolverOptions) and the cached offer-key resolver
+// (CachedOfferKeyResolverConfig), each of which passes its RootCAs field.
 func guardedClient(pool *x509.CertPool) *http.Client {
 	return redirectingClient(NewGuardedTransportWithRootCAs(nil, pool))
 }

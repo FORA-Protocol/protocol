@@ -25,15 +25,11 @@ from fora_sdk.resolvers import (
     WellKnownRequirementsReader,
 )
 
-from ._call import (
-    RawBody,
-)
 from ._fields import _str_field
 from ._planning import (
     ClientConfig,
     Plan,
     RequestMessage,
-    _plan_raw_routed,
     _plan_routed_keyless,
     _require_recipient,
     _Routed,
@@ -84,8 +80,6 @@ def plan_register(cfg: ClientConfig, request: RequestMessage) -> Plan:
     Exchange decides.
     """
     op = "register"
-    if isinstance(request, RawBody):
-        return _plan_raw_routed(cfg, op, "Register", request)
     sent = _stamp_ver(op, request, model=RegisterRequest, strict_requests=cfg.strict_requests)
     _require_recipient(op, _str_field(sent, "exchange"))
     data = sent.get("registration_data")
@@ -114,8 +108,6 @@ def plan_get_account_status(cfg: ClientConfig, request: RequestMessage) -> Plan:
     (key id, signature) accepts both.
     """
     op = "get account status"
-    if isinstance(request, RawBody):
-        return _plan_raw_routed(cfg, op, "GetAccountStatus", request)
     sent = _stamp_ver(
         op, request, model=GetAccountStatusRequest, strict_requests=cfg.strict_requests
     )

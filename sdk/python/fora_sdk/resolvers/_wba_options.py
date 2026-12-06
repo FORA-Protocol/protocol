@@ -23,7 +23,6 @@ DEFAULT_SYNC_DEBOUNCE = timedelta(seconds=5)
 
 NowFn = Callable[[], datetime]
 AfterFn = Callable[[timedelta], "queue.Queue[datetime]"]
-Hook = Callable[[], None]
 
 
 def now_utc() -> datetime:
@@ -43,13 +42,15 @@ class WBAKeyResolverOptions:
     """How a :class:`WBAKeyResolver` caches, polls and fetches, the Python peer of Go
     ``resolvers.WBAKeyResolverOptions``.
 
-    A duration that is not positive takes its default. ``require_revocation`` fails
-    closed when a directory declares a revocation list that has not been fetched.
+    A duration that is not positive takes its default. A directory that declares a
+    revocation list on its own host fails closed until the list has been read: nothing
+    turns that off.
 
     ``http`` defaults to an SSRF-guarded client: the directory host is derived from the
     caller-supplied Signature-Agent and fetched before the Ed25519 check, so an unguarded
-    default would be a pre-auth SSRF lever. A client supplied here is used as given and
-    is the caller's responsibility. For TLS roots other than certifi's, pass
+    default would be a pre-auth SSRF lever. A client supplied here is used as given:
+    its address check and TLS trust are the caller's, and every check of the documents
+    runs all the same. For TLS roots other than certifi's, pass
     ``http=guarded_client(verify=context)``: the SDK's own guarded client, with those
     roots.
     """
@@ -59,7 +60,4 @@ class WBAKeyResolverOptions:
     sync_debounce: timedelta = DEFAULT_SYNC_DEBOUNCE
     now: NowFn = now_utc
     after: AfterFn = default_after
-    require_revocation: bool = False
-    on_poll_armed: Hook | None = None
-    on_poll_cycle: Hook | None = None
     http: httpx.Client | None = None

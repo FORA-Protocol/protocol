@@ -15,7 +15,7 @@ from wire.base import JSON_NAME_ALIAS_ERROR
 from fora_sdk._jsondepth import _MAX_BODY_DEPTH, _raw_nesting_depth
 from fora_sdk.errordetail import error_detail_from
 
-from ._strict import refuse_unless_strict
+from ._strict import refuse_unless_cross_field, refuse_unless_strict
 from ._strict_envelope import check_strict_envelope
 from .errors import (
     NOT_CANONICAL_WIRE_NAMING,
@@ -145,9 +145,14 @@ def _validate(op: str, payload: Any, model: type[BaseModel], *, strict: bool = F
     if strict:
         refuse_unless_strict(op, model, payload)
     try:
-        return model.model_validate(payload)
+        parsed = model.model_validate(payload)
     except ValidationError as exc:
         raise _schema_failure(op, exc, "peer answer failed its generated schema") from exc
+    if not strict:
+        # Strict decoding has checked the cross-field rules already; without it they are
+        # still checked, because a client reads no answer that breaks the contract.
+        refuse_unless_cross_field(op, model, payload, "peer answer breaks the contract")
+    return parsed
 
 
 def _schema_failure(op: str, exc: ValidationError, summary: str) -> CallError:

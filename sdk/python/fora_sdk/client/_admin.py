@@ -31,7 +31,7 @@ from wire.models import (
     SetTenantFeeRateResponse,
 )
 
-from ._call import RawBody, validate_request
+from ._call import validate_request
 from ._fields import _str_field
 from ._planning import (
     EXCHANGE_SERVICE,
@@ -114,10 +114,8 @@ def _plan_admin(
     not addressed by domain — so there is no recipient to require.
     """
     route = _Route(op, cfg.base_url, ADMIN_SERVICE, method)
-    if isinstance(request, RawBody):
-        return _plan(cfg, route, request)
     sent = _stamp_ver(op, request, model=model, strict_requests=cfg.strict_requests)
-    validate_request(op, sent, model, cfg.validation, strict_requests=cfg.strict_requests)
+    validate_request(op, sent, model, strict_requests=cfg.strict_requests)
     return _plan(cfg, route, sent)
 
 
@@ -132,9 +130,7 @@ def _plan_domain(
     rule every other addressed request follows.
     """
     route = _Route(op, cfg.base_url, EXCHANGE_SERVICE, method)
-    if isinstance(request, RawBody):
-        return _plan(cfg, route, request)
     sent: dict[str, Any] = _stamp_ver(op, request, model=model, strict_requests=cfg.strict_requests)
     _require_recipient(op, _str_field(sent, "exchange"))
-    validate_request(op, sent, model, cfg.validation, strict_requests=cfg.strict_requests)
+    validate_request(op, sent, model, strict_requests=cfg.strict_requests)
     return _plan(cfg, route, sent)

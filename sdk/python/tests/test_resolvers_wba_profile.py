@@ -19,7 +19,7 @@ from harness.answers import Answer
 from harness.clocks import ANCHOR, HOUR
 from harness.exchange import EXCHANGE_HOST
 from harness.origin import NO_CONTENT_TYPE, PlainOrigin, active_jwk, wba_directory
-from harness.replay import vector_headers
+from harness.replay import MemoryReplayStore, vector_headers
 
 from fora_sdk import HttpRequest, SignOptions, WBAKeyResolverOptions
 from fora_sdk.httpsig import append_signature, sign_request
@@ -162,6 +162,7 @@ def test_each_signature_resolves_in_its_own_directory(
                 headers={**headers, "signature-agent": signature_agent},
             ),
             resolver=_resolver(http, clock),
+            replay_store=MemoryReplayStore(),
             now=_CREATED + 10,
         )
 

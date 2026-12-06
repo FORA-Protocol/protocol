@@ -2,8 +2,8 @@ package resolvers_test
 
 // Golden-vector emitter for the cross-language directory-read corpus: which URL the
 // offer-key resolver dials for an exchange domain, or which refusal it answers with.
-// sdk/python `create_wba_offer_directory_fetch` and sdk/ts `createWBAOfferDirectoryFetch`
-// REPLAY this corpus.
+// sdk/python `CachedOfferKeyResolver` and sdk/ts `createCachedOfferKeyResolver` REPLAY
+// this corpus.
 //
 // This is the seam wba-url-vectors.json deliberately does not cover. That corpus
 // pins the PURE builder, which takes the host as it is; this one pins what the resolver

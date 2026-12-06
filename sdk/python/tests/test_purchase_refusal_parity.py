@@ -27,16 +27,18 @@ from harness.corpus import (
     outcome_of,
     own_result_applies,
 )
+from harness.exchange import signed_offer, verified_offer
 
 from fora_sdk import RefusalError
 from fora_sdk.client.errors import CallError
-from fora_sdk.core import RejectedOffer, VerifiedOffer
 
 if TYPE_CHECKING:
     from harness.agent import Agent
     from harness.clients import ClientFactory
     from harness.faces import Face
     from harness.peers import Peer
+
+    from fora_sdk.core import VerifiedOffer
 
 _VECTORS: list[dict[str, Any]] = load_json(GO_CONNECT_TESTDATA / "purchase-refusal-vectors.json")[
     "vectors"
@@ -53,9 +55,16 @@ def _row_config(row: dict[str, Any], agent: Agent) -> dict[str, Any]:
     return {"requester": requester, "signer": signer}
 
 
-def _offers(row: dict[str, Any]) -> list[VerifiedOffer]:
-    """Mint each item through the public escape; a null item is minted from no offer."""
-    return [RejectedOffer(offer=item, reason="replay").unsafe() for item in row["offers"]]
+def _offers(row: dict[str, Any]) -> list[VerifiedOffer | None]:
+    """Mint each item through a Verifier: the offer of its exchange, signed by a key the
+    Verifier resolves for that exchange. A null item is no offer at all, which the client
+    refuses as the Go client refuses a VerifiedOffer that carries none."""
+    return [
+        None
+        if item is None
+        else verified_offer(*signed_offer(item.get("exchange", ""), item["offer_id"]))
+        for item in row["offers"]
+    ]
 
 
 def _call(row: dict[str, Any], agent: Agent, peer: Peer, client: ClientFactory) -> Any:

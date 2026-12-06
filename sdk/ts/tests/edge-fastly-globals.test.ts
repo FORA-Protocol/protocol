@@ -9,7 +9,7 @@
 //
 // This test bundles the edge entry as a Fastly Compute build resolves it and drives it in
 // such a context: every reader, a key directory signed in the same context through the
-// identity helpers and read through createWBAOfferDirectoryFetch and createWBAKeyResolver,
+// identity helpers and read through createCachedOfferKeyResolver and createWBAKeyResolver,
 // every bound of the read, and its deadline. Each refusal is counted only once its
 // transport answered and, where a reader answers absent rather than refusing, after a
 // control read in the same context succeeded.

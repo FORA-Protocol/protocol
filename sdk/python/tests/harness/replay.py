@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import threading
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlsplit
@@ -16,6 +18,10 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from wire.models import ErrorDetail
+
+
+#: The ``nonce`` parameter of a Signature-Input value; group 1 is the nonce.
+NONCE_PARAM = re.compile(r';nonce="([^"]*)"')
 
 
 class RecordingResolver:
@@ -39,19 +45,23 @@ class RecordingResolver:
 
 class MemoryReplayStore:
     """A replay store held in memory: a nonce is seen once it has been added, and stays
-    seen for the life of the store. ``seen`` records the TTL each entry was added with."""
+    seen for the life of the store. ``seen`` records the TTL each entry was added with. Safe
+    to share between the threads of a peer."""
 
     def __init__(self) -> None:
         self.seen: dict[str, int] = {}
+        self._lock = threading.Lock()
 
     def seen_nonce(self, nonce: str) -> bool:
-        return nonce in self.seen
+        with self._lock:
+            return nonce in self.seen
 
     def seen_or_add(self, nonce: str, ttl_seconds: int) -> bool:
-        if nonce in self.seen:
-            return True
-        self.seen[nonce] = ttl_seconds
-        return False
+        with self._lock:
+            if nonce in self.seen:
+                return True
+            self.seen[nonce] = ttl_seconds
+            return False
 
 
 class RecordingKeyResolver:
@@ -129,6 +139,18 @@ def vector_resolver(vector: Mapping[str, Any]) -> RecordingResolver:
         return RecordingResolver({})
     pub = b64url_decode(str(vector["resolver_pubkey_b64url"]))
     return RecordingResolver({(None, vector_keyid(vector)): pub})
+
+
+def hop_resolver(vector: Mapping[str, Any]) -> RecordingResolver:
+    """A ``RecordingResolver`` that answers only for the directory each hop of a multisig
+    row has its key published in."""
+    hops: Any = vector["hops"]
+    return RecordingResolver(
+        {
+            (str(h["directory"]), str(h["keyid"])): b64url_decode(str(h["pubkey_b64url"]))
+            for h in hops
+        }
+    )
 
 
 def assert_recorded_reason(detail: ErrorDetail | None, row: Mapping[str, Any]) -> None:

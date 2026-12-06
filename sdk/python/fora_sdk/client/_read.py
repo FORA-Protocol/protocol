@@ -26,6 +26,7 @@ client that accepted one would be handed octets it then blamed the peer for.
 
 from __future__ import annotations
 
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from fora_sdk.refusal import RefusalError
@@ -44,7 +45,7 @@ if TYPE_CHECKING:
     from . import _planning
 
 #: Asks the peer for no content coding. See the module docstring.
-IDENTITY_ENCODING = {"accept-encoding": "identity"}
+IDENTITY_ENCODING = MappingProxyType({"accept-encoding": "identity"})
 
 
 def require_dialable_scheme(op: str, url: str) -> None:
@@ -57,9 +58,11 @@ def require_dialable_scheme(op: str, url: str) -> None:
     client sent a signed usage report to ``http://issuer.test`` with the signature header
     attached.
 
-    Applied to the legs whose host another party named — the offer-derived RPC legs and the
-    delivery fetch. The configured home Exchange keeps its latitude, which is the same split
-    TypeScript makes in ``unaryCall`` and Go makes with ``NewGuardedTransport``.
+    Applied to every leg, because every leg signs or presents a proof: the home Exchange, the
+    Broker, the catalog and the operator plane as well as the offer-derived RPC legs and the
+    delivery fetch. Only the scheme is held to https. The ADDRESS of a configured origin stays
+    the operator's, who chose it, and only the legs whose host another party named run over
+    the address-guarded transport.
 
     One owner for the rule: the https-only predicate is the resolvers' own, imported
     rather than restated, and nothing relaxes it.
@@ -67,7 +70,7 @@ def require_dialable_scheme(op: str, url: str) -> None:
     The refusal names the scheme and never the URL — a delivery URL's query IS a
     credential — and reports UNREACHABLE, matching what the guard's own refusal reports
     once it is typed, and what Go answers when the same check fires inside its
-    RoundTripper.
+    RoundTripper (``peerleg.RequireHTTPS``, under the signer).
 
     The URL is built into a request first, as the send will build it, so a host httpx
     cannot build (a malformed ``xn--`` A-label, an authority it cannot parse) is refused

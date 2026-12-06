@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from harness.exchange import EXCHANGE_HOST
-from harness.replay import RecordingResolver
+from harness.replay import NONCE_PARAM, MemoryReplayStore, RecordingResolver
 
 from fora_sdk import HttpRequest, SigningTransportOptions, SignOptions
 from fora_sdk.httpsig import sign_request
@@ -39,6 +39,7 @@ def _verify(headers: dict[str, str], *published: tuple[str, KeyPair]) -> Multisi
     return verify_multisig_request_server(
         HttpRequest(method="POST", url=_URL, body=_BODY, headers=headers),
         resolver=RecordingResolver({(d, key.thumbprint): key.public for d, key in published}),
+        replay_store=MemoryReplayStore(),
         now=_CREATED + 10,
     )
 
@@ -122,17 +123,19 @@ def test_a_transport_needs_a_key_or_a_source(agent: Agent) -> None:
 
 
 def test_append_only_signs_a_fresh_request_as_sig1(agent: Agent) -> None:
-    nonce = "AAECAwQF"
-    transport = _transport(agent, append_only=True)
-    transport._nonce = lambda: nonce
-    headers = _send(transport)
+    headers = _send(_transport(agent, append_only=True))
+    nonce = NONCE_PARAM.search(headers["signature-input"])
+    assert nonce is not None
     keyid = agent.keys.thumbprint
     fresh = sign_request(
         HttpRequest(method="POST", url=_URL, body=_BODY),
         signer_seed=agent.keys.seed,
         keyid=keyid,
         options=SignOptions(
-            created=_CREATED, expires=_EXPIRES, signature_agent=agent.directory_url, nonce=nonce
+            created=_CREATED,
+            expires=_EXPIRES,
+            signature_agent=agent.directory_url,
+            nonce=nonce.group(1),
         ),
     )
     assert headers["signature-input"] == fresh.signature_input

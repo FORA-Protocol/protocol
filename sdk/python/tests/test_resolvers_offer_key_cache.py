@@ -1,165 +1,180 @@
 """Behavior suite for :class:`CachedOfferKeyResolver` — the domain-keyed
 offer-signing-key cache that consolidates the Broker's offer-key resolver and an
-agent-side MCP adapter's offer-key cache: per-domain TTL cache → WBA-directory fetch
-(injected seam) → revocation-aware active-key selection → not_after clamp.
+agent-side MCP adapter's offer-key cache: per-domain TTL cache → WBA-directory read →
+revocation-aware active-key selection → not_after clamp.
 
-The WBA fetch is injected as a fake per-domain table (no HTTP), the clock is the
-``clock`` fixture, and revocation is an injected thumbprint predicate — so the
-cache, clamp, and screening are exercised deterministically without a network.
+Each exchange is a live origin on the peer network that serves its directory and, when a
+test says so, its revocation list, read through the SDK's guarded client with the run's
+test CA as the trust parameter. The clock is the ``clock`` fixture, so the cache, clamp and
+screening are exercised deterministically. The refusals are in
+``test_resolvers_offer_directory_read.py`` and the corpus replays.
 """
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
+import pytest
+from harness.answers import Answer
 from harness.clocks import ANCHOR, HOUR
 from harness.faces import run_async
-from harness.origin import active_jwk, expired_jwk
-from wire.models import WBAFile
+from harness.origin import active_jwk, expired_jwk, revocations, wba_directory, wba_jwk
 
-from fora_sdk.resolvers import CachedOfferKeyResolver
+from fora_sdk.resolvers import WBA_DIRECTORY_PATH, CachedOfferKeyResolver
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from harness.clocks import Clock
     from harness.keys import KeyPair, Keys
+    from harness.origin import Origin
 
 
-def _directory(keys: list[dict[str, Any]]) -> WBAFile:
-    return WBAFile.model_validate({"keys": keys})
+def _cache(origin: Origin, own_client: Callable[..., Any], clock: Clock, **options: Any) -> Any:
+    """A cache that reads through the SDK's guarded client, trusting the origin's CA."""
+    return CachedOfferKeyResolver(http=own_client(origin), now=clock.now, **options)
 
 
-class _CountingFetch:
-    """An injected directory fetcher over a fixed per-domain table; counts calls."""
-
-    def __init__(self, table: dict[str, WBAFile]) -> None:
-        self._table = table
-        self.calls = 0
-
-    async def __call__(self, domain: str) -> WBAFile | None:
-        self.calls += 1
-        return self._table.get(domain)
-
-
-def _cached_directory(
-    keys: Keys, clock: Clock
-) -> tuple[KeyPair, _CountingFetch, CachedOfferKeyResolver]:
-    """A key, a counting fetch that serves its directory for ``ex``, and a 60 s cache over it."""
+def _serving(origin: Origin, keys: Keys, **options: Any) -> KeyPair:
+    """``origin`` serves one window-active key, and the key is returned."""
     key = keys("key")
-    fetch = _CountingFetch({"ex": _directory([active_jwk(key.x)])})
-    return key, fetch, CachedOfferKeyResolver(fetch=fetch, now=clock.now, ttl_seconds=60)
+    origin.directory(wba_directory([active_jwk(key.x)]), **options)
+    return key
 
 
-def test_caches_within_ttl(keys: Keys, clock: Clock) -> None:
-    key, fetch, cache = _cached_directory(keys, clock)
+def test_caches_within_ttl(
+    origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
+) -> None:
+    key = _serving(origin, keys)
+    cache = _cache(origin, own_client, clock, ttl_seconds=60)
 
-    first = run_async(cache.prefetch(["ex"]))
-    assert first == {"ex": key.public}
-    # A second prefetch at the same instant is a cache hit — no second fetch.
-    second = run_async(cache.prefetch(["ex"]))
-    assert second == {"ex": key.public}
-    assert fetch.calls == 1
-
-
-def test_refetches_after_ttl(keys: Keys, clock: Clock) -> None:
-    _, fetch, cache = _cached_directory(keys, clock)
-
-    run_async(cache.prefetch(["ex"]))
-    # Advance past the TTL (still inside the key window): the entry is stale → refetch.
-    clock.set(ANCHOR + 2 * HOUR / 60)  # +2 minutes
-    run_async(cache.prefetch(["ex"]))
-    assert fetch.calls == 2
+    assert run_async(cache.prefetch([origin.host])) == {origin.host: key.public}
+    # A second prefetch at the same instant is a cache hit — no second read.
+    assert run_async(cache.prefetch([origin.host])) == {origin.host: key.public}
+    assert origin.hits(WBA_DIRECTORY_PATH) == 1
 
 
-def test_clamps_expiry_to_not_after(keys: Keys, clock: Clock) -> None:
-    # The TTL is far longer than the key's remaining window, so the entry must expire
-    # at not_after (ANCHOR+1h), NOT at now+TTL — otherwise a key would keep verifying
-    # up to a full TTL past its validity window.
+def test_refetches_after_ttl(
+    origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
+) -> None:
+    _serving(origin, keys)
+    cache = _cache(origin, own_client, clock, ttl_seconds=60)
+
+    run_async(cache.prefetch([origin.host]))
+    # Past the TTL (still inside the key window): the entry is stale → read again.
+    clock.advance(timedelta(minutes=2))
+    run_async(cache.prefetch([origin.host]))
+    assert origin.hits(WBA_DIRECTORY_PATH) == 2
+
+
+@pytest.mark.parametrize("ttl_seconds", [1_000_000, 301, 0, -5], ids=lambda t: f"ttl={t}")
+def test_a_ttl_can_only_shorten_the_five_minute_default(
+    ttl_seconds: int, origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
+) -> None:
+    """A value above five minutes, zero and a negative value all mean five minutes: the
+    answer a key was selected under, revocation included, is never older than that."""
+    _serving(origin, keys)
+    cache = _cache(origin, own_client, clock, ttl_seconds=ttl_seconds)
+
+    run_async(cache.prefetch([origin.host]))
+    clock.advance(timedelta(seconds=299))
+    run_async(cache.prefetch([origin.host]))
+    assert origin.hits(WBA_DIRECTORY_PATH) == 1, "the entry went stale before five minutes"
+    clock.advance(timedelta(seconds=2))
+    run_async(cache.prefetch([origin.host]))
+    assert origin.hits(WBA_DIRECTORY_PATH) == 2, "the entry outlived five minutes"
+
+
+def test_clamps_expiry_to_not_after(
+    origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
+) -> None:
+    # The TTL is longer than the key's remaining window, so the entry must expire at
+    # not_after, NOT at now+TTL — otherwise a key would keep verifying past its window.
     key = keys("key")
-    fetch = _CountingFetch({"ex": _directory([active_jwk(key.x)])})  # not_after = ANCHOR+1h
-    cache = CachedOfferKeyResolver(fetch=fetch, now=clock.now, ttl_seconds=1_000_000)
+    origin.directory(wba_directory([wba_jwk(key.x, ANCHOR - HOUR, ANCHOR + timedelta(seconds=60))]))
+    cache = _cache(origin, own_client, clock)
 
-    assert run_async(cache.prefetch(["ex"])) == {"ex": key.public}
+    assert run_async(cache.prefetch([origin.host])) == {origin.host: key.public}
     # Just before not_after: still a cache hit.
-    clock.set(ANCHOR + HOUR - HOUR / 60)
-    run_async(cache.prefetch(["ex"]))
-    assert fetch.calls == 1
-    # At not_after the clamped entry expires → refetch; the key is now outside its
-    # window, so it is absent from the result (fail-closed), proving the clamp evicted
-    # at not_after rather than at the far-future now+TTL.
-    clock.set(ANCHOR + HOUR)
-    assert run_async(cache.prefetch(["ex"])) == {}
-    assert fetch.calls == 2
+    clock.advance(timedelta(seconds=59))
+    run_async(cache.prefetch([origin.host]))
+    assert origin.hits(WBA_DIRECTORY_PATH) == 1
+    # At not_after the clamped entry expires → read again; the key is now outside its
+    # window, so it is absent (fail-closed): the clamp evicted at not_after, not at now+TTL.
+    clock.advance(timedelta(seconds=1))
+    assert run_async(cache.prefetch([origin.host])) == {}
+    assert origin.hits(WBA_DIRECTORY_PATH) == 2
 
 
-def test_skips_revoked_key(keys: Keys, clock: Clock) -> None:
-    # The first window-active key is revoked; the cache must serve the next active,
-    # non-revoked key — it is on a verification path, so it MUST screen revocation.
+def test_skips_a_key_its_own_exchange_revoked(
+    origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
+) -> None:
+    # The first window-active key is on the exchange's own revocation list; the cache must
+    # serve the next active, non-revoked key — it is on a verification path.
     revoked_key = keys("revoked")
     live_key = keys("live")
-    directory = _directory([active_jwk(revoked_key.x), active_jwk(live_key.x)])
-    fetch = _CountingFetch({"ex": directory})
-    asked: list[str] = []
+    origin.directory(
+        wba_directory(
+            [active_jwk(revoked_key.x), active_jwk(live_key.x)],
+            revocation_url=origin.revocation_url(),
+        )
+    )
+    origin.revocations(revocations(ANCHOR, [revoked_key.thumbprint]))
+    cache = _cache(origin, own_client, clock)
 
-    def revoked(tp: str, exchange: str) -> bool:
-        asked.append(exchange)
-        return tp == revoked_key.thumbprint
-
-    cache = CachedOfferKeyResolver(fetch=fetch, now=clock.now, revoked=revoked)
-    assert run_async(cache.prefetch(["ex"])) == {"ex": live_key.public}
-    # The predicate is asked about the exchange the key came from, so it can answer
-    # from that exchange's own list and no other.
-    assert asked
-    assert set(asked) == {"ex"}
+    assert run_async(cache.prefetch([origin.host])) == {origin.host: live_key.public}
+    assert cache.resolve(origin.host) == live_key.public
 
 
-def test_absent_when_no_active_key(keys: Keys, clock: Clock) -> None:
-    # An all-retired directory yields no active key: the exchange is simply absent
-    # (the Verifier then rejects its offers fail-closed).
+def test_another_exchanges_list_revokes_nothing(
+    origin: Origin,
+    origins: Callable[..., Origin],
+    own_client: Callable[..., Any],
+    keys: Keys,
+    clock: Clock,
+) -> None:
+    """A thumbprint another exchange's list names does not revoke this exchange's key."""
     key = keys("key")
-    fetch = _CountingFetch({"ex": _directory([expired_jwk(key.x)])})
-    cache = CachedOfferKeyResolver(fetch=fetch, now=clock.now)
-    assert run_async(cache.prefetch(["ex"])) == {}
+    other = origins()
+    other.directory(wba_directory([active_jwk(key.x)], revocation_url=other.revocation_url()))
+    other.revocations(revocations(ANCHOR, [key.thumbprint]))
+    origin.directory(wba_directory([active_jwk(key.x)]))
+    cache = _cache(origin, own_client, clock)
+
+    assert run_async(cache.prefetch([origin.host, other.host])) == {origin.host: key.public}
 
 
-def test_absent_when_fetch_unresolvable(clock: Clock) -> None:
-    # A fetch that returns None (unreachable/malformed/blocked) leaves the exchange
-    # absent rather than crashing the batch.
-    fetch = _CountingFetch({})  # "ex" not in the table → None
-    cache = CachedOfferKeyResolver(fetch=fetch, now=clock.now)
-    assert run_async(cache.prefetch(["ex"])) == {}
-    assert fetch.calls == 1
+def test_absent_when_no_active_key(
+    origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
+) -> None:
+    # An all-retired directory yields no active key: the exchange is simply absent (the
+    # Verifier then rejects its offers fail-closed).
+    origin.directory(wba_directory([expired_jwk(keys("key").x)]))
+    cache = _cache(origin, own_client, clock)
+
+    assert run_async(cache.prefetch([origin.host])) == {}
+    assert cache.resolve(origin.host) is None
 
 
-class _RaisingFetch:
-    """An injected fetcher that resolves one domain and blows up on another."""
+def test_one_failing_exchange_does_not_cost_the_others_their_keys(
+    origin: Origin,
+    origins: Callable[..., Origin],
+    own_client: Callable[..., Any],
+    keys: Keys,
+    clock: Clock,
+) -> None:
+    """An exchange whose directory cannot be read is absent and every other key is intact.
 
-    def __init__(self, table: dict[str, WBAFile], explodes: str) -> None:
-        self._table = table
-        self._explodes = explodes
-
-    async def __call__(self, domain: str) -> WBAFile | None:
-        if domain == self._explodes:
-            raise RuntimeError(f"the fetch for {domain} raised")
-        return self._table.get(domain)
-
-
-def test_one_raising_exchange_does_not_cost_the_others_their_keys(keys: Keys, clock: Clock) -> None:
-    """A raised fetch leaves that exchange absent and every other key intact.
-
-    The domains in a batch come off UNVERIFIED offers, so a hostile Exchange or a
-    Broker relaying one chooses them. Gathering without ``return_exceptions`` meant a
-    single such domain raised out of ``prefetch``, the caller got no map at all, and
-    every legitimate exchange in the same batch had its offers rejected for want of a
-    key. Integrity held — nothing false was verified — but availability did not.
-
-    The default fetch is contracted to return None rather than raise, and it does.
-    This asserts the batch survives an injected fetch that breaks that contract
-    anyway, because one seam's bug must not become every exchange's outage.
+    The domains in a batch come off UNVERIFIED offers, so a hostile Exchange or a Broker
+    relaying one chooses them: one that fails must not empty the map and have every
+    legitimate exchange's offers rejected for want of a key.
     """
-    key = keys("key")
-    fetch = _RaisingFetch({"good": _directory([active_jwk(key.x)])}, explodes="bad")
-    cache = CachedOfferKeyResolver(fetch=fetch, now=clock.now, ttl_seconds=60)
+    key = _serving(origin, keys)
+    broken = origins()
+    broken.directory(Answer.bytes(status=500))
+    cache = _cache(origin, own_client, clock)
 
-    out = run_async(cache.prefetch(["bad", "good"]))
+    out = run_async(cache.prefetch([broken.host, origin.host, "http://exchange.example"]))
 
-    assert out == {"good": key.public}, "the raising exchange must be absent, not fatal"
+    assert out == {origin.host: key.public}, "the failing exchanges must be absent, not fatal"

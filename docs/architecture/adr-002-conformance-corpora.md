@@ -114,15 +114,13 @@ its own conventions:
    each token (`[a-z][a-z0-9_]*`) to its meaning. A token is added in the change
    that first records it in a corpus, and removed when no row records it. All
    three SDKs report the token through their public API, so a replay compares
-   tokens directly, with no translation table and no substring match. One face
-   contains every failure of a fetch behind its public contract: the Python and
-   TypeScript offer-directory fetch (`create_wba_offer_directory_fetch`,
-   `createWBAOfferDirectoryFetch`) answers `None` or `undefined` when it cannot
-   fetch a directory, so a refusal at fetch time reports no token there. Their
-   replay of such a refused row asserts what the contract reports: nothing was
-   dialled, and the fetch answered `None` or `undefined`. Go's replay compares the
-   token. The row is met, not an expected failure. No other face contains a refusal. A function
-   that refuses with an error reports the token through one public refusal type,
+   tokens directly, with no translation table and no substring match. The
+   directory-read corpus (`wba-join`) follows the same rule: the Python and
+   TypeScript replays call `CachedOfferKeyResolver.resolve` and
+   `createCachedOfferKeyResolver`, and a refused row reports its token in the
+   cause chain of the `DirectoryUnavailableError` the read raises, as Go's does
+   in its error chain. A function that refuses with an error reports the token
+   through one public refusal type,
    under one name: `helpers.RefusalError` with a `Reason` field in Go,
    `fora_sdk.RefusalError` with a `reason` attribute in Python, and `RefusalError`
    with a `reason` property in TypeScript, exported as
@@ -170,8 +168,8 @@ its own conventions:
    `scripts/vectors.sh`. It runs corpusgen, runs the emitters once, moves every
    `.got` file over its corpus, and runs the tests again. Nothing a test reads
    chooses between comparing and writing, as the no-test-switch rule (ADR-003
-   decision 2) requires. The `FORA_UPDATE_VECTORS` variable that chose between
-   them no longer exists. Two checks hold this:
+   decision 2) requires. No Go emitter reads a variable
+   that chooses between them. Two checks hold this:
    - forbidigo in the Go lint gate refuses the switch reads that its forbid
      entries in `.golangci.yml` name, also under a renamed import or as a function
      value. It checks every test under `sdk/go` and every Go file of `vectorio`.

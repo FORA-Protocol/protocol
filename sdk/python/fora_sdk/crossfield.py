@@ -18,6 +18,7 @@ snake_case (UseProtoNames=true).
 from __future__ import annotations
 
 import re
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from pydantic import model_validator
@@ -38,7 +39,7 @@ from .money import check_metered_estimate, check_offer_terms_unpriced
 from .refusal import RefusalError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
 # ---- generated enum members (reused, not forked) --------------------------
 _OBLIGATION_KIND_SHARE_ALIKE = "OBLIGATION_KIND_SHARE_ALIKE"
@@ -313,18 +314,20 @@ def _registration_failure_rules(o: dict[str, Any]) -> list[str]:
     return ["registration_failure.field_errors_scoped_to_invalid_data"] if scoped else []
 
 
-_RULES_BY_MESSAGE: dict[str, Callable[[dict[str, Any]], list[str]]] = {
-    "GetAccountStatusResponse": _get_account_status_response_rules,
-    "License": _license_rules,
-    "LicenseTerm": _license_term_rules,
-    "Obligation": _obligation_rules,
-    "Offer": _offer_rules,
-    "Pricing": _pricing_rules,
-    "Restriction": _restriction_rules,
-    "RegistrationFailure": _registration_failure_rules,
-    "ResourceEntry": _resource_entry_rules,
-    "WellKnownManifest": _well_known_manifest_rules,
-}
+_RULES_BY_MESSAGE: Mapping[str, Callable[[dict[str, Any]], list[str]]] = MappingProxyType(
+    {
+        "GetAccountStatusResponse": _get_account_status_response_rules,
+        "License": _license_rules,
+        "LicenseTerm": _license_term_rules,
+        "Obligation": _obligation_rules,
+        "Offer": _offer_rules,
+        "Pricing": _pricing_rules,
+        "Restriction": _restriction_rules,
+        "RegistrationFailure": _registration_failure_rules,
+        "ResourceEntry": _resource_entry_rules,
+        "WellKnownManifest": _well_known_manifest_rules,
+    }
+)
 
 
 def cross_field_rule_ids(message: str, json: Any) -> list[str]:

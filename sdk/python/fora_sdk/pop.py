@@ -26,17 +26,18 @@ key alone proves nothing. A generic WBA verifier ignores ``X-FORA-Agent-Key``, r
 the same key from the directory the member names, and accepts the same signature.
 
 ``@target-uri`` is the URL VERBATIM, never a parsed and re-encoded one. The Ed25519
-verify primitive is INJECTABLE (``verify_ed25519``) so a runtime without a preferred
-backend can supply its own; the byte contract is the signature base. ``now`` and
-``created``/``expires`` are injected: neither face reads a clock. Byte-parity guard:
+verify is ``cryptography``'s, and nothing replaces it: a function that returned true would
+disable the check. The byte contract is the signature base. ``now`` and
+``created``/``expires`` are injected: neither face reads a clock. A verifier holds a proof's
+window to 24 hours, whatever a caller asks (``pop_lifetime``). Byte-parity guard:
 the sdk/go signer ``SignAgentBinding`` through pop-vectors.json.
 """
 
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -56,6 +57,7 @@ from ._sigbase import (
     plain,
     signature_input_inner,
 )
+from ._sigverify import MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC, MAX_FUTURE_SKEW_SEC
 from .b64 import b64url_decode, b64url_nopad
 from .thumbprint import thumbprint
 from .wba import (
@@ -72,6 +74,9 @@ from .wba import (
     valid_nonce,
 )
 from .wire import AgentKeyHeader, WBATag
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 #: Lookup form of :data:`fora_sdk.wire.AgentKeyHeader`. HTTP field names are
 #: case-insensitive and the mappings this module reads are lowercase-keyed, so
@@ -95,13 +100,8 @@ POP_ACCEPT_SIGNATURE = (
     + WBATag
     + '"'
 )
-#: A proof's created timestamp may not lead the verifier clock by more than this.
-_MAX_FUTURE_SKEW_SEC = 300
 _C0_END = 0x20
 _DEL = 0x7F
-
-#: Injected Ed25519 verify primitive: ``(pubkey, signature, message) -> valid?``.
-Ed25519Verify = Callable[[bytes, bytes, bytes], bool]
 
 
 @dataclass(frozen=True)
@@ -162,14 +162,6 @@ class AgentBinding:
             "signature-input": self.signature_input,
             "signature": self.signature,
         }
-
-
-def _default_verify_ed25519(pubkey: bytes, signature: bytes, message: bytes) -> bool:
-    try:
-        Ed25519PublicKey.from_public_bytes(pubkey).verify(signature, message)
-    except (InvalidSignature, ValueError):
-        return False
-    return True
 
 
 def _read_presented_key(headers: Mapping[str, str]) -> bytes | PopResult:
@@ -274,12 +266,14 @@ def sign_agent_binding(*, signer_seed: bytes, options: PoPOptions) -> AgentBindi
 def _freshness_failure(p: SigParams, now: int) -> str | None:
     if not p.created:
         return "pop_missing_created"
-    if p.created > now + _MAX_FUTURE_SKEW_SEC:
+    if p.created > now + MAX_FUTURE_SKEW_SEC:
         return "pop_future_created"
     if not p.expires:
         return "pop_missing_exp"
     if now >= p.expires:
         return "pop_expired"
+    if p.expires - p.created > MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC:
+        return "pop_lifetime"
     return None
 
 
@@ -344,20 +338,22 @@ def _signature_refusal(
     url: str,
     headers: Mapping[str, str],
     p: SigParams,
-    signed: tuple[bytes, bytes, Ed25519Verify],
+    signed: tuple[bytes, bytes],
 ) -> PopResult | None:
     """The refusal of a proof whose Ed25519 signature does not verify over the rebuilt base.
 
-    ``signed`` is the presented key, the signature bytes and the verifier to check them with.
+    ``signed`` is the presented key and the signature bytes.
     """
-    presented, sig_bytes, verify = signed
+    presented, sig_bytes = signed
     try:
         base = build_signature_base(method, url, headers, p).encode()
     except SignatureCheckError:
         # A covered component this request cannot supply: a header it does not carry,
         # or a derived component the verifier does not support.
         return _refuse("bad_covered_components", accept=True)
-    if not verify(presented, sig_bytes, base):
+    try:
+        Ed25519PublicKey.from_public_bytes(presented).verify(sig_bytes, base)
+    except (InvalidSignature, ValueError):
         return PopResult(ok=False, reason="pop_sig_invalid")
     return None
 
@@ -369,18 +365,18 @@ def verify_agent_binding(
     headers: Mapping[str, str],
     agent_id: str,
     now: int,
-    verify_ed25519: Ed25519Verify | None = None,
 ) -> PopResult:
     """Verify the agent's proof of possession of the key bound to ``agent_id``.
 
-    Returns ``ok=True`` only when every rule holds: alg, when present, is ed25519; the
-    tag is ``web-bot-auth``; the signature covers AT LEAST @method, @target-uri and its
-    Signature-Agent member, so a Web Bot Auth library's proof that also covers
-    @authority verifies; the member names an https origin, in the dictionary form or
-    the legacy String form; agent_id, keyid and the presented key's thumbprint agree;
-    the window holds at ``now`` (unix seconds); and the Ed25519 signature over the base
-    rebuilt with the verbatim URL verifies against the presented key. ``headers`` is
-    lowercase-keyed.
+        Returns ``ok=True`` only when every rule holds: alg, when present, is ed25519; the
+        tag is ``web-bot-auth``; the signature covers AT LEAST @method, @target-uri and its
+        Signature-Agent member, so a Web Bot Auth library's proof that also covers
+        @authority verifies; the member names an https origin, in the dictionary form or
+        the legacy String form; agent_id, keyid and the presented key's thumbprint agree;
+        the window holds at ``now`` (unix seconds) and is at most 24 hours long
+    (``pop_lifetime``); and the Ed25519 signature over the base
+        rebuilt with the verbatim URL verifies against the presented key. ``headers`` is
+        lowercase-keyed.
     """
     presented = _read_presented_key(headers)
     if isinstance(presented, PopResult):
@@ -394,6 +390,5 @@ def verify_agent_binding(
         return directory
     refusal = _identity_refusal(p, presented, agent_id, now)
     if refusal is None:
-        verify = verify_ed25519 if verify_ed25519 is not None else _default_verify_ed25519
-        refusal = _signature_refusal(method, url, headers, p, (presented, sig_bytes, verify))
+        refusal = _signature_refusal(method, url, headers, p, (presented, sig_bytes))
     return PopResult(ok=True, signature_agent=directory) if refusal is None else refusal

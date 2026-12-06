@@ -42,12 +42,14 @@ from .answers import Answer, Request
 from .corpus import peer_network
 from .loopback import CountingServer
 from .quiet_log import QuietLog
+from .replay import MemoryReplayStore
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from fora_sdk.httpsig import VerifiedRequest
     from fora_sdk.keyresolver import KeyResolver
+    from fora_sdk.server_verify import ReplayStore
 
 TLS_DIR = Path("/peer-tls")
 
@@ -166,15 +168,22 @@ def guarded_peer_address(name: str) -> str:
 
 
 def server_verdict(
-    method: str, url: str, body: bytes, headers: Mapping[str, str], resolver: KeyResolver
+    method: str,
+    url: str,
+    body: bytes,
+    headers: Mapping[str, str],
+    keys: tuple[KeyResolver, ReplayStore],
 ) -> VerifiedRequest:
     """``verify_request_server`` on one received request, its header names lowercased,
-    at the wall clock."""
+    at the wall clock. ``keys`` is the key resolver and the replay store the peer verifies
+    with."""
+    resolver, replay_store = keys
     return verify_request_server(
         HttpRequest(
             method=method, url=url, body=body, headers={k.lower(): v for k, v in headers.items()}
         ),
         resolver=resolver,
+        replay_store=replay_store,
         now=int(time.time()),
     )
 
@@ -208,6 +217,8 @@ class _Table:
         self.default: Answer | Handler | None = None
         self.routes: dict[str, Answer | Handler] = {}
         self.resolver: KeyResolver | None = None
+        #: The replay store of a peer that verifies: it keeps every nonce it accepted.
+        self.replay = MemoryReplayStore()
         self.stopped = threading.Event()
         #: What a route or answer function raised, in order: the server thread answers 500
         #: and keeps it here for the test's teardown to re-raise.
@@ -224,7 +235,11 @@ class _Table:
             gate.opened.wait()
         if self.resolver is not None:
             request.verdict = server_verdict(
-                request.method, request.url, request.body, dict(request.headers), self.resolver
+                request.method,
+                request.url,
+                request.body,
+                dict(request.headers),
+                (self.resolver, self.replay),
             )
             if not request.verdict.valid:
                 return Answer.json(unauthenticated(request.verdict.reason), status=401)

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from types import MappingProxyType
 from typing import NamedTuple
 
 from .refusal import TokenRefusalError
@@ -69,7 +70,7 @@ _SCHEME_AT_FRONT = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 _BAD_ESCAPE = re.compile("%(?![0-9A-Fa-f]{2})")
 
 # The port a scheme reaches when none is written.
-_DEFAULT_PORTS = {"http": "80", "https": "443"}
+_DEFAULT_PORTS = MappingProxyType({"http": "80", "https": "443"})
 
 _ASCII_MAX = 0x80
 _DEL = 0x7F

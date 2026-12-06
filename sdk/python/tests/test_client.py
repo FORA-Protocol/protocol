@@ -78,15 +78,6 @@ def test_a_request_the_server_could_only_reject_is_refused_before_it_is_sent(
     assert peer.requests == []
 
 
-def test_validation_off_sends_it_anyway(face: Face, peer: Peer, client: ClientFactory) -> None:
-    peer.answer(Answer.json(verb_answer()))
-    sdk = client(peer, validation="off")
-
-    face.run(sdk.discover({}))
-
-    peer.only()
-
-
 def test_fetch_refuses_without_the_key_the_url_is_bound_to(
     face: Face, peer: Peer, client: ClientFactory
 ) -> None:

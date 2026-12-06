@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from harness.corpus import ACCEPTED, GO_TESTDATA, load_vectors
+from harness.replay import NONCE_PARAM, vector_headers
 from harness.wba01_pending import Wba01Observer, sign_outcome, verify_outcome, wba01_param
 
 from fora_sdk import HttpRequest, SigningTransportOptions, SignOptions
@@ -36,8 +37,8 @@ if TYPE_CHECKING:
 
 _SIGN_REQUEST_VECTORS_PATH = GO_TESTDATA / "sign-request-vectors.json"
 _VECTORS = load_vectors(_SIGN_REQUEST_VECTORS_PATH)
-# The transport refuses to sign without a nonce, so it replays only the vectors
-# signed with one. The helper tests below replay every vector.
+# The transport signs every request with a nonce, so it replays only the vectors signed
+# with one. The helper tests below replay every vector.
 _NONCE_VECTORS = [v for v in _VECTORS if v.get("nonce")]
 
 # The covered set the emitter MUST use: the FORA RPC set and the signature's own
@@ -98,21 +99,39 @@ def test_sign_outbound_emits_the_header_set_the_oracle_emits(
             append_only=bool(vector.get("append_only")),
         )
     )
-    # The transport mints a random nonce per signature; pin it to the vector's
-    # so the bytes are comparable.
-    transport._nonce = lambda: str(vector["nonce"])
-    signed = transport.sign_outbound(
-        method=str(vector["method"]),
-        url=str(vector["url"]),
-        body=bytes.fromhex(str(vector["body_hex"])),
-        authorization=str(vector["authorization"]),
+    method, url = str(vector["method"]), str(vector["url"])
+    body, authorization = bytes.fromhex(str(vector["body_hex"])), str(vector["authorization"])
+    signed = transport.sign_outbound(method=method, url=url, body=body, authorization=authorization)
+    # The transport mints its own random nonce. Its bytes are pinned by signing the same
+    # request with the L1 signer under the nonce the transport chose, and the headers of
+    # the oracle's row are compared with the nonce taken out of both.
+    chosen = NONCE_PARAM.search(signed.headers["signature-input"])
+    assert chosen is not None
+    sign = append_signature if vector.get("append_only") else sign_request
+    l1 = sign(
+        HttpRequest(method=method, url=url, body=body, headers={"authorization": authorization}),
+        signer_seed=bytes.fromhex(str(vector["signer_seed_hex"])),
+        keyid=str(vector["keyid"]),
+        options=SignOptions(
+            created=created,
+            expires=expires,
+            signature_agent=str(vector["signature_agent"]),
+            nonce=chosen.group(1),
+        ),
     )
+    assert signed.headers == vector_headers(l1)
     # Keys VERBATIM, never lowercased first. Normalising here would erase the property
     # under test: emitting a covered name in the wrong case is what put the name on the
     # wire twice and broke the merge, and a gate that folds the case cannot see it.
     emitted = {name: [value] for name, value in signed.headers.items()}
     wba01.observe(sign_outcome(signed.headers["signature-agent"]))
-    assert emitted == vector["emitted_headers"]
+    oracle = vector["emitted_headers"]
+    assert emitted.keys() == oracle.keys()
+    for name in emitted.keys() - {"signature-input", "signature"}:
+        assert emitted[name] == oracle[name]
+    assert [NONCE_PARAM.sub("", v) for v in emitted["signature-input"]] == [
+        NONCE_PARAM.sub("", v) for v in oracle["signature-input"]
+    ]
 
 
 @pytest.mark.parametrize("vector", _params("sign", _VECTORS))

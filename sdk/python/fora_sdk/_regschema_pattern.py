@@ -6,6 +6,7 @@ Split from :mod:`fora_sdk.regschema`; see ``is_safe_schema_pattern`` below for t
 
 from __future__ import annotations
 
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -298,7 +299,7 @@ def _brace_step(pattern: str, i: int, in_class: bool) -> _Step:
 
 
 #: What a character outside a class does to the scan, for the characters that do anything.
-_OUTSIDE_CLASS = {"(": _group_step, "{": _brace_step, "}": _brace_step}
+_OUTSIDE_CLASS = MappingProxyType({"(": _group_step, "{": _brace_step, "}": _brace_step})
 
 
 def _rewrite_dollar(pattern: str) -> str:

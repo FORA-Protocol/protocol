@@ -2,7 +2,7 @@ package resolvers
 
 // The read of a Web Bot Auth key directory and the check of which of the keys it lists
 // signed the response that served it. fetchWBAFile is the one directory read that
-// WBAKeyResolver and NewWBADirectoryFetcher share; ReadWBADirectory applies the same
+// WBAKeyResolver and CachedOfferKeyResolver share; ReadWBADirectory applies the same
 // check to the document it reads.
 
 import (
@@ -31,8 +31,8 @@ import (
 // ErrRedirectRefused for any 3xx, ErrMediaTypeRefused for the wrong media type, and
 // helpers.ErrDirectoryResponseUnsigned for a response whose signatures cannot be
 // checked; a body that does not decode wraps it alone. It is the one read of a
-// directory WBAKeyResolver.fetchDirectory and the domain-keyed offer-key fetcher
-// (NewWBADirectoryFetcher) share, so the two never drift.
+// directory WBAKeyResolver.fetchDirectory and the domain-keyed offer-key resolver
+// (CachedOfferKeyResolver) share, so the two never drift.
 //
 // now is the clock the response signatures' windows are judged against.
 func fetchWBAFile(ctx context.Context, client *http.Client, dir string, now time.Time) (*forav1.WBAFile, error) {

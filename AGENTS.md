@@ -294,9 +294,8 @@ it does to a comment.
 - Route every outbound fetch through the SSRF-guarded transport by default.
   Never add a way to turn the guard off. In all three SDKs, the dial-time address
   guard and the https-only scheme guard are always on, and no environment
-  variable relaxes either. Go's `NewGuardedClientFromEnv` and TypeScript's
-  `guardedFetchFromEnv` keep their names as deprecated aliases that read no
-  environment variable, and Python's `guarded_client` reads none. Do not add a
+  variable relaxes either. No SDK has a guarded client or fetch factory that
+  reads the environment. Do not add a
   flag that relaxes a guard, and do not write a test that needs one. The SDK
   library code names no environment reader, and a structural test per SDK fails
   if it starts to (`sdk/go/internal/envguard`,

@@ -4,21 +4,18 @@ it is signed.
 The generated models ignore a member they do not declare, so a plain dict carrying a
 misspelled key passes the field-level check, is signed and sent, and the server drops the
 member. A negative test whose mutation is that key then passes while testing nothing.
-Under the switch a verb takes only its own generated model, or a RawBody that is sent
-exactly as given, and the message as stamped must pass the published strict JSON Schema of
-the request and the SDK's cross-field rules.
+Under the switch a verb takes only its own generated model, and the message as stamped
+must pass the published strict JSON Schema of the request and the SDK's cross-field rules.
 
 Pinned on both faces, for every verb that takes a request message: a plain dict, or a model
 of another message, is refused before anything is resolved, signed or sent; the verb's
-model sends the same bytes with the switch on as with it off; a RawBody is sent unchecked.
-Then what only the stamped message shows: a member the client adds itself (the configured
-requester, a reflected offer), a cross-field rule the model does not check, and
-``validation="off"``, which leaves the switch in force.
+model sends the same bytes with the switch on as with it off. Then what only the stamped
+message shows: a member the client adds itself (the configured requester, a reflected
+offer), and a cross-field rule the model does not check, which every client refuses.
 """
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import pytest
@@ -41,10 +38,9 @@ from wire.models import (
     ResourceQuery,
 )
 
-from fora_sdk.client import CallError, CallErrorKind, ClientConfig, RawBody
+from fora_sdk.client import CallError, CallErrorKind, ClientConfig
 
 if TYPE_CHECKING:
-    import httpx
     from harness.clients import ClientFactory
     from harness.faces import Face
     from harness.peers import Peer
@@ -62,28 +58,29 @@ _NAMED = (
 
 
 class _Probe:
-    """An endpoint resolver, a requirements reader and a pre-signing hook, each of which
-    records that it was reached. ``reached`` is false when a refusal came before all of
-    them: nothing was resolved, read or signed."""
+    """An endpoint resolver, a requirements reader and a request-id source, each of which
+    records that it was reached. The request id is minted as a request is prepared for
+    signing, so ``reached`` is false when a refusal came before all of them: nothing was
+    resolved, read or prepared."""
 
     def __init__(self, peer: Peer) -> None:
         self.endpoint = FixedEndpoint(peer.url)
         self.requirements = FixedRequirements()
-        self.signed: list[httpx.Request] = []
+        self.prepared: list[str] = []
 
-    def before_sign(self, request: httpx.Request) -> httpx.Request:
-        self.signed.append(request)
-        return request
+    def request_id(self) -> str:
+        self.prepared.append("minted")
+        return "probe-request-id"
 
     @property
     def reached(self) -> bool:
-        return bool(self.endpoint.asked or self.requirements.calls or self.signed)
+        return bool(self.endpoint.asked or self.requirements.calls or self.prepared)
 
     def config(self, **overrides: Any) -> dict[str, Any]:
         return {
             "registration_requirements": self.requirements,
             "endpoint_resolver": self.endpoint,
-            "before_sign": self.before_sign,
+            "request_id": self.request_id,
             **overrides,
         }
 
@@ -118,16 +115,15 @@ def test_a_plain_dict_is_refused_before_anything_is_resolved_signed_or_sent(
     )
 
     assert refusal.endswith(
-        f"strict_requests refuses a plain dict; pass wire.models.{case.model.__name__}, "
-        "or RawBody to send a body exactly as given"
+        f"strict_requests refuses a plain dict; pass wire.models.{case.model.__name__}"
     )
     assert not probe.reached
-    # The same dict with the switch off is signed and sent, so the probe's silence above
+    # The same dict with the switch off is prepared and sent, so the probe's silence above
     # is the refusal's doing.
     control = _Probe(peer)
     case.send(face, client(peer, role=case.role, **control.config()), dict(message))
     peer.only()
-    assert control.signed
+    assert control.prepared
 
 
 @pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
@@ -140,7 +136,7 @@ def test_a_model_of_another_message_is_refused_the_same_way(
 
     assert refusal.endswith(
         f"strict_requests refuses a value of type {type(other).__name__}; "
-        f"pass wire.models.{case.model.__name__}, or RawBody to send a body exactly as given"
+        f"pass wire.models.{case.model.__name__}"
     )
     assert not probe.reached
 
@@ -158,20 +154,6 @@ def test_the_model_sends_the_same_bytes_with_the_switch_on_as_off(
     on, off = peer.requests
     assert on.url == off.url
     assert on.body == off.body
-
-
-@pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
-def test_a_raw_body_is_sent_exactly_as_given(
-    face: Face, peer: Peer, client: ClientFactory, case: VerbCase
-) -> None:
-    """Raw mode is how a test puts a message the SDK would never build on the wire, so the
-    switch does not reach it: no member is checked and none is added."""
-    peer.answer(case.answer())
-    body = json.dumps({**case.at(peer).message, "not_a_member": True}).encode()
-
-    case.send(face, client(peer, role=case.role, strict_requests=True), RawBody(body))
-
-    assert [r.body for r in peer.requests] == [body]
 
 
 def _naming_no_requester(message: _Message) -> _Message:
@@ -251,8 +233,9 @@ def test_a_cross_field_rule_the_model_does_not_check_is_refused(
     face: Face, peer: Peer, client: ClientFactory
 ) -> None:
     """A catalog term carries its price (``resource_entry.terms.pricing_required``). The
-    generated model checks each field, not rules across them, so without the switch the
-    push is sent and only the server can refuse it."""
+    generated model checks each field, not rules across them, so the check of the contract
+    refuses it: under the switch with its own message, and without the switch as the
+    cross-field check every client makes, in both cases before anything is sent."""
     case = VerbCase("push_resources", "CatalogClient", PushResourcesRequest, {})
     peer.answer(case.answer())
     message = PushResourcesRequest.model_validate(
@@ -275,26 +258,9 @@ def test_a_cross_field_rule_the_model_does_not_check_is_refused(
         "strict_requests refused the request: cross-field rule(s) "
         "resource_entry.terms.pricing_required"
     )
-    case.send(face, client(peer, role=case.role), message)
-    assert len(peer.requests) == 1
-
-
-def test_validation_off_leaves_the_switch_in_force(
-    face: Face, peer: Peer, client: ClientFactory
-) -> None:
-    """``validation`` governs the generated model's check and nothing else: turning it off
-    neither lets a plain dict through nor skips the check of the stamped message."""
-    case = VERB_CASES[0]
-    assert case.verb == "discover"
-
-    refusal = _refused(
-        face, peer, client, case, dict(case.message), strict_requests=True, validation="off"
-    )
-    assert "strict_requests refuses a plain dict" in refusal
-
-    config = {"strict_requests": True, "validation": "off", "requester": _MISSPELLED}
-    assert _refused(face, peer, client, case, _query_naming_no_requester(), **config).endswith(
-        _NAMED
+    always = _refused(face, peer, client, case, message)
+    assert always.endswith(
+        "the request breaks the contract: cross-field rule(s) resource_entry.terms.pricing_required"
     )
 
 

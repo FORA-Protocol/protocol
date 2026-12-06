@@ -78,13 +78,12 @@ def _admit_configuration(
 
 def _admit_offers(op: str, offers: list[VerifiedOffer], admit: _Admit) -> list[dict[str, Any]]:
     """Run every check on the offers of a purchase: the list is not empty, each item carries
-    an offer, the verb's own rule, and each offer carries a signature; the checks that read
-    an offer's fields run after the check that each item carries one. Returns the offers'
-    wire forms, one copy each.
+    an offer, and the verb's own rule; the check that reads an offer's fields runs after the
+    check that each item carries one. A carried offer is one a Verifier accepted, so its
+    signature needs no check here. Returns the offers' wire forms, one copy each.
 
     An item carries an offer when it is a ``VerifiedOffer`` whose offer is a ``dict``;
-    anything else (``None`` from ``RejectedOffer(None, ...).unsafe()``, a value that is not
-    an offer, or an item that is not a VerifiedOffer at all) carries none, the counterpart
+    anything else (an item that is not a VerifiedOffer at all) carries none, the counterpart
     of the Go oracle's zero ``VerifiedOffer``.
     """
     if not offers:
@@ -98,18 +97,11 @@ def _admit_offers(op: str, offers: list[VerifiedOffer], admit: _Admit) -> list[d
             raise _refused(
                 op,
                 "no_offer",
-                f"item {i} carries no offer; a VerifiedOffer comes from Verifier.sort or "
-                "RejectedOffer.unsafe, and one minted from no offer carries none",
+                f"item {i} carries no offer; a VerifiedOffer comes from Verifier.sort "
+                "and one minted from no offer carries none",
             )
         wires.append(wire)
     admit(op, wires)
-    for i, wire in enumerate(wires):
-        # An acceptance floating free of a concrete offer is meaningless, and an unsigned
-        # offer is reachable here: Mode.OFF and RejectedOffer.unsafe() both mint a
-        # VerifiedOffer without a signature check.
-        offer_sig = wire.get("signature")
-        if not isinstance(offer_sig, str) or offer_sig == "":
-            raise _refused(op, "unsigned_offer", f"cannot accept an unsigned offer (item {i})")
     return wires
 
 

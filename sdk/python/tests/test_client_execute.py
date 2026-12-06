@@ -89,22 +89,21 @@ def test_execute_sends_the_reflected_offer_and_a_verifying_acceptance(
     )
 
 
-def test_execute_omits_request_acceptance_when_the_offer_names_no_exchange(
+def test_execute_refuses_an_offer_that_names_no_exchange_and_sends_nothing(
     face: Face, peer: Peer, client: ClientFactory
 ) -> None:
-    # An offer with no exchange cannot appear in a request-acceptance item (the
-    # item requires a recipient), so the client sends the request without the
-    # field. A wire-valid offer always names its exchange, so this path exists
-    # only for offers that bypass the strict checks — surfaced here the same way
-    # the unsigned-offer test does, through a verification-off Verifier, with
-    # request validation off for the same reason.
+    # The offer's exchange is a required field, so a request carrying an offer that names
+    # none is one the client refuses to send, as it refuses every message that breaks its
+    # schema. A verifier whose resolver answers for the empty exchange is the only way to
+    # hold such an offer: no wire-valid offer has this shape.
     surfaced = unaddressed_offer()
     peer.answer(Answer.json({"ver": ProtocolVersion}))
-    sdk = client(peer, validation="off")
 
-    face.run(sdk.execute(surfaced, idempotency_key="idem-1"))
+    with pytest.raises(CallError) as info:
+        face.run(client(peer).execute(surfaced, idempotency_key="idem-1"))
 
-    assert "agent_request_acceptance" not in peer.only().json()
+    assert info.value.kind is CallErrorKind.MALFORMED
+    assert peer.requests == []
 
 
 def test_execute_mints_a_fresh_idempotency_key_when_none_is_pinned(
