@@ -10,19 +10,30 @@ import type { ClientFixtures } from "./harness/clients.ts";
 import type { Exchange } from "./harness/exchange.ts";
 import { expect, test } from "./harness/test.ts";
 
-// A client of the home peer whose verbs route through `resolveEndpoint` to the exchange.
-const homeClient = (fx: ClientFixtures & { exchange: Exchange }, resolveEndpoint = async () => fx.exchange.url) => {
+// A client of the home peer whose verbs route through `resolveEndpoint`, by default to the
+// exchange, recording in `asked` each host the default is asked for.
+const homeClient = (
+	fx: ClientFixtures & { exchange: Exchange },
+	resolveEndpoint?: (host: string) => Promise<string>,
+	asked: string[] = [],
+) => {
 	fx.exchange.answer(Answer.json({ ver: ProtocolVersion, report_id: "r-1", dispute_id: "d-1" }));
-	return fx.client(fx.peer, { endpointResolver: { resolveEndpoint } });
+	const toExchange = async (host: string) => {
+		asked.push(host);
+		return fx.exchange.url;
+	};
+	return fx.client(fx.peer, { endpointResolver: { resolveEndpoint: resolveEndpoint ?? toExchange } });
 };
 
 describe("the offer-derived leg", () => {
 	test("routes a usage report to the Exchange the report itself names", async ({ peer, exchange, client }) => {
-		const c = homeClient({ peer, exchange, client });
+		const asked: string[] = [];
+		const c = homeClient({ peer, exchange, client }, undefined, asked);
 
 		await c.reportUsage({ exchange: exchange.host, transaction_id: "t-1" });
 
 		// Never the configured home Exchange: the destination came off the signed message.
+		expect(asked).toEqual([exchange.host]);
 		expect(exchange.only().path).toBe("/fora.v1.ExchangeService/ReportUsage");
 		expect(peer.requests).toEqual([]);
 		const body = exchange.only().json();
@@ -41,7 +52,8 @@ describe("the offer-derived leg", () => {
 	});
 
 	test("routes a dispute the same way", async ({ peer, exchange, client }) => {
-		const c = homeClient({ peer, exchange, client });
+		const asked: string[] = [];
+		const c = homeClient({ peer, exchange, client }, undefined, asked);
 
 		await c.dispute({
 			exchange: exchange.host,
@@ -50,6 +62,7 @@ describe("the offer-derived leg", () => {
 			reason: "DISPUTE_REASON_DELIVERY_FAILED",
 		});
 
+		expect(asked).toEqual([exchange.host]);
 		expect(exchange.only().path).toBe("/fora.v1.ExchangeService/DisputeTransaction");
 	});
 });

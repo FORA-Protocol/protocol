@@ -163,7 +163,8 @@ def test_an_idempotency_key_the_caller_already_set_is_kept(
 
 def test_a_dispute_is_routed_the_same_way(face: Face, peer: Peer, client: ClientFactory) -> None:
     peer.answer(Answer.json({"ver": ProtocolVersion, "dispute_id": "d-1"}))
-    sdk = client(peer, endpoint_resolver=FixedEndpoint(peer.url))
+    resolver = FixedEndpoint(peer.url)
+    sdk = client(peer, endpoint_resolver=resolver)
 
     face.run(
         sdk.dispute(
@@ -176,6 +177,7 @@ def test_a_dispute_is_routed_the_same_way(face: Face, peer: Peer, client: Client
         )
     )
 
+    assert resolver.asked == [peer.host]
     assert peer.only().path == "/fora.v1.ExchangeService/DisputeTransaction"
 
 
