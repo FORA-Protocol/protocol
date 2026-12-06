@@ -11,7 +11,6 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
-	"net/http"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -20,36 +19,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-type directoryResponseVector struct {
-	Name string `json:"name"`
-	// Section is set on a vector copied from the Web Bot Auth draft: the appendix
-	// section it comes from.
-	Section string `json:"section,omitempty"`
-	// Authority is the host[:port] the directory was fetched from, the value of
-	// "@authority";req.
-	Authority      string `json:"authority"`
-	Body           string `json:"body"`
-	ContentDigest  string `json:"content_digest,omitempty"`
-	SignatureInput string `json:"signature_input,omitempty"`
-	Signature      string `json:"signature,omitempty"`
-	// Keys are the Ed25519 keys the body lists, base64url without padding.
-	Keys []string `json:"keys"`
-	// SignerSeedsHex are the seeds of the keys that signed, in label order, so a
-	// sign-face port can reproduce the headers.
-	SignerSeedsHex []string `json:"signer_seeds_hex,omitempty"`
-	Created        int64    `json:"created,omitempty"`
-	Expires        int64    `json:"expires,omitempty"`
-	Now            int64    `json:"now"`
-	// ExpectedBase is set on a vector whose source states the signature base: the
-	// base every SDK must rebuild byte for byte from the first signature.
-	ExpectedBase string `json:"expected_base,omitempty"`
-	// ExpectedVerified are the RFC 7638 thumbprints of the listed keys whose
-	// response signature verifies, sorted. ExpectedError is "digest_mismatch" or
-	// "unsigned" for a response that cannot be checked at all, "" otherwise.
-	ExpectedVerified []string `json:"expected_verified"`
-	ExpectedError    string   `json:"expected_error"`
-}
 
 // The window and the clock the directory vectors are signed and judged at.
 const (
@@ -282,19 +251,6 @@ func signedDirectoryByHand(t *testing.T, seed []byte, h handDirectory) directory
 		Keys: []string{seedPublicB64(seed)}, SignerSeedsHex: []string{hexOf(seed)},
 		Created: directoryCreated, Expires: directoryExpires, Now: directoryNow,
 	}
-}
-
-// header is the response headers the vector carries.
-func (v directoryResponseVector) header() http.Header {
-	h := http.Header{}
-	if v.ContentDigest != "" {
-		h.Set("Content-Digest", v.ContentDigest)
-	}
-	if v.SignatureInput != "" {
-		h.Set("Signature-Input", v.SignatureInput)
-		h.Set("Signature", v.Signature)
-	}
-	return h
 }
 
 // directoryOracle runs the REAL VerifyDirectoryResponse over the vector.

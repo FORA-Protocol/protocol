@@ -14,18 +14,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// seedSigner is a signer over the key the hex seed seedHex derives, under the key's
-// RFC 7638 thumbprint, and the key's public half.
-func seedSigner(t *testing.T, seedHex string) (helpers.Signer, ed25519.PublicKey) {
-	t.Helper()
-	_, pub := harness.KeyFromSeed(t, seedHex).Pair()
-	tp, err := helpers.Thumbprint(pub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return signerFor(t, seedHex, tp)
-}
-
 // TestSignDirectoryResponse_reproducesTheDocumentedExample signs the page's
 // directory response and requires its exact headers, then verifies it.
 func TestSignDirectoryResponse_reproducesTheDocumentedExample(t *testing.T) {

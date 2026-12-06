@@ -23,11 +23,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// unauthenticated is the 401 envelope refusal that names what the verifier requires.
-var unauthenticated = refusal{
-	http.StatusUnauthorized, "application/json", unauthenticatedEnvelope, []fieldLine{acceptSignatureLine},
-}
-
 func TestARefusalCarriesItsStatusAndHeaderFields(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

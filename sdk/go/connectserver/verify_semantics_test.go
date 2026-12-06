@@ -22,34 +22,11 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
-	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"google.golang.org/protobuf/encoding/protojson"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
-
-// serveHandler serves origin behind the SDK server face on a peer, with the
-// resolver and the replay store, followed by extra server options (e.g. a narrowed
-// verify gate).
-func serveHandler(
-	t *testing.T, origin forav1connect.ExchangeServiceHandler,
-	resolver *helpers.StaticKeyResolver, replay core.ReplayStore,
-	extra ...foraserver.ServerOption,
-) *harness.Peer {
-	t.Helper()
-	opts := append([]foraserver.ServerOption{
-		foraserver.WithKeyResolver(resolver),
-		foraserver.WithReplayStore(replay),
-	}, extra...)
-	path, h := foraserver.NewExchangeServiceHandler(origin, opts...)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	return harness.NewPeer(t, harness.Serving(mux))
-}
 
 // TestServerVerify_DefaultGateRejectsUnsigned pins the DEFAULT: with no
 // injected gate, every /fora. procedure is verified — an unsigned request is
@@ -84,11 +61,6 @@ func unsignedDiscover(t *testing.T, target harness.Target) *http.Request {
 	return req
 }
 
-const discoverProcedure = "/fora.v1.ExchangeService/DiscoverResources"
-
-// sigWindow is the created and expires time of a signature, in Unix seconds.
-type sigWindow struct{ created, expires int64 }
-
 // signedDiscover builds a signed POST to the Discover procedure over body with
 // the given created/expires window.
 func signedDiscover(t *testing.T, target harness.Target, f serverFixture, body []byte, w sigWindow) *http.Request {
@@ -114,15 +86,6 @@ func signedDiscover(t *testing.T, target harness.Target, f serverFixture, body [
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	return req
-}
-
-func discoverBody(t *testing.T) []byte {
-	t.Helper()
-	raw, err := protojson.Marshal(&forav1.ResourceQuery{Ver: helpers.ProtocolVersion})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw
 }
 
 // TestServerVerify_UnsignedRequestReachesHandler pins the injectable gate: with

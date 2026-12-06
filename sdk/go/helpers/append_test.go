@@ -11,7 +11,6 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -28,15 +27,6 @@ func appendReq(t *testing.T, target string, body []byte, auth string) *http.Requ
 	}
 	req.Header.Set("Authorization", auth)
 	return req
-}
-
-// mustSigner is a signer over a fresh Ed25519 key, under keyID, with the key's public
-// and private halves.
-func mustSigner(t *testing.T, keyID string) (helpers.Signer, ed25519.PublicKey, ed25519.PrivateKey) {
-	t.Helper()
-	k := harness.Key(t, "append-"+keyID)
-	s := stack.SignerUnder(t, k, keyID)
-	return s, k.Public, k.Private
 }
 
 // TestAppendSignature_EmptyHeaders: appending to a request with no existing

@@ -22,23 +22,10 @@ package helpers_test
 // primitive. This guard MUST NOT flag those sites, and it does not read them.
 
 import (
-	"os"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/guardscan"
 )
-
-// readHelperSource returns the source of a helper file in this package
-// directory. The guard reads source text on purpose: the disease it pins is a
-// source-level construction choice with no runtime-observable footprint.
-func readHelperSource(t *testing.T, name string) string {
-	t.Helper()
-	b, err := os.ReadFile(name)
-	if err != nil {
-		t.Fatalf("read %s: %v", name, err)
-	}
-	return string(b)
-}
 
 // TestLibraryAdoptionGuard_ThumbprintUsesGoJose pins that thumbprint.go no
 // longer hand-builds the canonical JWK string and hashes it directly, and

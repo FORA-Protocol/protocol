@@ -53,29 +53,7 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
-)
-
-const (
-	appendixEDraft    = "draft-ietf-webbotauth-httpsig-protocol-01"
-	appendixEDraftURL = "https://www.ietf.org/archive/id/draft-ietf-webbotauth-httpsig-protocol-01.txt"
-	// The Appendix F.3 file at the upstream commit it was copied from, and the
-	// SHA-256 of its bytes, so an edit to the vendored copy fails here.
-	appendixF3URL = "https://github.com/cloudflare/web-bot-auth/blob/" +
-		"ce5e54fd7e05dd8ae14fd56198cfcba7acb6082e/packages/web-bot-auth/test/test_data/web_bot_auth_architecture_v2.json"
-	appendixF3SHA256 = "d0c8dbb7631dcc22639d12318af2b1ac0a339e4fa5aa4ef6df67ca45b0094576"
-	appendixF3Path   = "testdata/third_party/web-bot-auth/web_bot_auth_architecture_v2.json"
-
-	// RFC 9421 Appendix B.2's test-request, the request the draft signs. Only its
-	// authority is covered.
-	appendixEMethod = http.MethodPost
-	appendixEURL    = "https://example.com/foo?param=Value&Pet=dog"
-	// The F.3 file names a target URL and no method; only the authority is covered.
-	appendixF3Method = http.MethodGet
-
-	// Inside every request vector's window, including the one-hour legacy ones.
-	appendixENow = int64(1735689700)
 )
 
 // The outcomes a vector pins.
@@ -83,13 +61,6 @@ const (
 	appendixVerified         = "verified"
 	appendixUnsupportedAlg   = "unsupported_alg"
 	appendixMissingComponent = "missing_component"
-)
-
-// The keyids the draft's vectors name: the RFC 7638 thumbprints of the RFC 9421
-// Appendix B.1.2 RSA-PSS key and the Appendix B.1.4 Ed25519 key.
-const (
-	appendixRSAKeyID = "oD0HwocPBSfpNy5W3bpJeyFGY_IQ_YpqxSjQ3Yd-CLA"
-	appendixEdKeyID  = "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U"
 )
 
 // appendixERequestVector is one signed request.
@@ -129,12 +100,6 @@ type appendixESource struct {
 	F3SHA256  string `json:"f3_sha256"`
 	Outcomes  string `json:"outcomes"`
 	Unwrapped string `json:"unwrapped"`
-}
-
-// appendixEdPub is the RFC 9421 Appendix B.1.4 Ed25519 public key, the key the
-// draft's Ed25519 vectors are signed with, base64url without padding.
-func appendixEdPub() string {
-	return seedPublicB64(harness.SeedBytes(vectorio.RFC9421SeedHex))
 }
 
 // withEd25519Outcome states what an Ed25519 request vector must reach: its
@@ -211,37 +176,6 @@ func appendixERequests() []appendixERequestVector {
 			"CGokAoY/FrPpyuzTe1Fb2kLTAH9Idw6qSFd1+D77r1firsMRCxeuLu5e6O+ek3zQgDMAzjiXtLVfqE00xnABCQ=="),
 		edVector("e2_2_ed25519_legacy", "E.2.2", legacyAgent, e22, legacyBase,
 			"jdq0SqOwHdyHr9+r5jw3iYZH6aNGKijYp/EstF4RQTQdi5N5YYKrD+mCT1HA1nZDsi6nJKuHxUi/5Syp3rLWBA=="),
-	}
-}
-
-// appendixEDirectoryName names the E.2.3 vector in directory-response-vectors.json.
-const appendixEDirectoryName = "e2_3_signed_directory_response"
-
-// appendixEDirectory is Appendix E.2.3, the signed directory response, copied
-// from the draft, as a directory-response vector. Its signature carries no alg. The
-// signer's seed is the RFC 9421 Appendix B.1.4 key's; the verified keys are left to
-// the directory-response oracle.
-func appendixEDirectory() directoryResponseVector {
-	const (
-		inner = `("@authority";req "content-digest");created=1735689600;expires=4889289600;` +
-			`keyid="` + appendixEdKeyID + `";tag="http-message-signatures-directory"`
-		digest  = "sha-256=:CADMT2aBdV/rqQr/NIru64ERQkCobVvllA4V0fLFDu0=:"
-		created = int64(1735689600)
-		expires = int64(4889289600)
-	)
-	return directoryResponseVector{
-		Name: appendixEDirectoryName, Section: "E.2.3", Authority: "signature-agent.test",
-		Body: `{"keys":[{"kty":"OKP","crv":"Ed25519","kid":"` + appendixEdKeyID +
-			`","x":"JrQLj5P_89iXES9-vFgrIy29clF9CC_oPPsw3c5D0bs","use":"sig"}]}`,
-		ContentDigest:  digest,
-		SignatureInput: "binding=" + inner,
-		Signature:      "binding=:l6P8R67tm3kujAxbHWio7ll01qrEZ0dKD/WWlGhNYEmTnFZM8Wt0VQ9zqGfvo7T/UMkBxsigzChM1Gpz7gOVBg==:",
-		Keys:           []string{appendixEdPub()},
-		SignerSeedsHex: []string{vectorio.RFC9421SeedHex},
-		Created:        created, Expires: expires, Now: appendixENow,
-		ExpectedBase: `"@authority";req: signature-agent.test` + "\n" +
-			`"content-digest": ` + digest + "\n" +
-			`"@signature-params": ` + inner,
 	}
 }
 

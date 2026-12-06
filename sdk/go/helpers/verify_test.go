@@ -1,7 +1,6 @@
 package helpers_test
 
 import (
-	"context"
 	"crypto/ed25519"
 	"errors"
 	"net/http"
@@ -12,39 +11,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
-
-const (
-	tCreated = int64(1700000000)
-	tExpires = int64(1700000300)
-)
-
-var tNow = time.Unix(1700000100, 0) // inside [created, expires]
-
-// tAgent and tBroker are the key-directory origins the fixtures sign as.
-const (
-	tAgent  = "https://agent.example"
-	tBroker = "https://broker.example"
-)
-
-func signFixture(t *testing.T, body []byte, mutate func(*http.Request)) (*http.Request, ed25519.PublicKey) {
-	t.Helper()
-	signer, pub, _ := mustSigner(t, harness.AgentKeyID)
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
-		"https://exchange.example/fora.v1.ExchangeService/Execute",
-		strings.NewReader(string(body)),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if mutate != nil {
-		mutate(req)
-	}
-	if err := helpers.SignRequest(context.Background(), req, body, signer,
-		helpers.SignOptions{Created: tCreated, Expires: tExpires, SignatureAgent: tAgent}); err != nil {
-		t.Fatalf("SignRequest: %v", err)
-	}
-	return req, pub
-}
 
 func TestVerifyRequest_roundTrip(t *testing.T) {
 	body := []byte(`{"offer_id":"of_1"}`)

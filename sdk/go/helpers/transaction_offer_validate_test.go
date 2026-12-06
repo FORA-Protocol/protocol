@@ -31,7 +31,7 @@ const minItemsRuleID = "repeated.min_items"
 // message itself carries no field-level buf.validate rules, its nested Pricing
 // does (per_unit requires unit; free requires rate 0), so the embedded Pricing
 // must itself be valid. FREE/0 is the simplest valid pricing and matches the
-// corpusgen Offer seed. (sampleOffer() in offer_test.go is shaped for SIGNATURE
+// corpusgen Offer seed. (sampleOffer() in offer_fixture_test.go is shaped for SIGNATURE
 // tests — PER_UNIT without a unit — which protovalidate rejects.)
 // Exchange is presence-enforced: it is the execute-routing target, and a
 // TransactionRequest's audience statement is per item, so an offer without it is
