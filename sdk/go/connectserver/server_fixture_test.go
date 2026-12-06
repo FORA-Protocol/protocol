@@ -5,7 +5,6 @@ package connectserver_test
 import (
 	"context"
 	"crypto/ed25519"
-	"errors"
 	"net/http"
 	"sync"
 	"testing"
@@ -39,12 +38,13 @@ func (e *echoExchange) DiscoverResources(
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
 	// Like a real platform handler: no verified signature in context → typed
 	// Unauthenticated BEFORE any side effect (hits counts business effects only).
-	if helpers.FromContext(ctx) == nil {
-		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
+	verified, err := stack.RequireVerified(ctx)
+	if err != nil {
+		return nil, err
 	}
 	e.mu.Lock()
 	e.hits++
-	e.verified = append(e.verified, *helpers.FromContext(ctx))
+	e.verified = append(e.verified, *verified)
 	e.mu.Unlock()
 	return stack.Discovery(), nil
 }

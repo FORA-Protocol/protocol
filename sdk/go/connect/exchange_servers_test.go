@@ -6,7 +6,6 @@ package connect_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"sync"
 	"testing"
@@ -149,19 +148,10 @@ func (s *stubExchange) lastExecute() *forav1.TransactionRequest {
 	return s.gotExecute
 }
 
-// requireVerified mirrors the platform handlers' auth guard: no verified
-// signature in context → typed Unauthenticated, before any side effect.
-func requireVerified(ctx context.Context) error {
-	if helpers.FromContext(ctx) == nil {
-		return connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
-	}
-	return nil
-}
-
 func (s *stubExchange) DiscoverResources(
 	ctx context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
-	if err := requireVerified(ctx); err != nil {
+	if _, err := stack.RequireVerified(ctx); err != nil {
 		return nil, err
 	}
 	return connectrpc.NewResponse(&forav1.ResourceResponse{Exchange: vectorio.ExchangeHost, Offers: s.offers}), nil
@@ -173,7 +163,7 @@ func (s *stubExchange) ExecuteTransaction(
 	s.mu.Lock()
 	s.gotExecute = req.Msg
 	s.mu.Unlock()
-	if err := requireVerified(ctx); err != nil {
+	if _, err := stack.RequireVerified(ctx); err != nil {
 		return nil, err
 	}
 	return connectrpc.NewResponse(&forav1.TransactionResponse{Ver: helpers.ProtocolVersion}), nil

@@ -4,7 +4,6 @@ package connectserver_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"sync"
 	"testing"
@@ -17,6 +16,7 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -32,9 +32,9 @@ type catalogEcho struct {
 func (c *catalogEcho) PushResources(
 	ctx context.Context, req *connectrpc.Request[forav1.PushResourcesRequest],
 ) (*connectrpc.Response[forav1.PushResourcesResponse], error) {
-	sig := helpers.FromContext(ctx)
-	if sig == nil {
-		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
+	sig, err := stack.RequireVerified(ctx)
+	if err != nil {
+		return nil, err
 	}
 	c.mu.Lock()
 	c.hits++
