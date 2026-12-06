@@ -53,6 +53,7 @@ from wire.models import (
 )
 
 from fora_sdk._errordetail_wire import WireDecodeError, decode_error_detail_value
+from fora_sdk._jsondepth import _MAX_BODY_DEPTH
 from fora_sdk._wire_names import snake_from_json_name
 
 if TYPE_CHECKING:
@@ -131,16 +132,12 @@ def _proto_names(payload: Any) -> Any:
     protocol already sets for a third party's JSON in ``AccountRegistration.data_schema``,
     so one number covers "how deep may a stranger's document be".
     """
-    return _proto_names_bounded(payload, _MAX_DETAIL_DEPTH)
-
-
-#: How deep a peer's error detail may nest. See :func:`_proto_names`.
-_MAX_DETAIL_DEPTH = 32
+    return _proto_names_bounded(payload, _MAX_BODY_DEPTH)
 
 
 class _TooDeepError(Exception):
-    """A detail payload nested past :data:`_MAX_DETAIL_DEPTH`. Module-private: it never
-    reaches a caller, because the reader answers "no detail" instead."""
+    """A detail payload nested past the body-depth bound. Module-private: it never reaches a
+    caller, because the reader answers "no detail" instead."""
 
 
 def _proto_names_bounded(payload: Any, budget: int) -> Any:
