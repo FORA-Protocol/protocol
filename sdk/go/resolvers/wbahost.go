@@ -48,8 +48,17 @@ func directoryBase(ref string) (base, host string, err error) {
 	if !peerleg.Allows(u.Scheme) {
 		return "", "", fmt.Errorf("a key directory is fetched over https only: %w", peerleg.SchemeRefusal(u.Scheme))
 	}
+	if err := checkDirectoryURL(u, ref); err != nil {
+		return "", "", err
+	}
+	return "https://" + u.Host, u.Host, nil
+}
+
+// checkDirectoryURL refuses a parsed directory reference that names no host, carries
+// credentials or a path, query or fragment, or has a Host no host-port split reproduces.
+func checkDirectoryURL(u *url.URL, ref string) error {
 	if u.Host == "" {
-		return "", "", fmt.Errorf("no host in %q", ref)
+		return fmt.Errorf("no host in %q", ref)
 	}
 	// A reference that survives parsing can still carry a Host no host-port split
 	// reproduces — "data:" prefixed becomes "https://data:", whose Host keeps a
@@ -60,15 +69,15 @@ func directoryBase(ref string) (base, host string, err error) {
 	// them — and url.Parse drops them silently from Host, so accepting the value
 	// would mean fetching a different URL than the caller wrote.
 	if u.User != nil {
-		return "", "", fmt.Errorf("directory reference carries credentials")
+		return fmt.Errorf("directory reference carries credentials")
 	}
 	if err := wellFormedHost(u); err != nil {
-		return "", "", err
+		return err
 	}
 	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-		return "", "", errors.New("a directory reference is an origin or a bare host, without a path, query or fragment")
+		return errors.New("a directory reference is an origin or a bare host, without a path, query or fragment")
 	}
-	return "https://" + u.Host, u.Host, nil
+	return nil
 }
 
 // wellFormedHost reports whether u.Host is an addressable host[:port] rather than

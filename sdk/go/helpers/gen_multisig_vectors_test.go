@@ -413,10 +413,11 @@ func msSwapTwoMembers(raw string) string {
 func (m msFixture) limitChains() []multisigChainVector {
 	m.t.Helper()
 	day := int64(MaxAcceptedSignatureLifetime / time.Second)
-	out := []multisigChainVector{
+	out := make([]multisigChainVector, 0, 4)
+	out = append(out,
 		m.longChain("lifetime_at_ceiling", day),
 		m.longChain("lifetime_over_ceiling", day+1),
-	}
+	)
 	hops := make([]hopSpec, DefaultMaxSignatures+1)
 	for i := range hops {
 		hops[i] = hopSpec{seedByte: byte(0xA0 + i), directory: fmt.Sprintf("https://hop%d.example", i)}.inOriginForm()

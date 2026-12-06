@@ -233,6 +233,9 @@ func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 			t.Fatalf("accept vector %s: the oracle refused it: %q", out[i].Name, reason)
 		}
 		out[i].ExpectedSignatureAgent = dir
+		if out[i].Name == "accept_lifetime_at_ceiling" {
+			out[i].Outcome = vectorio.Accepted
+		}
 	}
 	return out
 }

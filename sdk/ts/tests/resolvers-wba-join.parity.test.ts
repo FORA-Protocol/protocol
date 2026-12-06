@@ -64,7 +64,10 @@ describe("WBA directory read host parity with the Go oracle", () => {
 		expect(peer.only().url).toBe(wbaDirectoryURL("https", peer.host));
 	});
 
-	test.for(cases("wba-join", c.vectors))("dials the host the Go oracle dials: $pointer", async ({ pointer, row }, { peer, ownClient }) => {
+	test.for(cases("wba-join", c.vectors))("dials the host the Go oracle dials: $pointer", async ({ pointer, row }, {
+		peer,
+		ownClient,
+	}) => {
 		// An empty body is enough: the fetch's decode arm turns it into undefined, and this
 		// suite asserts on the URL rather than on the decoded directory.
 		peer.answer(Answer.bytes("", 200));

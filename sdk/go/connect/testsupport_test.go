@@ -32,18 +32,6 @@ import (
 // anything is sent.
 const undialledHome = "https://home.invalid"
 
-// pushFails pushes validPush through a catalog client of the peer p that acts as the
-// fixture's agent and trusts p, with opts appended, and returns the CallError the push
-// must fail with.
-func pushFails(
-	t *testing.T, p *harness.Peer, sig signingFixture, opts ...foraconnect.ClientOption,
-) *foraconnect.CallError {
-	t.Helper()
-	_, err := foraconnect.NewCatalogClient(p.URL, sig.agentOptions(append(trusting(p), opts...)...)...).
-		PushResources(context.Background(), validPush())
-	return callErrorFrom(t, err)
-}
-
 // memReplayStore is a minimal in-memory nonce store: SeenOrAdd reports whether a
 // nonce has been observed and records it if not. It ignores TTL expiry (a test
 // double); the SDK owns WHEN SeenOrAdd is called in fail-closed verification. It
@@ -175,7 +163,8 @@ func homeFaces() []rpcFace {
 			"Broker", forav1connect.BrokerServiceResolveProcedure,
 			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
 				opts = append([]foraconnect.ClientOption{foraconnect.WithRequester(harness.Requester())}, opts...)
-				_, err := foraconnect.NewBrokerClient(baseURL, opts...).Resolve(ctx, &forav1.DiscoveryRequest{Uris: []string{"https://publisher.test/a"}})
+				_, err := foraconnect.NewBrokerClient(baseURL, opts...).
+					Resolve(ctx, &forav1.DiscoveryRequest{Uris: []string{"https://publisher.test/a"}})
 				return err
 			},
 		},

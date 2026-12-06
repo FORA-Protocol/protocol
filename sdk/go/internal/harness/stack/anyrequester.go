@@ -16,6 +16,7 @@
 // outside the module can import a signer that produces what a conforming party must
 // refuse to produce. A user who wants such bytes signs the canonical bytes the corpora
 // list under `refused`.
+
 package stack
 
 import (

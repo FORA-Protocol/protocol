@@ -24,22 +24,29 @@ func TestEverySigningLegRefusesAPlaintextHomeAddress(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				peer := harness.NewPeer(t)
-				opts := sig.agentOptions(foraconnect.WithRootCAs(peer.Trust))
-				if supplied {
-					opts = append(opts, foraconnect.WithHTTPClient(harness.OwnClient(t, peer.Target)))
-				}
-
-				err := face.call(context.Background(), "http://"+peer.Host, opts...)
-
-				wantCallError(t, err, foraconnect.CallUnreachable)
-				if got := helpers.RefusalReason(err); got != "scheme_refused" {
-					t.Fatalf("err = %v (reason %q), want scheme_refused", err, got)
-				}
-				if n := peer.Connections(); n != 0 {
-					t.Fatalf("the plaintext address was dialled (%d connections)", n)
-				}
+				requirePlaintextRefused(t, sig, face, supplied)
 			})
 		}
+	}
+}
+
+// requirePlaintextRefused calls face at a plaintext address, on a client the SDK builds or
+// one the caller supplies, and requires the refusal before anything is dialled.
+func requirePlaintextRefused(t *testing.T, sig signingFixture, face rpcFace, supplied bool) {
+	t.Helper()
+	peer := harness.NewPeer(t)
+	opts := sig.agentOptions(foraconnect.WithRootCAs(peer.Trust))
+	if supplied {
+		opts = append(opts, foraconnect.WithHTTPClient(harness.OwnClient(t, peer.Target)))
+	}
+
+	err := face.call(context.Background(), "http://"+peer.Host, opts...)
+
+	wantCallError(t, err, foraconnect.CallUnreachable)
+	if got := helpers.RefusalReason(err); got != "scheme_refused" {
+		t.Fatalf("err = %v (reason %q), want scheme_refused", err, got)
+	}
+	if n := peer.Connections(); n != 0 {
+		t.Fatalf("the plaintext address was dialled (%d connections)", n)
 	}
 }

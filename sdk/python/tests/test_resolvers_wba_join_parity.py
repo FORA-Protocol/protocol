@@ -30,8 +30,8 @@ from harness.corpus import (
     GO_RESOLVERS_TESTDATA,
     cases,
     expected_outcome,
-    own_result_applies,
     load_json,
+    own_result_applies,
 )
 from harness.trust_legs import fetch_once
 

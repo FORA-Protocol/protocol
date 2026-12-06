@@ -38,11 +38,9 @@ type groupExchange struct {
 func (g *groupExchange) DiscoverResources(
 	_ context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
-	return connectrpc.NewResponse(&forav1.ResourceResponse{
-		Exchange:    vectorio.ExchangeHost,
-		Offers:      g.flat,
-		OfferGroups: g.groups,
-	}), nil
+	answer := stack.Discovery(g.flat...)
+	answer.Msg.OfferGroups = g.groups
+	return answer, nil
 }
 
 func (g *groupExchange) ReportUsage(

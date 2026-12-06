@@ -152,8 +152,8 @@ func (b *BrokerClient) discoveryResult(ctx context.Context, msg *forav1.Discover
 // or one with an empty id or domain; no Signature-Agent, one the signer would
 // refuse (the reader its signer uses), or a requester.domain that is not the host of the directory this client
 // signs as; no offers, an item that carries no offer (such as the zero
-// VerifiedOffer), and an offer that names no exchange (all CallMalformed). Which one a request with several faults is refused for is not
-// part of the contract. The requester.domain check mirrors the
+// VerifiedOffer), and an offer that names no exchange (all CallMalformed). Which one a
+// request with several faults is refused for is not part of the contract. The requester.domain check mirrors the
 // Broker's own, which it refuses with request_auth_failure SIGNATURE_INVALID.
 // Each refusal carries a helpers.RefusalError naming its reason token.
 //

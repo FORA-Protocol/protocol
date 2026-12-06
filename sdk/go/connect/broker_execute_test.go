@@ -78,7 +78,9 @@ func signedOfferAt(t *testing.T, id, exchange, currency string) core.VerifiedOff
 	}
 	offer.Signature = sigHex
 	offer.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
-	keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{exchange: harness.Key(t, "exchange-key-"+exchange).Public})
+	keys := helpers.NewStaticKeyResolver(
+		map[string]ed25519.PublicKey{exchange: harness.Key(t, "exchange-key-"+exchange).Public},
+	)
 	return sortOne(t, keys, offer)
 }
 

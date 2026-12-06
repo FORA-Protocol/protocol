@@ -14,8 +14,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.clocks import ANCHOR, HOUR
-from harness.corpus import ACCEPTED, expected_outcome, outcome_of
+from harness.clocks import ANCHOR, HOUR, Clock
+from harness.corpus import (
+    ACCEPTED,
+    GO_RESOLVERS_TESTDATA,
+    cases,
+    expected_outcome,
+    load_json,
+    outcome_of,
+)
 from harness.faces import run_async
 from harness.origin import revocations, wba_directory, wba_jwk
 
@@ -29,12 +36,18 @@ from fora_sdk.resolvers import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from harness.clocks import Clock
     from harness.keys import Keys
     from harness.origin import Origin
 
 
-@pytest.mark.corpus("revocation-evaluation")
+_CORPUS = load_json(GO_RESOLVERS_TESTDATA / "revocation-evaluation-vectors.json")
+
+
+def test_revocation_evaluation_corpus_nonempty() -> None:
+    assert len(_CORPUS["vectors"]) > 0
+
+
+@pytest.mark.parametrize(("pointer", "row"), cases("revocation-evaluation", _CORPUS["vectors"]))
 def test_a_resolver_hands_out_the_key_as_the_corpus_records(
     pointer: str,
     row: dict[str, Any],
@@ -42,8 +55,8 @@ def test_a_resolver_hands_out_the_key_as_the_corpus_records(
     origins: Callable[..., Origin],
     own_client: Callable[..., Any],
     keys: Keys,
-    clock: Clock,
 ) -> None:
+    clock = Clock()
     key = keys("revocation-evaluation")
     list_host = origins() if row["revocation_url"] == "unanchored" else origin
     revocation_url = None if row["revocation_url"] == "none" else list_host.revocation_url()

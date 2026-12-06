@@ -9,9 +9,14 @@
 // undefined, so a refusal is read as "refused:" with no token. A row this port does not
 // meet is held to the outcome its expected-failure entry records.
 
-import { createCachedOfferKeyResolver, createWBAKeyResolver, createWBAOfferDirectoryFetch } from "../resolvers/index.ts";
-import { ACCEPTED, expectedOutcome, outcomeOf, rows } from "./harness/corpus.ts";
-import { ANCHOR_MS, REVOCATION_PATH, revocations, iso, wbaDirectory } from "./harness/origin.ts";
+import corpus from "../../go/resolvers/testdata/revocation-evaluation-vectors.json";
+import {
+	createCachedOfferKeyResolver,
+	createWBAKeyResolver,
+	createWBAOfferDirectoryFetch,
+} from "../resolvers/index.ts";
+import { ACCEPTED, cases, expectedOutcome, outcomeOf } from "./harness/corpus.ts";
+import { ANCHOR_MS, iso, REVOCATION_PATH, revocations, wbaDirectory } from "./harness/origin.ts";
 import { expect, test } from "./harness/test.ts";
 
 interface RevocationEvaluationRow {
@@ -22,26 +27,30 @@ interface RevocationEvaluationRow {
 	outcome: string;
 }
 
-test.for(rows<RevocationEvaluationRow>("revocation-evaluation"))(
-	"$pointer: a resolver hands out the key as the corpus records",
-	async ({ pointer, row }, { keys, origins, clock, ownClient }) => {
-		const key = await keys("revocation-evaluation");
-		const origin = await origins();
-		const listHost = row.revocation_url === "unanchored" ? await origins("exchange") : origin;
-		const revocationUrl = row.revocation_url === "none" ? undefined : listHost.urlFor(REVOCATION_PATH);
-		origin.directory(wbaDirectory([key], revocationUrl));
-		if (row.list === "served") listHost.revocations(revocations(iso(ANCHOR_MS), []));
+test.for(
+	cases("revocation-evaluation", (corpus as { vectors: RevocationEvaluationRow[] }).vectors),
+)("$pointer: a resolver hands out the key as the corpus records", async ({ pointer, row }, {
+	keys,
+	origins,
+	clock,
+	ownClient,
+}) => {
+	const key = await keys("revocation-evaluation");
+	const origin = await origins();
+	const listHost = row.revocation_url === "unanchored" ? await origins("exchange") : origin;
+	const revocationUrl = row.revocation_url === "none" ? undefined : listHost.urlFor(REVOCATION_PATH);
+	origin.directory(wbaDirectory([key], revocationUrl));
+	if (row.list === "served") listHost.revocations(revocations(iso(ANCHOR_MS), []));
 
-		const now = clock(ANCHOR_MS).now;
-		const handedOut =
-			row.face === "wba_key_resolver"
-				? await createWBAKeyResolver({ fetch: ownClient(origin).fetch, now }).resolve(key.thumbprint, origin.url)
-				: await createCachedOfferKeyResolver({
-						fetch: createWBAOfferDirectoryFetch({ fetch: ownClient(origin).fetch, now }),
-						now,
-					}).resolve(origin.host);
+	const now = clock(ANCHOR_MS).now;
+	const handedOut =
+		row.face === "wba_key_resolver"
+			? await createWBAKeyResolver({ fetch: ownClient(origin).fetch, now }).resolve(key.thumbprint, origin.url)
+			: await createCachedOfferKeyResolver({
+					fetch: createWBAOfferDirectoryFetch({ fetch: ownClient(origin).fetch, now }),
+					now,
+				}).resolve(origin.host);
 
-		const got = handedOut === undefined ? outcomeOf(false) : ACCEPTED;
-		expect(got, pointer).toBe(expectedOutcome(pointer, row.outcome));
-	},
-);
+	const got = handedOut === undefined ? outcomeOf(false) : ACCEPTED;
+	expect(got, pointer).toBe(expectedOutcome(pointer, row.outcome));
+});

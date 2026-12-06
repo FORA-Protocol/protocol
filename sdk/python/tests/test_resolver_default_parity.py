@@ -80,9 +80,9 @@ _URL_FACES: dict[str, Callable[[str, Any], object]] = {
     "license_document_reader": lambda base, http: read_license_document(
         License(uri=f"{base}/license", uri_digest=_LICENSE_DIGEST), http=http
     ),
-    "wba_key_resolver": lambda base, http: WBAKeyResolver(
-        WBAKeyResolverOptions(http=http)
-    ).resolve("ex.v1", base),
+    "wba_key_resolver": lambda base, http: WBAKeyResolver(WBAKeyResolverOptions(http=http)).resolve(
+        "ex.v1", base
+    ),
 }
 
 

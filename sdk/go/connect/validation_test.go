@@ -18,6 +18,7 @@ import (
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -52,15 +53,7 @@ func TestWithInterceptors_CannotPutAnInvalidRequestOnTheWire(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
 	srv := serveExchange(t, sig, &recordingExecute{})
-	breaking := connectrpc.UnaryInterceptorFunc(func(next connectrpc.UnaryFunc) connectrpc.UnaryFunc {
-		return func(ctx context.Context, req connectrpc.AnyRequest) (connectrpc.AnyResponse, error) {
-			if query, ok := req.Any().(*forav1.ResourceQuery); ok {
-				query.Exchange = "not a domain"
-			}
-			return next(ctx, req)
-		}
-	})
-	client := sig.agentClient(srv, foraconnect.WithInterceptors(breaking))
+	client := sig.agentClient(srv, foraconnect.WithInterceptors(stack.InvalidatingInterceptor()))
 
 	_, err := client.Discover(context.Background(), &forav1.ResourceQuery{
 		Exchange: vectorio.ExchangeHost, Uris: []string{"https://publisher.test/a"},

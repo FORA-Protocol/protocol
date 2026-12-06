@@ -25,7 +25,7 @@ import (
 
 func revocationEvaluationCases() []revocationEvaluationVector {
 	const unevaluated = "refused:revocation_unevaluated"
-	var out []revocationEvaluationVector
+	out := make([]revocationEvaluationVector, 0, 8)
 	for _, face := range []string{faceWBAKey, faceOfferKey} {
 		for _, c := range []struct{ url, list, want string }{
 			{urlNone, listServed, vectorio.Accepted},

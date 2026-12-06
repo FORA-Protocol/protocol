@@ -73,8 +73,7 @@ const URL_FACES: Record<string, (base: string, fetch: FetchLike | undefined) => 
 			{ uri: `${base}/license`, uri_digest: CORPUS.license_digest },
 			fetch === undefined ? {} : { fetch },
 		),
-	wba_key_resolver: (base, fetch) =>
-		createWBAKeyResolver(fetch === undefined ? {} : { fetch }).resolve("ex.v1", base),
+	wba_key_resolver: (base, fetch) => createWBAKeyResolver(fetch === undefined ? {} : { fetch }).resolve("ex.v1", base),
 };
 
 /** Run one face against `scheme://host` as a caller would: with its own default transport,

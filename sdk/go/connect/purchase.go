@@ -194,7 +194,8 @@ func admitConfiguration(p purchase) error {
 // admitOffers runs every check on the offers of a purchase: the list is not
 // empty, each item carries an offer, and the verb's own rule (p.admit). The check
 // that reads an offer's fields runs after the check that each item carries one. A
-// carried offer is one a Verifier accepted, so its signature needs no check here. It returns the offers, one copy each, so the request
+// carried offer is one a Verifier accepted, so its signature needs no check here. It
+// returns the offers, one copy each, so the request
 // is built from the offers that were checked.
 func admitOffers(p purchase) ([]*forav1.Offer, error) {
 	if len(p.offers) == 0 {

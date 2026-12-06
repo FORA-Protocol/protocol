@@ -10,7 +10,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -21,40 +20,10 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
-// signedDirectories is the transport of a client a user supplies that answers every
-// directory read with a directory of one window-active key, signed for the authority
-// the request names, so a Resolve reaches the cache write.
-type signedDirectories struct {
-	key  harness.KeyPair
-	body []byte
-}
-
-func (d signedDirectories) RoundTrip(req *http.Request) (*http.Response, error) {
-	thumbprint, err := helpers.Thumbprint(d.key.Public)
-	if err != nil {
-		return nil, err
-	}
-	signer, err := helpers.NewEd25519Signer(thumbprint, d.key.Private)
-	if err != nil {
-		return nil, err
-	}
-	sig, err := helpers.SignDirectoryResponse(req.Context(), req.Host, d.body, []helpers.Signer{signer},
-		helpers.DirectoryResponseWindow{Created: 1, Expires: 1 << 40})
-	if err != nil {
-		return nil, err
-	}
-	rec := httptest.NewRecorder()
-	sig.Apply(rec.Header())
-	rec.Header().Set("Content-Type", WBADirectoryMediaType)
-	_, _ = rec.Write(d.body)
-	resp := rec.Result()
-	resp.Request = req
-	return resp, nil
-}
-
-// oneKeyDirectory returns a client that answers every domain with a directory carrying
-// one window-active key.
-func oneKeyDirectory(t *testing.T, now time.Time) *http.Client {
+// oneKeyDirectory returns a client a user supplies that answers every directory read
+// with a directory of one window-active key, signed for the authority the request names,
+// so a Resolve reaches the cache write.
+func oneKeyDirectory(t *testing.T, now *time.Time, ttl time.Duration) CachedOfferKeyResolverConfig {
 	t.Helper()
 	key := harness.Key(t, "offer-key-cache")
 	dir := &forav1.WBAFile{Keys: []*forav1.JsonWebKey{harness.JWK(key.Public, now.Add(-time.Hour), now.Add(time.Hour))}}
@@ -62,16 +31,31 @@ func oneKeyDirectory(t *testing.T, now time.Time) *http.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &http.Client{Transport: signedDirectories{key: key, body: body}}
+	thumbprint, err := helpers.Thumbprint(key.Public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := helpers.NewEd25519Signer(thumbprint, key.Private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := harness.AnsweringClient(t, func(req *http.Request) (http.Header, []byte) {
+		sig, err := helpers.SignDirectoryResponse(req.Context(), req.Host, body, []helpers.Signer{signer},
+			helpers.DirectoryResponseWindow{Created: 1, Expires: 1 << 40})
+		if err != nil {
+			t.Error(err)
+			return nil, nil
+		}
+		header := http.Header{"Content-Type": {WBADirectoryMediaType}}
+		sig.Apply(header)
+		return header, body
+	})
+	return CachedOfferKeyResolverConfig{HTTP: client, TTL: ttl, Now: func() time.Time { return *now }}
 }
 
 func TestOfferKeyCache_IsBoundedAtTheCap(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
-	r := NewCachedOfferKeyResolver(CachedOfferKeyResolverConfig{
-		HTTP: oneKeyDirectory(t, now),
-		TTL:  time.Hour,
-		Now:  func() time.Time { return now },
-	})
+	r := NewCachedOfferKeyResolver(oneKeyDirectory(t, &now, time.Hour))
 	for i := range maxCachedOfferKeys + 10 {
 		if _, err := r.Resolve(context.Background(), fmt.Sprintf("ex%d.test", i)); err != nil {
 			t.Fatalf("resolve %d: %v", i, err)
@@ -90,11 +74,7 @@ func TestOfferKeyCache_IsBoundedAtTheCap(t *testing.T) {
 // exchange.
 func TestOfferKeyCache_RefreshingAKnownDomainKeepsOneSlot(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
-	r := NewCachedOfferKeyResolver(CachedOfferKeyResolverConfig{
-		HTTP: oneKeyDirectory(t, now),
-		TTL:  time.Minute,
-		Now:  func() time.Time { return now },
-	})
+	r := NewCachedOfferKeyResolver(oneKeyDirectory(t, &now, time.Minute))
 	if _, err := r.Resolve(context.Background(), "ex.test"); err != nil {
 		t.Fatalf("first resolve: %v", err)
 	}

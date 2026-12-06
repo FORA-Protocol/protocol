@@ -108,7 +108,8 @@ func NewClient(baseURL string, opts ...ClientOption) *Client {
 // signedHTTPClient returns an *http.Client whose transport is the SDK signing
 // RoundTripper wrapping base (preserving a custom proxy/mTLS transport
 // underneath), with the https check between them: a signature never goes out over
-// plaintext, whichever transport carries it and whichever address the leg dials. Redirects are refused: a FORA RPC has no legitimate reason to be
+// plaintext, whichever transport carries it and whichever address the leg dials.
+// Redirects are refused: a FORA RPC has no legitimate reason to be
 // redirected, and following one would re-sign the caller's request for a target
 // the peer chose — which would also move the destination after the endpoint check
 // had run.

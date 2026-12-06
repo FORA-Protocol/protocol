@@ -8,7 +8,6 @@ package resolvers_test
 import (
 	"context"
 	"crypto/tls"
-	"net/http"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -20,25 +19,20 @@ import (
 // certificate chains to the run's test CA, which the system pool does not hold, so the
 // handshake is refused, and the guard's own settings (the address pin, https only) stay.
 func TestPeerGuardedTransportKeepsTLSVerificationOn(t *testing.T) {
-	skipVerify := func() *http.Transport {
-		return &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
-	}
-	for name, rt := range map[string]http.RoundTripper{
-		"NewGuardedTransport": resolvers.NewGuardedTransport(skipVerify()),
-		"SSRFGuard":           resolvers.SSRFGuard(skipVerify()),
-	} {
+	for _, name := range []string{"NewGuardedTransport", "SSRFGuard"} {
 		t.Run(name, func(t *testing.T) {
 			peer := harness.NewPeer(t)
-			_, err := harness.StatusOver(t, rt, peer.URL)
+			base := harness.GuardedBase(t)
+			base.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+			var err error
+			if name == "SSRFGuard" {
+				_, err = harness.StatusOver(t, resolvers.SSRFGuard(base), peer.URL)
+			} else {
+				_, err = harness.StatusOver(t, resolvers.NewGuardedTransport(base), peer.URL)
+			}
 			peer.Untrusted(t, err)
 		})
 	}
-}
-
-// ownClientOf is the client a user supplies for the document reads, which trusts the
-// peer's test CA and nothing else.
-func ownClientOf(t *testing.T, peer *harness.Peer) *http.Client {
-	return harness.OwnClient(t, peer.Target)
 }
 
 // A read through a client the caller supplies is https from the first URL: a plaintext
@@ -46,11 +40,14 @@ func ownClientOf(t *testing.T, peer *harness.Peer) *http.Client {
 // takes it.
 func TestPeerAReadThroughASuppliedClientRefusesAPlaintextURL(t *testing.T) {
 	peer := harness.NewPeer(t)
-	opts := resolvers.ReadOptions{Client: ownClientOf(t, peer)}
+	opts := resolvers.ReadOptions{Client: harness.OwnClient(t, peer.Target)}
 	ctx := context.Background()
 	plain := "http://" + peer.Host
 	for name, read := range map[string]func() error{
-		"ReadRevocationList": func() error { _, err := resolvers.ReadRevocationList(ctx, plain+"/revocations", opts); return err },
+		"ReadRevocationList": func() error {
+			_, err := resolvers.ReadRevocationList(ctx, plain+"/revocations", opts)
+			return err
+		},
 		"ReadWBADirectory": func() error {
 			_, err := resolvers.ReadWBADirectory(ctx, plain+resolvers.WBADirectoryPath, opts)
 			return err
@@ -76,7 +73,7 @@ func TestPeerAReadThroughASuppliedClientVetsEveryHop(t *testing.T) {
 		peer := harness.NewPeer(t)
 		peer.Answer(harness.Redirect("http://plain.example/revocations"))
 		_, err := resolvers.ReadRevocationList(context.Background(), peer.URL+"/revocations",
-			resolvers.ReadOptions{Client: ownClientOf(t, peer)})
+			resolvers.ReadOptions{Client: harness.OwnClient(t, peer.Target)})
 		if got := helpers.RefusalReason(err); got != "scheme_refused" {
 			t.Fatalf("err = %v (reason %q), want scheme_refused", err, got)
 		}
@@ -84,7 +81,7 @@ func TestPeerAReadThroughASuppliedClientVetsEveryHop(t *testing.T) {
 	t.Run("a chain longer than five", func(t *testing.T) {
 		peer := harness.NewPeer(t)
 		peer.AnswerFunc(func(harness.Request) harness.Answer { return harness.Redirect(peer.URL + "/again") })
-		client := ownClientOf(t, peer)
+		client := harness.OwnClient(t, peer.Target)
 		client.CheckRedirect = nil // net/http's own policy, ten hops
 		_, err := resolvers.ReadRevocationList(context.Background(), peer.URL+"/revocations",
 			resolvers.ReadOptions{Client: client})

@@ -192,7 +192,7 @@ type offerExchange struct {
 func (o *offerExchange) DiscoverResources(
 	_ context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
-	return connectrpc.NewResponse(&forav1.ResourceResponse{Exchange: vectorio.ExchangeHost, Offers: []*forav1.Offer{o.offer}}), nil
+	return stack.Discovery(o.offer), nil
 }
 
 func (o *offerExchange) ExecuteTransaction(

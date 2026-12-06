@@ -24,9 +24,7 @@ import (
 	"testing"
 	"time"
 
-	connectrpc "connectrpc.com/connect"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
@@ -305,14 +303,7 @@ func TestServerVerify_MaxSignatureAgeTightens(t *testing.T) {
 // refused before the origin sees it, and the origin runs for the same request unchanged.
 func TestServerVerify_InterceptorsCannotAdmitAnInvalidRequest(t *testing.T) {
 	f := newServerFixture(t)
-	breaking := connectrpc.UnaryInterceptorFunc(func(next connectrpc.UnaryFunc) connectrpc.UnaryFunc {
-		return func(ctx context.Context, req connectrpc.AnyRequest) (connectrpc.AnyResponse, error) {
-			if query, ok := req.Any().(*forav1.ResourceQuery); ok {
-				query.Exchange = "not a domain"
-			}
-			return next(ctx, req)
-		}
-	})
+	breaking := stack.InvalidatingInterceptor()
 	now := harness.Wall().Unix()
 	body := discoverBody(t)
 

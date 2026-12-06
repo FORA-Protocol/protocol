@@ -117,7 +117,11 @@ func TestDiscover_SortsVerifiedAndRejected(t *testing.T) {
 	sig := newSigningFixture(t)
 	off := newOfferFixture(t)
 	// The client holds the exchange's offer-verifying key.
-	_, res := sig.discoverServed(t, []*forav1.Offer{off.good, off.doctored}, foraconnect.WithOfferKey(vectorio.ExchangeHost, off.exchangePub))
+	_, res := sig.discoverServed(
+		t,
+		[]*forav1.Offer{off.good, off.doctored},
+		foraconnect.WithOfferKey(vectorio.ExchangeHost, off.exchangePub),
+	)
 	if len(res.Verified()) != 1 {
 		t.Fatalf("want exactly 1 verified offer, got %d", len(res.Verified()))
 	}
@@ -225,7 +229,11 @@ func TestExecute_AcceptsVerifiedOffer(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
 	off := newOfferFixture(t)
-	client, res := sig.discoverServed(t, []*forav1.Offer{off.good}, foraconnect.WithOfferKey(vectorio.ExchangeHost, off.exchangePub))
+	client, res := sig.discoverServed(
+		t,
+		[]*forav1.Offer{off.good},
+		foraconnect.WithOfferKey(vectorio.ExchangeHost, off.exchangePub),
+	)
 	if len(res.Verified()) != 1 {
 		t.Fatalf("want 1 verified offer, got %d", len(res.Verified()))
 	}

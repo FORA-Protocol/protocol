@@ -4,10 +4,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"io"
-	"net/http"
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
@@ -41,6 +41,11 @@ func TestHardenKeepsTheRootsAndRestoresVerification(t *testing.T) {
 	if !in.InsecureSkipVerify || in.MinVersion != tls.VersionTLS10 {
 		t.Error("the caller's own configuration was changed")
 	}
+}
+
+// A nil configuration stays nil, for net/http's own verifying defaults, and a minimum
+// version above TLS 1.2 is kept.
+func TestHardenLeavesNilAndHigherMinimumsAlone(t *testing.T) {
 	if trust.Harden(nil) != nil {
 		t.Error("a nil configuration must stay nil, for net/http's own verifying defaults")
 	}
@@ -51,7 +56,8 @@ func TestHardenKeepsTheRootsAndRestoresVerification(t *testing.T) {
 
 // A transport built over a base keeps no setting that turns verification off.
 func TestTransportOverABaseVerifies(t *testing.T) {
-	base := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+	base := harness.GuardedBase(t)
+	base.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	got := trust.Transport(base, nil).TLSClientConfig
 	if got.InsecureSkipVerify {
 		t.Fatal("the transport built over the base skips verification")
