@@ -44,7 +44,8 @@ var (
 	// the verifier's configured MaxSignatures budget (Exchange hop bound).
 	ErrTooManyHops = errors.New("helpers: signature count exceeds hop budget")
 	// ErrSignatureLifetimeTooLong signals that a signature's declared window
-	// (expires − created) exceeds the verifier's MaxSignatureAge clamp.
+	// (expires − created) exceeds MaxAcceptedSignatureLifetime or the verifier's
+	// tighter MaxSignatureAge.
 	ErrSignatureLifetimeTooLong = errors.New("helpers: signature lifetime exceeds max age")
 )
 
@@ -128,14 +129,7 @@ func (c signatureCheck) checkParameters() error {
 // member, which it returns, the entitlement header, the created/expires window and
 // the content digest.
 func (c signatureCheck) checkRequest() (string, error) {
-	now := c.opts.Now
-	if now.IsZero() {
-		now = time.Now()
-	}
-	maxSkew := c.opts.MaxFutureSkew
-	if maxSkew == 0 {
-		maxSkew = defaultMaxFutureSkew
-	}
+	now := clockOr(c.opts.Now)
 	directory, err := signatureDirectory(c.req.Header, c.params, c.sigCount)
 	if err != nil {
 		return "", err
@@ -143,7 +137,11 @@ func (c signatureCheck) checkRequest() (string, error) {
 	if err := enforceEntitlementCoverage(c.req.Header, c.params.Covered); err != nil {
 		return "", err
 	}
-	if err := enforceCreatedExpires(c.params, now, maxSkew, c.opts.MaxSignatureAge); err != nil {
+	limits := windowLimits{
+		skew: tighten(c.opts.MaxFutureSkew, maxFutureSkew),
+		age:  tighten(c.opts.MaxSignatureAge, MaxAcceptedSignatureLifetime),
+	}
+	if err := enforceCreatedExpires(c.params, now, limits); err != nil {
 		return "", err
 	}
 	if err := verifyContentDigest(c.req.Header, c.body, c.params.Covered); err != nil {
@@ -223,7 +221,10 @@ func enforceEntitlementCoverage(h http.Header, covered []CoveredComponent) error
 	return &MissingComponentError{Component: entitlementHeaderLower}
 }
 
-func enforceCreatedExpires(p sigParams, now time.Time, maxSkew, maxAge time.Duration) error {
+// windowLimits are the effective limits on a signature's window.
+type windowLimits struct{ skew, age time.Duration }
+
+func enforceCreatedExpires(p sigParams, now time.Time, limits windowLimits) error {
 	if p.Created == 0 {
 		return ErrMissingCreated
 	}
@@ -234,21 +235,25 @@ func enforceCreatedExpires(p sigParams, now time.Time, maxSkew, maxAge time.Dura
 	if p.Expires < nowUnix {
 		return fmt.Errorf("%w: expires=%d now=%d", ErrExpired, p.Expires, nowUnix)
 	}
-	if p.Created > nowUnix+int64(maxSkew.Seconds()) {
+	if p.Created > nowUnix+int64(limits.skew.Seconds()) {
 		return fmt.Errorf("%w: created=%d now=%d", ErrFutureCreated, p.Created, nowUnix)
 	}
-	// Lifetime clamp: a signer-chosen far-future expires is a wide replay window
-	// (worst case when no replay store is wired). Reject a window longer than the
-	// verifier allows. 0 = unbounded (back-compat).
-	if maxAge > 0 && p.Expires-p.Created > int64(maxAge.Seconds()) {
+	// Lifetime clamp: a signer-chosen far-future expires is a wide replay window.
+	maxSec := int64(limits.age.Seconds())
+	if lifetimeExceeds(p.Created, p.Expires, maxSec) {
 		return fmt.Errorf(
-			"%w: window=%ds max=%ds",
-			ErrSignatureLifetimeTooLong,
-			p.Expires-p.Created,
-			int64(maxAge.Seconds()),
+			"%w: created=%d expires=%d max=%ds",
+			ErrSignatureLifetimeTooLong, p.Created, p.Expires, maxSec,
 		)
 	}
 	return nil
+}
+
+// lifetimeExceeds reports whether expires − created is more than maxSec. It
+// subtracts from expires, which the callers hold positive, so a created far in the
+// past cannot overflow the difference into an accepted one.
+func lifetimeExceeds(created, expires, maxSec int64) bool {
+	return created < expires-maxSec
 }
 
 func verifyContentDigest(h http.Header, body []byte, covered []CoveredComponent) error {
@@ -277,7 +282,8 @@ func verifyContentDigest(h http.Header, body []byte, covered []CoveredComponent)
 // VerifyMultisigRequest verifies EVERY signature on req, resolving each one's key
 // through resolve with the directory its own covered Signature-Agent member
 // names, and returns the VerifiedRequest list in header order. It rejects a
-// request carrying more than opts.MaxSignatures signatures before any crypto,
+// request carrying more signatures than the hop budget (VerifyOptions.MaxSignatures)
+// before any crypto,
 // then checks that every coverage of an earlier signature is complete (WG-01
 // §5.2.2), then verifies each signature independently. A request is refused if
 // any one signature fails. A signature need not cover another; one that does must
@@ -292,8 +298,8 @@ func VerifyMultisigRequest(
 	if err != nil {
 		return nil, err
 	}
-	if opts.MaxSignatures > 0 && len(allParams) > opts.MaxSignatures {
-		return nil, fmt.Errorf("%w: got %d max %d", ErrTooManyHops, len(allParams), opts.MaxSignatures)
+	if budget := hopBudget(opts.MaxSignatures); len(allParams) > budget {
+		return nil, fmt.Errorf("%w: got %d max %d", ErrTooManyHops, len(allParams), budget)
 	}
 	if err := enforceEarlierCoverage(allParams); err != nil {
 		return nil, err
@@ -310,6 +316,15 @@ func VerifyMultisigRequest(
 		verified = append(verified, *v)
 	}
 	return verified, nil
+}
+
+// hopBudget is the number of signatures accepted: the caller's positive value, or
+// DefaultMaxSignatures.
+func hopBudget(maxSignatures int) int {
+	if maxSignatures <= 0 {
+		return DefaultMaxSignatures
+	}
+	return maxSignatures
 }
 
 // enforceEarlierCoverage applies WG-01 §5.2.2 to every signature that covers

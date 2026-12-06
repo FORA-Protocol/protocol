@@ -25,7 +25,7 @@ var ErrOfferExpired = errors.New("helpers: offer expired")
 //  2. the signed expires_at is at or after now — else ErrOfferExpired.
 //
 // Signature is checked first so freshness never leaks for a tampered offer.
-// Freshness uses the injected now (never the wall clock); expires_at is
+// Freshness uses the injected now, and a zero now is the wall clock; expires_at is
 // inclusive, so now == expires_at is still valid. An offer with NO expires_at is
 // rejected fail-closed: FORA offers are minted at discovery as now+TTL, so a
 // missing expiry is a forever-token and unsafe to honor.
@@ -40,6 +40,7 @@ func VerifyPresentedOffer(offer *forav1.Offer, exchangePub ed25519.PublicKey, no
 	if ts == nil {
 		return fmt.Errorf("%w: offer carries no expires_at", ErrOfferExpired)
 	}
+	now = clockOr(now)
 	if expiry := ts.AsTime(); expiry.Before(now) {
 		return fmt.Errorf("%w: expires_at %s is before now %s",
 			ErrOfferExpired, expiry.Format(time.RFC3339), now.Format(time.RFC3339))

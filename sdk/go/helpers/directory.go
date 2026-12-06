@@ -185,7 +185,7 @@ func directoryResponseParamsValid(p sigParams, now time.Time) bool {
 	if p.Created == 0 || p.Expires == 0 {
 		return false
 	}
-	return p.Created <= now.Unix()+int64(defaultMaxFutureSkew.Seconds()) && p.Expires >= now.Unix()
+	return p.Created <= now.Unix()+int64(maxFutureSkew.Seconds()) && p.Expires >= now.Unix()
 }
 
 // directoryResponseBaseFor rebuilds a directory response signature's base in the

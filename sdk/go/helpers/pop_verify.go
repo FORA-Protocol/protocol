@@ -42,6 +42,7 @@ const (
 	PoPFutureCreated        PoPFailure = "pop_future_created"
 	PoPMissingExpires       PoPFailure = "pop_missing_exp"
 	PoPExpired              PoPFailure = "pop_expired"
+	PoPLifetime             PoPFailure = "pop_lifetime"
 	PoPSignatureInvalid     PoPFailure = "pop_sig_invalid"
 )
 
@@ -71,8 +72,9 @@ func (e *PoPError) Error() string {
 func (e *PoPError) Unwrap() error { return e.Err }
 
 // PoPVerifyOptions tune VerifyAgentBinding. Now is the verifier's clock (zero
-// means time.Now); MaxFutureSkew bounds how far created may lead it (zero means
-// 300 seconds).
+// means time.Now); MaxFutureSkew tightens how far created may lead it (0, a
+// negative value and a value above 300 seconds all mean 300 seconds). A proof's
+// window is held to MaxAcceptedSignatureLifetime.
 type PoPVerifyOptions struct {
 	Now           time.Time
 	MaxFutureSkew time.Duration
@@ -204,23 +206,19 @@ func coversPoPProfile(covered []CoveredComponent) bool {
 }
 
 func popFreshness(p sigParams, opts PoPVerifyOptions) PoPFailure {
-	now := opts.Now
-	if now.IsZero() {
-		now = time.Now()
-	}
-	skew := opts.MaxFutureSkew
-	if skew == 0 {
-		skew = defaultMaxFutureSkew
-	}
+	now := clockOr(opts.Now).Unix()
+	skew := tighten(opts.MaxFutureSkew, maxFutureSkew)
 	switch {
 	case p.Created == 0:
 		return PoPMissingCreated
-	case p.Created > now.Unix()+int64(skew.Seconds()):
+	case p.Created > now+int64(skew.Seconds()):
 		return PoPFutureCreated
 	case p.Expires == 0:
 		return PoPMissingExpires
-	case now.Unix() >= p.Expires:
+	case now >= p.Expires:
 		return PoPExpired
+	case lifetimeExceeds(p.Created, p.Expires, int64(MaxAcceptedSignatureLifetime.Seconds())):
+		return PoPLifetime
 	}
 	return ""
 }
