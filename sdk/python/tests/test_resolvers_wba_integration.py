@@ -32,9 +32,8 @@ from harness.origin import (
     revocations,
     wba_directory,
     wba_jwk,
+    wba_resolver,
 )
-
-from fora_sdk import WBAKeyResolverOptions
 
 # RED: the WBA face and its typed sentinels do not exist yet (TDD red).
 from fora_sdk.resolvers import (
@@ -60,7 +59,7 @@ def test_wba_active(
 ) -> None:
     k = keys("wba-active")
     origin.directory(wba_directory([active_jwk(k.x)]))
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), now=clock.now))
+    r = wba_resolver(own_client(origin), clock)
     assert r.resolve(k.thumbprint, origin.url) == k.public
 
 
@@ -69,7 +68,7 @@ def test_wba_key_expired(
 ) -> None:
     k = keys("wba-expired")
     origin.directory(wba_directory([expired_jwk(k.x)]))
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), now=clock.now))
+    r = wba_resolver(own_client(origin), clock)
     with pytest.raises(KeyExpiredError):
         r.resolve(k.thumbprint, origin.url)
 
@@ -79,7 +78,7 @@ def test_wba_unknown_key(
 ) -> None:
     k = keys("wba-unknown")
     origin.directory(wba_directory([active_jwk(k.x)]))
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), now=clock.now))
+    r = wba_resolver(own_client(origin), clock)
     with pytest.raises(UnknownKeyError):
         r.resolve("absent-thumbprint", origin.url)
 
@@ -90,7 +89,7 @@ def test_wba_key_revoked(
     k = keys("wba-revoked")
     origin.directory(wba_directory([active_jwk(k.x)], origin.revocation_url()))
     origin.revocations(revocations(ANCHOR, [k.thumbprint]))
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), now=clock.now))
+    r = wba_resolver(own_client(origin), clock)
     with pytest.raises(KeyRevokedError):
         r.resolve(k.thumbprint, origin.url)
 
@@ -101,7 +100,7 @@ def test_wba_rotation_self_heal(
     k1 = keys("wba-rotation-1")
     k2 = keys("wba-rotation-2")
     origin.directory(wba_directory([active_jwk(k1.x)]))  # prime: only k1
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), ttl=HOUR, now=clock.now))
+    r = wba_resolver(own_client(origin), clock, ttl=HOUR)
     assert r.resolve(k1.thumbprint, origin.url) == k1.public
     origin.directory(wba_directory([active_jwk(k1.x), active_jwk(k2.x)]))  # rotate k2 in
     # Cache still holds k1-only, so the k2 lookup must trigger a self-heal
@@ -117,7 +116,7 @@ def _revoked_key(
     k = keys(name)
     origin.directory(wba_directory([long_jwk(k.x)], origin.revocation_url()))
     origin.revocations(revocations(ANCHOR, [k.thumbprint]))
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), ttl=HOUR, now=clock.now))
+    r = wba_resolver(own_client(origin), clock, ttl=HOUR)
     with pytest.raises(KeyRevokedError):
         r.resolve(k.thumbprint, origin.url)
     return k, r
@@ -154,7 +153,7 @@ def test_wba_first_poll_far_future_as_of_clamp(
     k = keys("wba-clamp")
     origin.directory(wba_directory([long_jwk(k.x)], origin.revocation_url()))
     origin.revocations(revocations(ANCHOR + 10000 * HOUR, []))
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), ttl=HOUR, now=clock.now))
+    r = wba_resolver(own_client(origin), clock, ttl=HOUR)
     assert r.resolve(k.thumbprint, origin.url) == k.public  # prime
     clock.set(ANCHOR + 2 * HOUR)
     origin.revocations(revocations(ANCHOR + 2 * HOUR, [k.thumbprint]))
@@ -169,7 +168,7 @@ def test_wba_removal_is_not_revocation(
     k1 = keys("wba-removal-1")
     k2 = keys("wba-removal-2")
     origin.directory(wba_directory([long_jwk(k1.x)]))
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), ttl=HOUR, now=clock.now))
+    r = wba_resolver(own_client(origin), clock, ttl=HOUR)
     assert r.resolve(k1.thumbprint, origin.url) == k1.public
     origin.directory(wba_directory([long_jwk(k2.x)]))  # drop k1
     clock.set(ANCHOR + 2 * HOUR)  # expire TTL → re-fetch k1-less directory
@@ -190,7 +189,7 @@ def test_wba_revocation_url_host_not_anchored(
     evil = origins()  # would revoke the key if polled
     evil.revocations(revocations(ANCHOR, [k.thumbprint]))
     origin.directory(wba_directory([active_jwk(k.x)], evil.revocation_url()))  # cross-host
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), now=clock.now))
+    r = wba_resolver(own_client(origin), clock)
     # Not anchored → not polled → key resolves.
     assert r.resolve(k.thumbprint, origin.url) == k.public
 
@@ -199,7 +198,7 @@ def test_wba_no_signature_agent(
     origin: Origin, own_client: Callable[..., Any], clock: Clock
 ) -> None:
     # An empty directory (no Signature-Agent) → UnknownKeyError.
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), now=clock.now))
+    r = wba_resolver(own_client(origin), clock)
     with pytest.raises(UnknownKeyError):
         r.resolve("any-thumbprint", "")
 
@@ -210,7 +209,7 @@ def test_wba_malformed_signature_agent(
     # A malformed (non-empty, unparseable) directory ref → UnknownKeyError
     # (fall-through), DISTINCT from a fetch failure. Malformed cannot name a
     # directory, so it is not a fail-closed halt.
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), now=clock.now))
+    r = wba_resolver(own_client(origin), clock)
     with pytest.raises(UnknownKeyError):
         r.resolve("any-thumbprint", "http://")
 
@@ -221,7 +220,7 @@ def test_wba_ttl_cache_hit(
     # A cache hit resolves within TTL even after the origin starts 500ing.
     k = keys("wba-cache-hit")
     origin.directory(wba_directory([wba_jwk(k.x, ANCHOR - HOUR, ANCHOR + 10 * HOUR)]))
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), ttl=HOUR, now=clock.now))
+    r = wba_resolver(own_client(origin), clock, ttl=HOUR)
     assert r.resolve(k.thumbprint, origin.url) == k.public
     origin.directory(Answer.bytes(status=500))  # origin now fails; cached hit must still succeed
     assert r.resolve(k.thumbprint, origin.url) == k.public
@@ -240,7 +239,7 @@ def test_wba_fetch_error_directory_unavailable_distinct_from_unknown(
     # falling through. A 404 is the same failure, and also DocumentNotFoundError, so a
     # caller can tell a directory that is not there from one that is down.
     origin.directory(Answer.bytes(status=status))
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), now=clock.now))
+    r = wba_resolver(own_client(origin), clock)
     with pytest.raises(DirectoryUnavailableError) as exc:
         r.resolve("any-thumbprint", origin.url)
     assert not isinstance(exc.value, UnknownKeyError)
@@ -260,14 +259,8 @@ def test_wba_run_poller_applies_revocation(
     signals = PollSignals(clock)
     stop = threading.Event()
 
-    r = WBAKeyResolver(
-        WBAKeyResolverOptions(
-            http=own_client(origin),
-            ttl=100 * HOUR,
-            poll_interval=poll_interval,
-            now=clock.now,
-            after=signals.after,
-        )
+    r = wba_resolver(
+        own_client(origin), clock, ttl=100 * HOUR, poll_interval=poll_interval, after=signals.after
     )
     thread = threading.Thread(target=r.run, args=(stop,), daemon=True)
     thread.start()
