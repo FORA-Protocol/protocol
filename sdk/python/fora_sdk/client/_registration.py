@@ -16,6 +16,7 @@ from wire.models import (
 )
 
 from fora_sdk._hostref import _is_invalid_host_refusal
+from fora_sdk._wirevalue import str_field
 from fora_sdk.errordetail import registration_failure_detail
 from fora_sdk.regschema import check_registration_data
 from fora_sdk.resolvers import (
@@ -25,7 +26,6 @@ from fora_sdk.resolvers import (
     WellKnownRequirementsReader,
 )
 
-from ._fields import _str_field
 from ._planning import (
     ClientConfig,
     Plan,
@@ -81,7 +81,7 @@ def plan_register(cfg: ClientConfig, request: RequestMessage) -> Plan:
     """
     op = "register"
     sent = _stamp_ver(op, request, model=RegisterRequest, strict_requests=cfg.strict_requests)
-    _require_recipient(op, _str_field(sent, "exchange"))
+    _require_recipient(op, str_field(sent, "exchange"))
     data = sent.get("registration_data")
     verdict = check_registration_data(data if isinstance(data, dict) else None)
     if verdict != "accepted":
@@ -111,7 +111,7 @@ def plan_get_account_status(cfg: ClientConfig, request: RequestMessage) -> Plan:
     sent = _stamp_ver(
         op, request, model=GetAccountStatusRequest, strict_requests=cfg.strict_requests
     )
-    _require_recipient(op, _str_field(sent, "exchange"))
+    _require_recipient(op, str_field(sent, "exchange"))
     return _plan_routed_keyless(cfg, _Routed(op, GetAccountStatusRequest, "GetAccountStatus"), sent)
 
 
@@ -133,7 +133,7 @@ def _apply_registration_requirements(cfg: ClientConfig, op: str, sent: dict[str,
     reader = cfg.registration_requirements
     if reader is None:
         reader = WellKnownRequirementsReader()
-    exchange = _str_field(sent, "exchange")
+    exchange = str_field(sent, "exchange")
     try:
         reqs = reader.resolve_registration_requirements(exchange)
     # Every verdict this seam admits. The SDK's own reader raises all three itself —

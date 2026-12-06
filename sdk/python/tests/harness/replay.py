@@ -22,6 +22,17 @@ if TYPE_CHECKING:
 
 #: The ``nonce`` parameter of a Signature-Input value; group 1 is the nonce.
 NONCE_PARAM = re.compile(r';nonce="([^"]*)"')
+_CREATED_PARAM = re.compile(r";created=(\d+)")
+_EXPIRES_PARAM = re.compile(r";expires=(\d+)")
+
+
+def signature_window(signature_input: str) -> tuple[int, int]:
+    """The ``created`` and the ``expires`` a Signature-Input value declares."""
+    created = _CREATED_PARAM.search(signature_input)
+    expires = _EXPIRES_PARAM.search(signature_input)
+    assert created is not None, f"no created in {signature_input!r}"
+    assert expires is not None, f"no expires in {signature_input!r}"
+    return int(created.group(1)), int(expires.group(1))
 
 
 class RecordingResolver:

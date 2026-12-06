@@ -31,6 +31,7 @@ from vocab import functiontokens, geographytokens, pricingunits, quotametrics, u
 from wire.models import ResourceEntry
 
 from ._licenseterm_verdicts import EntryVerdict, RuleViolation, RuleWarning, TermVerdict
+from ._wirevalue import as_list, as_obj, as_str
 from .crossfield import cross_field_rule_ids
 
 __all__ = [
@@ -75,18 +76,6 @@ _OBLIGATION_KIND_OTHER = "OBLIGATION_KIND_OTHER"
 _JSON_WHITESPACE = " \t\n\r"
 _ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 _ASCII_UPPER = str.maketrans(string.ascii_lowercase, string.ascii_uppercase)
-
-
-def _as_obj(v: Any) -> dict[str, Any] | None:
-    return v if isinstance(v, dict) else None
-
-
-def _as_list(v: Any) -> list[Any]:
-    return v if isinstance(v, list) else []
-
-
-def _str(v: Any) -> str:
-    return v if isinstance(v, str) else ""
 
 
 def _trim_json_whitespace(s: str) -> str:
@@ -167,11 +156,11 @@ def normalize_license_term(term: dict[str, Any]) -> dict[str, Any]:
     either way).
     """
     out = copy.deepcopy(term)
-    for r in _as_list(out.get("restrictions")):
-        restriction = _as_obj(r)
+    for r in as_list(out.get("restrictions")):
+        restriction = as_obj(r)
         if restriction is None:
             continue
-        kind = _str(restriction.get("kind"))
+        kind = as_str(restriction.get("kind"))
         if not _has_canonical_rule(kind):
             continue
         if "permitted" in restriction:
@@ -184,7 +173,7 @@ def normalize_license_term(term: dict[str, Any]) -> dict[str, Any]:
 def normalize_resource_entry(entry: dict[str, Any]) -> dict[str, Any]:
     """Return a deep copy of the entry with every term normalised."""
     out = copy.deepcopy(entry)
-    terms = _as_list(out.get("terms"))
+    terms = as_list(out.get("terms"))
     if terms:
         out["terms"] = [normalize_license_term(t) if isinstance(t, dict) else t for t in terms]
     return out
@@ -229,11 +218,11 @@ def _canonical_disjoint_violation(i: int, restriction: dict[str, Any]) -> RuleVi
     the same division this file applies to an empty or namespaced token. Two genuinely
     empty strings still collide, which is what the Go oracle answers.
     """
-    permitted = _as_list(restriction.get("permitted"))
-    prohibited = _as_list(restriction.get("prohibited"))
+    permitted = as_list(restriction.get("permitted"))
+    prohibited = as_list(restriction.get("prohibited"))
     if not permitted or not prohibited:
         return None
-    kind = _str(restriction.get("kind"))
+    kind = as_str(restriction.get("kind"))
     banned = {canonical_restriction_token(kind, tok) for tok in prohibited if isinstance(tok, str)}
     for j, tok in enumerate(permitted):
         if not isinstance(tok, str):
@@ -254,8 +243,8 @@ def _canonical_disjoint_violation(i: int, restriction: dict[str, Any]) -> RuleVi
 
 
 def _unregistered_unit_violation(term: dict[str, Any]) -> RuleViolation | None:
-    pricing = _as_obj(term.get("pricing")) or {}
-    unit = _str(pricing.get("unit"))
+    pricing = as_obj(term.get("pricing")) or {}
+    unit = as_str(pricing.get("unit"))
     if not _bare_unregistered(unit, pricingunits.is_registered):
         return None
     return RuleViolation(
@@ -267,8 +256,8 @@ def _unregistered_unit_violation(term: dict[str, Any]) -> RuleViolation | None:
 
 
 def _unregistered_metric_violation(term: dict[str, Any]) -> RuleViolation | None:
-    for i, q in enumerate(_as_list(term.get("quotas"))):
-        metric = _str((_as_obj(q) or {}).get("metric"))
+    for i, q in enumerate(as_list(term.get("quotas"))):
+        metric = as_str((as_obj(q) or {}).get("metric"))
         if _bare_unregistered(metric, quotametrics.is_registered):
             return RuleViolation(
                 rule=RULE_QUOTA_METRIC_REGISTERED,
@@ -280,8 +269,8 @@ def _unregistered_metric_violation(term: dict[str, Any]) -> RuleViolation | None
 
 
 def _first_disjoint_violation(term: dict[str, Any]) -> RuleViolation | None:
-    for i, r in enumerate(_as_list(term.get("restrictions"))):
-        restriction = _as_obj(r)
+    for i, r in enumerate(as_list(term.get("restrictions"))):
+        restriction = as_obj(r)
         if restriction is None:
             continue
         violation = _canonical_disjoint_violation(i, restriction)
@@ -294,15 +283,15 @@ def _token_warnings(term: dict[str, Any]) -> list[RuleWarning]:
     """One warning per unregistered bare restriction token, in restriction order, permitted
     before prohibited."""
     warnings: list[RuleWarning] = []
-    for i, r in enumerate(_as_list(term.get("restrictions"))):
-        restriction = _as_obj(r)
+    for i, r in enumerate(as_list(term.get("restrictions"))):
+        restriction = as_obj(r)
         if restriction is None:
             continue
-        kind = _str(restriction.get("kind"))
+        kind = as_str(restriction.get("kind"))
         for side in ("permitted", "prohibited"):
             found = (
-                _restriction_token_warning(kind, _str(tok), f"restrictions[{i}].{side}[{j}]")
-                for j, tok in enumerate(_as_list(restriction.get(side)))
+                _restriction_token_warning(kind, as_str(tok), f"restrictions[{i}].{side}[{j}]")
+                for j, tok in enumerate(as_list(restriction.get(side)))
             )
             warnings.extend(w for w in found if w is not None)
     return warnings
@@ -310,13 +299,13 @@ def _token_warnings(term: dict[str, Any]) -> list[RuleWarning]:
 
 def _obligation_warnings(term: dict[str, Any]) -> list[RuleWarning]:
     warnings: list[RuleWarning] = []
-    for i, o in enumerate(_as_list(term.get("obligations"))):
-        obligation = _as_obj(o)
+    for i, o in enumerate(as_list(term.get("obligations"))):
+        obligation = as_obj(o)
         if obligation is None:
             continue
         if (
-            _str(obligation.get("kind")) == _OBLIGATION_KIND_OTHER
-            and _str(obligation.get("detail")) == ""
+            as_str(obligation.get("kind")) == _OBLIGATION_KIND_OTHER
+            and as_str(obligation.get("detail")) == ""
         ):
             warnings.append(
                 RuleWarning(
@@ -372,8 +361,8 @@ def _cross_field_sites(entry: dict[str, Any]) -> list[tuple[str, str, Any]]:
     # (resource_entry.terms.pricing_required). It is the entry's rule, not the
     # term's, because the term an offer carries holds no price.
     sites: list[tuple[str, str, Any]] = [("", "ResourceEntry", entry)]
-    for i, t in enumerate(_as_list(entry.get("terms"))):
-        term = _as_obj(t)
+    for i, t in enumerate(as_list(entry.get("terms"))):
+        term = as_obj(t)
         if term is None:
             continue
         base = f"terms[{i}]"
@@ -382,11 +371,11 @@ def _cross_field_sites(entry: dict[str, Any]) -> list[tuple[str, str, Any]]:
             sites.append((f"{base}.license", "License", term["license"]))
         if "pricing" in term:
             sites.append((f"{base}.pricing", "Pricing", term["pricing"]))
-        for j, r in enumerate(_as_list(term.get("restrictions"))):
+        for j, r in enumerate(as_list(term.get("restrictions"))):
             sites.append((f"{base}.restrictions[{j}]", "Restriction", r))
-        for k, o in enumerate(_as_list(term.get("obligations"))):
+        for k, o in enumerate(as_list(term.get("obligations"))):
             sites.append((f"{base}.obligations[{k}]", "Obligation", o))
-            obligation = _as_obj(o)
+            obligation = as_obj(o)
             if obligation is not None and "scope_license" in obligation:
                 sites.append(
                     (
@@ -441,8 +430,8 @@ def validate_resource_entry(entry: dict[str, Any]) -> EntryVerdict:
         )
     warnings: list[RuleWarning] = []
     normalized = normalize_resource_entry(entry)
-    for i, t in enumerate(_as_list(normalized.get("terms"))):
-        term = _as_obj(t)
+    for i, t in enumerate(as_list(normalized.get("terms"))):
+        term = as_obj(t)
         if term is None:
             continue
         prefix = f"terms[{i}]."

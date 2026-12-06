@@ -12,7 +12,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from harness.exchange import EXCHANGE_HOST
+from harness.clocks import SIGNED_AT, SIGNED_UNTIL
+from harness.exchange import EXECUTE_BODY, EXECUTE_URL
 from harness.replay import NONCE_PARAM, MemoryReplayStore, RecordingResolver
 
 from fora_sdk import HttpRequest, SigningTransportOptions, SignOptions
@@ -26,10 +27,6 @@ if TYPE_CHECKING:
     from harness.agent import Agent
     from harness.keys import KeyPair, Keys
 
-_URL = f"https://{EXCHANGE_HOST}/fora.v1.ExchangeService/ExecuteTransaction"
-_BODY = b'{"idempotency_key":"idem-1"}'
-_CREATED = 1_700_000_000
-_EXPIRES = _CREATED + 300
 #: The directory that publishes the second signer's key, a Broker's.
 _BROKER_DIR = "https://broker.example"
 
@@ -37,10 +34,10 @@ _BROKER_DIR = "https://broker.example"
 def _verify(headers: dict[str, str], *published: tuple[str, KeyPair]) -> MultisigVerdict:
     """The peer's verdict, its keys each found only in the directory that publishes it."""
     return verify_multisig_request_server(
-        HttpRequest(method="POST", url=_URL, body=_BODY, headers=headers),
+        HttpRequest(method="POST", url=EXECUTE_URL, body=EXECUTE_BODY, headers=headers),
         resolver=RecordingResolver({(d, key.thumbprint): key.public for d, key in published}),
         replay_store=MemoryReplayStore(),
-        now=_CREATED + 10,
+        now=SIGNED_AT + 10,
     )
 
 
@@ -59,7 +56,7 @@ def _transport(
         directory,
         signer_seed=signer.seed,
         keyid=signer.thumbprint,
-        window=lambda: (_CREATED, _EXPIRES),
+        window=lambda: (SIGNED_AT, SIGNED_UNTIL),
         append_only=append_only,
         cover_previous=cover_previous,
     )
@@ -67,7 +64,7 @@ def _transport(
 
 def _send(transport: SigningTransport, headers: dict[str, str] | None = None) -> dict[str, str]:
     signed = transport.sign_outbound(
-        method="POST", url=_URL, body=_BODY, authorization="", headers=headers
+        method="POST", url=EXECUTE_URL, body=EXECUTE_BODY, authorization="", headers=headers
     )
     return signed.headers
 
@@ -83,7 +80,7 @@ def test_a_signer_source_names_the_signer_per_request(agent: Agent) -> None:
         return agent.keys.seed, agent.keys.thumbprint, agent.directory_url
 
     transport = SigningTransport(
-        SigningTransportOptions(signer_source=source, window=lambda: (_CREATED, _EXPIRES))
+        SigningTransportOptions(signer_source=source, window=lambda: (SIGNED_AT, SIGNED_UNTIL))
     )
     first, second = _send(transport), _send(transport)
 
@@ -94,7 +91,7 @@ def test_a_signer_source_names_the_signer_per_request(agent: Agent) -> None:
         verdict = _verify(headers, (agent.directory_url, agent.keys))
         assert verdict.valid is True, verdict.reason
         assert verdict.directories == (agent.directory_url,)
-    assert [(r.method, r.url, r.body) for r in asked] == [("POST", _URL, _BODY)] * 2
+    assert [(r.method, r.url, r.body) for r in asked] == [("POST", EXECUTE_URL, EXECUTE_BODY)] * 2
 
 
 def test_a_failing_signer_source_signs_nothing() -> None:
@@ -128,12 +125,12 @@ def test_append_only_signs_a_fresh_request_as_sig1(agent: Agent) -> None:
     assert nonce is not None
     keyid = agent.keys.thumbprint
     fresh = sign_request(
-        HttpRequest(method="POST", url=_URL, body=_BODY),
+        HttpRequest(method="POST", url=EXECUTE_URL, body=EXECUTE_BODY),
         signer_seed=agent.keys.seed,
         keyid=keyid,
         options=SignOptions(
-            created=_CREATED,
-            expires=_EXPIRES,
+            created=SIGNED_AT,
+            expires=SIGNED_UNTIL,
             signature_agent=agent.directory_url,
             nonce=nonce.group(1),
         ),
@@ -188,11 +185,11 @@ def test_cover_previous_covers_the_earlier_signature_completely(agent: Agent, ke
 
 
 def test_a_window_longer_than_five_minutes_signs_nothing(agent: Agent) -> None:
-    transport = agent.signer(keyid=agent.keys.thumbprint, now=lambda: float(_CREATED), ttl_sec=600)
+    transport = agent.signer(keyid=agent.keys.thumbprint, now=lambda: float(SIGNED_AT), ttl_sec=600)
     with pytest.raises(SignatureLifetimeError):
         _send(transport)
 
 
 def test_the_monotonic_window_signs_at_the_clock_time() -> None:
-    window = monotonic_window(lambda: float(_CREATED), 300)
-    assert [window() for _ in range(3)] == [(_CREATED, _EXPIRES)] * 3
+    window = monotonic_window(lambda: float(SIGNED_AT), 300)
+    assert [window() for _ in range(3)] == [(SIGNED_AT, SIGNED_UNTIL)] * 3

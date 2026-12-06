@@ -31,8 +31,9 @@ from wire.models import (
     SetTenantFeeRateResponse,
 )
 
+from fora_sdk._wirevalue import str_field
+
 from ._call import validate_request
-from ._fields import _str_field
 from ._planning import (
     EXCHANGE_SERVICE,
     ClientConfig,
@@ -131,6 +132,6 @@ def _plan_domain(
     """
     route = _Route(op, cfg.base_url, EXCHANGE_SERVICE, method)
     sent: dict[str, Any] = _stamp_ver(op, request, model=model, strict_requests=cfg.strict_requests)
-    _require_recipient(op, _str_field(sent, "exchange"))
+    _require_recipient(op, str_field(sent, "exchange"))
     validate_request(op, sent, model, strict_requests=cfg.strict_requests)
     return _plan(cfg, route, sent)

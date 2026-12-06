@@ -22,6 +22,7 @@ from harness.origin import (
     LICENSE_PATH,
     NO_CONTENT_TYPE,
     REVOCATION_PATH,
+    UNMATCHED_DIGEST,
     Origin,
     active_jwk,
     caused_by,
@@ -384,7 +385,7 @@ def test_read_license_document_refuses_a_license_with_no_uri() -> None:
 
 
 def test_read_license_document_reports_a_scheme_it_will_not_dial() -> None:
-    lic = License(uri="tdl:ai-terms/2026", uri_digest="sha256:" + "0" * 64)
+    lic = License(uri="tdl:ai-terms/2026", uri_digest=UNMATCHED_DIGEST)
     with pytest.raises(DirectoryUnavailableError):
         read_license_document(lic)
 

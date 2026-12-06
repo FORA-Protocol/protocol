@@ -30,6 +30,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from harness.agent import the_agent
 from harness.answers import Answer
 from harness.exchange import EXCHANGE_HOST
+from harness.origin import wba_resolver
 from harness.verbs import verb_answer
 
 import fora_sdk
@@ -70,7 +71,7 @@ def _resolver(
     # test clock where the test gives one, otherwise the real clock on both sides.
     if clock is None:
         return WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin)))
-    return WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), now=clock.now))
+    return wba_resolver(own_client(origin), clock)
 
 
 class _DirectoryKeys:

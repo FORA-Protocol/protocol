@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fora_sdk.httpsig import VerifiedRequest
 
 #: Header fields as a test writes them: a mapping, or (name, value) pairs in which a name
@@ -80,6 +82,17 @@ class Answer:
     def with_headers(self, *headers: tuple[str, str]) -> Answer:
         """This answer with ``headers`` added after its own."""
         return Answer(self.status, (*self.headers, *headers), self.body, self.behavior)
+
+
+def redirect_countdown(final: Answer) -> Callable[[Request], Answer]:
+    """A peer handler that reads the path ``/n`` as the hops left: ``/n`` redirects to
+    ``/(n-1)``, relatively, and ``/0`` answers ``final``."""
+
+    def handler(request: Request) -> Answer:
+        hops = int(request.path.removeprefix("/"))
+        return final if hops <= 0 else Answer.redirect(f"/{hops - 1}")
+
+    return handler
 
 
 @dataclass

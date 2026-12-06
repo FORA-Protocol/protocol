@@ -19,7 +19,6 @@ under the name, matched case-insensitively and joined with ", ".
 
 from __future__ import annotations
 
-import base64
 import hashlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -149,9 +148,15 @@ def signature_input_inner(p: SigParams) -> str:
     return "(" + " ".join(render_component(c) for c in p.covered) + ")" + render_params_tail(p)
 
 
+def signature_member(label: str, raw: bytes) -> str:
+    """The Signature dictionary member ``label=:<std-base64(raw)>:``: the byte sequence of
+    one signature under its label."""
+    return f"{label}={sfv.serialize_bare_item(raw)}"
+
+
 def content_digest(body: bytes) -> str:
     """RFC 9530 Content-Digest header value: ``sha-256=:<std-base64(SHA-256)>:``."""
-    return "sha-256=:" + base64.b64encode(hashlib.sha256(body).digest()).decode() + ":"
+    return "sha-256=" + sfv.serialize_bare_item(hashlib.sha256(body).digest())
 
 
 # --- reading a request's headers -------------------------------------------------------

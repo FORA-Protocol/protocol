@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from harness.answers import Answer
 from harness.clocks import ANCHOR, HOUR
-from harness.exchange import EXCHANGE_HOST
-from harness.origin import NO_CONTENT_TYPE, PlainOrigin, active_jwk, wba_directory
+from harness.exchange import EXECUTE_BODY, EXECUTE_URL
+from harness.origin import NO_CONTENT_TYPE, PlainOrigin, active_jwk, wba_directory, wba_resolver
 from harness.replay import MemoryReplayStore, vector_headers
 
 from fora_sdk import HttpRequest, SignOptions, WBAKeyResolverOptions
@@ -29,7 +29,6 @@ from fora_sdk.resolvers import (
     KeyExpiredError,
     RedirectRefusedError,
     UnknownKeyError,
-    WBAKeyResolver,
 )
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
 
@@ -40,13 +39,7 @@ if TYPE_CHECKING:
     from harness.keys import Keys
     from harness.origin import Origin
 
-_URL = f"https://{EXCHANGE_HOST}/fora.v1.ExchangeService/ExecuteTransaction"
-_BODY = b'{"idempotency_key":"idem-1"}'
 _CREATED = int(ANCHOR.timestamp())
-
-
-def _resolver(http: Any, clock: Clock) -> WBAKeyResolver:
-    return WBAKeyResolver(WBAKeyResolverOptions(http=http, now=clock.now))
 
 
 def test_only_keys_that_signed_the_response_are_handed_out(
@@ -54,7 +47,7 @@ def test_only_keys_that_signed_the_response_are_handed_out(
 ) -> None:
     signed, unsigned = keys("profile-signed"), keys.unsigned("profile-unsigned")
     origin.directory(wba_directory([active_jwk(signed.x), active_jwk(unsigned.x)]))
-    r = _resolver(own_client(origin), clock)
+    r = wba_resolver(own_client(origin), clock)
 
     assert r.resolve(signed.thumbprint, origin.url) is not None
     with pytest.raises(UnknownKeyError):
@@ -69,8 +62,8 @@ def test_a_member_origin_and_a_bare_host_are_fetched_over_https(
     key = keys("profile-https")
     origin.directory(wba_directory([active_jwk(key.x)]))
     http = own_client(origin)
-    assert _resolver(http, clock).resolve(key.thumbprint, origin.url) is not None
-    assert _resolver(http, clock).resolve(key.thumbprint, origin.host) is not None
+    assert wba_resolver(http, clock).resolve(key.thumbprint, origin.url) is not None
+    assert wba_resolver(http, clock).resolve(key.thumbprint, origin.host) is not None
 
 
 def test_a_plaintext_directory_is_never_reached(
@@ -83,9 +76,9 @@ def test_a_plaintext_directory_is_never_reached(
     key = keys("profile-plaintext")
     plain.directory(wba_directory([active_jwk(key.x)]))
     with pytest.raises(DirectoryUnavailableError):
-        _resolver(http, clock).resolve(key.thumbprint, f"https://{plain.host}")
+        wba_resolver(http, clock).resolve(key.thumbprint, f"https://{plain.host}")
     with pytest.raises(DirectoryUnavailableError):
-        _resolver(http, clock).resolve(key.thumbprint, plain.host)
+        wba_resolver(http, clock).resolve(key.thumbprint, plain.host)
     plaintext: dict[str, Any] = {"scheme": "http"}
     with pytest.raises(TypeError):
         WBAKeyResolverOptions(http=http, **plaintext)
@@ -105,7 +98,7 @@ def test_a_directory_served_under_another_media_type_is_unavailable(
         content_type=NO_CONTENT_TYPE if served is None else served,
     )
     with pytest.raises(DirectoryUnavailableError):
-        _resolver(own_client(origin), clock).resolve(key.thumbprint, origin.url)
+        wba_resolver(own_client(origin), clock).resolve(key.thumbprint, origin.url)
 
 
 def test_a_directory_reached_through_a_redirect_is_unavailable(
@@ -122,7 +115,7 @@ def test_a_directory_reached_through_a_redirect_is_unavailable(
     other.directory(wba_directory([active_jwk(key.x)]))
     origin.route(WBA_DIRECTORY_PATH, Answer.redirect(other.url + WBA_DIRECTORY_PATH))
     with pytest.raises(RedirectRefusedError) as caught:
-        _resolver(own_client(origin), clock).resolve(key.thumbprint, origin.url)
+        wba_resolver(own_client(origin), clock).resolve(key.thumbprint, origin.url)
     assert isinstance(caught.value, DirectoryUnavailableError)
 
 
@@ -137,7 +130,7 @@ def test_each_signature_resolves_in_its_own_directory(
     agent, broker = keys("profile-agent"), keys("profile-broker")
     origin.directory(wba_directory([active_jwk(agent.x)]))
     other.directory(wba_directory([active_jwk(broker.x)]))
-    request = HttpRequest(method="POST", url=_URL, body=_BODY)
+    request = HttpRequest(method="POST", url=EXECUTE_URL, body=EXECUTE_BODY)
     first = sign_request(
         request,
         signer_seed=agent.seed,
@@ -157,11 +150,11 @@ def test_each_signature_resolves_in_its_own_directory(
         return verify_multisig_request_server(
             HttpRequest(
                 method="POST",
-                url=_URL,
-                body=_BODY,
+                url=EXECUTE_URL,
+                body=EXECUTE_BODY,
                 headers={**headers, "signature-agent": signature_agent},
             ),
-            resolver=_resolver(http, clock),
+            resolver=wba_resolver(http, clock),
             replay_store=MemoryReplayStore(),
             now=_CREATED + 10,
         )
@@ -185,6 +178,6 @@ def test_a_clock_outside_the_key_validity_still_fails_closed(
     key = keys("profile-validity")
     origin.directory(wba_directory([active_jwk(key.x)]))
     clock.set(ANCHOR + 2 * HOUR)
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), now=clock.now))
+    r = wba_resolver(own_client(origin), clock)
     with pytest.raises(KeyExpiredError):
         r.resolve(key.thumbprint, origin.url)

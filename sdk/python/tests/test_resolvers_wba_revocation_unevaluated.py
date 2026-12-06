@@ -15,13 +15,12 @@ from typing import TYPE_CHECKING
 import pytest
 from harness.answers import Answer
 from harness.clocks import ANCHOR, HOUR
-from harness.origin import revocations, wba_directory, wba_jwk
+from harness.origin import revocations, wba_directory, wba_jwk, wba_resolver
 
-from fora_sdk import WBAKeyResolverOptions, refusal_reason
+from fora_sdk import refusal_reason
 from fora_sdk.resolvers import (
     KeyRevokedError,
     RevocationUnevaluatedError,
-    WBAKeyResolver,
 )
 
 if TYPE_CHECKING:
@@ -31,10 +30,6 @@ if TYPE_CHECKING:
     from harness.clocks import Clock
     from harness.keys import Keys
     from harness.origin import Origin
-
-
-def _resolver(origin: Origin, own_client: Callable[..., Any], clock: Clock) -> WBAKeyResolver:
-    return WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), now=clock.now))
 
 
 def test_an_anchored_list_that_cannot_be_read_fails_closed(
@@ -49,7 +44,7 @@ def test_an_anchored_list_that_cannot_be_read_fails_closed(
     origin.revocations(Answer.bytes(status=503))
 
     with pytest.raises(RevocationUnevaluatedError) as caught:
-        _resolver(origin, own_client, clock).resolve(key.thumbprint, origin.url)
+        wba_resolver(own_client(origin), clock).resolve(key.thumbprint, origin.url)
 
     assert refusal_reason(caught.value) == "revocation_unevaluated"
     # Unevaluated must be DISTINCT from revoked.
@@ -68,7 +63,7 @@ def test_a_list_that_becomes_readable_lifts_the_refusal(
         )
     )
     origin.revocations(Answer.bytes(status=503))
-    resolver = _resolver(origin, own_client, clock)
+    resolver = wba_resolver(own_client(origin), clock)
     with pytest.raises(RevocationUnevaluatedError):
         resolver.resolve(key.thumbprint, origin.url)
 
@@ -96,7 +91,7 @@ def test_a_list_on_another_host_names_no_channel(
         )
     )
 
-    assert _resolver(origin, own_client, clock).resolve(key.thumbprint, origin.url) == key.public
+    assert wba_resolver(own_client(origin), clock).resolve(key.thumbprint, origin.url) == key.public
     assert elsewhere.requests == [], "the list on another host was polled"
 
 
@@ -115,5 +110,5 @@ def test_a_plaintext_list_on_the_directorys_own_host_names_no_channel(
         )
     )
 
-    assert _resolver(origin, own_client, clock).resolve(key.thumbprint, origin.url) == key.public
+    assert wba_resolver(own_client(origin), clock).resolve(key.thumbprint, origin.url) == key.public
     assert origin.hits("/revocations") == 0, "the plaintext list was polled"

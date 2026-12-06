@@ -43,14 +43,13 @@ from fora_sdk.hosts import is_bare_host
 from fora_sdk.resolvers._fetch import fetch_strict
 from fora_sdk.resolvers._http import configured_origin_client, guarded_client
 from fora_sdk.resolvers._urls import manifest_url
-from fora_sdk.resolvers.documents import fetch_manifest
+from fora_sdk.resolvers.documents import _document_version_refusal, fetch_manifest
 from fora_sdk.resolvers.errors import (
     DirectoryUnavailableError,
     EndpointRefusedError,
     ManifestVersionRefusedError,
     NoEndpointError,
 )
-from fora_sdk.wire import manifest_version_refusal
 
 if TYPE_CHECKING:
     import ssl
@@ -251,7 +250,7 @@ class WellKnownEndpointResolver:
         _fetched, _text, doc = fetch_manifest(self._http, manifest_url(host))
         # The document version gate runs before the endpoint is so much as looked
         # at, and never caches: the next resolve fetches again.
-        refusal = manifest_version_refusal(doc.get("ver") if isinstance(doc, dict) else None)
+        refusal = _document_version_refusal(doc)
         if refusal is not None:
             raise ManifestVersionRefusedError(str(refusal)) from refusal
         endpoint = doc.get("endpoint") if isinstance(doc, dict) else None

@@ -13,7 +13,6 @@ directory-response-vectors.json.
 
 from __future__ import annotations
 
-import base64
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -34,7 +33,9 @@ from ._sigbase import (
     joined_header,
     parse_all_signatures,
     signature_input_inner,
+    signature_member,
 )
+from ._sigverify import MAX_FUTURE_SKEW_SEC
 from .refusal import TokenRefusalError
 from .thumbprint import thumbprint
 from .wba import SignatureLifetimeError
@@ -45,8 +46,6 @@ if TYPE_CHECKING:
 
 #: The covered set of a directory response signature, in the order a FORA signer emits.
 _COVERED = (component("@authority", req=True), component("content-digest"))
-#: How far a response signature's created may lead the verifier's clock.
-_MAX_FUTURE_SKEW_SEC = 300
 
 
 class DirectoryResponseUnsignedError(TokenRefusalError, ValueError):
@@ -150,7 +149,7 @@ def sign_directory_response(
         inner = signature_input_inner(params)
         raw = priv.sign(_base_for(authority, digest, replace(params, raw_inner=inner)).encode())
         inputs.append(f"{params.label}={inner}")
-        sigs.append(f"{params.label}=:{base64.b64encode(raw).decode()}:")
+        sigs.append(signature_member(params.label, raw))
     return DirectoryResponseSignature(
         content_digest=digest, signature_input=", ".join(inputs), signature=", ".join(sigs)
     )
@@ -216,4 +215,4 @@ def _params_valid(p: SigParams, now: int) -> bool:
         return False
     if not p.created or not p.expires:
         return False
-    return p.created <= now + _MAX_FUTURE_SKEW_SEC and p.expires >= now
+    return p.created <= now + MAX_FUTURE_SKEW_SEC and p.expires >= now

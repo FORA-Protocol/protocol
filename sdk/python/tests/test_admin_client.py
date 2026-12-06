@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from harness.answers import Answer
-from harness.exchange import EXCHANGE_HOST
+from harness.exchange import EXCHANGE_URL
 from harness.paths import REPO_ROOT
 from harness.verbs import VERB_CASES
 from wire.models import SetTenantFeeRateRequest, TenantFeeRate
@@ -30,8 +30,6 @@ if TYPE_CHECKING:
     from harness.faces import Face
     from harness.peers import Peer
 
-#: ``EXCHANGE_HOST`` as a URL: not a bare domain, so a recipient field refuses it.
-EXCHANGE_URL = f"https://{EXCHANGE_HOST}"
 
 _ADMIN_PROTO = REPO_ROOT / "proto" / "fora" / "admin" / "v1" / "admin.proto"
 

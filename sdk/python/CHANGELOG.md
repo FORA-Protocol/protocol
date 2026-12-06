@@ -21,6 +21,8 @@ compared; list what it breaks the same way.
 
 ### Breaking
 
+- `fora_sdk.client.content.too_large` is removed. Nothing called it: the delivery fetch builds its
+  size refusal through the same function the RPC reads use, so no caller loses a behavior.
 - `fora_sdk.wire.manifest_version_refusal` returns a `fora_sdk.RefusalError` with the token
   `unsupported_manifest_version`, or `None`, in place of a message: read `str(refusal)`.
 - `fora_sdk.directory_signature.sign_directory_response` takes the signature window as one `DirectoryResponseWindow`,

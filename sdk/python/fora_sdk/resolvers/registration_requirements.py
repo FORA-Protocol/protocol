@@ -36,13 +36,12 @@ from fora_sdk.regschema import (
 )
 from fora_sdk.resolvers._http import guarded_client
 from fora_sdk.resolvers._urls import manifest_url
-from fora_sdk.resolvers.documents import fetch_manifest
+from fora_sdk.resolvers.documents import _document_version_refusal, fetch_manifest
 from fora_sdk.resolvers.errors import (
     ExchangeNotPermittedError,
     ManifestNotExchangeError,
     ManifestUnusableError,
 )
-from fora_sdk.wire import manifest_version_refusal
 
 if TYPE_CHECKING:
     import ssl
@@ -157,7 +156,7 @@ class WellKnownRequirementsReader:
         # ``ManifestVersionRefusedError``. The two vocabularies are disjoint on purpose:
         # one answers whether an endpoint may be dialled, this one whether a document can
         # be read for what a registration owes.
-        refusal = manifest_version_refusal(doc.get("ver") if isinstance(doc, dict) else None)
+        refusal = _document_version_refusal(doc)
         if refusal is not None:
             raise ManifestUnusableError(str(refusal)) from refusal
         if not _describes_exchange(doc):

@@ -52,6 +52,7 @@ from pydantic import BaseModel, ValidationError
 from wire.models import KeyRevocationList, License, WBAFile, WellKnownManifest
 
 from fora_sdk._hostref import _invalid_host
+from fora_sdk._wirevalue import as_obj
 from fora_sdk.hosts import is_bare_host
 from fora_sdk.refusal import RefusalError
 from fora_sdk.resolvers._directory_keys import signed_directory_keys
@@ -161,6 +162,13 @@ def decode_manifest(fetched: Fetched) -> tuple[str, Any]:
         raise DirectoryUnavailableError(f"manifest decode {fetched.url}") from exc
 
 
+def _document_version_refusal(doc: Any) -> RefusalError | None:
+    """The version gate's verdict on a decoded document, or None when it passes. A document
+    that is not an object carries no ``ver``, so it is refused as an absent one."""
+    members = as_obj(doc)
+    return manifest_version_refusal(members.get("ver") if members is not None else None)
+
+
 def fetch_manifest(http: httpx.Client, url: str) -> tuple[Fetched, str, Any]:
     """GET a manifest and decode it, leniently: no media type, no strict check."""
     fetched = fetch_document(http, url)
@@ -252,8 +260,7 @@ def accept(kind: _Kind[M], fetched: Fetched) -> Document[M]:
         detail = f"decode {fetched.url}"
         raise DirectoryUnavailableError(detail) from RefusalError("document_unavailable", detail)
     if kind.version_gate:
-        ver = payload.get("ver") if isinstance(payload, dict) else None
-        refusal = manifest_version_refusal(ver)
+        refusal = _document_version_refusal(payload)
         if refusal is not None:
             raise ManifestVersionRefusedError(str(refusal)) from refusal
     check_strict(kind.message_name, payload)

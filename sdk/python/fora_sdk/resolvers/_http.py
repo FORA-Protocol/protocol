@@ -48,6 +48,7 @@ import httpx
 # anyio is an httpx dependency, so the real class is always there.
 from httpcore._backends.anyio import AnyIOBackend
 
+from fora_sdk._hostref import HTTPS_PORT
 from fora_sdk._trust import tls_async_transport, tls_transport
 from fora_sdk.resolvers import _fetch, _ssrf
 from fora_sdk.resolvers._redirects import AsyncPolicyClient, PolicyClient
@@ -371,7 +372,7 @@ def guarded_async_client(
 
 def _authority(url: httpx.URL) -> str:
     """The host and port a dial of ``url`` reads: lower case, with https's port written out."""
-    return f"{url.host.lower()}:{url.port or 443}"
+    return f"{url.host.lower()}:{url.port or HTTPS_PORT}"
 
 
 class _OriginTransport(httpx.BaseTransport):

@@ -10,6 +10,10 @@ from datetime import UTC, datetime, timedelta
 #: Where a clock starts: well inside the validity windows the document builders emit.
 ANCHOR = datetime(2026, 5, 1, 12, 0, 0, tzinfo=UTC)
 HOUR = timedelta(hours=1)
+#: The fixed window a test signs a request in, in unix seconds: the ``created`` and the
+#: ``expires`` of a signature whose bytes a test compares.
+SIGNED_AT = 1_700_000_000
+SIGNED_UNTIL = SIGNED_AT + 300
 
 
 class PollSignals:

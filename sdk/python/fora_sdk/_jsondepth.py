@@ -18,15 +18,18 @@ reader and the delivery edge's refusal reader.
 
 from __future__ import annotations
 
+from ._regschema_vocab import MAX_REGISTRATION_SCHEMA_DEPTH
+
 #: How deep a document this SDK did not write may nest.
 #:
-#: The same 32 the error-detail reader uses and the protocol sets for a stranger's JSON in
-#: ``AccountRegistration.data_schema``, so one number covers how deep any such document may
-#: be. The deepest instance in the whole conformance corpus is 5.
+#: The 32 the protocol sets for a stranger's JSON in ``AccountRegistration.data_schema``,
+#: which is the registration-schema bound itself, so one number covers how deep any such
+#: document may be: the error-detail reader holds it too. The deepest instance in the whole
+#: conformance corpus is 5.
 #:
 #: It lives beside the scan rather than at either call site, because a bound stated twice is
 #: a bound two readers can disagree about.
-_MAX_BODY_DEPTH = 32
+_MAX_BODY_DEPTH = MAX_REGISTRATION_SCHEMA_DEPTH
 
 _QUOTE = 0x22
 _BACKSLASH = 0x5C

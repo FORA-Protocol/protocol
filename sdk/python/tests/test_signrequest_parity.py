@@ -24,7 +24,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from harness.corpus import ACCEPTED, GO_TESTDATA, load_vectors
 from harness.replay import NONCE_PARAM, vector_headers
-from harness.wba01_pending import Wba01Observer, sign_outcome, verify_outcome, wba01_param
+from harness.wba01_pending import Wba01Observer, sign_outcome, verify_outcome, wba01_rows
 
 from fora_sdk import HttpRequest, SigningTransportOptions, SignOptions
 from fora_sdk.b64 import b64url_decode
@@ -62,11 +62,7 @@ def test_sign_request_vector_file_exists_and_covers_empty_authorization() -> Non
     )
 
 
-def _params(face: str, vectors: list[dict[str, Any]]) -> list[object]:
-    return [wba01_param(v, "sign-request-vectors", str(v["name"]), face) for v in vectors]
-
-
-@pytest.mark.parametrize("vector", _params("sign", _NONCE_VECTORS))
+@pytest.mark.parametrize("vector", wba01_rows(_NONCE_VECTORS, "sign-request-vectors", "sign"))
 def test_sign_outbound_emits_the_header_set_the_oracle_emits(
     vector: dict[str, Any], wba01: Wba01Observer
 ) -> None:
@@ -134,7 +130,7 @@ def test_sign_outbound_emits_the_header_set_the_oracle_emits(
     ]
 
 
-@pytest.mark.parametrize("vector", _params("sign", _VECTORS))
+@pytest.mark.parametrize("vector", wba01_rows(_VECTORS, "sign-request-vectors", "sign"))
 def test_sign_request_produces_byte_identical_signature(
     vector: dict[str, Any], wba01: Wba01Observer
 ) -> None:
@@ -172,7 +168,7 @@ def test_sign_request_produces_byte_identical_signature(
     assert vector["outcome"] == ACCEPTED
 
 
-@pytest.mark.parametrize("vector", _params("verify", _VECTORS))
+@pytest.mark.parametrize("vector", wba01_rows(_VECTORS, "sign-request-vectors", "verify"))
 def test_sign_request_roundtrips_through_verify(
     vector: dict[str, Any], wba01: Wba01Observer, keys: Keys
 ) -> None:

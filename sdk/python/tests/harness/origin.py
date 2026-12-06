@@ -7,8 +7,14 @@ from typing import TYPE_CHECKING, Any
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from wire.models import WBAFile
 
-from fora_sdk.resolvers import WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH
+from fora_sdk.resolvers import (
+    WBA_DIRECTORY_MEDIA_TYPE,
+    WBA_DIRECTORY_PATH,
+    WBAKeyResolver,
+    WBAKeyResolverOptions,
+)
 from fora_sdk.wire import WellKnownManifestVersion, WellKnownPath
 
 from .answers import Answer
@@ -18,6 +24,7 @@ from .peers import Handler, Peer
 
 if TYPE_CHECKING:
     from .answers import Request
+    from .clocks import Clock
 
 # Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
 # WellKnownPath. The JWKS key doc sits apart from the endpoint manifest so the key
@@ -70,6 +77,17 @@ def wba_directory(keys: list[dict[str, Any]], revocation_url: str | None = None)
     return doc
 
 
+def wba_file(keys: list[dict[str, Any]]) -> WBAFile:
+    """A WBAFile carrying ``keys``, as the model a resolver's selector reads."""
+    return WBAFile.model_validate(wba_directory(keys))
+
+
+def wba_resolver(http: Any, clock: Clock, **options: Any) -> WBAKeyResolver:
+    """A key resolver that reads through ``http`` and reads its time off ``clock``, with
+    ``options`` (``ttl``, ...) over those."""
+    return WBAKeyResolver(WBAKeyResolverOptions(http=http, now=clock.now, **options))
+
+
 def revocations(as_of: datetime, revoked: list[str]) -> dict[str, Any]:
     """A KeyRevocationList snapshot (``as_of`` RFC3339-Z and thumbprints), as a parsed value."""
     return {"as_of": rfc3339(as_of), "revoked": revoked}
@@ -98,6 +116,10 @@ def manifest(
         doc["endpoint"] = endpoint
     doc.update(extra)
     return doc
+
+
+#: A license digest no document has: a read that must refuse before any bytes are compared.
+UNMATCHED_DIGEST = "sha256:" + "0" * 64
 
 
 # Convenience validity-window builders around the shared anchor.

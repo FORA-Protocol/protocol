@@ -29,10 +29,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.corpus import ACCEPTED, GO_RESOLVERS_TESTDATA, load_json
-from harness.origin import revocations, wba_directory, wba_jwk
+from harness.origin import revocations, wba_directory, wba_jwk, wba_resolver
 
-from fora_sdk import WBAKeyResolverOptions
-from fora_sdk.resolvers import UnknownKeyError, WBAKeyResolver
+from fora_sdk.resolvers import UnknownKeyError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -98,7 +97,7 @@ def test_revoked_matches_go_oracle(
         origin.revocations(revocations(_as_of(), list(d["revoked"])))
 
     clock.set(_as_of())
-    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(served["A"]), now=clock.now))
+    r = wba_resolver(own_client(served["A"]), clock)
     # Load every directory's list, in the vector's order, by resolving its prime
     # thumbprint. A keyless directory resolves nothing, yet its list still loads.
     for d in _VECTOR["setup"]["directories"]:

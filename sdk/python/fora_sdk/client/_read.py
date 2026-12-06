@@ -48,6 +48,16 @@ if TYPE_CHECKING:
 IDENTITY_ENCODING = MappingProxyType({"accept-encoding": "identity"})
 
 
+def refuse_if_closed(op: str, *transports: Any) -> None:
+    """A call on a client that has been closed is the caller's own mistake, and it is
+    still a call that did not happen, so it is reported the way every other one is: a
+    ``CallError`` that was not sent. httpx raises a bare RuntimeError here, which is not a
+    failure this package says it raises. ``transports`` are the httpx clients the call
+    could use, sync or async."""
+    if any(t.is_closed for t in transports):
+        raise CallError(CallErrorKind.NOT_SENT, op, cause="the client has been closed")
+
+
 def require_dialable_scheme(op: str, url: str) -> None:
     """Refuse a URL this SDK will not dial, before the transport is reached.
 

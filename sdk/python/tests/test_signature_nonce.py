@@ -12,7 +12,8 @@ import base64
 from typing import TYPE_CHECKING
 
 import pytest
-from harness.exchange import EXCHANGE_HOST
+from harness.clocks import SIGNED_AT, SIGNED_UNTIL
+from harness.exchange import DISCOVER_URL
 from harness.replay import NONCE_PARAM, MemoryReplayStore, vector_headers
 
 from fora_sdk import HttpRequest, SignOptions
@@ -25,23 +26,23 @@ if TYPE_CHECKING:
 
     from fora_sdk.signing_transport import SigningTransport
 
-_URL = f"https://{EXCHANGE_HOST}/fora.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"ver":"1"}'
-_CREATED, _EXPIRES = 1_700_000_000, 1_700_000_300
-_NOW = _CREATED + 10
+_NOW = SIGNED_AT + 10
 # The TTL a store is told: until the last second the signature verifies, inclusive.
-_REPLAY_TTL = _EXPIRES - _NOW + 1
+_REPLAY_TTL = SIGNED_UNTIL - _NOW + 1
 
 
 def _transport(agent: Agent) -> SigningTransport:
     # A fixed window: created/expires are identical on every signature, the
     # collision condition.
-    return agent.signer(window=lambda: (_CREATED, _EXPIRES))
+    return agent.signer(window=lambda: (SIGNED_AT, SIGNED_UNTIL))
 
 
 def _sign(agent: Agent, transport: SigningTransport | None = None) -> dict[str, str]:
     transport = transport or _transport(agent)
-    return transport.sign_outbound(method="POST", url=_URL, body=_BODY, authorization="").headers
+    return transport.sign_outbound(
+        method="POST", url=DISCOVER_URL, body=_BODY, authorization=""
+    ).headers
 
 
 class _Server:
@@ -51,11 +52,11 @@ class _Server:
 
     def verify(self, headers: dict[str, str]) -> VerifiedRequest:
         return verify_request_server(
-            HttpRequest(method="POST", url=_URL, body=_BODY, headers=headers),
+            HttpRequest(method="POST", url=DISCOVER_URL, body=_BODY, headers=headers),
             resolver=self.resolver,
             replay_store=self.store,
             now=_NOW,
-            max_signature_age=_EXPIRES - _CREATED,
+            max_signature_age=SIGNED_UNTIL - SIGNED_AT,
         )
 
 
@@ -116,11 +117,11 @@ def test_changed_or_removed_nonce_fails_verification(
 def test_a_signature_without_nonce_is_accepted(agent: Agent) -> None:
     # WG-00 lets a signer omit the nonce; a FORA verifier accepts one without it.
     signed = sign_request(
-        HttpRequest(method="POST", url=_URL, body=_BODY),
+        HttpRequest(method="POST", url=DISCOVER_URL, body=_BODY),
         signer_seed=agent.keys.seed,
         keyid=agent.key_id,
         options=SignOptions(
-            created=_CREATED, expires=_EXPIRES, signature_agent=agent.directory_url
+            created=SIGNED_AT, expires=SIGNED_UNTIL, signature_agent=agent.directory_url
         ),
     )
     assert "nonce" not in signed.signature_input
@@ -133,10 +134,13 @@ def test_helper_rejects_nonce_outside_base64url(nonce: str, agent: Agent) -> Non
     # different bytes for the same input. Go and TS test the same cases.
     with pytest.raises(ValueError, match="base64url"):
         sign_request(
-            HttpRequest(method="POST", url=_URL, body=_BODY),
+            HttpRequest(method="POST", url=DISCOVER_URL, body=_BODY),
             signer_seed=agent.keys.seed,
             keyid=agent.key_id,
             options=SignOptions(
-                created=_CREATED, expires=_EXPIRES, signature_agent=agent.directory_url, nonce=nonce
+                created=SIGNED_AT,
+                expires=SIGNED_UNTIL,
+                signature_agent=agent.directory_url,
+                nonce=nonce,
             ),
         )
