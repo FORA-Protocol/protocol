@@ -4,7 +4,6 @@ package connectserver_test
 
 import (
 	"context"
-	"crypto/ed25519"
 	"sync"
 	"testing"
 
@@ -84,14 +83,8 @@ func newStrangerFixture(t *testing.T) serverFixture {
 func newServerFixtureOf(t *testing.T, keyName string) serverFixture {
 	t.Helper()
 	k := harness.Key(t, keyName)
-	signer, keyID := stack.Signer(t, k)
-	pub := k.Public
-	return serverFixture{
-		signer:   signer,
-		keyID:    keyID,
-		resolver: helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub}),
-		origin:   &echoExchange{},
-	}
+	signer, keyID, resolver := stack.SignerWithResolver(t, k)
+	return serverFixture{signer: signer, keyID: keyID, resolver: resolver, origin: &echoExchange{}}
 }
 
 // clientOptions are the options of a client of peer that signs with f's key as the test

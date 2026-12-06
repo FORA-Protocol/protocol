@@ -1,6 +1,7 @@
 package stack
 
 import (
+	"crypto/ed25519"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -40,4 +41,13 @@ func AgentSigner(tb testing.TB) helpers.Signer {
 	tb.Helper()
 	agent := harness.TheAgent(tb)
 	return SignerUnder(tb, agent.Keys, agent.KeyID)
+}
+
+// SignerWithResolver returns the signer over k that signs under k's thumbprint, that
+// keyid, and a resolver that knows exactly that key: the closed loop of a client's sign
+// face and a server's verify face.
+func SignerWithResolver(tb testing.TB, k harness.KeyPair) (helpers.Signer, string, *helpers.StaticKeyResolver) {
+	tb.Helper()
+	signer, keyID := Signer(tb, k)
+	return signer, keyID, helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: k.Public})
 }

@@ -196,14 +196,8 @@ func newSigningFixture(t *testing.T) signingFixture {
 	// an edge checks on a bound fetch, and the value an Exchange binds a delivery
 	// URL to. A fixture that used an opaque label could never mint a fetch proof.
 	k := harness.Key(t, "signing-fixture")
-	signer, keyID := stack.Signer(t, k)
-	pub := k.Public
-	return signingFixture{
-		signer:   signer,
-		resolver: helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub}),
-		keyID:    keyID,
-		pub:      pub,
-	}
+	signer, keyID, resolver := stack.SignerWithResolver(t, k)
+	return signingFixture{signer: signer, resolver: resolver, keyID: keyID, pub: k.Public}
 }
 
 // discoverError is the error a discover of the test Exchange ends in, on a client of the
