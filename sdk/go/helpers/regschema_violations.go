@@ -142,13 +142,54 @@ func clampText(s string) string {
 // short and comes from the SCHEMA rather than the payload, the bound that was
 // violated.
 func describeViolation(k jsonschema.ErrorKind) (keyword, text string) {
+	for _, describe := range violationDescribers {
+		if keyword, text = describe(k); keyword != "" {
+			return keyword, text
+		}
+	}
+	// Anything the describers do not name still reports the keyword that failed, which
+	// is enough to act on and carries nothing off the payload by construction.
+	if kp := k.KeywordPath(); len(kp) > 0 {
+		last := kp[len(kp)-1]
+		return last, "does not satisfy " + last
+	}
+	return "schema", "does not conform to the published schema"
+}
+
+// violationDescribers each name one family of error kinds, and answer an empty
+// keyword for a kind outside it.
+var violationDescribers = []func(jsonschema.ErrorKind) (keyword, text string){
+	describeValueViolation,
+	describeSizeViolation,
+	describeNumberViolation,
+	describeApplicatorViolation,
+	describeRefusedContent,
+}
+
+// describeValueViolation names what the value itself had to be.
+func describeValueViolation(k jsonschema.ErrorKind) (keyword, text string) {
 	switch e := k.(type) {
 	case *kind.Required:
 		return "required", "required: " + strings.Join(e.Missing, ", ")
+	case *kind.DependentRequired:
+		return "dependentRequired", "dependentRequired: " + strings.Join(e.Missing, ", ")
 	case *kind.Type:
 		return "type", "must be of type " + strings.Join(e.Want, " or ")
 	case *kind.Pattern:
 		return "pattern", "must match " + e.Want
+	case *kind.Enum:
+		// The allowed values come from the schema, not the payload, but they can be
+		// long and they are not needed to act on the refusal.
+		return "enum", "must be one of the values the schema enumerates"
+	case *kind.Const:
+		return "const", "must equal the value the schema fixes"
+	}
+	return "", ""
+}
+
+// describeSizeViolation names a length or count bound.
+func describeSizeViolation(k jsonschema.ErrorKind) (keyword, text string) {
+	switch e := k.(type) {
 	case *kind.MinLength:
 		return "minLength", "minLength: " + strconv.Itoa(e.Want)
 	case *kind.MaxLength:
@@ -161,6 +202,13 @@ func describeViolation(k jsonschema.ErrorKind) (keyword, text string) {
 		return "minItems", "minItems: " + strconv.Itoa(e.Want)
 	case *kind.MaxItems:
 		return "maxItems", "maxItems: " + strconv.Itoa(e.Want)
+	}
+	return "", ""
+}
+
+// describeNumberViolation names a numeric bound.
+func describeNumberViolation(k jsonschema.ErrorKind) (keyword, text string) {
+	switch e := k.(type) {
 	case *kind.Minimum:
 		return "minimum", "minimum: " + e.Want.RatString()
 	case *kind.Maximum:
@@ -171,12 +219,13 @@ func describeViolation(k jsonschema.ErrorKind) (keyword, text string) {
 		return "exclusiveMaximum", "exclusiveMaximum: " + e.Want.RatString()
 	case *kind.MultipleOf:
 		return "multipleOf", "multipleOf: " + e.Want.RatString()
-	case *kind.Enum:
-		// The allowed values come from the schema, not the payload, but they can be
-		// long and they are not needed to act on the refusal.
-		return "enum", "must be one of the values the schema enumerates"
-	case *kind.Const:
-		return "const", "must equal the value the schema fixes"
+	}
+	return "", ""
+}
+
+// describeApplicatorViolation names a keyword that applies subschemas.
+func describeApplicatorViolation(k jsonschema.ErrorKind) (keyword, text string) {
+	switch k.(type) {
 	case *kind.OneOf:
 		return "oneOf", "must match exactly one branch of oneOf"
 	case *kind.AnyOf:
@@ -187,24 +236,23 @@ func describeViolation(k jsonschema.ErrorKind) (keyword, text string) {
 		return "not", "must not match the schema under not"
 	case *kind.Contains:
 		return "contains", "must contain a matching item"
+	case *kind.PropertyNames:
+		return "propertyNames", "property name does not match propertyNames"
+	}
+	return "", ""
+}
+
+// describeRefusedContent names content the schema does not admit at all.
+func describeRefusedContent(k jsonschema.ErrorKind) (keyword, text string) {
+	switch k.(type) {
 	case *kind.UniqueItems:
 		return "uniqueItems", "items must be unique"
 	case *kind.AdditionalProperties:
 		// The offending property NAMES are omitted: they come off the payload, and a
 		// member name an operator chose is as much their data as its value.
 		return "additionalProperties", "additional properties are not allowed"
-	case *kind.PropertyNames:
-		return "propertyNames", "property name does not match propertyNames"
-	case *kind.DependentRequired:
-		return "dependentRequired", "dependentRequired: " + strings.Join(e.Missing, ", ")
 	case *kind.FalseSchema:
 		return "false", "not allowed by the schema"
 	}
-	// Anything this switch does not name still reports the keyword that failed, which
-	// is enough to act on and carries nothing off the payload by construction.
-	if kp := k.KeywordPath(); len(kp) > 0 {
-		last := kp[len(kp)-1]
-		return last, "does not satisfy " + last
-	}
-	return "schema", "does not conform to the published schema"
+	return "", ""
 }
