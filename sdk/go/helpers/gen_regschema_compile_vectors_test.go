@@ -2,6 +2,7 @@ package helpers
 
 import (
 	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -19,6 +20,13 @@ const realisticRegistrationSchema = `{"$schema":"` + RegistrationSchemaDialect +
 const defaultNamedRemoteRefSchema = `{"$defs":{"default":{"$ref":"https://evil.example/s.json"}},"type":"object",` +
 	`"properties":{"v":{"$ref":"#/$defs/default"}}}`
 
+// compileCase is one schema and the verdict it is meant to reach.
+type compileCase struct {
+	name   string
+	schema string
+	want   SchemaVerdict
+}
+
 // requireCompileVerdict fails t unless the oracle reached the verdict the case intends.
 func requireCompileVerdict(t *testing.T, name string, got, want SchemaVerdict) {
 	t.Helper()
@@ -33,11 +41,42 @@ func requireCompileVerdict(t *testing.T, name string, got, want SchemaVerdict) {
 // fails here rather than in production.
 func buildRegSchemaCompileVectors(t *testing.T) []compileVector {
 	t.Helper()
-	cases := []struct {
-		name   string
-		schema string
-		want   SchemaVerdict
-	}{
+	cases := slices.Concat(
+		acceptedCompileCases(),
+		dialectAndRefCompileCases(),
+		capCompileCases(t),
+		workCompileCases(),
+		patternAndShapeCompileCases(),
+		refChainCompileCases(),
+		encodingCompileCases(),
+	)
+
+	out := make([]compileVector, 0, len(cases)+len(rawByteCompileCases))
+	for _, c := range cases {
+		_, got := CompileRegistrationSchema([]byte(c.schema))
+		requireCompileVerdict(t, c.name, got, c.want)
+		out = append(out, compileVector{Name: c.name, Schema: c.schema, Verdict: got.String()})
+	}
+	// The byte-valued cases, carried as base64 because they are not expressible as a
+	// JSON string at all. The size cap and the encoding rule are both defined over
+	// the bytes AS SERVED, so a corpus that could only state well-formed UTF-8 could
+	// not state the rule that decides what well-formed means.
+	for _, c := range rawByteCompileCases {
+		_, got := CompileRegistrationSchema(c.raw)
+		requireCompileVerdict(t, c.name, got, c.want)
+		out = append(out, compileVector{
+			Name:      c.name,
+			SchemaB64: base64.StdEncoding.EncodeToString(c.raw),
+			Verdict:   got.String(),
+		})
+	}
+	return out
+}
+
+// acceptedCompileCases are the shapes an Exchange really publishes, with the traps
+// a scan must not refuse.
+func acceptedCompileCases() []compileCase {
+	return []compileCase{
 		// Accepted — the shapes an Exchange really publishes.
 		{"minimal_object", `{"type":"object"}`, SchemaAccepted},
 		{"declares_the_dialect", `{"$schema":"` + RegistrationSchemaDialect + `","type":"object"}`, SchemaAccepted},
@@ -82,7 +121,13 @@ func buildRegSchemaCompileVectors(t *testing.T) []compileVector {
 			`{"type":"object","properties":{"vat_id":{"enum":["http://json-schema.org/draft-07/schema#"]}}}`,
 			SchemaAccepted,
 		},
+	}
+}
 
+// dialectAndRefCompileCases are refused for the dialect they declare or a reference
+// that leaves the document.
+func dialectAndRefCompileCases() []compileCase {
+	return []compileCase{
 		// Refused — the dialect is pinned.
 		{
 			"draft_07_dialect",
@@ -147,7 +192,13 @@ func buildRegSchemaCompileVectors(t *testing.T) []compileVector {
 			defaultNamedRemoteRefSchema,
 			SchemaRemoteRef,
 		},
+	}
+}
 
+// capCompileCases are both sides of the size and depth caps.
+func capCompileCases(t *testing.T) []compileCase {
+	t.Helper()
+	return []compileCase{
 		// Refused — resource caps, stated as boundaries.
 		{"exactly_at_the_size_cap", schemaOfBytes(t, MaxRegistrationSchemaBytes), SchemaAccepted},
 		{"one_byte_over_the_size_cap", schemaOfBytes(t, MaxRegistrationSchemaBytes+1), SchemaTooLarge},
@@ -183,7 +234,12 @@ func buildRegSchemaCompileVectors(t *testing.T) []compileVector {
 			) + `}}}`,
 			SchemaTooDeep,
 		},
+	}
+}
 
+// workCompileCases bound the work of checking a payload.
+func workCompileCases() []compileCase {
+	return []compileCase{
 		// Refused — the work of CHECKING a payload, which the caps above do not bound.
 		// Each is small and shallow: the cost is in how the branches multiply.
 		{"branch_product_just_over_the_cap", branchBlowupSchema(12), SchemaTooComplex},
@@ -211,7 +267,13 @@ func buildRegSchemaCompileVectors(t *testing.T) []compileVector {
 			`{"$defs":{"big":` + branchBlowupSchema(24) + `},"type":"object"}`,
 			SchemaAccepted,
 		},
+	}
+}
 
+// patternAndShapeCompileCases are patterns outside the shared alphabet and documents
+// that are no schema.
+func patternAndShapeCompileCases() []compileCase {
+	return []compileCase{
 		// Refused — a pattern outside the shared alphabet.
 		{"pattern_with_lookahead", objectSchema(`{"type":"string","pattern":"^(?=.*[0-9]).+$"}`), SchemaUnsafePattern},
 		{"pattern_with_backreference", objectSchema(`{"type":"string","pattern":"^(a)\\1$"}`), SchemaUnsafePattern},
@@ -261,7 +323,12 @@ func buildRegSchemaCompileVectors(t *testing.T) []compileVector {
 		// Well-formed JSON, past every rule above, and still not a 2020-12 schema.
 		{"type_names_a_type_that_does_not_exist", `{"type":"objekt"}`, SchemaUncompilable},
 		{"required_is_not_a_list", `{"type":"object","required":"vat_id"}`, SchemaUncompilable},
+	}
+}
 
+// refChainCompileCases are both sides of the reference-chain cap.
+func refChainCompileCases() []compileCase {
+	return []compileCase{
 		// A FLAT reference chain: every definition is a sibling, so the document is three
 		// containers deep and the lexical depth cap never sees it, while the walk that
 		// follows references sees one link per definition. Ordinary JSON, well under the
@@ -313,7 +380,12 @@ func buildRegSchemaCompileVectors(t *testing.T) []compileVector {
 		// document whose longest path fits is still a document that fits.
 		{"a_shared_reference_tail_at_the_hop_cap", sharedTailRefChain(60, 40, false, "h", "t"), SchemaAccepted},
 		{"a_shared_reference_tail_one_hop_over", sharedTailRefChain(60, 41, false, "h", "t"), SchemaRefChainTooLong},
+	}
+}
 
+// encodingCompileCases are refused for their encoding.
+func encodingCompileCases() []compileCase {
+	return []compileCase{
 		// Refused — the ENCODING, which decides WHICH document the rules above are
 		// read against. Each of these got three different answers from the three SDKs
 		// before it was pinned here, and none of it was the JSON grammar's doing: it
@@ -332,27 +404,6 @@ func buildRegSchemaCompileVectors(t *testing.T) []compileVector {
 		// a JSON text, never inside fora.json where this member lives.
 		{"byte_order_mark_before_the_document", "\ufeff" + `{"type":"object"}`, SchemaMalformed},
 	}
-
-	out := make([]compileVector, 0, len(cases)+len(rawByteCompileCases))
-	for _, c := range cases {
-		_, got := CompileRegistrationSchema([]byte(c.schema))
-		requireCompileVerdict(t, c.name, got, c.want)
-		out = append(out, compileVector{Name: c.name, Schema: c.schema, Verdict: got.String()})
-	}
-	// The byte-valued cases, carried as base64 because they are not expressible as a
-	// JSON string at all. The size cap and the encoding rule are both defined over
-	// the bytes AS SERVED, so a corpus that could only state well-formed UTF-8 could
-	// not state the rule that decides what well-formed means.
-	for _, c := range rawByteCompileCases {
-		_, got := CompileRegistrationSchema(c.raw)
-		requireCompileVerdict(t, c.name, got, c.want)
-		out = append(out, compileVector{
-			Name:      c.name,
-			SchemaB64: base64.StdEncoding.EncodeToString(c.raw),
-			Verdict:   got.String(),
-		})
-	}
-	return out
 }
 
 // rawByteCompileCases are compile cases whose input is a byte sequence rather than

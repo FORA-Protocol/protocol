@@ -20,6 +20,7 @@ package helpers
 import (
 	"net/http"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -28,6 +29,8 @@ import (
 const (
 	hintManifestURL = "https://publisher.example/.well-known/fora.json"
 	hintExchange    = "exchange.example"
+	hintAbsent      = "absent"
+	hintMalformed   = "malformed"
 )
 
 // hintExpectation is what ParseDiscoveryHint returns, as the tokens and values
@@ -84,12 +87,25 @@ func validBoth() hintExpectation {
 
 func buildDiscoveryHintParseVectors(t *testing.T) []discoveryHintParseVector {
 	t.Helper()
-	const absent, malformed = "absent", "malformed"
-	crMalformed := func(exchangeState, exchange string) hintExpectation {
-		return hintExpectation{"", malformed, exchange, exchangeState}
+	rows := slices.Concat(
+		wellFormedHintRows(),
+		missingHeaderAndStatusHintRows(),
+		malformedContentRulesHintRows(),
+		malformedExchangeHintRows(),
+	)
+	for i, r := range rows {
+		got := expectationOf(ParseDiscoveryHint(r.Status, headerOf(r.Headers)))
+		if got != r.Expected {
+			t.Fatalf("%s: ParseDiscoveryHint = %+v, table says %+v; fix the table or the face", r.Name, got, r.Expected)
+		}
+		rows[i].Expected = got
 	}
-	exMalformed := hintExpectation{hintManifestURL, "valid", "", malformed}
-	rows := []discoveryHintParseVector{
+	return rows
+}
+
+// wellFormedHintRows are 403s carrying both headers validly.
+func wellFormedHintRows() []discoveryHintParseVector {
+	return []discoveryHintParseVector{
 		// Both headers, valid.
 		{"both_valid", 403, [][2]string{cr(hintManifestURL), ex(hintExchange)}, validBoth()},
 		{
@@ -123,46 +139,61 @@ func buildDiscoveryHintParseVectors(t *testing.T) []discoveryHintParseVector {
 			[][2]string{cr(hintManifestURL), ex("Exchange.Example:443")},
 			hintExpectation{hintManifestURL, "valid", "Exchange.Example:443", "valid"},
 		},
+	}
+}
 
+// missingHeaderAndStatusHintRows are a header left out, and statuses the headers mean
+// nothing on.
+func missingHeaderAndStatusHintRows() []discoveryHintParseVector {
+	return []discoveryHintParseVector{
 		// One header missing.
 		{
 			"exchange_missing", 403,
 			[][2]string{cr(hintManifestURL)},
-			hintExpectation{hintManifestURL, "valid", "", absent},
+			hintExpectation{hintManifestURL, "valid", "", hintAbsent},
 		},
 		{
 			"content_rules_missing", 403,
 			[][2]string{ex(hintExchange)},
-			hintExpectation{"", absent, hintExchange, "valid"},
+			hintExpectation{"", hintAbsent, hintExchange, "valid"},
 		},
 		{
 			"neither_header", 403,
 			[][2]string{{"Content-Type", "application/json"}},
-			hintExpectation{"", absent, "", absent},
+			hintExpectation{"", hintAbsent, "", hintAbsent},
 		},
 
 		// The headers mean something only on a 403.
 		{
 			"status_200_ignored", 200,
 			[][2]string{cr(hintManifestURL), ex(hintExchange)},
-			hintExpectation{"", absent, "", absent},
+			hintExpectation{"", hintAbsent, "", hintAbsent},
 		},
 		{
 			"status_401_ignored", 401,
 			[][2]string{cr(hintManifestURL), ex(hintExchange)},
-			hintExpectation{"", absent, "", absent},
+			hintExpectation{"", hintAbsent, "", hintAbsent},
 		},
 		{
 			"status_402_ignored", 402,
 			[][2]string{cr(hintManifestURL), ex(hintExchange)},
-			hintExpectation{"", absent, "", absent},
+			hintExpectation{"", hintAbsent, "", hintAbsent},
 		},
 		{
 			"status_404_ignored", 404,
 			[][2]string{cr(hintManifestURL), ex(hintExchange)},
-			hintExpectation{"", absent, "", absent},
+			hintExpectation{"", hintAbsent, "", hintAbsent},
 		},
+	}
+}
 
+// malformedContentRulesHintRows are refused X-Content-Rules values. Each header is
+// judged on its own, so a valid X-FORA-Exchange beside one survives.
+func malformedContentRulesHintRows() []discoveryHintParseVector {
+	crMalformed := func(exchangeState, exchange string) hintExpectation {
+		return hintExpectation{"", hintMalformed, exchange, exchangeState}
+	}
+	return []discoveryHintParseVector{
 		// X-Content-Rules malformed. Each header is judged on its own, so the
 		// valid X-FORA-Exchange beside it survives.
 		{
@@ -258,9 +289,15 @@ func buildDiscoveryHintParseVectors(t *testing.T) []discoveryHintParseVector {
 		{
 			"content_rules_comma_list", 403,
 			[][2]string{cr(hintManifestURL + ", https://other.example/.well-known/fora.json")},
-			crMalformed(absent, ""),
+			crMalformed(hintAbsent, ""),
 		},
+	}
+}
 
+// malformedExchangeHintRows are refused X-FORA-Exchange values, and both refused.
+func malformedExchangeHintRows() []discoveryHintParseVector {
+	exMalformed := hintExpectation{hintManifestURL, "valid", "", hintMalformed}
+	return []discoveryHintParseVector{
 		// X-FORA-Exchange malformed.
 		{"exchange_is_a_url", 403, [][2]string{cr(hintManifestURL), ex("https://exchange.example")}, exMalformed},
 		{"exchange_has_a_path", 403, [][2]string{cr(hintManifestURL), ex("exchange.example/v1")}, exMalformed},
@@ -294,17 +331,9 @@ func buildDiscoveryHintParseVectors(t *testing.T) []discoveryHintParseVector {
 		{
 			"both_malformed", 403,
 			[][2]string{cr("https://exchange.example/v1/info"), ex("https://exchange.example")},
-			hintExpectation{"", malformed, "", malformed},
+			hintExpectation{"", hintMalformed, "", hintMalformed},
 		},
 	}
-	for i, r := range rows {
-		got := expectationOf(ParseDiscoveryHint(r.Status, headerOf(r.Headers)))
-		if got != r.Expected {
-			t.Fatalf("%s: ParseDiscoveryHint = %+v, table says %+v; fix the table or the face", r.Name, got, r.Expected)
-		}
-		rows[i].Expected = got
-	}
-	return rows
 }
 
 func buildDiscoveryHintReconcileVectors(t *testing.T) []discoveryHintReconcileVector {
