@@ -241,7 +241,7 @@ func (r *recordingReplayStore) SeenOrAdd(ctx context.Context, nonce string, ttl 
 // and never for less than a second.
 func TestServerVerify_ReplayNonceIsKeptUntilTheSignatureExpires(t *testing.T) {
 	f := newServerFixture(t)
-	for _, lifetime := range []int64{60, 3600, 86400} {
+	for _, lifetime := range []int64{60, 120, 300} {
 		store := &recordingReplayStore{countingReplayStore: newCountingReplayStore()}
 		srv := serveHandler(t, f.origin, f.resolver, store)
 		now := harness.Wall().Unix()

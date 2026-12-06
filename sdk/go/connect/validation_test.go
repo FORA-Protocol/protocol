@@ -77,7 +77,7 @@ func TestWithInterceptors_CannotPutAnInvalidRequestOnTheWire(t *testing.T) {
 func TestClient_RefusesAnInvalidAnswer(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
-	srv := serveExchange(t, sig, &groupExchange{groups: []*forav1.OfferGroup{{Uri: "not a uri"}}})
+	srv := serveExchange(t, sig, &stubExchange{offers: []*forav1.Offer{modelessOffer()}})
 
 	_, err := sig.agentClient(srv).Discover(context.Background(), &forav1.ResourceQuery{
 		Exchange: vectorio.ExchangeHost, Uris: []string{"https://publisher.test/a"},

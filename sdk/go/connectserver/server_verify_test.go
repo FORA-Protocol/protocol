@@ -321,8 +321,10 @@ func signedOffer(t *testing.T) serverOffer {
 	exPriv, exPub := harness.Key(t, "server-verify-exchange").Pair()
 	o := &forav1.Offer{
 		OfferId:   "offer-1",
+		Exchange:  vectorio.ExchangeHost,
 		ExpiresAt: timestamppb.New(harness.Wall().Add(time.Hour)),
-		Pricing:   &forav1.Pricing{Rate: "0.05", Currency: "USD"},
+		Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FLAT, Rate: "0.05", Currency: "USD"},
+		Terms:     []*forav1.LicenseTerm{{Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED}},
 	}
 	sig, err := helpers.SignOffer(exPriv, o)
 	if err != nil {

@@ -71,7 +71,7 @@ func signedOfferAt(t *testing.T, id, exchange, currency string) core.VerifiedOff
 	priv := harness.Key(t, "exchange-key-"+exchange).Private
 	offer := sampleOffer(id)
 	offer.Exchange = exchange
-	offer.Pricing = &forav1.Pricing{Rate: "1.25", Currency: currency}
+	offer.Pricing = &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FLAT, Rate: "1.25", Currency: currency}
 	sigHex, err := helpers.SignOffer(priv, offer)
 	if err != nil {
 		t.Fatal(err)

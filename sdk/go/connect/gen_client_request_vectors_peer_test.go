@@ -294,7 +294,8 @@ func catalogVectors(t *testing.T, baseOpts []foraconnect.ClientOption) []clientR
 	)
 	capture("remove_resources", "removeResources", func(c *foraconnect.CatalogClient, exchange string) error {
 		_, err := c.RemoveResources(context.Background(), &forav1.RemoveResourcesRequest{
-			Exchange: exchange, TenantId: "tenant-1", Paths: []string{"/x"},
+			Exchange: exchange, TenantId: "tenant-1",
+			Resources: []*forav1.ResourceRef{{Domain: "publisher.test", Path: "/x"}},
 		})
 		return err
 	})

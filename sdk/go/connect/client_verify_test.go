@@ -145,41 +145,47 @@ func TestDiscover_SortsVerifiedAndRejected(t *testing.T) {
 // one unit at the rate (1 × R) instead of the estimate times the rate (E × R).
 // Either charge is final, and a usage report afterwards is only a record. An
 // offer that states a zero estimate lands in Rejected, since a stated estimate
-// is positive. Validation is off, the client default, so the Verifier is the
-// only gate the offers meet.
+// is positive. The proto rules refuse the zero estimate too, so a client refuses a
+// whole answer that carries it (TestClient_RefusesAnInvalidAnswer's rule) before its
+// Verifier sorts anything; the Verifier is therefore driven directly, as the core
+// package exposes it.
 func TestDiscover_MeteredOfferEstimateOptionalButPositive(t *testing.T) {
 	t.Parallel()
-	sig := newSigningFixture(t)
 	exPriv, exPub := harness.Key(t, "exchange-metered-offers").Pair()
-	_, res := sig.discoverServed(t, []*forav1.Offer{
+	res := verifierOf(vectorio.ExchangeHost, exPub).Sort(context.Background(), []*forav1.Offer{
 		signedMeteredOffer(t, exPriv, "offer-estimated", proto.Int32(2500)),
 		signedMeteredOffer(t, exPriv, "offer-unestimated", nil),
 		signedMeteredOffer(t, exPriv, "offer-zero-estimate", proto.Int32(0)),
-	}, foraconnect.WithOfferKey(vectorio.ExchangeHost, exPub))
+	})
 	verified := map[string]bool{}
-	for _, v := range res.Verified() {
+	for _, v := range res.Verified {
 		verified[v.Offer().GetOfferId()] = true
 	}
 	if len(verified) != 2 || !verified["offer-estimated"] || !verified["offer-unestimated"] {
 		t.Fatalf("want offer-estimated and offer-unestimated verified, got %v", verified)
 	}
-	if len(res.Rejected()) != 1 || res.Rejected()[0].Offer.GetOfferId() != "offer-zero-estimate" {
-		t.Fatalf("want only offer-zero-estimate rejected, got %d rejected", len(res.Rejected()))
+	if len(res.Rejected) != 1 || res.Rejected[0].Offer.GetOfferId() != "offer-zero-estimate" {
+		t.Fatalf("want only offer-zero-estimate rejected, got %d rejected", len(res.Rejected))
 	}
-	if !errors.Is(res.Rejected()[0].Reason, helpers.ErrMeteredEstimateNotPositive) {
-		t.Fatalf("rejected reason: want ErrMeteredEstimateNotPositive, got %v", res.Rejected()[0].Reason)
+	if !errors.Is(res.Rejected[0].Reason, helpers.ErrMeteredEstimateNotPositive) {
+		t.Fatalf("rejected reason: want ErrMeteredEstimateNotPositive, got %v", res.Rejected[0].Reason)
 	}
+}
+
+// verifierOf is a Verifier that knows the offer-signing key of one Exchange.
+func verifierOf(exchange string, pub ed25519.PublicKey) core.Verifier {
+	return core.NewVerifier(helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{exchange: pub}), harness.Wall)
 }
 
 // TestDiscover_RejectsOfferWhoseTermCarriesPricing pins that an offer whose term
 // carries a second copy of the price lands in Rejected even though the Exchange
 // genuinely signed it and it has not expired: an offer states its price once, in
 // Offer.pricing. The same offer with an unpriced term verifies. SignOffer refuses
-// a priced term, so that offer is signed over its canonical bytes directly.
-// Validation is off, the client default, so the Verifier is the only gate.
+// a priced term, so that offer is signed over its canonical bytes directly. The proto
+// rules refuse the priced term too, so the Verifier is driven directly, as in
+// TestDiscover_MeteredOfferEstimateOptionalButPositive.
 func TestDiscover_RejectsOfferWhoseTermCarriesPricing(t *testing.T) {
 	t.Parallel()
-	sig := newSigningFixture(t)
 	exPriv, exPub := harness.Key(t, "exchange-priced-term").Pair()
 	unpriced := sampleOffer("offer-unpriced-term")
 	unpriced.Terms = []*forav1.LicenseTerm{{Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED}}
@@ -200,15 +206,15 @@ func TestDiscover_RejectsOfferWhoseTermCarriesPricing(t *testing.T) {
 	priced.Signature = hex.EncodeToString(ed25519.Sign(exPriv, payload))
 	priced.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
 
-	_, res := sig.discoverServed(t, []*forav1.Offer{unpriced, priced}, foraconnect.WithOfferKey(vectorio.ExchangeHost, exPub))
-	if len(res.Verified()) != 1 || res.Verified()[0].Offer().GetOfferId() != "offer-unpriced-term" {
-		t.Fatalf("want only offer-unpriced-term verified, got %d verified", len(res.Verified()))
+	res := verifierOf(vectorio.ExchangeHost, exPub).Sort(context.Background(), []*forav1.Offer{unpriced, priced})
+	if len(res.Verified) != 1 || res.Verified[0].Offer().GetOfferId() != "offer-unpriced-term" {
+		t.Fatalf("want only offer-unpriced-term verified, got %d verified", len(res.Verified))
 	}
-	if len(res.Rejected()) != 1 || res.Rejected()[0].Offer.GetOfferId() != "offer-priced-term" {
-		t.Fatalf("want only offer-priced-term rejected, got %d rejected", len(res.Rejected()))
+	if len(res.Rejected) != 1 || res.Rejected[0].Offer.GetOfferId() != "offer-priced-term" {
+		t.Fatalf("want only offer-priced-term rejected, got %d rejected", len(res.Rejected))
 	}
-	if !errors.Is(res.Rejected()[0].Reason, helpers.ErrOfferTermPriced) {
-		t.Fatalf("rejected reason: want ErrOfferTermPriced, got %v", res.Rejected()[0].Reason)
+	if !errors.Is(res.Rejected[0].Reason, helpers.ErrOfferTermPriced) {
+		t.Fatalf("rejected reason: want ErrOfferTermPriced, got %v", res.Rejected[0].Reason)
 	}
 }
 
@@ -249,8 +255,9 @@ func TestExecute_StampsProtocolVersion(t *testing.T) {
 
 	// Discover sends the caller's query unmodified, so this test is the sender for
 	// the discovery leg and stamps ver from the constant, as the contract requires.
-	res, err := client.Discover(context.Background(),
-		&forav1.ResourceQuery{Ver: helpers.ProtocolVersion})
+	query := stack.ValidQuery()
+	query.Ver = helpers.ProtocolVersion
+	res, err := client.Discover(context.Background(), query)
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
