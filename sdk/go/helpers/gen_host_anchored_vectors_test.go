@@ -5,6 +5,16 @@ import (
 	"testing"
 )
 
+// hostAnchoredVector is one HostAnchored case: whether a value a remote document
+// supplied may be dialled, given the host that served that document.
+type hostAnchoredVector struct {
+	Name      string `json:"name"`
+	Anchor    string `json:"anchor"`
+	Candidate string `json:"candidate"`
+	Anchored  bool   `json:"anchored"`
+	Error     bool   `json:"error"`
+}
+
 type hostAnchoredCase struct {
 	name      string
 	anchor    string

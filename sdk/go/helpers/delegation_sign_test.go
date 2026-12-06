@@ -5,11 +5,30 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"testing"
+	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // Test-only minting of profile tokens. The verifier never signs, so the signer
 // lives beside the tests: the chain tests and the chain-case generator both
 // mint with it from fixed seeds, and nothing here rewrites what it signs.
+
+// Fixed scenario shared by the chain tests: an issuer, a principal, an agent, a
+// sub-agent and the agent's holder key, all from fixed seeds, verified at a
+// fixed clock. exp is one hour after that clock.
+var (
+	dIssuerPriv, dIssuerPub   = harness.KeyFromSeedBytes(fixedSeed(0xD1)).Pair()
+	dPrincipal, dPrincipalPub = harness.KeyFromSeedBytes(fixedSeed(0xD2)).Pair()
+	dAgent, _                 = harness.KeyFromSeedBytes(fixedSeed(0xD3)).Pair()
+	dSub, _                   = harness.KeyFromSeedBytes(fixedSeed(0xD4)).Pair()
+	_, dHolderPub             = harness.KeyFromSeedBytes(fixedSeed(0xD5)).Pair()
+	dOther, dOtherPub         = harness.KeyFromSeedBytes(fixedSeed(0xD6)).Pair()
+	dNow                      = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	dExp                      = float64(dNow.Add(time.Hour).Unix())
+	dAud                      = []string{vectorio.ExchangeHost}
+)
 
 // publicJWK renders pub as the OKP JWK the protected jwk header carries.
 func publicJWK(pub ed25519.PublicKey) map[string]any {
@@ -156,5 +175,13 @@ func override(members, changes map[string]any) {
 		} else {
 			members[k] = v
 		}
+	}
+}
+
+// dChain is the scenario's chain over the given signing keys, root first.
+func dChain(keys ...ed25519.PrivateKey) testChain {
+	return testChain{
+		keys: keys, holder: dHolderPub, issuer: "marketdata.example",
+		audience: dAud, scope: "quote:*", exp: dExp,
 	}
 }

@@ -52,16 +52,6 @@ type isBareHostVector struct {
 	Error bool   `json:"error"`
 }
 
-// hostAnchoredVector is one HostAnchored case: whether a value a remote document
-// supplied may be dialled, given the host that served that document.
-type hostAnchoredVector struct {
-	Name      string `json:"name"`
-	Anchor    string `json:"anchor"`
-	Candidate string `json:"candidate"`
-	Anchored  bool   `json:"anchored"`
-	Error     bool   `json:"error"`
-}
-
 type hostOfCase struct {
 	name    string
 	ref     string
