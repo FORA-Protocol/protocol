@@ -11,6 +11,7 @@ package helpers_test
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -92,30 +93,6 @@ func findingsOf(ws []helpers.RuleWarning) []corpusFinding {
 	return out
 }
 
-func sameFindings(a, b []corpusFinding) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func sameStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func TestLicenseTermCorpus_Fold(t *testing.T) {
 	for _, v := range loadLicenseTermCorpus(t).Fold {
 		if got := helpers.CanonicalRestrictionToken(kindOf(t, v.Kind), v.Token); got != v.Canonical {
@@ -161,7 +138,7 @@ func TestLicenseTermCorpus_Validate(t *testing.T) {
 			t.Errorf("%s: outcome = %s, want %s", v.Name, got, v.Outcome)
 		}
 		assertTermFinding(t, v.Name, v.Finding, err)
-		if got := findingsOf(warnings); !sameFindings(got, v.Warnings) {
+		if got := findingsOf(warnings); !slices.Equal(got, v.Warnings) {
 			t.Errorf("%s: warnings = %+v, want %+v", v.Name, got, v.Warnings)
 		}
 	}
@@ -229,13 +206,13 @@ func TestLicenseTermCorpus_Entry(t *testing.T) {
 		if got.structural != v.StructuralViolation {
 			t.Errorf("%s: structural = %v, want %v", v.Name, got.structural, v.StructuralViolation)
 		}
-		if !sameStrings(got.crossField, v.CrossFieldRules) {
+		if !slices.Equal(got.crossField, v.CrossFieldRules) {
 			t.Errorf("%s: cross_field_rules = %v, want %v", v.Name, got.crossField, v.CrossFieldRules)
 		}
-		if !sameFindings(got.termRules, v.TermRules) {
+		if !slices.Equal(got.termRules, v.TermRules) {
 			t.Errorf("%s: term_rules = %+v, want %+v", v.Name, got.termRules, v.TermRules)
 		}
-		if warnings := findingsOf(verdict.Warnings); !sameFindings(warnings, v.Warnings) {
+		if warnings := findingsOf(verdict.Warnings); !slices.Equal(warnings, v.Warnings) {
 			t.Errorf("%s: warnings = %+v, want %+v", v.Name, warnings, v.Warnings)
 		}
 	}

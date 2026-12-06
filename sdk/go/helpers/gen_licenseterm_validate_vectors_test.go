@@ -3,6 +3,7 @@ package helpers
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 
@@ -324,7 +325,7 @@ func aliasValidateCases() []validateCase {
 		{"geography", ltKindGeography, geographytokens.Aliases},
 		{"user_type", ltKindUserType, usertypes.Aliases},
 	} {
-		for _, alias := range ltSortedAliases(axis.aliases) {
+		for _, alias := range slices.Sorted(maps.Keys(axis.aliases)) {
 			canonical := axis.aliases[alias]
 			cases = append(cases, validateCase{
 				fmt.Sprintf("restriction_alias_%s_%s_collides_rejected", axis.name, ltCaseToken(alias)),

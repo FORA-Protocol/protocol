@@ -1,6 +1,8 @@
 package helpers
 
 import (
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -95,7 +97,7 @@ func scanSchemaObject(n map[string]any) SchemaVerdict {
 	}
 	// Sorted so a document with two faults answers the same way on every run;
 	// Go's map order is randomised and the verdict must not be.
-	for _, k := range sortedKeys(n) {
+	for _, k := range slices.Sorted(maps.Keys(n)) {
 		// A non-schema keyword's value is DATA. Its contents are not read as
 		// keywords at all, so a `const` carrying a "$ref" member is a value a
 		// payload may equal rather than a reference to resolve.
@@ -114,7 +116,7 @@ func scanSchemaMember(k string, child any) SchemaVerdict {
 	if sub, ok := child.(map[string]any); ok && schemaMapKeywords[k] {
 		// The child's KEYS are property or definition names, never keywords, so only
 		// its values are read as schemas.
-		for _, name := range sortedKeys(sub) {
+		for _, name := range slices.Sorted(maps.Keys(sub)) {
 			if v := scanRegistrationSchema(sub[name]); v != SchemaAccepted {
 				return v
 			}
@@ -234,7 +236,7 @@ func (w *costWalker) cost(node any, hops int) (int, int) {
 		return 1, 0
 	}
 	total, below := 1, 0
-	for _, k := range sortedKeys(obj) {
+	for _, k := range slices.Sorted(maps.Keys(obj)) {
 		// Data, or a declaration that costs nothing until it is referenced.
 		if nonSchemaKeywords[k] || k == "$defs" || k == "definitions" {
 			continue
@@ -280,7 +282,7 @@ func subschemasOf(k string, v any) []any {
 	case schemaMapKeywords[k]:
 		if sub, isMap := v.(map[string]any); isMap {
 			values := make([]any, 0, len(sub))
-			for _, name := range sortedKeys(sub) {
+			for _, name := range slices.Sorted(maps.Keys(sub)) {
 				values = append(values, sub[name])
 			}
 			return values
@@ -406,7 +408,7 @@ func collectAnchors(node any, out map[string]any) {
 				out[a] = n
 			}
 		}
-		for _, k := range sortedKeys(n) {
+		for _, k := range slices.Sorted(maps.Keys(n)) {
 			collectAnchors(n[k], out)
 		}
 	case []any:
@@ -466,7 +468,7 @@ func checkSchemaPatterns(obj map[string]any) SchemaVerdict {
 	// patternProperties states its regexes as KEYS, so they are checked here rather
 	// than by the generic pattern branch above.
 	if pp, ok := obj["patternProperties"].(map[string]any); ok {
-		for _, p := range sortedKeys(pp) {
+		for _, p := range slices.Sorted(maps.Keys(pp)) {
 			if !IsSafeSchemaPattern(p) {
 				return SchemaUnsafePattern
 			}

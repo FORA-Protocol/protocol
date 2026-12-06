@@ -1,7 +1,6 @@
 package helpers
 
 import (
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -418,13 +417,4 @@ func quantifierLen(s string) int {
 		}
 	}
 	return end + 1
-}
-
-func sortedKeys(m map[string]any) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

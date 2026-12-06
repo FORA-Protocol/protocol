@@ -2,6 +2,7 @@ package helpers_test
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -82,19 +83,10 @@ func TestValidate_enforcesCrossFieldCEL(t *testing.T) {
 			}
 			got := helpers.ValidationRuleIDs(err)
 			for _, want := range c.Rules {
-				if !contains(got, want) {
+				if !slices.Contains(got, want) {
 					t.Errorf("%s: expected rule %q in %v", c.ID, want, got)
 				}
 			}
 		})
 	}
-}
-
-func contains(xs []string, x string) bool {
-	for _, s := range xs {
-		if s == x {
-			return true
-		}
-	}
-	return false
 }
