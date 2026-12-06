@@ -135,17 +135,21 @@ func TestSignAgentBinding_ReproducesSharedVector(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: sign agent binding: %v", name, err)
 		}
-		if got.SignatureInput != v.SignatureInput {
-			t.Errorf("%s Signature-Input\n got %q\nwant %q", name, got.SignatureInput, v.SignatureInput)
-		}
-		if got.Signature != v.Signature {
-			t.Errorf("%s Signature\n got %q\nwant %q", name, got.Signature, v.Signature)
-		}
-		if got.SignatureAgent != v.SignatureAgent {
-			t.Errorf("%s Signature-Agent got %q, want %q", name, got.SignatureAgent, v.SignatureAgent)
-		}
-		if got.AgentKey != v.PresentedKeyB64URL {
-			t.Errorf("%s X-FORA-Agent-Key got %q, want %q", name, got.AgentKey, v.PresentedKeyB64URL)
+		requireBindingOfVector(t, name, got, v)
+	}
+}
+
+// requireBindingOfVector holds the four header values to the vector's.
+func requireBindingOfVector(t *testing.T, name string, got helpers.AgentBinding, v popVector) {
+	t.Helper()
+	for _, header := range []struct{ name, got, want string }{
+		{"Signature-Input", got.SignatureInput, v.SignatureInput},
+		{"Signature", got.Signature, v.Signature},
+		{"Signature-Agent", got.SignatureAgent, v.SignatureAgent},
+		{"X-FORA-Agent-Key", got.AgentKey, v.PresentedKeyB64URL},
+	} {
+		if header.got != header.want {
+			t.Errorf("%s %s\n got %q\nwant %q", name, header.name, header.got, header.want)
 		}
 	}
 }

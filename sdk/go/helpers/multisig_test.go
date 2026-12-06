@@ -126,13 +126,7 @@ func TestMultisig_aSignatureIsNotResolvedThroughAnotherMember(t *testing.T) {
 	req := profileRequest(t, body, "")
 	signHops(t, req, body, false, agent)
 	req.Header.Set(helpers.SignatureAgentHeader, req.Header.Get(helpers.SignatureAgentHeader)+`, sig2="`+tBroker+`"`)
-	raw := helpers.RawSignature{
-		Label: "sig2", Covered: append(plainCovered(foraRPC...), memberCovered("sig1")),
-		Created: tCreated, Expires: tExpires, Tag: helpers.WBATag,
-	}
-	if err := helpers.SignRawForTest(req, broker.signer, raw, true); err != nil {
-		t.Fatal(err)
-	}
+	signSecondByHand(t, req, broker, append(plainCovered(foraRPC...), memberCovered("sig1")))
 	_, err := verifyAll(t, req, body, resolverFor(agent, broker), 0)
 	if !errors.Is(err, helpers.ErrUnknownKey) {
 		t.Fatalf("verify error = %v, want ErrUnknownKey from resolving in the agent's directory", err)
@@ -218,29 +212,30 @@ func TestMultisig_incompleteCoverageIsRefused(t *testing.T) {
 				helpers.SignatureAgentHeader,
 				req.Header.Get(helpers.SignatureAgentHeader)+`, sig2="`+tBroker+`"`,
 			)
-			raw := helpers.RawSignature{
-				Label:   "sig2",
-				Covered: tc.covered,
-				Created: tCreated,
-				Expires: tExpires,
-				Tag:     helpers.WBATag,
-			}
-			if err := helpers.SignRawForTest(req, broker.signer, raw, true); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := verifyAll(
-				t,
-				req,
-				body,
-				resolverFor(agent, broker),
-				0,
-			); !errors.Is(
-				err,
-				helpers.ErrBrokenSignatureChain,
-			) {
-				t.Fatalf("verify error = %v, want ErrBrokenSignatureChain", err)
-			}
+			signSecondByHand(t, req, broker, tc.covered)
+			requireVerifyRefusal(t, req, body, helpers.ErrBrokenSignatureChain, agent, broker)
 		})
+	}
+}
+
+// signSecondByHand adds h's signature, labelled sig2, over exactly covered, which the
+// appender would refuse to make.
+func signSecondByHand(t *testing.T, req *http.Request, h hop, covered []helpers.CoveredComponent) {
+	t.Helper()
+	raw := helpers.RawSignature{
+		Label: "sig2", Covered: covered, Created: tCreated, Expires: tExpires, Tag: helpers.WBATag,
+	}
+	if err := helpers.SignRawForTest(req, h.signer, raw, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// requireVerifyRefusal verifies req against the directories of hops, with no hop
+// budget, and requires the refusal want.
+func requireVerifyRefusal(t *testing.T, req *http.Request, body []byte, want error, hops ...hop) {
+	t.Helper()
+	if _, err := verifyAll(t, req, body, resolverFor(hops...), 0); !errors.Is(err, want) {
+		t.Fatalf("verify error = %v, want %v", err, want)
 	}
 }
 
@@ -265,18 +260,7 @@ func TestMultisig_coverageMustNameAnEarlierSignature(t *testing.T) {
 					`"signature-input";key="`+tc.to+`"`,
 				),
 			)
-			if _, err := verifyAll(
-				t,
-				req,
-				body,
-				resolverFor(agent, broker),
-				0,
-			); !errors.Is(
-				err,
-				helpers.ErrBrokenSignatureChain,
-			) {
-				t.Fatalf("verify error = %v, want ErrBrokenSignatureChain", err)
-			}
+			requireVerifyRefusal(t, req, body, helpers.ErrBrokenSignatureChain, agent, broker)
 		})
 	}
 }
@@ -292,18 +276,7 @@ func TestMultisig_coverageMustPointBackwards(t *testing.T) {
 		parts := strings.SplitN(req.Header.Get(h), ", ", 2)
 		req.Header.Set(h, parts[1]+", "+parts[0])
 	}
-	if _, err := verifyAll(
-		t,
-		req,
-		body,
-		resolverFor(agent, broker),
-		0,
-	); !errors.Is(
-		err,
-		helpers.ErrBrokenSignatureChain,
-	) {
-		t.Fatalf("verify error = %v, want ErrBrokenSignatureChain", err)
-	}
+	requireVerifyRefusal(t, req, body, helpers.ErrBrokenSignatureChain, agent, broker)
 }
 
 // TestMultisig_hopBudgetCountsEverySignature: three independent signatures exceed
@@ -353,25 +326,8 @@ func TestMultisig_legacyFormOnlyOnASingleSignature(t *testing.T) {
 		t.Fatalf("appending to the legacy form: %v, want ErrSignatureAgentForm", err)
 	}
 	// A second signature carried beside it anyway is refused at the verifier.
-	raw := helpers.RawSignature{
-		Label: "sig2", Covered: plainCovered(append(foraRPC, "signature-agent")...),
-		Created: tCreated, Expires: tExpires, Tag: helpers.WBATag,
-	}
-	if err := helpers.SignRawForTest(req, broker.signer, raw, true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := verifyAll(
-		t,
-		req,
-		body,
-		resolverFor(agent, broker),
-		0,
-	); !errors.Is(
-		err,
-		helpers.ErrSignatureAgentForm,
-	) {
-		t.Fatalf("verify error = %v, want ErrSignatureAgentForm", err)
-	}
+	signSecondByHand(t, req, broker, plainCovered(append(foraRPC, "signature-agent")...))
+	requireVerifyRefusal(t, req, body, helpers.ErrSignatureAgentForm, agent, broker)
 }
 
 // TestAppendSignature_labelsAvoidEveryUsedName: the appended label is the first

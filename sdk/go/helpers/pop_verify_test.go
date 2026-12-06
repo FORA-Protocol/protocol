@@ -40,20 +40,30 @@ func TestVerifyAgentBinding_ReplaysSharedVectors(t *testing.T) {
 				t.Fatalf("outcome = %q, want %q (err=%v)", outcome, v.Outcome, err)
 			}
 			if err == nil {
-				if got.SignatureAgent != "https://agent.example" || got.KeyID != v.AgentID ||
-					got.KeyDirectory != v.ExpectedKeyDirectory {
-					t.Errorf("verified = %+v, want key directory %q", got, v.ExpectedKeyDirectory)
-				}
+				requireVerifiedBinding(t, got, v)
 				return
 			}
-			var perr *helpers.PoPError
-			if !errors.As(err, &perr) {
-				t.Fatalf("err = %v, want a PoPError", err)
-			}
-			if perr.AcceptSignature != v.ExpectedAcceptSignature {
-				t.Errorf("Accept-Signature = %q, want %q", perr.AcceptSignature, v.ExpectedAcceptSignature)
-			}
+			requireAcceptSignature(t, err, v.ExpectedAcceptSignature)
 		})
+	}
+}
+
+func requireVerifiedBinding(t *testing.T, got *helpers.VerifiedAgentBinding, v popVector) {
+	t.Helper()
+	if got.SignatureAgent != "https://agent.example" || got.KeyID != v.AgentID ||
+		got.KeyDirectory != v.ExpectedKeyDirectory {
+		t.Errorf("verified = %+v, want key directory %q", got, v.ExpectedKeyDirectory)
+	}
+}
+
+func requireAcceptSignature(t *testing.T, err error, want string) {
+	t.Helper()
+	var perr *helpers.PoPError
+	if !errors.As(err, &perr) {
+		t.Fatalf("err = %v, want a PoPError", err)
+	}
+	if perr.AcceptSignature != want {
+		t.Errorf("Accept-Signature = %q, want %q", perr.AcceptSignature, want)
 	}
 }
 

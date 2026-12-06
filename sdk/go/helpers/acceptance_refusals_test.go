@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"slices"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -116,33 +117,19 @@ func TestOfferAcceptanceRefusals(t *testing.T) {
 
 func TestRequestAcceptanceRefusals(t *testing.T) {
 	signer, _, priv := mustSigner(t, "k")
+	assertRefusals(t, slices.Concat(
+		requestPayloadRefusals(),
+		canonicalRequestRefusals(),
+		requestSignRefusals(signer, priv),
+	))
+}
+
+func requestPayloadRefusals() []refusal {
 	req := vectorio.TransactionRequest
 	payloadOf := func(q *forav1.TransactionRequest) func() error {
 		return func() error { _, err := helpers.RequestAcceptancePayload(q); return err }
 	}
-	payload := func(id, domain string, items ...vectorio.RequestAcceptanceItem) *forav1.AgentRequestAcceptancePayload {
-		return vectorio.RequestAcceptanceRow{
-			Items: items, RequesterID: id, RequesterDomain: domain, IdempotencyKey: "idem",
-		}.Payload()
-	}
-	signedItem := vectorio.RequestAcceptanceItem{OfferSig: "sig", Exchange: "one.example"}
-	canonical := func(p *forav1.AgentRequestAcceptancePayload) func() error {
-		return func() error { _, err := helpers.CanonicalRequestAcceptanceBytes(p); return err }
-	}
-	tooMany := make([]vectorio.RequestAcceptanceItem, helpers.MaxRequestAcceptanceItemsForTest+1)
-	for i := range tooMany {
-		tooMany[i] = signedItem
-	}
-	sign := func(k ed25519.PrivateKey, q *forav1.TransactionRequest) func() error {
-		return func() error { _, err := helpers.SignRequestAcceptance(k, q); return err }
-	}
-	signWith := func(s helpers.Signer, q *forav1.TransactionRequest) func() error {
-		return func() error {
-			_, err := helpers.SignRequestAcceptanceWith(context.Background(), s, q)
-			return err
-		}
-	}
-	assertRefusals(t, []refusal{
+	return []refusal{
 		{"payload: nil request", payloadOf(nil), "helpers: transaction request is nil", nil},
 		{"payload: nil requester", payloadOf(req(nil, "idem", signedOffer)), msgRequesterNil, nil},
 		{
@@ -175,6 +162,24 @@ func TestRequestAcceptanceRefusals(t *testing.T) {
 			"payload: an item naming no exchange", payloadOf(req(named, "idem", &forav1.Offer{Signature: "sig"})),
 			"helpers: item 0 offer exchange is empty", nil,
 		},
+	}
+}
+
+func canonicalRequestRefusals() []refusal {
+	payload := func(id, domain string, items ...vectorio.RequestAcceptanceItem) *forav1.AgentRequestAcceptancePayload {
+		return vectorio.RequestAcceptanceRow{
+			Items: items, RequesterID: id, RequesterDomain: domain, IdempotencyKey: "idem",
+		}.Payload()
+	}
+	signedItem := vectorio.RequestAcceptanceItem{OfferSig: "sig", Exchange: "one.example"}
+	canonical := func(p *forav1.AgentRequestAcceptancePayload) func() error {
+		return func() error { _, err := helpers.CanonicalRequestAcceptanceBytes(p); return err }
+	}
+	tooMany := make([]vectorio.RequestAcceptanceItem, helpers.MaxRequestAcceptanceItemsForTest+1)
+	for i := range tooMany {
+		tooMany[i] = signedItem
+	}
+	return []refusal{
 		{"canonical: nil payload", canonical(nil), "helpers: request-acceptance payload is nil", nil},
 		{
 			"canonical: no requester id",
@@ -218,6 +223,21 @@ func TestRequestAcceptanceRefusals(t *testing.T) {
 			"helpers: request-acceptance item 0 exchange is empty",
 			nil,
 		},
+	}
+}
+
+func requestSignRefusals(signer helpers.Signer, priv ed25519.PrivateKey) []refusal {
+	req := vectorio.TransactionRequest
+	sign := func(k ed25519.PrivateKey, q *forav1.TransactionRequest) func() error {
+		return func() error { _, err := helpers.SignRequestAcceptance(k, q); return err }
+	}
+	signWith := func(s helpers.Signer, q *forav1.TransactionRequest) func() error {
+		return func() error {
+			_, err := helpers.SignRequestAcceptanceWith(context.Background(), s, q)
+			return err
+		}
+	}
+	return []refusal{
 		{"sign: short key before anything", sign(priv[:3], nil), msgShortKey, nil},
 		{
 			"sign: no requester id",
@@ -244,5 +264,5 @@ func TestRequestAcceptanceRefusals(t *testing.T) {
 			msgNoDomain,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
-	})
+	}
 }

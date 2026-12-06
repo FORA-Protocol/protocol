@@ -204,8 +204,7 @@ func corpusTermRuleIDs(t *testing.T, c licenseTermCorpus) map[string]bool {
 
 func TestLicenseTermCorpus_Entry(t *testing.T) {
 	corpus := loadLicenseTermCorpus(t)
-	celIDs := helpers.CrossFieldRuleIDsForTest(t)
-	termRuleIDs := corpusTermRuleIDs(t, corpus)
+	ids := entryRuleIDs{crossField: helpers.CrossFieldRuleIDsForTest(t), term: corpusTermRuleIDs(t, corpus)}
 	for _, v := range corpus.Entry {
 		var entry forav1.ResourceEntry
 		if err := protojson.Unmarshal(v.Entry, &entry); err != nil {
@@ -215,36 +214,49 @@ func TestLicenseTermCorpus_Entry(t *testing.T) {
 		if verdict.OK() != v.OK {
 			t.Errorf("%s: ok = %v, want %v (violations %+v)", v.Name, verdict.OK(), v.OK, verdict.Violations)
 		}
-		// Classify the way the emitter does, at the three strengths the corpus
-		// records: cross-field ids come from the descriptor, term rules are whole
-		// findings, and what is left is field-level and only counted.
-		var structural bool
-		crossField := []string{}
-		termRules := []corpusFinding{}
-		for _, viol := range verdict.Violations {
-			switch {
-			case termRuleIDs[viol.Rule]:
-				termRules = append(
-					termRules,
-					corpusFinding{Rule: viol.Rule, Path: viol.Path, Token: viol.Token, Message: viol.Message},
-				)
-			case celIDs[viol.Rule]:
-				crossField = append(crossField, viol.Rule)
-			default:
-				structural = true
-			}
+		got := ids.classify(verdict.Violations)
+		if got.structural != v.Structural {
+			t.Errorf("%s: structural = %v, want %v", v.Name, got.structural, v.Structural)
 		}
-		if structural != v.Structural {
-			t.Errorf("%s: structural = %v, want %v", v.Name, structural, v.Structural)
+		if !sameStrings(got.crossField, v.CrossFieldRules) {
+			t.Errorf("%s: cross_field_rules = %v, want %v", v.Name, got.crossField, v.CrossFieldRules)
 		}
-		if !sameStrings(crossField, v.CrossFieldRules) {
-			t.Errorf("%s: cross_field_rules = %v, want %v", v.Name, crossField, v.CrossFieldRules)
+		if !sameFindings(got.termRules, v.TermRules) {
+			t.Errorf("%s: term_rules = %+v, want %+v", v.Name, got.termRules, v.TermRules)
 		}
-		if !sameFindings(termRules, v.TermRules) {
-			t.Errorf("%s: term_rules = %+v, want %+v", v.Name, termRules, v.TermRules)
-		}
-		if got := findingsOf(verdict.Warnings); !sameFindings(got, v.Warnings) {
-			t.Errorf("%s: warnings = %+v, want %+v", v.Name, got, v.Warnings)
+		if warnings := findingsOf(verdict.Warnings); !sameFindings(warnings, v.Warnings) {
+			t.Errorf("%s: warnings = %+v, want %+v", v.Name, warnings, v.Warnings)
 		}
 	}
+}
+
+// entryRuleIDs are the ids that tell a violation's tier.
+type entryRuleIDs struct{ crossField, term map[string]bool }
+
+// entryViolations are an entry's violations at the three strengths the corpus records.
+type entryViolations struct {
+	structural bool
+	crossField []string
+	termRules  []corpusFinding
+}
+
+// classify classifies the way the emitter does: cross-field ids come from the
+// descriptor, term rules are whole findings, and what is left is field-level and only
+// counted.
+func (ids entryRuleIDs) classify(violations []helpers.RuleViolation) entryViolations {
+	out := entryViolations{crossField: []string{}, termRules: []corpusFinding{}}
+	for _, viol := range violations {
+		switch {
+		case ids.term[viol.Rule]:
+			out.termRules = append(
+				out.termRules,
+				corpusFinding{Rule: viol.Rule, Path: viol.Path, Token: viol.Token, Message: viol.Message},
+			)
+		case ids.crossField[viol.Rule]:
+			out.crossField = append(out.crossField, viol.Rule)
+		default:
+			out.structural = true
+		}
+	}
+	return out
 }

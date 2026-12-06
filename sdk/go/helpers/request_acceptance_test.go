@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	"buf.build/go/protovalidate"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -373,11 +375,13 @@ func TestSignRequestAcceptanceWith_roundTripAndAlgorithmGate(t *testing.T) {
 	}
 }
 
-func TestAgentRequestAcceptancePayload_fieldSetIsPinned(t *testing.T) {
-	want := []string{"items", "requester_id", "requester_domain", "idempotency_key"}
-	fields := (&forav1.AgentRequestAcceptancePayload{}).ProtoReflect().Descriptor().Fields()
+// requireFieldSet fails unless msg declares exactly the fields want, in that order.
+func requireFieldSet(t *testing.T, msg proto.Message, want ...string) {
+	t.Helper()
+	desc := msg.ProtoReflect().Descriptor()
+	fields := desc.Fields()
 	if fields.Len() != len(want) {
-		t.Fatalf("AgentRequestAcceptancePayload has %d fields, want %d", fields.Len(), len(want))
+		t.Fatalf("%s has %d fields, want %d", desc.Name(), fields.Len(), len(want))
 	}
 	for i, name := range want {
 		if got := string(fields.Get(i).Name()); got != name {
@@ -386,15 +390,17 @@ func TestAgentRequestAcceptancePayload_fieldSetIsPinned(t *testing.T) {
 	}
 }
 
+func TestAgentRequestAcceptancePayload_fieldSetIsPinned(t *testing.T) {
+	requireFieldSet(
+		t,
+		&forav1.AgentRequestAcceptancePayload{},
+		"items",
+		"requester_id",
+		"requester_domain",
+		"idempotency_key",
+	)
+}
+
 func TestAgentRequestAcceptanceItem_fieldSetIsPinned(t *testing.T) {
-	want := []string{"offer_sig", "exchange"}
-	fields := (&forav1.AgentRequestAcceptanceItem{}).ProtoReflect().Descriptor().Fields()
-	if fields.Len() != len(want) {
-		t.Fatalf("AgentRequestAcceptanceItem has %d fields, want %d", fields.Len(), len(want))
-	}
-	for i, name := range want {
-		if got := string(fields.Get(i).Name()); got != name {
-			t.Errorf("field %d = %q, want %q", i+1, got, name)
-		}
-	}
+	requireFieldSet(t, &forav1.AgentRequestAcceptanceItem{}, "offer_sig", "exchange")
 }
