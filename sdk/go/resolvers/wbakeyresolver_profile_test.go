@@ -175,8 +175,8 @@ func TestWBAKeyResolver_fetchesOverHTTPSOnly(t *testing.T) {
 
 	plaintext := helpers.WithSignatureAgent(context.Background(), "http://"+origin.Host)
 	_, err := wbaResolver(origin.Trust).Resolve(plaintext, tp)
-	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
-		t.Fatalf("err = %v, want ErrDirectoryUnavailable", err)
+	if !errors.Is(err, helpers.ErrUnknownKey) || helpers.RefusalReason(err) != "scheme_refused" {
+		t.Fatalf("err = %v, want ErrUnknownKey with the scheme_refused refusal: not a directory this resolver reads", err)
 	}
 	if n := origin.Connections(); n != opened {
 		t.Fatalf("the http member opened %d connections to the directory; it must be refused first", n-opened)

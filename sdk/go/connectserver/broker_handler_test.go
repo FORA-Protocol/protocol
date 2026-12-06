@@ -22,6 +22,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // ---------------------------------------------------------------------------
@@ -43,7 +44,7 @@ func (e *contextCapturingExchange) DiscoverResources(
 	e.mu.Lock()
 	e.sigs = captured
 	e.mu.Unlock()
-	return connectrpc.NewResponse(&forav1.ResourceResponse{}), nil
+	return connectrpc.NewResponse(&forav1.ResourceResponse{Exchange: vectorio.ExchangeHost}), nil
 }
 
 func (e *contextCapturingExchange) capturedSigs() []helpers.VerifiedRequest {

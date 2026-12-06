@@ -1,6 +1,7 @@
 package resolvers
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -47,9 +48,6 @@ func directoryBase(ref string) (base, host string, err error) {
 	if !peerleg.Allows(u.Scheme) {
 		return "", "", fmt.Errorf("a key directory is fetched over https only: %w", peerleg.SchemeRefusal(u.Scheme))
 	}
-	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-		return "", "", fmt.Errorf("a directory reference is an origin or a bare host, without a path, query or fragment")
-	}
 	if u.Host == "" {
 		return "", "", fmt.Errorf("no host in %q", ref)
 	}
@@ -66,6 +64,9 @@ func directoryBase(ref string) (base, host string, err error) {
 	}
 	if err := wellFormedHost(u); err != nil {
 		return "", "", err
+	}
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return "", "", errors.New("a directory reference is an origin or a bare host, without a path, query or fragment")
 	}
 	return "https://" + u.Host, u.Host, nil
 }

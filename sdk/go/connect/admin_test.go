@@ -85,7 +85,8 @@ func serveOperatorPlane(t *testing.T, sig signingFixture, plane *operatorPlane) 
 	mux := http.NewServeMux()
 	adminPath, admin := foraadminv1connect.NewAdminServiceHandler(plane)
 	mux.Handle(adminPath, admin)
-	exPath, ex := foraserver.NewExchangeServiceHandler(plane, foraserver.WithKeyResolver(sig.resolver))
+	exPath, ex := foraserver.NewExchangeServiceHandler(plane, foraserver.WithKeyResolver(sig.resolver),
+		foraserver.WithReplayStore(newMemReplayStore()))
 	mux.Handle(exPath, ex)
 	return harness.NewPeer(t, harness.Serving(mux))
 }

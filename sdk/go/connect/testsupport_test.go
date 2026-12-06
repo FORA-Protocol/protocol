@@ -373,7 +373,8 @@ func (r refusal) discover(t *testing.T, opts ...foraconnect.ClientOption) error 
 
 func serveBroker(t *testing.T, sig signingFixture, svc forav1connect.BrokerServiceHandler) *harness.Peer {
 	t.Helper()
-	path, h := foraserver.NewBrokerServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
+	path, h := foraserver.NewBrokerServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver),
+		foraserver.WithReplayStore(newMemReplayStore()))
 	mux := http.NewServeMux()
 	mux.Handle(path, h)
 	return harness.NewPeer(t, harness.Serving(mux), harness.Named("broker"))

@@ -63,7 +63,9 @@ func mountCatalog(
 	opts ...foraserver.ServerOption,
 ) *harness.Peer {
 	t.Helper()
-	path, h := foraserver.NewCatalogServiceHandler(origin, opts...)
+	path, h := foraserver.NewCatalogServiceHandler(origin, append([]foraserver.ServerOption{
+		foraserver.WithReplayStore(newCountingReplayStore()),
+	}, opts...)...)
 	mux := http.NewServeMux()
 	mux.Handle(path, h)
 	return harness.NewPeer(t, harness.Serving(mux))

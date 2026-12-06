@@ -62,7 +62,7 @@ func (e *echoExchange) DiscoverResources(
 	e.hits++
 	e.verified = append(e.verified, *helpers.FromContext(ctx))
 	e.mu.Unlock()
-	return connectrpc.NewResponse(&forav1.ResourceResponse{}), nil
+	return connectrpc.NewResponse(&forav1.ResourceResponse{Exchange: vectorio.ExchangeHost}), nil
 }
 
 // verifiedCalls is the verified signature of each business call so far, in order.
@@ -192,7 +192,7 @@ type offerExchange struct {
 func (o *offerExchange) DiscoverResources(
 	_ context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
-	return connectrpc.NewResponse(&forav1.ResourceResponse{Offers: []*forav1.Offer{o.offer}}), nil
+	return connectrpc.NewResponse(&forav1.ResourceResponse{Exchange: vectorio.ExchangeHost, Offers: []*forav1.Offer{o.offer}}), nil
 }
 
 func (o *offerExchange) ExecuteTransaction(

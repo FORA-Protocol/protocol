@@ -166,7 +166,7 @@ func (s *stubExchange) DiscoverResources(
 	if err := requireVerified(ctx); err != nil {
 		return nil, err
 	}
-	return connectrpc.NewResponse(&forav1.ResourceResponse{Offers: s.offers}), nil
+	return connectrpc.NewResponse(&forav1.ResourceResponse{Exchange: vectorio.ExchangeHost, Offers: s.offers}), nil
 }
 
 func (s *stubExchange) ExecuteTransaction(
