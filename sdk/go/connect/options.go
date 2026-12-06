@@ -20,15 +20,14 @@ import (
 
 // clientConfig is the resolved set of injected holders a Client is built from.
 // Everything is INJECTED — signer, offer KeyResolver, HTTP client, request-id
-// source, verification mode, extra interceptors — and the SDK owns none of it as
+// source, extra interceptors — and the SDK owns none of it as
 // state (reference-implementation ADR-020 §3).
 type clientConfig struct {
 	signer        helpers.Signer
 	httpClient    *http.Client
+	offerExchange string
 	offerKey      ed25519.PublicKey
 	offerResolver helpers.KeyResolver
-	mode          core.Mode
-	validation    Validation
 	requestID     core.RequestIDFunc
 	extra         []connectrpc.Interceptor
 
@@ -42,7 +41,6 @@ type clientConfig struct {
 	guardedBase    *http.Transport
 	peerTransport  http.RoundTripper
 	rootCAs        *x509.CertPool
-	connectOpts    []connectrpc.ClientOption
 	fetchTimeout   time.Duration
 	fetchMaxByte   int64
 	// strictDecoding refuses an answer with an unknown field or a broken rule
@@ -51,8 +49,8 @@ type clientConfig struct {
 }
 
 // ClientOption configures a Client. Options are the ONLY way to inject the
-// signer, keys, HTTP client, and verification policy — the SDK has no ambient
-// defaults for custody-bearing holders.
+// signer, keys and HTTP client — the SDK has no ambient defaults for
+// custody-bearing holders. No option turns a check off.
 type ClientOption func(*clientConfig)
 
 // WithSigner injects the RFC 9421 request Signer (custody stays with the app — the
@@ -62,12 +60,16 @@ func WithSigner(s helpers.Signer) ClientOption {
 	return func(c *clientConfig) { c.signer = s }
 }
 
-// WithOfferKey injects the exchange's offer-verifying Ed25519 public key. The
-// client's offer Verifier resolves every returned offer against it. Without it (and
-// without WithKeyResolver) the client cannot verify offers, so under Strict every
-// offer is rejected as unverifiable.
-func WithOfferKey(pub ed25519.PublicKey) ClientOption {
-	return func(c *clientConfig) { c.offerKey = pub }
+// WithOfferKey injects ONE Exchange's offer-verifying Ed25519 public key: pub
+// verifies an offer whose exchange is exactly exchange, and an offer naming any
+// other Exchange has no key and is rejected. A client that buys from several
+// Exchanges uses WithKeyResolver. Without either option the client cannot verify
+// offers, so every offer is rejected as unverifiable. The key is copied.
+func WithOfferKey(exchange string, pub ed25519.PublicKey) ClientOption {
+	return func(c *clientConfig) {
+		c.offerExchange = exchange
+		c.offerKey = append(ed25519.PublicKey(nil), pub...)
+	}
 }
 
 // WithKeyResolver injects a custom offer-key resolver (a private registry, a proxy,
@@ -77,20 +79,6 @@ func WithOfferKey(pub ed25519.PublicKey) ClientOption {
 // WithOfferKey.
 func WithKeyResolver(r helpers.KeyResolver) ClientOption {
 	return func(c *clientConfig) { c.offerResolver = r }
-}
-
-// WithVerification sets offer-verification strictness. The default is Strict
-// (fail-closed); WithVerification(core.Off) is the single loud, named opt-out.
-func WithVerification(m core.Mode) ClientOption {
-	return func(c *clientConfig) { c.mode = m }
-}
-
-// WithValidation sets protovalidate strictness for the client. The default is
-// ValidationOff; a caller opts into bidirectional wire-shape enforcement with
-// WithValidation(ValidationStrict). It is orthogonal to WithVerification (offer
-// signature authenticity).
-func WithValidation(v Validation) ClientOption {
-	return func(c *clientConfig) { c.validation = v }
 }
 
 // WithHTTPClient injects a custom *http.Client (proxy, mTLS, pooling) for the home
@@ -109,7 +97,10 @@ func WithRequestIDFunc(fn core.RequestIDFunc) ClientOption {
 }
 
 // WithInterceptors appends application interceptors (tracing, metrics) to the client
-// SDK stack. They run inside the SDK cross-cutting interceptors.
+// SDK stack. They run inside the answer recorder and the request-id interceptor, and
+// OUTSIDE strict decoding and validation: what an interceptor does to a request is
+// validated before it is signed, so it cannot put a message on the wire that the
+// contract refuses.
 //
 // An interceptor that calls next more than once retries the call. A failed call's
 // CallError then describes the last request the call sent, Status, Header and Code
@@ -336,45 +327,34 @@ func WithRootCAs(pool *x509.CertPool) ClientOption {
 	return func(c *clientConfig) { c.rootCAs = pool }
 }
 
-// WithClientOptions appends raw Connect client options (a codec, a read cap
-// tighter than the SDK default) to every Connect client the SDK builds.
-// Interceptors belong in WithInterceptors; this is the escape hatch for the
-// remaining client-level knobs the SDK does not model, mirroring
-// connectserver.WithHandlerOptions on the server face.
-//
-// Options are appended AFTER the SDK's own, so a caller-supplied value wins.
-func WithClientOptions(opts ...connectrpc.ClientOption) ClientOption {
-	return func(c *clientConfig) { c.connectOpts = append(c.connectOpts, opts...) }
-}
-
 // resolveOfferResolver returns the KeyResolver the offer Verifier uses. A custom
-// resolver (WithKeyResolver) wins; otherwise WithOfferKey produces a fixed-key
-// resolver that returns the injected key for any exchange id (the offer signature
-// is keyed by the exchange, which the tests leave implicit); if neither is set the
-// resolver is empty so every offer is unverifiable under Strict.
+// resolver (WithKeyResolver) wins; otherwise WithOfferKey's key answers for its one
+// Exchange; if neither is set the resolver is empty, so every offer is rejected.
 func (c clientConfig) resolveOfferResolver() helpers.KeyResolver {
 	if c.offerResolver != nil {
 		return c.offerResolver
 	}
-	if c.offerKey != nil {
-		return fixedKeyResolver{pub: c.offerKey}
+	if len(c.offerKey) != 0 {
+		return exchangeKeyResolver{exchange: c.offerExchange, pub: c.offerKey}
 	}
 	return emptyResolver{}
 }
 
-// fixedKeyResolver returns a single injected public key for ANY keyID. It backs
-// WithOfferKey: the offer signature is keyed by the exchange identity, and an app
-// that injects exactly one exchange key trusts that one exchange.
-type fixedKeyResolver struct {
-	pub ed25519.PublicKey
+// exchangeKeyResolver backs WithOfferKey: one Exchange's key, and no other's.
+type exchangeKeyResolver struct {
+	exchange string
+	pub      ed25519.PublicKey
 }
 
-func (f fixedKeyResolver) Resolve(_ context.Context, _ string) (ed25519.PublicKey, error) {
-	return f.pub, nil
+func (r exchangeKeyResolver) Resolve(_ context.Context, exchange string) (ed25519.PublicKey, error) {
+	if exchange != r.exchange {
+		return nil, helpers.ErrUnknownKey
+	}
+	return r.pub, nil
 }
 
 // emptyResolver resolves nothing — every lookup is an unknown key. It backs the
-// no-key Strict case so an unverifiable offer is fail-closed rejected.
+// client built with no offer key, so an unverifiable offer is fail-closed rejected.
 type emptyResolver struct{}
 
 func (emptyResolver) Resolve(_ context.Context, keyID string) (ed25519.PublicKey, error) {

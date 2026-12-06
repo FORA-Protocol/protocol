@@ -43,7 +43,6 @@ const (
 	reasonNoSigner                      = "no_signer"
 	reasonNoOffers                      = "no_offers"
 	reasonNoOffer                       = "no_offer"
-	reasonUnsignedOffer                 = "unsigned_offer"
 	reasonMixedExchanges                = "mixed_exchanges"
 	reasonUnaddressedOffer              = "unaddressed_offer"
 	reasonSignatureAgentRequired        = "signature_agent_required"
@@ -193,9 +192,9 @@ func admitConfiguration(p purchase) error {
 }
 
 // admitOffers runs every check on the offers of a purchase: the list is not
-// empty, each item carries an offer, the verb's own rule (p.admit), and each offer
-// carries a signature. The checks that read an offer's fields run after the check
-// that each item carries one. It returns the offers, one copy each, so the request
+// empty, each item carries an offer, and the verb's own rule (p.admit). The check
+// that reads an offer's fields runs after the check that each item carries one. A
+// carried offer is one a Verifier accepted, so its signature needs no check here. It returns the offers, one copy each, so the request
 // is built from the offers that were checked.
 func admitOffers(p purchase) ([]*forav1.Offer, error) {
 	if len(p.offers) == 0 {
@@ -205,20 +204,12 @@ func admitOffers(p purchase) ([]*forav1.Offer, error) {
 	for i, verified := range p.offers {
 		if offers[i] = verified.Offer(); offers[i] == nil {
 			return nil, refused(p.op, reasonNoOffer, fmt.Errorf(
-				"item %d carries no offer; a VerifiedOffer comes from Verifier.Sort or RejectedOffer.Unsafe, "+
+				"item %d carries no offer; a VerifiedOffer comes from Verifier.Sort, "+
 					"and its zero value carries none", i))
 		}
 	}
 	if err := p.admit(p.op, offers); err != nil {
 		return nil, err
-	}
-	for i, offer := range offers {
-		// An acceptance floating free of a concrete offer is meaningless, and an
-		// unsigned offer is reachable here: WithVerification(Off) and
-		// RejectedOffer.Unsafe() both mint a VerifiedOffer without a signature check.
-		if offer.GetSignature() == "" {
-			return nil, refused(p.op, reasonUnsignedOffer, fmt.Errorf("cannot accept an unsigned offer (item %d)", i))
-		}
 	}
 	return offers, nil
 }

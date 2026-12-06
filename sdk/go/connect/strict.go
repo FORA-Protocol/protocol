@@ -35,9 +35,9 @@ import (
 // as before. Without this option an error answer is read leniently, as connect-go
 // reads it.
 //
-// It is independent of WithValidation, which governs the REQUEST and, under
-// ValidationStrict, re-validates the answer too; strict decoding adds the
-// unknown-field check that validation does not make.
+// Every client validates requests and answers whether or not this option is set;
+// strict decoding adds the unknown-field check that validation does not make, and
+// the checks of an error answer.
 func WithStrictDecoding() ClientOption {
 	return func(c *clientConfig) { c.strictDecoding = true }
 }

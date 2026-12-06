@@ -56,10 +56,10 @@ func buy(ctx context.Context, baseURL string, who identity) error {
 	endpoints := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{})
 
 	client := connect.NewClient(baseURL,
-		connect.WithSigner(signer),           // RFC 9421 request signing; custody stays yours
-		connect.WithAgentKey(agentPublic),    // the public half a bound delivery fetch presents
-		connect.WithRequester(requester),     // who this agent says it is
-		connect.WithOfferKey(exchangePublic), // the key this Exchange signs offers with
+		connect.WithSigner(signer),                               // RFC 9421 request signing; custody stays yours
+		connect.WithAgentKey(agentPublic),                        // the public half a bound delivery fetch presents
+		connect.WithRequester(requester),                         // who this agent says it is
+		connect.WithOfferKey("exchange.example", exchangePublic), // its offer-signing key
 		connect.WithEndpointResolver(endpoints),
 		// The WBA directory where THIS agent publishes its own signing key, as a JWK
 		// Set at {origin}/.well-known/http-message-signatures-directory. The Exchange

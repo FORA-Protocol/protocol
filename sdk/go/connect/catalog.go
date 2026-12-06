@@ -40,14 +40,14 @@ type CatalogClient struct {
 
 // NewCatalogClient builds a CatalogClient against an Exchange's catalog endpoint.
 // It accepts the same option type as NewClient. WithSigner is what a real push
-// needs — an Exchange refuses an unsigned catalog call — and WithValidation,
-// WithHTTPClient, WithRootCAs, WithRequestIDFunc, WithInterceptors, WithSignWindow,
-// WithSignatureAgent and WithClientOptions configure this leg exactly as they
+// needs — an Exchange refuses an unsigned catalog call — and
+// WithHTTPClient, WithRootCAs, WithRequestIDFunc, WithInterceptors, WithSignWindow
+// and WithSignatureAgent configure this leg exactly as they
 // configure the agent client's home leg.
 //
 // The options a catalog call has no use for are inert rather than errors, so one
-// option set can build every face: WithOfferKey, WithKeyResolver and
-// WithVerification (offer verification — nothing here returns an offer),
+// option set can build every face: WithOfferKey and
+// WithKeyResolver (offer verification — nothing here returns an offer),
 // WithRequester (the caller is the request's signer, not a Requester), WithAgentKey,
 // WithProofWindow, WithContentTimeout and WithMaxContentBytes (the delivery
 // fetch), and WithEndpointResolver and WithGuardedBaseTransport (the

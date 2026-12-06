@@ -1,21 +1,14 @@
 package connectserver
 
 import (
-	"log/slog"
 	"net/http"
 	"time"
 
 	connectrpc "connectrpc.com/connect"
 
-	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
-
-// replayTTL is the default window a nonce is remembered when the app does not set
-// one. It matches the FORA RFC 9421 replay-window target (5 minutes); the app
-// overrides it via WithReplayTTL, and owns the store itself.
-const replayTTL = 5 * time.Minute
 
 // DefaultMaxRequestBytes caps what a handler will read from one request. Connect
 // treats an unset cap as "any size" and decompresses every request, so without one
@@ -76,19 +69,16 @@ const DefaultMaxRequestBytes = 4 << 20 // 4 MiB
 // serverConfig is the resolved set of injected holders the server verify face runs
 // over: the request-signing KeyResolver, the ReplayStore, the hop budget, the
 // request-id source, and any application interceptors. All are injected — the SDK
-// owns no keys, no replay state, and no policy constants (reference-implementation ADR-020 §3).
+// owns no keys and no replay state (reference-implementation ADR-020 §3).
 type serverConfig struct {
 	resolver        helpers.KeyResolver
 	replay          core.ReplayStore
-	replayTTL       time.Duration
 	maxSignatures   int
 	maxSignatureAge time.Duration
-	allowNoReplay   bool
-	validation      foraconnect.Validation
 	requestID       core.RequestIDFunc
 	extra           []connectrpc.Interceptor
-	handlerOpts     []connectrpc.HandlerOption
-	verifyGate      func(*http.Request) bool
+	requestKeys     RequestKeyResolver
+	emitUnpopulated bool
 	onReject        func(*http.Request, error)
 	maxRequestBytes int64
 }
@@ -104,34 +94,22 @@ func WithKeyResolver(r helpers.KeyResolver) ServerOption {
 }
 
 // WithReplayStore injects the nonce-dedup store the verify face calls as part of
-// fail-closed verification. The SDK orchestrates the check; the app owns the store
-// and its persistence. Omitting it disables the replay check (verify-only).
+// fail-closed verification. It is REQUIRED: every handler constructor panics
+// without one. The SDK orchestrates the check and tells the store how long to keep
+// each nonce, until its signature expires; the app owns the store and its
+// persistence. A deployment with no shared state supplies an in-memory store per
+// instance.
 func WithReplayStore(s core.ReplayStore) ServerOption {
 	return func(c *serverConfig) { c.replay = s }
 }
 
-// WithReplayTTL overrides the nonce-retention window passed to the store's
-// SeenOrAdd (default 5 minutes).
-func WithReplayTTL(ttl time.Duration) ServerOption {
-	return func(c *serverConfig) { c.replayTTL = ttl }
-}
-
-// WithMaxSignatureAge clamps the accepted signature lifetime (expires − created).
-// It bounds the replay window even when no ReplayStore is wired: without it a
-// signer can set a far-future expires and replay the same bytes until then. 0
-// (default) is unbounded; a terminal Exchange sets it to its replay-window target
-// (minutes). A longer-lived signature is rejected as a verify-gate failure.
+// WithMaxSignatureAge tightens the accepted signature lifetime (expires − created).
+// It can only lower helpers.MaxAcceptedSignatureLifetime: 0 (the default), a
+// negative value and a value above that ceiling all mean the ceiling. A terminal
+// Exchange sets it to its replay-window target (minutes). A longer-lived signature
+// is rejected as a verify failure.
 func WithMaxSignatureAge(d time.Duration) ServerOption {
 	return func(c *serverConfig) { c.maxSignatureAge = d }
-}
-
-// WithoutReplayStore is the explicit acknowledgement that this server face runs
-// with no replay protection (e.g. a stateless edge that relies only on the
-// MaxSignatureAge window). It silences the construction-time warning that a
-// server handler otherwise emits when no ReplayStore is injected, so an
-// ACCIDENTAL omission stays loud while a DELIBERATE one is quiet.
-func WithoutReplayStore() ServerOption {
-	return func(c *serverConfig) { c.allowNoReplay = true }
 }
 
 // WithMaxSignatures injects the hop budget — the maximum number of RFC 9421
@@ -141,7 +119,8 @@ func WithoutReplayStore() ServerOption {
 // checked, with CodeResourceExhausted (HTTP 429) and no typed reason, as the
 // WellKnownManifest.max_intermediary_hops comment specifies. It is an INJECTED
 // value, never an SDK constant: the hop LIMIT is app policy, only the
-// reject-reason→connect.Code mapping is SDK mechanics. 0 means unbounded.
+// reject-reason→connect.Code mapping is SDK mechanics. 0 or a negative value, the
+// default, means helpers.DefaultMaxSignatures: the count is never unbounded.
 func WithMaxSignatures(n int) ServerOption {
 	return func(c *serverConfig) { c.maxSignatures = n }
 }
@@ -160,24 +139,6 @@ func WithMaxRequestBytes(n int64) ServerOption {
 	return func(c *serverConfig) { c.maxRequestBytes = n }
 }
 
-// WithValidation sets protovalidate strictness for the server face. The default is
-// ValidationOff; a server opts into bidirectional wire-shape enforcement (requests
-// + responses + error details) with WithValidation(connect.ValidationStrict). The
-// Validation enum is shared with the client (sdk/go/connect) so both faces select
-// strictness with one type.
-//
-// What Off means on a SERVER is worth stating plainly, because it is not symmetric
-// with the client: the contract's own boundary rules do not run. Everything the
-// protocol describes as refused before the handler — the field and message rules
-// protovalidate carries, and the caps a rejection reason was retired against —
-// simply is not checked, and the handler implementation sees the request whatever
-// shape it arrived in. ValidationOff is also the enum's ZERO VALUE, so a mount that
-// never names this option and one that explicitly opts out are the same request.
-// A deployment that wants the wire tier passes ValidationStrict on every mount.
-func WithValidation(v foraconnect.Validation) ServerOption {
-	return func(c *serverConfig) { c.validation = v }
-}
-
 // WithRequestIDFunc overrides the server request-id source stamped outermost on
 // every response (including the reject path).
 func WithRequestIDFunc(fn core.RequestIDFunc) ServerOption {
@@ -185,38 +146,28 @@ func WithRequestIDFunc(fn core.RequestIDFunc) ServerOption {
 }
 
 // WithInterceptors appends application interceptors (tracing, metrics) to the
-// generated handler's interceptor stack, inside the SDK validate / error-detail
-// interceptors.
+// generated handler's interceptor stack, OUTSIDE the SDK validate interceptor:
+// what an interceptor does to a request is validated before the handler sees it.
 func WithInterceptors(is ...connectrpc.Interceptor) ServerOption {
 	return func(c *serverConfig) { c.extra = append(c.extra, is...) }
 }
 
-// WithHandlerOptions appends raw connect handler options (e.g. a custom codec
-// via connectrpc.WithCodec) to the generated handler. Interceptors belong in
-// WithInterceptors; this is the escape hatch for the remaining handler-level
-// knobs the SDK does not model.
-func WithHandlerOptions(opts ...connectrpc.HandlerOption) ServerOption {
-	return func(c *serverConfig) { c.handlerOpts = append(c.handlerOpts, opts...) }
+// RequestKeyResolver chooses, for one request, where the keys that verify its
+// signatures come from. r and body are copies of the request as it arrived,
+// unverified: use them to choose, and trust nothing in them. A nil answer is no key
+// source, so the request is refused.
+type RequestKeyResolver func(r *http.Request, body []byte) helpers.KeyResolver
+
+// WithRequestKeyResolver resolves the key source per request, in place of
+// WithKeyResolver, for a service whose keys depend on what the request says: an
+// Exchange that reads a contributor's key set off the catalog entries a push
+// names. Every /fora. request is still verified; the application chooses only
+// where the key comes from, and cannot admit a request.
+func WithRequestKeyResolver(fn RequestKeyResolver) ServerOption {
+	return func(c *serverConfig) { c.requestKeys = fn }
 }
 
-// WithVerifyGate overrides which requests the seam verifies. The DEFAULT gates
-// every /fora. procedure unconditionally (fail-closed). A service whose
-// handlers own the typed Unauthenticated fault for UNSIGNED requests narrows
-// the gate to signature-presenting requests only:
-//
-//	WithVerifyGate(func(r *http.Request) bool {
-//		return r.Header.Get("Signature-Input") != ""
-//	})
-//
-// A request the gate declines is NOT rejected — it flows to the origin handler
-// unverified (helpers.FromContext returns nil there), so the handler decides.
-// The gate composes with the /fora. procedure check; it cannot widen the seam
-// to non-procedure paths.
-func WithVerifyGate(gate func(*http.Request) bool) ServerOption {
-	return func(c *serverConfig) { c.verifyGate = gate }
-}
-
-// WithOnReject injects an observer the verify gate calls when it REJECTS a
+// WithOnReject injects an observer the verify face calls when it REJECTS a
 // request, before the rejection response is written. It receives the request
 // and the rejection error so a consumer can audit-log the outcome, classifying
 // it via errors.Is against the exported sentinels (ErrTooManyHops → hop budget,
@@ -229,24 +180,19 @@ func WithOnReject(fn func(*http.Request, error)) ServerOption {
 	return func(c *serverConfig) { c.onReject = fn }
 }
 
+// resolveServerConfig applies opts. It panics without a replay store: a verifier
+// that accepts a signature a second time is not a state the SDK builds, and the
+// SDK owns no store of its own to fall back to.
 func resolveServerConfig(opts []ServerOption) serverConfig {
 	cfg := serverConfig{}
 	for _, o := range opts {
 		o(&cfg)
 	}
-	if cfg.replayTTL <= 0 {
-		cfg.replayTTL = replayTTL
+	if cfg.replay == nil {
+		panic("connectserver: a ReplayStore is required (WithReplayStore)")
 	}
 	if cfg.maxRequestBytes <= 0 {
 		cfg.maxRequestBytes = DefaultMaxRequestBytes
-	}
-	// A server face with no replay store silently accepts a replayed signature
-	// within its window. That is a legitimate stateless-edge choice, but a
-	// FORGOTTEN WithReplayStore is a security hole, so make an unacknowledged
-	// omission loud (opt out deliberately with WithoutReplayStore).
-	if cfg.replay == nil && !cfg.allowNoReplay {
-		slog.Warn("connectserver: no ReplayStore injected — replay protection is OFF; " +
-			"inject WithReplayStore, or acknowledge with WithoutReplayStore to silence this")
 	}
 	return cfg
 }

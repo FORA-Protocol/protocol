@@ -43,7 +43,7 @@ type Client struct {
 
 // resolvedConfig applies opts over the defaults every client shares.
 func resolvedConfig(opts ...ClientOption) clientConfig {
-	cfg := clientConfig{httpClient: &http.Client{}, mode: core.Strict}
+	cfg := clientConfig{httpClient: &http.Client{}}
 	for _, o := range opts {
 		o(&cfg)
 	}
@@ -56,7 +56,7 @@ func resolvedConfig(opts ...ClientOption) clientConfig {
 // a hostile or misconfigured peer can decompress an unbounded body into the
 // caller's memory. A FORA response for a realistic batch is small; the bound is
 // what stops a peer — including one an offer named — spending the caller's memory
-// on its behalf. Override it per client with WithClientOptions.
+// on its behalf. No option raises or removes it.
 const DefaultMaxRPCReadBytes = 1 << 20 // 1 MiB
 
 // plumbing assembles what every client face is built from: the signing HTTP
@@ -66,15 +66,15 @@ const DefaultMaxRPCReadBytes = 1 << 20 // 1 MiB
 func plumbing(cfg clientConfig) (*http.Client, []connectrpc.ClientOption, core.Verifier) {
 	return signedHTTPClient(cfg, cfg.homeTransport()),
 		rpcOptions(cfg),
-		core.NewVerifier(cfg.mode, cfg.resolveOfferResolver(), time.Now)
+		core.NewVerifier(cfg.resolveOfferResolver(), time.Now)
 }
 
 // NewClient builds a Client against baseURL — the agent's HOME Exchange, the one
 // its account lives on. The sign face is composed onto the HTTP client's
 // transport BEFORE the Connect client is built (Content-Digest needs the
-// marshaled body bytes), then the cross-cutting interceptors are wired in the
-// ADR order: sign(RoundTripper) · request-id · validate · (app extras). Offer
-// verification is Strict by default.
+// marshaled body bytes), then the cross-cutting interceptors are wired outermost
+// first: request-id · (app extras) · validate, with sign as the RoundTripper under
+// them. Every offer is verified and every message validated.
 //
 // Discovery and purchase go to baseURL. A usage report or a dispute does NOT:
 // those reach the Exchange that issued the offer, resolved per call from that
@@ -168,34 +168,36 @@ func offerDerivedClient(cfg clientConfig, base http.RoundTripper) *http.Client {
 }
 
 // rpcOptions assembles the Connect options of a client leg. Sign is NOT among the
-// interceptors — it is the RoundTripper. The caller's options come last so an
-// application can tighten (or widen) a default the SDK chose.
+// interceptors — it is the RoundTripper.
 func rpcOptions(cfg clientConfig) []connectrpc.ClientOption {
-	return append([]connectrpc.ClientOption{
+	return []connectrpc.ClientOption{
 		connectrpc.WithInterceptors(interceptorStack(cfg)...),
 		connectrpc.WithReadMaxBytes(DefaultMaxRPCReadBytes),
-	}, cfg.connectOpts...)
+	}
 }
 
-// interceptorStack is the cross-cutting stack every client is built with (request-id ·
-// validate · app extras). The validate interceptor is left out if the shared
-// validator fails to build.
+// interceptorStack is the cross-cutting stack every client is built with, outermost
+// first: answer · request-id · app extras · strict · validate. Validate is INNERMOST,
+// so it checks the request as it will be signed, after anything an application
+// interceptor did to it, and strict decoding sits with it for the answer.
 //
 // answerInterceptor is OUTERMOST so it observes the failure every inner layer
-// produced; strictInterceptor sits inside it, so a refused OK answer is never
-// mistaken for one the peer refused.
+// produced.
+//
+// It panics when the shared validator cannot be built, as the server face does: the
+// validator comes from the descriptor compiled into the binary, so a failure is a
+// broken build, and a client that sent unvalidated messages instead would be wrong.
 func interceptorStack(cfg clientConfig) []connectrpc.Interceptor {
 	out := []connectrpc.Interceptor{answerInterceptor, newRequestIDInterceptor(cfg.requestID)}
+	out = append(out, cfg.extra...)
 	if cfg.strictDecoding {
 		out = append(out, strictInterceptor)
 	}
-	if cfg.validation == ValidationStrict {
-		if v, err := NewValidateInterceptor(); err == nil {
-			out = append(out, v)
-		}
+	v, err := NewValidateInterceptor()
+	if err != nil {
+		panic("connect: the validator could not be built: " + err.Error())
 	}
-	out = append(out, cfg.extra...)
-	return out
+	return append(out, localValidation(v))
 }
 
 // Discover issues DiscoverResources and returns one group per requested URI,

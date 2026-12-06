@@ -45,9 +45,9 @@
 // The SERVER binding is a SEPARATE package, sdk/go/connectserver
 // (NewExchangeServiceHandler + the verify http-seam + AsConnectError / reject→code).
 // Splitting client and server into two packages lets each expose BARE, symmetric
-// option names — both have their own WithKeyResolver, WithValidation,
-// WithRequestIDFunc, WithInterceptors — with no cross-face collision. connectserver
-// imports this package for the shared Validation enum and NewValidateInterceptor;
+// option names — both have their own WithKeyResolver, WithRequestIDFunc,
+// WithInterceptors — with no cross-face collision. connectserver
+// imports this package for NewValidateInterceptor;
 // the edge is one-directional (connectserver → connect → core), no cycle.
 //
 // # Import name clash (consumers: alias one)

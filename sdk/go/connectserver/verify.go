@@ -2,10 +2,13 @@ package connectserver
 
 import (
 	"bytes"
+	"context"
+	"crypto/ed25519"
 	"errors"
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/httpbody"
@@ -23,18 +26,13 @@ var ErrReplayed = errors.New("connectserver: request replayed within window")
 // the HTTP seam because RFC 9421 verification is over the EXACT request body bytes,
 // which a connect interceptor never sees (it holds the decoded proto message). It
 // buffers the body, runs helpers.VerifyMultisigRequestResolved with the injected
-// KeyResolver (single-sig is the N=1 case), then orchestrates the replay check over
-// the injected ReplayStore. A rejected request never reaches next — the origin
-// handler's side effects are absent on the negative path (fail-closed).
+// key source (single-sig is the N=1 case), then orchestrates the replay check over
+// the injected ReplayStore. Every /fora. procedure is verified; no option narrows
+// that. A rejected request never reaches next — the origin handler's side effects
+// are absent on the negative path (fail-closed).
 func verifyMiddleware(cfg serverConfig, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !isForaProcedure(r) || (cfg.verifyGate != nil && !cfg.verifyGate(r)) {
-			// The default gates every /fora. procedure (fail-closed). An injected
-			// WithVerifyGate can narrow the seam — e.g. to signature-presenting
-			// requests only, for a service whose handlers own the typed
-			// Unauthenticated fault for unsigned callers. A declined request
-			// flows to the origin handler UNVERIFIED (helpers.FromContext is nil
-			// there); the gate never widens the seam past /fora. procedures.
+		if !isForaProcedure(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -81,32 +79,60 @@ func (cfg serverConfig) reject(w http.ResponseWriter, r *http.Request, err error
 // request rejected part-way never burns its other signatures' nonces.
 func (cfg serverConfig) verify(r *http.Request, body []byte) ([]helpers.VerifiedRequest, error) {
 	opts := helpers.VerifyOptions{MaxSignatures: cfg.maxSignatures, MaxSignatureAge: cfg.maxSignatureAge}
-	sigs, err := helpers.VerifyMultisigRequestResolved(r.Context(), r, body, cfg.resolver, opts)
+	sigs, err := helpers.VerifyMultisigRequestResolved(r.Context(), r, body, cfg.keysFor(r, body), opts)
 	if err != nil {
 		return nil, err
 	}
-	if cfg.replay == nil || len(sigs) == 0 {
-		return sigs, nil
-	}
-	if err := refuseSeen(sigs, func(nonce string) (bool, error) {
-		return cfg.replay.Seen(r.Context(), nonce)
+	if err := refuseSeen(sigs, func(v *helpers.VerifiedRequest) (bool, error) {
+		return cfg.replay.Seen(r.Context(), replayNonce(v))
 	}); err != nil {
 		return nil, err
 	}
 	// A duplicate this phase finds raced in between the two.
-	if err := refuseSeen(sigs, func(nonce string) (bool, error) {
-		return cfg.replay.SeenOrAdd(r.Context(), nonce, cfg.replayTTL)
+	if err := refuseSeen(sigs, func(v *helpers.VerifiedRequest) (bool, error) {
+		return cfg.replay.SeenOrAdd(r.Context(), replayNonce(v), replayTTL(v.Expires, time.Now()))
 	}); err != nil {
 		return nil, err
 	}
 	return sigs, nil
 }
 
-// refuseSeen asks seen about each signature's nonce and refuses the first one it
-// reports as already recorded.
-func refuseSeen(sigs []helpers.VerifiedRequest, seen func(nonce string) (bool, error)) error {
+// keysFor is the key source of one request: WithRequestKeyResolver's choice, which
+// sees copies of the request and body so that choosing changes neither, or else
+// WithKeyResolver's. With neither, or a nil choice, every keyid is unknown.
+func (cfg serverConfig) keysFor(r *http.Request, body []byte) helpers.KeyResolver {
+	keys := cfg.resolver
+	if cfg.requestKeys != nil {
+		seen := bytes.Clone(body)
+		handed := r.Clone(r.Context())
+		handed.Body = io.NopCloser(bytes.NewReader(seen))
+		keys = cfg.requestKeys(handed, seen)
+	}
+	if keys == nil {
+		return noKeys{}
+	}
+	return keys
+}
+
+// noKeys resolves nothing.
+type noKeys struct{}
+
+func (noKeys) Resolve(context.Context, string) (ed25519.PublicKey, error) {
+	return nil, helpers.ErrUnknownKey
+}
+
+// replayTTL is how long a store keeps the nonce of a signature expiring at expires:
+// until the last second the verifier accepts it has passed (expiry is inclusive to
+// the second), and at least one second.
+func replayTTL(expires int64, now time.Time) time.Duration {
+	return time.Duration(max(1, expires-now.Unix()+1)) * time.Second
+}
+
+// refuseSeen asks seen about each signature and refuses the first one it reports as
+// already recorded.
+func refuseSeen(sigs []helpers.VerifiedRequest, seen func(*helpers.VerifiedRequest) (bool, error)) error {
 	for i := range sigs {
-		replayed, err := seen(replayNonce(&sigs[i]))
+		replayed, err := seen(&sigs[i])
 		if err != nil {
 			return err
 		}
