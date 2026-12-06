@@ -1,5 +1,5 @@
-"""The SSRF environment a test runs under: the proxy variables, and the system resolver's
-answer, as a test chooses it."""
+"""The SSRF environment a test runs under: the system resolver's answer, as a test
+chooses it."""
 
 from __future__ import annotations
 
@@ -8,19 +8,6 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import pytest
-
-#: The proxy variables httpx reads through ``urllib.request.getproxies`` for a client
-#: built with its default ``trust_env=True`` and no transport of its own. No client the
-#: SDK builds reads them. ``test_proxy_env_does_not_tunnel_past_guard`` sets each of them
-#: to show the guarded clients take no proxy from them.
-SSRF_ENV = (
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "http_proxy",
-    "https_proxy",
-    "all_proxy",
-)
 
 _REAL_GETADDRINFO = socket.getaddrinfo
 

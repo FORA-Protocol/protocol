@@ -52,13 +52,6 @@ class FixedEndpoint:
         return self._endpoint
 
 
-class ApiSubdomain:
-    """An endpoint resolver that answers ``https://api.<host>``."""
-
-    def resolve_endpoint(self, host: str) -> str:
-        return f"https://api.{host}"
-
-
 class FixedRequirements:
     """A requirements reader that answers ``reqs``, or raises it, and counts its calls.
 
