@@ -14,21 +14,28 @@
 // fails when a connection reaches its proxy listener (harness/peernet-proxy.ts).
 //
 // A name that resolves to a reserved address is a name of the run's hosts file
-// (RESERVED_NAMES in the harness), and a name it does not hold does not resolve.
+// (RESERVED_NAMES in the harness). A name that answers with a corpus row, with no address or
+// not at all is one the run's DNS server answers (harness/dns.ts).
 
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { createGuardedFetch, guardedFetchFor, guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
-import { createWBAKeyResolver } from "../resolvers/index.ts";
+import { blockedAddress, createWBAKeyResolver, ssrfGuard } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { rejection } from "./harness/client.ts";
-import { expectReservedRefusal, RESERVED_ROWS, urlHost } from "./harness/corpus.ts";
-import { RESERVED_NAMES } from "./harness/peer-material.ts";
+import { expectReservedRefusal, RESERVED_ROWS, refusalOutcome, urlHost } from "./harness/corpus.ts";
+import { dnsName, NO_ADDRESS, NO_ANSWER, timesAsked } from "./harness/dns.ts";
+import { RESERVED_NAMES, resolvesTo } from "./harness/peer-material.ts";
 import { expect, test } from "./harness/test.ts";
 
 /** What a GET of `url` through `fetchFn`, with a short deadline, rejects with, or undefined
  * when it answers (the harness's `rejection`). */
 function refusalOf(fetchFn: ReturnType<typeof createGuardedFetch>, url: string): Promise<unknown> {
 	return rejection(fetchFn(url, { signal: AbortSignal.timeout(2000) }));
+}
+
+/** `address` in one spelling, as a URL's host writes it, so two spellings compare equal. */
+function canonical(address: string): string {
+	return new URL(`https://${urlHost(address)}/`).hostname;
 }
 
 /** The port a fixture's URL names. */
@@ -89,18 +96,52 @@ for (const { label, host, address } of RESERVED_NAMES) {
 	});
 }
 
-// The address check refuses a name the same way whatever its answer: a reserved address or
-// no answer at all. One token and one message, so the refusal tells a caller nothing about the
-// name's DNS.
-test("refuses a name with one token and one message for a reserved and for no answer", async ({ blocked }) => {
-	const reserved = RESERVED_NAMES[0]?.host ?? "";
-	const names = [reserved, "unresolvable.fora.test"];
-	const refusals: unknown[] = [];
-	for (const name of names) {
-		refusals.push(await refusalOf(createGuardedFetch(), `https://${name}:${portOf(blocked.url)}/`));
+// Every reserved row a DNS record can hold is refused with its row's token when the resolver
+// answers a name with it. Only the address check can refuse: the name forms a URL, and the
+// check sees what the resolver answers. Mirrors Python's
+// test_every_reserved_row_as_a_resolver_answer_is_refused.
+test("refuses every reserved row as a resolver's answer, without a connection", async ({ blocked }) => {
+	const answerable = RESERVED_ROWS.filter((row) => !row.addr.includes("%"));
+	expect(answerable.length, "the corpus has no row a DNS record holds").toBeGreaterThan(0);
+	const fetchFn = createGuardedFetch();
+	for (const row of answerable) {
+		const resolved = await resolvesTo(dnsName(row.addr));
+		expect(resolved.map(canonical), row.name).toEqual([canonical(row.addr)]);
+		const name = dnsName(row.addr);
+		const outcome = await refusalOf(fetchFn, `https://${name}:${portOf(blocked.url)}/`);
+		expect(refusalOutcome(outcome), `${row.name} (${row.addr})`).toBe(row.outcome);
+		expect(await timesAsked(name), `the guard asks for ${row.name}'s name once`).toBe(1);
 	}
-	for (const [i, refusal] of refusals.entries()) {
-		expect(refusalReason(refusal), String(names[i])).toBe("address_refused");
-		expect(String(refusal), String(names[i])).toBe(`SsrfBlockedError: refusing to dial "${names[i]}" (SSRF guard)`);
+});
+
+// A DNS record holds no zone, and the platform resolver reads no zoned address from its hosts
+// file, so no name is answered with a zoned row. The resolver gives a zoned literal back as
+// written, and a URL cannot carry one, so the row reaches the address check through the
+// guard's connector, which a caller dials through with its own undici Agent.
+test("refuses every zoned row at the guard's connector, as written", async () => {
+	const zoned = RESERVED_ROWS.filter((row) => row.addr.includes("%"));
+	expect(zoned.length, "the corpus has no zoned row").toBeGreaterThan(0);
+	const connect = ssrfGuard();
+	for (const row of zoned) {
+		expect(await resolvesTo(row.addr), row.name).toEqual([row.addr]);
+		const refusal = await new Promise<unknown>((settled) => {
+			connect({ hostname: row.addr, protocol: "https:", port: "443" }, (...answer) => settled(answer[0]));
+		});
+		expect(refusalOutcome(refusal), `${row.name} (${row.addr})`).toBe(row.outcome);
+		expect(blockedAddress(row.addr), row.name).toBe(true);
+	}
+});
+
+// The address check refuses a name the same way whatever its answer: a reserved address, an
+// answer with no address, or no answer at all. One token and one message but for the name, so
+// the refusal tells a caller nothing about the name's DNS. The reserved answer is the blocked
+// target's own address, so a check that let it through would reach it.
+test("refuses a name with one token and one message for a reserved, an empty and no answer", async ({ blocked }) => {
+	for (const answer of ["127.0.0.1", NO_ADDRESS, NO_ANSWER]) {
+		const name = dnsName(answer);
+		const refusal = await refusalOf(createGuardedFetch(), `https://${name}:${portOf(blocked.url)}/`);
+		expect(await timesAsked(name), answer).toBe(1);
+		expect(refusalReason(refusal), answer).toBe("address_refused");
+		expect(String(refusal), answer).toBe(`SsrfBlockedError: refusing to dial "${name}" (SSRF guard)`);
 	}
 });

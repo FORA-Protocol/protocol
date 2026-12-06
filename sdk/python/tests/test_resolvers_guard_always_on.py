@@ -22,13 +22,15 @@ them and still refuses a reserved address and a plaintext URL by their tokens.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 from harness.corpus import REDIRECT_CAP, RESERVED_ROWS, refusal_outcome, url_host
-from harness.ssrf_env import NO_ADDRESS, NO_ANSWER, answer_dns
+from harness.dns import NO_ADDRESS, NO_ANSWER, dns_name, times_asked
+from harness.peers import resolves_to
 from harness.trust_legs import FACTORIES, GETS, closing
 
 from fora_sdk.resolvers import SsrfError, ssrf_guard
@@ -37,7 +39,6 @@ if TYPE_CHECKING:
     from harness.blocked import Blocked
     from harness.trust_legs import Get
 
-#: The environment variables that used to relax the guard.
 _RESERVED = [v["addr"] for v in RESERVED_ROWS]
 
 
@@ -71,55 +72,58 @@ def test_each_factory_relaxes_nothing(get: Get, blocked: Blocked) -> None:
 
 
 @pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
-def test_every_reserved_row_as_a_resolver_answer_is_refused(
-    get: Get, blocked: Blocked, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Every reserved row, the zoned ones included, is refused when the resolver answers
-    a name with it, by each factory.
+def test_every_reserved_row_as_a_resolver_answer_is_refused(get: Get, blocked: Blocked) -> None:
+    """Every reserved row a DNS record can hold is refused when the resolver answers a name
+    with it, by each factory.
 
-    The resolver answers, so only the address check can refuse: a check that let a zoned
-    address through would hand it to the dial, and the request would fail with a
-    connection error rather than the guard's refusal.
+    The resolver answers, so only the address check can refuse. The zoned rows are not
+    among them: a DNS record holds no zone, and the platform resolver reads no zoned
+    address from its hosts file, so no name is answered with one.
+    ``test_each_factory_relaxes_nothing`` sends them as URL literals, and the classifier
+    replay (``test_resolvers_wba_ssrf.py``) as the strings the corpus writes.
     """
-    # The resolver's answer carries each row exactly as the corpus writes it, the zone
-    # included, which is what the guard sees on a platform whose resolver keeps the zone.
-    names = [f"row-{i}.peer.example" for i in range(len(_RESERVED))]
-    asked = answer_dns(monkeypatch, dict(zip(names, _RESERVED, strict=True)))
-    assert any("%" in addr for addr in _RESERVED), "the corpus has no zoned row"
+    answerable = [addr for addr in _RESERVED if "%" not in addr]
+    assert 0 < len(answerable) < len(_RESERVED), "the corpus has no zoned or no other row"
 
-    for name in names:
+    for addr in answerable:
+        resolved = resolves_to(dns_name(addr))
+        assert [ipaddress.ip_address(r) for r in resolved] == [ipaddress.ip_address(addr)], addr
+        name = dns_name(addr)
         with pytest.raises(SsrfError) as caught:
             get(f"https://{name}:{_port(blocked)}/")
         _assert_refused(caught.value, "refused:address_refused")
+        assert times_asked(name) == 1, f"the guard asks for {addr}'s name once"
 
     assert blocked.connections == 0, "a refused target is never dialed"
-    assert asked == names, "each name is asked once"
 
 
 @pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
 def test_a_reserved_answer_no_address_and_no_answer_are_one_refusal(
-    get: Get, blocked: Blocked, monkeypatch: pytest.MonkeyPatch
+    get: Get, blocked: Blocked
 ) -> None:
-    """The address refusal tells nothing about the resolver's answer: one name answered
-    with a reserved address, with no address and not at all is refused with the same
-    token, the same message and no cause chained to it, so not even the chain tells which.
+    """The address refusal tells nothing about the resolver's answer: a name answered with
+    a reserved address, with no address and not at all is refused with the same token, the
+    same message but for the name, and no cause chained to it, so not even the chain tells
+    which.
 
     The reserved answer is the listener's own address, so a guard that let it through
     would dial the listener, and the connection count would say so.
     """
-    refusals: list[BaseException] = []
+    refusals: list[tuple[str, BaseException]] = []
     for answer in ("127.0.0.1", NO_ADDRESS, NO_ANSWER):
-        asked = answer_dns(monkeypatch, {"peer.example": answer})
+        name = dns_name(answer)
         with pytest.raises(SsrfError) as caught:
-            get(f"https://peer.example:{_port(blocked)}/")
-        assert asked == ["peer.example"], answer
-        refusals.append(caught.value)
+            get(f"https://{name}:{_port(blocked)}/")
+        assert times_asked(name) == 1, answer
+        refusals.append((name, caught.value))
 
     assert blocked.connections == 0, "a refused target is never dialed"
-    for exc in refusals:
+    for _, exc in refusals:
         _assert_refused(exc, "refused:address_refused")
         assert (exc.__cause__, exc.__context__) == (None, None), repr(exc)
-    assert len({(type(exc), str(exc)) for exc in refusals}) == 1, refusals
+    shapes = {(type(exc), str(exc).replace(name, "<name>")) for name, exc in refusals}
+    assert len(shapes) == 1, refusals
+    assert {message for _, message in shapes} == {'refusing to dial "<name>" (SSRF guard)'}
 
 
 @pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
