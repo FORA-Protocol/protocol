@@ -1,12 +1,6 @@
 {
   "findings": [
     {
-      "path": "cmd/protoc-gen-foravocab/main.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment e87aaea78ea92d32",
-      "count": 1
-    },
-    {
       "path": "sdk/go/connect/account.go",
       "rule": "clone",
       "message": "duplicated in sdk/go/connect/catalog.go, fragment 2132a960b189315b",
@@ -82,36 +76,6 @@
       "path": "sdk/go/core/library_adoption_guard_test.go",
       "rule": "clone",
       "message": "duplicated in sdk/go/helpers/connectrpc_free_test.go, fragment e6f63d61a0429046",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/delegation_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 6a69c125ff306bfa",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/multisig_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 4691781ad1a16d16",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/multisig_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 66878b3b388cd91a",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/regschema_rawentry_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 27d36603256c4773",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/request_acceptance_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment c924d74277487ea9",
       "count": 1
     },
     {

@@ -1,22 +1,3 @@
 {
-  "findings": [
-    {
-      "path": "cmd/protoc-gen-foravocab/main.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        761
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_delegation_chains_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        633
-      ]
-    }
-  ]
+  "findings": []
 }
