@@ -26,11 +26,11 @@ import {
 } from "../../../gen/ts/wire/schemas.ts";
 import type { Request } from "./messages.ts";
 import { type ClientOptions, call, type Resolved, resolve } from "./options.ts";
+import { EXCHANGE_SERVICE } from "./routed.ts";
 import { requireRecipient, stampVer, stringField } from "./stamp.ts";
 import { parseMessage, validateRequest } from "./transport.ts";
 
 const ADMIN_SERVICE = "fora.admin.v1.AdminService";
-const EXCHANGE_SERVICE = "fora.v1.ExchangeService";
 
 export type SetTenantFeeRateRequest = z.input<typeof SetTenantFeeRateRequestSchema>;
 export type SetTenantFeeRateResponse = z.infer<typeof SetTenantFeeRateResponseSchema>;
