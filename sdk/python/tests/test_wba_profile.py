@@ -18,12 +18,14 @@ from harness.exchange import EXCHANGE_HOST
 
 from fora_sdk import (
     MAX_SIGNATURE_LIFETIME,
+    HttpRequest,
     InvalidNonceError,
     SignatureAgentNotOriginError,
     SignatureAgentRequiredError,
     SignatureLabelError,
     SignatureLifetimeError,
     SignatureProfileError,
+    SignOptions,
     accept_signature,
     check_https_origin,
 )
@@ -90,19 +92,16 @@ def test_check_https_origin_refuses_anything_else(origin: str) -> None:
 
 
 def _sign(agent: Agent, **overrides: object) -> SignedRequest:
-    kwargs: dict[str, Any] = {
-        "method": "POST",
-        "url": _URL,
-        "body": _BODY,
-        "authorization": "",
-        "signer_seed": agent.keys.seed,
-        "keyid": agent.key_id,
+    options: dict[str, Any] = {
         "created": _CREATED,
         "expires": _CREATED + MAX_SIGNATURE_LIFETIME,
         "signature_agent": agent.directory_url,
     }
-    kwargs.update(overrides)
-    return sign_request(**kwargs)
+    options.update(overrides)
+    request = HttpRequest(method="POST", url=_URL, body=_BODY)
+    return sign_request(
+        request, signer_seed=agent.keys.seed, keyid=agent.key_id, options=SignOptions(**options)
+    )
 
 
 @pytest.mark.parametrize(
@@ -190,9 +189,10 @@ def _verify(agent: Agent, signed: SignedRequest, **overrides: str) -> VerifiedRe
         "signature_agent": signed.signature_agent,
     }
     fields.update(overrides)
-    return verify_request(
-        method="POST", url=_URL, body=_BODY, pubkey=agent.keys.public, now=_CREATED + 10, **fields
-    )
+    headers = {name.replace("_", "-"): value for name, value in fields.items() if value}
+    headers.setdefault("authorization", "")
+    request = HttpRequest(method="POST", url=_URL, body=_BODY, headers=headers)
+    return verify_request(request, pubkey=agent.keys.public, now=_CREATED + 10)
 
 
 def test_verify_request_reports_the_directory_the_member_names(agent: Agent) -> None:

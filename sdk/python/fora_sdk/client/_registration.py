@@ -40,7 +40,7 @@ from ._planning import (
     _stamp_ver,
     decode_answer,
 )
-from .errors import CallError, CallErrorKind, malformed, not_sent
+from .errors import CallError, CallErrorFields, CallErrorKind, malformed, not_sent
 
 if TYPE_CHECKING:
     from ._call import Answer
@@ -187,11 +187,13 @@ def _apply_registration_requirements(cfg: ClientConfig, op: str, sent: dict[str,
         raise CallError(
             kind=CallErrorKind.MALFORMED,
             op=op,
-            cause=f"registration_data does not match the schema {exchange} publishes: {named}",
-            detail=registration_failure_detail(
-                _CLIENT_ERROR_DOMAIN,
-                "registration_data does not match the published data_schema",
-                RegistrationFailureReason.REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA,
-                fails,
+            fields=CallErrorFields(
+                detail=registration_failure_detail(
+                    _CLIENT_ERROR_DOMAIN,
+                    "registration_data does not match the published data_schema",
+                    RegistrationFailureReason.REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA,
+                    fails,
+                )
             ),
+            cause=f"registration_data does not match the schema {exchange} publishes: {named}",
         )

@@ -19,6 +19,7 @@ import { exportRawPublicKey, thumbprint } from "../src/thumbprint.ts";
 import { createSigningTransport, type OutboundSend } from "./signing-transport.ts";
 
 export {
+	type DirectoryResponse,
 	DirectoryResponseError,
 	type DirectoryResponseSignature,
 	type DirectoryResponseSigner,

@@ -296,15 +296,14 @@ class _AsyncGuardedBackend(_AddressCheck, AnyIOBackend):
     lacked, bringing it to parity with the Go dialer's dial-time check.
     """
 
-    # timeout is httpcore's AsyncNetworkBackend.connect_tcp override contract, not
-    # a knob of ours to redesign as asyncio.timeout — hence the ASYNC109 waiver.
+    # What follows the port is httpcore's AsyncNetworkBackend.connect_tcp contract (the
+    # timeout, the local address and the socket options), passed to it as it arrives.
     async def connect_tcp(
         self,
         host: str,
         port: int,
-        timeout: float | None = None,  # noqa: ASYNC109
-        local_address: str | None = None,
-        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
+        *args: Any,
+        **kwargs: Any,
     ) -> httpcore.AsyncNetworkStream:
         loop = asyncio.get_running_loop()
         # Bound the resolution: httpx's per-phase timeout does not cover our
@@ -320,7 +319,7 @@ class _AsyncGuardedBackend(_AddressCheck, AnyIOBackend):
         except self._UNRESOLVABLE:
             infos = []  # a name the guard cannot resolve: refused as one with no address
         pinned = self._pinned(host, infos)
-        return await super().connect_tcp(pinned, port, timeout, local_address, socket_options)
+        return await super().connect_tcp(pinned, port, *args, **kwargs)
 
 
 def async_ssrf_guard(*, verify: ssl.SSLContext | None = None) -> httpx.AsyncHTTPTransport:

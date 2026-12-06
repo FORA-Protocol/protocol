@@ -33,6 +33,7 @@ from harness.exchange import EXCHANGE_HOST
 from harness.verbs import verb_answer
 
 import fora_sdk
+from fora_sdk import WBAKeyResolverOptions
 from fora_sdk.b64 import b64url_nopad
 from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.resolvers import (
@@ -68,8 +69,8 @@ def _resolver(
     # The window ``directory_document`` chooses must contain the resolver's "now": the
     # test clock where the test gives one, otherwise the real clock on both sides.
     if clock is None:
-        return WBAKeyResolver(http=own_client(origin))
-    return WBAKeyResolver(http=own_client(origin), now=clock.now)
+        return WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin)))
+    return WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), now=clock.now))
 
 
 class _DirectoryKeys:

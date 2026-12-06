@@ -53,7 +53,7 @@ from fora_sdk.resolvers import (
     WellKnownEndpointResolver,
     create_wba_offer_directory_fetch,
 )
-from fora_sdk.signing_transport import SigningTransport
+from fora_sdk.signing_transport import SigningTransport, SigningTransportOptions
 from fora_sdk.sync import Client, ClientConfig
 from fora_sdk.thumbprint import thumbprint
 from vocab.functiontokens import AI_INPUT
@@ -81,7 +81,9 @@ def buy_and_fetch(*, exchange: str, uri: str, seed: bytes) -> bytes:
     #    before anything is sent.
     public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
     signer = SigningTransport(
-        signer_seed=seed, keyid=thumbprint(public), signature_agent=AGENT_DIRECTORY
+        SigningTransportOptions(
+            signer_seed=seed, keyid=thumbprint(public), signature_agent=AGENT_DIRECTORY
+        )
     )
 
     # 2. Where this Exchange serves its API, read from its own /.well-known/fora.json
@@ -179,7 +181,7 @@ Stateless, **no network I/O**, no secret custody, no state. It implements the
 mechanics the Go SDK defines, held to them by the shared corpora.
 
 ```python
-from fora_sdk import thumbprint, sign_request, verify_request
+from fora_sdk import HttpRequest, SignOptions, thumbprint, sign_request, verify_request
 ```
 
 **RFC 9421 request signing and verification, under the Web Bot Auth profile.**
@@ -192,15 +194,16 @@ checks a received one against a key you hold, and
 ```python
 now = int(time.time())
 signed = sign_request(
-    method="POST", url=url, body=body,
-    authorization="",                    # covered, and sent even when empty
-    signer_seed=seed, keyid=keyid,
-    created=now, expires=now + 300,      # the window, minted by the caller; 300 s at most
-    signature_agent=agent_directory,     # your key directory's https origin; required
-    nonce=nonce,                         # fresh per signature; SigningTransport mints one
+    HttpRequest(method="POST", url=url, body=body),  # authorization is read from headers=
+    signer_seed=seed, keyid=keyid,                   # no header binds the empty string
+    options=SignOptions(
+        created=now, expires=now + 300,      # the window, minted by the caller; 300 s at most
+        signature_agent=agent_directory,     # your key directory's https origin; required
+        nonce=nonce,                         # fresh per signature; SigningTransport mints one
+    ),
 )
 verdict = verify_request_server(
-    method="POST", url=url, body=body, headers=headers,
+    HttpRequest(method="POST", url=url, body=body, headers=headers),
     resolver=resolver, replay_store=replay_store, now=now,
 )
 ```
@@ -217,7 +220,7 @@ Signature: sig1=:<standard base64>:
 Signature-Agent is a structured-field Dictionary, so a party that forwards a request adds
 its own signature with `append_signature`: the next free label (`sig2`), its own member in
 the same dictionary, and the earlier signatures left untouched. The appended signature
-covers only its own request and member, unless `cover_previous=True`: then it also covers
+covers only its own request and member, unless `SignOptions(cover_previous=True)`: then it also covers
 the last earlier signature completely, which only a party forwarding the request unchanged
 may do. A verifier resolves each signature's keyid in the directory that signature's own
 member names, passing that origin to `KeyResolver.resolve(keyid, directory)`, and reports
@@ -325,7 +328,7 @@ given and is your responsibility; the protocol [changelog entry on the SSRF guar
 
 - **Key resolvers** — `WellKnownKeyResolver` (well-known JWKS, TTL-cached) and
   `WBAKeyResolver` (Web Bot Auth directory, revocation- and expiry-aware, with a
-  background poller). A key directory is fetched with no redirect, must be served as
+  background poller, configured by `WBAKeyResolverOptions`). A key directory is fetched with no redirect, must be served as
   `application/http-message-signatures-directory+json`, and only the keys that signed its
   response (`verify_directory_response`) are handed out. A directory that answers 404
   raises `DocumentNotFoundError`, and one that answers with any 3xx `RedirectRefusedError`,
@@ -394,7 +397,8 @@ another client also uses would have them overwritten. The guarded factories (`gu
 `ssrf_guard`, `async_ssrf_guard`), the four document readers, `WellKnownKeyResolver`,
 `WellKnownEndpointResolver`, `WellKnownRequirementsReader` and
 `create_wba_offer_directory_fetch` take it. `WBAKeyResolver` takes no `verify`; pass it
-`http=guarded_client(verify=context)`, the SDK's own guarded client with those roots. The
+`WBAKeyResolverOptions(http=guarded_client(verify=context))`, the SDK's own guarded client with
+those roots. The
 clients of `fora_sdk.client` and `fora_sdk.sync` take `verify=` too and apply it to every
 leg they build: the home leg, the guarded leg (the offer-derived calls and the delivery
 fetch) and the default registration-requirements reader. The
@@ -412,8 +416,8 @@ client refuses to guess:
 
 - **`signer`** — a `SigningTransport` over the agent's own key. The SDK holds one agent
   key: the one the request is signed with. Its `signature_agent` (the key directory's
-  https origin) is required, and every signature carries a fresh 64-byte nonce. Used on
-  its own, the transport also takes a `signer_source` (a `SignerSource`, which names the
+  https origin) is required, and every signature carries a fresh 64-byte nonce. It takes a
+  `SigningTransportOptions`. Used on its own, the transport also takes a `signer_source` (a `SignerSource`, which names the
   seed, keyid and directory per request, for a service signing as many identities),
   `append_only=True` (every request goes through `append_signature`, so a request already
   signed gets one more signature beside the earlier ones) and `cover_previous=True` (an
@@ -575,7 +579,7 @@ a service through the SDK and check every answer through it:
   attributable to that alone. Test support only: import it from a test or a harness.
 - **Document readers** in `fora_sdk.resolvers` read what a party publishes and check it:
   `read_manifest(domain)`, `read_wba_directory(url_or_domain)`,
-  `read_revocation_list(url)` and `read_license_document(license)`. Each fetches through
+  `read_revocation_list(url)` and `read_license_document(license_)`. Each fetches through
   the guarded client, refuses the wrong media type (`MediaTypeRefusedError`) and a body
   the strict contract refuses (`StrictViolationError`), and returns a `Document` with the
   parsed model, the URL, the bytes and the media type. The license reader verifies the
@@ -587,7 +591,7 @@ a service through the SDK and check every answer through it:
   (`DirectoryResponseUnsignedError`), judged at `now=` (unix seconds) or the wall clock.
 - **`check_strict(message_name, payload)`** applies the same strict check to any decoded
   message, raising `StrictViolationError`. A delivery-fetch proof is signed with the
-  public `sign_agent_binding` (or `SigningTransport.sign_agent_binding`).
+  public `sign_agent_binding(signer_seed=..., options=PoPOptions(...))` (or `SigningTransport.sign_agent_binding`).
 - **`parse_discovery_hint(status, headers)`** reads the `X-Content-Rules` and
   `X-FORA-Exchange` headers of an edge's 403 into a `DiscoveryHint`: each value with a
   state of `"absent"`, `"valid"` or `"malformed"`. Any other status reads as absent.

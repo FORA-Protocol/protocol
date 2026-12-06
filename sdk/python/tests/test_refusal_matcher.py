@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from fora_sdk import CallErrorFields
 from fora_sdk.client import CallError, CallErrorKind
 
 if TYPE_CHECKING:
@@ -13,7 +14,7 @@ if TYPE_CHECKING:
 
 
 def _refusal(reason: str) -> CallError:
-    return CallError(CallErrorKind.REFUSED, "discover", status=403, reason=reason)
+    return CallError(CallErrorKind.REFUSED, "discover", CallErrorFields(status=403, reason=reason))
 
 
 def test_a_refusal_for_the_named_reason_matches(refused: RefusedMatcher) -> None:

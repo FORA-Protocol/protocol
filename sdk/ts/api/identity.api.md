@@ -16,6 +16,16 @@ export function directoryDocument(keys: readonly CryptoKey[], opts?: {
 }): Promise<WBAFile>;
 
 // @public
+export interface DirectoryResponse {
+    // (undocumented)
+    authority: string;
+    // (undocumented)
+    body: Uint8Array<ArrayBuffer>;
+    // (undocumented)
+    headers: ResponseHeaders;
+}
+
+// @public
 export class DirectoryResponseError extends Error {
     constructor(reason: "digest_mismatch" | "unsigned", message: string);
     // (undocumented)
@@ -66,7 +76,7 @@ export function signDirectoryResponse(authority: string, body: Uint8Array<ArrayB
 export function signingTransportFor<R>(keyPair: CryptoKeyPair, directory: string, send: OutboundSend<R>): Promise<OutboundSend<R>>;
 
 // @public
-export function verifyDirectoryResponse(authority: string, headers: ResponseHeaders, body: Uint8Array<ArrayBuffer>, keys: readonly Uint8Array<ArrayBuffer>[], now: number, opts?: VerifyDirectoryResponseOptions): Promise<Set<string>>;
+export function verifyDirectoryResponse(input: DirectoryResponse, keys: readonly Uint8Array<ArrayBuffer>[], now: number, opts?: VerifyDirectoryResponseOptions): Promise<Set<string>>;
 
 // @public
 export interface VerifyDirectoryResponseOptions {

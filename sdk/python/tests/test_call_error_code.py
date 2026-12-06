@@ -23,6 +23,7 @@ from harness.answers import Answer
 from harness.clients import ClientFactory, discover_query
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
 
+from fora_sdk import CallErrorFields
 from fora_sdk.client import CallError, CallErrorKind
 
 if TYPE_CHECKING:
@@ -181,9 +182,7 @@ def test_the_constructor_defaults_code_to_none_and_keeps_a_given_one() -> None:
     given = CallError(
         CallErrorKind.REFUSED,
         "discover",
-        status=403,
-        reason="permission_denied",
-        code="permission_denied",
+        CallErrorFields(status=403, reason="permission_denied", code="permission_denied"),
     )
     assert given.code == "permission_denied"
     assert given.reason == "permission_denied"

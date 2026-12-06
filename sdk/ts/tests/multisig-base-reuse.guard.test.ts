@@ -22,7 +22,7 @@ import { expect, test } from "./harness/test.ts";
 
 const SRC_DIRS = ["core", "src"];
 const CANONICAL_RENDERER = "core/sign-parts.ts";
-const COMPOSERS = ["core/sign.ts", "core/verify-request.ts", "core/directory-response.ts", "src/pop.ts"];
+const COMPOSERS = ["core/sign.ts", "core/verify-signature.ts", "core/directory-response.ts", "src/pop.ts"];
 
 // The fingerprint of a signature-base renderer: the @signature-params line written as a
 // template.

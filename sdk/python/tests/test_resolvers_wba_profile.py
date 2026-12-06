@@ -11,6 +11,7 @@ each key published only in its own signer's directory.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -20,6 +21,7 @@ from harness.exchange import EXCHANGE_HOST
 from harness.origin import NO_CONTENT_TYPE, PlainOrigin, active_jwk, wba_directory
 from harness.replay import vector_headers
 
+from fora_sdk import HttpRequest, SignOptions, WBAKeyResolverOptions
 from fora_sdk.httpsig import append_signature, sign_request
 from fora_sdk.resolvers import (
     WBA_DIRECTORY_PATH,
@@ -44,7 +46,7 @@ _CREATED = int(ANCHOR.timestamp())
 
 
 def _resolver(http: Any, clock: Clock) -> WBAKeyResolver:
-    return WBAKeyResolver(http=http, now=clock.now)
+    return WBAKeyResolver(WBAKeyResolverOptions(http=http, now=clock.now))
 
 
 def test_only_keys_that_signed_the_response_are_handed_out(
@@ -86,7 +88,7 @@ def test_a_plaintext_directory_is_never_reached(
         _resolver(http, clock).resolve(key.thumbprint, plain.host)
     plaintext: dict[str, Any] = {"scheme": "http"}
     with pytest.raises(TypeError):
-        WBAKeyResolver(http=http, **plaintext)
+        WBAKeyResolverOptions(http=http, **plaintext)
 
 
 @pytest.mark.parametrize("served", ["application/jwk-set+json", "application/json", None])
@@ -135,38 +137,30 @@ def test_each_signature_resolves_in_its_own_directory(
     agent, broker = keys("profile-agent"), keys("profile-broker")
     origin.directory(wba_directory([active_jwk(agent.x)]))
     other.directory(wba_directory([active_jwk(broker.x)]))
-    common: dict[str, Any] = {
-        "method": "POST",
-        "url": _URL,
-        "body": _BODY,
-        "authorization": "",
-        "created": _CREATED,
-        "expires": _CREATED + 300,
-    }
+    request = HttpRequest(method="POST", url=_URL, body=_BODY)
     first = sign_request(
+        request,
         signer_seed=agent.seed,
         keyid=agent.thumbprint,
-        signature_agent=origin.url,
-        **common,
+        options=SignOptions(created=_CREATED, expires=_CREATED + 300, signature_agent=origin.url),
     )
     second = append_signature(
+        replace(request, headers=vector_headers(first)),
         signer_seed=broker.seed,
         keyid=broker.thumbprint,
-        signature_agent=other.url,
-        prev_signature_input=first.signature_input,
-        prev_signature=first.signature,
-        prev_signature_agent=first.signature_agent,
-        **common,
+        options=SignOptions(created=_CREATED, expires=_CREATED + 300, signature_agent=other.url),
     )
     headers = vector_headers(second)
     http = own_client(origin)
 
     def verify(signature_agent: str) -> MultisigVerdict:
         return verify_multisig_request_server(
-            method="POST",
-            url=_URL,
-            body=_BODY,
-            headers={**headers, "signature-agent": signature_agent},
+            HttpRequest(
+                method="POST",
+                url=_URL,
+                body=_BODY,
+                headers={**headers, "signature-agent": signature_agent},
+            ),
             resolver=_resolver(http, clock),
             now=_CREATED + 10,
         )
@@ -190,6 +184,6 @@ def test_a_clock_outside_the_key_validity_still_fails_closed(
     key = keys("profile-validity")
     origin.directory(wba_directory([active_jwk(key.x)]))
     clock.set(ANCHOR + 2 * HOUR)
-    r = WBAKeyResolver(http=own_client(origin), now=clock.now)
+    r = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), now=clock.now))
     with pytest.raises(KeyExpiredError):
         r.resolve(key.thumbprint, origin.url)

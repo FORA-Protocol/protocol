@@ -12,7 +12,7 @@ package core_test
 // the refusal. Python and TypeScript replay every row through their own signing
 // transport with the same injected clock. A "default" row is signed by a transport
 // built with no window option: Go injects the clock with core.WithClock, Python with
-// SigningTransport(now=...), and TypeScript moves Date.now with fake timers.
+// SigningTransportOptions(now=...), and TypeScript moves Date.now with fake timers.
 //
 // Every expected value is DERIVED by sending the request through
 // core.NewSigningTransport and reading created and expires back off the

@@ -52,6 +52,8 @@ from .wire import WBATag
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from .http_request import HttpRequest
+
 #: Resolve the raw Ed25519 public key a keyid names in the key directory at an https
 #: origin: ``(directory, keyid) -> key``, or None when unknown.
 Resolve = Callable[[str, str], bytes | None]
@@ -66,16 +68,6 @@ REQUIRED_COVERED: tuple[str, ...] = ("@method", "@target-uri", "content-digest",
 
 _ENTITLEMENT = "x-entitlement-token"
 _ED25519_PUBLIC_KEY_BYTES = 32
-
-
-@dataclass(frozen=True)
-class Request:
-    """The request being verified: the request line, the exact body, the headers."""
-
-    method: str
-    url: str
-    body: bytes
-    headers: Mapping[str, str]
 
 
 @dataclass(frozen=True)
@@ -106,7 +98,7 @@ class VerifiedSignature:
 
 
 def verify_first(
-    req: Request, resolve: Resolve, *, now: int, max_signature_age: int = 0
+    req: HttpRequest, resolve: Resolve, *, now: int, max_signature_age: int = 0
 ) -> VerifiedSignature:
     """Verify the FIRST signature in header order: the whole request for one signer.
     The others still count toward the legacy-form rule."""
@@ -116,7 +108,7 @@ def verify_first(
 
 
 def verify_all(
-    req: Request,
+    req: HttpRequest,
     resolve: Resolve,
     *,
     now: int,
@@ -135,7 +127,7 @@ def verify_all(
 
 
 def verify_signature(
-    req: Request, p: SigParams, sig_map: dict[str, bytes], sig_count: int, checks: Checks
+    req: HttpRequest, p: SigParams, sig_map: dict[str, bytes], sig_count: int, checks: Checks
 ) -> VerifiedSignature:
     """The full per-signature chain. ``sig_count`` is the number of signatures on the
     request: the legacy String form of Signature-Agent is accepted only when it is one."""
@@ -211,7 +203,7 @@ def _enforce_window(p: SigParams, now: int, max_age: int) -> None:
         raise SignatureCheckError("lifetime_too_long", f"window={p.expires - p.created}s")
 
 
-def _verify_content_digest(req: Request, p: SigParams) -> None:
+def _verify_content_digest(req: HttpRequest, p: SigParams) -> None:
     if not any(component_name(c).lower() == "content-digest" for c in p.covered):
         return
     raw = joined_header(req.headers, "content-digest")

@@ -15,9 +15,10 @@ import pytest
 from harness.exchange import EXCHANGE_HOST
 from harness.replay import RecordingResolver
 
+from fora_sdk import HttpRequest, SigningTransportOptions, SignOptions
 from fora_sdk.httpsig import sign_request
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
-from fora_sdk.signing_transport import OutboundRequest, SigningTransport
+from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.wba import SignatureAgentNotOriginError, SignatureLifetimeError
 from fora_sdk.window import monotonic_window
 
@@ -36,10 +37,7 @@ _BROKER_DIR = "https://broker.example"
 def _verify(headers: dict[str, str], *published: tuple[str, KeyPair]) -> MultisigVerdict:
     """The peer's verdict, its keys each found only in the directory that publishes it."""
     return verify_multisig_request_server(
-        method="POST",
-        url=_URL,
-        body=_BODY,
-        headers=headers,
+        HttpRequest(method="POST", url=_URL, body=_BODY, headers=headers),
         resolver=RecordingResolver({(d, key.thumbprint): key.public for d, key in published}),
         now=_CREATED + 10,
     )
@@ -77,13 +75,15 @@ def _send(transport: SigningTransport, headers: dict[str, str] | None = None) ->
 
 
 def test_a_signer_source_names_the_signer_per_request(agent: Agent) -> None:
-    asked: list[OutboundRequest] = []
+    asked: list[HttpRequest] = []
 
-    def source(request: OutboundRequest) -> tuple[bytes, str, str]:
+    def source(request: HttpRequest) -> tuple[bytes, str, str]:
         asked.append(request)
         return agent.keys.seed, agent.keys.thumbprint, agent.directory_url
 
-    transport = SigningTransport(signer_source=source, window=lambda: (_CREATED, _EXPIRES))
+    transport = SigningTransport(
+        SigningTransportOptions(signer_source=source, window=lambda: (_CREATED, _EXPIRES))
+    )
     first, second = _send(transport), _send(transport)
 
     # Two identical requests in the same second: a fresh nonce each, distinct signatures,
@@ -97,16 +97,18 @@ def test_a_signer_source_names_the_signer_per_request(agent: Agent) -> None:
 
 
 def test_a_failing_signer_source_signs_nothing() -> None:
-    def source(_request: OutboundRequest) -> tuple[bytes, str, str]:
+    def source(_request: HttpRequest) -> tuple[bytes, str, str]:
         raise LookupError("no identity for this caller")
 
-    transport = SigningTransport(signer_source=source)
+    transport = SigningTransport(SigningTransportOptions(signer_source=source))
     with pytest.raises(LookupError):
         _send(transport)
 
 
 def test_a_signer_source_naming_no_origin_signs_nothing(agent: Agent) -> None:
-    transport = SigningTransport(signer_source=lambda _r: (agent.keys.seed, "k", "agent.example"))
+    transport = SigningTransport(
+        SigningTransportOptions(signer_source=lambda _r: (agent.keys.seed, "k", "agent.example"))
+    )
     with pytest.raises(SignatureAgentNotOriginError):
         _send(transport)
 
@@ -126,16 +128,12 @@ def test_append_only_signs_a_fresh_request_as_sig1(agent: Agent) -> None:
     headers = _send(transport)
     keyid = agent.keys.thumbprint
     fresh = sign_request(
-        method="POST",
-        url=_URL,
-        body=_BODY,
-        authorization="",
+        HttpRequest(method="POST", url=_URL, body=_BODY),
         signer_seed=agent.keys.seed,
         keyid=keyid,
-        created=_CREATED,
-        expires=_EXPIRES,
-        signature_agent=agent.directory_url,
-        nonce=nonce,
+        options=SignOptions(
+            created=_CREATED, expires=_EXPIRES, signature_agent=agent.directory_url, nonce=nonce
+        ),
     )
     assert headers["signature-input"] == fresh.signature_input
     assert headers["signature-agent"] == fresh.signature_agent

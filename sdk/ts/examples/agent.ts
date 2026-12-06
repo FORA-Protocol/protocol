@@ -26,22 +26,23 @@ import {
 	createWBAOfferDirectoryFetch,
 	createWellKnownEndpointResolver,
 } from "@fora-protocol/sdk/resolvers";
+
 // fora:/example imports
 
 /**
- * buy fetches one URL through the four shipped verbs and reports what it used.
+ * agentClient builds the client an agent calls the verbs on.
  *
  * The identity arguments are what a real agent holds. They are parameters rather than
  * globals because the SDK takes every one of them as an injected seam: the private key
  * is a non-extractable CryptoKey whose bytes never enter the SDK.
  */
-export async function buy(
+function agentClient(
 	baseURL: string,
 	privKey: CryptoKey,
 	keyid: string,
 	agentPublicKey: CryptoKey,
 	requester: Record<string, unknown>,
-): Promise<void> {
+) {
 	// fora:example client
 	// Offer-signing keys come from the issuing Exchange's Web Bot Auth directory --
 	// the only place they are published. The directory fetch is SSRF-guarded by
@@ -66,6 +67,12 @@ export async function buy(
 		signatureAgent: "https://agent.example",
 	});
 	// fora:/example client
+	return client;
+}
+
+/** buy fetches one URL through the four shipped verbs and reports what it used. */
+export async function buy(...identity: Parameters<typeof agentClient>): Promise<void> {
+	const client = agentClient(...identity);
 
 	// fora:example discover
 	// 1. Discover. Offers arrive already sorted into verified and rejected, and a

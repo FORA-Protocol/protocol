@@ -20,6 +20,7 @@ from ._strict_envelope import check_strict_envelope
 from .errors import (
     NOT_CANONICAL_WIRE_NAMING,
     CallError,
+    CallErrorFields,
     CallErrorKind,
     connect_code_from_status,
     kind_of_connect_code,
@@ -109,9 +110,8 @@ def _refuse_redirect(op: str, status: int, headers: Mapping[str, str] | None = N
         raise CallError(
             CallErrorKind.UNREACHABLE,
             op,
-            status=status,
+            CallErrorFields(status=status, headers=headers),
             cause="peer answered with a redirect, which this client does not follow",
-            headers=headers,
         )
 
 
@@ -160,7 +160,10 @@ def _schema_failure(op: str, exc: ValidationError, summary: str) -> CallError:
     """
     if any(err.get("type") == JSON_NAME_ALIAS_ERROR for err in exc.errors()):
         return CallError(
-            CallErrorKind.MALFORMED, op, reason=NOT_CANONICAL_WIRE_NAMING, cause=str(exc)
+            CallErrorKind.MALFORMED,
+            op,
+            CallErrorFields(reason=NOT_CANONICAL_WIRE_NAMING),
+            cause=str(exc),
         )
     return malformed(op, summary)
 
@@ -179,9 +182,8 @@ def _parse_json(op: str, status: int, body: str, headers: Mapping[str, str] | No
         raise CallError(
             CallErrorKind.MALFORMED,
             op,
-            status=status,
+            CallErrorFields(status=status, headers=headers),
             cause=f"answer nests deeper than {_MAX_BODY_DEPTH} containers",
-            headers=headers,
         )
     try:
         return json.loads(body or "{}")
@@ -197,14 +199,11 @@ def _parse_json(op: str, status: int, body: str, headers: Mapping[str, str] | No
             raise CallError(
                 kind_of_connect_code(code),
                 op,
-                status=status,
-                reason=code,
+                CallErrorFields(status=status, reason=code, code=code, headers=headers),
                 cause=exc,
-                code=code,
-                headers=headers,
             ) from exc
         raise CallError(
-            CallErrorKind.MALFORMED, op, status=status, cause=exc, headers=headers
+            CallErrorKind.MALFORMED, op, CallErrorFields(status=status, headers=headers), cause=exc
         ) from exc
 
 
@@ -225,16 +224,13 @@ def _connect_envelope_error(
     return CallError(
         kind_of_connect_code(code),
         op,
-        status=status,
-        # The peer's own token, which is the Connect code here. A caller that wants more
-        # than the class reads the typed detail.
-        reason=code or None,
-        detail=detail,
-        # The one site that fills peer_message, because this is the one site holding a
-        # detail the PEER emitted. Every other CallError leaves it empty — including the
-        # content leg, whose detail this SDK writes itself.
-        peer_message=detail.message if detail is not None and detail.message else "",
+        CallErrorFields(
+            status=status,
+            reason=code or None,
+            detail=detail,
+            peer_message=detail.message if detail is not None and detail.message else "",
+            code=code,
+            headers=headers,
+        ),
         cause=message if isinstance(message, str) else None,
-        code=code,
-        headers=headers,
     )

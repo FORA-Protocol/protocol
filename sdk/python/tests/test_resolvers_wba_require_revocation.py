@@ -16,6 +16,7 @@ import pytest
 from harness.clocks import ANCHOR, HOUR
 from harness.origin import revocations, wba_directory, wba_jwk
 
+from fora_sdk import WBAKeyResolverOptions
 from fora_sdk.resolvers import (
     KeyRevokedError,
     RevocationUnevaluatedError,
@@ -53,14 +54,12 @@ def test_require_revocation_unevaluated_fails_closed(
     )
 
     # Default (best-effort): resolves despite the unevaluated revocation channel.
-    best = WBAKeyResolver(http=own_client(origin), now=clock.now)
+    best = WBAKeyResolver(WBAKeyResolverOptions(http=own_client(origin), now=clock.now))
     assert best.resolve(key.thumbprint, origin.url) == key.public
 
     # require_revocation: fail closed — revocation_url declared, no snapshot.
     strict = WBAKeyResolver(
-        http=own_client(origin),
-        now=clock.now,
-        require_revocation=True,
+        WBAKeyResolverOptions(http=own_client(origin), now=clock.now, require_revocation=True)
     )
     with pytest.raises(RevocationUnevaluatedError) as excinfo:
         strict.resolve(key.thumbprint, origin.url)
