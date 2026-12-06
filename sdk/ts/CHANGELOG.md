@@ -24,7 +24,7 @@ API or its doc comments.
 
 ### Breaking
 
-- `signDirectoryResponse` takes the signature window as one `DirectoryResponseWindow`, in
+- `./identity.signDirectoryResponse` takes the signature window as one `DirectoryResponseWindow`, in
   place of the `created` and `expires` arguments: pass `{ created, expires }`.
 - `./identity.verifyDirectoryResponse` takes the response as one `DirectoryResponse`
   (`authority`, `headers`, `body`), then `keys`, `now` and the options.
