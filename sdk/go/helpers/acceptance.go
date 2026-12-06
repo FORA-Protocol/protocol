@@ -42,8 +42,17 @@ var ErrAcceptanceSignatureInvalid = errors.New("helpers: offer-acceptance signat
 // signature the Exchange sees, and the Exchange resolves the verification key
 // from the requester domain. Signers refuse to produce such bytes, and verifiers
 // refuse them even when the signature over them verifies. Match it with
-// errors.Is.
+// errors.Is; RefusalReason reports the token unnamed_requester.
 var ErrAcceptanceRequesterEmpty = errors.New("helpers: acceptance names an empty requester")
+
+// reasonUnnamedRequester is the reason token of an acceptance that names an empty
+// requester id or domain. A purchase refused for the same fault reports the same token.
+const reasonUnnamedRequester = "unnamed_requester"
+
+// unnamedRequester reports err, a refusal of an empty requester, with its reason token.
+func unnamedRequester(err error) error {
+	return &RefusalError{Reason: reasonUnnamedRequester, Err: err}
+}
 
 // checkAcceptanceRequester refuses an empty requester id or domain. It is the
 // one rule both acceptances share: the offer acceptance (CanonicalAcceptanceBytes)
@@ -51,10 +60,10 @@ var ErrAcceptanceRequesterEmpty = errors.New("helpers: acceptance names an empty
 // CanonicalRequestAcceptanceBytes) each run it before rendering canonical bytes.
 func checkAcceptanceRequester(id, domain string) error {
 	if id == "" {
-		return fmt.Errorf("%w: requester id is empty", ErrAcceptanceRequesterEmpty)
+		return unnamedRequester(fmt.Errorf("%w: requester id is empty", ErrAcceptanceRequesterEmpty))
 	}
 	if domain == "" {
-		return fmt.Errorf("%w: requester domain is empty", ErrAcceptanceRequesterEmpty)
+		return unnamedRequester(fmt.Errorf("%w: requester domain is empty", ErrAcceptanceRequesterEmpty))
 	}
 	return nil
 }

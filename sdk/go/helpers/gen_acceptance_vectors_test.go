@@ -63,6 +63,7 @@ func buildAcceptanceVectors(t *testing.T) []vectorio.OfferAcceptanceRow {
 		if err := VerifyOfferAcceptance(offer, requester, s.IdempotencyKey, sigHex, pub); err != nil {
 			t.Fatalf("%s: oracle rejected its own acceptance signature: %v", s.Name, err)
 		}
+		s.Outcome = vectorio.Accepted
 		s.CanonicalJCS, s.SignatureHex, s.PubkeyB64, s.SeedHex = string(canon), sigHex, pubB64, acceptanceSeedHex
 	}
 	return specs
@@ -97,39 +98,18 @@ func buildRefusedAcceptanceVectors(t *testing.T) []vectorio.OfferAcceptanceRow {
 			t.Fatalf("%s: unchecked render: %v", v.Name, err)
 		}
 		sig := ed25519.Sign(priv, unchecked)
-		if _, err := CanonicalAcceptanceBytes(
-			offer,
-			requester,
-			v.IdempotencyKey,
-		); !errors.Is(
-			err,
-			ErrAcceptanceRequesterEmpty,
-		) {
-			t.Fatalf("%s: CanonicalAcceptanceBytes = %v, want ErrAcceptanceRequesterEmpty", v.Name, err)
+		_, refusal := CanonicalAcceptanceBytes(offer, requester, v.IdempotencyKey)
+		_, signRefusal := SignOfferAcceptance(priv, offer, requester, v.IdempotencyKey)
+		verifyRefusal := VerifyOfferAcceptance(offer, requester, v.IdempotencyKey, hex.EncodeToString(sig), pub)
+		for face, err := range map[string]error{
+			"CanonicalAcceptanceBytes": refusal, "SignOfferAcceptance": signRefusal, "VerifyOfferAcceptance": verifyRefusal,
+		} {
+			if !errors.Is(err, ErrAcceptanceRequesterEmpty) || RefusalReason(err) != RefusalReason(refusal) {
+				t.Fatalf("%s: %s = %v, want ErrAcceptanceRequesterEmpty with the token %q",
+					v.Name, face, err, RefusalReason(refusal))
+			}
 		}
-		if _, err := SignOfferAcceptance(
-			priv,
-			offer,
-			requester,
-			v.IdempotencyKey,
-		); !errors.Is(
-			err,
-			ErrAcceptanceRequesterEmpty,
-		) {
-			t.Fatalf("%s: SignOfferAcceptance = %v, want ErrAcceptanceRequesterEmpty", v.Name, err)
-		}
-		if err := VerifyOfferAcceptance(
-			offer,
-			requester,
-			v.IdempotencyKey,
-			hex.EncodeToString(sig),
-			pub,
-		); !errors.Is(
-			err,
-			ErrAcceptanceRequesterEmpty,
-		) {
-			t.Fatalf("%s: VerifyOfferAcceptance = %v, want ErrAcceptanceRequesterEmpty", v.Name, err)
-		}
+		v.Outcome = vectorio.Outcome(RefusalReason(refusal))
 		v.CanonicalJCS = string(unchecked)
 		v.SignatureHex = hex.EncodeToString(sig)
 		v.PubkeyB64 = base64.StdEncoding.EncodeToString(pub)

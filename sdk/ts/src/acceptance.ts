@@ -19,6 +19,7 @@
 
 import { renderAcceptance, renderRequestAcceptance, signPayload } from "./acceptance-render.ts";
 import { hexToBytes } from "./hex.ts";
+import { RefusalError } from "./refusal.ts";
 
 /** The JOSE/JWA algorithm identifier advertised on AgentAcceptance.signature. Always EdDSA for Ed25519
  * (mirror helpers.AcceptanceSignatureAlgorithm). */
@@ -43,14 +44,21 @@ export interface AcceptanceInput {
  * acceptance is the only agent signature the Exchange sees, and the Exchange resolves the
  * verification key from the requester domain. Both acceptances (offer and request) run
  * this before rendering, so neither signing nor verifying accepts such bytes (mirror Go
- * ErrAcceptanceRequesterEmpty / Python ValueError).
+ * ErrAcceptanceRequesterEmpty / Python ValueError); the error is a RefusalError with the
+ * token unnamed_requester.
  */
 function requireNamedRequester(requesterId: string, requesterDomain: string): void {
 	if (requesterId === "") {
-		throw new Error("fora/acceptance: acceptance names an empty requester: requesterId is empty");
+		throw new RefusalError(
+			"unnamed_requester",
+			"fora/acceptance: acceptance names an empty requester: requesterId is empty",
+		);
 	}
 	if (requesterDomain === "") {
-		throw new Error("fora/acceptance: acceptance names an empty requester: requesterDomain is empty");
+		throw new RefusalError(
+			"unnamed_requester",
+			"fora/acceptance: acceptance names an empty requester: requesterDomain is empty",
+		);
 	}
 }
 

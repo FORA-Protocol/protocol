@@ -3,9 +3,11 @@ package vectorio
 import forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 
 // OfferAcceptanceRow is a row of acceptance-vectors.json. A refused row names in Empty the
-// requester field it leaves empty; an accepted row carries no Empty.
+// requester field it leaves empty; an accepted row carries no Empty. Outcome is "accepted", or "refused:" and the
+// token the SDK reports for the empty requester.
 type OfferAcceptanceRow struct {
 	Name            string `json:"name"`
+	Outcome         string `json:"outcome"`
 	Empty           string `json:"empty,omitempty"`
 	OfferSig        string `json:"offer_sig"`
 	RequesterID     string `json:"requester_id"`
@@ -29,9 +31,11 @@ type RequestAcceptanceItem struct {
 }
 
 // RequestAcceptanceRow is a row of request-acceptance-vectors.json. A refused row names in
-// Empty the requester field it leaves empty; an accepted row carries no Empty.
+// Empty the requester field it leaves empty; an accepted row carries no Empty. Outcome is "accepted", or "refused:" and the
+// token the SDK reports for the empty requester.
 type RequestAcceptanceRow struct {
 	Name            string                  `json:"name"`
+	Outcome         string                  `json:"outcome"`
 	Empty           string                  `json:"empty,omitempty"`
 	Items           []RequestAcceptanceItem `json:"items"`
 	RequesterID     string                  `json:"requester_id"`

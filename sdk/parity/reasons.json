@@ -30,7 +30,7 @@
     "signature_mismatch": "The signature does not verify, or `kid` resolved to no key.",
     "thumbprint_mismatch": "The JWK thumbprint of the presented key is not the agent_id the URL is bound to.",
     "unaddressed_offer": "An item of a purchase relayed through a Broker has an offer that names no Exchange, so the Broker has nowhere to route it.",
-    "unnamed_requester": "A purchase's requester has an empty id or an empty domain; every acceptance the purchase carries names both.",
+    "unnamed_requester": "A requester has an empty id or an empty domain: a purchase's, or the one an offer acceptance or a request acceptance names. Every acceptance names both, so neither signing nor verifying accepts bytes that name an empty one.",
     "unsigned_offer": "An item of a purchase has an offer with no signature, so an acceptance of it would name no concrete offer.",
     "unsupported_alg": "The signature names an algorithm other than ed25519."
   }

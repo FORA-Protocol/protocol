@@ -8,6 +8,15 @@ and protocol history, see [`proto/CHANGELOG.md`](https://github.com/FORA-Protoco
 
 ## Unreleased
 
+**An acceptance that names an empty requester is refused with a reason token (SDK API
+additions; no wire change).** Go's `CanonicalAcceptanceBytes`, `SignOfferAcceptance`,
+`VerifyOfferAcceptance`, `RequestAcceptancePayload`, `CanonicalRequestAcceptanceBytes`,
+`SignRequestAcceptance` and `VerifyRequestAcceptance` wrap `ErrAcceptanceRequesterEmpty` in a
+`RefusalError` with the token `unnamed_requester`, so `errors.Is` still matches and
+`RefusalReason` reads the token. Python's and TypeScript's canonical-bytes and signing functions
+refuse with a `RefusalError` carrying the same token; in Python it is also a `ValueError`. The
+conformance corpora record the outcome of every acceptance row.
+
 **The three SDKs' directory response signers take the signature window as one value (SDK API
 change; no wire change).** Go's `SignDirectoryResponse`, Python's `sign_directory_response` and
 TypeScript's `signDirectoryResponse` take a `DirectoryResponseWindow` of `created` and `expires`

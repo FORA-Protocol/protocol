@@ -64,24 +64,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/testdata/acceptance-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "acceptance.refused: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        2
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/acceptance-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "acceptance.vectors: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        2
-      ]
-    },
-    {
       "path": "sdk/go/helpers/testdata/audience-vectors.json",
       "rule": "corpus-outcome",
       "message": "audience.audience: rows without an outcome, accepted or refused:<token>",
@@ -241,24 +223,6 @@
       "count": 1,
       "sizes": [
         20
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/request-acceptance-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "request-acceptance.refused: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        2
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/request-acceptance-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "request-acceptance.vectors: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        2
       ]
     },
     {

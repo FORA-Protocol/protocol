@@ -3,6 +3,7 @@
   "refused": [
     {
       "name": "empty_requester_id",
+      "outcome": "refused:unnamed_requester",
       "empty": "requester_id",
       "offer_sig": "sig3deadbeef",
       "requester_id": "",
@@ -15,6 +16,7 @@
     },
     {
       "name": "empty_requester_domain",
+      "outcome": "refused:unnamed_requester",
       "empty": "requester_domain",
       "offer_sig": "sig2deadbeef",
       "requester_id": "agent-2",
@@ -29,6 +31,7 @@
   "vectors": [
     {
       "name": "all_present",
+      "outcome": "accepted",
       "offer_sig": "ex-offer-sig-hex",
       "requester_id": "agent-1",
       "requester_domain": "agent.example.com",
@@ -40,6 +43,7 @@
     },
     {
       "name": "empty_idempotency_key",
+      "outcome": "accepted",
       "offer_sig": "sig4deadbeef",
       "requester_id": "agent-4",
       "requester_domain": "agent.example.com",

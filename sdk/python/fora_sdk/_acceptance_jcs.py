@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 
 from ._hex import hex_bytes
+from .refusal import RefusalError
 
 #: ACCEPTANCE_SIGNATURE_ALGORITHM — the JOSE/JWA algorithm identifier advertised on signed
 #: acceptances. Always EdDSA for Ed25519 (mirror the Go constant).
@@ -28,6 +29,15 @@ ACCEPTANCE_SIGNATURE_ALGORITHM = "EdDSA"
 # ---------------------------------------------------------------------------
 # Acceptance signing, re-pinned to JCS (supersedes the L1 proto-binary form).
 # ---------------------------------------------------------------------------
+
+
+class _UnnamedRequesterError(RefusalError, ValueError):
+    """An acceptance that names an empty requester: a :class:`~fora_sdk.RefusalError` with
+    the token ``unnamed_requester``, and a ``ValueError`` so an ``except ValueError`` still
+    catches it."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("unnamed_requester", message)
 
 
 def _require_named_requester(requester_id: str, requester_domain: str) -> None:
@@ -41,9 +51,11 @@ def _require_named_requester(requester_id: str, requester_domain: str) -> None:
     signing nor verifying accepts such bytes (mirror Go ``ErrAcceptanceRequesterEmpty``).
     """
     if requester_id == "":
-        raise ValueError("acceptance names an empty requester: requester_id is empty")
+        raise _UnnamedRequesterError("acceptance names an empty requester: requester_id is empty")
     if requester_domain == "":
-        raise ValueError("acceptance names an empty requester: requester_domain is empty")
+        raise _UnnamedRequesterError(
+            "acceptance names an empty requester: requester_domain is empty"
+        )
 
 
 def jcs_acceptance_payload(
