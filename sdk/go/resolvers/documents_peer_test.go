@@ -34,7 +34,8 @@ func TestPeerKeyDirectoryReadRefusesAnUnparseableLocation(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			peer := harness.AnsweringPeer(t, harness.Bytes(nil).WithStatus(http.StatusFound).WithHeader("Location", "http://[::1"))
+			peer := harness.AnsweringPeer(t,
+				harness.Bytes(nil).WithStatus(http.StatusFound).WithHeader("Location", "http://[::1"))
 			err := read(t.Context(), peer)
 			if got := peer.Only(t).Path; got != resolvers.WBADirectoryPath {
 				t.Fatalf("the peer received %s, want the key directory %s", got, resolvers.WBADirectoryPath)
