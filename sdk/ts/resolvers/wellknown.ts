@@ -11,12 +11,11 @@ import { endpointRefusal } from "../src/endpoint-rule.ts";
 import { invalidHost } from "../src/host-ref.ts";
 import { isBareHost } from "../src/hosts.ts";
 import { manifestVersionRefusal } from "../src/wire.ts";
+import { DEFAULT_KEY_TTL_MS, positiveOr } from "./cache-ttl.ts";
 import { fetchManifest, manifestURL } from "./documents.ts";
 import { DirectoryUnavailable, EndpointRefused, ManifestVersionRefused, NoEndpoint } from "./errors.ts";
 import { type FetchLike, fetchStrict } from "./fetch.ts";
 import { ed25519KeysFromJwks } from "./jwks.ts";
-
-const DEFAULT_TTL_MS = 300_000; // 5 minutes
 
 /** Options for the well-known fetching resolvers. `now` is epoch-ms; tests inject
  * it for deterministic TTL expiry. `fetch` is required here. The Node entry's
@@ -64,7 +63,7 @@ abstract class WellKnownResolver {
 
 	constructor(opts: WellKnownOptions) {
 		this.fetchFn = opts.fetch;
-		this.ttlMs = opts.ttlMs && opts.ttlMs > 0 ? opts.ttlMs : DEFAULT_TTL_MS;
+		this.ttlMs = positiveOr(opts.ttlMs, DEFAULT_KEY_TTL_MS);
 		this.now = opts.now ?? Date.now;
 		this.allow = opts.allow;
 	}

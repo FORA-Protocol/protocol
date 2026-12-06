@@ -13,6 +13,7 @@
 // sync directory-fetch path AND the Run poller — never poller-only.
 
 import { refusalReason } from "../src/refusal.ts";
+import { positiveOr } from "./cache-ttl.ts";
 import { directoryBase, parseDirectoryRef } from "./directory-ref.ts";
 import { fetchWBAFile, WBA_DIRECTORY_PATH, type WBAFile } from "./documents.ts";
 import { DirectoryUnavailable, KeyExpired, KeyRevoked } from "./errors.ts";
@@ -110,10 +111,9 @@ class WBAResolverImpl implements WBAKeyResolver {
 	private readonly inflight = new Map<string, Promise<WBAFile>>();
 
 	constructor(opts: WBAKeyResolverOptions) {
-		this.ttlMs = opts.ttlMs && opts.ttlMs > 0 ? opts.ttlMs : DEFAULT_TTL_MS;
-		this.pollMs = opts.pollIntervalMs && opts.pollIntervalMs > 0 ? opts.pollIntervalMs : DEFAULT_POLL_MS;
-		this.syncDebounceMs =
-			opts.syncDebounceMs && opts.syncDebounceMs > 0 ? opts.syncDebounceMs : DEFAULT_SYNC_DEBOUNCE_MS;
+		this.ttlMs = positiveOr(opts.ttlMs, DEFAULT_TTL_MS);
+		this.pollMs = positiveOr(opts.pollIntervalMs, DEFAULT_POLL_MS);
+		this.syncDebounceMs = positiveOr(opts.syncDebounceMs, DEFAULT_SYNC_DEBOUNCE_MS);
 		this.now = opts.now ?? Date.now;
 		this.after = opts.after ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
 		this.fetchFn = opts.fetch;

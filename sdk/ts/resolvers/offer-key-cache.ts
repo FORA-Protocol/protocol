@@ -26,16 +26,13 @@
 // non-revoked key resolves to undefined. Mirrors Go's CachedOfferKeyResolver.
 
 import type { OfferKeyResolver } from "../core/verifier.ts";
+import { DEFAULT_KEY_TTL_MS, positiveOr } from "./cache-ttl.ts";
 import { parseDirectoryRef } from "./directory-ref.ts";
 import { fetchWBAFile, WBA_DIRECTORY_PATH } from "./documents.ts";
 import { DirectoryUnavailable } from "./errors.ts";
 import type { FetchLike } from "./fetch.ts";
 import { activeEd25519KeyWithExpiryScreened } from "./wba-keys.ts";
 import { RevocationBook } from "./wba-revocation.ts";
-
-/** The per-domain cache TTL (5 min), matching the Go/Python resolver, and the longest an
- * option can ask for: the TTL bounds how stale a key's revocation answer can be. */
-const DEFAULT_TTL_MS = 300_000;
 
 /** The most domains the revocation book holds at once. The domain is off Offer.exchange, so
  * which entries appear is driven by incoming offers: an open-ended key space. */
@@ -90,7 +87,9 @@ class CachedOfferKeyResolverImpl implements OfferKeyResolver {
 			throw new TypeError("CachedOfferKeyResolver requires a fetch transport");
 		}
 		this.fetchFn = opts.fetch;
-		this.ttlMs = opts.ttlMs !== undefined && opts.ttlMs > 0 ? Math.min(opts.ttlMs, DEFAULT_TTL_MS) : DEFAULT_TTL_MS;
+		// The default is also the longest an option can ask for: the TTL bounds how stale a
+		// key's revocation answer can be.
+		this.ttlMs = Math.min(positiveOr(opts.ttlMs, DEFAULT_KEY_TTL_MS), DEFAULT_KEY_TTL_MS);
 		this.now = opts.now ?? Date.now;
 		this.book = new RevocationBook(opts.fetch, this.now, MAX_BOOKED_DIRECTORIES);
 	}
