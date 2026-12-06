@@ -38,7 +38,7 @@ from harness.wba01_pending import (
     raised_outcome,
     sign_outcome,
     verify_outcome,
-    wba01_param,
+    wba01_rows,
 )
 
 from fora_sdk import HttpRequest, SigningTransportOptions, wba
@@ -61,10 +61,6 @@ def _error_class(token: str) -> str:
     ``signature_agent_required`` as ``SignatureAgentRequiredError``. The corpus records
     the names the SDKs use, so no table maps them."""
     return "".join(word.capitalize() for word in token.split("_")) + "Error"
-
-
-def _params(kind: str, face: str, rows: list[dict[str, Any]]) -> list[object]:
-    return [wba01_param(row, _CORPUS, f"{kind}/{row['name']}", face) for row in rows]
 
 
 def _joined_signature_agent(row: dict[str, Any]) -> str:
@@ -108,7 +104,7 @@ def test_the_corpus_pins_draft_01() -> None:
     assert _DOC["draft"] == "draft-ietf-webbotauth-httpsig-protocol-01"
 
 
-@pytest.mark.parametrize("row", _params("vectors", "verify", _VECTORS))
+@pytest.mark.parametrize("row", wba01_rows(_VECTORS, _CORPUS, "verify", section="vectors"))
 def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
     keyid = vector_keyid(row)
     pub = b64url_decode(str(row["resolver_pubkey_b64url"]))
@@ -164,7 +160,7 @@ _SIGNER_SEED = bytes(range(1, 33))
 _SIGNER_URL = "https://broker.example/fora.v1.BrokerService/Fetch"
 
 
-@pytest.mark.parametrize("row", _params("signer", "sign", _SIGNER))
+@pytest.mark.parametrize("row", wba01_rows(_SIGNER, _CORPUS, "sign", section="signer"))
 def test_signer_row(row: dict[str, Any], wba01: Wba01Observer, keys: Keys) -> None:
     transport = SigningTransport(
         SigningTransportOptions(

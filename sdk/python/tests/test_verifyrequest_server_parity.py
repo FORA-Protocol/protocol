@@ -51,7 +51,7 @@ from harness.replay import (
     vector_keyid,
     vector_resolver,
 )
-from harness.wba01_pending import Wba01Observer, verify_outcome, wba01_param
+from harness.wba01_pending import Wba01Observer, verify_outcome, wba01_rows
 
 from fora_sdk import HttpRequest, SignOptions
 from fora_sdk.b64 import b64url_decode
@@ -120,7 +120,7 @@ def test_neg_vector_set_covers_every_single_sig_reject_case() -> None:
 
 @pytest.mark.parametrize(
     "vector",
-    [wba01_param(v, "sign-request-vectors", str(v["name"]), "verify") for v in _SIGN_VECTORS],
+    wba01_rows(_SIGN_VECTORS, "sign-request-vectors", "verify"),
 )
 def test_oracle_signed_request_verifies_through_server_face(
     vector: dict[str, Any], wba01: Wba01Observer
