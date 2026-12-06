@@ -19,8 +19,9 @@ from wire.models import (
     RemoveResourcesResponse,
 )
 
+from fora_sdk._wirevalue import str_field
+
 from ._call import validate_request
-from ._fields import _str_field
 from ._planning import (
     ClientConfig,
     Plan,
@@ -96,6 +97,6 @@ def _plan_catalog(cfg: ClientConfig, verb: _CatalogVerb, message: RequestMessage
     op = verb.op
     route = _Route(op, cfg.base_url, CATALOG_SERVICE, verb.method)
     sent = _stamp_ver(op, message, model=verb.model, strict_requests=cfg.strict_requests)
-    _require_recipient(op, _str_field(sent, "exchange"))
+    _require_recipient(op, str_field(sent, "exchange"))
     validate_request(op, sent, verb.model, strict_requests=cfg.strict_requests)
     return _plan(cfg, route, sent)

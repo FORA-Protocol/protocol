@@ -54,6 +54,7 @@ from ._acceptance_jcs import (
     verify_request_acceptance_jcs,
 )
 from ._hex import hex_bytes
+from ._wirevalue import as_str
 from .money import check_metered_estimate, check_offer_terms_unpriced
 from .refusal import refusal_reason
 
@@ -374,8 +375,7 @@ class Verifier:
         return self._terms_refusal(offer)
 
     def _signature_refusal(self, offer: dict[str, Any]) -> _Refusal | None:
-        exchange = offer.get("exchange")
-        exchange_str = exchange if isinstance(exchange, str) else ""
+        exchange_str = as_str(offer.get("exchange"))
         # A resolver that RAISES rejects this offer and nothing else. The shipped
         # resolvers raise on a network failure, and on a Broker fan-out the exchange comes
         # off a relayed offer — so one Exchange whose key endpoint hangs would otherwise

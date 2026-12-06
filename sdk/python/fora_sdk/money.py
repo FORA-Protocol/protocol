@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
+from ._wirevalue import as_str
 from .refusal import RefusalError, TokenRefusalError
 
 # _MONEY_WIRE mirrors the protovalidate constraint ``^([0-9]+([.][0-9]+)?)?$``
@@ -115,8 +116,7 @@ def _wire_int(v: Any) -> int | None:
 def _model(pricing: Any) -> str:
     if not isinstance(pricing, Mapping):
         return ""
-    model = pricing.get("model")
-    return model if isinstance(model, str) else ""
+    return as_str(pricing.get("model"))
 
 
 def is_metered_offer(offer: Mapping[str, Any]) -> bool:

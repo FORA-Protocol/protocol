@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from wire.base import JSON_NAME_ALIAS_ERROR
 
 from fora_sdk._jsondepth import _MAX_BODY_DEPTH, _raw_nesting_depth
+from fora_sdk._wirevalue import str_field
 from fora_sdk.errordetail import error_detail_from
 
 from ._strict import refuse_unless_cross_field, refuse_unless_strict
@@ -221,8 +222,7 @@ def _connect_envelope_error(
     op: str, status: int, payload: Any, headers: Mapping[str, str] | None = None
 ) -> CallError:
     envelope = payload if isinstance(payload, dict) else {}
-    code = envelope.get("code")
-    code = code if isinstance(code, str) else ""
+    code = str_field(envelope, "code")
     # An envelope carrying no code is not a verdict the peer reached, so the STATUS decides
     # the class — which is what connect-go does with the same answer. Reporting a draining
     # gateway's 503 as a refusal tells a caller not to retry a usage report that would

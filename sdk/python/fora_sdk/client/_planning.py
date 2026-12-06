@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 from pydantic import BaseModel
 
 from fora_sdk._hostref import _redact_userinfo as redact_userinfo
+from fora_sdk._wirevalue import str_field
 from fora_sdk.core import (
     StaticOfferKeyResolver,
     Verifier,
@@ -30,7 +31,6 @@ from ._call import (
     rpc_url,
     validate_request,
 )
-from ._fields import _str_field
 from ._limits import positive_bytes, positive_seconds
 from .content import DEFAULT_CONTENT_TIMEOUT_SEC, DEFAULT_MAX_CONTENT_BYTES
 from .errors import malformed, not_sent
@@ -213,7 +213,7 @@ def _plan_routed_keyless(cfg: ClientConfig, verb: _Routed, sent: dict[str, Any])
     caller acts on them differently.
     """
     op = verb.op
-    endpoint = vet_exchange_endpoint(cfg.endpoint_resolver, _str_field(sent, "exchange"), op)
+    endpoint = vet_exchange_endpoint(cfg.endpoint_resolver, str_field(sent, "exchange"), op)
     validate_request(op, sent, verb.model, strict_requests=cfg.strict_requests)
     # The manifest-derived leg, so the guarded transport: the caller named a domain, the
     # manifest it serves named this endpoint, and a signed call now goes there.
@@ -228,7 +228,7 @@ def _stamp_ver(
     strict_requests: bool,
 ) -> dict[str, Any]:
     sent = _clone(op, message, model=model, strict_requests=strict_requests)
-    if _str_field(sent, "ver") == "":
+    if str_field(sent, "ver") == "":
         sent["ver"] = ProtocolVersion
     return sent
 
