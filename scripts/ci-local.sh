@@ -184,6 +184,11 @@ else
   PYTHONPATH=gen/python ".sdk-types-work/venv/bin/python" -m pytest gen/python/tests -q || fail=1
   (cd gen/ts && npm ci --no-audit --no-fund && npm test --silent) || fail=1
 
+  step "TypeScript SDK package build (the NodeNext compile that the release ships)"
+  # tsconfig.json resolves modules the way a bundler does, so the typecheck cannot see a
+  # type that fails under the package's own NodeNext compile; only the build does.
+  (cd sdk/ts && npm ci --no-audit --no-fund && npm run build) || fail=1
+
   step "canonical proto-JSON round-trip"
   ./scripts/check-canonical.sh || fail=1
 fi
