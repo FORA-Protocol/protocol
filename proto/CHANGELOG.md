@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+**Every conformance corpus states its outcome, and the SDKs report the reason token of each refusal the
+corpora record (SDK API additions and breaks; no wire change).** The remaining case lists
+record `accepted` or `refused:<token>` in one `outcome` column in place of their own flags and
+verdict columns, and each SDK reports the token through its public API. Go wraps the sentinel
+errors of strict decoding (`helpers.ErrStrictViolation`), of the directory-response and
+Content-Digest checks (`helpers.ErrDirectoryResponseUnsigned`, `helpers.ErrDigestMismatch`),
+of the signing window (`helpers.ErrSignatureLifetime`) and of the document readers
+(`resolvers.ErrDocumentNotFound`, `ErrRedirectRefused`, `ErrMediaTypeRefused`,
+`ErrDigestMismatch`, `ErrEndpointRefused`) in a `RefusalError`, and wraps the refusals of
+`HostOf`, `IsBareHost` and `HostAnchored` (`invalid_host`), of `CheckAudience` (`invalid_identity`), of
+`CheckWellKnownManifestVersion` (`unsupported_manifest_version`), of `VerifyOffer`
+(`offer_signature_invalid`, `bad_signature_hex`), of `CheckOfferTermsUnpriced` and
+`CheckMeteredEstimate`, of `ValidateLicenseTerm` (`rule_violation`, also
+`EntryVerdict.Reason`) and of `Validate` (`validation_failed`); `errors.Is` still matches every
+sentinel. Python and TypeScript raise the same tokens: `manifest_version_refusal` and
+`manifestVersionRefusal` return a `RefusalError` in place of a message, `RejectedOffer` carries a
+`token`, the license-term verdicts carry a `reason`, and `RegistrationSchema.check`,
+`check_cross_field` and `checkCrossField` raise a `RefusalError`. Each SDK's changelog lists
+its breaks.
+
 **Malformed money and an empty idempotency key are refused with a reason token (SDK API
 additions; no wire change).** Go's `ParseMoney`, `FormatMoney` and `CanonicalizeMoney` wrap
 their refusals in a `RefusalError` with the token `malformed_money`, and `ValidateIdempotencyKey`

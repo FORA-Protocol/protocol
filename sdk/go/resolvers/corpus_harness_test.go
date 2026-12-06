@@ -70,7 +70,8 @@ func reservedRows(t *testing.T) []reservedRow {
 // digest that does not match) carries a token too, but only after a dial.
 func RefusalBeforeDial(err error) string {
 	switch reason := helpers.RefusalReason(err); reason {
-	case "document_not_found", "document_unavailable", "media_type_refused", "digest_mismatch":
+	case "document_not_found", "document_unavailable", "media_type_refused", "digest_mismatch",
+		"endpoint_refused", "unsupported_manifest_version", "strict_violation":
 		return ""
 	default:
 		return reason
