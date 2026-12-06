@@ -75,9 +75,7 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 		test(`${v.name}: ${v.expected_error || `verifies ${v.expected_verified.length} key(s)`}`, async () => {
 			const bases: string[] = [];
 			const run = verifyDirectoryResponse(
-				v.authority,
-				headersFor(v),
-				utf8Bytes(v.body),
+				{ authority: v.authority, headers: headersFor(v), body: utf8Bytes(v.body) },
 				v.keys.map(b64urlToBytes),
 				v.now,
 				{
@@ -100,9 +98,7 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 	test("a response signature names the authority it was served under: another host verifies nothing", async () => {
 		const v = DOC_EXAMPLE;
 		const verified = await verifyDirectoryResponse(
-			"evil.example",
-			headersFor(v),
-			utf8Bytes(v.body),
+			{ authority: "evil.example", headers: headersFor(v), body: utf8Bytes(v.body) },
 			v.keys.map(b64urlToBytes),
 			v.now,
 		);
@@ -123,9 +119,7 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 	test("the default primitive refuses a corrupted signature", async () => {
 		const v = DOC_EXAMPLE;
 		const verified = await verifyDirectoryResponse(
-			v.authority,
-			corrupted(v),
-			utf8Bytes(v.body),
+			{ authority: v.authority, headers: corrupted(v), body: utf8Bytes(v.body) },
 			v.keys.map(b64urlToBytes),
 			v.now,
 		);
@@ -136,9 +130,7 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 		const v = DOC_EXAMPLE;
 		const calls: number[] = [];
 		const verified = await verifyDirectoryResponse(
-			v.authority,
-			corrupted(v),
-			utf8Bytes(v.body),
+			{ authority: v.authority, headers: corrupted(v), body: utf8Bytes(v.body) },
 			v.keys.map(b64urlToBytes),
 			v.now,
 			{
@@ -155,9 +147,7 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 	test("an injected primitive that always answers false refuses the documented example", async () => {
 		const v = DOC_EXAMPLE;
 		const verified = await verifyDirectoryResponse(
-			v.authority,
-			headersFor(v),
-			utf8Bytes(v.body),
+			{ authority: v.authority, headers: headersFor(v), body: utf8Bytes(v.body) },
 			v.keys.map(b64urlToBytes),
 			v.now,
 			{

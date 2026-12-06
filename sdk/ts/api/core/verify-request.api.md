@@ -102,6 +102,16 @@ export interface RequestKeyResolver {
 }
 
 // @public
+export interface SignatureChecks {
+    // (undocumented)
+    maxSignatureAge?: number | undefined;
+    // (undocumented)
+    nowSec: number;
+    // (undocumented)
+    resolve: RequestKeyResolver;
+}
+
+// @public
 export interface VerifiableRequest {
     // (undocumented)
     body: Uint8Array<ArrayBuffer>;
@@ -124,7 +134,7 @@ export interface VerifiedSignature {
 }
 
 // @public
-export function verifyParsedSignature(req: VerifiableRequest, sig: ParsedSignature, sigCount: number, resolve: RequestKeyResolver, nowSec: number, maxSignatureAge?: number): Promise<Checked<VerifiedSignature>>;
+export function verifyParsedSignature(req: VerifiableRequest, sig: ParsedSignature, sigCount: number, input: SignatureChecks): Promise<Checked<VerifiedSignature>>;
 
 // @public
 export type VerifyRequestHeaders = {

@@ -115,6 +115,15 @@ function headerOf(headers: ResponseHeaders, name: string): string | undefined {
 	return readHeader(headers as Record<string, string | undefined>, name);
 }
 
+/** A fetched key directory's response, as verifyDirectoryResponse reads it: `authority`
+ * is the host[:port] the directory was fetched from, `headers` the response headers and
+ * `body` the exact response body. */
+export interface DirectoryResponse {
+	authority: string;
+	headers: ResponseHeaders;
+	body: Uint8Array<ArrayBuffer>;
+}
+
 /** Options for verifyDirectoryResponse. */
 export interface VerifyDirectoryResponseOptions {
 	/** The Ed25519 verify primitive, the same type verifyAgentBinding takes, so a runtime
@@ -124,10 +133,8 @@ export interface VerifyDirectoryResponseOptions {
 
 /**
  * verifyDirectoryResponse checks the response signatures of a fetched key directory and
- * returns the RFC 7638 thumbprints of the listed keys that signed it. `authority` is the
- * host[:port] the directory was fetched from, `headers` the response headers, `body` the
- * exact response body, `keys` the raw Ed25519 public keys the body lists, and `now` unix
- * seconds.
+ * returns the RFC 7638 thumbprints of the listed keys that signed it. `keys` are the raw
+ * Ed25519 public keys the body lists, and `now` is unix seconds.
  *
  * The Content-Digest must match the body, or no key is verified and it throws
  * DirectoryResponseError ("digest_mismatch"). A response with no Content-Digest or no
@@ -140,9 +147,7 @@ export interface VerifyDirectoryResponseOptions {
  * when one is given.
  */
 export async function verifyDirectoryResponse(
-	authority: string,
-	headers: ResponseHeaders,
-	body: Uint8Array<ArrayBuffer>,
+	{ authority, headers, body }: DirectoryResponse,
 	keys: readonly Uint8Array<ArrayBuffer>[],
 	now: number,
 	opts: VerifyDirectoryResponseOptions = {},

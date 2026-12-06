@@ -8,6 +8,17 @@ and protocol history, see [`proto/CHANGELOG.md`](https://github.com/FORA-Protoco
 
 ## Unreleased
 
+**Python and TypeScript SDK functions with long argument lists take option objects (SDK API
+breaking changes; no wire change).** Python's `sign_request`, `append_signature`,
+`verify_request`, `verify_request_server`, `verify_multisig_request_server`,
+`sign_agent_binding`, `SigningTransport`, `WBAKeyResolver` and `CallError`, and TypeScript's
+`verifyDirectoryResponse` and `verifyParsedSignature`, group their arguments. The Python
+SDK also renames `OutboundRequest` to `HttpRequest` and
+`RULE_RESTRICTION_TOKEN_REGISTERED` to `RULE_RESTRICTION_TOKENS_REGISTERED`. Each SDK's
+changelog lists its breaks: [Python](https://github.com/FORA-Protocol/protocol/blob/main/sdk/python/CHANGELOG.md),
+[TypeScript](https://github.com/FORA-Protocol/protocol/blob/main/sdk/ts/CHANGELOG.md).
+No signature or wire byte changes.
+
 **The Python SDK's annotations match what its code accepts and returns (SDK API
 additions; no wire change).** The blocking clients' `__enter__` returns `Self`, so
 `with Client(...) as client` types `client` as the client, not as its base class, and

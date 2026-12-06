@@ -157,7 +157,11 @@ export async function verifyMultisigRequestServer(input: VerifyMultisigRequestIn
 	const keyids: string[] = [];
 	const signatureAgents: string[] = [];
 	for (const sig of sigs) {
-		const verified = await verifyParsedSignature(req, sig, sigs.length, input.resolve, nowSec, input.maxSignatureAge);
+		const verified = await verifyParsedSignature(req, sig, sigs.length, {
+			resolve: input.resolve,
+			nowSec,
+			maxSignatureAge: input.maxSignatureAge,
+		});
 		if (!verified.ok) return rejected("signature", verified.refusal);
 		keyids.push(verified.value.keyid);
 		signatureAgents.push(verified.value.directory);

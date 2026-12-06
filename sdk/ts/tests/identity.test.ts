@@ -125,8 +125,12 @@ describe("identity helpers", () => {
 		const x = (JSON.parse(doc.body) as WBAFile).keys?.[0]?.x ?? "";
 		const pub = b64urlToBytes(x);
 		const now = Math.floor(wallMs / 1000);
-		expect(await verifyDirectoryResponse(AUTHORITY, doc.headers, body, [pub], now)).toEqual(new Set([keyid]));
-		expect(await verifyDirectoryResponse("other.example", doc.headers, body, [pub], now)).toEqual(new Set());
+		expect(await verifyDirectoryResponse({ authority: AUTHORITY, headers: doc.headers, body }, [pub], now)).toEqual(
+			new Set([keyid]),
+		);
+		expect(
+			await verifyDirectoryResponse({ authority: "other.example", headers: doc.headers, body }, [pub], now),
+		).toEqual(new Set());
 	});
 });
 
