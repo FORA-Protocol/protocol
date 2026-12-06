@@ -6,7 +6,7 @@
       "body": "\u003chtml\u003e\u003cbody\u003e502 Bad Gateway\u003c/body\u003e\u003c/html\u003e",
       "content_type": "text/html",
       "kind": "unreachable",
-      "reason": "unavailable",
+      "outcome": "refused:unavailable",
       "retryable": true
     },
     {
@@ -15,7 +15,7 @@
       "body": "",
       "content_type": "text/plain",
       "kind": "unreachable",
-      "reason": "unavailable",
+      "outcome": "refused:unavailable",
       "retryable": true
     },
     {
@@ -24,7 +24,7 @@
       "body": "upstream timed out",
       "content_type": "text/plain",
       "kind": "unreachable",
-      "reason": "unavailable",
+      "outcome": "refused:unavailable",
       "retryable": true
     },
     {
@@ -33,7 +33,7 @@
       "body": "\u003chtml\u003e500\u003c/html\u003e",
       "content_type": "text/html",
       "kind": "refused",
-      "reason": "unknown",
+      "outcome": "refused:unknown",
       "retryable": false
     },
     {
@@ -42,7 +42,7 @@
       "body": "",
       "content_type": "text/plain",
       "kind": "unreachable",
-      "reason": "unavailable",
+      "outcome": "refused:unavailable",
       "retryable": true
     },
     {
@@ -51,7 +51,7 @@
       "body": "\u003chtml\u003e404\u003c/html\u003e",
       "content_type": "text/html",
       "kind": "refused",
-      "reason": "unimplemented",
+      "outcome": "refused:unimplemented",
       "retryable": false
     },
     {
@@ -60,7 +60,7 @@
       "body": "",
       "content_type": "text/plain",
       "kind": "refused",
-      "reason": "permission_denied",
+      "outcome": "refused:permission_denied",
       "retryable": false
     },
     {
@@ -69,7 +69,7 @@
       "body": "",
       "content_type": "text/plain",
       "kind": "refused",
-      "reason": "unauthenticated",
+      "outcome": "refused:unauthenticated",
       "retryable": false
     },
     {
@@ -78,7 +78,7 @@
       "body": "malformed",
       "content_type": "text/plain",
       "kind": "refused",
-      "reason": "internal",
+      "outcome": "refused:internal",
       "retryable": false
     },
     {
@@ -87,7 +87,7 @@
       "body": "{\"message\":\"draining\"}",
       "content_type": "application/json",
       "kind": "unreachable",
-      "reason": "unavailable",
+      "outcome": "refused:unavailable",
       "retryable": true
     }
   ]

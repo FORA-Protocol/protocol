@@ -28,7 +28,7 @@ type endpointVetVector struct {
 	Name     string `json:"name"`
 	Host     string `json:"host"`
 	Endpoint string `json:"endpoint"`
-	Refused  bool   `json:"refused"`
+	Outcome  string `json:"outcome"`
 }
 
 // answeringResolver answers exactly what a vector says, checking nothing.
@@ -49,7 +49,7 @@ func loadEndpointVet(t *testing.T) []endpointVetVector {
 	}
 	var refused int
 	for _, v := range doc.EndpointVet {
-		if v.Refused {
+		if v.Outcome != vectorio.Accepted {
 			refused++
 		}
 	}
@@ -70,7 +70,7 @@ func TestInjectedResolverAnswerIsRecheckedAgainstTheEndpointRule(t *testing.T) {
 		t.Run(v.Name, func(t *testing.T) {
 			got, err := vetExchangeEndpoint(
 				context.Background(), answeringResolver{endpoint: v.Endpoint}, v.Host, "report usage")
-			if v.Refused {
+			if v.Outcome != vectorio.Accepted {
 				assertEndpointRefused(t, v.Endpoint, err)
 				return
 			}

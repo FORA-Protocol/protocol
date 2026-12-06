@@ -15,6 +15,7 @@
 // VerifiedOffer is the TS analogue of the Go compile guard (unexported field + no exported
 // constructor); its comment states what it guarantees.
 
+import { refusalReason } from "../src/refusal.ts";
 import canonicalize from "canonicalize";
 import { utf8Bytes } from "../src/base64url.ts";
 import { hexToBytes } from "../src/hex.ts";
@@ -205,11 +206,10 @@ export class Verifier {
 
 		const payload = canonicalOfferPayload(rec);
 		const valid = await this.verifyEd25519(pub, sig, payload);
-		if (!valid) return { reason: "offer signature invalid", token: "" };
+		if (!valid) return { reason: "offer signature invalid", token: "offer_signature_invalid" };
 
-		if (this.expired(rec)) return { reason: "offer expires_at is in the past", token: "" };
-		const terms = termsRefusal(rec);
-		return terms === undefined ? undefined : { reason: terms, token: "" };
+		if (this.expired(rec)) return { reason: "offer expires_at is in the past", token: "offer_expired" };
+		return termsRefusal(rec);
 	}
 
 	// expired mirrors the Go oracle (core.Verifier.expired), fail-closed: an offer
@@ -228,7 +228,7 @@ export class Verifier {
 }
 
 // termsRefusal is the reason an offer's terms are refused, or undefined when they are fine.
-function termsRefusal(rec: Record<string, unknown>): string | undefined {
+function termsRefusal(rec: Record<string, unknown>): { reason: string; token: string } | undefined {
 	// An offer states its price once, in Offer.pricing; a term carrying a second
 	// copy could disagree with it (fora.proto Offer).
 	// A metered offer may state no estimate, but one it states is positive: a
@@ -237,7 +237,10 @@ function termsRefusal(rec: Record<string, unknown>): string | undefined {
 		try {
 			check(rec);
 		} catch (cause) {
-			return cause instanceof Error ? cause.message : String(cause);
+			return {
+				reason: cause instanceof Error ? cause.message : String(cause),
+				token: refusalReason(cause),
+			};
 		}
 	}
 	return undefined;

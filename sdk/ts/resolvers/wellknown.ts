@@ -205,7 +205,7 @@ class EndpointResolverImpl implements WellKnownEndpointResolver {
 		// and then served to every later caller out of memory.
 		const refusal = endpointRefusal(host, endpoint);
 		if (refusal !== undefined) {
-			throw new EndpointRefused(refusal);
+			throw new EndpointRefused(refusal.message, { cause: refusal });
 		}
 		this.cache.set(host, { endpoint, exp: this.now() + this.ttlMs });
 		return endpoint;

@@ -16,6 +16,7 @@
 //     ed25519. It refuses the bare unquoted value the v1.0.8 SDKs sent.
 
 import { redactUserinfo } from "../src/host-ref.ts";
+import { RefusalError } from "../src/refusal.ts";
 import { WBATag } from "../src/wire.ts";
 import { parseDictionary, parseItem, type SfDictionary, type SfMember, serializeBareItem } from "./sfv.ts";
 
@@ -39,12 +40,11 @@ export type WebBotAuthErrorReason =
  * positive or longer than MAX_SIGNATURE_LIFETIME, or a nonce outside the base64url
  * alphabet. Nothing is signed when it is thrown. checkHttpsOrigin throws it too.
  */
-export class WebBotAuthError extends Error {
-	readonly reason: WebBotAuthErrorReason;
+export class WebBotAuthError extends RefusalError {
+	declare readonly reason: WebBotAuthErrorReason;
 	constructor(reason: WebBotAuthErrorReason, message: string) {
-		super(message);
+		super(reason, message);
 		this.name = "WebBotAuthError";
-		this.reason = reason;
 	}
 }
 

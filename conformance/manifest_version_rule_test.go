@@ -34,10 +34,10 @@ import (
 const manifestVersionVectors = "../sdk/go/helpers/testdata/manifest-version-vectors.json"
 
 type manifestVersionCase struct {
-	Name     string `json:"name"`
-	Ver      string `json:"ver"`
-	Present  bool   `json:"present"`
-	Accepted bool   `json:"accepted"`
+	Name    string `json:"name"`
+	Ver     string `json:"ver"`
+	Present bool   `json:"present"`
+	Outcome string `json:"outcome"`
 }
 
 var errNoManifestVersionVectors = errors.New(
@@ -187,11 +187,11 @@ func statedClause(c manifestVersionCase) string {
 	major, _, _ := strings.Cut(forav1.WellKnownManifestVersion, ".")
 	majorPrefix := major + "."
 	switch {
-	case !c.Present && !c.Accepted:
+	case !c.Present && c.Outcome != "accepted":
 		return "an absent ver refused"
 	case !c.Present:
 		return ""
-	case c.Accepted:
+	case c.Outcome == "accepted":
 		if strings.HasPrefix(c.Ver, majorPrefix) && c.Ver != forav1.WellKnownManifestVersion {
 			return "a same-major higher-minor version accepted"
 		}

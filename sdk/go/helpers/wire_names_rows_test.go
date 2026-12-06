@@ -9,6 +9,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 const wireNamesVectorsPath = "testdata/wire-names-vectors.json"
@@ -54,6 +55,15 @@ func snakeFromJSONName(jsonName string) string {
 // verifyOfferHex runs VerifyOffer on an empty offer with value as its signature, under an
 // all-zero key: it refuses the value as no hex signature, or decodes it and fails the
 // signature itself.
+func hexOutcome(value string) string {
+	switch reason := helpers.RefusalReason(verifyOfferHex(value)); reason {
+	case "offer_signature_invalid":
+		return vectorio.Accepted // decoded; the signature itself failed, which this row does not judge
+	default:
+		return vectorio.Outcome(reason)
+	}
+}
+
 func verifyOfferHex(value string) error {
 	return helpers.VerifyOffer(&forav1.Offer{}, value, make(ed25519.PublicKey, ed25519.PublicKeySize))
 }

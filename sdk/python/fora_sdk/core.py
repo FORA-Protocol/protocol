@@ -56,6 +56,7 @@ from ._acceptance_jcs import (
 )
 from ._hex import hex_bytes
 from .money import check_metered_estimate, check_offer_terms_unpriced
+from .refusal import refusal_reason
 
 #: The public names: the module's own, and the acceptance signing it re-exports from
 #: fora_sdk._acceptance_jcs.
@@ -396,8 +397,7 @@ class Verifier:
             return _Refusal("offer is not an object")
         if (refusal := self._signature_refusal(offer)) is not None:
             return refusal
-        terms = self._terms_refusal(offer)
-        return None if terms is None else _Refusal(terms)
+        return self._terms_refusal(offer)
 
     def _signature_refusal(self, offer: dict[str, Any]) -> _Refusal | None:
         exchange = offer.get("exchange")
@@ -426,24 +426,24 @@ class Verifier:
         try:
             Ed25519PublicKey.from_public_bytes(pub).verify(sig, payload)
         except (InvalidSignature, ValueError):
-            return _Refusal("offer signature invalid")
+            return _Refusal("offer signature invalid", "offer_signature_invalid")
         return None
 
-    def _terms_refusal(self, offer: dict[str, Any]) -> str | None:
+    def _terms_refusal(self, offer: dict[str, Any]) -> _Refusal | None:
         if self._expired(offer):
-            return "offer expires_at is in the past"
+            return _Refusal("offer expires_at is in the past", "offer_expired")
         # An offer states its price once, in Offer.pricing; a term carrying a second
         # copy could disagree with it (fora.proto Offer).
         try:
             check_offer_terms_unpriced(offer)
         except ValueError as exc:
-            return str(exc)
+            return _Refusal(str(exc), refusal_reason(exc))
         # A metered offer may state no estimate, but one it states is positive: a zero
         # estimate would fix a ceiling of nothing (fora.proto Offer).
         try:
             check_metered_estimate(offer)
         except ValueError as exc:
-            return str(exc)
+            return _Refusal(str(exc), refusal_reason(exc))
         return None
 
     def _expired(self, offer: dict[str, Any]) -> bool:

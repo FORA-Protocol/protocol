@@ -13,9 +13,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from .refusal import RefusalError
-
 from wire import version as _version
+
+from .refusal import RefusalError
 
 if TYPE_CHECKING:
     from pydantic import BaseModel

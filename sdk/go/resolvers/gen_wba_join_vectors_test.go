@@ -34,7 +34,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
@@ -65,7 +64,12 @@ func driveWBADirectoryFetch(t *testing.T, label, domain, port string) wbaJoinVec
 	rec := &harness.Recorder{}
 	own := harness.OwnClient(t, harness.Target{}, harness.Recording(rec, emptyDirectory))
 	_, err := resolvers.NewWBADirectoryFetcher(own, "", port)(context.Background(), domain)
-	v := wbaJoinVector{Label: label, Domain: domain, Port: port, Outcome: vectorio.Outcome(helpers.RefusalReason(err))}
+	v := wbaJoinVector{
+		Label:   label,
+		Domain:  domain,
+		Port:    port,
+		Outcome: vectorio.Outcome(resolvers.RefusalBeforeDial(err)),
+	}
 	urls := rec.URLs()
 	switch {
 	case len(urls) > 1:

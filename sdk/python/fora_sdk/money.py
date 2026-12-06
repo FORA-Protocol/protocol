@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
-from .refusal import RefusalError
+from .refusal import RefusalError, TokenRefusalError
 
 # _MONEY_WIRE mirrors the protovalidate constraint ``^([0-9]+([.][0-9]+)?)?$``
 # exactly (kept in lockstep with fora.proto Pricing.rate). The empty string
@@ -28,6 +28,20 @@ _MONEY_WIRE = re.compile(r"^([0-9]+([.][0-9]+)?)?$")
 # _MONEY_MAX_LEN mirrors the protovalidate string.max_len = 32 on
 # Pricing.rate/Cost.amount/unit_cost.
 _MONEY_MAX_LEN = 32
+
+
+class _OfferTermPricedError(TokenRefusalError, ValueError):
+    """An offer whose term carries pricing: a :class:`~fora_sdk.RefusalError` with the token
+    ``offer_term_priced`` that is also a ``ValueError``."""
+
+    fixed_reason = "offer_term_priced"
+
+
+class _EstimateNotPositiveError(TokenRefusalError, ValueError):
+    """A metered offer whose estimate is not positive: a :class:`~fora_sdk.RefusalError`
+    with the token ``estimate_not_positive`` that is also a ``ValueError``."""
+
+    fixed_reason = "estimate_not_positive"
 
 
 class _MalformedMoneyError(RefusalError, ValueError):
@@ -137,7 +151,7 @@ def check_offer_terms_unpriced(offer: Mapping[str, Any]) -> None:
                 "money: an offer's term carries pricing; "
                 f"the offer's price is Offer.pricing (terms[{i}])"
             )
-            raise ValueError(msg)
+            raise _OfferTermPricedError(msg)
 
 
 def _stated_estimate(pricing: Mapping[str, Any]) -> int | None:
@@ -151,7 +165,7 @@ def _stated_estimate(pricing: Mapping[str, Any]) -> int | None:
     estimate = _wire_int(raw)
     if estimate is None or estimate <= 0:
         msg = f"money: metered pricing states an estimated_quantity that is not positive: {raw!r}"
-        raise ValueError(msg)
+        raise _EstimateNotPositiveError(msg)
     return estimate
 
 

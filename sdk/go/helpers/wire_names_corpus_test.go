@@ -11,7 +11,6 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -49,7 +48,7 @@ func replayHexDecoding(t *testing.T, cases []hexCase) {
 	for _, v := range cases {
 		t.Run("hex/"+v.Name, func(t *testing.T) {
 			decoded, err := hex.DecodeString(v.Hex)
-			got := vectorio.Outcome(helpers.RefusalReason(verifyOfferHex(v.Hex)))
+			got := hexOutcome(v.Hex)
 			if got != v.Outcome || (err == nil) != (v.Outcome == vectorio.Accepted) {
 				t.Fatalf("VerifyOffer(%q) outcome = %s (decoder err %v), want %s", v.Hex, got, err, v.Outcome)
 			}

@@ -22,7 +22,7 @@ type documentFetchVector struct {
 	// The Location it answered with, "" when it sent none.
 	Location string `json:"location"`
 	// What the read reports: "accepted", or "refused:" and document_not_found,
-	// redirect_refused or directory_unavailable.
+	// redirect_refused or document_unavailable.
 	Outcome string `json:"outcome"`
 }
 

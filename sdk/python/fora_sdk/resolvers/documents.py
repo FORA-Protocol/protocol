@@ -248,7 +248,8 @@ def accept(kind: _Kind[M], fetched: Fetched) -> Document[M]:
     try:
         payload = json.loads(fetched.body.decode("utf-8"))
     except ValueError as exc:
-        raise DirectoryUnavailableError(f"decode {fetched.url}") from exc
+        message = f"decode {fetched.url}"
+        raise DirectoryUnavailableError(message) from RefusalError("document_unavailable", message)
     if kind.version_gate:
         ver = payload.get("ver") if isinstance(payload, dict) else None
         refusal = manifest_version_refusal(ver)

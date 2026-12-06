@@ -41,7 +41,7 @@ type endpointVetCase struct {
 	Name     string `json:"name"`
 	Host     string `json:"host"`
 	Endpoint string `json:"endpoint"`
-	Refused  bool   `json:"refused"`
+	Outcome  string `json:"outcome"`
 }
 
 var errNoEndpointVectors = errors.New(
@@ -162,9 +162,9 @@ func TestEndpointCorpusCoversEveryStatedClause(t *testing.T) {
 				want.name, want.clause)
 			continue
 		}
-		if got.Refused != want.refused {
+		if (got.Outcome != "accepted") != want.refused {
 			t.Errorf("corpus case %q refused=%v, want %v — the SDK's verdict for %q moved",
-				want.name, got.Refused, want.refused, want.clause)
+				want.name, got.Outcome != "accepted", want.refused, want.clause)
 		}
 	}
 }
@@ -175,7 +175,7 @@ func TestEndpointCorpusIsNotVacuous(t *testing.T) {
 	cases := mustEndpointCases(t)
 	var refused, accepted int
 	for _, c := range cases {
-		if c.Refused {
+		if c.Outcome != "accepted" {
 			refused++
 		} else {
 			accepted++

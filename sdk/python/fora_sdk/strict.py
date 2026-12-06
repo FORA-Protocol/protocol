@@ -31,6 +31,7 @@ from jsonschema import Draft202012Validator
 from wire import schemas
 
 from fora_sdk.crossfield import _RULES_BY_MESSAGE, cross_field_rule_ids
+from fora_sdk.refusal import TokenRefusalError
 
 __all__ = ["StrictViolationError", "check_strict"]
 
@@ -40,11 +41,13 @@ _DEFS_REF = "#/$defs/"
 _RULE_PACKAGE = "fora.v1."
 
 
-class StrictViolationError(ValueError):
+class StrictViolationError(TokenRefusalError, ValueError):
     """A message the strict contract does not accept.
 
     Peer of Go ``helpers.ErrStrictViolation`` and TypeScript ``StrictViolation``.
     """
+
+    fixed_reason = "strict_violation"
 
     def __init__(self, message_name: str, violation: str) -> None:
         super().__init__(f"{message_name} is refused by the strict contract{violation}")

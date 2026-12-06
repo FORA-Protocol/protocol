@@ -89,7 +89,7 @@ func documentStatusError(status int, refuseRedirect bool) error {
 	case status == http.StatusNotFound:
 		return fmt.Errorf("%w: %w: status %d", ErrDocumentNotFound, ErrDirectoryUnavailable, status)
 	default:
-		return fmt.Errorf("%w: status %d", ErrDirectoryUnavailable, status)
+		return documentUnavailable(fmt.Errorf("%w: status %d", ErrDirectoryUnavailable, status))
 	}
 }
 

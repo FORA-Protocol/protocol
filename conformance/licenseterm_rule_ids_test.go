@@ -40,8 +40,8 @@ type licenseTermFinding struct {
 // licenseTermDoc is the part of the license-term corpus that lists the rule ids the SDKs report.
 type licenseTermDoc struct {
 	Validate []struct {
-		Violation *licenseTermFinding  `json:"violation"`
-		Warnings  []licenseTermFinding `json:"warnings"`
+		Finding  *licenseTermFinding  `json:"finding"`
+		Warnings []licenseTermFinding `json:"warnings"`
 	} `json:"validate"`
 	Entry []struct {
 		TermRules []licenseTermFinding `json:"term_rules"`
@@ -68,8 +68,8 @@ func (doc licenseTermDoc) ruleIDs() map[string]bool {
 		}
 	}
 	for _, v := range doc.Validate {
-		if v.Violation != nil {
-			add(*v.Violation)
+		if v.Finding != nil {
+			add(*v.Finding)
 		}
 		add(v.Warnings...)
 	}

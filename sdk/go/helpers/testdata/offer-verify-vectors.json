@@ -13,7 +13,7 @@
         "signature_algorithm": "EdDSA"
       },
       "now_unix": 1700000100,
-      "expected_verified": true,
+      "outcome": "accepted",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     },
     {
@@ -36,7 +36,7 @@
         "signature_algorithm": "EdDSA"
       },
       "now_unix": 1700000100,
-      "expected_verified": true,
+      "outcome": "accepted",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     },
     {
@@ -52,7 +52,7 @@
         "signature_algorithm": "EdDSA"
       },
       "now_unix": 1700000100,
-      "expected_verified": true,
+      "outcome": "accepted",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     },
     {
@@ -105,7 +105,7 @@
         ]
       },
       "now_unix": 1700000100,
-      "expected_verified": true,
+      "outcome": "accepted",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     },
     {
@@ -125,7 +125,7 @@
         "signature_algorithm": "EdDSA"
       },
       "now_unix": 1700000100,
-      "expected_verified": false,
+      "outcome": "refused:offer_signature_invalid",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     },
     {
@@ -140,7 +140,7 @@
         "signature_algorithm": "EdDSA"
       },
       "now_unix": 1700000100,
-      "expected_verified": true,
+      "outcome": "accepted",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     },
     {
@@ -155,7 +155,7 @@
         "signature_algorithm": "EdDSA"
       },
       "now_unix": 1700000100,
-      "expected_verified": false,
+      "outcome": "refused:offer_expired",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     },
     {
@@ -182,7 +182,7 @@
         ]
       },
       "now_unix": 1700000100,
-      "expected_verified": true,
+      "outcome": "accepted",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     },
     {
@@ -203,7 +203,7 @@
         "signature_algorithm": "EdDSA"
       },
       "now_unix": 1700000100,
-      "expected_verified": true,
+      "outcome": "accepted",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     },
     {
@@ -225,7 +225,7 @@
         "signature_algorithm": "EdDSA"
       },
       "now_unix": 1700000100,
-      "expected_verified": false,
+      "outcome": "refused:estimate_not_positive",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     },
     {
@@ -252,7 +252,7 @@
         ]
       },
       "now_unix": 1700000100,
-      "expected_verified": false,
+      "outcome": "refused:offer_term_priced",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     },
     {
@@ -282,7 +282,7 @@
         ]
       },
       "now_unix": 1700000100,
-      "expected_verified": false,
+      "outcome": "refused:offer_term_priced",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     },
     {
@@ -307,7 +307,7 @@
         ]
       },
       "now_unix": 1700000100,
-      "expected_verified": true,
+      "outcome": "accepted",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     },
     {
@@ -327,7 +327,7 @@
         "signature_algorithm": "EdDSA"
       },
       "now_unix": 1700000100,
-      "expected_verified": true,
+      "outcome": "accepted",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     },
     {
@@ -341,7 +341,7 @@
         "signature_algorithm": "EdDSA"
       },
       "now_unix": 1700000100,
-      "expected_verified": false,
+      "outcome": "refused:offer_expired",
       "exchange_seed_hex": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485"
     }
   ]

@@ -72,9 +72,9 @@ func checkDocumentRefusal(t *testing.T, v documentFetchVector, err error) {
 	}
 	// Which of the two narrower sentinels the failure carries, by verdict.
 	want, known := map[string][2]bool{
-		vectorio.Outcome("document_not_found"):    {true, false},
-		vectorio.Outcome("redirect_refused"):      {false, true},
-		vectorio.Outcome("directory_unavailable"): {false, false},
+		vectorio.Outcome("document_not_found"):   {true, false},
+		vectorio.Outcome("redirect_refused"):     {false, true},
+		vectorio.Outcome("document_unavailable"): {false, false},
 	}[v.Outcome]
 	if !known {
 		t.Fatalf("outcome %q is not one the corpus defines", v.Outcome)

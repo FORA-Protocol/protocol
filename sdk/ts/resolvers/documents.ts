@@ -55,6 +55,7 @@ import type { Ed25519Verify } from "../src/pop.ts";
 import { checkStrictOf, StrictViolation } from "../src/strict-core.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import { manifestVersionRefusal, WellKnownPath } from "../src/wire.ts";
+import { RefusalError } from "../src/refusal.ts";
 import type { DirectoryReadOptions, Document, DocumentKind, LicenseDocument } from "./documents-types.ts";
 import { DirectoryResponseUnsigned, DirectoryUnavailable, ManifestVersionRefused, MediaTypeRefused } from "./errors.ts";
 import { decodeUtf8, type Fetched, type FetchLike, fetchDocument } from "./fetch.ts";
@@ -251,7 +252,9 @@ export function accept<T>(kind: DocumentKind<T>, fetched: Fetched): Document<T> 
 	try {
 		payload = JSON.parse(UTF8.decode(fetched.body));
 	} catch (err) {
-		throw new DirectoryUnavailable(`decode ${fetched.url}`, { cause: err });
+		throw new DirectoryUnavailable(`decode ${fetched.url}`, {
+			cause: new RefusalError("document_unavailable", `decode: ${String(err)}`, { cause: err }),
+		});
 	}
 	if (kind.versionGate) {
 		const ver = typeof payload === "object" && payload !== null ? (payload as { ver?: unknown }).ver : undefined;

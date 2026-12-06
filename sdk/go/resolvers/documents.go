@@ -51,6 +51,12 @@ const ManifestMediaType = "application/json"
 // application/jwk-set+json included, is refused.
 const WBADirectoryMediaType = "application/http-message-signatures-directory+json"
 
+// documentUnavailable reports err, a document that answered with a status the read has no
+// narrower verdict for or that is not JSON, with the reason token document_unavailable.
+func documentUnavailable(err error) error {
+	return &helpers.RefusalError{Reason: "document_unavailable", Err: err}
+}
+
 // ErrMediaTypeRefused is returned when a document is served under a media type
 // other than the one the protocol names for it. A verdict on what the party
 // publishes, never worth retrying. The public readers check the manifest's and the
@@ -302,7 +308,7 @@ func acceptDocument[M proto.Message](kind docKind, f fetchedDocument, msg M) (*D
 		return nil, fmt.Errorf("%w: %s was served with %s, not %q", ErrMediaTypeRefused, f.url, served, kind.mediaType)
 	}
 	if !utf8.Valid(f.body) || !json.Valid(f.body) {
-		return nil, fmt.Errorf("%w: decode %s: not JSON", ErrDirectoryUnavailable, f.url)
+		return nil, documentUnavailable(fmt.Errorf("%w: decode %s: not JSON", ErrDirectoryUnavailable, f.url))
 	}
 	if kind.versionGate {
 		var probe struct {

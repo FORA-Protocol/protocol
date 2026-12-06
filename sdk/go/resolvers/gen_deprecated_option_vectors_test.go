@@ -38,7 +38,6 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
@@ -197,7 +196,7 @@ func buildDeprecatedOptionVectors(t *testing.T) []deprecatedOptionVector {
 		urls := rec.URLs()
 		v := deprecatedOptionVector{
 			Name: optionRowName(r), Face: r.face, Option: r.option, Value: r.value, Target: r.target,
-			Allow: r.allow, CallKind: callKind(err), Outcome: vectorio.Outcome(helpers.RefusalReason(err)),
+			Allow: r.allow, CallKind: callKind(err), Outcome: vectorio.Outcome(resolvers.RefusalBeforeDial(err)),
 		}
 		switch {
 		case v.Outcome != vectorio.Accepted && len(urls) != 0:

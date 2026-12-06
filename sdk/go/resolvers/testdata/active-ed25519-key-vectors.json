@@ -25,7 +25,8 @@
       "revoked": [],
       "expected_index": 0,
       "expected_pub": "igg_gqBryFMoFzRRGt3o5heyxCMZnwvmo_QnVDOMhq4",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "skips-retired-then-active",
@@ -50,7 +51,8 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "-3RaMXQ-TPRYKeoM8OpPZ0_2NaOeoPuD55TFmOL5DHU",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "skips-future-then-active",
@@ -75,7 +77,8 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "-3RaMXQ-TPRYKeoM8OpPZ0_2NaOeoPuD55TFmOL5DHU",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "empty-directory-none",
@@ -85,7 +88,8 @@
       "revoked": [],
       "expected_index": -1,
       "expected_pub": "",
-      "expected_not_after": ""
+      "expected_not_after": "",
+      "outcome": "accepted"
     },
     {
       "label": "all-inactive-none",
@@ -110,7 +114,8 @@
       "revoked": [],
       "expected_index": -1,
       "expected_pub": "",
-      "expected_not_after": ""
+      "expected_not_after": "",
+      "outcome": "accepted"
     },
     {
       "label": "valid-unpadded-x-selected",
@@ -128,7 +133,8 @@
       "revoked": [],
       "expected_index": 0,
       "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "standard-alphabet-x-then-valid",
@@ -153,7 +159,8 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "standard-alphabet-x-only-none",
@@ -171,7 +178,8 @@
       "revoked": [],
       "expected_index": -1,
       "expected_pub": "",
-      "expected_not_after": ""
+      "expected_not_after": "",
+      "outcome": "accepted"
     },
     {
       "label": "padded-x-then-valid",
@@ -196,7 +204,8 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "padded-x-only-none",
@@ -214,7 +223,8 @@
       "revoked": [],
       "expected_index": -1,
       "expected_pub": "",
-      "expected_not_after": ""
+      "expected_not_after": "",
+      "outcome": "accepted"
     },
     {
       "label": "non-okp-then-valid",
@@ -239,7 +249,8 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "wrong-crv-then-valid",
@@ -264,7 +275,8 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "wrong-length-x-then-valid",
@@ -289,7 +301,8 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "undecodable-x-then-valid",
@@ -314,7 +327,8 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "mixed-case-kty-crv-selected",
@@ -332,7 +346,8 @@
       "revoked": [],
       "expected_index": 0,
       "expected_pub": "Qk6w5cT_eLs3iN4S7lWSM-j8CAhFtCCUzB7FYIDl21E",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "jwk-alg-eddsa-selected",
@@ -416,7 +431,8 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "offset-less-bound-only-none",
@@ -434,7 +450,8 @@
       "revoked": [],
       "expected_index": -1,
       "expected_pub": "",
-      "expected_not_after": ""
+      "expected_not_after": "",
+      "outcome": "accepted"
     },
     {
       "label": "date-only-bound-then-valid",
@@ -459,7 +476,8 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "date-only-bound-only-none",
@@ -477,7 +495,8 @@
       "revoked": [],
       "expected_index": -1,
       "expected_pub": "",
-      "expected_not_after": ""
+      "expected_not_after": "",
+      "outcome": "accepted"
     },
     {
       "label": "empty-bounds-then-valid",
@@ -502,7 +521,8 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "boundary-not-before-equals-now",
@@ -520,7 +540,8 @@
       "revoked": [],
       "expected_index": 0,
       "expected_pub": "RCpsLgWEVtyagXGaK5FfrDpI9XCH2_NL3Rlqi3n7R6s",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "boundary-not-after-equals-now-none",
@@ -538,7 +559,8 @@
       "revoked": [],
       "expected_index": -1,
       "expected_pub": "",
-      "expected_not_after": ""
+      "expected_not_after": "",
+      "outcome": "accepted"
     },
     {
       "label": "boundary-not-after-equals-now-then-valid",
@@ -563,7 +585,8 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "winner-at-index-10-selected-unbounded",
@@ -651,7 +674,8 @@
       "revoked": [],
       "expected_index": 10,
       "expected_pub": "cvi1u--Vo8dPa4zoH9zZa1hpXxqR7jjcQAqjARVwzYo",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "winner-reached-with-explicit-bound",
@@ -739,7 +763,8 @@
       "revoked": [],
       "expected_index": 10,
       "expected_pub": "cvi1u--Vo8dPa4zoH9zZa1hpXxqR7jjcQAqjARVwzYo",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "explicit-bound-exhausted-none",
@@ -827,7 +852,8 @@
       "revoked": [],
       "expected_index": -1,
       "expected_pub": "",
-      "expected_not_after": ""
+      "expected_not_after": "",
+      "outcome": "accepted"
     },
     {
       "label": "negative-bound-scans-none",
@@ -845,7 +871,8 @@
       "revoked": [],
       "expected_index": -1,
       "expected_pub": "",
-      "expected_not_after": ""
+      "expected_not_after": "",
+      "outcome": "accepted"
     },
     {
       "label": "revoked-active-key-skipped-then-next",
@@ -872,7 +899,8 @@
       ],
       "expected_index": 1,
       "expected_pub": "juqeMSQE3dCrIbzE9hsFs8TgSbiqBJHdMsFOXIGRUgc",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "revoked-only-active-key-none",
@@ -892,7 +920,8 @@
       ],
       "expected_index": -1,
       "expected_pub": "",
-      "expected_not_after": ""
+      "expected_not_after": "",
+      "outcome": "accepted"
     }
   ]
 }

@@ -34,7 +34,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -81,14 +80,14 @@ func buildWireNameVectors() ([]snakeCase, []hexCase) {
 	hexes := make([]hexCase, 0, len(hexCases))
 	for _, c := range hexCases {
 		decoded, err := hex.DecodeString(c.value)
-		refusal := verifyOfferHex(c.value)
-		if (helpers.RefusalReason(refusal) == "bad_signature_hex") != (err != nil) {
-			panic(fmt.Sprintf("hex vector %s: VerifyOffer refusal %v disagrees with the hex decoder (%v)", c.name, refusal, err))
+		outcome := hexOutcome(c.value)
+		if (outcome != vectorio.Accepted) != (err != nil) {
+			panic(fmt.Sprintf("hex vector %s: VerifyOffer outcome %s disagrees with the hex decoder (%v)", c.name, outcome, err))
 		}
 		hexes = append(hexes, hexCase{
 			Name:    c.name,
 			Hex:     c.value,
-			Outcome: vectorio.Outcome(helpers.RefusalReason(refusal)),
+			Outcome: outcome,
 			Bytes:   map[bool]string{true: hex.EncodeToString(decoded), false: ""}[err == nil],
 		})
 	}

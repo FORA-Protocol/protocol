@@ -47,9 +47,7 @@ var (
 	// ErrDocumentNotFound for a 404, and ErrRedirectRefused for a key directory
 	// that answers with a redirect. A check for ErrDirectoryUnavailable still
 	// matches both.
-	ErrDirectoryUnavailable error = &helpers.RefusalError{
-		Reason: "directory_unavailable", Err: errors.New("resolvers: document unavailable"),
-	}
+	ErrDirectoryUnavailable = errors.New("resolvers: document unavailable")
 	// ErrRevocationUnevaluated signals that the key resolved, but its directory
 	// declares a revocation_url whose snapshot has never been fetched (unreachable
 	// or not host-anchored) — so revocation was NEVER EVALUATED, which is distinct

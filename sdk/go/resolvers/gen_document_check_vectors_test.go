@@ -49,7 +49,7 @@ type documentCheckVector struct {
 	ContentType string `json:"content_type"`
 	Body        string `json:"body"`
 	// Outcome is "accepted", or "refused:" and the reason token the reader reports:
-	// media_type_refused, directory_unavailable (a body that does not decode),
+	// media_type_refused, document_unavailable (a body that does not decode),
 	// unsupported_manifest_version or strict_violation.
 	Outcome string `json:"outcome"`
 }

@@ -6,8 +6,7 @@
       "claimed": [
         "exchange.example"
       ],
-      "expected_verdict": "accepted",
-      "identity_error": false
+      "outcome": "accepted"
     },
     {
       "name": "case_folded_claim",
@@ -15,8 +14,7 @@
       "claimed": [
         "Exchange.Example"
       ],
-      "expected_verdict": "accepted",
-      "identity_error": false
+      "outcome": "accepted"
     },
     {
       "name": "case_folded_identity",
@@ -24,8 +22,7 @@
       "claimed": [
         "exchange.example"
       ],
-      "expected_verdict": "accepted",
-      "identity_error": false
+      "outcome": "accepted"
     },
     {
       "name": "default_port_on_claim",
@@ -33,8 +30,7 @@
       "claimed": [
         "exchange.example:443"
       ],
-      "expected_verdict": "accepted",
-      "identity_error": false
+      "outcome": "accepted"
     },
     {
       "name": "default_port_on_identity",
@@ -42,8 +38,7 @@
       "claimed": [
         "exchange.example"
       ],
-      "expected_verdict": "accepted",
-      "identity_error": false
+      "outcome": "accepted"
     },
     {
       "name": "default_port_on_both",
@@ -51,8 +46,7 @@
       "claimed": [
         "exchange.example:443"
       ],
-      "expected_verdict": "accepted",
-      "identity_error": false
+      "outcome": "accepted"
     },
     {
       "name": "same_non_default_port",
@@ -60,8 +54,7 @@
       "claimed": [
         "exchange:8081"
       ],
-      "expected_verdict": "accepted",
-      "identity_error": false
+      "outcome": "accepted"
     },
     {
       "name": "many_all_match",
@@ -71,8 +64,7 @@
         "Exchange.Example",
         "exchange.example:443"
       ],
-      "expected_verdict": "accepted",
-      "identity_error": false
+      "outcome": "accepted"
     },
     {
       "name": "case_folded_on_a_non_default_port",
@@ -80,8 +72,7 @@
       "claimed": [
         "Exchange:8081"
       ],
-      "expected_verdict": "accepted",
-      "identity_error": false
+      "outcome": "accepted"
     },
     {
       "name": "case_folded_identity_on_a_non_default_port",
@@ -89,8 +80,7 @@
       "claimed": [
         "exchange.example:8443"
       ],
-      "expected_verdict": "accepted",
-      "identity_error": false
+      "outcome": "accepted"
     },
     {
       "name": "unrelated_host",
@@ -98,8 +88,7 @@
       "claimed": [
         "other.example"
       ],
-      "expected_verdict": "mismatch",
-      "identity_error": false
+      "outcome": "refused:mismatch"
     },
     {
       "name": "subdomain_is_not_this_exchange",
@@ -107,8 +96,7 @@
       "claimed": [
         "eu.exchange.example"
       ],
-      "expected_verdict": "mismatch",
-      "identity_error": false
+      "outcome": "refused:mismatch"
     },
     {
       "name": "parent_is_not_this_exchange",
@@ -116,8 +104,7 @@
       "claimed": [
         "exchange.example"
       ],
-      "expected_verdict": "mismatch",
-      "identity_error": false
+      "outcome": "refused:mismatch"
     },
     {
       "name": "label_boundary_not_a_prefix",
@@ -125,8 +112,7 @@
       "claimed": [
         "evil-exchange.example"
       ],
-      "expected_verdict": "mismatch",
-      "identity_error": false
+      "outcome": "refused:mismatch"
     },
     {
       "name": "suffix_without_boundary",
@@ -134,8 +120,7 @@
       "claimed": [
         "xa.example"
       ],
-      "expected_verdict": "mismatch",
-      "identity_error": false
+      "outcome": "refused:mismatch"
     },
     {
       "name": "port_is_part_of_the_identity",
@@ -143,8 +128,7 @@
       "claimed": [
         "exchange"
       ],
-      "expected_verdict": "mismatch",
-      "identity_error": false
+      "outcome": "refused:mismatch"
     },
     {
       "name": "different_non_default_port",
@@ -152,8 +136,7 @@
       "claimed": [
         "exchange:9000"
       ],
-      "expected_verdict": "mismatch",
-      "identity_error": false
+      "outcome": "refused:mismatch"
     },
     {
       "name": "port_80_is_not_folded",
@@ -161,8 +144,7 @@
       "claimed": [
         "exchange.example:80"
       ],
-      "expected_verdict": "mismatch",
-      "identity_error": false
+      "outcome": "refused:mismatch"
     },
     {
       "name": "many_one_mismatch",
@@ -171,8 +153,7 @@
         "exchange.example",
         "other.example"
       ],
-      "expected_verdict": "mismatch",
-      "identity_error": false
+      "outcome": "refused:mismatch"
     },
     {
       "name": "many_last_mismatch",
@@ -182,8 +163,7 @@
         "exchange.example",
         "other.example"
       ],
-      "expected_verdict": "mismatch",
-      "identity_error": false
+      "outcome": "refused:mismatch"
     },
     {
       "name": "first_fault_mismatch_before_empty",
@@ -192,8 +172,7 @@
         "other.example",
         ""
       ],
-      "expected_verdict": "mismatch",
-      "identity_error": false
+      "outcome": "refused:mismatch"
     },
     {
       "name": "first_fault_empty_before_mismatch",
@@ -202,8 +181,7 @@
         "",
         "other.example"
       ],
-      "expected_verdict": "empty",
-      "identity_error": false
+      "outcome": "refused:empty"
     },
     {
       "name": "first_fault_malformed_before_mismatch",
@@ -212,8 +190,7 @@
         "https://other.example",
         "other.example"
       ],
-      "expected_verdict": "malformed",
-      "identity_error": false
+      "outcome": "refused:malformed"
     },
     {
       "name": "first_fault_mismatch_before_malformed",
@@ -222,8 +199,7 @@
         "other.example",
         "https://other.example"
       ],
-      "expected_verdict": "mismatch",
-      "identity_error": false
+      "outcome": "refused:mismatch"
     },
     {
       "name": "first_fault_empty_before_malformed",
@@ -232,8 +208,7 @@
         "",
         "https://other.example"
       ],
-      "expected_verdict": "empty",
-      "identity_error": false
+      "outcome": "refused:empty"
     },
     {
       "name": "first_fault_malformed_before_empty",
@@ -242,15 +217,13 @@
         "https://other.example",
         ""
       ],
-      "expected_verdict": "malformed",
-      "identity_error": false
+      "outcome": "refused:malformed"
     },
     {
       "name": "no_values",
       "self": "exchange.example",
       "claimed": [],
-      "expected_verdict": "empty",
-      "identity_error": false
+      "outcome": "refused:empty"
     },
     {
       "name": "empty_value",
@@ -258,8 +231,7 @@
       "claimed": [
         ""
       ],
-      "expected_verdict": "empty",
-      "identity_error": false
+      "outcome": "refused:empty"
     },
     {
       "name": "many_one_empty",
@@ -268,8 +240,7 @@
         "exchange.example",
         ""
       ],
-      "expected_verdict": "empty",
-      "identity_error": false
+      "outcome": "refused:empty"
     },
     {
       "name": "claim_carries_a_scheme",
@@ -277,8 +248,7 @@
       "claimed": [
         "https://exchange.example"
       ],
-      "expected_verdict": "malformed",
-      "identity_error": false
+      "outcome": "refused:malformed"
     },
     {
       "name": "claim_carries_a_path",
@@ -286,8 +256,7 @@
       "claimed": [
         "exchange.example/v1"
       ],
-      "expected_verdict": "malformed",
-      "identity_error": false
+      "outcome": "refused:malformed"
     },
     {
       "name": "claim_carries_userinfo",
@@ -295,8 +264,7 @@
       "claimed": [
         "agent@exchange.example"
       ],
-      "expected_verdict": "malformed",
-      "identity_error": false
+      "outcome": "refused:malformed"
     },
     {
       "name": "claim_has_a_root_dot",
@@ -304,8 +272,7 @@
       "claimed": [
         "exchange.example."
       ],
-      "expected_verdict": "malformed",
-      "identity_error": false
+      "outcome": "refused:malformed"
     },
     {
       "name": "claim_has_a_bad_port",
@@ -313,8 +280,7 @@
       "claimed": [
         "exchange.example:123456"
       ],
-      "expected_verdict": "malformed",
-      "identity_error": false
+      "outcome": "refused:malformed"
     },
     {
       "name": "claim_has_a_padded_port",
@@ -322,8 +288,7 @@
       "claimed": [
         "exchange.example:0443"
       ],
-      "expected_verdict": "malformed",
-      "identity_error": false
+      "outcome": "refused:malformed"
     },
     {
       "name": "claim_is_a_kelvin_homograph",
@@ -331,8 +296,7 @@
       "claimed": [
         "marKet.example"
       ],
-      "expected_verdict": "malformed",
-      "identity_error": false
+      "outcome": "refused:malformed"
     },
     {
       "name": "claim_is_a_fullwidth_homograph",
@@ -340,8 +304,7 @@
       "claimed": [
         "Ｅxchange.example"
       ],
-      "expected_verdict": "malformed",
-      "identity_error": false
+      "outcome": "refused:malformed"
     },
     {
       "name": "many_one_malformed",
@@ -350,8 +313,7 @@
         "exchange.example",
         "https://other.example"
       ],
-      "expected_verdict": "malformed",
-      "identity_error": false
+      "outcome": "refused:malformed"
     },
     {
       "name": "malformed_claim_outranks_a_mismatch",
@@ -359,8 +321,7 @@
       "claimed": [
         "https://other.example"
       ],
-      "expected_verdict": "malformed",
-      "identity_error": false
+      "outcome": "refused:malformed"
     },
     {
       "name": "identity_empty",
@@ -368,8 +329,7 @@
       "claimed": [
         "exchange.example"
       ],
-      "expected_verdict": "no_verdict",
-      "identity_error": true
+      "outcome": "refused:invalid_identity"
     },
     {
       "name": "identity_carries_a_scheme",
@@ -377,8 +337,7 @@
       "claimed": [
         "exchange.example"
       ],
-      "expected_verdict": "no_verdict",
-      "identity_error": true
+      "outcome": "refused:invalid_identity"
     },
     {
       "name": "identity_carries_a_path",
@@ -386,8 +345,7 @@
       "claimed": [
         "exchange.example"
       ],
-      "expected_verdict": "no_verdict",
-      "identity_error": true
+      "outcome": "refused:invalid_identity"
     },
     {
       "name": "identity_has_a_root_dot",
@@ -395,8 +353,7 @@
       "claimed": [
         "exchange.example"
       ],
-      "expected_verdict": "no_verdict",
-      "identity_error": true
+      "outcome": "refused:invalid_identity"
     },
     {
       "name": "identity_unusable_and_claim_empty",
@@ -404,275 +361,327 @@
       "claimed": [
         ""
       ],
-      "expected_verdict": "no_verdict",
-      "identity_error": true
+      "outcome": "refused:invalid_identity"
     }
   ],
   "bare_domain": [
     {
       "name": "plain_domain",
       "value": "exchange.example",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "subdomain",
       "value": "eu.exchange.example",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "deep_subdomain",
       "value": "a.b.c.exchange.example",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "single_label",
       "value": "exchange",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "single_label_with_port",
       "value": "exchange:8081",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "host_with_port",
       "value": "exchange.example:8443",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "host_with_default_port",
       "value": "exchange.example:443",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "hyphen_inside_label",
       "value": "ex-change.example",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "digits_in_label",
       "value": "ex1.exchange2.example",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "all_digit_label",
       "value": "1.2.3.4",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "uppercase",
       "value": "Exchange.Example",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "max_length",
       "value": "a.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "port_one_digit",
       "value": "exchange.example:8",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "port_max",
       "value": "exchange.example:65535",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "empty",
       "value": "",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "whitespace_only",
       "value": "   ",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "leading_space",
       "value": " exchange.example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "trailing_space",
       "value": "exchange.example ",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "trailing_newline",
       "value": "exchange.example\n",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "embedded_newline",
       "value": "exchange\n.example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "https_scheme",
       "value": "https://exchange.example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "http_scheme",
       "value": "http://exchange.example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "scheme_relative",
       "value": "//exchange.example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "path_suffix",
       "value": "exchange.example/v1",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "root_path",
       "value": "exchange.example/",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "query",
       "value": "exchange.example?x=1",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "fragment",
       "value": "exchange.example#frag",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "userinfo",
       "value": "agent@exchange.example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "scheme_and_path",
       "value": "https://exchange.example/v1",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "trailing_colon",
       "value": "exchange.example:",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "non_numeric_port",
       "value": "exchange.example:https",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "port_too_long",
       "value": "exchange.example:123456",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "two_ports",
       "value": "exchange.example:80:443",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "port_zero",
       "value": "exchange.example:0",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "port_above_max",
       "value": "exchange.example:65536",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "port_five_digits_out_of_range",
       "value": "exchange.example:99999",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "port_leading_zero",
       "value": "exchange.example:0443",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "port_leading_zeros",
       "value": "exchange.example:00443",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "port_leading_zero_short",
       "value": "exchange.example:012",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "leading_hyphen",
       "value": "-exchange.example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "trailing_hyphen",
       "value": "exchange-.example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "underscore",
       "value": "_acme.example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "empty_label",
       "value": "exchange..example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "leading_dot",
       "value": ".exchange.example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "trailing_root_dot",
       "value": "exchange.example.",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "ipv6_literal",
       "value": "[::1]",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "ipv6_literal_with_port",
       "value": "[::1]:443",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "wildcard",
       "value": "*.exchange.example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "non_ascii",
       "value": "exchänge.example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "punycode_of_the_same_name",
       "value": "xn--exchnge-8wa.example",
-      "valid": true
+      "bare": true,
+      "outcome": "accepted"
     },
     {
       "name": "kelvin_sign_label",
       "value": "marKet.example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "fullwidth_letter",
       "value": "Ｅxchange.example",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     },
     {
       "name": "over_max_length",
       "value": "a.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "valid": false
+      "bare": false,
+      "outcome": "accepted"
     }
   ],
   "bare_domain_max_len": 260,

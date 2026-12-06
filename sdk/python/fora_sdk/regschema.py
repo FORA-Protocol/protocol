@@ -30,7 +30,6 @@ import referencing.exceptions
 from referencing import Registry
 
 from fora_sdk._jsondepth import _raw_nesting_depth
-from fora_sdk.refusal import RefusalError
 from fora_sdk._regschema_cost import _check_evaluation_cost
 from fora_sdk._regschema_data import (
     MAX_REGISTRATION_DATA_BYTES,
@@ -55,6 +54,7 @@ from fora_sdk._regschema_vocab import (
     REGISTRATION_SCHEMA_DIALECT,
     SchemaVerdict,
 )
+from fora_sdk.refusal import RefusalError
 
 __all__ = [
     "MAX_REGISTRATION_DATA_BYTES",

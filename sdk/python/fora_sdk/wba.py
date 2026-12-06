@@ -33,6 +33,7 @@ from ._sigbase import (
     plain,
     render_component,
 )
+from .refusal import TokenRefusalError
 from .wire import WBATag
 
 if TYPE_CHECKING:
@@ -89,9 +90,11 @@ class SignatureLabelError(SignatureProfileError):
     signature or a Signature-Agent member on the request (Go ``ErrSignatureLabel``)."""
 
 
-class SignatureLifetimeError(SignatureProfileError):
+class SignatureLifetimeError(TokenRefusalError, SignatureProfileError):
     """A signing window that is not positive or is longer than
     :data:`MAX_SIGNATURE_LIFETIME` (Go ``ErrSignatureLifetime``)."""
+
+    fixed_reason = "signature_lifetime"
 
 
 class InvalidNonceError(SignatureProfileError):

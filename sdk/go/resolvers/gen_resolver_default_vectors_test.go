@@ -185,10 +185,10 @@ func exerciseFace(ctx context.Context, face, scheme, host string, own harness.Su
 // the token of the face's refusal, or, when err carries none, a description that matches
 // no outcome.
 func refusalOutcome(err error) string {
-	if helpers.RefusalReason(err) == "" {
+	if resolvers.RefusalBeforeDial(err) == "" {
 		return fmt.Sprintf("not reached, refused with no token: %v", err)
 	}
-	return vectorio.Outcome(helpers.RefusalReason(err))
+	return vectorio.Outcome(resolvers.RefusalBeforeDial(err))
 }
 
 // runDefaultsRow drives one row and returns the outcome the Go face produced.

@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
@@ -56,7 +55,7 @@ func assertJoinOutcome(t *testing.T, v wbaJoinReplayVector, urls []string, decod
 		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
 			t.Fatalf("%s: the fetch must fail with ErrDirectoryUnavailable, got %v", v.Label, err)
 		}
-		if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
+		if got := vectorio.Outcome(resolvers.RefusalBeforeDial(err)); got != v.Outcome {
 			t.Fatalf("%s: the fetch refused as %s (%v), want %s", v.Label, got, err, v.Outcome)
 		}
 		return

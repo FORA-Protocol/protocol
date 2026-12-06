@@ -263,7 +263,7 @@ class WellKnownEndpointResolver:
         # and then served to every later caller out of memory.
         refusal = endpoint_refusal(host, endpoint)
         if refusal is not None:
-            raise EndpointRefusedError(refusal)
+            raise EndpointRefusedError(str(refusal)) from refusal
         self._store(host, endpoint)
         return endpoint
 

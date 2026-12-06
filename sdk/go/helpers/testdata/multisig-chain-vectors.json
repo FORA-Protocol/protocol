@@ -27,7 +27,6 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": true,
       "expected_keyids": [
         "Rc0kU9h9S_eOwFQXu8RoYlZfImjUNa_fv6LQSGhYrTk",
         "hYAZ4WFuQgBXWI7SwqDpp1Lxkb4CNR3W9A9MktV_vUg"
@@ -36,7 +35,7 @@
         "https://agent.example",
         "https://broker.example"
       ],
-      "expected_reason": ""
+      "outcome": "accepted"
     },
     {
       "name": "positive_covering_two",
@@ -66,7 +65,6 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": true,
       "expected_keyids": [
         "Rc0kU9h9S_eOwFQXu8RoYlZfImjUNa_fv6LQSGhYrTk",
         "hYAZ4WFuQgBXWI7SwqDpp1Lxkb4CNR3W9A9MktV_vUg"
@@ -75,7 +73,7 @@
         "https://agent.example",
         "https://broker.example"
       ],
-      "expected_reason": ""
+      "outcome": "accepted"
     },
     {
       "name": "positive_covering_three",
@@ -112,7 +110,6 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": true,
       "expected_keyids": [
         "Rc0kU9h9S_eOwFQXu8RoYlZfImjUNa_fv6LQSGhYrTk",
         "hYAZ4WFuQgBXWI7SwqDpp1Lxkb4CNR3W9A9MktV_vUg",
@@ -123,7 +120,7 @@
         "https://broker.example",
         "https://relay.example:8443"
       ],
-      "expected_reason": ""
+      "outcome": "accepted"
     },
     {
       "name": "positive_covering_two_nonce",
@@ -155,7 +152,6 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": true,
       "expected_keyids": [
         "Rc0kU9h9S_eOwFQXu8RoYlZfImjUNa_fv6LQSGhYrTk",
         "hYAZ4WFuQgBXWI7SwqDpp1Lxkb4CNR3W9A9MktV_vUg"
@@ -164,7 +160,7 @@
         "https://agent.example",
         "https://broker.example"
       ],
-      "expected_reason": ""
+      "outcome": "accepted"
     },
     {
       "name": "positive_covering_two_origin_form",
@@ -194,7 +190,6 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": true,
       "expected_keyids": [
         "Rc0kU9h9S_eOwFQXu8RoYlZfImjUNa_fv6LQSGhYrTk",
         "hYAZ4WFuQgBXWI7SwqDpp1Lxkb4CNR3W9A9MktV_vUg"
@@ -203,7 +198,6 @@
         "https://agent.example",
         "https://broker.example"
       ],
-      "expected_reason": "",
       "outcome": "accepted"
     },
     {
@@ -239,10 +233,9 @@
         }
       ],
       "max_signatures": 2,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "hop_budget"
+      "outcome": "refused:hop_budget"
     },
     {
       "name": "hop_budget_three_covering_over_two",
@@ -279,10 +272,9 @@
         }
       ],
       "max_signatures": 2,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "hop_budget"
+      "outcome": "refused:hop_budget"
     },
     {
       "name": "broken_coverage_reordered",
@@ -312,10 +304,9 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "broken_chain"
+      "outcome": "refused:broken_chain"
     },
     {
       "name": "broken_coverage_stripped",
@@ -345,10 +336,9 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "broken_chain"
+      "outcome": "refused:broken_chain"
     },
     {
       "name": "broken_coverage_without_signature_input",
@@ -377,10 +367,9 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "broken_chain"
+      "outcome": "refused:broken_chain"
     },
     {
       "name": "broken_coverage_missing_component",
@@ -409,10 +398,9 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "broken_chain"
+      "outcome": "refused:broken_chain"
     },
     {
       "name": "legacy_form_on_two_signatures",
@@ -441,11 +429,10 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature",
-      "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
+      "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
+      "outcome": "refused:signature"
     },
     {
       "name": "tampered_first_independent",
@@ -474,10 +461,9 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "tampered_first_covered",
@@ -507,10 +493,9 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "repointed_second_member",
@@ -539,10 +524,9 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "wrong_directory_member",
@@ -571,10 +555,9 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "absent_authorization_two",
@@ -607,10 +590,9 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "duplicate_authorization_two",
@@ -643,10 +625,9 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature"
+      "outcome": "refused:signature"
     },
     {
       "name": "tampered_first_independent_key_directory_url",
@@ -675,10 +656,8 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature",
       "outcome": "refused:signature"
     },
     {
@@ -709,10 +688,8 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature",
       "outcome": "refused:signature"
     },
     {
@@ -742,10 +719,8 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature",
       "outcome": "refused:signature"
     },
     {
@@ -775,10 +750,8 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature",
       "outcome": "refused:signature"
     },
     {
@@ -812,10 +785,8 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature",
       "outcome": "refused:signature"
     },
     {
@@ -849,10 +820,8 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature",
       "outcome": "refused:signature"
     },
     {
@@ -893,10 +862,9 @@
         }
       ],
       "max_signatures": 2,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "hop_budget"
+      "outcome": "refused:hop_budget"
     },
     {
       "name": "absent_signature_agent_reordered",
@@ -929,10 +897,9 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "broken_chain"
+      "outcome": "refused:broken_chain"
     },
     {
       "name": "canonical_case_two",
@@ -970,7 +937,6 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": true,
       "expected_keyids": [
         "Rc0kU9h9S_eOwFQXu8RoYlZfImjUNa_fv6LQSGhYrTk",
         "hYAZ4WFuQgBXWI7SwqDpp1Lxkb4CNR3W9A9MktV_vUg"
@@ -979,7 +945,7 @@
         "https://agent.example",
         "https://broker.example"
       ],
-      "expected_reason": ""
+      "outcome": "accepted"
     },
     {
       "name": "duplicate_bound_two",
@@ -1012,7 +978,6 @@
         }
       ],
       "max_signatures": 0,
-      "expected_verified": true,
       "expected_keyids": [
         "Rc0kU9h9S_eOwFQXu8RoYlZfImjUNa_fv6LQSGhYrTk",
         "hYAZ4WFuQgBXWI7SwqDpp1Lxkb4CNR3W9A9MktV_vUg"
@@ -1021,7 +986,7 @@
         "https://agent.example",
         "https://broker.example"
       ],
-      "expected_reason": ""
+      "outcome": "accepted"
     }
   ]
 }

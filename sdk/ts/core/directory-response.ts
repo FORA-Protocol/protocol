@@ -34,6 +34,8 @@ export interface DirectoryResponseWindow {
 	expires: number;
 }
 
+import { RefusalError } from "../src/refusal.ts";
+
 /** One key a directory response is signed with: the private key and its keyid, the
  * RFC 7638 thumbprint of a key the directory lists. */
 export interface DirectoryResponseSigner {
@@ -44,12 +46,11 @@ export interface DirectoryResponseSigner {
 /** Why a directory response could not be checked at all: its Content-Digest does not
  * match the body ("digest_mismatch"), or it carries no Content-Digest or no response
  * signature ("unsigned"). */
-export class DirectoryResponseError extends Error {
-	readonly reason: "digest_mismatch" | "unsigned";
+export class DirectoryResponseError extends RefusalError {
+	declare readonly reason: "digest_mismatch" | "unsigned";
 	constructor(reason: "digest_mismatch" | "unsigned", message: string) {
-		super(message);
+		super(reason, message);
 		this.name = "DirectoryResponseError";
-		this.reason = reason;
 	}
 }
 

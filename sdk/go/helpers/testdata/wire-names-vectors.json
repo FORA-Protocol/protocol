@@ -3,73 +3,73 @@
     {
       "name": "valid_lower",
       "hex": "00ff10",
-      "ok": true,
+      "outcome": "accepted",
       "bytes": "00ff10"
     },
     {
       "name": "valid_upper",
       "hex": "00FF10",
-      "ok": true,
+      "outcome": "accepted",
       "bytes": "00ff10"
     },
     {
       "name": "valid_empty",
       "hex": "",
-      "ok": true,
+      "outcome": "accepted",
       "bytes": ""
     },
     {
       "name": "odd_length",
       "hex": "abc",
-      "ok": false,
+      "outcome": "refused:bad_signature_hex",
       "bytes": ""
     },
     {
       "name": "leading_sign_minus",
       "hex": "-1",
-      "ok": false,
+      "outcome": "refused:bad_signature_hex",
       "bytes": ""
     },
     {
       "name": "leading_sign_plus",
       "hex": "+f",
-      "ok": false,
+      "outcome": "refused:bad_signature_hex",
       "bytes": ""
     },
     {
       "name": "leading_space",
       "hex": " a",
-      "ok": false,
+      "outcome": "refused:bad_signature_hex",
       "bytes": ""
     },
     {
       "name": "trailing_space",
       "hex": "a ",
-      "ok": false,
+      "outcome": "refused:bad_signature_hex",
       "bytes": ""
     },
     {
       "name": "embedded_space",
       "hex": "00 ff",
-      "ok": false,
+      "outcome": "refused:bad_signature_hex",
       "bytes": ""
     },
     {
       "name": "embedded_tab",
       "hex": "00\tff",
-      "ok": false,
+      "outcome": "refused:bad_signature_hex",
       "bytes": ""
     },
     {
       "name": "non_hex_letter",
       "hex": "zz",
-      "ok": false,
+      "outcome": "refused:bad_signature_hex",
       "bytes": ""
     },
     {
       "name": "embedded_null",
       "hex": "0\u0000",
-      "ok": false,
+      "outcome": "refused:bad_signature_hex",
       "bytes": ""
     }
   ],

@@ -26,6 +26,7 @@ import {
 } from "./fetch-read.ts";
 import { type RedirectStep, redirectStep, redirectTarget } from "./redirect.ts";
 import { allowedScheme, malformedURLRefusal, schemeRefusal } from "./ssrf.ts";
+import { RefusalError } from "../src/refusal.ts";
 
 export type { FetchBodyReader, FetchResponse } from "./fetch-read.ts";
 export { DOCUMENT_READ_TIMEOUT_MS, MAX_DOC_BYTES } from "./fetch-read.ts";
@@ -187,7 +188,9 @@ function refuseStatus(resp: FetchResponse, url: string): void {
 	if (resp.status === 200) return;
 	discardBody(resp);
 	if (resp.status === 404) throw new DocumentNotFound(`status ${resp.status} for ${url}`);
-	throw new DirectoryUnavailable(`status ${resp.status} for ${url}`);
+	throw new DirectoryUnavailable(`status ${resp.status} for ${url}`, {
+		cause: new RefusalError("document_unavailable", `status ${resp.status}`),
+	});
 }
 
 /** The init every hop of a read hands its transport: follow no redirect, and carry the

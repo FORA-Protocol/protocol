@@ -44,6 +44,8 @@ export class DirectoryUnavailable extends ResolverError {
  * way, so whether the absence is final is the caller's decision. Peer of Go
  * `ErrDocumentNotFound` / Python `DocumentNotFoundError`. */
 export class DocumentNotFound extends DirectoryUnavailable {
+	/** The shared reason token (sdk/parity/reasons.json) this error reports. */
+	readonly reasonToken = "document_not_found";
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);
 		this.name = "DocumentNotFound";
@@ -61,6 +63,8 @@ export class DocumentNotFound extends DirectoryUnavailable {
  * up to five, and a hop it will not follow is a plain DirectoryUnavailable. Peer of Go
  * `ErrRedirectRefused` / Python `RedirectRefusedError`. */
 export class RedirectRefused extends DirectoryUnavailable {
+	/** The shared reason token (sdk/parity/reasons.json) this error reports. */
+	readonly reasonToken = "redirect_refused";
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);
 		this.name = "RedirectRefused";
@@ -120,6 +124,8 @@ export class NoEndpoint extends ResolverError {
  * retryability reads this as final rather than as something to try again in a
  * moment. */
 export class EndpointRefused extends ResolverError {
+	/** The shared reason token (sdk/parity/reasons.json) this error reports. */
+	readonly reasonToken = "endpoint_refused";
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);
 		this.name = "EndpointRefused";
@@ -209,6 +215,8 @@ export class ManifestVersionRefused extends ResolverError {
  * report a wrong one as DirectoryUnavailable, carrying this as its cause. Peer of Go
  * `ErrMediaTypeRefused` / Python `MediaTypeRefusedError`. */
 export class MediaTypeRefused extends ResolverError {
+	/** The shared reason token (sdk/parity/reasons.json) this error reports. */
+	readonly reasonToken = "media_type_refused";
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);
 		this.name = "MediaTypeRefused";
@@ -221,6 +229,8 @@ export class MediaTypeRefused extends ResolverError {
  * VERDICT, never retried. Peer of Go `ErrDigestMismatch` / Python
  * `DigestMismatchError`. */
 export class DigestMismatch extends ResolverError {
+	/** The shared reason token (sdk/parity/reasons.json) this error reports. */
+	readonly reasonToken = "digest_mismatch";
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);
 		this.name = "DigestMismatch";

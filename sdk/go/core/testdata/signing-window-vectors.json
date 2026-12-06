@@ -5,6 +5,7 @@
     {
       "name": "monotonic_ten_per_second_for_a_minute",
       "window": "monotonic",
+      "outcome": "accepted",
       "ttl_sec": 30,
       "clock_ms": [
         1700000000000,
@@ -611,3009 +612,2410 @@
       "expected": [
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000010,
-          "expires": 1700000040,
-          "expected_reason": ""
+          "expires": 1700000040
         },
         {
           "created": 1700000010,
-          "expires": 1700000040,
-          "expected_reason": ""
+          "expires": 1700000040
         },
         {
           "created": 1700000010,
-          "expires": 1700000040,
-          "expected_reason": ""
+          "expires": 1700000040
         },
         {
           "created": 1700000010,
-          "expires": 1700000040,
-          "expected_reason": ""
+          "expires": 1700000040
         },
         {
           "created": 1700000010,
-          "expires": 1700000040,
-          "expected_reason": ""
+          "expires": 1700000040
         },
         {
           "created": 1700000010,
-          "expires": 1700000040,
-          "expected_reason": ""
+          "expires": 1700000040
         },
         {
           "created": 1700000010,
-          "expires": 1700000040,
-          "expected_reason": ""
+          "expires": 1700000040
         },
         {
           "created": 1700000010,
-          "expires": 1700000040,
-          "expected_reason": ""
+          "expires": 1700000040
         },
         {
           "created": 1700000010,
-          "expires": 1700000040,
-          "expected_reason": ""
+          "expires": 1700000040
         },
         {
           "created": 1700000010,
-          "expires": 1700000040,
-          "expected_reason": ""
+          "expires": 1700000040
         },
         {
           "created": 1700000011,
-          "expires": 1700000041,
-          "expected_reason": ""
+          "expires": 1700000041
         },
         {
           "created": 1700000011,
-          "expires": 1700000041,
-          "expected_reason": ""
+          "expires": 1700000041
         },
         {
           "created": 1700000011,
-          "expires": 1700000041,
-          "expected_reason": ""
+          "expires": 1700000041
         },
         {
           "created": 1700000011,
-          "expires": 1700000041,
-          "expected_reason": ""
+          "expires": 1700000041
         },
         {
           "created": 1700000011,
-          "expires": 1700000041,
-          "expected_reason": ""
+          "expires": 1700000041
         },
         {
           "created": 1700000011,
-          "expires": 1700000041,
-          "expected_reason": ""
+          "expires": 1700000041
         },
         {
           "created": 1700000011,
-          "expires": 1700000041,
-          "expected_reason": ""
+          "expires": 1700000041
         },
         {
           "created": 1700000011,
-          "expires": 1700000041,
-          "expected_reason": ""
+          "expires": 1700000041
         },
         {
           "created": 1700000011,
-          "expires": 1700000041,
-          "expected_reason": ""
+          "expires": 1700000041
         },
         {
           "created": 1700000011,
-          "expires": 1700000041,
-          "expected_reason": ""
+          "expires": 1700000041
         },
         {
           "created": 1700000012,
-          "expires": 1700000042,
-          "expected_reason": ""
+          "expires": 1700000042
         },
         {
           "created": 1700000012,
-          "expires": 1700000042,
-          "expected_reason": ""
+          "expires": 1700000042
         },
         {
           "created": 1700000012,
-          "expires": 1700000042,
-          "expected_reason": ""
+          "expires": 1700000042
         },
         {
           "created": 1700000012,
-          "expires": 1700000042,
-          "expected_reason": ""
+          "expires": 1700000042
         },
         {
           "created": 1700000012,
-          "expires": 1700000042,
-          "expected_reason": ""
+          "expires": 1700000042
         },
         {
           "created": 1700000012,
-          "expires": 1700000042,
-          "expected_reason": ""
+          "expires": 1700000042
         },
         {
           "created": 1700000012,
-          "expires": 1700000042,
-          "expected_reason": ""
+          "expires": 1700000042
         },
         {
           "created": 1700000012,
-          "expires": 1700000042,
-          "expected_reason": ""
+          "expires": 1700000042
         },
         {
           "created": 1700000012,
-          "expires": 1700000042,
-          "expected_reason": ""
+          "expires": 1700000042
         },
         {
           "created": 1700000012,
-          "expires": 1700000042,
-          "expected_reason": ""
+          "expires": 1700000042
         },
         {
           "created": 1700000013,
-          "expires": 1700000043,
-          "expected_reason": ""
+          "expires": 1700000043
         },
         {
           "created": 1700000013,
-          "expires": 1700000043,
-          "expected_reason": ""
+          "expires": 1700000043
         },
         {
           "created": 1700000013,
-          "expires": 1700000043,
-          "expected_reason": ""
+          "expires": 1700000043
         },
         {
           "created": 1700000013,
-          "expires": 1700000043,
-          "expected_reason": ""
+          "expires": 1700000043
         },
         {
           "created": 1700000013,
-          "expires": 1700000043,
-          "expected_reason": ""
+          "expires": 1700000043
         },
         {
           "created": 1700000013,
-          "expires": 1700000043,
-          "expected_reason": ""
+          "expires": 1700000043
         },
         {
           "created": 1700000013,
-          "expires": 1700000043,
-          "expected_reason": ""
+          "expires": 1700000043
         },
         {
           "created": 1700000013,
-          "expires": 1700000043,
-          "expected_reason": ""
+          "expires": 1700000043
         },
         {
           "created": 1700000013,
-          "expires": 1700000043,
-          "expected_reason": ""
+          "expires": 1700000043
         },
         {
           "created": 1700000013,
-          "expires": 1700000043,
-          "expected_reason": ""
+          "expires": 1700000043
         },
         {
           "created": 1700000014,
-          "expires": 1700000044,
-          "expected_reason": ""
+          "expires": 1700000044
         },
         {
           "created": 1700000014,
-          "expires": 1700000044,
-          "expected_reason": ""
+          "expires": 1700000044
         },
         {
           "created": 1700000014,
-          "expires": 1700000044,
-          "expected_reason": ""
+          "expires": 1700000044
         },
         {
           "created": 1700000014,
-          "expires": 1700000044,
-          "expected_reason": ""
+          "expires": 1700000044
         },
         {
           "created": 1700000014,
-          "expires": 1700000044,
-          "expected_reason": ""
+          "expires": 1700000044
         },
         {
           "created": 1700000014,
-          "expires": 1700000044,
-          "expected_reason": ""
+          "expires": 1700000044
         },
         {
           "created": 1700000014,
-          "expires": 1700000044,
-          "expected_reason": ""
+          "expires": 1700000044
         },
         {
           "created": 1700000014,
-          "expires": 1700000044,
-          "expected_reason": ""
+          "expires": 1700000044
         },
         {
           "created": 1700000014,
-          "expires": 1700000044,
-          "expected_reason": ""
+          "expires": 1700000044
         },
         {
           "created": 1700000014,
-          "expires": 1700000044,
-          "expected_reason": ""
+          "expires": 1700000044
         },
         {
           "created": 1700000015,
-          "expires": 1700000045,
-          "expected_reason": ""
+          "expires": 1700000045
         },
         {
           "created": 1700000015,
-          "expires": 1700000045,
-          "expected_reason": ""
+          "expires": 1700000045
         },
         {
           "created": 1700000015,
-          "expires": 1700000045,
-          "expected_reason": ""
+          "expires": 1700000045
         },
         {
           "created": 1700000015,
-          "expires": 1700000045,
-          "expected_reason": ""
+          "expires": 1700000045
         },
         {
           "created": 1700000015,
-          "expires": 1700000045,
-          "expected_reason": ""
+          "expires": 1700000045
         },
         {
           "created": 1700000015,
-          "expires": 1700000045,
-          "expected_reason": ""
+          "expires": 1700000045
         },
         {
           "created": 1700000015,
-          "expires": 1700000045,
-          "expected_reason": ""
+          "expires": 1700000045
         },
         {
           "created": 1700000015,
-          "expires": 1700000045,
-          "expected_reason": ""
+          "expires": 1700000045
         },
         {
           "created": 1700000015,
-          "expires": 1700000045,
-          "expected_reason": ""
+          "expires": 1700000045
         },
         {
           "created": 1700000015,
-          "expires": 1700000045,
-          "expected_reason": ""
+          "expires": 1700000045
         },
         {
           "created": 1700000016,
-          "expires": 1700000046,
-          "expected_reason": ""
+          "expires": 1700000046
         },
         {
           "created": 1700000016,
-          "expires": 1700000046,
-          "expected_reason": ""
+          "expires": 1700000046
         },
         {
           "created": 1700000016,
-          "expires": 1700000046,
-          "expected_reason": ""
+          "expires": 1700000046
         },
         {
           "created": 1700000016,
-          "expires": 1700000046,
-          "expected_reason": ""
+          "expires": 1700000046
         },
         {
           "created": 1700000016,
-          "expires": 1700000046,
-          "expected_reason": ""
+          "expires": 1700000046
         },
         {
           "created": 1700000016,
-          "expires": 1700000046,
-          "expected_reason": ""
+          "expires": 1700000046
         },
         {
           "created": 1700000016,
-          "expires": 1700000046,
-          "expected_reason": ""
+          "expires": 1700000046
         },
         {
           "created": 1700000016,
-          "expires": 1700000046,
-          "expected_reason": ""
+          "expires": 1700000046
         },
         {
           "created": 1700000016,
-          "expires": 1700000046,
-          "expected_reason": ""
+          "expires": 1700000046
         },
         {
           "created": 1700000016,
-          "expires": 1700000046,
-          "expected_reason": ""
+          "expires": 1700000046
         },
         {
           "created": 1700000017,
-          "expires": 1700000047,
-          "expected_reason": ""
+          "expires": 1700000047
         },
         {
           "created": 1700000017,
-          "expires": 1700000047,
-          "expected_reason": ""
+          "expires": 1700000047
         },
         {
           "created": 1700000017,
-          "expires": 1700000047,
-          "expected_reason": ""
+          "expires": 1700000047
         },
         {
           "created": 1700000017,
-          "expires": 1700000047,
-          "expected_reason": ""
+          "expires": 1700000047
         },
         {
           "created": 1700000017,
-          "expires": 1700000047,
-          "expected_reason": ""
+          "expires": 1700000047
         },
         {
           "created": 1700000017,
-          "expires": 1700000047,
-          "expected_reason": ""
+          "expires": 1700000047
         },
         {
           "created": 1700000017,
-          "expires": 1700000047,
-          "expected_reason": ""
+          "expires": 1700000047
         },
         {
           "created": 1700000017,
-          "expires": 1700000047,
-          "expected_reason": ""
+          "expires": 1700000047
         },
         {
           "created": 1700000017,
-          "expires": 1700000047,
-          "expected_reason": ""
+          "expires": 1700000047
         },
         {
           "created": 1700000017,
-          "expires": 1700000047,
-          "expected_reason": ""
+          "expires": 1700000047
         },
         {
           "created": 1700000018,
-          "expires": 1700000048,
-          "expected_reason": ""
+          "expires": 1700000048
         },
         {
           "created": 1700000018,
-          "expires": 1700000048,
-          "expected_reason": ""
+          "expires": 1700000048
         },
         {
           "created": 1700000018,
-          "expires": 1700000048,
-          "expected_reason": ""
+          "expires": 1700000048
         },
         {
           "created": 1700000018,
-          "expires": 1700000048,
-          "expected_reason": ""
+          "expires": 1700000048
         },
         {
           "created": 1700000018,
-          "expires": 1700000048,
-          "expected_reason": ""
+          "expires": 1700000048
         },
         {
           "created": 1700000018,
-          "expires": 1700000048,
-          "expected_reason": ""
+          "expires": 1700000048
         },
         {
           "created": 1700000018,
-          "expires": 1700000048,
-          "expected_reason": ""
+          "expires": 1700000048
         },
         {
           "created": 1700000018,
-          "expires": 1700000048,
-          "expected_reason": ""
+          "expires": 1700000048
         },
         {
           "created": 1700000018,
-          "expires": 1700000048,
-          "expected_reason": ""
+          "expires": 1700000048
         },
         {
           "created": 1700000018,
-          "expires": 1700000048,
-          "expected_reason": ""
+          "expires": 1700000048
         },
         {
           "created": 1700000019,
-          "expires": 1700000049,
-          "expected_reason": ""
+          "expires": 1700000049
         },
         {
           "created": 1700000019,
-          "expires": 1700000049,
-          "expected_reason": ""
+          "expires": 1700000049
         },
         {
           "created": 1700000019,
-          "expires": 1700000049,
-          "expected_reason": ""
+          "expires": 1700000049
         },
         {
           "created": 1700000019,
-          "expires": 1700000049,
-          "expected_reason": ""
+          "expires": 1700000049
         },
         {
           "created": 1700000019,
-          "expires": 1700000049,
-          "expected_reason": ""
+          "expires": 1700000049
         },
         {
           "created": 1700000019,
-          "expires": 1700000049,
-          "expected_reason": ""
+          "expires": 1700000049
         },
         {
           "created": 1700000019,
-          "expires": 1700000049,
-          "expected_reason": ""
+          "expires": 1700000049
         },
         {
           "created": 1700000019,
-          "expires": 1700000049,
-          "expected_reason": ""
+          "expires": 1700000049
         },
         {
           "created": 1700000019,
-          "expires": 1700000049,
-          "expected_reason": ""
+          "expires": 1700000049
         },
         {
           "created": 1700000019,
-          "expires": 1700000049,
-          "expected_reason": ""
+          "expires": 1700000049
         },
         {
           "created": 1700000020,
-          "expires": 1700000050,
-          "expected_reason": ""
+          "expires": 1700000050
         },
         {
           "created": 1700000020,
-          "expires": 1700000050,
-          "expected_reason": ""
+          "expires": 1700000050
         },
         {
           "created": 1700000020,
-          "expires": 1700000050,
-          "expected_reason": ""
+          "expires": 1700000050
         },
         {
           "created": 1700000020,
-          "expires": 1700000050,
-          "expected_reason": ""
+          "expires": 1700000050
         },
         {
           "created": 1700000020,
-          "expires": 1700000050,
-          "expected_reason": ""
+          "expires": 1700000050
         },
         {
           "created": 1700000020,
-          "expires": 1700000050,
-          "expected_reason": ""
+          "expires": 1700000050
         },
         {
           "created": 1700000020,
-          "expires": 1700000050,
-          "expected_reason": ""
+          "expires": 1700000050
         },
         {
           "created": 1700000020,
-          "expires": 1700000050,
-          "expected_reason": ""
+          "expires": 1700000050
         },
         {
           "created": 1700000020,
-          "expires": 1700000050,
-          "expected_reason": ""
+          "expires": 1700000050
         },
         {
           "created": 1700000020,
-          "expires": 1700000050,
-          "expected_reason": ""
+          "expires": 1700000050
         },
         {
           "created": 1700000021,
-          "expires": 1700000051,
-          "expected_reason": ""
+          "expires": 1700000051
         },
         {
           "created": 1700000021,
-          "expires": 1700000051,
-          "expected_reason": ""
+          "expires": 1700000051
         },
         {
           "created": 1700000021,
-          "expires": 1700000051,
-          "expected_reason": ""
+          "expires": 1700000051
         },
         {
           "created": 1700000021,
-          "expires": 1700000051,
-          "expected_reason": ""
+          "expires": 1700000051
         },
         {
           "created": 1700000021,
-          "expires": 1700000051,
-          "expected_reason": ""
+          "expires": 1700000051
         },
         {
           "created": 1700000021,
-          "expires": 1700000051,
-          "expected_reason": ""
+          "expires": 1700000051
         },
         {
           "created": 1700000021,
-          "expires": 1700000051,
-          "expected_reason": ""
+          "expires": 1700000051
         },
         {
           "created": 1700000021,
-          "expires": 1700000051,
-          "expected_reason": ""
+          "expires": 1700000051
         },
         {
           "created": 1700000021,
-          "expires": 1700000051,
-          "expected_reason": ""
+          "expires": 1700000051
         },
         {
           "created": 1700000021,
-          "expires": 1700000051,
-          "expected_reason": ""
+          "expires": 1700000051
         },
         {
           "created": 1700000022,
-          "expires": 1700000052,
-          "expected_reason": ""
+          "expires": 1700000052
         },
         {
           "created": 1700000022,
-          "expires": 1700000052,
-          "expected_reason": ""
+          "expires": 1700000052
         },
         {
           "created": 1700000022,
-          "expires": 1700000052,
-          "expected_reason": ""
+          "expires": 1700000052
         },
         {
           "created": 1700000022,
-          "expires": 1700000052,
-          "expected_reason": ""
+          "expires": 1700000052
         },
         {
           "created": 1700000022,
-          "expires": 1700000052,
-          "expected_reason": ""
+          "expires": 1700000052
         },
         {
           "created": 1700000022,
-          "expires": 1700000052,
-          "expected_reason": ""
+          "expires": 1700000052
         },
         {
           "created": 1700000022,
-          "expires": 1700000052,
-          "expected_reason": ""
+          "expires": 1700000052
         },
         {
           "created": 1700000022,
-          "expires": 1700000052,
-          "expected_reason": ""
+          "expires": 1700000052
         },
         {
           "created": 1700000022,
-          "expires": 1700000052,
-          "expected_reason": ""
+          "expires": 1700000052
         },
         {
           "created": 1700000022,
-          "expires": 1700000052,
-          "expected_reason": ""
+          "expires": 1700000052
         },
         {
           "created": 1700000023,
-          "expires": 1700000053,
-          "expected_reason": ""
+          "expires": 1700000053
         },
         {
           "created": 1700000023,
-          "expires": 1700000053,
-          "expected_reason": ""
+          "expires": 1700000053
         },
         {
           "created": 1700000023,
-          "expires": 1700000053,
-          "expected_reason": ""
+          "expires": 1700000053
         },
         {
           "created": 1700000023,
-          "expires": 1700000053,
-          "expected_reason": ""
+          "expires": 1700000053
         },
         {
           "created": 1700000023,
-          "expires": 1700000053,
-          "expected_reason": ""
+          "expires": 1700000053
         },
         {
           "created": 1700000023,
-          "expires": 1700000053,
-          "expected_reason": ""
+          "expires": 1700000053
         },
         {
           "created": 1700000023,
-          "expires": 1700000053,
-          "expected_reason": ""
+          "expires": 1700000053
         },
         {
           "created": 1700000023,
-          "expires": 1700000053,
-          "expected_reason": ""
+          "expires": 1700000053
         },
         {
           "created": 1700000023,
-          "expires": 1700000053,
-          "expected_reason": ""
+          "expires": 1700000053
         },
         {
           "created": 1700000023,
-          "expires": 1700000053,
-          "expected_reason": ""
+          "expires": 1700000053
         },
         {
           "created": 1700000024,
-          "expires": 1700000054,
-          "expected_reason": ""
+          "expires": 1700000054
         },
         {
           "created": 1700000024,
-          "expires": 1700000054,
-          "expected_reason": ""
+          "expires": 1700000054
         },
         {
           "created": 1700000024,
-          "expires": 1700000054,
-          "expected_reason": ""
+          "expires": 1700000054
         },
         {
           "created": 1700000024,
-          "expires": 1700000054,
-          "expected_reason": ""
+          "expires": 1700000054
         },
         {
           "created": 1700000024,
-          "expires": 1700000054,
-          "expected_reason": ""
+          "expires": 1700000054
         },
         {
           "created": 1700000024,
-          "expires": 1700000054,
-          "expected_reason": ""
+          "expires": 1700000054
         },
         {
           "created": 1700000024,
-          "expires": 1700000054,
-          "expected_reason": ""
+          "expires": 1700000054
         },
         {
           "created": 1700000024,
-          "expires": 1700000054,
-          "expected_reason": ""
+          "expires": 1700000054
         },
         {
           "created": 1700000024,
-          "expires": 1700000054,
-          "expected_reason": ""
+          "expires": 1700000054
         },
         {
           "created": 1700000024,
-          "expires": 1700000054,
-          "expected_reason": ""
+          "expires": 1700000054
         },
         {
           "created": 1700000025,
-          "expires": 1700000055,
-          "expected_reason": ""
+          "expires": 1700000055
         },
         {
           "created": 1700000025,
-          "expires": 1700000055,
-          "expected_reason": ""
+          "expires": 1700000055
         },
         {
           "created": 1700000025,
-          "expires": 1700000055,
-          "expected_reason": ""
+          "expires": 1700000055
         },
         {
           "created": 1700000025,
-          "expires": 1700000055,
-          "expected_reason": ""
+          "expires": 1700000055
         },
         {
           "created": 1700000025,
-          "expires": 1700000055,
-          "expected_reason": ""
+          "expires": 1700000055
         },
         {
           "created": 1700000025,
-          "expires": 1700000055,
-          "expected_reason": ""
+          "expires": 1700000055
         },
         {
           "created": 1700000025,
-          "expires": 1700000055,
-          "expected_reason": ""
+          "expires": 1700000055
         },
         {
           "created": 1700000025,
-          "expires": 1700000055,
-          "expected_reason": ""
+          "expires": 1700000055
         },
         {
           "created": 1700000025,
-          "expires": 1700000055,
-          "expected_reason": ""
+          "expires": 1700000055
         },
         {
           "created": 1700000025,
-          "expires": 1700000055,
-          "expected_reason": ""
+          "expires": 1700000055
         },
         {
           "created": 1700000026,
-          "expires": 1700000056,
-          "expected_reason": ""
+          "expires": 1700000056
         },
         {
           "created": 1700000026,
-          "expires": 1700000056,
-          "expected_reason": ""
+          "expires": 1700000056
         },
         {
           "created": 1700000026,
-          "expires": 1700000056,
-          "expected_reason": ""
+          "expires": 1700000056
         },
         {
           "created": 1700000026,
-          "expires": 1700000056,
-          "expected_reason": ""
+          "expires": 1700000056
         },
         {
           "created": 1700000026,
-          "expires": 1700000056,
-          "expected_reason": ""
+          "expires": 1700000056
         },
         {
           "created": 1700000026,
-          "expires": 1700000056,
-          "expected_reason": ""
+          "expires": 1700000056
         },
         {
           "created": 1700000026,
-          "expires": 1700000056,
-          "expected_reason": ""
+          "expires": 1700000056
         },
         {
           "created": 1700000026,
-          "expires": 1700000056,
-          "expected_reason": ""
+          "expires": 1700000056
         },
         {
           "created": 1700000026,
-          "expires": 1700000056,
-          "expected_reason": ""
+          "expires": 1700000056
         },
         {
           "created": 1700000026,
-          "expires": 1700000056,
-          "expected_reason": ""
+          "expires": 1700000056
         },
         {
           "created": 1700000027,
-          "expires": 1700000057,
-          "expected_reason": ""
+          "expires": 1700000057
         },
         {
           "created": 1700000027,
-          "expires": 1700000057,
-          "expected_reason": ""
+          "expires": 1700000057
         },
         {
           "created": 1700000027,
-          "expires": 1700000057,
-          "expected_reason": ""
+          "expires": 1700000057
         },
         {
           "created": 1700000027,
-          "expires": 1700000057,
-          "expected_reason": ""
+          "expires": 1700000057
         },
         {
           "created": 1700000027,
-          "expires": 1700000057,
-          "expected_reason": ""
+          "expires": 1700000057
         },
         {
           "created": 1700000027,
-          "expires": 1700000057,
-          "expected_reason": ""
+          "expires": 1700000057
         },
         {
           "created": 1700000027,
-          "expires": 1700000057,
-          "expected_reason": ""
+          "expires": 1700000057
         },
         {
           "created": 1700000027,
-          "expires": 1700000057,
-          "expected_reason": ""
+          "expires": 1700000057
         },
         {
           "created": 1700000027,
-          "expires": 1700000057,
-          "expected_reason": ""
+          "expires": 1700000057
         },
         {
           "created": 1700000027,
-          "expires": 1700000057,
-          "expected_reason": ""
+          "expires": 1700000057
         },
         {
           "created": 1700000028,
-          "expires": 1700000058,
-          "expected_reason": ""
+          "expires": 1700000058
         },
         {
           "created": 1700000028,
-          "expires": 1700000058,
-          "expected_reason": ""
+          "expires": 1700000058
         },
         {
           "created": 1700000028,
-          "expires": 1700000058,
-          "expected_reason": ""
+          "expires": 1700000058
         },
         {
           "created": 1700000028,
-          "expires": 1700000058,
-          "expected_reason": ""
+          "expires": 1700000058
         },
         {
           "created": 1700000028,
-          "expires": 1700000058,
-          "expected_reason": ""
+          "expires": 1700000058
         },
         {
           "created": 1700000028,
-          "expires": 1700000058,
-          "expected_reason": ""
+          "expires": 1700000058
         },
         {
           "created": 1700000028,
-          "expires": 1700000058,
-          "expected_reason": ""
+          "expires": 1700000058
         },
         {
           "created": 1700000028,
-          "expires": 1700000058,
-          "expected_reason": ""
+          "expires": 1700000058
         },
         {
           "created": 1700000028,
-          "expires": 1700000058,
-          "expected_reason": ""
+          "expires": 1700000058
         },
         {
           "created": 1700000028,
-          "expires": 1700000058,
-          "expected_reason": ""
+          "expires": 1700000058
         },
         {
           "created": 1700000029,
-          "expires": 1700000059,
-          "expected_reason": ""
+          "expires": 1700000059
         },
         {
           "created": 1700000029,
-          "expires": 1700000059,
-          "expected_reason": ""
+          "expires": 1700000059
         },
         {
           "created": 1700000029,
-          "expires": 1700000059,
-          "expected_reason": ""
+          "expires": 1700000059
         },
         {
           "created": 1700000029,
-          "expires": 1700000059,
-          "expected_reason": ""
+          "expires": 1700000059
         },
         {
           "created": 1700000029,
-          "expires": 1700000059,
-          "expected_reason": ""
+          "expires": 1700000059
         },
         {
           "created": 1700000029,
-          "expires": 1700000059,
-          "expected_reason": ""
+          "expires": 1700000059
         },
         {
           "created": 1700000029,
-          "expires": 1700000059,
-          "expected_reason": ""
+          "expires": 1700000059
         },
         {
           "created": 1700000029,
-          "expires": 1700000059,
-          "expected_reason": ""
+          "expires": 1700000059
         },
         {
           "created": 1700000029,
-          "expires": 1700000059,
-          "expected_reason": ""
+          "expires": 1700000059
         },
         {
           "created": 1700000029,
-          "expires": 1700000059,
-          "expected_reason": ""
+          "expires": 1700000059
         },
         {
           "created": 1700000030,
-          "expires": 1700000060,
-          "expected_reason": ""
+          "expires": 1700000060
         },
         {
           "created": 1700000030,
-          "expires": 1700000060,
-          "expected_reason": ""
+          "expires": 1700000060
         },
         {
           "created": 1700000030,
-          "expires": 1700000060,
-          "expected_reason": ""
+          "expires": 1700000060
         },
         {
           "created": 1700000030,
-          "expires": 1700000060,
-          "expected_reason": ""
+          "expires": 1700000060
         },
         {
           "created": 1700000030,
-          "expires": 1700000060,
-          "expected_reason": ""
+          "expires": 1700000060
         },
         {
           "created": 1700000030,
-          "expires": 1700000060,
-          "expected_reason": ""
+          "expires": 1700000060
         },
         {
           "created": 1700000030,
-          "expires": 1700000060,
-          "expected_reason": ""
+          "expires": 1700000060
         },
         {
           "created": 1700000030,
-          "expires": 1700000060,
-          "expected_reason": ""
+          "expires": 1700000060
         },
         {
           "created": 1700000030,
-          "expires": 1700000060,
-          "expected_reason": ""
+          "expires": 1700000060
         },
         {
           "created": 1700000030,
-          "expires": 1700000060,
-          "expected_reason": ""
+          "expires": 1700000060
         },
         {
           "created": 1700000031,
-          "expires": 1700000061,
-          "expected_reason": ""
+          "expires": 1700000061
         },
         {
           "created": 1700000031,
-          "expires": 1700000061,
-          "expected_reason": ""
+          "expires": 1700000061
         },
         {
           "created": 1700000031,
-          "expires": 1700000061,
-          "expected_reason": ""
+          "expires": 1700000061
         },
         {
           "created": 1700000031,
-          "expires": 1700000061,
-          "expected_reason": ""
+          "expires": 1700000061
         },
         {
           "created": 1700000031,
-          "expires": 1700000061,
-          "expected_reason": ""
+          "expires": 1700000061
         },
         {
           "created": 1700000031,
-          "expires": 1700000061,
-          "expected_reason": ""
+          "expires": 1700000061
         },
         {
           "created": 1700000031,
-          "expires": 1700000061,
-          "expected_reason": ""
+          "expires": 1700000061
         },
         {
           "created": 1700000031,
-          "expires": 1700000061,
-          "expected_reason": ""
+          "expires": 1700000061
         },
         {
           "created": 1700000031,
-          "expires": 1700000061,
-          "expected_reason": ""
+          "expires": 1700000061
         },
         {
           "created": 1700000031,
-          "expires": 1700000061,
-          "expected_reason": ""
+          "expires": 1700000061
         },
         {
           "created": 1700000032,
-          "expires": 1700000062,
-          "expected_reason": ""
+          "expires": 1700000062
         },
         {
           "created": 1700000032,
-          "expires": 1700000062,
-          "expected_reason": ""
+          "expires": 1700000062
         },
         {
           "created": 1700000032,
-          "expires": 1700000062,
-          "expected_reason": ""
+          "expires": 1700000062
         },
         {
           "created": 1700000032,
-          "expires": 1700000062,
-          "expected_reason": ""
+          "expires": 1700000062
         },
         {
           "created": 1700000032,
-          "expires": 1700000062,
-          "expected_reason": ""
+          "expires": 1700000062
         },
         {
           "created": 1700000032,
-          "expires": 1700000062,
-          "expected_reason": ""
+          "expires": 1700000062
         },
         {
           "created": 1700000032,
-          "expires": 1700000062,
-          "expected_reason": ""
+          "expires": 1700000062
         },
         {
           "created": 1700000032,
-          "expires": 1700000062,
-          "expected_reason": ""
+          "expires": 1700000062
         },
         {
           "created": 1700000032,
-          "expires": 1700000062,
-          "expected_reason": ""
+          "expires": 1700000062
         },
         {
           "created": 1700000032,
-          "expires": 1700000062,
-          "expected_reason": ""
+          "expires": 1700000062
         },
         {
           "created": 1700000033,
-          "expires": 1700000063,
-          "expected_reason": ""
+          "expires": 1700000063
         },
         {
           "created": 1700000033,
-          "expires": 1700000063,
-          "expected_reason": ""
+          "expires": 1700000063
         },
         {
           "created": 1700000033,
-          "expires": 1700000063,
-          "expected_reason": ""
+          "expires": 1700000063
         },
         {
           "created": 1700000033,
-          "expires": 1700000063,
-          "expected_reason": ""
+          "expires": 1700000063
         },
         {
           "created": 1700000033,
-          "expires": 1700000063,
-          "expected_reason": ""
+          "expires": 1700000063
         },
         {
           "created": 1700000033,
-          "expires": 1700000063,
-          "expected_reason": ""
+          "expires": 1700000063
         },
         {
           "created": 1700000033,
-          "expires": 1700000063,
-          "expected_reason": ""
+          "expires": 1700000063
         },
         {
           "created": 1700000033,
-          "expires": 1700000063,
-          "expected_reason": ""
+          "expires": 1700000063
         },
         {
           "created": 1700000033,
-          "expires": 1700000063,
-          "expected_reason": ""
+          "expires": 1700000063
         },
         {
           "created": 1700000033,
-          "expires": 1700000063,
-          "expected_reason": ""
+          "expires": 1700000063
         },
         {
           "created": 1700000034,
-          "expires": 1700000064,
-          "expected_reason": ""
+          "expires": 1700000064
         },
         {
           "created": 1700000034,
-          "expires": 1700000064,
-          "expected_reason": ""
+          "expires": 1700000064
         },
         {
           "created": 1700000034,
-          "expires": 1700000064,
-          "expected_reason": ""
+          "expires": 1700000064
         },
         {
           "created": 1700000034,
-          "expires": 1700000064,
-          "expected_reason": ""
+          "expires": 1700000064
         },
         {
           "created": 1700000034,
-          "expires": 1700000064,
-          "expected_reason": ""
+          "expires": 1700000064
         },
         {
           "created": 1700000034,
-          "expires": 1700000064,
-          "expected_reason": ""
+          "expires": 1700000064
         },
         {
           "created": 1700000034,
-          "expires": 1700000064,
-          "expected_reason": ""
+          "expires": 1700000064
         },
         {
           "created": 1700000034,
-          "expires": 1700000064,
-          "expected_reason": ""
+          "expires": 1700000064
         },
         {
           "created": 1700000034,
-          "expires": 1700000064,
-          "expected_reason": ""
+          "expires": 1700000064
         },
         {
           "created": 1700000034,
-          "expires": 1700000064,
-          "expected_reason": ""
+          "expires": 1700000064
         },
         {
           "created": 1700000035,
-          "expires": 1700000065,
-          "expected_reason": ""
+          "expires": 1700000065
         },
         {
           "created": 1700000035,
-          "expires": 1700000065,
-          "expected_reason": ""
+          "expires": 1700000065
         },
         {
           "created": 1700000035,
-          "expires": 1700000065,
-          "expected_reason": ""
+          "expires": 1700000065
         },
         {
           "created": 1700000035,
-          "expires": 1700000065,
-          "expected_reason": ""
+          "expires": 1700000065
         },
         {
           "created": 1700000035,
-          "expires": 1700000065,
-          "expected_reason": ""
+          "expires": 1700000065
         },
         {
           "created": 1700000035,
-          "expires": 1700000065,
-          "expected_reason": ""
+          "expires": 1700000065
         },
         {
           "created": 1700000035,
-          "expires": 1700000065,
-          "expected_reason": ""
+          "expires": 1700000065
         },
         {
           "created": 1700000035,
-          "expires": 1700000065,
-          "expected_reason": ""
+          "expires": 1700000065
         },
         {
           "created": 1700000035,
-          "expires": 1700000065,
-          "expected_reason": ""
+          "expires": 1700000065
         },
         {
           "created": 1700000035,
-          "expires": 1700000065,
-          "expected_reason": ""
+          "expires": 1700000065
         },
         {
           "created": 1700000036,
-          "expires": 1700000066,
-          "expected_reason": ""
+          "expires": 1700000066
         },
         {
           "created": 1700000036,
-          "expires": 1700000066,
-          "expected_reason": ""
+          "expires": 1700000066
         },
         {
           "created": 1700000036,
-          "expires": 1700000066,
-          "expected_reason": ""
+          "expires": 1700000066
         },
         {
           "created": 1700000036,
-          "expires": 1700000066,
-          "expected_reason": ""
+          "expires": 1700000066
         },
         {
           "created": 1700000036,
-          "expires": 1700000066,
-          "expected_reason": ""
+          "expires": 1700000066
         },
         {
           "created": 1700000036,
-          "expires": 1700000066,
-          "expected_reason": ""
+          "expires": 1700000066
         },
         {
           "created": 1700000036,
-          "expires": 1700000066,
-          "expected_reason": ""
+          "expires": 1700000066
         },
         {
           "created": 1700000036,
-          "expires": 1700000066,
-          "expected_reason": ""
+          "expires": 1700000066
         },
         {
           "created": 1700000036,
-          "expires": 1700000066,
-          "expected_reason": ""
+          "expires": 1700000066
         },
         {
           "created": 1700000036,
-          "expires": 1700000066,
-          "expected_reason": ""
+          "expires": 1700000066
         },
         {
           "created": 1700000037,
-          "expires": 1700000067,
-          "expected_reason": ""
+          "expires": 1700000067
         },
         {
           "created": 1700000037,
-          "expires": 1700000067,
-          "expected_reason": ""
+          "expires": 1700000067
         },
         {
           "created": 1700000037,
-          "expires": 1700000067,
-          "expected_reason": ""
+          "expires": 1700000067
         },
         {
           "created": 1700000037,
-          "expires": 1700000067,
-          "expected_reason": ""
+          "expires": 1700000067
         },
         {
           "created": 1700000037,
-          "expires": 1700000067,
-          "expected_reason": ""
+          "expires": 1700000067
         },
         {
           "created": 1700000037,
-          "expires": 1700000067,
-          "expected_reason": ""
+          "expires": 1700000067
         },
         {
           "created": 1700000037,
-          "expires": 1700000067,
-          "expected_reason": ""
+          "expires": 1700000067
         },
         {
           "created": 1700000037,
-          "expires": 1700000067,
-          "expected_reason": ""
+          "expires": 1700000067
         },
         {
           "created": 1700000037,
-          "expires": 1700000067,
-          "expected_reason": ""
+          "expires": 1700000067
         },
         {
           "created": 1700000037,
-          "expires": 1700000067,
-          "expected_reason": ""
+          "expires": 1700000067
         },
         {
           "created": 1700000038,
-          "expires": 1700000068,
-          "expected_reason": ""
+          "expires": 1700000068
         },
         {
           "created": 1700000038,
-          "expires": 1700000068,
-          "expected_reason": ""
+          "expires": 1700000068
         },
         {
           "created": 1700000038,
-          "expires": 1700000068,
-          "expected_reason": ""
+          "expires": 1700000068
         },
         {
           "created": 1700000038,
-          "expires": 1700000068,
-          "expected_reason": ""
+          "expires": 1700000068
         },
         {
           "created": 1700000038,
-          "expires": 1700000068,
-          "expected_reason": ""
+          "expires": 1700000068
         },
         {
           "created": 1700000038,
-          "expires": 1700000068,
-          "expected_reason": ""
+          "expires": 1700000068
         },
         {
           "created": 1700000038,
-          "expires": 1700000068,
-          "expected_reason": ""
+          "expires": 1700000068
         },
         {
           "created": 1700000038,
-          "expires": 1700000068,
-          "expected_reason": ""
+          "expires": 1700000068
         },
         {
           "created": 1700000038,
-          "expires": 1700000068,
-          "expected_reason": ""
+          "expires": 1700000068
         },
         {
           "created": 1700000038,
-          "expires": 1700000068,
-          "expected_reason": ""
+          "expires": 1700000068
         },
         {
           "created": 1700000039,
-          "expires": 1700000069,
-          "expected_reason": ""
+          "expires": 1700000069
         },
         {
           "created": 1700000039,
-          "expires": 1700000069,
-          "expected_reason": ""
+          "expires": 1700000069
         },
         {
           "created": 1700000039,
-          "expires": 1700000069,
-          "expected_reason": ""
+          "expires": 1700000069
         },
         {
           "created": 1700000039,
-          "expires": 1700000069,
-          "expected_reason": ""
+          "expires": 1700000069
         },
         {
           "created": 1700000039,
-          "expires": 1700000069,
-          "expected_reason": ""
+          "expires": 1700000069
         },
         {
           "created": 1700000039,
-          "expires": 1700000069,
-          "expected_reason": ""
+          "expires": 1700000069
         },
         {
           "created": 1700000039,
-          "expires": 1700000069,
-          "expected_reason": ""
+          "expires": 1700000069
         },
         {
           "created": 1700000039,
-          "expires": 1700000069,
-          "expected_reason": ""
+          "expires": 1700000069
         },
         {
           "created": 1700000039,
-          "expires": 1700000069,
-          "expected_reason": ""
+          "expires": 1700000069
         },
         {
           "created": 1700000039,
-          "expires": 1700000069,
-          "expected_reason": ""
+          "expires": 1700000069
         },
         {
           "created": 1700000040,
-          "expires": 1700000070,
-          "expected_reason": ""
+          "expires": 1700000070
         },
         {
           "created": 1700000040,
-          "expires": 1700000070,
-          "expected_reason": ""
+          "expires": 1700000070
         },
         {
           "created": 1700000040,
-          "expires": 1700000070,
-          "expected_reason": ""
+          "expires": 1700000070
         },
         {
           "created": 1700000040,
-          "expires": 1700000070,
-          "expected_reason": ""
+          "expires": 1700000070
         },
         {
           "created": 1700000040,
-          "expires": 1700000070,
-          "expected_reason": ""
+          "expires": 1700000070
         },
         {
           "created": 1700000040,
-          "expires": 1700000070,
-          "expected_reason": ""
+          "expires": 1700000070
         },
         {
           "created": 1700000040,
-          "expires": 1700000070,
-          "expected_reason": ""
+          "expires": 1700000070
         },
         {
           "created": 1700000040,
-          "expires": 1700000070,
-          "expected_reason": ""
+          "expires": 1700000070
         },
         {
           "created": 1700000040,
-          "expires": 1700000070,
-          "expected_reason": ""
+          "expires": 1700000070
         },
         {
           "created": 1700000040,
-          "expires": 1700000070,
-          "expected_reason": ""
+          "expires": 1700000070
         },
         {
           "created": 1700000041,
-          "expires": 1700000071,
-          "expected_reason": ""
+          "expires": 1700000071
         },
         {
           "created": 1700000041,
-          "expires": 1700000071,
-          "expected_reason": ""
+          "expires": 1700000071
         },
         {
           "created": 1700000041,
-          "expires": 1700000071,
-          "expected_reason": ""
+          "expires": 1700000071
         },
         {
           "created": 1700000041,
-          "expires": 1700000071,
-          "expected_reason": ""
+          "expires": 1700000071
         },
         {
           "created": 1700000041,
-          "expires": 1700000071,
-          "expected_reason": ""
+          "expires": 1700000071
         },
         {
           "created": 1700000041,
-          "expires": 1700000071,
-          "expected_reason": ""
+          "expires": 1700000071
         },
         {
           "created": 1700000041,
-          "expires": 1700000071,
-          "expected_reason": ""
+          "expires": 1700000071
         },
         {
           "created": 1700000041,
-          "expires": 1700000071,
-          "expected_reason": ""
+          "expires": 1700000071
         },
         {
           "created": 1700000041,
-          "expires": 1700000071,
-          "expected_reason": ""
+          "expires": 1700000071
         },
         {
           "created": 1700000041,
-          "expires": 1700000071,
-          "expected_reason": ""
+          "expires": 1700000071
         },
         {
           "created": 1700000042,
-          "expires": 1700000072,
-          "expected_reason": ""
+          "expires": 1700000072
         },
         {
           "created": 1700000042,
-          "expires": 1700000072,
-          "expected_reason": ""
+          "expires": 1700000072
         },
         {
           "created": 1700000042,
-          "expires": 1700000072,
-          "expected_reason": ""
+          "expires": 1700000072
         },
         {
           "created": 1700000042,
-          "expires": 1700000072,
-          "expected_reason": ""
+          "expires": 1700000072
         },
         {
           "created": 1700000042,
-          "expires": 1700000072,
-          "expected_reason": ""
+          "expires": 1700000072
         },
         {
           "created": 1700000042,
-          "expires": 1700000072,
-          "expected_reason": ""
+          "expires": 1700000072
         },
         {
           "created": 1700000042,
-          "expires": 1700000072,
-          "expected_reason": ""
+          "expires": 1700000072
         },
         {
           "created": 1700000042,
-          "expires": 1700000072,
-          "expected_reason": ""
+          "expires": 1700000072
         },
         {
           "created": 1700000042,
-          "expires": 1700000072,
-          "expected_reason": ""
+          "expires": 1700000072
         },
         {
           "created": 1700000042,
-          "expires": 1700000072,
-          "expected_reason": ""
+          "expires": 1700000072
         },
         {
           "created": 1700000043,
-          "expires": 1700000073,
-          "expected_reason": ""
+          "expires": 1700000073
         },
         {
           "created": 1700000043,
-          "expires": 1700000073,
-          "expected_reason": ""
+          "expires": 1700000073
         },
         {
           "created": 1700000043,
-          "expires": 1700000073,
-          "expected_reason": ""
+          "expires": 1700000073
         },
         {
           "created": 1700000043,
-          "expires": 1700000073,
-          "expected_reason": ""
+          "expires": 1700000073
         },
         {
           "created": 1700000043,
-          "expires": 1700000073,
-          "expected_reason": ""
+          "expires": 1700000073
         },
         {
           "created": 1700000043,
-          "expires": 1700000073,
-          "expected_reason": ""
+          "expires": 1700000073
         },
         {
           "created": 1700000043,
-          "expires": 1700000073,
-          "expected_reason": ""
+          "expires": 1700000073
         },
         {
           "created": 1700000043,
-          "expires": 1700000073,
-          "expected_reason": ""
+          "expires": 1700000073
         },
         {
           "created": 1700000043,
-          "expires": 1700000073,
-          "expected_reason": ""
+          "expires": 1700000073
         },
         {
           "created": 1700000043,
-          "expires": 1700000073,
-          "expected_reason": ""
+          "expires": 1700000073
         },
         {
           "created": 1700000044,
-          "expires": 1700000074,
-          "expected_reason": ""
+          "expires": 1700000074
         },
         {
           "created": 1700000044,
-          "expires": 1700000074,
-          "expected_reason": ""
+          "expires": 1700000074
         },
         {
           "created": 1700000044,
-          "expires": 1700000074,
-          "expected_reason": ""
+          "expires": 1700000074
         },
         {
           "created": 1700000044,
-          "expires": 1700000074,
-          "expected_reason": ""
+          "expires": 1700000074
         },
         {
           "created": 1700000044,
-          "expires": 1700000074,
-          "expected_reason": ""
+          "expires": 1700000074
         },
         {
           "created": 1700000044,
-          "expires": 1700000074,
-          "expected_reason": ""
+          "expires": 1700000074
         },
         {
           "created": 1700000044,
-          "expires": 1700000074,
-          "expected_reason": ""
+          "expires": 1700000074
         },
         {
           "created": 1700000044,
-          "expires": 1700000074,
-          "expected_reason": ""
+          "expires": 1700000074
         },
         {
           "created": 1700000044,
-          "expires": 1700000074,
-          "expected_reason": ""
+          "expires": 1700000074
         },
         {
           "created": 1700000044,
-          "expires": 1700000074,
-          "expected_reason": ""
+          "expires": 1700000074
         },
         {
           "created": 1700000045,
-          "expires": 1700000075,
-          "expected_reason": ""
+          "expires": 1700000075
         },
         {
           "created": 1700000045,
-          "expires": 1700000075,
-          "expected_reason": ""
+          "expires": 1700000075
         },
         {
           "created": 1700000045,
-          "expires": 1700000075,
-          "expected_reason": ""
+          "expires": 1700000075
         },
         {
           "created": 1700000045,
-          "expires": 1700000075,
-          "expected_reason": ""
+          "expires": 1700000075
         },
         {
           "created": 1700000045,
-          "expires": 1700000075,
-          "expected_reason": ""
+          "expires": 1700000075
         },
         {
           "created": 1700000045,
-          "expires": 1700000075,
-          "expected_reason": ""
+          "expires": 1700000075
         },
         {
           "created": 1700000045,
-          "expires": 1700000075,
-          "expected_reason": ""
+          "expires": 1700000075
         },
         {
           "created": 1700000045,
-          "expires": 1700000075,
-          "expected_reason": ""
+          "expires": 1700000075
         },
         {
           "created": 1700000045,
-          "expires": 1700000075,
-          "expected_reason": ""
+          "expires": 1700000075
         },
         {
           "created": 1700000045,
-          "expires": 1700000075,
-          "expected_reason": ""
+          "expires": 1700000075
         },
         {
           "created": 1700000046,
-          "expires": 1700000076,
-          "expected_reason": ""
+          "expires": 1700000076
         },
         {
           "created": 1700000046,
-          "expires": 1700000076,
-          "expected_reason": ""
+          "expires": 1700000076
         },
         {
           "created": 1700000046,
-          "expires": 1700000076,
-          "expected_reason": ""
+          "expires": 1700000076
         },
         {
           "created": 1700000046,
-          "expires": 1700000076,
-          "expected_reason": ""
+          "expires": 1700000076
         },
         {
           "created": 1700000046,
-          "expires": 1700000076,
-          "expected_reason": ""
+          "expires": 1700000076
         },
         {
           "created": 1700000046,
-          "expires": 1700000076,
-          "expected_reason": ""
+          "expires": 1700000076
         },
         {
           "created": 1700000046,
-          "expires": 1700000076,
-          "expected_reason": ""
+          "expires": 1700000076
         },
         {
           "created": 1700000046,
-          "expires": 1700000076,
-          "expected_reason": ""
+          "expires": 1700000076
         },
         {
           "created": 1700000046,
-          "expires": 1700000076,
-          "expected_reason": ""
+          "expires": 1700000076
         },
         {
           "created": 1700000046,
-          "expires": 1700000076,
-          "expected_reason": ""
+          "expires": 1700000076
         },
         {
           "created": 1700000047,
-          "expires": 1700000077,
-          "expected_reason": ""
+          "expires": 1700000077
         },
         {
           "created": 1700000047,
-          "expires": 1700000077,
-          "expected_reason": ""
+          "expires": 1700000077
         },
         {
           "created": 1700000047,
-          "expires": 1700000077,
-          "expected_reason": ""
+          "expires": 1700000077
         },
         {
           "created": 1700000047,
-          "expires": 1700000077,
-          "expected_reason": ""
+          "expires": 1700000077
         },
         {
           "created": 1700000047,
-          "expires": 1700000077,
-          "expected_reason": ""
+          "expires": 1700000077
         },
         {
           "created": 1700000047,
-          "expires": 1700000077,
-          "expected_reason": ""
+          "expires": 1700000077
         },
         {
           "created": 1700000047,
-          "expires": 1700000077,
-          "expected_reason": ""
+          "expires": 1700000077
         },
         {
           "created": 1700000047,
-          "expires": 1700000077,
-          "expected_reason": ""
+          "expires": 1700000077
         },
         {
           "created": 1700000047,
-          "expires": 1700000077,
-          "expected_reason": ""
+          "expires": 1700000077
         },
         {
           "created": 1700000047,
-          "expires": 1700000077,
-          "expected_reason": ""
+          "expires": 1700000077
         },
         {
           "created": 1700000048,
-          "expires": 1700000078,
-          "expected_reason": ""
+          "expires": 1700000078
         },
         {
           "created": 1700000048,
-          "expires": 1700000078,
-          "expected_reason": ""
+          "expires": 1700000078
         },
         {
           "created": 1700000048,
-          "expires": 1700000078,
-          "expected_reason": ""
+          "expires": 1700000078
         },
         {
           "created": 1700000048,
-          "expires": 1700000078,
-          "expected_reason": ""
+          "expires": 1700000078
         },
         {
           "created": 1700000048,
-          "expires": 1700000078,
-          "expected_reason": ""
+          "expires": 1700000078
         },
         {
           "created": 1700000048,
-          "expires": 1700000078,
-          "expected_reason": ""
+          "expires": 1700000078
         },
         {
           "created": 1700000048,
-          "expires": 1700000078,
-          "expected_reason": ""
+          "expires": 1700000078
         },
         {
           "created": 1700000048,
-          "expires": 1700000078,
-          "expected_reason": ""
+          "expires": 1700000078
         },
         {
           "created": 1700000048,
-          "expires": 1700000078,
-          "expected_reason": ""
+          "expires": 1700000078
         },
         {
           "created": 1700000048,
-          "expires": 1700000078,
-          "expected_reason": ""
+          "expires": 1700000078
         },
         {
           "created": 1700000049,
-          "expires": 1700000079,
-          "expected_reason": ""
+          "expires": 1700000079
         },
         {
           "created": 1700000049,
-          "expires": 1700000079,
-          "expected_reason": ""
+          "expires": 1700000079
         },
         {
           "created": 1700000049,
-          "expires": 1700000079,
-          "expected_reason": ""
+          "expires": 1700000079
         },
         {
           "created": 1700000049,
-          "expires": 1700000079,
-          "expected_reason": ""
+          "expires": 1700000079
         },
         {
           "created": 1700000049,
-          "expires": 1700000079,
-          "expected_reason": ""
+          "expires": 1700000079
         },
         {
           "created": 1700000049,
-          "expires": 1700000079,
-          "expected_reason": ""
+          "expires": 1700000079
         },
         {
           "created": 1700000049,
-          "expires": 1700000079,
-          "expected_reason": ""
+          "expires": 1700000079
         },
         {
           "created": 1700000049,
-          "expires": 1700000079,
-          "expected_reason": ""
+          "expires": 1700000079
         },
         {
           "created": 1700000049,
-          "expires": 1700000079,
-          "expected_reason": ""
+          "expires": 1700000079
         },
         {
           "created": 1700000049,
-          "expires": 1700000079,
-          "expected_reason": ""
+          "expires": 1700000079
         },
         {
           "created": 1700000050,
-          "expires": 1700000080,
-          "expected_reason": ""
+          "expires": 1700000080
         },
         {
           "created": 1700000050,
-          "expires": 1700000080,
-          "expected_reason": ""
+          "expires": 1700000080
         },
         {
           "created": 1700000050,
-          "expires": 1700000080,
-          "expected_reason": ""
+          "expires": 1700000080
         },
         {
           "created": 1700000050,
-          "expires": 1700000080,
-          "expected_reason": ""
+          "expires": 1700000080
         },
         {
           "created": 1700000050,
-          "expires": 1700000080,
-          "expected_reason": ""
+          "expires": 1700000080
         },
         {
           "created": 1700000050,
-          "expires": 1700000080,
-          "expected_reason": ""
+          "expires": 1700000080
         },
         {
           "created": 1700000050,
-          "expires": 1700000080,
-          "expected_reason": ""
+          "expires": 1700000080
         },
         {
           "created": 1700000050,
-          "expires": 1700000080,
-          "expected_reason": ""
+          "expires": 1700000080
         },
         {
           "created": 1700000050,
-          "expires": 1700000080,
-          "expected_reason": ""
+          "expires": 1700000080
         },
         {
           "created": 1700000050,
-          "expires": 1700000080,
-          "expected_reason": ""
+          "expires": 1700000080
         },
         {
           "created": 1700000051,
-          "expires": 1700000081,
-          "expected_reason": ""
+          "expires": 1700000081
         },
         {
           "created": 1700000051,
-          "expires": 1700000081,
-          "expected_reason": ""
+          "expires": 1700000081
         },
         {
           "created": 1700000051,
-          "expires": 1700000081,
-          "expected_reason": ""
+          "expires": 1700000081
         },
         {
           "created": 1700000051,
-          "expires": 1700000081,
-          "expected_reason": ""
+          "expires": 1700000081
         },
         {
           "created": 1700000051,
-          "expires": 1700000081,
-          "expected_reason": ""
+          "expires": 1700000081
         },
         {
           "created": 1700000051,
-          "expires": 1700000081,
-          "expected_reason": ""
+          "expires": 1700000081
         },
         {
           "created": 1700000051,
-          "expires": 1700000081,
-          "expected_reason": ""
+          "expires": 1700000081
         },
         {
           "created": 1700000051,
-          "expires": 1700000081,
-          "expected_reason": ""
+          "expires": 1700000081
         },
         {
           "created": 1700000051,
-          "expires": 1700000081,
-          "expected_reason": ""
+          "expires": 1700000081
         },
         {
           "created": 1700000051,
-          "expires": 1700000081,
-          "expected_reason": ""
+          "expires": 1700000081
         },
         {
           "created": 1700000052,
-          "expires": 1700000082,
-          "expected_reason": ""
+          "expires": 1700000082
         },
         {
           "created": 1700000052,
-          "expires": 1700000082,
-          "expected_reason": ""
+          "expires": 1700000082
         },
         {
           "created": 1700000052,
-          "expires": 1700000082,
-          "expected_reason": ""
+          "expires": 1700000082
         },
         {
           "created": 1700000052,
-          "expires": 1700000082,
-          "expected_reason": ""
+          "expires": 1700000082
         },
         {
           "created": 1700000052,
-          "expires": 1700000082,
-          "expected_reason": ""
+          "expires": 1700000082
         },
         {
           "created": 1700000052,
-          "expires": 1700000082,
-          "expected_reason": ""
+          "expires": 1700000082
         },
         {
           "created": 1700000052,
-          "expires": 1700000082,
-          "expected_reason": ""
+          "expires": 1700000082
         },
         {
           "created": 1700000052,
-          "expires": 1700000082,
-          "expected_reason": ""
+          "expires": 1700000082
         },
         {
           "created": 1700000052,
-          "expires": 1700000082,
-          "expected_reason": ""
+          "expires": 1700000082
         },
         {
           "created": 1700000052,
-          "expires": 1700000082,
-          "expected_reason": ""
+          "expires": 1700000082
         },
         {
           "created": 1700000053,
-          "expires": 1700000083,
-          "expected_reason": ""
+          "expires": 1700000083
         },
         {
           "created": 1700000053,
-          "expires": 1700000083,
-          "expected_reason": ""
+          "expires": 1700000083
         },
         {
           "created": 1700000053,
-          "expires": 1700000083,
-          "expected_reason": ""
+          "expires": 1700000083
         },
         {
           "created": 1700000053,
-          "expires": 1700000083,
-          "expected_reason": ""
+          "expires": 1700000083
         },
         {
           "created": 1700000053,
-          "expires": 1700000083,
-          "expected_reason": ""
+          "expires": 1700000083
         },
         {
           "created": 1700000053,
-          "expires": 1700000083,
-          "expected_reason": ""
+          "expires": 1700000083
         },
         {
           "created": 1700000053,
-          "expires": 1700000083,
-          "expected_reason": ""
+          "expires": 1700000083
         },
         {
           "created": 1700000053,
-          "expires": 1700000083,
-          "expected_reason": ""
+          "expires": 1700000083
         },
         {
           "created": 1700000053,
-          "expires": 1700000083,
-          "expected_reason": ""
+          "expires": 1700000083
         },
         {
           "created": 1700000053,
-          "expires": 1700000083,
-          "expected_reason": ""
+          "expires": 1700000083
         },
         {
           "created": 1700000054,
-          "expires": 1700000084,
-          "expected_reason": ""
+          "expires": 1700000084
         },
         {
           "created": 1700000054,
-          "expires": 1700000084,
-          "expected_reason": ""
+          "expires": 1700000084
         },
         {
           "created": 1700000054,
-          "expires": 1700000084,
-          "expected_reason": ""
+          "expires": 1700000084
         },
         {
           "created": 1700000054,
-          "expires": 1700000084,
-          "expected_reason": ""
+          "expires": 1700000084
         },
         {
           "created": 1700000054,
-          "expires": 1700000084,
-          "expected_reason": ""
+          "expires": 1700000084
         },
         {
           "created": 1700000054,
-          "expires": 1700000084,
-          "expected_reason": ""
+          "expires": 1700000084
         },
         {
           "created": 1700000054,
-          "expires": 1700000084,
-          "expected_reason": ""
+          "expires": 1700000084
         },
         {
           "created": 1700000054,
-          "expires": 1700000084,
-          "expected_reason": ""
+          "expires": 1700000084
         },
         {
           "created": 1700000054,
-          "expires": 1700000084,
-          "expected_reason": ""
+          "expires": 1700000084
         },
         {
           "created": 1700000054,
-          "expires": 1700000084,
-          "expected_reason": ""
+          "expires": 1700000084
         },
         {
           "created": 1700000055,
-          "expires": 1700000085,
-          "expected_reason": ""
+          "expires": 1700000085
         },
         {
           "created": 1700000055,
-          "expires": 1700000085,
-          "expected_reason": ""
+          "expires": 1700000085
         },
         {
           "created": 1700000055,
-          "expires": 1700000085,
-          "expected_reason": ""
+          "expires": 1700000085
         },
         {
           "created": 1700000055,
-          "expires": 1700000085,
-          "expected_reason": ""
+          "expires": 1700000085
         },
         {
           "created": 1700000055,
-          "expires": 1700000085,
-          "expected_reason": ""
+          "expires": 1700000085
         },
         {
           "created": 1700000055,
-          "expires": 1700000085,
-          "expected_reason": ""
+          "expires": 1700000085
         },
         {
           "created": 1700000055,
-          "expires": 1700000085,
-          "expected_reason": ""
+          "expires": 1700000085
         },
         {
           "created": 1700000055,
-          "expires": 1700000085,
-          "expected_reason": ""
+          "expires": 1700000085
         },
         {
           "created": 1700000055,
-          "expires": 1700000085,
-          "expected_reason": ""
+          "expires": 1700000085
         },
         {
           "created": 1700000055,
-          "expires": 1700000085,
-          "expected_reason": ""
+          "expires": 1700000085
         },
         {
           "created": 1700000056,
-          "expires": 1700000086,
-          "expected_reason": ""
+          "expires": 1700000086
         },
         {
           "created": 1700000056,
-          "expires": 1700000086,
-          "expected_reason": ""
+          "expires": 1700000086
         },
         {
           "created": 1700000056,
-          "expires": 1700000086,
-          "expected_reason": ""
+          "expires": 1700000086
         },
         {
           "created": 1700000056,
-          "expires": 1700000086,
-          "expected_reason": ""
+          "expires": 1700000086
         },
         {
           "created": 1700000056,
-          "expires": 1700000086,
-          "expected_reason": ""
+          "expires": 1700000086
         },
         {
           "created": 1700000056,
-          "expires": 1700000086,
-          "expected_reason": ""
+          "expires": 1700000086
         },
         {
           "created": 1700000056,
-          "expires": 1700000086,
-          "expected_reason": ""
+          "expires": 1700000086
         },
         {
           "created": 1700000056,
-          "expires": 1700000086,
-          "expected_reason": ""
+          "expires": 1700000086
         },
         {
           "created": 1700000056,
-          "expires": 1700000086,
-          "expected_reason": ""
+          "expires": 1700000086
         },
         {
           "created": 1700000056,
-          "expires": 1700000086,
-          "expected_reason": ""
+          "expires": 1700000086
         },
         {
           "created": 1700000057,
-          "expires": 1700000087,
-          "expected_reason": ""
+          "expires": 1700000087
         },
         {
           "created": 1700000057,
-          "expires": 1700000087,
-          "expected_reason": ""
+          "expires": 1700000087
         },
         {
           "created": 1700000057,
-          "expires": 1700000087,
-          "expected_reason": ""
+          "expires": 1700000087
         },
         {
           "created": 1700000057,
-          "expires": 1700000087,
-          "expected_reason": ""
+          "expires": 1700000087
         },
         {
           "created": 1700000057,
-          "expires": 1700000087,
-          "expected_reason": ""
+          "expires": 1700000087
         },
         {
           "created": 1700000057,
-          "expires": 1700000087,
-          "expected_reason": ""
+          "expires": 1700000087
         },
         {
           "created": 1700000057,
-          "expires": 1700000087,
-          "expected_reason": ""
+          "expires": 1700000087
         },
         {
           "created": 1700000057,
-          "expires": 1700000087,
-          "expected_reason": ""
+          "expires": 1700000087
         },
         {
           "created": 1700000057,
-          "expires": 1700000087,
-          "expected_reason": ""
+          "expires": 1700000087
         },
         {
           "created": 1700000057,
-          "expires": 1700000087,
-          "expected_reason": ""
+          "expires": 1700000087
         },
         {
           "created": 1700000058,
-          "expires": 1700000088,
-          "expected_reason": ""
+          "expires": 1700000088
         },
         {
           "created": 1700000058,
-          "expires": 1700000088,
-          "expected_reason": ""
+          "expires": 1700000088
         },
         {
           "created": 1700000058,
-          "expires": 1700000088,
-          "expected_reason": ""
+          "expires": 1700000088
         },
         {
           "created": 1700000058,
-          "expires": 1700000088,
-          "expected_reason": ""
+          "expires": 1700000088
         },
         {
           "created": 1700000058,
-          "expires": 1700000088,
-          "expected_reason": ""
+          "expires": 1700000088
         },
         {
           "created": 1700000058,
-          "expires": 1700000088,
-          "expected_reason": ""
+          "expires": 1700000088
         },
         {
           "created": 1700000058,
-          "expires": 1700000088,
-          "expected_reason": ""
+          "expires": 1700000088
         },
         {
           "created": 1700000058,
-          "expires": 1700000088,
-          "expected_reason": ""
+          "expires": 1700000088
         },
         {
           "created": 1700000058,
-          "expires": 1700000088,
-          "expected_reason": ""
+          "expires": 1700000088
         },
         {
           "created": 1700000058,
-          "expires": 1700000088,
-          "expected_reason": ""
+          "expires": 1700000088
         },
         {
           "created": 1700000059,
-          "expires": 1700000089,
-          "expected_reason": ""
+          "expires": 1700000089
         },
         {
           "created": 1700000059,
-          "expires": 1700000089,
-          "expected_reason": ""
+          "expires": 1700000089
         },
         {
           "created": 1700000059,
-          "expires": 1700000089,
-          "expected_reason": ""
+          "expires": 1700000089
         },
         {
           "created": 1700000059,
-          "expires": 1700000089,
-          "expected_reason": ""
+          "expires": 1700000089
         },
         {
           "created": 1700000059,
-          "expires": 1700000089,
-          "expected_reason": ""
+          "expires": 1700000089
         },
         {
           "created": 1700000059,
-          "expires": 1700000089,
-          "expected_reason": ""
+          "expires": 1700000089
         },
         {
           "created": 1700000059,
-          "expires": 1700000089,
-          "expected_reason": ""
+          "expires": 1700000089
         },
         {
           "created": 1700000059,
-          "expires": 1700000089,
-          "expected_reason": ""
+          "expires": 1700000089
         },
         {
           "created": 1700000059,
-          "expires": 1700000089,
-          "expected_reason": ""
+          "expires": 1700000089
         },
         {
           "created": 1700000059,
-          "expires": 1700000089,
-          "expected_reason": ""
+          "expires": 1700000089
         }
       ]
     },
     {
       "name": "clock_ten_per_second_for_ten_seconds",
       "window": "clock",
+      "outcome": "accepted",
       "ttl_sec": 30,
       "clock_ms": [
         1700000000000,
@@ -3720,509 +3122,410 @@
       "expected": [
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000002,
-          "expires": 1700000032,
-          "expected_reason": ""
+          "expires": 1700000032
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000003,
-          "expires": 1700000033,
-          "expected_reason": ""
+          "expires": 1700000033
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000004,
-          "expires": 1700000034,
-          "expected_reason": ""
+          "expires": 1700000034
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000005,
-          "expires": 1700000035,
-          "expected_reason": ""
+          "expires": 1700000035
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000006,
-          "expires": 1700000036,
-          "expected_reason": ""
+          "expires": 1700000036
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000007,
-          "expires": 1700000037,
-          "expected_reason": ""
+          "expires": 1700000037
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000008,
-          "expires": 1700000038,
-          "expected_reason": ""
+          "expires": 1700000038
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         },
         {
           "created": 1700000009,
-          "expires": 1700000039,
-          "expected_reason": ""
+          "expires": 1700000039
         }
       ]
     },
     {
       "name": "monotonic_hundred_in_one_second",
       "window": "monotonic",
+      "outcome": "accepted",
       "ttl_sec": 30,
       "clock_ms": [
         1700000000000,
@@ -4329,509 +3632,410 @@
       "expected": [
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         }
       ]
     },
     {
       "name": "monotonic_clock_steps_back",
       "window": "monotonic",
+      "outcome": "accepted",
       "ttl_sec": 30,
       "clock_ms": [
         1700000000000,
@@ -4864,139 +4068,114 @@
       "expected": [
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1699999960,
-          "expires": 1699999990,
-          "expected_reason": ""
+          "expires": 1699999990
         },
         {
           "created": 1699999960,
-          "expires": 1699999990,
-          "expected_reason": ""
+          "expires": 1699999990
         },
         {
           "created": 1699999960,
-          "expires": 1699999990,
-          "expected_reason": ""
+          "expires": 1699999990
         },
         {
           "created": 1699999960,
-          "expires": 1699999990,
-          "expected_reason": ""
+          "expires": 1699999990
         },
         {
           "created": 1699999960,
-          "expires": 1699999990,
-          "expected_reason": ""
+          "expires": 1699999990
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         }
       ]
     },
     {
       "name": "monotonic_ttl_at_the_limit",
       "window": "monotonic",
+      "outcome": "accepted",
       "ttl_sec": 300,
       "clock_ms": [
         1700000000000,
@@ -5053,259 +4232,210 @@
       "expected": [
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         }
       ]
     },
     {
       "name": "monotonic_ttl_one_second_over_the_limit",
       "window": "monotonic",
+      "outcome": "refused:signature_lifetime",
       "ttl_sec": 301,
       "clock_ms": [
         1700000000000,
@@ -5313,37 +4443,29 @@
         1700000002000
       ],
       "expected": [
-        {
-          "expected_reason": "signature_lifetime"
-        },
-        {
-          "expected_reason": "signature_lifetime"
-        },
-        {
-          "expected_reason": "signature_lifetime"
-        }
+        {},
+        {},
+        {}
       ]
     },
     {
       "name": "monotonic_ttl_zero",
       "window": "monotonic",
+      "outcome": "refused:signature_lifetime",
       "ttl_sec": 0,
       "clock_ms": [
         1700000000000,
         1700000000000
       ],
       "expected": [
-        {
-          "expected_reason": "signature_lifetime"
-        },
-        {
-          "expected_reason": "signature_lifetime"
-        }
+        {},
+        {}
       ]
     },
     {
       "name": "clock_hundred_in_one_second",
       "window": "clock",
+      "outcome": "accepted",
       "ttl_sec": 30,
       "clock_ms": [
         1700000000000,
@@ -5450,509 +4572,410 @@
       "expected": [
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         }
       ]
     },
     {
       "name": "clock_clock_steps_back",
       "window": "clock",
+      "outcome": "accepted",
       "ttl_sec": 30,
       "clock_ms": [
         1700000000000,
@@ -5985,139 +5008,114 @@
       "expected": [
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1700000000,
-          "expires": 1700000030,
-          "expected_reason": ""
+          "expires": 1700000030
         },
         {
           "created": 1699999960,
-          "expires": 1699999990,
-          "expected_reason": ""
+          "expires": 1699999990
         },
         {
           "created": 1699999960,
-          "expires": 1699999990,
-          "expected_reason": ""
+          "expires": 1699999990
         },
         {
           "created": 1699999960,
-          "expires": 1699999990,
-          "expected_reason": ""
+          "expires": 1699999990
         },
         {
           "created": 1699999960,
-          "expires": 1699999990,
-          "expected_reason": ""
+          "expires": 1699999990
         },
         {
           "created": 1699999960,
-          "expires": 1699999990,
-          "expected_reason": ""
+          "expires": 1699999990
         },
         {
           "created": 1700000001,
-          "expires": 1700000031,
-          "expected_reason": ""
+          "expires": 1700000031
         }
       ]
     },
     {
       "name": "clock_ttl_at_the_limit",
       "window": "clock",
+      "outcome": "accepted",
       "ttl_sec": 300,
       "clock_ms": [
         1700000000000,
@@ -6174,259 +5172,210 @@
       "expected": [
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         }
       ]
     },
     {
       "name": "clock_ttl_one_second_over_the_limit",
       "window": "clock",
+      "outcome": "refused:signature_lifetime",
       "ttl_sec": 301,
       "clock_ms": [
         1700000000000,
@@ -6434,37 +5383,29 @@
         1700000002000
       ],
       "expected": [
-        {
-          "expected_reason": "signature_lifetime"
-        },
-        {
-          "expected_reason": "signature_lifetime"
-        },
-        {
-          "expected_reason": "signature_lifetime"
-        }
+        {},
+        {},
+        {}
       ]
     },
     {
       "name": "clock_ttl_zero",
       "window": "clock",
+      "outcome": "refused:signature_lifetime",
       "ttl_sec": 0,
       "clock_ms": [
         1700000000000,
         1700000000000
       ],
       "expected": [
-        {
-          "expected_reason": "signature_lifetime"
-        },
-        {
-          "expected_reason": "signature_lifetime"
-        }
+        {},
+        {}
       ]
     },
     {
       "name": "default_hundred_in_one_second",
       "window": "default",
+      "outcome": "accepted",
       "ttl_sec": 300,
       "clock_ms": [
         1700000000000,
@@ -6571,509 +5512,410 @@
       "expected": [
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         }
       ]
     },
     {
       "name": "default_clock_steps_back",
       "window": "default",
+      "outcome": "accepted",
       "ttl_sec": 300,
       "clock_ms": [
         1700000000000,
@@ -7106,133 +5948,107 @@
       "expected": [
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1700000000,
-          "expires": 1700000300,
-          "expected_reason": ""
+          "expires": 1700000300
         },
         {
           "created": 1699999960,
-          "expires": 1700000260,
-          "expected_reason": ""
+          "expires": 1700000260
         },
         {
           "created": 1699999960,
-          "expires": 1700000260,
-          "expected_reason": ""
+          "expires": 1700000260
         },
         {
           "created": 1699999960,
-          "expires": 1700000260,
-          "expected_reason": ""
+          "expires": 1700000260
         },
         {
           "created": 1699999960,
-          "expires": 1700000260,
-          "expected_reason": ""
+          "expires": 1700000260
         },
         {
           "created": 1699999960,
-          "expires": 1700000260,
-          "expected_reason": ""
+          "expires": 1700000260
         },
         {
           "created": 1700000001,
-          "expires": 1700000301,
-          "expected_reason": ""
+          "expires": 1700000301
         }
       ]
     }
