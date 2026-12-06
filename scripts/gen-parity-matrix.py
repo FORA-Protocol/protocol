@@ -52,7 +52,6 @@ _PKG_ORDER = [
     "connect",
     "connectserver",
     "profiles/music",
-    "helperstest",
 ]
 _PKG_TITLE = {
     "helpers": (
@@ -63,7 +62,6 @@ _PKG_TITLE = {
     "connect": "connect — Connect client + interceptors",
     "connectserver": "connectserver — server-verify handler binding",
     "profiles/music": "profiles/music — the fora-music-v1 extension profile type",
-    "helperstest": "helperstest — test support: acceptance signers that admit an empty requester",
 }
 
 
@@ -117,7 +115,7 @@ def _render_header(n_mapped: int, n_diverged: int, n_exclusions: int, n_corpora:
     w("")
     w(
         "Go is the oracle "
-        "(`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`); "
+        "(`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music}`); "
         "Python and TS mirror it. This document is **generated** from the same two "
         "artifacts CI already enforces against the code, so it cannot drift from the "
         "real surface — a mismatch fails the API-surface gate or the corpus-contract "
