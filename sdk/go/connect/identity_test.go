@@ -16,6 +16,7 @@ import (
 
 	connectrpc "connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
@@ -39,39 +40,8 @@ func TestIdentityHelpers_MintAFreshAgent(t *testing.T) {
 
 	now := harness.Wall()
 	doc := helpers.DirectoryDocument([]ed25519.PublicKey{pub}, 0, now)
-	jwk := doc.GetKeys()[0]
-	if jwk.GetKty() != "OKP" || jwk.GetCrv() != "Ed25519" || jwk.GetAlg() != "EdDSA" || jwk.GetUse() != "sig" {
-		t.Errorf("key = %v", jwk)
-	}
-	if notAfter, _ := time.Parse(
-		time.RFC3339,
-		jwk.GetNotAfter(),
-	); notAfter.Sub(
-		now,
-	) < helpers.DefaultKeyValidity-time.Second {
-		t.Errorf("not_after = %s, want DefaultKeyValidity from now", jwk.GetNotAfter())
-	}
-	body, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The directory answers as the profile requires: its own media type, and a
-	// response signed by the key it lists for the authority it was fetched from.
-	directory := harness.NewPeer(t, harness.Named("agent"))
-	directory.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sig, err := helpers.SignDirectoryResponse(r.Context(), r.Host, body, []helpers.Signer{signer},
-			now.Unix(), now.Add(time.Hour).Unix())
-		if err != nil {
-			t.Errorf("sign directory response: %v", err)
-		}
-		sig.Apply(w.Header())
-		w.Header().Set("Content-Type", resolvers.WBADirectoryMediaType)
-		_, _ = w.Write(body)
-	}))
+	assertDirectoryKey(t, doc.GetKeys()[0], now)
+	directory := directoryPeer(t, keyID, priv, doc, now)
 	// The transport is given the directory's https origin and sends its well-known
 	// URL as the Signature-Agent member. The verifier reads the origin back from
 	// it, and the resolver reaches the directory's peer with the roots it trusts.
@@ -103,4 +73,44 @@ func TestIdentityHelpers_MintAFreshAgent(t *testing.T) {
 	if _, err := core.SigningTransportFor(priv[:10], origin, nil); err == nil {
 		t.Error("a truncated key was accepted")
 	}
+}
+
+// assertDirectoryKey checks the entry a minted key has in its directory document.
+func assertDirectoryKey(t *testing.T, jwk *forav1.JsonWebKey, now time.Time) {
+	t.Helper()
+	if jwk.GetKty() != "OKP" || jwk.GetCrv() != "Ed25519" || jwk.GetAlg() != "EdDSA" || jwk.GetUse() != "sig" {
+		t.Errorf("key = %v", jwk)
+	}
+	notAfter, _ := time.Parse(time.RFC3339, jwk.GetNotAfter())
+	if notAfter.Sub(now) < helpers.DefaultKeyValidity-time.Second {
+		t.Errorf("not_after = %s, want DefaultKeyValidity from now", jwk.GetNotAfter())
+	}
+}
+
+// directoryPeer serves doc as the profile requires: its own media type, and a
+// response signed by the key it lists for the authority it was fetched from.
+func directoryPeer(
+	t *testing.T, keyID string, priv ed25519.PrivateKey, doc proto.Message, now time.Time,
+) *harness.Peer {
+	t.Helper()
+	body, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := helpers.NewEd25519Signer(keyID, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := harness.NewPeer(t, harness.Named("agent"))
+	directory.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sig, err := helpers.SignDirectoryResponse(r.Context(), r.Host, body, []helpers.Signer{signer},
+			now.Unix(), now.Add(time.Hour).Unix())
+		if err != nil {
+			t.Errorf("sign directory response: %v", err)
+		}
+		sig.Apply(w.Header())
+		w.Header().Set("Content-Type", resolvers.WBADirectoryMediaType)
+		_, _ = w.Write(body)
+	}))
+	return directory
 }

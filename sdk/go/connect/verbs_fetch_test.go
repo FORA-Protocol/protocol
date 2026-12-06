@@ -44,6 +44,12 @@ func TestFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {
 	// A refusal the edge names in its own vocabulary reaches the caller as the
 	// SAME typed reason an RPC refusal would, through the same accessor.
 	_, err = client.Fetch(context.Background(), content.URL+"/doc?refuse=1")
+	assertExpiredProof(t, err)
+}
+
+// assertExpiredProof checks the typed detail of a fetch the edge refused pop_expired.
+func assertExpiredProof(t *testing.T, err error) {
+	t.Helper()
 	if err == nil {
 		t.Fatal("expected the edge refusal to surface")
 	}

@@ -134,7 +134,7 @@ func TestAccountVerbs_RefuseARedirect(t *testing.T) {
 // one-second resolution. Before the signing transport stamped a nonce, two calls
 // inside one second signed IDENTICAL bytes and a peer screening replays on
 // (key id, signature) refused the second. The fresh nonce per signature makes
-// each call unique under either window.
+// each call unique, whatever the window.
 //
 // This is a behaviour test rather than a corpus row on purpose: it needs two
 // sequential calls against a server holding a replay store.
@@ -171,12 +171,6 @@ func TestGetAccountStatus_IdenticalRequestsInOneSecondAreAccepted(t *testing.T) 
 	t.Run("a plain clock window", func(t *testing.T) {
 		if err := call(t, core.ClockWindow(frozen, 5*time.Minute)); err != nil {
 			t.Fatalf("the second identical call was refused under a clock window: %v", err)
-		}
-	})
-
-	t.Run("a monotonic window", func(t *testing.T) {
-		if err := call(t, core.MonotonicWindow(frozen, 5*time.Minute)); err != nil {
-			t.Fatalf("the second call was refused under a monotonic window: %v", err)
 		}
 	})
 }

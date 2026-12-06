@@ -93,13 +93,29 @@ func TestBrokerExecute_RelaysAMixedBatchAndDecodesTheCombinedAnswer(t *testing.T
 		signedOfferAt(t, "offer-b1", "exchange-b.test", "USD"),
 		signedOfferAt(t, "offer-a2", "exchange-a.test", "EUR"),
 	}
+	origin := &relayBroker{answer: mixedAnswer(sig)}
+	srv := serveBroker(t, sig, origin)
+
+	resp, err := brokerClient(srv, sig).Execute(context.Background(), offers,
+		foraconnect.WithIdempotencyKey("relay-key"))
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+
+	assertSubmitted(t, sig, origin.received(), offers)
+	assertCombinedAnswer(t, sig, resp)
+}
+
+// mixedAnswer is a Broker's combined answer: one Exchange refused its whole
+// sub-request, the other sold in two currencies.
+func mixedAnswer(sig signingFixture) *forav1.BrokerTransactionResponse {
 	refusal := &forav1.UpstreamRefusal{
 		Party: "exchange-b.test",
 		Code:  "permission_denied",
 		Detail: helpers.TransactionDenialDetail("fora.v1.ExchangeService", "no account",
 			forav1.DenialReason_DENIAL_REASON_ACCOUNT_NOT_REGISTERED),
 	}
-	origin := &relayBroker{answer: &forav1.BrokerTransactionResponse{
+	return &forav1.BrokerTransactionResponse{
 		Ver: helpers.ProtocolVersion,
 		Items: []*forav1.TransactionResultItem{
 			{OfferId: "offer-a1", TransactionId: "tx-a1", Cost: &forav1.Cost{Amount: "1.25", Currency: "USD"}},
@@ -111,16 +127,14 @@ func TestBrokerExecute_RelaysAMixedBatchAndDecodesTheCombinedAnswer(t *testing.T
 			{Exchange: "exchange-b.test", OfferIds: []string{"offer-b1"}},
 		},
 		Totals: []*forav1.Cost{{Amount: "1.25", Currency: "USD"}, {Amount: "1.25", Currency: "EUR"}},
-	}}
-	srv := serveBroker(t, sig, origin)
-
-	resp, err := brokerClient(srv, sig).Execute(context.Background(), offers,
-		foraconnect.WithIdempotencyKey("relay-key"))
-	if err != nil {
-		t.Fatalf("Execute: %v", err)
 	}
+}
 
-	got := origin.received()
+// assertSubmitted checks the one request the Broker received for offers.
+func assertSubmitted(
+	t *testing.T, sig signingFixture, got *forav1.TransactionRequest, offers []core.VerifiedOffer,
+) {
+	t.Helper()
 	if got.GetVer() != helpers.ProtocolVersion || got.GetIdempotencyKey() != "relay-key" {
 		t.Errorf("envelope ver=%q key=%q", got.GetVer(), got.GetIdempotencyKey())
 	}
@@ -134,19 +148,23 @@ func TestBrokerExecute_RelaysAMixedBatchAndDecodesTheCombinedAnswer(t *testing.T
 		if item.GetOffer().GetOfferId() != offers[i].Offer().GetOfferId() {
 			t.Errorf("item %d = %q, want request order", i, item.GetOffer().GetOfferId())
 		}
-		if err = helpers.VerifyOfferAcceptance(item.GetOffer(), got.GetRequester(),
+		if err := helpers.VerifyOfferAcceptance(item.GetOffer(), got.GetRequester(),
 			got.GetIdempotencyKey(), item.GetAgentAcceptance().GetSignature(), sig.pub); err != nil {
 			t.Errorf("item %d acceptance does not verify: %v", i, err)
 		}
 	}
 	for _, exchange := range []string{"exchange-a.test", "exchange-b.test"} {
 		projected := projectionFor(got, exchange)
-		if _, err = helpers.VerifyRequestAcceptanceProjection(
+		if _, err := helpers.VerifyRequestAcceptanceProjection(
 			projected, got.GetAgentRequestAcceptance(), exchange, sig.pub); err != nil {
 			t.Errorf("the sub-request for %s would be refused: %v", exchange, err)
 		}
 	}
+}
 
+// assertCombinedAnswer checks that mixedAnswer decoded unchanged.
+func assertCombinedAnswer(t *testing.T, sig signingFixture, resp *forav1.BrokerTransactionResponse) {
+	t.Helper()
 	if r := resp.GetItems()[1].GetRefusal(); r.GetCode() != "permission_denied" ||
 		r.GetDetail().GetTransactionDenial().GetReason() != forav1.DenialReason_DENIAL_REASON_ACCOUNT_NOT_REGISTERED {
 		t.Errorf("refusal = %+v, want the Exchange's code and typed reason unchanged", r)

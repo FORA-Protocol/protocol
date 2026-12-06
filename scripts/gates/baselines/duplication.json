@@ -7,18 +7,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/connectserver/nonce_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment ab6a110618d3908f",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connectserver/nonce_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment d2384ffc460a7306",
-      "count": 1
-    },
-    {
       "path": "sdk/go/helpers/delegation_test.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment 6a69c125ff306bfa",

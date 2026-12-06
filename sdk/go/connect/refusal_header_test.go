@@ -71,19 +71,22 @@ func TestARefusalCarriesItsStatusAndHeaderFields(t *testing.T) {
 			if cerr.Status != c.status {
 				t.Errorf("Status = %d, want %d", cerr.Status, c.status)
 			}
-			for name, want := range c.want {
-				if got := fieldValue(cerr.Header, name); got != want {
-					t.Errorf("%s = %q, want %q", name, got, want)
-				}
-			}
-			// Lowercase reads the same field: http.Header canonicalizes on read.
-			for name, want := range c.want {
-				if got := fieldValue(cerr.Header, strings.ToLower(name)); got != want {
-					t.Errorf("lowercase %s = %q, want %q", name, got, want)
-				}
-			}
+			assertFields(t, cerr.Header, c.want)
 			assertFieldsNotRendered(t, cerr)
 		})
+	}
+}
+
+// assertFields fails unless header holds each wanted field, read by its name as
+// written and in lowercase: http.Header canonicalizes on read.
+func assertFields(t *testing.T, header http.Header, want map[string]string) {
+	t.Helper()
+	for name, value := range want {
+		for _, spelled := range []string{name, strings.ToLower(name)} {
+			if got := fieldValue(header, spelled); got != value {
+				t.Errorf("%s = %q, want %q", spelled, got, value)
+			}
+		}
 	}
 }
 
