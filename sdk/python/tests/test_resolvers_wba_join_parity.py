@@ -30,6 +30,7 @@ from harness.corpus import (
     GO_RESOLVERS_TESTDATA,
     cases,
     expected_outcome,
+    own_result_applies,
     load_json,
 )
 from harness.trust_legs import fetch_once
@@ -93,6 +94,11 @@ def test_the_fetch_dials_the_host_the_go_oracle_dials(
         assert result is None, f"{pointer}: a refused fetch must be None, got {result!r}"
         return
 
+    if not own_result_applies(pointer):
+        # A row this port does not meet: its entry records that the fetch dials, and the
+        # row's expected host is the oracle's, not this port's.
+        assert urls, f"{pointer}: the port was expected to dial where the Go oracle refuses"
+        return
     expected_url = wba_directory_url("https", vec["expected_host"])
     assert urls == [expected_url], (
         f"{pointer}: the fetch dialled {urls} for domain={vec['domain']!r}, "

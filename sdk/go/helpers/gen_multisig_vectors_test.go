@@ -419,7 +419,7 @@ func (m msFixture) limitChains() []multisigChainVector {
 	}
 	hops := make([]hopSpec, DefaultMaxSignatures+1)
 	for i := range hops {
-		hops[i] = hopSpec{seedByte: byte(0xA0 + i), directory: fmt.Sprintf("https://hop%d.example", i)}
+		hops[i] = hopSpec{seedByte: byte(0xA0 + i), directory: fmt.Sprintf("https://hop%d.example", i)}.inOriginForm()
 	}
 	out = append(out,
 		m.signed("default_budget_eight", 0, hops[:DefaultMaxSignatures]...),
