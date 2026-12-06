@@ -19,10 +19,9 @@ import { describe } from "vitest";
 import vectorsFile from "../../go/connect/testdata/client-request-vectors.json";
 import type { BrokerClient, CatalogClient, Client } from "../client/index.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
-import { Answer } from "./harness/answers.ts";
-import { EXCHANGE_HOST, endpointAt, samplePush, VERB_ANSWER } from "./harness/client.ts";
+import { EXCHANGE_HOST, endpointAt, samplePush } from "./harness/client.ts";
 import { ACCEPTED } from "./harness/corpus.ts";
-import type { Exchange } from "./harness/exchange.ts";
+import { type Exchange, verbAnswer } from "./harness/exchange.ts";
 import type { Request } from "./harness/peers.ts";
 import { expect, type Fixtures, test } from "./harness/test.ts";
 
@@ -99,7 +98,7 @@ async function callCatalog(catalog: CatalogClient, name: string): Promise<boolea
 
 /** Run the verb a vector names against `exchange` and return what went on the wire. */
 async function call(exchange: Exchange, build: Fixtures["client"], name: string): Promise<Request> {
-	exchange.answer(Answer.json({ ...VERB_ANSWER, exchange: exchange.host }));
+	exchange.answer(verbAnswer(exchange.host));
 	const options = {
 		// Register reads an Exchange's published requirements before it signs. What
 		// this corpus records is the path and the envelope, so the read is stubbed to

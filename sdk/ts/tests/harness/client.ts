@@ -4,7 +4,6 @@ import { ForaCallError, type UnaryResponse } from "@fora-protocol/sdk-l1/client"
 import { createVerifier, type VerifiedOffer, type Verifier, type VerifierOptions } from "@fora-protocol/sdk-l1/core";
 import { OFFER_SIGNATURE_ALGORITHM, signOffer } from "@fora-protocol/sdk-l1/offer-sign";
 import { expect } from "vitest";
-import { ProtocolVersion } from "../../src/wire.ts";
 import { ed25519Identity } from "./keys.ts";
 import { fixedClock } from "./requests.ts";
 
@@ -109,9 +108,6 @@ export function expectCodingRefused(failure: unknown): void {
 	expect((failure as ForaCallError).kind).toBe("malformed");
 	expect(String((failure as ForaCallError).cause ?? "")).toContain("content-encoding");
 }
-
-/** A discovery answer from EXCHANGE_HOST, which each verb's default (not strict) read accepts. */
-export const VERB_ANSWER = { ver: ProtocolVersion, exchange: EXCHANGE_HOST } as const;
 
 /** A terms digest of the form an Exchange publishes. */
 export const TERMS_DIGEST = `sha256:${"ab".repeat(32)}`;
