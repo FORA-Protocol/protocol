@@ -40,7 +40,7 @@ import {
 	registrationSchemaDialect,
 	schemaVerdicts,
 } from "../src/regschema";
-import { ACCEPTED } from "./harness/corpus.ts";
+import { ACCEPTED, outcomeOf, refusalOutcome } from "./harness/corpus.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
 import { expect, test } from "./harness/test.ts";
 
@@ -51,7 +51,8 @@ type CompileVector = {
 	// UTF-8. The rules are defined over the bytes AS SERVED, so a corpus that could
 	// only state well-formed UTF-8 could not state the rule deciding what that means.
 	schema_b64?: string;
-	expected_verdict: string;
+	/** accepted, or refused:<verdict>. */
+	outcome: string;
 };
 
 /**
@@ -64,6 +65,16 @@ function wellFormed(s: string): boolean {
 	return new TextDecoder().decode(new TextEncoder().encode(s)) === s;
 }
 
+/** The outcome of `check`: accepted when it returns, else the token it refuses with. */
+function outcomeOfCheck(check: () => void): string {
+	try {
+		check();
+		return ACCEPTED;
+	} catch (err) {
+		return refusalOutcome(err);
+	}
+}
+
 function vectorBytes(v: { schema?: string; schema_b64?: string }): Uint8Array {
 	if (v.schema_b64 !== undefined) return b64urlToBytes(v.schema_b64);
 	return utf8Bytes(v.schema ?? "");
@@ -72,6 +83,7 @@ type ValidateVector = {
 	name: string;
 	schema: string;
 	data: Record<string, unknown>;
+	outcome: string;
 	expected_paths: string[];
 	expected_keywords: string[];
 };
@@ -79,7 +91,7 @@ type PatternVector = { outcome: string; name: string; pattern: string; safe: boo
 type RegDataVector = {
 	name: string;
 	data: Record<string, unknown>;
-	expected_verdict: string;
+	outcome: string;
 };
 type MatchVector = { outcome: string; name: string; pattern: string; value: string; matches: boolean };
 type VectorsFile = {
@@ -170,7 +182,7 @@ describe("registration-schema parity (part 2)", () => {
 
 	test.each(vectors.compile.map((v) => [v.name, v] as const))("compile %s", (_name, v) => {
 		const { schema, verdict } = compileRegistrationSchema(vectorBytes(v));
-		expect(verdict).toBe(v.expected_verdict);
+		expect(outcomeOf(verdict === "accepted", verdict)).toBe(v.outcome);
 		// The schema is usable exactly when it was accepted — a port that returned a
 		// compiled schema alongside a refusal would let a caller ignoring the verdict
 		// enforce a schema the rules rejected.
@@ -182,6 +194,9 @@ describe("registration-schema parity (part 2)", () => {
 		expect(verdict).toBe("accepted");
 		if (schema === null) throw new Error("the case's own schema did not compile");
 
+		// check() is the one face that refuses a payload: it throws the token, and the
+		// row's field errors below say where.
+		expect(outcomeOfCheck(() => schema.check(v.data))).toBe(v.outcome);
 		const violations = schema.violations(v.data);
 		expect(violations.map((x) => x.path)).toEqual(v.expected_paths);
 		expect(violations.map((x) => x.keyword)).toEqual(v.expected_keywords);
@@ -274,7 +289,8 @@ describe("registration-schema parity (part 4)", () => {
 	// registration_data is not served as bytes, it arrives decoded, so the rule names an
 	// encoding and a port measuring its own rendering would part on exactly these.
 	test.each(vectors.registration_data.map((v) => [v.name, v] as const))("registration_data %s", (_name, v) => {
-		expect(checkRegistrationData(v.data)).toBe(v.expected_verdict);
+		const verdict = checkRegistrationData(v.data);
+		expect(outcomeOf(verdict === "accepted", verdict)).toBe(v.outcome);
 	});
 
 	test("answers a non-finite number with a verdict rather than throwing", () => {

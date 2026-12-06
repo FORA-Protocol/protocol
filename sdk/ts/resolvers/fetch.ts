@@ -15,6 +15,7 @@
 // deadline is a timer the read races, and a signal reaches the transport only where the
 // runtime can make one.
 
+import { RefusalError } from "../src/refusal.ts";
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused } from "./errors.ts";
 import {
 	answerOf,
@@ -26,7 +27,6 @@ import {
 } from "./fetch-read.ts";
 import { type RedirectStep, redirectStep, redirectTarget } from "./redirect.ts";
 import { allowedScheme, malformedURLRefusal, schemeRefusal } from "./ssrf.ts";
-import { RefusalError } from "../src/refusal.ts";
 
 export type { FetchBodyReader, FetchResponse } from "./fetch-read.ts";
 export { DOCUMENT_READ_TIMEOUT_MS, MAX_DOC_BYTES } from "./fetch-read.ts";

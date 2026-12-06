@@ -24,7 +24,9 @@ import {
 	createWellKnownRequirementsReader,
 	SsrfBlockedError,
 } from "../resolvers/index.ts";
-import { refusalOutcome } from "./harness/corpus.ts";
+import { PORT_REFUSED, SCHEME_REFUSED } from "../resolvers/ssrf.ts";
+import { refusalReason } from "../src/refusal.ts";
+import { ACCEPTED, outcomeOf } from "./harness/corpus.ts";
 import { causedBy } from "./harness/origin.ts";
 import type { Peer } from "./harness/peers.ts";
 import { expect, test } from "./harness/test.ts";
@@ -74,6 +76,14 @@ function call(v: DeprecatedOptionVector, fetch: FetchLike): Promise<unknown> {
 	return hostFace(v.target, optionsOf(v, fetch));
 }
 
+/** The outcome the option rule gave: the refusal of the option when the face reports one, else
+ * accepted. An accepted option goes on to read from the peer, and what that read answers (a
+ * missing document, here) is a refusal of the document and not of the option. */
+function optionOutcome(err: unknown): string {
+	const token = refusalReason(err);
+	return token === SCHEME_REFUSED || token === PORT_REFUSED ? outcomeOf(false, token) : ACCEPTED;
+}
+
 /** Run the row's face through the client a user supplies: what it rejected with, and the
  * URL of each request the peer got. */
 async function run(
@@ -99,7 +109,7 @@ describe("deprecated-option-vectors.json", () => {
 			expect(dialled, String(err)).toEqual(wanted);
 			// A plaintext request would reach the TLS peer and leave no record, only a connection.
 			expect(peer.connections, String(err)).toBe(wanted.length);
-			expect(refusalOutcome(err), String(err)).toBe(v.outcome);
+			expect(optionOutcome(err), String(err)).toBe(v.outcome);
 			expect(
 				causedBy(err, (e) => e instanceof SsrfBlockedError),
 				String(err),

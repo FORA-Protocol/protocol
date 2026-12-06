@@ -31,6 +31,7 @@ import {
 import { AGENT_DIRECTORY, AGENT_KEY_ID } from "./harness/agent.ts";
 import { BROKER_URL } from "./harness/client.ts";
 import type { NewClock } from "./harness/clocks.ts";
+import { outcomeOf, rowRefusal } from "./harness/corpus.ts";
 import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import {
 	directoryResolver,
@@ -63,7 +64,8 @@ type SignRequestVector = {
 // resolver_keyid, the pinned clock, and the verdict. `signature_agent` is the
 // Signature-Agent HEADER value.
 type VerifyVector = VerifyRequestRow & {
-	expected_reason: RejectReason | "";
+	/** accepted, or refused:<reason>. */
+	outcome: string;
 	expected_accept_signature?: string;
 	expected_signature_agent?: string;
 	// The same request is presented twice; the SECOND presentation must be "replay".
@@ -189,7 +191,7 @@ function positiveVectors(): void {
 				},
 			]);
 			const verdict = await verifyRequestServer(requestFor(v, resolver, memoryReplayStore(), clock));
-			expect(verdict.valid, verdict.reason).toBe(true);
+			expect(outcomeOf(verdict.valid, verdict.reason), v.name).toBe(v.outcome);
 			expect(verdict.signatureAgent).toBe(v.expected_signature_agent);
 			expect(verdict.acceptSignature).toBeUndefined();
 		});
@@ -200,7 +202,7 @@ function negativeVectors(): void {
 	// NEGATIVE: each Go-emitted refusal rejects with the taxonomy reason and exactly the
 	// Accept-Signature the oracle answers with.
 	for (const v of negDoc.vectors) {
-		test(`${v.name}: rejected with reason "${v.expected_reason}" and its Accept-Signature`, async ({ clock }) => {
+		test(`${v.name}: ${v.outcome} with its Accept-Signature`, async ({ clock }) => {
 			const req = requestFor(v, resolverFor(v), memoryReplayStore(), clock);
 			if (v.replay) {
 				// The first presentation is accepted and records the nonce; the SECOND is
@@ -208,8 +210,8 @@ function negativeVectors(): void {
 				expect((await verifyRequestServer(req)).valid).toBe(true);
 			}
 			const verdict = await verifyRequestServer(req);
-			expect(verdict.valid).toBe(false);
-			expect(verdict).toBeRefused(v.expected_reason);
+			expect(outcomeOf(verdict.valid, verdict.reason), v.name).toBe(v.outcome);
+			expect(verdict).toBeRefused(rowRefusal(v.outcome));
 			expect(verdict.acceptSignature).toBe(v.expected_accept_signature);
 		});
 	}

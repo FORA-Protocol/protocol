@@ -19,18 +19,20 @@
 import { describe } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/endpoint-vet-vectors.json";
 import { createWellKnownEndpointResolver, EndpointRefused } from "../resolvers/index.ts";
+import { endpointRefusal } from "../src/endpoint-rule.ts";
 import { isBareHost } from "../src/hosts.ts";
 import { Answer } from "./harness/answers.ts";
 import { rejection } from "./harness/client.ts";
 import type { OwnClient } from "./harness/clients.ts";
+import { ACCEPTED, refusalOutcome, rows } from "./harness/corpus.ts";
 import { MANIFEST_HEADERS, manifestJson } from "./harness/origin.ts";
 import type { Peer } from "./harness/peers.ts";
 import { expect, test } from "./harness/test.ts";
 
-type EndpointVetVector = { name: string; host: string; endpoint: string; refused: boolean };
-type EndpointVetVectorsFile = { endpoint_vet: EndpointVetVector[] };
+type EndpointVetVector = (typeof vectorsFile.endpoint_vet)[number];
 
-const doc = vectorsFile as EndpointVetVectorsFile;
+const vetCases = rows<EndpointVetVector>("endpoint-vet");
+const doc = vectorsFile;
 
 /** Resolve the vector's host against a manifest that advertises its endpoint: the peer serves
  * the manifest, and the own client dials it for the vector's host. */
@@ -39,8 +41,8 @@ function resolveServing(v: EndpointVetVector, peer: Peer, own: OwnClient): Promi
 	return createWellKnownEndpointResolver({ fetch: own.fetch }).resolveEndpoint(v.host);
 }
 
-const refused = doc.endpoint_vet.filter((v) => v.refused);
-const accepted = doc.endpoint_vet.filter((v) => !v.refused);
+const refused = doc.endpoint_vet.filter((v) => v.outcome !== ACCEPTED);
+const accepted = doc.endpoint_vet.filter((v) => v.outcome === ACCEPTED);
 
 /** Whether a vector's SERVING host is a value a caller could legitimately pass. */
 function servingHostIsUsable(host: string): boolean {
@@ -61,6 +63,12 @@ describe("sdk/ts endpoint rule matches the sdk/go oracle vectors", () => {
 	test("both partitions of the corpus are non-empty", () => {
 		expect(refused.length).toBeGreaterThan(0);
 		expect(accepted.length).toBeGreaterThan(0);
+	});
+
+	// The pure rule, row by row: endpointRefusal returns the RefusalError the corpus names, or
+	// nothing for an endpoint the rule lets through.
+	test.for(vetCases)("$pointer: endpointRefusal reports the row's outcome", ({ row }) => {
+		expect(refusalOutcome(endpointRefusal(row.host, row.endpoint))).toBe(row.outcome);
 	});
 
 	// One vector carries an unusable serving host, and the split below is only honest
@@ -86,7 +94,8 @@ describe("sdk/ts endpoint rule matches the sdk/go oracle vectors", () => {
 	// count a TypeError from a crash as a refusal.
 	for (const v of refusedByTheRule) {
 		test(`endpointVet ${v.name} is refused by the rule`, async ({ peer, ownClient }) => {
-			await rejection(resolveServing(v, peer, ownClient(peer)), EndpointRefused);
+			const err = await rejection(resolveServing(v, peer, ownClient(peer)), EndpointRefused);
+			expect(refusalOutcome(err)).toBe(v.outcome);
 		});
 	}
 

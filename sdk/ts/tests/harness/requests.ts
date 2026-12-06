@@ -145,13 +145,11 @@ export type MultisigChainVector = SignedHeaderColumns & {
 	expires: number;
 	hops: MultisigHop[];
 	max_signatures: number;
-	expected_verified: boolean;
 	expected_keyids: string[] | null;
 	expected_directories: string[] | null;
-	expected_reason: string;
 	expected_accept_signature?: string;
-	/** accepted or refused:<token>, on the rows added for WG-01. */
-	outcome?: string;
+	/** accepted or refused:<token>. */
+	outcome: string;
 };
 
 /** One call a capturing send was handed. */

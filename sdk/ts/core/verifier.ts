@@ -15,11 +15,11 @@
 // VerifiedOffer is the TS analogue of the Go compile guard (unexported field + no exported
 // constructor); its comment states what it guarantees.
 
-import { refusalReason } from "../src/refusal.ts";
 import canonicalize from "canonicalize";
 import { utf8Bytes } from "../src/base64url.ts";
 import { hexToBytes } from "../src/hex.ts";
 import { checkMeteredEstimate, checkOfferTermsUnpriced } from "../src/money.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { makeRejected, mintVerified, type OfferGroupResult, type Result } from "./verified-offer.ts";
 import { ed25519Verify } from "./verify-request.ts";
 

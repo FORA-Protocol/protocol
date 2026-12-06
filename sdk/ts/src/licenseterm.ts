@@ -28,9 +28,9 @@ import {
 	RULE_OBLIGATION_OTHER_REQUIRES_DETAIL,
 	RULE_PRICING_UNIT_REGISTERED,
 	RULE_QUOTA_METRIC_REGISTERED,
+	RULE_VIOLATION,
 	type RuleViolation,
 	type RuleWarning,
-	RULE_VIOLATION,
 	type TermVerdict,
 } from "./licenseterm-base.ts";
 import {
@@ -284,7 +284,13 @@ export function validateResourceEntry(entry: Obj): EntryVerdict {
 	// returning that verdict. A publisher feeding this a parsed JSONL line reaches
 	// it with whatever the line held, so a malformed row must get a verdict like any
 	// other refusal rather than an exception the Python port does not raise either.
-	if (!asObj(entry)) return { ok: violations.length === 0, violations, warnings: [], reason: violations.length === 0 ? "" : RULE_VIOLATION };
+	if (!asObj(entry))
+		return {
+			ok: violations.length === 0,
+			violations,
+			warnings: [],
+			reason: violations.length === 0 ? "" : RULE_VIOLATION,
+		};
 	for (const site of crossFieldSites(entry)) {
 		for (const id of crossFieldRuleIds(site.message, site.value)) {
 			violations.push({ rule: id, path: site.path, token: "", message: `cross-field rule violated: ${id}` });

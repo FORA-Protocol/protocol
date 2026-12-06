@@ -20,6 +20,7 @@ import { algAccepted, type ParsedSignature, parseSignatureHeaders } from "../cor
 import { buildSignatureBase, requestComponentValue } from "../core/sign-request.ts";
 import { ed25519Verify, verifiableRequest, verifyRequestServer } from "../core/verify-request.ts";
 import { utf8Bytes } from "../src/base64url.ts";
+import { outcomeOf } from "./harness/corpus.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
 import { headersFor } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
@@ -35,8 +36,10 @@ type RequestVector = {
 	pubkey_b64url?: string;
 	now: number;
 	expected_base: string;
-	expected_signature: "verified" | "unsupported_alg";
-	expected_verify_request_refusal: "unsupported_alg" | "missing_component";
+	/** ed25519 verifies over expected_base; rsa-pss-sha512 is refused by its alg. */
+	alg: "ed25519" | "rsa-pss-sha512";
+	/** refused:unsupported_alg or refused:missing_component, the verifier's typed refusal. */
+	outcome: string;
 	expected_missing_component?: string;
 };
 
@@ -62,7 +65,7 @@ describe("the Appendix E and directory-response corpora", () => {
 
 describe("request vectors replay against the Go oracle", () => {
 	for (const v of corpus.request_vectors) {
-		const title = `${v.name} (${v.section}): base, ${v.expected_signature}, refused ${v.expected_verify_request_refusal}`;
+		const title = `${v.name} (${v.section}): base, ${v.alg}, ${v.outcome}`;
 		test(title, async ({ clock }) => {
 			const req = verifiableRequest(v.method, v.url, EMPTY, headersFor(v));
 			const sig = firstSignature(v);
@@ -72,7 +75,7 @@ describe("request vectors replay against the Go oracle", () => {
 			// An RSA vector carries no key: the verifier holds an all-zero Ed25519 key and
 			// refuses the alg before it uses any key.
 			const pub = v.pubkey_b64url !== undefined ? b64urlToBytes(v.pubkey_b64url) : new Uint8Array(32);
-			if (v.expected_signature === "verified") {
+			if (v.alg === "ed25519") {
 				expect(algAccepted(sig)).toBe(true);
 				expect(await ed25519Verify(pub, sig.signature, utf8Bytes(base))).toBe(true);
 			} else {
@@ -89,7 +92,7 @@ describe("request vectors replay against the Go oracle", () => {
 			});
 			expect(verdict.valid).toBe(false);
 			expect(verdict).toBeRefused("signature");
-			expect(verdict.refusal).toBe(v.expected_verify_request_refusal);
+			expect(outcomeOf(false, verdict.refusal)).toBe(v.outcome);
 			expect(verdict.missingComponent).toBe(v.expected_missing_component);
 			// A missing component is answered with Accept-Signature; an unsupported alg is not.
 			expect(verdict.acceptSignature !== undefined).toBe(verdict.refusal === "missing_component");

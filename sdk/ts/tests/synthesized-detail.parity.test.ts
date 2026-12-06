@@ -19,7 +19,7 @@ import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
 import { Answer } from "./harness/answers.ts";
 import { callError } from "./harness/client.ts";
-import { edgeVectors, expectsRecordedDetail, precheckVectors } from "./harness/corpus.ts";
+import { edgeVectors, expectsRecordedDetail, precheckVectors, rowRefusal } from "./harness/corpus.ts";
 import { fetchFails } from "./harness/peernet.ts";
 import { expect, test } from "./harness/test.ts";
 
@@ -60,6 +60,7 @@ describe("the content leg's synthesized detail", () => {
 			// The raw token reaches the caller either way; only the typed reason is at
 			// stake, so a row that records none must still carry the refusal.
 			expect(err.reasonOf()).toBe(v.reason_token);
+			expect(rowRefusal(v.outcome)).toBe(v.reason_token);
 
 			if (v.reason_field === "") {
 				// The protocol records no reason for this token, or records two and so

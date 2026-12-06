@@ -25,7 +25,6 @@ import { describe } from "vitest";
 import multisigVectors from "../../go/helpers/testdata/multisig-chain-vectors.json";
 import { appendSignature, type SignedRequest, signRequest } from "../core/sign-request.ts";
 import {
-	type MultisigRejectReason,
 	type MultisigVerifyHeaders,
 	type MultisigVerifyVerdict,
 	verifyMultisigRequestServer,
@@ -34,7 +33,7 @@ import { readHeader } from "../core/verify-request.ts";
 import { WebBotAuthError } from "../core/wba.ts";
 import { rejection } from "./harness/client.ts";
 import type { NewClock } from "./harness/clocks.ts";
-import { namedCases, rowRefusal } from "./harness/corpus.ts";
+import { ACCEPTED, outcomeOf as corpusOutcomeOf, namedCases, rowRefusal } from "./harness/corpus.ts";
 import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import { directoryResolver, headersFor, type MultisigChainVector, type MultisigHop } from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
@@ -65,12 +64,10 @@ function outcomeOf(verdict: { valid: boolean; reason?: string; acceptSignature?:
 	return verifyOutcome(verdict.valid, verdict.reason, verdict.acceptSignature);
 }
 
-// reportVerdict reports the verdict to the pending list, then holds it to the row's
-// outcome when the row states one: the rows added for WG-01 do, and the list's older
-// rows move to that column with the whole list.
+// reportVerdict reports the verdict to the pending list, then holds it to the row's outcome.
 function reportVerdict(v: MultisigChainVector, verdict: MultisigVerifyVerdict, observe: Observe): void {
 	observe(outcomeOf(verdict));
-	if (v.outcome !== undefined) expect(rowRefusal(v.outcome)).toBe(verdict.valid ? "" : verdict.reason);
+	expect(corpusOutcomeOf(verdict.valid, verdict.reason)).toBe(v.outcome);
 }
 
 /** The sign options of one hop of `v`: the vector's request, signed as the hop. */
@@ -153,7 +150,7 @@ function coverageAndVerdicts(): void {
 
 	// The reject and accept cases, DERIVED from the corpus rather than hand-listed, so
 	// every row the emitter adds is driven the day it is committed.
-	for (const v of doc.vectors.filter((x) => x.expected_verified)) {
+	for (const v of doc.vectors.filter((x) => x.outcome === ACCEPTED)) {
 		verifyRow(v.name)(
 			`${v.name} verifies and returns the Go-emitted keyids and directories`,
 			async (observe, { clock }) => {
@@ -166,14 +163,14 @@ function coverageAndVerdicts(): void {
 		);
 	}
 
-	for (const v of doc.vectors.filter((x) => !x.expected_verified)) {
+	for (const v of doc.vectors.filter((x) => x.outcome !== ACCEPTED)) {
 		verifyRow(v.name)(
 			`${v.name} rejects with the Go-emitted reason and Accept-Signature`,
 			async (observe, { clock }) => {
 				const verdict = await verify(v, clock);
 				reportVerdict(v, verdict, observe);
 				expect(verdict.valid).toBe(false);
-				expect(verdict).toBeRefused(v.expected_reason as MultisigRejectReason);
+				expect(verdict).toBeRefused(rowRefusal(v.outcome));
 				// A refusal of a Signature-Agent form carries Accept-Signature, a tampered or
 				// misdirected signature does not, so a tamper row cannot pass on a form refusal.
 				expect(verdict.acceptSignature).toBe(v.expected_accept_signature);
@@ -191,7 +188,8 @@ function byteIdentity(): void {
 	const RESIGNED = /^(positive_|hop_budget_|absent_|duplicate_|canonical_)/;
 	for (const v of doc.vectors.filter((x) => RESIGNED.test(x.name) && !x.name.endsWith("_reordered"))) {
 		signRow(v.name)(`${v.name}: signRequest + appendSignature reproduce the Go headers`, async (observe, { keys }) => {
-			const authorization = v.expected_verified ? (readHeader(headersFor(v), "authorization") ?? "") : v.authorization;
+			const authorization =
+				v.outcome === ACCEPTED ? (readHeader(headersFor(v), "authorization") ?? "") : v.authorization;
 			const signed = await signHops(keys, v, authorization);
 			observe(signOutcome(signed.signatureAgent));
 			expect(signed.signatureInput).toBe(v.signature_input);

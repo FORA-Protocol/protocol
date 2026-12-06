@@ -12,6 +12,7 @@ import { type DiscoveryHint, parseDiscoveryHint, reconcileDiscoveryHint } from "
 import { ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
 import { EXCHANGE_HOST } from "./harness/client.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 type Expected = {
@@ -20,12 +21,19 @@ type Expected = {
 	exchange: string;
 	exchange_state: string;
 };
-type ParseVector = { name: string; status: number; headers: [string, string][]; expected: Expected };
+type ParseVector = {
+	name: string;
+	status: number;
+	headers: [string, string][];
+	outcome: string;
+	expected: Expected;
+};
 type ReconcileVector = {
 	name: string;
 	status: number;
 	headers: [string, string][];
 	listed: string[];
+	outcome: string;
 	expected_agreement: string;
 };
 type DiscoveryHintFile = {
@@ -75,6 +83,8 @@ describe("discovery-hint corpus", () => {
 	for (const v of doc.parse) {
 		test(`parse: ${v.name}`, () => {
 			expect(asExpected(parseDiscoveryHint(v.status, headersOf(v.headers)))).toEqual(v.expected);
+			// Parsing answers; it never refuses.
+			expect(v.outcome).toBe(ACCEPTED);
 		});
 	}
 
@@ -82,6 +92,7 @@ describe("discovery-hint corpus", () => {
 		test(`reconcile: ${v.name} → ${v.expected_agreement}`, () => {
 			const hint = parseDiscoveryHint(v.status, headersOf(v.headers));
 			expect(reconcileDiscoveryHint(hint, v.listed)).toBe(v.expected_agreement);
+			expect(v.outcome).toBe(ACCEPTED);
 		});
 	}
 

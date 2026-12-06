@@ -18,9 +18,9 @@
 import { describe } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/content-fetch-vectors.json";
 import { mimeTypeOf } from "../client/content.ts";
-import type { CallErrorKind } from "../client/errors.ts";
 import { Answer } from "./harness/answers.ts";
 import { callError } from "./harness/client.ts";
+import { ACCEPTED, outcomeOf } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 type ContentFetchVector = {
@@ -28,17 +28,19 @@ type ContentFetchVector = {
 	status: number;
 	body: string;
 	content_type: string;
-	ok: boolean;
-	failure: string;
-	reason: string;
-	reason_of: string;
+	/** accepted, or refused:<what ForaCallError.reasonOf() reports>. */
+	outcome: string;
+	/** The failure class (the shared kind) of a refusal, "" for an accepted read. */
+	failure_class: string;
+	/** The token the peer's edge wrote and the SDK repeats, "" when it repeats none. */
+	edge_reason: string;
 	mime_type: string;
 };
 type URLRefusalVector = {
 	name: string;
 	url: string;
-	failure: string;
-	reason_of: string;
+	outcome: string;
+	failure_class: string;
 };
 const doc = vectorsFile as {
 	vectors: ContentFetchVector[];
@@ -46,15 +48,6 @@ const doc = vectorsFile as {
 };
 const vectors = doc.vectors;
 const urlRefusals = doc.url_refusals;
-
-// The Go failure classes this leg produces, and the shared kind each is spelled as.
-const FAILURE_KINDS: Record<string, CallErrorKind> = {
-	refused: "refused",
-	unreachable: "unreachable",
-	too_large: "too_large",
-	not_signable: "not_signable",
-	malformed: "malformed",
-};
 
 const PATH = "/asset";
 
@@ -70,7 +63,7 @@ describe("sdk/ts reads a delivery answer the way the sdk/go oracle does", () => 
 
 			const call = client(peer).fetch(peer.urlFor(PATH));
 
-			if (v.ok) {
+			if (v.outcome === ACCEPTED) {
 				const content = await call;
 				expect(new TextDecoder().decode(content.body)).toBe(v.body);
 				// The charset belongs to whoever decodes the bytes; the content carries
@@ -81,10 +74,10 @@ describe("sdk/ts reads a delivery answer the way the sdk/go oracle does", () => 
 			}
 
 			const err = await callError(call);
-			expect(err.kind).toBe(FAILURE_KINDS[v.failure]);
+			expect(err.kind).toBe(v.failure_class);
 			// The empty token is the SDK declining to repeat what the publisher wrote.
-			expect(err.reason ?? "").toBe(v.reason);
-			expect(err.reasonOf()).toBe(v.reason_of);
+			expect(err.reason ?? "").toBe(v.edge_reason);
+			expect(outcomeOf(false, err.reasonOf())).toBe(v.outcome);
 		});
 	}
 
@@ -92,7 +85,7 @@ describe("sdk/ts reads a delivery answer the way the sdk/go oracle does", () => 
 	// part of this leg a caller can reach without a socket, and the corpus's own edges are
 	// what made it worth stating rather than delegating to a parser.
 	test("reduces a Content-Type by the stated rule", () => {
-		for (const v of vectors.filter((x) => x.ok)) {
+		for (const v of vectors.filter((x) => x.outcome === ACCEPTED)) {
 			expect(mimeTypeOf(v.content_type === "" ? undefined : v.content_type)).toBe(v.mime_type);
 		}
 	});
@@ -109,11 +102,11 @@ describe("sdk/ts declines a URL the way the sdk/go oracle declines it", () => {
 	});
 
 	for (const v of urlRefusals) {
-		test(`${v.name}: ${v.failure}`, async ({ peer, client }) => {
+		test(`${v.name}: ${v.outcome}`, async ({ peer, client }) => {
 			const err = await callError(client(peer).fetch(v.url));
 
-			expect(err.kind).toBe(FAILURE_KINDS[v.failure]);
-			expect(err.reasonOf()).toBe(v.reason_of);
+			expect(err.kind).toBe(v.failure_class);
+			expect(outcomeOf(false, err.reasonOf())).toBe(v.outcome);
 			// The refusal reaches a log, and a delivery URL's query is a live credential.
 			expect(String(err.cause ?? "")).not.toContain(v.url);
 		});

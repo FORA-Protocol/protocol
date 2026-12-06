@@ -27,6 +27,7 @@ import offerVerifyVectors from "../../go/helpers/testdata/offer-verify-vectors.j
 import { canonicalOfferPayload } from "../core/verifier.ts";
 // RED: sdk/ts/src/offer-sign.ts (the offer SIGN face) does not exist yet.
 import { signOffer } from "../src/offer-sign.ts";
+import { ACCEPTED, rowRefusal } from "./harness/corpus.ts";
 import { bytesToHex } from "./harness/keys.ts";
 import { expect, test } from "./harness/test.ts";
 import { viewAs } from "./harness/view.ts";
@@ -37,7 +38,7 @@ type OfferVerifyVector = {
 	exchange_pub_b64url: string;
 	offer_json: Record<string, unknown>; // full signed proto-JSON (carries signature)
 	now_unix: number;
-	expected_verified: boolean;
+	outcome: string;
 	// --- SIGN-parity addition (emitted by the extended Go emitter) ---
 	exchange_seed_hex: string; // the exchange offer-signing seed (fixedSeed 0x66)
 };
@@ -56,10 +57,10 @@ describe("sdk/ts offer sign is byte-identical to the Go oracle", () => {
 		expect(doc.vectors.length).toBeGreaterThan(0);
 	});
 
-	// Only the genuinely-signed vectors (expected_verified) have a reproducible
+	// Only the genuinely-signed vectors (outcome accepted) have a reproducible
 	// signature; the tamper_negative vector's signature is deliberately broken and
 	// is exercised as the negative case below.
-	for (const v of doc.vectors.filter((x) => x.expected_verified)) {
+	for (const v of doc.vectors.filter((x) => x.outcome === ACCEPTED)) {
 		const embeddedSig = v.offer_json.signature as string;
 
 		test(`${v.name}: TS offer signature is byte-identical to the embedded Go signature`, async ({ keys }) => {
@@ -99,9 +100,10 @@ describe("sdk/ts offer sign is byte-identical to the Go oracle", () => {
 
 	for (const v of pricedTerm) {
 		test(`${v.name}: TS refuses to sign an offer whose term carries pricing`, async ({ keys }) => {
-			expect(v.expected_verified).toBe(false);
 			const priv = (await keys.fromSeed(v.exchange_seed_hex)).private;
-			await expect(signOffer(v.offer_json, priv)).rejects.toThrow(/Offer\.pricing/);
+			const refusal = expect(signOffer(v.offer_json, priv)).rejects;
+			await refusal.toThrow(/Offer\.pricing/);
+			await refusal.toBeRefused(rowRefusal(v.outcome));
 		});
 	}
 });

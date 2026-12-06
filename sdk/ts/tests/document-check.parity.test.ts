@@ -17,9 +17,10 @@ import {
 	verifyDigest,
 	WBA_DIRECTORY,
 } from "../resolvers/documents.ts";
-import { DigestMismatch, DirectoryUnavailable, ManifestVersionRefused, MediaTypeRefused } from "../resolvers/errors.ts";
+import { DigestMismatch } from "../resolvers/errors.ts";
 import { mediaTypeEssence } from "../resolvers/http.ts";
-import { StrictViolation } from "../src/strict.ts";
+import { rejection } from "./harness/client.ts";
+import { ACCEPTED, refusalOutcome } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 interface DocumentVector {
@@ -27,13 +28,13 @@ interface DocumentVector {
 	document: string;
 	content_type: string;
 	body: string;
-	verdict: string;
+	outcome: string;
 }
 interface DigestVector {
 	label: string;
 	body: string;
 	uri_digest: string;
-	verdict: string;
+	outcome: string;
 	digest: string;
 }
 
@@ -43,7 +44,8 @@ const KINDS: Record<string, DocumentKind<unknown>> = {
 	revocation_list: REVOCATION_LIST,
 };
 
-function verdictOf(v: DocumentVector): string {
+/** The outcome the check reports for the row: the token its thrown refusal carries. */
+function outcomeOfRow(v: DocumentVector): string {
 	const fetched = {
 		url: "https://party.example/doc",
 		body: new TextEncoder().encode(v.body),
@@ -52,13 +54,9 @@ function verdictOf(v: DocumentVector): string {
 	};
 	try {
 		accept(KINDS[v.document] as DocumentKind<unknown>, fetched);
-		return "ok";
+		return ACCEPTED;
 	} catch (err) {
-		if (err instanceof MediaTypeRefused) return "media_type";
-		if (err instanceof DirectoryUnavailable) return "undecodable";
-		if (err instanceof ManifestVersionRefused) return "version";
-		if (err instanceof StrictViolation) return "strict";
-		throw err;
+		return refusalOutcome(err);
 	}
 }
 
@@ -73,14 +71,14 @@ describe("document-check corpus", () => {
 
 	for (const v of documentVectors) {
 		test(v.label, () => {
-			expect(verdictOf(v)).toBe(v.verdict);
+			expect(outcomeOfRow(v)).toBe(v.outcome);
 		});
 	}
 });
 
 describe("license-digest corpus", () => {
 	test("refuses a digest of the right length that differs only in its last character", async () => {
-		const ok = digestVectors.find((x) => x.verdict === "ok") as (typeof digestVectors)[number];
+		const ok = digestVectors.find((x) => x.outcome === ACCEPTED) as (typeof digestVectors)[number];
 		const last = ok.uri_digest.slice(-1);
 		const altered = ok.uri_digest.slice(0, -1) + (last === "0" ? "1" : "0");
 		const fetched = {
@@ -98,11 +96,11 @@ describe("license-digest corpus", () => {
 				body: new TextEncoder().encode(v.body),
 				mediaType: undefined,
 			};
-			if (v.verdict === "mismatch") {
-				await expect(verifyDigest(v.uri_digest, fetched)).rejects.toThrow(DigestMismatch);
+			if (v.outcome !== ACCEPTED) {
+				const err = await rejection(verifyDigest(v.uri_digest, fetched), DigestMismatch);
+				expect(refusalOutcome(err)).toBe(v.outcome);
 				return;
 			}
-			expect(v.verdict).toBe("ok");
 			expect((await verifyDigest(v.uri_digest, fetched)).digest).toBe(v.digest);
 		});
 	}
