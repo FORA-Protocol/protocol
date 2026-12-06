@@ -15,9 +15,9 @@ import type {
 	RefreshCatalogResponse,
 	RemoveResourcesRequest,
 	RemoveResourcesResponse,
+	Request,
 } from "./messages.ts";
 import { type ClientOptions, call, type Resolved, resolve } from "./options.ts";
-import { RawBody, type Request } from "./raw.ts";
 import { CATALOG_SERVICE } from "./routed.ts";
 import { requireRecipient, stampVer, stringField } from "./stamp.ts";
 import { parseMessage, validateRequest } from "./transport.ts";
@@ -36,6 +36,8 @@ interface CatalogVerb {
 	op: string;
 	method: string;
 	requestSchema: Schema;
+	/** The fully-qualified request message, whose cross-field rules are checked. */
+	requestName: string;
 	responseSchema: Schema;
 	response: string;
 }
@@ -44,6 +46,7 @@ const PUSH_RESOURCES: CatalogVerb = {
 	op: "push resources",
 	method: "PushResources",
 	requestSchema: PushResourcesRequestSchema,
+	requestName: "fora.v1.PushResourcesRequest",
 	responseSchema: PushResourcesResponseSchema,
 	response: "fora.v1.PushResourcesResponse",
 };
@@ -51,6 +54,7 @@ const REMOVE_RESOURCES: CatalogVerb = {
 	op: "remove resources",
 	method: "RemoveResources",
 	requestSchema: RemoveResourcesRequestSchema,
+	requestName: "fora.v1.RemoveResourcesRequest",
 	responseSchema: RemoveResourcesResponseSchema,
 	response: "fora.v1.RemoveResourcesResponse",
 };
@@ -58,6 +62,7 @@ const REFRESH_CATALOG: CatalogVerb = {
 	op: "refresh catalog",
 	method: "RefreshCatalog",
 	requestSchema: RefreshCatalogRequestSchema,
+	requestName: "fora.v1.RefreshCatalogRequest",
 	responseSchema: RefreshCatalogResponseSchema,
 	response: "fora.v1.RefreshCatalogResponse",
 };
@@ -105,16 +110,12 @@ export async function catalogCall<T>(
 	r: Resolved,
 	baseURL: string,
 	verb: CatalogVerb,
-	request: Record<string, unknown> | RawBody,
+	request: Record<string, unknown>,
 ): Promise<T> {
-	const { op, method, requestSchema, responseSchema, response } = verb;
-	let message: unknown = request;
-	if (!(request instanceof RawBody)) {
-		const sent = stampVer(op, request);
-		requireRecipient(op, stringField(sent, "exchange"));
-		validateRequest(op, sent, requestSchema, r.opts.validation ?? "strict");
-		message = sent;
-	}
-	const raw = await call(r, { op, baseURL, service: CATALOG_SERVICE, method, guarded: false, response }, message);
+	const { op, method, requestSchema, requestName, responseSchema, response } = verb;
+	const sent = stampVer(op, request);
+	requireRecipient(op, stringField(sent, "exchange"));
+	validateRequest(op, sent, requestSchema, requestName);
+	const raw = await call(r, { op, baseURL, service: CATALOG_SERVICE, method, guarded: false, response }, sent);
 	return parseMessage<T>(op, raw, responseSchema);
 }

@@ -1,17 +1,44 @@
 // What a request verify face reads a request with and judges one of its signatures by:
-// the header lookup, the Ed25519 check and the per-signature chain. verify-request.ts
+// the header lookup and the per-signature chain. verify-request.ts
 // (the first signature, with replay) and verify-multisig-request.ts (every signature)
 // both compose it, and verify-request.ts publishes it.
 
 import { utf8Bytes } from "../src/base64url.ts";
+import { verifyEd25519 } from "../src/ed25519.ts";
 import { WBATag } from "../src/wire.ts";
 import { algAccepted, type ParsedSignature } from "./multisig-parse.ts";
 import { buildSignatureBase, ComponentUnavailable, contentDigest, requestComponentValue } from "./sign-request.ts";
 import { type Checked, ENTITLEMENT_COVERED, REQUIRED_RPC_COMPONENTS, type Refusal, signatureDirectory } from "./wba.ts";
 
 // A created timestamp may not lead the verifier clock by more than this
-// (mirrors Go helpers.defaultMaxFutureSkew = 300s).
+// (mirrors Go helpers.maxFutureSkew = 300s). There is no option to raise it.
 const MAX_FUTURE_SKEW_SEC = 300;
+
+/** The longest window (expires − created) a verifier accepts, in seconds: 24 hours (mirrors
+ * Go helpers.MaxAcceptedSignatureLifetime). Five minutes is the signer's limit, not the
+ * verifier's default: another Web Bot Auth signer may choose a longer window and the draft
+ * allows up to 24 hours, so 24 hours keeps that interop. A caller can only tighten it. */
+export const MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC = 24 * 60 * 60;
+
+/** The most signatures a request may carry when the verifier sets no hop budget (mirrors Go
+ * helpers.DefaultMaxSignatures). */
+export const DEFAULT_MAX_SIGNATURES = 8;
+
+/** A bound a caller may tighten but never relax: `requested` when it is a number above zero and
+ * not above `ceiling`; `ceiling` for anything else (absent, zero, negative, NaN or Infinity
+ * included, none of which is above zero and within a finite ceiling). */
+export function tighten(requested: number | undefined, ceiling: number): number {
+	return requested !== undefined && requested > 0 && requested <= ceiling ? requested : ceiling;
+}
+
+/** The hop budget a verifier applies: `requested` when it is a finite number of at least one
+ * (an Exchange's published max_intermediary_hops), DEFAULT_MAX_SIGNATURES for anything else.
+ * It is never unbounded. */
+export function hopBudget(requested: number | undefined): number {
+	return requested !== undefined && Number.isFinite(requested) && requested >= 1
+		? Math.floor(requested)
+		: DEFAULT_MAX_SIGNATURES;
+}
 
 /**
  * The injected verifying-key resolver (reference-implementation ADR-020 §4). Distinct from
@@ -80,19 +107,6 @@ export function verifiableRequest(
 	return { method, url, body, header: (name) => readHeader(headers, name) };
 }
 
-export async function ed25519Verify(
-	pub: Uint8Array<ArrayBuffer>,
-	sig: Uint8Array<ArrayBuffer>,
-	message: Uint8Array<ArrayBuffer>,
-): Promise<boolean> {
-	try {
-		const key = await crypto.subtle.importKey("raw", pub, { name: "Ed25519" }, false, ["verify"]);
-		return await crypto.subtle.verify("Ed25519", key, sig, message);
-	} catch {
-		return false;
-	}
-}
-
 /** What one verified signature proved. */
 export interface VerifiedSignature {
 	keyid: string;
@@ -105,8 +119,9 @@ const SIGNATURE: Refusal = { kind: "signature" };
 
 /** What a signature is checked against: where its key comes from, the verifier's clock in
  * unix seconds, and the longest declared lifetime accepted. `maxSignatureAge` (seconds,
- * mirrors Go VerifyOptions.MaxSignatureAge): when > 0 a window EXCEEDING it is refused;
- * 0 or absent means unbounded. */
+ * mirrors Go VerifyOptions.MaxSignatureAge) tightens the bound: a window EXCEEDING it is
+ * refused. Absent, not positive, not finite or above MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC it
+ * means that ceiling, 24 hours, which no option raises. */
 export interface SignatureChecks {
 	resolve: RequestKeyResolver;
 	nowSec: number;
@@ -150,7 +165,7 @@ export async function verifyParsedSignature(
 	if (pub === undefined) return refuse(SIGNATURE);
 	const base = signatureBaseOf(req, sig);
 	if (base === undefined) return refuse(SIGNATURE);
-	if (!(await ed25519Verify(pub, sig.signature, utf8Bytes(base)))) return refuse(SIGNATURE);
+	if (!(await verifyEd25519(pub, sig.signature, utf8Bytes(base)))) return refuse(SIGNATURE);
 	return { ok: true, value: { keyid: sig.keyid, directory: directory.value } };
 }
 
@@ -165,11 +180,11 @@ function coverageRefusal(sig: ParsedSignature, names: ReadonlySet<string>): Refu
 }
 
 /** Whether the window a signature declares is refused: absent, past, from the future, or longer than the
- * age bound (`maxSignatureAge` in seconds, when positive). */
+ * age bound (`maxSignatureAge` in seconds, tightened to at most 24 hours). */
 function windowRefused(sig: ParsedSignature, nowSec: number, maxSignatureAge: number | undefined): boolean {
 	if (!sig.created || !sig.expires) return true;
 	if (sig.expires < nowSec || sig.created > nowSec + MAX_FUTURE_SKEW_SEC) return true;
-	return maxSignatureAge !== undefined && maxSignatureAge > 0 && sig.expires - sig.created > maxSignatureAge;
+	return sig.expires - sig.created > tighten(maxSignatureAge, MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC);
 }
 
 /** The 32-byte key the signature's directory publishes for its keyid, or undefined when the resolver throws

@@ -5,12 +5,12 @@ const VERIFIED_BRAND: unique symbol = Symbol("fora.core.VerifiedOffer");
 
 /**
  * VerifiedOffer wraps an offer that passed the core's fail-closed verification (genuine exchange signature, not
- * expired) — OR was surfaced under mode "off" / RejectedOffer.unsafe(). The core mints it as a frozen instance
+ * expired), and only such an offer: nothing else in the SDK mints one. The core mints it as a frozen instance
  * of a module-private class, and isVerifiedOffer accepts only a value that carries that class's private offer
  * field: a literal without the brand is not assignable to one, and a copy (a spread, structuredClone, or a clone
- * that keeps the prototype) carries none, so the purchase verbs refuse it as no_offer. Like unsafe(), code that
- * reaches the class through an instance's constructor can still mint one for any offer; the Exchange verifies
- * every offer's signature. It holds its own copy of the offer it was minted from, and `offer` returns a copy of
+ * that keeps the prototype) carries none, so the purchase verbs refuse it as no_offer. Code that reaches the
+ * class through an instance's constructor can still mint one for any offer; the Exchange verifies every
+ * offer's signature. It holds its own copy of the offer it was minted from, and `offer` returns a copy of
  * that, so neither the offer the caller passed in nor one it reads out can change what a purchase sends.
  */
 export interface VerifiedOffer {
@@ -21,14 +21,12 @@ export interface VerifiedOffer {
 /**
  * RejectedOffer is an offer the Verifier could NOT accept: the wrapped offer plus
  * the reason it failed. It is VISIBLE (the app learns which offers failed and why)
- * but not directly executable — acting on it requires the explicit .unsafe()
- * escape.
+ * and not executable: there is no way to turn it into a VerifiedOffer. Fix the key
+ * resolver, or discard the offer.
  */
 export interface RejectedOffer {
 	readonly offer: unknown;
 	readonly reason: string;
-	/** The single, audit-visible escape hatch: mint an executable VerifiedOffer. */
-	unsafe(): VerifiedOffer;
 }
 
 /**
@@ -152,7 +150,7 @@ export function mintVerified(offer: unknown): VerifiedOffer {
 }
 
 export function makeRejected(offer: unknown, reason: string): RejectedOffer {
-	return { offer, reason, unsafe: () => mintVerified(offer) };
+	return { offer, reason };
 }
 
 /** Runtime check that value is an instance the core's VerifiedOffer class constructed, not a copy of one. */

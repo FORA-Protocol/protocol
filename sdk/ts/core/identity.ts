@@ -26,7 +26,6 @@ export {
 	type DirectoryResponseWindow,
 	type ResponseHeaders,
 	signDirectoryResponse,
-	type VerifyDirectoryResponseOptions,
 	verifyDirectoryResponse,
 } from "./directory-response.ts";
 

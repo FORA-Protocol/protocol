@@ -28,11 +28,11 @@ import type {
 	GetAccountStatusResponse,
 	RegisterRequest,
 	RegisterResponse,
+	Request,
 } from "./messages.ts";
 import { call, type Resolved } from "./options.ts";
-import { RawBody, type Request } from "./raw.ts";
 import { isInvalidHostRefusal, vetExchangeEndpoint } from "./route.ts";
-import { EXCHANGE_SERVICE, routedRaw } from "./routed.ts";
+import { EXCHANGE_SERVICE } from "./routed.ts";
 import { isRecord, requireRecipient, stampVer, stringField } from "./stamp.ts";
 import { parseMessage, validateRequest } from "./transport.ts";
 
@@ -66,13 +66,6 @@ const CLIENT_ERROR_DOMAIN = "fora.v1.Client";
  */
 export async function register(r: Resolved, request: Request<RegisterRequest>): Promise<RegisterResponse> {
 	const op = "register";
-	if (request instanceof RawBody) {
-		return routedRaw(
-			r,
-			{ op: op, method: "Register", response: "fora.v1.RegisterResponse", schema: RegisterResponseSchema },
-			request,
-		);
-	}
 	const sent = stampVer(op, request);
 	requireRecipient(op, stringField(sent, "exchange"));
 	// Narrowed rather than asserted. The bounds below are defined over an OBJECT, and
@@ -89,7 +82,7 @@ export async function register(r: Resolved, request: Request<RegisterRequest>): 
 		await applyRegistrationRequirements(r, op, sent);
 	}
 	const endpoint = await vetExchangeEndpoint(r.opts.endpointResolver, stringField(sent, "exchange"), op);
-	validateRequest(op, sent, RegisterRequestSchema, r.opts.validation ?? "strict");
+	validateRequest(op, sent, RegisterRequestSchema, "fora.v1.RegisterRequest");
 	const raw = await call(
 		r,
 		{
@@ -125,22 +118,10 @@ export async function getAccountStatus(
 	request: Request<GetAccountStatusRequest>,
 ): Promise<GetAccountStatusResponse> {
 	const op = "get account status";
-	if (request instanceof RawBody) {
-		return routedRaw(
-			r,
-			{
-				op: op,
-				method: "GetAccountStatus",
-				response: "fora.v1.GetAccountStatusResponse",
-				schema: GetAccountStatusResponseSchema,
-			},
-			request,
-		);
-	}
 	const sent = stampVer(op, request);
 	requireRecipient(op, stringField(sent, "exchange"));
 	const endpoint = await vetExchangeEndpoint(r.opts.endpointResolver, stringField(sent, "exchange"), op);
-	validateRequest(op, sent, GetAccountStatusRequestSchema, r.opts.validation ?? "strict");
+	validateRequest(op, sent, GetAccountStatusRequestSchema, "fora.v1.GetAccountStatusRequest");
 	const raw = await call(
 		r,
 		{

@@ -17,26 +17,10 @@ import type { Window } from "../core/window.ts";
 import { requireScheme } from "../resolvers/http.ts";
 import { ConnectProtocolVersion, ConnectProtocolVersionHeader, ContentTypeJSON, RequestIDHeader } from "../src/wire.ts";
 import { ForaCallError, malformed } from "./errors.ts";
-import { RawBody, rawBytes } from "./raw.ts";
-import { decodeResponse, IDENTITY_ENCODING } from "./transport-answer.ts";
+import { decodeResponse, IDENTITY_ENCODING, refuseUnrequestedEncoding } from "./transport-answer.ts";
 
 export { answerHeaders, decodeResponse, IDENTITY_ENCODING, refuseUnrequestedEncoding } from "./transport-answer.ts";
-export type { Validation } from "./transport-validate.ts";
-export { NOT_CANONICAL_WIRE_NAMING, parseMessage, validateRequest } from "./transport-validate.ts";
-
-/**
- * The pre-signing hook: receives every RPC request just before it is signed, as a Fetch
- * API `Request`, and returns the request to sign and send instead.
- *
- * For a test that must send a deliberately altered message through the SDK's own signer
- * and decoder: the returned request's body bytes and headers are what get signed and
- * sent, and the reply is decoded as usual. The method and URL must not change (the address
- * checks already ran against the planned URL), and a header the signer emits must not be
- * set; either refuses the call as `malformed` with nothing sent. A `host` or
- * `content-length` on the returned request is dropped, so a patched body never travels
- * with a stale length.
- */
-export type BeforeSign = (request: Request) => Request | Promise<Request>;
+export { NOT_CANONICAL_WIRE_NAMING, parseMessage, refuseCrossField, validateRequest } from "./transport-validate.ts";
 
 /**
  * DEFAULT_MAX_RPC_READ_BYTES caps the response body a single FORA call will read.
@@ -121,17 +105,11 @@ export interface CallSigner {
 export interface UnaryCallOptions {
 	target: UnaryTarget;
 	op: string;
-	/** The request message, already validated by its generated schema, or a RawBody whose
-	 * bytes are sent as given. */
+	/** The request message, already validated by its generated schema. */
 	message: unknown;
 	send: UnarySend;
-	/** Whether this leg dials a host another party named — an offer-derived Exchange. The
-	 * scheme is gated here rather than inside the send, so replacing the send cannot
-	 * remove it. */
-	guarded?: boolean;
 	signer?: CallSigner;
 	requestId?: () => string;
-	beforeSign?: BeforeSign;
 	maxBytes?: number;
 	timeoutMs?: number;
 	/** Check an error answer's envelope and ErrorDetails strictly (ClientOptions.strict).
@@ -173,11 +151,13 @@ export function rpcURL(target: UnaryTarget): string {
  */
 export async function unaryCall(opts: UnaryCallOptions): Promise<unknown> {
 	const url = rpcURL(opts.target);
-	// The scheme, before anything is built for this call. It sits ABOVE the send because
-	// `send` is an injectable option: a caller that supplies one replaces the dial, and a
-	// gate living inside the default send would leave with it. Go keeps the same check
-	// above a supplied transport (sdk/go/internal/peerleg), and the delivery leg gates
-	// before its dispatcher for the same reason.
+	// The scheme, before anything is built for this call, on every leg: a signature never
+	// goes out over plaintext, whichever send carries it and whichever address the leg dials
+	// (the address of the configured legs stays the operator's; the scheme is not). It sits
+	// ABOVE the send because `send` is an injectable option: a caller that supplies one
+	// replaces the dial, and a gate living inside the default send would leave with it. Go
+	// keeps the same check above a supplied transport (sdk/go/internal/peerleg), and the
+	// delivery leg gates before its dispatcher for the same reason.
 	//
 	// Converted HERE rather than left to the catch below, because it runs before the try:
 	// refusing early is the point — a URL this client will not dial should cost no body
@@ -185,17 +165,15 @@ export async function unaryCall(opts: UnaryCallOptions): Promise<unknown> {
 	// refusal, which is deliberate, and this tier is what gives it a class. Every
 	// verb throws ForaCallError and nothing else; an untyped throw here is one a caller
 	// branching on that contract drops silently.
-	if (opts.guarded === true) {
-		try {
-			requireScheme(url);
-		} catch (cause) {
-			// Unreachable, matching what the delivery leg answers for the identical refusal
-			// and what Go answers when the same check fires inside its RoundTripper.
-			throw new ForaCallError({ kind: "unreachable", op: opts.op, cause });
-		}
+	try {
+		requireScheme(url);
+	} catch (cause) {
+		// Unreachable, matching what the delivery leg answers for the identical refusal
+		// and what Go answers when the same check fires inside its RoundTripper.
+		throw new ForaCallError({ kind: "unreachable", op: opts.op, cause });
 	}
-	let body = opts.message instanceof RawBody ? rawBytes(opts.message) : encodeBody(opts.op, opts.message);
-	let headers: Record<string, string> = {
+	const body = encodeBody(opts.op, opts.message);
+	const headers: Record<string, string> = {
 		"content-type": ContentTypeJSON,
 		[ConnectProtocolVersionHeader]: ConnectProtocolVersion,
 		...IDENTITY_ENCODING,
@@ -215,24 +193,14 @@ export async function unaryCall(opts: UnaryCallOptions): Promise<unknown> {
 	// same way, and Go pins that with a test of its own.
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS);
+	const maxBytes = opts.maxBytes ?? DEFAULT_MAX_RPC_READ_BYTES;
 	let response: UnaryResponse;
 	try {
-		if (opts.beforeSign !== undefined) {
-			({ body, headers } = await applyBeforeSign(opts.op, url, body, headers, opts.beforeSign));
-		}
 		if (opts.signer !== undefined) {
-			const signed = await signCall(opts.op, url, body, opts.signer);
-			if (opts.beforeSign !== undefined) refuseSignerHeaders(opts.op, headers, signed);
-			Object.assign(headers, signed);
+			Object.assign(headers, await signCall(opts.op, url, body, opts.signer));
 		}
-		response = await opts.send({
-			url,
-			headers,
-			body,
-			signal: controller.signal,
-			maxBytes: opts.maxBytes ?? DEFAULT_MAX_RPC_READ_BYTES,
-			op: opts.op,
-		});
+		response = await opts.send({ url, headers, body, signal: controller.signal, maxBytes, op: opts.op });
+		checkAnswer(opts.op, response, maxBytes);
 	} catch (cause) {
 		throw asCallError(opts.op, cause);
 	} finally {
@@ -241,53 +209,21 @@ export async function unaryCall(opts: UnaryCallOptions): Promise<unknown> {
 	return decodeResponse(opts.op, response, opts.strict === true);
 }
 
-// Headers the runtime computes from the request itself. A hook's request carries them,
-// and a patched body would otherwise travel with a stale length.
-const TRANSPORT_HEADERS = new Set(["host", "content-length"]);
-
-// applyBeforeSign hands the request to the caller's hook and returns the body and headers
-// it chose. The Request exists only for this call; the method and URL stay the ones the
-// client planned, because the address checks and the routing were decided on them.
-async function applyBeforeSign(
-	op: string,
-	url: string,
-	body: Uint8Array<ArrayBuffer>,
-	headers: Record<string, string>,
-	hook: BeforeSign,
-): Promise<{ body: Uint8Array<ArrayBuffer>; headers: Record<string, string> }> {
-	let returned: unknown;
-	let patched: Uint8Array<ArrayBuffer>;
-	try {
-		returned = await hook(new Request(url, { method: "POST", headers, body }));
-		if (!(returned instanceof Request)) {
-			throw malformed(op, new Error("beforeSign must return a Request"));
-		}
-		// Read inside the guard: a body that cannot be read is a hook failure, refused like
-		// the others rather than escaping as the runtime's own error.
-		patched = new Uint8Array(await returned.arrayBuffer()) as Uint8Array<ArrayBuffer>;
-	} catch (cause) {
-		if (cause instanceof ForaCallError) throw cause;
-		throw malformed(op, cause);
-	}
-	if (returned.method !== "POST" || returned.url !== new Request(url).url) {
-		throw malformed(op, new Error("beforeSign must not change the request method or URL"));
-	}
-	const kept: Record<string, string> = {};
-	returned.headers.forEach((value, name) => {
-		if (!TRANSPORT_HEADERS.has(name.toLowerCase())) kept[name] = value;
+// checkAnswer holds the answer a send returned to the two bounds every send owes, so that
+// a send the caller supplies cannot hand back what the shipped one would refuse: a body
+// past the cap (`too_large`) and a content coding nobody asked for (the shipped send
+// negotiates identity, and a send that decompresses leaves its header on the answer).
+function checkAnswer(op: string, response: UnaryResponse, maxBytes: number): void {
+	refuseUnrequestedEncoding(op, response.status, {
+		"content-encoding": response.headers?.get("content-encoding") ?? undefined,
 	});
-	return { body: patched, headers: kept };
-}
-
-// refuseSignerHeaders refuses a hook that set a header the signer owns. Derived from what
-// the signer emitted, not listed, so the refused set cannot drift from the signer.
-function refuseSignerHeaders(op: string, headers: Record<string, string>, signed: Record<string, string>): void {
-	const owned = new Set(Object.keys(signed).map((name) => name.toLowerCase()));
-	const clash = Object.keys(headers)
-		.filter((name) => owned.has(name.toLowerCase()))
-		.sort();
-	if (clash.length > 0) {
-		throw malformed(op, new Error(`beforeSign set headers the signer owns: ${clash.join(", ")}`));
+	if (new TextEncoder().encode(response.body).length > maxBytes) {
+		throw new ForaCallError({
+			kind: "too_large",
+			op,
+			status: response.status,
+			cause: new Error(`body exceeds the ${maxBytes} byte cap`),
+		});
 	}
 }
 

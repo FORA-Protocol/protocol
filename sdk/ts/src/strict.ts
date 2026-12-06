@@ -27,7 +27,7 @@
 import Ajv2020Module, { type ValidateFunction } from "ajv/dist/2020.js";
 
 import { STRICT_MESSAGES } from "../../../gen/ts/strict/index.ts";
-import { StrictViolation, violationOf } from "./strict-core.ts";
+import { crossFieldViolationOf, StrictViolation, violationOf } from "./strict-core.ts";
 
 export { StrictViolation } from "./strict-core.ts";
 
@@ -82,6 +82,19 @@ export function strictViolation(raw: unknown, message: string, given?: object): 
 	const strict = STRICT_MESSAGES[message];
 	if (strict === undefined) throw new Error(`no strict schema for ${message}`);
 	return violationOf(raw, message, strict.schema, strict.validate);
+}
+
+/**
+ * crossFieldViolation says which cross-field rule `raw`, a `message` the SDK bundles the strict
+ * schema of, breaks, and where, or undefined: the rules of the proto on the message and on
+ * every nested message that carries any. It is the part of the strict check that a request or an
+ * answer is always held to; the rest of the strict check, which refuses a field the contract
+ * does not describe, is the caller's choice (`strict`).
+ */
+export function crossFieldViolation(raw: unknown, message: string): string | undefined {
+	const strict = STRICT_MESSAGES[message];
+	if (strict === undefined) throw new Error(`no strict schema for ${message}`);
+	return crossFieldViolationOf(raw, message, strict.schema);
 }
 
 // A schema a caller passed is compiled once per object, never cached under a name a

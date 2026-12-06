@@ -30,29 +30,17 @@ export class SsrfBlockedError extends Error {
 	}
 }
 
-/** The scheme allowlist the SSRF guard enforces: deny-by-default, only http and
- * https may be dialed (mirrors the Go oracle's allowedScheme). Blocks
- * file/data/gopher/dict/ftp/ldap and every other exotic scheme that would let a
- * caller-supplied URL reach the local filesystem or unintended protocols. The
- * comparison is case-insensitive (HTTPS ≡ https). */
-export function allowedScheme(scheme: string): boolean {
-	const s = scheme.toLowerCase();
-	return s === "http" || s === "https";
-}
-
-/** The scheme decision of every guarded fetch: https, and nothing else (a scheme
- * denylist is unwinnable: http, ftp, telnet, gopher, file, data, …). Case-insensitive.
- * Nothing relaxes it, the environment included; a transport the caller supplies is used
- * as given and is the caller's responsibility. */
+/** The scheme decision of every read and every dial this SDK makes: https, and nothing else
+ * (a scheme denylist is unwinnable: http, ftp, telnet, gopher, file, data, …).
+ * Case-insensitive. Nothing relaxes it, the environment included; a transport the caller
+ * supplies carries the request, and the https check runs above it. */
 export function schemeGuardAllows(scheme: string): boolean {
 	return scheme.toLowerCase() === "https";
 }
 
-// The reason tokens of the refusals the guard's two checks, the URL parse, the redirect
-// step and the deprecated scheme and port options (scheme-option.ts) report
-// (sdk/parity/reasons.json); refusalReason reads them from an error's cause chain.
+// The reason tokens of the refusals the guard's two checks, the URL parse and the redirect
+// step report (sdk/parity/reasons.json); refusalReason reads them from an error's cause chain.
 export const SCHEME_REFUSED = "scheme_refused";
-export const PORT_REFUSED = "port_refused";
 const ADDRESS_REFUSED = "address_refused";
 const MALFORMED_URL = "malformed_url";
 const REDIRECT_REFUSED = "redirect_refused";
@@ -66,11 +54,10 @@ export function guardRefusal(reason: string, message: string): SsrfBlockedError 
 }
 
 /** The one refusal of a scheme a check does not allow (`scheme` without its colon). The
- * https check throws it on the guarded fetch, for a request and for every redirect hop, and
- * in requireScheme above a supplied send or dispatcher. The http/https allowlist of the
- * plain transport and the document read throws it for a request or redirect target outside
- * http and https, and the redirect step for a step down from https to http. Each reports
- * the token scheme_refused through the RefusalError in its cause chain. Its message is the same
+ * https check throws it on every fetch the SDK builds and on the document read, for a request
+ * and for every redirect hop, in requireScheme above a supplied send or dispatcher, and in
+ * the redirect step for a hop that leaves https. Each reports the token scheme_refused
+ * through the RefusalError in its cause chain. Its message is the same
  * wherever it is thrown, and does not name the SSRF guard. Mirrors Go's
  * peerleg.SchemeRefusal. */
 export function schemeRefusal(scheme: string): SsrfBlockedError {

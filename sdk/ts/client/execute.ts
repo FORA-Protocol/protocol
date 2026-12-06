@@ -9,7 +9,6 @@ import type { VerifiedOffer } from "../core/verifier.ts";
 import type { BrokerTransactionResponse, TransactionResponse } from "./messages.ts";
 import { type CallOptions, call, type Resolved } from "./options.ts";
 import { buildTransaction, requireOneExchange, requireRequesterIsSigner, requireRoutable } from "./purchase.ts";
-import { RawBody } from "./raw.ts";
 import { BROKER_SERVICE, EXCHANGE_SERVICE } from "./routed.ts";
 import { parseMessage, validateRequest } from "./transport.ts";
 
@@ -32,28 +31,13 @@ import { parseMessage, validateRequest } from "./transport.ts";
 export async function execute(
 	r: Resolved,
 	baseURL: string,
-	offer: VerifiedOffer | readonly VerifiedOffer[] | RawBody,
+	offer: VerifiedOffer | readonly VerifiedOffer[],
 	opts: CallOptions,
 ): Promise<TransactionResponse> {
 	const op = "execute";
-	if (offer instanceof RawBody) {
-		const raw = await call(
-			r,
-			{
-				op: op,
-				baseURL: baseURL,
-				service: EXCHANGE_SERVICE,
-				method: "ExecuteTransaction",
-				guarded: false,
-				response: "fora.v1.TransactionResponse",
-			},
-			offer,
-		);
-		return parseMessage<TransactionResponse>(op, raw, TransactionResponseSchema);
-	}
 	const offers: readonly VerifiedOffer[] = isOfferList(offer) ? offer : [offer];
 	const request = await buildTransaction(r, op, offers, opts, { admit: requireOneExchange });
-	validateRequest(op, request, TransactionRequestSchema, r.opts.validation ?? "strict");
+	validateRequest(op, request, TransactionRequestSchema, "fora.v1.TransactionRequest");
 	const raw = await call(
 		r,
 		{
@@ -85,7 +69,7 @@ export async function execute(
  * Refused locally, with nothing sent: no signer (not_signable); no requester, or one with
  * an empty id or domain; no signatureAgent, one that names no usable host, or a
  * requester.domain that is not the host of the directory this client signs as; no offers,
- * an item that carries no offer, an offer that names no exchange, and an unsigned offer
+ * an item that carries no offer and an offer that names no exchange
  * (all malformed), each with a RefusalError cause naming its token; which one a request
  * with several faults gets is not part of the contract. The requester.domain check
  * mirrors the Broker's own (request_auth_failure SIGNATURE_INVALID).
@@ -102,30 +86,15 @@ export async function execute(
 export async function brokerExecute(
 	r: Resolved,
 	baseURL: string,
-	offers: readonly VerifiedOffer[] | RawBody,
+	offers: readonly VerifiedOffer[],
 	opts: CallOptions,
 ): Promise<BrokerTransactionResponse> {
 	const op = "broker execute";
-	if (offers instanceof RawBody) {
-		const raw = await call(
-			r,
-			{
-				op: op,
-				baseURL: baseURL,
-				service: BROKER_SERVICE,
-				method: "ExecuteTransaction",
-				guarded: false,
-				response: "fora.v1.BrokerTransactionResponse",
-			},
-			offers,
-		);
-		return parseMessage<BrokerTransactionResponse>(op, raw, BrokerTransactionResponseSchema);
-	}
 	const request = await buildTransaction(r, op, offers, opts, {
 		admit: requireRoutable,
 		vet: requireRequesterIsSigner,
 	});
-	validateRequest(op, request, TransactionRequestSchema, r.opts.validation ?? "strict");
+	validateRequest(op, request, TransactionRequestSchema, "fora.v1.TransactionRequest");
 	const raw = await call(
 		r,
 		{

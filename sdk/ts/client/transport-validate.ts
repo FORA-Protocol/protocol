@@ -1,6 +1,7 @@
 // Checking a request before it is sent and an answer after it arrives, under the wire naming policy.
 
 import { parseWire, WireNamingError } from "../../../gen/ts/wire/base.ts";
+import { crossFieldViolation } from "../src/strict.ts";
 import { ForaCallError, malformed } from "./errors.ts";
 
 /**
@@ -16,31 +17,13 @@ import { ForaCallError, malformed } from "./errors.ts";
 export const NOT_CANONICAL_WIRE_NAMING = "not_canonical_wire_naming";
 
 /**
- * Whether a request is checked against its generated schema before it is signed and sent.
- * "strict" is the default; a caller that means to probe a server with a deliberately
- * invalid message turns it off.
- *
- * DELIBERATELY STRICTER THAN GO, which defaults to ValidationOff. These two SDKs are the
- * ones handed to external partners, so catching a missing recipient or idempotency key
- * before anything is signed is worth more here than matching the oracle's default. It
- * costs nothing in safety: the Exchange enforces the same rules whatever this says, and
- * the answer coming back is validated either way.
- *
- * And it is a SMALLER check than the Go client's, not an equal one: the generated schema
- * carries field-level rules, while the cross-field CEL rules stay server-authoritative.
- * "Strict" does not mean the same thing in the two places.
- */
-export type Validation = "strict" | "off";
-
-/**
  * validateRequest refuses a request the protocol would reject anyway, before it costs a
- * signature and a round trip.
+ * signature and a round trip. Every request goes through it: there is no way to turn it off.
  *
- * The check is FIELD-level, which is what the generated schema carries: the cross-field
- * CEL rules stay server-authoritative, so this is a smaller check than the Go client's
- * protovalidate interceptor, not an equal one. What it does catch is the common case — a
- * required recipient or idempotency key left unset — where the server's only possible
- * answer is a refusal.
+ * The check is the field-level rules the generated schema carries (a required recipient or
+ * idempotency key left unset, where the server's only possible answer is a refusal) and the
+ * proto's cross-field rules, which the Go client's protovalidate interceptor holds a request
+ * to as well.
  *
  * The validated value is DISCARDED and the caller's own object is what gets sent: a parse
  * fills declared defaults, and sending those would put fields on the wire the caller never
@@ -50,12 +33,24 @@ export function validateRequest(
 	op: string,
 	message: unknown,
 	schema: { safeParse: (v: unknown) => { success: boolean; data?: unknown } },
-	validation: Validation,
+	name: string,
 ): void {
-	if (validation === "off") return;
 	if (!parseUnderWirePolicy(op, message, schema).success) {
 		throw malformed(op, new Error("request failed its generated schema; the server could only refuse it"));
 	}
+	refuseCrossField(op, message, name, "request");
+}
+
+/**
+ * refuseCrossField refuses, as `malformed`, a `message` of the type `name` that breaks a
+ * cross-field rule of the proto, which no per-field schema expresses, on the message itself or on
+ * a message nested in it: the check the Go client's validator makes with the rules in the
+ * contract. `what` says whether it is the request or the answer that breaks one. It is not the
+ * strict check: a field the contract does not describe is not a violation here.
+ */
+export function refuseCrossField(op: string, message: unknown, name: string, what: "request" | "answer"): void {
+	const violation = crossFieldViolation(message, name);
+	if (violation !== undefined) throw malformed(op, new Error(`${what} breaks the contract: ${violation}`));
 }
 
 /**

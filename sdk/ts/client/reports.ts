@@ -6,11 +6,10 @@ import {
 	UsageReportResponseSchema,
 	UsageReportSchema,
 } from "../../../gen/ts/wire/schemas.ts";
-import type { DisputeRequest, DisputeResponse, UsageReport, UsageReportResponse } from "./messages.ts";
+import type { DisputeRequest, DisputeResponse, Request, UsageReport, UsageReportResponse } from "./messages.ts";
 import { type CallOptions, call, type Resolved } from "./options.ts";
-import { RawBody, type Request } from "./raw.ts";
 import { vetExchangeEndpoint } from "./route.ts";
-import { EXCHANGE_SERVICE, routedRaw } from "./routed.ts";
+import { EXCHANGE_SERVICE } from "./routed.ts";
 import { stampEnvelope, stringField } from "./stamp.ts";
 import { parseMessage, validateRequest } from "./transport.ts";
 
@@ -36,19 +35,12 @@ export async function reportUsage(
 	opts: CallOptions,
 ): Promise<UsageReportResponse> {
 	const op = "report usage";
-	if (report instanceof RawBody) {
-		return routedRaw(
-			r,
-			{ op: op, method: "ReportUsage", response: "fora.v1.UsageReportResponse", schema: UsageReportResponseSchema },
-			report,
-		);
-	}
 	const sent = stampEnvelope(op, report, opts);
 	// The address is vetted BEFORE the schema: an unroutable recipient is a refusal to
 	// send, which is a different verdict from a message the server would reject, and the
 	// caller acts on them differently.
 	const endpoint = await vetExchangeEndpoint(r.opts.endpointResolver, stringField(sent, "exchange"), op);
-	validateRequest(op, sent, UsageReportSchema, r.opts.validation ?? "strict");
+	validateRequest(op, sent, UsageReportSchema, "fora.v1.UsageReport");
 	const raw = await call(
 		r,
 		{
@@ -82,16 +74,9 @@ export async function dispute(
 	opts: CallOptions,
 ): Promise<DisputeResponse> {
 	const op = "dispute";
-	if (request instanceof RawBody) {
-		return routedRaw(
-			r,
-			{ op: op, method: "DisputeTransaction", response: "fora.v1.DisputeResponse", schema: DisputeResponseSchema },
-			request,
-		);
-	}
 	const sent = stampEnvelope(op, request, opts);
 	const endpoint = await vetExchangeEndpoint(r.opts.endpointResolver, stringField(sent, "exchange"), op);
-	validateRequest(op, sent, DisputeRequestSchema, r.opts.validation ?? "strict");
+	validateRequest(op, sent, DisputeRequestSchema, "fora.v1.DisputeRequest");
 	const raw = await call(
 		r,
 		{

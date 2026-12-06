@@ -117,11 +117,41 @@ export function violationOf(
 	schema: Readonly<Record<string, unknown>>,
 	validate: StrictValidator,
 ): string | undefined {
+	const { normalized, found } = walked(raw, message, schema);
+	if (!validate(normalized)) return schemaComplaint(validate);
+	return firstViolation(found);
+}
+
+/**
+ * crossFieldViolationOf says which cross-field rule `raw`, a `message`, breaks, and where:
+ * the rules of the proto that no per-field schema expresses, checked on the message itself
+ * and on every nested message that carries any, found by walking `schema`, the message's
+ * strict schema. Nothing else is checked: an unknown field is not a violation here, so a
+ * request a newer client builds is judged by the rules alone. Undefined when none is broken.
+ */
+export function crossFieldViolationOf(
+	raw: unknown,
+	message: string,
+	schema: Readonly<Record<string, unknown>>,
+): string | undefined {
+	return firstViolation(walked(raw, message, schema).found);
+}
+
+/** `raw` with its null members removed, guided by `schema`, and every message in it that carries cross-field rules. */
+function walked(
+	raw: unknown,
+	message: string,
+	schema: Readonly<Record<string, unknown>>,
+): { normalized: unknown; found: Found[] } {
 	const defs = isNode(schema.$defs) ? schema.$defs : {};
 	const found: Found[] = [];
 	const normalized = normalizeMessage(raw, schema, defs, "", found);
 	if (isNode(raw) && isNode(schema)) recordCrossFieldInstance(message, "", normalized as Node, found);
-	if (!validate(normalized)) return schemaComplaint(validate);
+	return { normalized, found };
+}
+
+/** The first cross-field rule a found message breaks, with its location, or undefined. */
+function firstViolation(found: readonly Found[]): string | undefined {
 	for (const f of found) {
 		const violated = crossFieldRuleIds(f.message, f.value);
 		if (violated.length > 0) {

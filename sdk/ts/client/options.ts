@@ -5,22 +5,22 @@
 
 import type { Dispatcher } from "undici";
 
-import { createVerifier, type Mode, type Verifier } from "../core/verifier.ts";
+import { createVerifier, type Verifier } from "../core/verifier.ts";
 import type { Window } from "../core/window.ts";
 import { createWellKnownRequirementsReader, type RegistrationRequirements } from "../resolvers/index.ts";
 import { type TrustRoots, trustOf } from "../resolvers/trust.ts";
 import { type ContentFetch, type ContentFetchOptions, createContentFetch } from "./content.ts";
+import { checkLimits } from "./limits.ts";
 import type { EndpointResolver } from "./route.ts";
 import { createUnarySend } from "./send.ts";
 import { refuseUnlessStrict } from "./strict.ts";
 import {
-	type BeforeSign,
 	type CallSigner,
 	DEFAULT_CALL_TIMEOUT_MS,
 	DEFAULT_MAX_RPC_READ_BYTES,
+	refuseCrossField,
 	type UnarySend,
 	unaryCall,
-	type Validation,
 } from "./transport.ts";
 
 /** Reports what one Exchange asks of a registration.
@@ -82,16 +82,8 @@ export interface ClientOptions {
 	/** The agent's own identity. A query and a purchase must name a requester, and a
 	 * request without one is refused, so the client stamps it on every query that names
 	 * none and on every purchase, where the detached acceptance also binds it. Under
-	 * strict validation (the default) a query left with no requester is refused before it
-	 * is sent. */
+	 * validation a query left with no requester is refused before it is sent. */
 	requester?: Record<string, unknown>;
-	/** Offer-verification strictness. Defaults to "strict" — fail-closed. */
-	verification?: Mode;
-	/** Whether an outbound request is checked against its generated schema first.
-	 * Defaults to "strict", which is deliberately stricter than Go — see the Validation
-	 * type for why. Orthogonal to `verification`: this one is about the message going
-	 * out, that one about the offers coming back. */
-	validation?: Validation;
 	/** Resolves an exchange identity to its raw 32-byte Ed25519 offer-signing key.
 	 * Injected: the client owns no key state. */
 	resolveOfferKey?: (exchange: string) => Promise<Uint8Array<ArrayBuffer> | undefined>;
@@ -146,15 +138,21 @@ export interface ClientOptions {
 	 * https is refused with scheme_refused before it is called. The fetch still asks it to
 	 * follow no redirect, and releases a refused body's socket. */
 	contentDispatcher?: Dispatcher;
+	/** The most bytes of an answer one call reads, a whole number from 1 to
+	 * DEFAULT_MAX_RPC_READ_BYTES: it may only be lowered. A value outside that is refused with a
+	 * TypeError when the client is built. */
 	maxRPCReadBytes?: number;
+	/** How long one call may take, in ms, a finite number above zero; absent means
+	 * DEFAULT_CALL_TIMEOUT_MS. Anything else is refused with a TypeError when the client is
+	 * built, so no value removes the deadline. */
 	callTimeoutMs?: number;
+	/** How long one content fetch may take, in ms, under the same rule as `callTimeoutMs`. */
 	contentTimeoutMs?: number;
+	/** The most bytes one content fetch reads, a whole number of at least 1, refused with a
+	 * TypeError otherwise. A larger value is the application's own resource policy. */
 	maxContentBytes?: number;
 	/** The clock the offer Verifier reads, in epoch milliseconds. */
 	now?: () => number;
-	/** Called with every RPC request just before it is signed; the request it returns is
-	 * what gets signed and sent. See {@link BeforeSign}. */
-	beforeSign?: BeforeSign;
 	/** Refuse, as `malformed`, a success answer that carries a field its message does not
 	 * declare or breaks one of the proto's cross-field rules. Checked against the published
 	 * strict JSON Schemas, so the shape is the generator's. An error answer is checked too:
@@ -224,11 +222,12 @@ function delivery(opts: ClientOptions): Resolved["delivery"] {
 }
 
 export function resolve(opts: ClientOptions): Resolved {
+	checkLimits(opts);
 	const now = opts.now ?? (() => Date.now());
 	// Only the roots: the client's own options must not reach a face that reads others.
 	const trust = trustOf(opts);
-	const verifier = createVerifier(opts.verification ?? "strict", {
-		// Fail-closed by default: with no resolver injected nothing resolves, so every
+	const verifier = createVerifier({
+		// Fail-closed: with no resolver injected nothing resolves, so every
 		// offer lands in `rejected` with a reason rather than being surfaced unchecked.
 		resolve: opts.resolveOfferKey ?? (async () => undefined),
 		now,
@@ -276,16 +275,17 @@ export async function call(r: Resolved, target: CallTarget, message: unknown): P
 		message,
 		// The leg decides the dial AND the gate together, so the two cannot drift apart.
 		send: guarded ? r.guardedSend : r.send,
-		guarded,
 		...(r.signer !== undefined ? { signer: r.signer } : {}),
 		...(r.opts.requestId !== undefined ? { requestId: r.opts.requestId } : {}),
-		...(r.opts.beforeSign !== undefined ? { beforeSign: r.opts.beforeSign } : {}),
 		maxBytes: r.opts.maxRPCReadBytes ?? DEFAULT_MAX_RPC_READ_BYTES,
 		timeoutMs: r.opts.callTimeoutMs ?? DEFAULT_CALL_TIMEOUT_MS,
 		strict: r.opts.strict === true,
 	});
 	// Before any verb parses it: the strict check reads the answer as it arrived, and the
-	// parse would already have dropped the unknown field it exists to find.
+	// parse would already have dropped the unknown field it exists to find. An answer that is
+	// not held to the strict check is held to the contract's cross-field rules all the same,
+	// as the Go client holds the answers it reads to its validator.
 	if (r.opts.strict === true) refuseUnlessStrict(op, raw, response);
+	else refuseCrossField(op, raw, response, "answer");
 	return raw;
 }

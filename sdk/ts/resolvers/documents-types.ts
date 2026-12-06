@@ -1,6 +1,5 @@
 // The types of the document readers (see documents.ts).
 
-import type { Ed25519Verify } from "../src/pop.ts";
 import type { StrictMessage } from "../src/strict-core.ts";
 
 /** One document a reader fetched and accepted. */
@@ -37,9 +36,6 @@ export interface DirectoryReadOptions {
 	/** The epoch-ms clock the response signatures' windows are judged against. Defaults
 	 * to Date.now(). */
 	now?: number | undefined;
-	/** The Ed25519 verify primitive the response signatures are checked with. Defaults to
-	 * WebCrypto. */
-	verifyEd25519?: Ed25519Verify | undefined;
 }
 
 // --- the shared reads: one fetch-and-decode per document --------------------------------

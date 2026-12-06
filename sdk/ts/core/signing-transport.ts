@@ -111,10 +111,6 @@ export interface SignOutboundOptions {
 	coverPrevious?: boolean;
 	// Prior signature state carried by the incoming request.
 	prior?: PriorSignatures;
-	// Nonce source, called once per signature; defaults to 64 random bytes,
-	// base64url. Replace it only for deterministic output in tests. An empty nonce
-	// is refused: without one, identical requests in one second collide.
-	nonce?: () => string;
 }
 
 /** The RFC 9421 header set (plus the untouched body) a signed request carries. */
@@ -140,10 +136,10 @@ export interface SignedOutbound {
  */
 export async function signOutbound(o: SignOutboundOptions): Promise<SignedOutbound> {
 	const [created, expires] = (o.window ?? defaultWindow())();
-	const nonce = (o.nonce ?? newNonce)();
-	if (nonce === "") {
-		throw new Error("signing transport: nonce source returned an empty nonce");
-	}
+	// A fresh nonce per signature, from the platform CSPRNG. It is not a parameter: a
+	// constant nonce would defeat replay uniqueness, so a caller that needs signed bytes it
+	// chose signs through signRequest, whose nonce is its own input.
+	const nonce = newNonce();
 	const signOpts: SignRequestOptions = {
 		method: o.method,
 		url: o.url,
@@ -247,10 +243,6 @@ export interface SigningTransportOptions {
 	 * changed the request, such as a Broker re-packaging a purchase, must not set it. */
 	coverPrevious?: boolean;
 	predicate?: (req: OutboundRequest) => boolean;
-	// Nonce source for each signature (see SignOutboundOptions.nonce). Every signed
-	// request gets a fresh nonce by default, so identical requests in the same second
-	// are not refused as replays. Resending signed bytes unchanged is still a replay.
-	nonce?: () => string;
 }
 
 // identityFor returns the signer and directory for req: the source's when one is
@@ -313,7 +305,6 @@ export function createSigningTransport<R>(send: OutboundSend<R>, opts: SigningTr
 			appendOnly: opts.appendOnly ?? false,
 			coverPrevious: opts.coverPrevious ?? false,
 			prior,
-			...(opts.nonce !== undefined ? { nonce: opts.nonce } : {}),
 		});
 
 		// Forward the SAME body bytes (body integrity — buffer for the digest
