@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"sync"
 	"testing"
-	"time"
 
 	connectrpc "connectrpc.com/connect"
 
@@ -62,53 +61,6 @@ func (e *echoExchange) hitCount() int {
 	defer e.mu.Unlock()
 	return e.hits
 }
-
-// countingReplayStore is an in-memory ReplayStore double whose first SeenOrAdd per
-// nonce returns false (new) and every subsequent one returns true (replay). It is
-// an injected app dependency, not a mock of the SDK; the SDK decides WHEN to call
-// it in fail-closed verification.
-type countingReplayStore struct {
-	mu   sync.Mutex
-	seen map[string]struct{}
-}
-
-func newCountingReplayStore() *countingReplayStore {
-	return &countingReplayStore{seen: map[string]struct{}{}}
-}
-
-func (c *countingReplayStore) Seen(_ context.Context, nonce string) (bool, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	_, ok := c.seen[nonce]
-	return ok, nil
-}
-
-func (c *countingReplayStore) SeenOrAdd(_ context.Context, nonce string, _ time.Duration) (bool, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if _, ok := c.seen[nonce]; ok {
-		return true, nil
-	}
-	c.seen[nonce] = struct{}{}
-	return false, nil
-}
-
-var _ core.ReplayStore = (*countingReplayStore)(nil)
-
-// alwaysReplayStore reports EVERY nonce as already seen — it forces the replay
-// rejection path on the first request, so the test does not depend on the client
-// minting a stable nonce across two calls.
-type alwaysReplayStore struct{}
-
-func (alwaysReplayStore) Seen(context.Context, string) (bool, error) {
-	return true, nil
-}
-
-func (alwaysReplayStore) SeenOrAdd(context.Context, string, time.Duration) (bool, error) {
-	return true, nil
-}
-
-var _ core.ReplayStore = alwaysReplayStore{}
 
 // serverFixture wires a signing keypair, its resolver, and the echo origin behind
 // the SDK server face.

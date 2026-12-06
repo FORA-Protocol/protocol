@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sync"
 	"testing"
 	"time"
 
@@ -31,42 +30,6 @@ import (
 // such a test drives route to the Exchange the request names, or are refused before
 // anything is sent.
 const undialledHome = "https://home.invalid"
-
-// memReplayStore is a minimal in-memory nonce store: SeenOrAdd reports whether a
-// nonce has been observed and records it if not. It ignores TTL expiry (a test
-// double); the SDK owns WHEN SeenOrAdd is called in fail-closed verification. It
-// implements the SDK's injected core.ReplayStore, a dependency the application
-// supplies, so it stands in for the application's store, not for the code under test.
-type memReplayStore struct {
-	mu   sync.Mutex
-	seen map[string]struct{}
-}
-
-func newMemReplayStore() *memReplayStore {
-	return &memReplayStore{seen: map[string]struct{}{}}
-}
-
-// SeenOrAdd returns true when nonce was already recorded (a replay), false when
-// it is new (and records it). It satisfies the SDK's injected core.ReplayStore.
-func (m *memReplayStore) Seen(_ context.Context, nonce string) (bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	_, ok := m.seen[nonce]
-	return ok, nil
-}
-
-func (m *memReplayStore) SeenOrAdd(_ context.Context, nonce string, _ time.Duration) (bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if _, ok := m.seen[nonce]; ok {
-		return true, nil
-	}
-	m.seen[nonce] = struct{}{}
-	return false, nil
-}
-
-// Compile-time assertion that the double satisfies the injected SDK interface.
-var _ core.ReplayStore = (*memReplayStore)(nil)
 
 func timestampProto(t time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(t)
@@ -365,7 +328,7 @@ func (r refusal) discover(t *testing.T, opts ...foraconnect.ClientOption) error 
 func serveBroker(t *testing.T, sig signingFixture, svc forav1connect.BrokerServiceHandler) *harness.Peer {
 	t.Helper()
 	path, h := foraserver.NewBrokerServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver),
-		foraserver.WithReplayStore(newMemReplayStore()))
+		foraserver.WithReplayStore(harness.NewReplayStore()))
 	mux := http.NewServeMux()
 	mux.Handle(path, h)
 	return harness.NewPeer(t, harness.Serving(mux), harness.Named("broker"))

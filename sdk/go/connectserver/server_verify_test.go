@@ -69,7 +69,7 @@ func (o *offerExchange) ExecuteTransaction(
 func TestServerVerify_RejectsReplayViaInjectedStore(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
-	srv := f.serve(t, alwaysReplayStore{}) // every nonce is a replay
+	srv := f.serve(t, harness.ReplayAll{}) // every nonce is a replay
 
 	_, err := f.client(srv).Discover(context.Background(), stack.ValidQuery())
 	if err == nil {
@@ -94,7 +94,7 @@ func TestServerVerify_ReExecuteWithSameKeyAndWindowPassesGate(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
 	off := signedOffer(t)
-	replay := newCountingReplayStore()
+	replay := harness.NewReplayStore()
 	srv := serveHandler(t, &offerExchange{offer: off.offer}, f.resolver, replay)
 	// The server checks freshness against the wall clock, so the signing window reads it.
 	now := harness.Wall()
@@ -138,7 +138,7 @@ func TestServerVerify_ReExecuteWithSameKeyAndWindowPassesGate(t *testing.T) {
 func TestServerVerify_RequestIDStampedOnRejectPath(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
-	srv := f.serve(t, alwaysReplayStore{})
+	srv := f.serve(t, harness.ReplayAll{})
 
 	_, err := f.client(srv).Discover(context.Background(), stack.ValidQuery())
 	if err == nil {

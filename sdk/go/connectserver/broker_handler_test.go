@@ -96,7 +96,7 @@ func TestServerVerify_ContextPopulated(t *testing.T) {
 	f := newServerFixture(t)
 
 	origin := &contextCapturingExchange{}
-	srv := serveHandler(t, origin, f.resolver, newCountingReplayStore())
+	srv := serveHandler(t, origin, f.resolver, harness.NewReplayStore())
 	if _, err := f.client(srv).Discover(context.Background(), stack.ValidQuery()); err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestServerVerify_BrokerHandlerRejectsUnsigned(t *testing.T) {
 	path, h := foraserver.NewBrokerServiceHandler(
 		origin,
 		foraserver.WithKeyResolver(resolver),
-		foraserver.WithReplayStore(alwaysReplayStore{}),
+		foraserver.WithReplayStore(harness.ReplayAll{}),
 	)
 	mux := http.NewServeMux()
 	mux.Handle(path, h)

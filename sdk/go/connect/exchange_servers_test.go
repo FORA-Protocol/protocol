@@ -68,7 +68,7 @@ func verifyingExchange(
 	sig signingFixture, svc forav1connect.ExchangeServiceHandler, opts ...foraserver.ServerOption,
 ) http.Handler {
 	path, h := foraserver.NewExchangeServiceHandler(svc, append([]foraserver.ServerOption{
-		foraserver.WithKeyResolver(sig.resolver), foraserver.WithReplayStore(newMemReplayStore()),
+		foraserver.WithKeyResolver(sig.resolver), foraserver.WithReplayStore(harness.NewReplayStore()),
 	}, opts...)...)
 	mux := http.NewServeMux()
 	mux.Handle(path, h)

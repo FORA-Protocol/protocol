@@ -19,7 +19,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -36,7 +35,7 @@ import (
 // seam-rejected fail-closed and never reaches the origin.
 func TestServerVerify_DefaultGateRejectsUnsigned(t *testing.T) {
 	f := newServerFixture(t)
-	srv := f.serve(t, newCountingReplayStore())
+	srv := f.serve(t, harness.NewReplayStore())
 
 	reply := srv.Do(t, unsignedDiscover(t, srv.Target))
 
@@ -114,7 +113,7 @@ func TestServerVerify_UnsignedRequestReachesHandler(t *testing.T) {
 	now := harness.Wall().Unix()
 	body := discoverBody(t)
 
-	srv := serveHandler(t, f.origin, other.resolver, newCountingReplayStore(), choose(f.resolver))
+	srv := serveHandler(t, f.origin, other.resolver, harness.NewReplayStore(), choose(f.resolver))
 	reply := srv.Do(t, signedDiscover(t, srv.Target, f, body, sigWindow{now, now + 60}))
 	if reply.Status != http.StatusOK {
 		t.Fatalf("a request signed under the key the function chose: status %d, want 200", reply.Status)
@@ -131,14 +130,14 @@ func TestServerVerify_UnsignedRequestReachesHandler(t *testing.T) {
 
 	// A request key resolver replaces WithKeyResolver: the one the fixture would trust
 	// does not matter when the function answers with a source that does not know the key.
-	srv = serveHandler(t, f.origin, f.resolver, newCountingReplayStore(), choose(other.resolver))
+	srv = serveHandler(t, f.origin, f.resolver, harness.NewReplayStore(), choose(other.resolver))
 	reply = srv.Do(t, signedDiscover(t, srv.Target, f, body, sigWindow{now, now + 60}))
 	if reply.Status != http.StatusUnauthorized {
 		t.Fatalf("a key the chosen source does not know: status %d, want 401", reply.Status)
 	}
 
 	// A nil answer is no key source at all.
-	srv = serveHandler(t, f.origin, f.resolver, newCountingReplayStore(), choose(nil))
+	srv = serveHandler(t, f.origin, f.resolver, harness.NewReplayStore(), choose(nil))
 	reply = srv.Do(t, signedDiscover(t, srv.Target, f, body, sigWindow{now, now + 60}))
 	if reply.Status != http.StatusUnauthorized {
 		t.Fatalf("no key source: status %d, want 401", reply.Status)
@@ -150,7 +149,7 @@ func TestServerVerify_UnsignedRequestReachesHandler(t *testing.T) {
 // must pass the gate; replaying the exact signed bytes must be rejected.
 func TestServerVerify_ResignedIdempotentRetryPasses(t *testing.T) {
 	f := newServerFixture(t)
-	store := newCountingReplayStore()
+	store := harness.NewReplayStore()
 	srv := f.serve(t, store)
 
 	body := discoverBody(t)
@@ -185,20 +184,6 @@ func TestServerVerify_ResignedIdempotentRetryPasses(t *testing.T) {
 	}
 }
 
-// recordingReplayStore keeps the ttl each nonce was recorded with.
-type recordingReplayStore struct {
-	*countingReplayStore
-	mu   sync.Mutex
-	ttls []time.Duration
-}
-
-func (r *recordingReplayStore) SeenOrAdd(ctx context.Context, nonce string, ttl time.Duration) (bool, error) {
-	r.mu.Lock()
-	r.ttls = append(r.ttls, ttl)
-	r.mu.Unlock()
-	return r.countingReplayStore.SeenOrAdd(ctx, nonce, ttl)
-}
-
 // TestServerVerify_ReplayNonceIsKeptUntilTheSignatureExpires pins how long the store is
 // told to remember a nonce: until the signature can no longer verify (its expiry, which
 // is inclusive to the second), so a replay is refused for as long as it would verify,
@@ -206,17 +191,17 @@ func (r *recordingReplayStore) SeenOrAdd(ctx context.Context, nonce string, ttl 
 func TestServerVerify_ReplayNonceIsKeptUntilTheSignatureExpires(t *testing.T) {
 	f := newServerFixture(t)
 	for _, lifetime := range []int64{60, 120, 300} {
-		store := &recordingReplayStore{countingReplayStore: newCountingReplayStore()}
+		store := harness.NewReplayStore()
 		srv := serveHandler(t, f.origin, f.resolver, store)
 		now := harness.Wall().Unix()
 		reply := srv.Do(t, signedDiscover(t, srv.Target, f, discoverBody(t), sigWindow{now, now + lifetime}))
 		if reply.Status != http.StatusOK {
 			t.Fatalf("lifetime %ds: status %d, want 200", lifetime, reply.Status)
 		}
-		if len(store.ttls) != 1 {
-			t.Fatalf("lifetime %ds: the store recorded %d nonces, want 1", lifetime, len(store.ttls))
+		if len(store.TTLs()) != 1 {
+			t.Fatalf("lifetime %ds: the store recorded %d nonces, want 1", lifetime, len(store.TTLs()))
 		}
-		got := store.ttls[0]
+		got := store.TTLs()[0]
 		want := time.Duration(lifetime) * time.Second
 		if got < want-2*time.Second || got > want+2*time.Second {
 			t.Fatalf("lifetime %ds: ttl = %v, want about %v, the time left until the signature expires", lifetime, got, want)
@@ -249,7 +234,7 @@ func TestServerVerify_ARequiredReplayStore(t *testing.T) {
 // the helpers tests, which can sign a window the signer itself refuses.
 func TestServerVerify_MaxSignatureAgeTightens(t *testing.T) {
 	f := newServerFixture(t)
-	srv := serveHandler(t, f.origin, f.resolver, newCountingReplayStore(), foraserver.WithMaxSignatureAge(30*time.Second))
+	srv := serveHandler(t, f.origin, f.resolver, harness.NewReplayStore(), foraserver.WithMaxSignatureAge(30*time.Second))
 	now := harness.Wall().Unix()
 	if reply := srv.Do(t, signedDiscover(t, srv.Target, f, discoverBody(t), sigWindow{now, now + 31})); reply.Status !=
 		http.StatusUnauthorized {
@@ -270,14 +255,14 @@ func TestServerVerify_InterceptorsCannotAdmitAnInvalidRequest(t *testing.T) {
 	now := harness.Wall().Unix()
 	body := discoverBody(t)
 
-	plain := serveHandler(t, f.origin, f.resolver, newCountingReplayStore())
+	plain := serveHandler(t, f.origin, f.resolver, harness.NewReplayStore())
 	if reply := plain.Do(t, signedDiscover(t, plain.Target, f, body, sigWindow{now, now + 60})); reply.Status !=
 		http.StatusOK {
 		t.Fatalf("without the interceptor: status %d, want 200", reply.Status)
 	}
 	hits := f.origin.hitCount()
 
-	broken := serveHandler(t, f.origin, f.resolver, newCountingReplayStore(), foraserver.WithInterceptors(breaking))
+	broken := serveHandler(t, f.origin, f.resolver, harness.NewReplayStore(), foraserver.WithInterceptors(breaking))
 	if reply := broken.Do(t, signedDiscover(t, broken.Target, f, body, sigWindow{now + 1, now + 61})); reply.Status !=
 		http.StatusBadRequest {
 		t.Fatalf("with the breaking interceptor: status %d, want 400", reply.Status)

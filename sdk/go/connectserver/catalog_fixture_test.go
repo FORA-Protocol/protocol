@@ -58,7 +58,7 @@ func mountCatalog(
 ) *harness.Peer {
 	t.Helper()
 	path, h := foraserver.NewCatalogServiceHandler(origin, append([]foraserver.ServerOption{
-		foraserver.WithReplayStore(newCountingReplayStore()),
+		foraserver.WithReplayStore(harness.NewReplayStore()),
 	}, opts...)...)
 	mux := http.NewServeMux()
 	mux.Handle(path, h)
@@ -83,7 +83,7 @@ func (f serverFixture) catalogClient(
 ) *foraconnect.CatalogClient {
 	t.Helper()
 	srv := mountCatalog(t, origin, append([]foraserver.ServerOption{
-		foraserver.WithKeyResolver(f.resolver), foraserver.WithReplayStore(newCountingReplayStore()),
+		foraserver.WithKeyResolver(f.resolver), foraserver.WithReplayStore(harness.NewReplayStore()),
 	}, serverOpts...)...)
 	return foraconnect.NewCatalogClient(srv.URL, f.clientOptions(srv, clientOpts...)...)
 }

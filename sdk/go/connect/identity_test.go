@@ -49,7 +49,7 @@ func TestIdentityHelpers_MintAFreshAgent(t *testing.T) {
 
 	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{RootCAs: directory.Trust})
 	path, h := foraserver.NewCatalogServiceHandler(&recordingCatalog{}, foraserver.WithKeyResolver(keys),
-		foraserver.WithReplayStore(newMemReplayStore()))
+		foraserver.WithReplayStore(harness.NewReplayStore()))
 	mux := http.NewServeMux()
 	mux.Handle(path, h)
 	exchange := harness.NewPeer(t, harness.Serving(mux))

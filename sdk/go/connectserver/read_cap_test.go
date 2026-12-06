@@ -92,7 +92,7 @@ func gzipCatalogClient(
 	t.Helper()
 	f := newServerFixture(t)
 	srv := mountCatalog(t, origin, append([]foraserver.ServerOption{
-		foraserver.WithKeyResolver(f.resolver), foraserver.WithReplayStore(newCountingReplayStore()),
+		foraserver.WithKeyResolver(f.resolver), foraserver.WithReplayStore(harness.NewReplayStore()),
 	}, opts...)...)
 	signing := core.NewSigningTransport(f.signer, harness.OwnTransport(t, srv.Target),
 		core.WithSignatureAgent(harness.AgentDirectory))
@@ -195,7 +195,7 @@ func TestReadCap_DefaultIsAppliedAndNonPositiveRestoresIt(t *testing.T) {
 func TestReadCap_AppliesToEveryHandlerBinding(t *testing.T) {
 	t.Parallel()
 	const capBytes = 32 << 10
-	opt, store := foraserver.WithMaxRequestBytes(capBytes), foraserver.WithReplayStore(newCountingReplayStore())
+	opt, store := foraserver.WithMaxRequestBytes(capBytes), foraserver.WithReplayStore(harness.NewReplayStore())
 
 	exchangePath, exchangeHandler := foraserver.NewExchangeServiceHandler(
 		forav1connect.UnimplementedExchangeServiceHandler{}, opt, store)

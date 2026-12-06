@@ -28,7 +28,7 @@ func TestServerVerify_CatalogHandlerRejectsUnsigned(t *testing.T) {
 		t,
 		origin,
 		foraserver.WithKeyResolver(f.resolver),
-		foraserver.WithReplayStore(alwaysReplayStore{}),
+		foraserver.WithReplayStore(harness.ReplayAll{}),
 	)
 
 	unsigned := foraconnect.NewCatalogClient(srv.URL, foraconnect.WithRootCAs(srv.Trust))
@@ -70,7 +70,7 @@ func TestServerVerify_CatalogHandlerValidatesTheEnvelope(t *testing.T) {
 	f := newServerFixture(t)
 	origin := &catalogEcho{}
 	srv := mountCatalog(t, origin, foraserver.WithKeyResolver(f.resolver),
-		foraserver.WithReplayStore(newCountingReplayStore()))
+		foraserver.WithReplayStore(harness.NewReplayStore()))
 	// The client's own validation would refuse a malformed entry before it is sent, so the
 	// push goes over the signing transport directly, as a client that sends what the
 	// contract forbids would.

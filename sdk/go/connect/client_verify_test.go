@@ -46,7 +46,7 @@ func (f signingFixture) discoverServed(
 	t *testing.T, offers []*forav1.Offer, opts ...foraconnect.ClientOption,
 ) (*foraconnect.Client, core.DiscoveryResult) {
 	t.Helper()
-	client := f.agentClient(newVerifyingServer(t, f, newMemReplayStore(), offers), opts...)
+	client := f.agentClient(newVerifyingServer(t, f, harness.NewReplayStore(), offers), opts...)
 	return client, discoverAll(t, client)
 }
 
@@ -90,7 +90,7 @@ func TestClientSign_RoundTripsThroughServerVerify(t *testing.T) {
 func TestClientSign_NakedClientRejected(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
-	srv := newVerifyingServer(t, sig, newMemReplayStore(), nil)
+	srv := newVerifyingServer(t, sig, harness.NewReplayStore(), nil)
 
 	// A naked Connect client built directly over the generated stub — no SDK sign
 	// face, so the request carries no RFC 9421 signature.
@@ -257,7 +257,7 @@ func TestExecute_StampsProtocolVersion(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
 	off := newOfferFixture(t)
-	srv, origin := newVerifyingServerStub(t, sig, newMemReplayStore(), []*forav1.Offer{off.good})
+	srv, origin := newVerifyingServerStub(t, sig, harness.NewReplayStore(), []*forav1.Offer{off.good})
 
 	client := sig.agentClient(srv, foraconnect.WithOfferKey(vectorio.ExchangeHost, off.exchangePub))
 

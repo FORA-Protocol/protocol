@@ -149,7 +149,7 @@ func TestGetAccountStatus_IdenticalRequestsInOneSecondAreAccepted(t *testing.T) 
 		t.Helper()
 		path, h := foraserver.NewExchangeServiceHandler(svc,
 			foraserver.WithKeyResolver(sig.resolver),
-			foraserver.WithReplayStore(newMemReplayStore()))
+			foraserver.WithReplayStore(harness.NewReplayStore()))
 		rpc := http.NewServeMux()
 		rpc.Handle(path, h)
 		return stack.NewExchange(t, harness.Serving(rpc))
