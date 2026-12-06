@@ -179,7 +179,7 @@ GETS: dict[str, Get] = {
 
 
 #: The resolver faces that read a host another party named, by the name the Go corpora
-#: give them (resolver-default-vectors.json and deprecated-option-vectors.json). Each
+#: give them (resolver-default-vectors.json). Each
 #: entry calls the face with the host and the keyword arguments a row sets: an injected
 #: ``http`` client, the deprecated ``scheme`` or ``port``, an ``allow`` overlay. A row that
 #: sets nothing calls the face as a caller injecting nothing does, and only an argument the

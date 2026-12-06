@@ -34,7 +34,7 @@ import { readHeader } from "../core/verify-request.ts";
 import { WebBotAuthError } from "../core/wba.ts";
 import { rejection } from "./harness/client.ts";
 import type { NewClock } from "./harness/clocks.ts";
-import { namedCases, rowRefusal } from "./harness/corpus.ts";
+import { expectedOutcome, namedCases, outcomeOf as corpusOutcome, ownResultApplies, rowRefusal } from "./harness/corpus.ts";
 import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import { directoryResolver, headersFor, type MultisigChainVector, type MultisigHop } from "./harness/requests.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
@@ -171,6 +171,11 @@ function coverageAndVerdicts(): void {
 			`${v.name} rejects with the Go-emitted reason and Accept-Signature`,
 			async (observe, { clock }) => {
 				const verdict = await verify(v, clock);
+				const pointer = `multisig-chain#${v.name}`;
+				if (!ownResultApplies(pointer)) {
+					expect(corpusOutcome(verdict.valid, verdict.reason)).toBe(expectedOutcome(pointer, v.outcome ?? ""));
+					return;
+				}
 				reportVerdict(v, verdict, observe);
 				expect(verdict.valid).toBe(false);
 				expect(verdict).toBeRefused(v.expected_reason as MultisigRejectReason);

@@ -10,7 +10,6 @@ package resolvers_test
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/x509"
 	"errors"
 	"testing"
 	"time"
@@ -20,31 +19,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
-
-// offerKeyResolver is a cache over roots, with the given TTL and a clock that reads
-// *now; a zero ttl keeps the SDK's default.
-func offerKeyResolver(roots *x509.CertPool, ttl time.Duration, now *time.Time) *resolvers.CachedOfferKeyResolver {
-	return resolvers.NewCachedOfferKeyResolver(resolvers.CachedOfferKeyResolverConfig{
-		RootCAs: roots,
-		TTL:     ttl,
-		Now:     func() time.Time { return *now },
-	})
-}
-
-// exchangeServing is an origin serving a directory of jwks, with the revocation list
-// the directory names when revoked is not nil.
-func exchangeServing(t *testing.T, revoked []string, jwks ...*forav1.JsonWebKey) *wbaOrigin {
-	t.Helper()
-	origin := newWBAOrigin(t)
-	if revoked == nil {
-		origin.setWBA(marshalWBA(jwks...))
-		return origin
-	}
-	revURL := origin.revocationURL()
-	origin.setWBA(marshalProtoJSON(&forav1.WBAFile{Keys: jwks, RevocationUrl: &revURL}))
-	origin.setRevocation(marshalRevocation(wbaAnchor, revoked...))
-	return origin
-}
 
 func TestCachedOfferKeyResolver_CachesWithinTTL(t *testing.T) {
 	t.Parallel()

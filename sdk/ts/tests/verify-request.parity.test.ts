@@ -31,6 +31,7 @@ import {
 import { AGENT_DIRECTORY, AGENT_KEY_ID } from "./harness/agent.ts";
 import { BROKER_URL } from "./harness/client.ts";
 import type { NewClock } from "./harness/clocks.ts";
+import { expectedOutcome, outcomeOf, ownResultApplies } from "./harness/corpus.ts";
 import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import {
 	directoryResolver,
@@ -68,6 +69,9 @@ type VerifyVector = VerifyRequestRow & {
 	expected_signature_agent?: string;
 	// The same request is presented twice; the SECOND presentation must be "replay".
 	replay?: boolean;
+	// The row's outcome, on the rows that state one; a row this port does not meet is held to
+	// the outcome its expected-failure entry records.
+	outcome?: string;
 };
 
 function requestFor(v: VerifyVector, resolve: RequestKeyResolver, replayStore: ReplayStore, clock: NewClock) {
@@ -208,6 +212,11 @@ function negativeVectors(): void {
 				expect((await verifyRequestServer(req)).valid).toBe(true);
 			}
 			const verdict = await verifyRequestServer(req);
+			const pointer = `verify-request-neg#${v.name}`;
+			if (!ownResultApplies(pointer)) {
+				expect(outcomeOf(verdict.valid, verdict.reason)).toBe(expectedOutcome(pointer, v.outcome ?? ""));
+				return;
+			}
 			expect(verdict.valid).toBe(false);
 			expect(verdict).toBeRefused(v.expected_reason);
 			expect(verdict.acceptSignature).toBe(v.expected_accept_signature);

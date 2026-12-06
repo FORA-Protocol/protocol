@@ -2,8 +2,7 @@
 
 The warning is Python's own: Go marks the options ``Deprecated:`` and TypeScript
 ``@deprecated``, and neither warns at run time. What each value of the arguments is
-refused or accepted with is pinned for all three SDKs by deprecated-option-vectors.json,
-which test_resolvers_deprecated_option_parity.py replays.
+refused or accepted with is no longer a corpus: the Go SDK has removed both options.
 """
 
 from __future__ import annotations
