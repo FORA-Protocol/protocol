@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -67,6 +68,65 @@ func offerCanonicalProtoJSON(t *testing.T, offer *forav1.Offer) json.RawMessage 
 	return json.RawMessage(canon)
 }
 
+const (
+	offerVectorExchange = vectorio.CorpusExchangeHost
+	offerVectorNow      = int64(1_700_000_100)
+	offerVectorExpiry   = int64(1_700_000_900) // after now → not expired
+)
+
+// offerVectorEmitter signs each vector's offer with one Exchange key.
+type offerVectorEmitter struct {
+	seed []byte
+	priv ed25519.PrivateKey
+	pub  ed25519.PublicKey
+}
+
+// emit signs offer in place and records the verdict the real verifier reaches
+// against the pinned clock. tamper mutates the offer AFTER signing, so the recorded
+// verdict is a genuine reject.
+func (e offerVectorEmitter) emit(
+	t *testing.T, name string, offer *forav1.Offer, tamper func(*forav1.Offer),
+) offerVerifyVector {
+	t.Helper()
+	offer.Exchange = offerVectorExchange
+	sig, err := SignOffer(e.priv, offer)
+	if errors.Is(err, ErrOfferTermPriced) {
+		// SignOffer refuses a priced term, so a vector that carries one is
+		// signed over the same canonical bytes directly: the signature is
+		// genuine, and the verdict must come from the term check alone.
+		payload, cerr := CanonicalOfferBytes(offer)
+		if cerr != nil {
+			t.Fatalf("%s: canonical offer: %v", name, cerr)
+		}
+		sig, err = hex.EncodeToString(ed25519.Sign(e.priv, payload)), nil
+	}
+	if err != nil {
+		t.Fatalf("%s: sign offer: %v", name, err)
+	}
+	offer.Signature = sig
+	offer.SignatureAlgorithm = OfferSignatureAlgorithm
+	if tamper != nil {
+		tamper(offer)
+	}
+	verifyErr := VerifyOffer(offer, offer.GetSignature(), e.pub)
+	// Freshness is fail-closed and mirrors core.Verifier.expired: a missing
+	// expires_at is expired (not eternal); a present bound is inclusive at now.
+	expired := offer.GetExpiresAt() == nil || offer.GetExpiresAt().AsTime().Before(time.Unix(offerVectorNow, 0))
+	// The offer's term carries no pricing, and an estimate a metered offer
+	// states is positive (core.Verifier's last two checks).
+	termErr := CheckOfferTermsUnpriced(offer)
+	estimateErr := CheckMeteredEstimate(offer)
+	return offerVerifyVector{
+		Name:              name,
+		Exchange:          offerVectorExchange,
+		ExchangePubB64URL: b64urlNoPad(e.pub),
+		OfferJSON:         offerCanonicalProtoJSON(t, offer),
+		NowUnix:           offerVectorNow,
+		ExpectedVerified:  verifyErr == nil && !expired && termErr == nil && estimateErr == nil,
+		ExchangeSeedHex:   hex.EncodeToString(e.seed),
+	}
+}
+
 // buildOfferVerifyVectors signs a MATRIX of offers with the REAL Go SignOffer and
 // records, for each, the canonical proto-JSON, the exchange offer-signing pubkey,
 // and the verdict the real VerifyOffer + expiry gate reaches. The matrix exercises
@@ -75,62 +135,29 @@ func offerCanonicalProtoJSON(t *testing.T, offer *forav1.Offer) json.RawMessage 
 // a tamper negative.
 func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {
 	t.Helper()
-	const (
-		exchange = vectorio.CorpusExchangeHost
-		nowUnix  = int64(1_700_000_100)
-		expUnix  = int64(1_700_000_900) // after now → not expired
+	seed := fixedSeed(0x66)
+	priv, pub := harness.KeyFromSeedBytes(seed).Pair()
+	e := offerVectorEmitter{seed: seed, priv: priv, pub: pub}
+	return slices.Concat(
+		signedOfferVectors(t, e),
+		freshnessOfferVectors(t, e),
+		meteredOfferVectors(t, e),
+		pricedTermOfferVectors(t, e),
+		missingExpiryOfferVectors(t, e),
 	)
-	exSeed := fixedSeed(0x66)
-	exPriv, exPub := harness.KeyFromSeedBytes(exSeed).Pair()
-	pubB64URL := b64urlNoPad(exPub)
+}
 
-	// signVerdict signs offer in place and records the verdict the real verifier
-	// reaches (against the pinned clock). tamper mutates the offer AFTER signing so
-	// the recorded verdict is a genuine reject.
-	emit := func(name string, offer *forav1.Offer, tamper func(*forav1.Offer)) offerVerifyVector {
-		offer.Exchange = exchange
-		sig, err := SignOffer(exPriv, offer)
-		if errors.Is(err, ErrOfferTermPriced) {
-			// SignOffer refuses a priced term, so a vector that carries one is
-			// signed over the same canonical bytes directly: the signature is
-			// genuine, and the verdict must come from the term check alone.
-			payload, cerr := CanonicalOfferBytes(offer)
-			if cerr != nil {
-				t.Fatalf("%s: canonical offer: %v", name, cerr)
-			}
-			sig, err = hex.EncodeToString(ed25519.Sign(exPriv, payload)), nil
-		}
-		if err != nil {
-			t.Fatalf("%s: sign offer: %v", name, err)
-		}
-		offer.Signature = sig
-		offer.SignatureAlgorithm = OfferSignatureAlgorithm
-		if tamper != nil {
-			tamper(offer)
-		}
-		verifyErr := VerifyOffer(offer, offer.GetSignature(), exPub)
-		// Freshness is fail-closed and mirrors core.Verifier.expired: a missing
-		// expires_at is expired (not eternal); a present bound is inclusive at now.
-		expired := offer.GetExpiresAt() == nil || offer.GetExpiresAt().AsTime().Before(time.Unix(nowUnix, 0))
-		// The offer's term carries no pricing, and an estimate a metered offer
-		// states is positive (core.Verifier's last two checks).
-		termErr := CheckOfferTermsUnpriced(offer)
-		estimateErr := CheckMeteredEstimate(offer)
-		return offerVerifyVector{
-			Name:              name,
-			Exchange:          exchange,
-			ExchangePubB64URL: pubB64URL,
-			OfferJSON:         offerCanonicalProtoJSON(t, offer),
-			NowUnix:           nowUnix,
-			ExpectedVerified:  verifyErr == nil && !expired && termErr == nil && estimateErr == nil,
-			ExchangeSeedHex:   hex.EncodeToString(exSeed),
-		}
-	}
+// futureExpiry is the expires_at of an offer that has not expired. A conformant offer
+// is always minted now+TTL, so every positive (verified) fixture carries one; the
+// freshness dimension has vectors of its own.
+func futureExpiry() *timestamppb.Timestamp {
+	return timestamppb.New(time.Unix(offerVectorExpiry, 0).UTC())
+}
 
-	// A conformant offer is always minted now+TTL, so every positive (verified)
-	// fixture carries a future expires_at; the freshness dimension is exercised
-	// by the dedicated vectors appended below.
-	future := timestamppb.New(time.Unix(expUnix, 0).UTC())
+// signedOfferVectors exercise the canonical encoding and the signature itself.
+func signedOfferVectors(t *testing.T, e offerVectorEmitter) []offerVerifyVector {
+	t.Helper()
+	future := futureExpiry()
 
 	minimal := &forav1.Offer{OfferId: "offer-minimal", ExpiresAt: future}
 
@@ -147,7 +174,7 @@ func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {
 
 	twoTimestamps := &forav1.Offer{
 		OfferId:   "offer-two-ts",
-		ExpiresAt: timestamppb.New(time.Unix(expUnix, 0).UTC()),
+		ExpiresAt: timestamppb.New(time.Unix(offerVectorExpiry, 0).UTC()),
 		DataAsOf:  timestamppb.New(time.Unix(1_699_990_000, 0).UTC()),
 	}
 
@@ -173,44 +200,57 @@ func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {
 	}
 
 	return []offerVerifyVector{
-		emit("minimal", minimal, nil),
-		emit("struct_ext_multi_key", structExtOffer, nil),
-		emit("two_timestamps", twoTimestamps, nil),
-		emit("repeated_terms_enum", repeated, nil),
+		e.emit(t, "minimal", minimal, nil),
+		e.emit(t, "struct_ext_multi_key", structExtOffer, nil),
+		e.emit(t, "two_timestamps", twoTimestamps, nil),
+		e.emit(t, "repeated_terms_enum", repeated, nil),
 		// tamper_negative: sign a clean offer, then bump the price. The stored
 		// signature no longer matches the (tampered) offer_json, so the port rejects.
-		emit("tamper_negative", &forav1.Offer{
+		e.emit(t, "tamper_negative", &forav1.Offer{
 			OfferId:   "offer-tamper",
 			ExpiresAt: future,
 			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FLAT, Rate: "1.00", Currency: "USD"},
 		}, func(o *forav1.Offer) {
 			o.Pricing.Rate = "999.00" // mutate AFTER signing → signature invalid
 		}),
+	}
+}
 
+// freshnessOfferVectors lock the fail-closed expiry verdict against the injected clock.
+func freshnessOfferVectors(t *testing.T, e offerVectorEmitter) []offerVerifyVector {
+	t.Helper()
+	return []offerVerifyVector{
 		// --- Freshness dimension: every port must agree token-for-token on
 		// the expires_at verdict against the injected clock. These lock the
 		// fail-closed contract so a port cannot silently regress to fail-open. ---
 
 		// fresh_at_now_inclusive: expires_at == now. Inclusive boundary → verified.
-		emit("fresh_at_now_inclusive", &forav1.Offer{
+		e.emit(t, "fresh_at_now_inclusive", &forav1.Offer{
 			OfferId:   "offer-fresh-now",
-			ExpiresAt: timestamppb.New(time.Unix(nowUnix, 0).UTC()),
+			ExpiresAt: timestamppb.New(time.Unix(offerVectorNow, 0).UTC()),
 		}, nil),
 
 		// expired_past: valid signature, expires_at strictly before now → rejected
 		// on freshness (not signature).
-		emit("expired_past", &forav1.Offer{
+		e.emit(t, "expired_past", &forav1.Offer{
 			OfferId:   "offer-expired",
-			ExpiresAt: timestamppb.New(time.Unix(nowUnix-100, 0).UTC()),
+			ExpiresAt: timestamppb.New(time.Unix(offerVectorNow-100, 0).UTC()),
 		}, nil),
+	}
+}
 
+// meteredOfferVectors cover the estimate a metered offer may state.
+func meteredOfferVectors(t *testing.T, e offerVectorEmitter) []offerVerifyVector {
+	t.Helper()
+	future := futureExpiry()
+	return []offerVerifyVector{
 		// --- Metered estimate dimension: a PER_UNIT offer may state an
 		// estimated_quantity on its own pricing or none. One it states is
 		// positive, or every port rejects the offer even though its signature
 		// and expiry are good. ---
 
 		// metered_with_estimate: the metered shape with an estimate.
-		emit("metered_with_estimate", &forav1.Offer{
+		e.emit(t, "metered_with_estimate", &forav1.Offer{
 			OfferId:   "offer-metered",
 			ExpiresAt: future,
 			Pricing:   meteredVectorPricing(proto.Int32(2500)),
@@ -218,13 +258,13 @@ func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {
 		}, nil),
 		// metered_without_estimate: no estimate at all. The estimate is
 		// optional, and the purchase charges one unit → verified.
-		emit("metered_without_estimate", &forav1.Offer{
+		e.emit(t, "metered_without_estimate", &forav1.Offer{
 			OfferId:   "offer-metered-no-estimate",
 			ExpiresAt: future,
 			Pricing:   meteredVectorPricing(nil),
 		}, nil),
 		// metered_zero_estimate: a stated estimate of zero is not positive → rejected.
-		emit("metered_zero_estimate", &forav1.Offer{
+		e.emit(t, "metered_zero_estimate", &forav1.Offer{
 			OfferId:   "offer-metered-zero-estimate",
 			ExpiresAt: future,
 			Pricing:   meteredVectorPricing(proto.Int32(0)),
@@ -232,7 +272,7 @@ func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {
 		// metered_term_estimate_only: the term is PER_UNIT and carries an estimate,
 		// the offer's own pricing does not. An offer's term carries no pricing, so
 		// the priced term alone rejects it, whatever its estimate → rejected.
-		emit("metered_term_estimate_only", &forav1.Offer{
+		e.emit(t, "metered_term_estimate_only", &forav1.Offer{
 			OfferId:   "offer-metered-term-only",
 			ExpiresAt: future,
 			Terms: []*forav1.LicenseTerm{
@@ -242,14 +282,21 @@ func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {
 				},
 			},
 		}, nil),
+	}
+}
 
+// pricedTermOfferVectors cover the one place an offer states its price.
+func pricedTermOfferVectors(t *testing.T, e offerVectorEmitter) []offerVerifyVector {
+	t.Helper()
+	future := futureExpiry()
+	return []offerVerifyVector{
 		// --- One price dimension: an offer states its price once, in
 		// Offer.pricing, and its term carries none. Every port rejects a priced
 		// term even when its signature and expiry are good. ---
 
 		// term_priced_same_as_offer: the term repeats the offer's own FLAT price
 		// exactly → still rejected; agreement does not make a second copy valid.
-		emit("term_priced_same_as_offer", &forav1.Offer{
+		e.emit(t, "term_priced_same_as_offer", &forav1.Offer{
 			OfferId:   "offer-term-priced",
 			ExpiresAt: future,
 			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FLAT, Rate: "1.00", Currency: "USD"},
@@ -266,23 +313,29 @@ func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {
 		}, nil),
 		// term_unpriced_flat: the conformant shape, a FLAT offer selling a term
 		// with no pricing → verified.
-		emit("term_unpriced_flat", &forav1.Offer{
+		e.emit(t, "term_unpriced_flat", &forav1.Offer{
 			OfferId:   "offer-term-unpriced",
 			ExpiresAt: future,
 			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FLAT, Rate: "1.00", Currency: "USD"},
 			Terms:     []*forav1.LicenseTerm{{Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED}},
 		}, nil),
 		// flat_without_estimate: a non-metered offer needs no estimate → verified.
-		emit("flat_without_estimate", &forav1.Offer{
+		e.emit(t, "flat_without_estimate", &forav1.Offer{
 			OfferId:   "offer-flat",
 			ExpiresAt: future,
 			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FLAT, Rate: "1.00", Currency: "USD"},
 		}, nil),
+	}
+}
 
+// missingExpiryOfferVectors is the offer with no bound at all.
+func missingExpiryOfferVectors(t *testing.T, e offerVectorEmitter) []offerVerifyVector {
+	t.Helper()
+	return []offerVerifyVector{
 		// missing_expires_at: valid signature, NO expires_at. Fail-closed → rejected.
 		// This is the fail-open hole the freshness rows close: a port that returns "fresh"
 		// on a missing bound admits an unbounded bearer offer and breaks here.
-		emit("missing_expires_at", &forav1.Offer{
+		e.emit(t, "missing_expires_at", &forav1.Offer{
 			OfferId: "offer-no-expiry",
 		}, nil),
 	}

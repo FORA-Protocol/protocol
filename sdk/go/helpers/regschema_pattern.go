@@ -127,112 +127,150 @@ func isRangeHyphenAt(p string, i int) bool {
 // outside one. Over-refusing costs an author a rewrite; under-refusing costs the SDKs
 // the agreement they exist to provide.
 func IsSafeSchemaPattern(p string) bool {
-	inClass := false // inside a [...] bracket expression
-	for i := 0; i < len(p); i++ {
-		switch p[i] {
-		case '\\':
-			if i+1 >= len(p) {
-				// A trailing backslash is not a pattern any engine compiles.
-				return false
-			}
-			if n := hexEscapeLen(p[i:]); n > 0 {
-				i += n - 1 // the whole \xHH is consumed, never re-read as syntax
-				continue
-			}
-			if !portableEscapes[p[i+1]] && !portableSyntaxEscapes[p[i+1]] {
-				return false
-			}
-			// A range whose endpoint is a shorthand CLASS rather than a character —
-			// "[\w-x]". RE2 reads it as a range and compiles; Python and ECMA-262 under
-			// the `u` flag both refuse it outright. The escape itself is portable, so
-			// only the adjacency is refused, and only when the "-" is a range operator
-			// rather than the literal hyphen a class may end with.
-			if inClass && shorthandClassEscapes[p[i+1]] && isRangeHyphenAt(p, i+2) {
-				return false
-			}
-			i++ // the escaped character is consumed, never re-read as syntax
-		case '-':
-			// The mirror of the case above: "[a-\w]".
-			if inClass && isRangeHyphenAt(p, i) && i+2 < len(p) && p[i+1] == '\\' && shorthandClassEscapes[p[i+2]] {
-				return false
-			}
-		case '[':
-			if inClass {
-				// A literal '[' inside a class — EXCEPT when it opens a POSIX name.
-				// "[:alpha:]" is a character class to RE2 and the literal characters
-				// ":alph" to JavaScript: both compile, and they then match different
-				// strings. Checking only at the start of the class (the earlier rule)
-				// missed every position but the first, which is where a pattern like
-				// "^[a[:alpha:]]+$" slipped through and produced three different
-				// answers from the three SDKs.
-				if strings.HasPrefix(p[i:], "[:") {
-					return false
-				}
-				continue
-			}
-			inClass = true
-			// A ']' immediately after the opening bracket (or after a leading '^') is
-			// a literal in POSIX and an empty class in ECMA — engines disagree about
-			// whether that even compiles, so the whole shape is refused.
-			rest := p[i+1:]
-			rest = strings.TrimPrefix(rest, "^")
-			if strings.HasPrefix(rest, "]") || rest == "" {
-				return false
-			}
-			if strings.HasPrefix(p[i:], "[[:") {
-				return false
-			}
-		case ']':
-			if !inClass {
-				// An unmatched ']' is a literal to RE2 and a syntax error to ajv.
-				return false
-			}
-			inClass = false
-		case '(':
-			if inClass {
-				continue // a literal paren
-			}
-			if i+1 >= len(p) || p[i+1] != '?' {
-				continue // a plain capturing group
-			}
-			// Everything spelled "(?..." is refused except the non-capturing group,
-			// which is the only one all three engines write the same way. That covers
-			// lookaround "(?=" "(?!" "(?<=" "(?<!", the atomic group "(?>", inline
-			// flags "(?i)", and the named group whose spelling differs ("(?<n>" in
-			// ECMA, "(?P<n>" in Go).
-			if i+2 >= len(p) || p[i+2] != ':' {
-				return false
-			}
-			i += 2
-		case '{':
-			if inClass {
-				continue
-			}
-			// A quantifier whose bound is absent or enormous parts the engines: ajv
-			// reads a bare "{" as a literal where RE2 errors, and RE2 caps a repeat
-			// count that the other two expand.
-			n := quantifierLen(p[i:])
-			if n == 0 {
-				return false
-			}
-			i += n - 1 // consume through the closing brace
-		case '}':
-			if inClass {
-				continue // a literal brace inside a class
-			}
-			// Every well-formed quantifier was stepped over above, so a "}" reached
-			// here closes nothing. RE2 and Python read it as a literal and ECMA-262
-			// under the `u` flag refuses it outright — the same split the unmatched
-			// "]" rule above exists for, so it gets the same answer. A literal brace
-			// is written "\}", which the alphabet admits.
+	s := patternScan{p: p}
+	for ; s.i < len(p); s.i++ {
+		if !s.step() {
 			return false
 		}
 	}
 	// An unclosed class is a literal '[' to RE2 and a syntax error to ajv.
-	if inClass {
+	return !s.inClass && !hasNestedQuantifier(p)
+}
+
+// patternScan is the position of IsSafeSchemaPattern's pass over one pattern. Each
+// method judges the construct that starts at i, leaves i on the construct's last
+// byte, and reports whether every engine reads it the same way.
+type patternScan struct {
+	p       string
+	i       int
+	inClass bool // inside a [...] bracket expression
+}
+
+func (s *patternScan) step() bool {
+	switch {
+	case s.p[s.i] == '\\':
+		return s.escape()
+	case s.inClass:
+		return s.insideClass()
+	default:
+		return s.outsideClass()
+	}
+}
+
+// escape judges the backslash sequence at i, inside a class or outside one.
+func (s *patternScan) escape() bool {
+	if s.i+1 >= len(s.p) {
+		// A trailing backslash is not a pattern any engine compiles.
 		return false
 	}
-	return !hasNestedQuantifier(p)
+	if n := hexEscapeLen(s.p[s.i:]); n > 0 {
+		s.i += n - 1 // the whole \xHH is consumed, never re-read as syntax
+		return true
+	}
+	c := s.p[s.i+1]
+	if !portableEscapes[c] && !portableSyntaxEscapes[c] {
+		return false
+	}
+	// A range whose endpoint is a shorthand CLASS rather than a character —
+	// "[\w-x]". RE2 reads it as a range and compiles; Python and ECMA-262 under
+	// the `u` flag both refuse it outright. The escape itself is portable, so
+	// only the adjacency is refused, and only when the "-" is a range operator
+	// rather than the literal hyphen a class may end with.
+	if s.inClass && shorthandClassEscapes[c] && isRangeHyphenAt(s.p, s.i+2) {
+		return false
+	}
+	s.i++ // the escaped character is consumed, never re-read as syntax
+	return true
+}
+
+// insideClass judges an unescaped byte of a bracket expression. Parentheses and
+// braces are literals here.
+func (s *patternScan) insideClass() bool {
+	switch s.p[s.i] {
+	case '-':
+		return !s.rangeIntoShorthandClass()
+	case '[':
+		// A literal '[' inside a class — EXCEPT when it opens a POSIX name.
+		// "[:alpha:]" is a character class to RE2 and the literal characters
+		// ":alph" to JavaScript: both compile, and they then match different
+		// strings. Checking only at the start of the class (the earlier rule)
+		// missed every position but the first, which is where a pattern like
+		// "^[a[:alpha:]]+$" slipped through and produced three different
+		// answers from the three SDKs.
+		return !strings.HasPrefix(s.p[s.i:], "[:")
+	case ']':
+		s.inClass = false
+	}
+	return true
+}
+
+// rangeIntoShorthandClass is the mirror of the case in escape: "[a-\w]".
+func (s *patternScan) rangeIntoShorthandClass() bool {
+	p, i := s.p, s.i
+	return isRangeHyphenAt(p, i) && i+2 < len(p) && p[i+1] == '\\' && shorthandClassEscapes[p[i+2]]
+}
+
+// outsideClass judges an unescaped byte outside every bracket expression.
+func (s *patternScan) outsideClass() bool {
+	switch s.p[s.i] {
+	case '[':
+		return s.openClass()
+	case ']':
+		// An unmatched ']' is a literal to RE2 and a syntax error to ajv.
+		return false
+	case '(':
+		return s.openGroup()
+	case '{':
+		return s.repeat()
+	case '}':
+		// Every well-formed quantifier is stepped over by repeat, so a "}" reached
+		// here closes nothing. RE2 and Python read it as a literal and ECMA-262
+		// under the `u` flag refuses it outright — the same split the unmatched
+		// "]" rule above exists for, so it gets the same answer. A literal brace
+		// is written "\}", which the alphabet admits.
+		return false
+	}
+	return true
+}
+
+func (s *patternScan) openClass() bool {
+	s.inClass = true
+	// A ']' immediately after the opening bracket (or after a leading '^') is
+	// a literal in POSIX and an empty class in ECMA — engines disagree about
+	// whether that even compiles, so the whole shape is refused.
+	rest := strings.TrimPrefix(s.p[s.i+1:], "^")
+	if strings.HasPrefix(rest, "]") || rest == "" {
+		return false
+	}
+	return !strings.HasPrefix(s.p[s.i:], "[[:")
+}
+
+func (s *patternScan) openGroup() bool {
+	if s.i+1 >= len(s.p) || s.p[s.i+1] != '?' {
+		return true // a plain capturing group
+	}
+	// Everything spelled "(?..." is refused except the non-capturing group,
+	// which is the only one all three engines write the same way. That covers
+	// lookaround "(?=" "(?!" "(?<=" "(?<!", the atomic group "(?>", inline
+	// flags "(?i)", and the named group whose spelling differs ("(?<n>" in
+	// ECMA, "(?P<n>" in Go).
+	if s.i+2 >= len(s.p) || s.p[s.i+2] != ':' {
+		return false
+	}
+	s.i += 2
+	return true
+}
+
+// repeat judges a counted repeat. A quantifier whose bound is absent or enormous
+// parts the engines: ajv reads a bare "{" as a literal where RE2 errors, and RE2
+// caps a repeat count that the other two expand.
+func (s *patternScan) repeat() bool {
+	n := quantifierLen(s.p[s.i:])
+	if n == 0 {
+		return false
+	}
+	s.i += n - 1 // consume through the closing brace
+	return true
 }
 
 // hasNestedQuantifier reports whether the pattern quantifies a group whose body can
@@ -259,28 +297,29 @@ func hasNestedQuantifier(p string) bool {
 		case '\\':
 			i++
 		case '[':
-			if !inClass {
-				inClass = true
-			}
+			inClass = true
 		case ']':
 			inClass = false
 		case '(':
-			if inClass {
-				continue
-			}
-			body, after, ok := groupBody(p, i)
-			if !ok {
-				continue
-			}
-			// A non-capturing group's "?:" is syntax, not content — reading it as
-			// content would flag every "(?:...)+" as nested.
-			body = strings.TrimPrefix(body, "?:")
-			if isQuantifier(p, after) && strings.ContainsAny(stripEscapes(body), "*+?{|") {
+			if !inClass && quantifiesRepeatingGroup(p, i) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// quantifiesRepeatingGroup reports whether the group opening at open is quantified
+// and has a body that can repeat or branch.
+func quantifiesRepeatingGroup(p string, open int) bool {
+	body, after, ok := groupBody(p, open)
+	if !ok {
+		return false
+	}
+	// A non-capturing group's "?:" is syntax, not content — reading it as
+	// content would flag every "(?:...)+" as nested.
+	body = strings.TrimPrefix(body, "?:")
+	return isQuantifier(p, after) && strings.ContainsAny(stripEscapes(body), "*+?{|")
 }
 
 // groupBody returns the text between the parenthesis at open and its match, plus the

@@ -17,3 +17,9 @@ it breaks under a `### Breaking` heading in its section below.
 [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rule.
 
 ## Unreleased
+
+### Breaking
+
+- `sign_directory_response` takes the signature window as one `DirectoryResponseWindow`,
+  in place of the `created` and `expires` arguments: pass
+  `DirectoryResponseWindow(created, expires)`.

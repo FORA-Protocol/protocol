@@ -1,10 +1,27 @@
 package helpers
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
 )
+
+// registrationShapeSchema is the registration schema most validate cases are checked
+// against.
+const registrationShapeSchema = `{"type":"object","required":["legal_name","vat_id"],` +
+	`"properties":{"legal_name":{"type":"string","minLength":1},` +
+	`"vat_id":{"type":"string","pattern":"^[A-Z]{2}[0-9]+$"},` +
+	`"address":{"type":"object","required":["postal_code"],` +
+	`"properties":{"postal_code":{"type":"string","minLength":4}}}}}`
+
+type regValidateCase struct {
+	name         string
+	schema       string
+	data         map[string]any
+	wantPaths    []string
+	wantKeywords []string
+}
 
 // buildRegSchemaValidateVectors enumerates what a refusal has to SAY. The pointer
 // shape is the contract's (RFC 6901, relative to registration_data, empty for the
@@ -13,43 +30,58 @@ import (
 func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 	t.Helper()
 
-	const basic = `{"type":"object","required":["legal_name","vat_id"],` +
-		`"properties":{"legal_name":{"type":"string","minLength":1},` +
-		`"vat_id":{"type":"string","pattern":"^[A-Z]{2}[0-9]+$"},` +
-		`"address":{"type":"object","required":["postal_code"],` +
-		`"properties":{"postal_code":{"type":"string","minLength":4}}}}}`
+	cases := slices.Concat(
+		memberValidateCases(),
+		patternPropertiesValidateCases(),
+		compositeValidateCases(),
+		pointerAndAnnotationValidateCases(),
+	)
 
-	cases := []struct {
-		name         string
-		schema       string
-		data         map[string]any
-		wantPaths    []string
-		wantKeywords []string
-	}{
+	out := make([]validateVector, 0, len(cases)+1)
+	for _, c := range cases {
+		sch, v := CompileRegistrationSchema([]byte(c.schema))
+		if v != SchemaAccepted {
+			t.Fatalf("validate vector %s: its schema does not compile (%s)", c.name, v)
+		}
+		paths, keywords := oracleViolations(sch, c.data)
+		assertStringsEqual(t, c.name, "paths", paths, c.wantPaths)
+		assertStringsEqual(t, c.name, "keywords", keywords, c.wantKeywords)
+		out = append(out, validateVector{
+			Name: c.name, Schema: c.schema, Data: c.data,
+			Paths: paths, Keywords: keywords,
+		})
+	}
+	out = append(out, buildTruncationVector(t), buildAstralPointerVector(t))
+	return out
+}
+
+// memberValidateCases are failures of one member or of the whole object.
+func memberValidateCases() []regValidateCase {
+	return []regValidateCase{
 		{
 			name:   "a_conforming_payload",
-			schema: basic,
+			schema: registrationShapeSchema,
 			data:   map[string]any{"legal_name": "Thistlecomb GmbH", "vat_id": "DE12345"},
 		},
 		{
 			// A missing member is reported at the OBJECT that requires it, not at the
 			// member that is not there — there is no pointer to something absent.
 			name:         "a_missing_required_member",
-			schema:       basic,
+			schema:       registrationShapeSchema,
 			data:         map[string]any{"legal_name": "Thistlecomb GmbH"},
 			wantPaths:    []string{""},
 			wantKeywords: []string{"required"},
 		},
 		{
 			name:         "a_member_of_the_wrong_type",
-			schema:       basic,
+			schema:       registrationShapeSchema,
 			data:         map[string]any{"legal_name": "Thistlecomb GmbH", "vat_id": 42.0},
 			wantPaths:    []string{"/vat_id"},
 			wantKeywords: []string{"type"},
 		},
 		{
 			name:         "a_member_failing_its_pattern",
-			schema:       basic,
+			schema:       registrationShapeSchema,
 			data:         map[string]any{"legal_name": "Thistlecomb GmbH", "vat_id": "not-a-vat"},
 			wantPaths:    []string{"/vat_id"},
 			wantKeywords: []string{"pattern"},
@@ -57,7 +89,7 @@ func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 		{
 			// The nested pointer the field comment gives as its own example.
 			name:   "a_nested_member",
-			schema: basic,
+			schema: registrationShapeSchema,
 			data: map[string]any{
 				"legal_name": "Thistlecomb GmbH",
 				"vat_id":     "DE12345",
@@ -68,7 +100,7 @@ func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 		},
 		{
 			name:         "a_nested_missing_member",
-			schema:       basic,
+			schema:       registrationShapeSchema,
 			data:         map[string]any{"legal_name": "Thistlecomb GmbH", "vat_id": "DE12345", "address": map[string]any{}},
 			wantPaths:    []string{"/address"},
 			wantKeywords: []string{"required"},
@@ -77,7 +109,7 @@ func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 			// Two failures at once, which is what pins the ORDER: sorted by pointer,
 			// so /legal_name precedes /vat_id no matter which the validator saw first.
 			name:         "two_members_failing_at_once",
-			schema:       basic,
+			schema:       registrationShapeSchema,
 			data:         map[string]any{"legal_name": "", "vat_id": "nope"},
 			wantPaths:    []string{"/legal_name", "/vat_id"},
 			wantKeywords: []string{"minLength", "pattern"},
@@ -90,6 +122,12 @@ func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 			wantPaths:    []string{""},
 			wantKeywords: []string{"minProperties"},
 		},
+	}
+}
+
+// patternPropertiesValidateCases pin the patternProperties route.
+func patternPropertiesValidateCases() []regValidateCase {
+	return []regValidateCase{
 		{
 			// patternProperties states its regexes as KEYS, so a port that corrects
 			// matching by overriding the `pattern` KEYWORD does not reach them. The
@@ -121,6 +159,12 @@ func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 			wantPaths:    []string{"/123"},
 			wantKeywords: []string{"type"},
 		},
+	}
+}
+
+// compositeValidateCases are failures of composite keywords.
+func compositeValidateCases() []regValidateCase {
+	return []regValidateCase{
 		{
 			// Every branch of the composite is a $ref. A leaf filter keyed on schema
 			// path nesting does not recognise the hop — the leaf reports under $defs,
@@ -155,6 +199,13 @@ func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 			wantPaths:    []string{"", ""},
 			wantKeywords: []string{"minProperties", "required"},
 		},
+	}
+}
+
+// pointerAndAnnotationValidateCases cover pointer escaping, annotations and the empty
+// payload.
+func pointerAndAnnotationValidateCases() []regValidateCase {
+	return []regValidateCase{
 		{
 			name:         "an_unknown_member_where_none_are_allowed",
 			schema:       `{"type":"object","properties":{"vat_id":{"type":"string"}},"additionalProperties":false}`,
@@ -185,29 +236,12 @@ func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 			// An empty payload against a schema demanding members: the check runs
 			// rather than short-circuiting into "nothing to validate".
 			name:         "an_empty_payload",
-			schema:       basic,
+			schema:       registrationShapeSchema,
 			data:         map[string]any{},
 			wantPaths:    []string{""},
 			wantKeywords: []string{"required"},
 		},
 	}
-
-	out := make([]validateVector, 0, len(cases)+1)
-	for _, c := range cases {
-		sch, v := CompileRegistrationSchema([]byte(c.schema))
-		if v != SchemaAccepted {
-			t.Fatalf("validate vector %s: its schema does not compile (%s)", c.name, v)
-		}
-		paths, keywords := oracleViolations(sch, c.data)
-		assertStringsEqual(t, c.name, "paths", paths, c.wantPaths)
-		assertStringsEqual(t, c.name, "keywords", keywords, c.wantKeywords)
-		out = append(out, validateVector{
-			Name: c.name, Schema: c.schema, Data: c.data,
-			Paths: paths, Keywords: keywords,
-		})
-	}
-	out = append(out, buildTruncationVector(t), buildAstralPointerVector(t))
-	return out
 }
 
 // buildTruncationVector states the cap on the failure list itself. It is built

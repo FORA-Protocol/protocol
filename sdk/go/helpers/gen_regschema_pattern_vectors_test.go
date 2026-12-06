@@ -2,9 +2,16 @@ package helpers
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"testing"
 )
+
+type patternCase struct {
+	name    string
+	pattern string
+	want    bool
+}
 
 // buildRegSchemaPatternVectors enumerates the pattern alphabet on its own. Both
 // directions of the cross-engine gap are represented: constructs RE2 refuses and
@@ -13,11 +20,40 @@ import (
 // engines simply match different strings.
 func buildRegSchemaPatternVectors(t *testing.T) []patternVector {
 	t.Helper()
-	cases := []struct {
-		name    string
-		pattern string
-		want    bool
-	}{
+	cases := slices.Concat(
+		sharedAlphabetPatternCases(),
+		foreignConstructPatternCases(),
+		allowlistPatternCases(),
+		nestedQuantifierPatternCases(),
+		repeatAndBracketPatternCases(),
+	)
+
+	out := make([]patternVector, 0, len(cases))
+	for _, c := range cases {
+		got := IsSafeSchemaPattern(c.pattern)
+		if got != c.want {
+			t.Fatalf("pattern vector %s: oracle safe=%v, intended=%v for %q", c.name, got, c.want, c.pattern)
+		}
+		// Self-consistency: a pattern this rule ADMITS must be one Go can actually
+		// compile, or the alphabet promises an agreement the Go SDK cannot keep.
+		if got {
+			if _, err := regexp.Compile(c.pattern); err != nil {
+				t.Fatalf(
+					"pattern vector %s: the alphabet admits %q, which Go refuses to compile: %v",
+					c.name,
+					c.pattern,
+					err,
+				)
+			}
+		}
+		out = append(out, patternVector{Name: c.name, Pattern: c.pattern, Safe: got})
+	}
+	return out
+}
+
+// sharedAlphabetPatternCases are the alphabet all three engines share, and its edges.
+func sharedAlphabetPatternCases() []patternCase {
+	return []patternCase{
 		// Accepted — the alphabet all three engines share.
 		{"empty", "", true},
 		{"literal", "abc", true},
@@ -49,7 +85,12 @@ func buildRegSchemaPatternVectors(t *testing.T) []patternVector {
 		// class in ECMA, and the engines disagree about whether the whole thing even
 		// compiles — so the shape is refused rather than left to them.
 		{"class_opening_with_a_bracket", `^[][]$`, false},
+	}
+}
 
+// foreignConstructPatternCases are constructs some engines refuse or read differently.
+func foreignConstructPatternCases() []patternCase {
+	return []patternCase{
 		// Refused — legal ECMA-262, no RE2 equivalent.
 		{"lookahead", "^(?=.*x).+$", false},
 		{"negative_lookahead", "^(?!x).*$", false},
@@ -71,7 +112,12 @@ func buildRegSchemaPatternVectors(t *testing.T) []patternVector {
 		{"absolute_end_anchor", `abc\Z`, false},
 		{"literal_span", `\Qa.b\E`, false},
 		{"posix_class", "^[[:alpha:]]+$", false},
+	}
+}
 
+// allowlistPatternCases are escapes the allowlist refuses, and the \x shape it admits.
+func allowlistPatternCases() []patternCase {
+	return []patternCase{
 		// Refused by the ALLOWLIST rather than by a named exclusion. Each of these was
 		// admitted while the rule enumerated the divergent escapes instead of the
 		// portable ones, and each was found by trying rather than by reasoning — which
@@ -110,7 +156,12 @@ func buildRegSchemaPatternVectors(t *testing.T) []patternVector {
 		// the engines do NOT agree on.
 		{"null_escape", `\0`, false},
 		{"octal_escape", `\012`, false},
+	}
+}
 
+// nestedQuantifierPatternCases are the catastrophic-backtracking shapes.
+func nestedQuantifierPatternCases() []patternCase {
+	return []patternCase{
 		// Refused — nested quantifiers. Catastrophic backtracking needs neither
 		// lookaround nor backreferences, so the escape list above does not cover it,
 		// and no timer in the backtracking ports could: a regex spin holds CPython's
@@ -123,7 +174,13 @@ func buildRegSchemaPatternVectors(t *testing.T) []patternVector {
 		// The same group WITHOUT the outer quantifier is ordinary and admitted.
 		{"unquantified_group_with_alternation", `^(cat|dog)$`, true},
 		{"quantified_group_with_a_fixed_body", `^(?:ab)+$`, true},
+	}
+}
 
+// repeatAndBracketPatternCases are repeat bounds, braces, bracket expressions and
+// patterns no engine compiles.
+func repeatAndBracketPatternCases() []patternCase {
+	return []patternCase{
 		// Refused — a repeat bound the engines do not share. RE2 refuses a count over
 		// 1000 outright where the other two expand it.
 		{"repeat_at_the_portable_bound", `^a{1000}$`, true},
@@ -156,28 +213,6 @@ func buildRegSchemaPatternVectors(t *testing.T) []patternVector {
 		{"trailing_backslash", `abc\`, false},
 		{"bare_group_prefix", "(?", false},
 	}
-
-	out := make([]patternVector, 0, len(cases))
-	for _, c := range cases {
-		got := IsSafeSchemaPattern(c.pattern)
-		if got != c.want {
-			t.Fatalf("pattern vector %s: oracle safe=%v, intended=%v for %q", c.name, got, c.want, c.pattern)
-		}
-		// Self-consistency: a pattern this rule ADMITS must be one Go can actually
-		// compile, or the alphabet promises an agreement the Go SDK cannot keep.
-		if got {
-			if _, err := regexp.Compile(c.pattern); err != nil {
-				t.Fatalf(
-					"pattern vector %s: the alphabet admits %q, which Go refuses to compile: %v",
-					c.name,
-					c.pattern,
-					err,
-				)
-			}
-		}
-		out = append(out, patternVector{Name: c.name, Pattern: c.pattern, Safe: got})
-	}
-	return out
 }
 
 // portablePatternEscapes renders the admitted escape set as sorted characters, so the

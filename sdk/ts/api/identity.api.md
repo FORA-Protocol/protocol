@@ -41,6 +41,14 @@ export interface DirectoryResponseSigner {
 }
 
 // @public
+export interface DirectoryResponseWindow {
+    // (undocumented)
+    created: number;
+    // (undocumented)
+    expires: number;
+}
+
+// @public
 export function generateKey(): Promise<{
     keyPair: CryptoKeyPair;
     thumbprint: string;
@@ -52,7 +60,7 @@ export type ResponseHeaders = {
 } | Record<string, string | undefined>;
 
 // @public
-export function signDirectoryResponse(authority: string, body: Uint8Array<ArrayBuffer>, signers: readonly DirectoryResponseSigner[], created: number, expires: number): Promise<DirectoryResponseSignature>;
+export function signDirectoryResponse(authority: string, body: Uint8Array<ArrayBuffer>, signers: readonly DirectoryResponseSigner[], window: DirectoryResponseWindow): Promise<DirectoryResponseSignature>;
 
 // @public
 export function signingTransportFor<R>(keyPair: CryptoKeyPair, directory: string, send: OutboundSend<R>): Promise<OutboundSend<R>>;

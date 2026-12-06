@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -66,6 +67,38 @@ const (
 	nonce64D = "wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t_g4eLj5OXm5-jp6uvs7e7v8PHy8_T19vf4-fr7_P3-_w"
 )
 
+// signSpec is one request to sign.
+type signSpec struct {
+	name           string
+	method         string
+	url            string
+	body           []byte
+	authorization  string
+	signatureAgent string
+	// appendOnly signs through AppendSignature rather than SignRequest — the
+	// RELAY path. It binds the same covered set and reaches the same
+	// bindAuthorization, so the emitted set is pinned for the relay leg too.
+	appendOnly bool
+	// nonce is passed as SignOptions.Nonce; empty signs without one.
+	nonce string
+	// seed, keyid and the window default to the fixture values above; the
+	// documentation examples override them.
+	seed             []byte
+	keyid            string
+	created, expires int64
+}
+
+// docSignSpec signs a documentation example with the example's own key and window.
+func docSignSpec(t *testing.T, name string, ex vectorio.DocExample) signSpec {
+	t.Helper()
+	seed := harness.SeedBytes(ex.SeedHex)
+	return signSpec{
+		name: name, method: "POST", url: vectorio.DocTarget, body: []byte(ex.Body),
+		signatureAgent: ex.Origin, nonce: ex.Nonce,
+		seed: seed, keyid: seedThumbprint(t, seed), created: ex.Created, expires: ex.Expires,
+	}
+}
+
 // buildSignRequestVectors signs a fixed set of requests with the REAL Go
 // SignRequest, or AppendSignature for the appendOnly cases, and records the exact
 // bytes it emits. Covered set is exactly @method @target-uri content-digest
@@ -78,41 +111,23 @@ const (
 // (ErrSignatureAgentRequired), so the corpus has no empty Signature-Agent case.
 func buildSignRequestVectors(t *testing.T) []signRequestVector {
 	t.Helper()
-	const (
-		keyid   = "mcp.v1"
-		created = int64(1_700_000_000)
-		expires = int64(1_700_000_300)
-	)
-	seed := fixedSeed(0x55)
+	specs := slices.Concat(plainSignSpecs(), nonceSignSpecs(), []signSpec{
+		// The authentication page's Single-Hop Example. Reproducing it proves the page
+		// and the SDKs describe one wire format.
+		docSignSpec(t, "doc_single_hop_example", vectorio.DocSingleHop),
+		// The page's Multi-Hop Example (Broker): a query the Broker originated and
+		// signed alone.
+		docSignSpec(t, "doc_broker_example", vectorio.DocBroker),
+	})
+	out := make([]signRequestVector, 0, len(specs))
+	for _, s := range specs {
+		out = append(out, signRequestVectorOf(t, s))
+	}
+	return out
+}
 
-	type spec struct {
-		name           string
-		method         string
-		url            string
-		body           []byte
-		authorization  string
-		signatureAgent string
-		// appendOnly signs through AppendSignature rather than SignRequest — the
-		// RELAY path. It binds the same covered set and reaches the same
-		// bindAuthorization, so the emitted set is pinned for the relay leg too.
-		appendOnly bool
-		// nonce is passed as SignOptions.Nonce; empty signs without one.
-		nonce string
-		// seed, keyid and the window default to the fixture values above; the
-		// documentation examples override them.
-		seed             []byte
-		keyid            string
-		created, expires int64
-	}
-	doc := func(name string, ex vectorio.DocExample) spec {
-		seed := harness.SeedBytes(ex.SeedHex)
-		return spec{
-			name: name, method: "POST", url: vectorio.DocTarget, body: []byte(ex.Body),
-			signatureAgent: ex.Origin, nonce: ex.Nonce,
-			seed: seed, keyid: seedThumbprint(t, seed), created: ex.Created, expires: ex.Expires,
-		}
-	}
-	specs := []spec{
+func plainSignSpecs() []signSpec {
+	return []signSpec{
 		{
 			name:           "post_with_authorization",
 			method:         "POST",
@@ -142,6 +157,12 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 			signatureAgent: "https://relay.example",
 			appendOnly:     true,
 		},
+	}
+}
+
+// nonceSignSpecs are the cases carrying a nonce, as the signing transports do.
+func nonceSignSpecs() []signSpec {
+	return []signSpec{
 		{
 			// A fixed 64-byte nonce, as the signing transports emit a random one.
 			// Pins where the nonce sits in the parameter tail.
@@ -172,62 +193,70 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 			appendOnly:     true,
 			nonce:          nonce64C,
 		},
-		// The authentication page's Single-Hop Example. Reproducing it proves the page
-		// and the SDKs describe one wire format.
-		doc("doc_single_hop_example", vectorio.DocSingleHop),
-		// The page's Multi-Hop Example (Broker): a query the Broker originated and
-		// signed alone.
-		doc("doc_broker_example", vectorio.DocBroker),
 	}
+}
 
-	out := make([]signRequestVector, 0, len(specs))
-	for _, s := range specs {
-		sSeed, sKeyID, sCreated, sExpires := seed, keyid, created, expires
-		if s.seed != nil {
-			sSeed, sKeyID, sCreated, sExpires = s.seed, s.keyid, s.created, s.expires
-		}
-		req, err := http.NewRequestWithContext(t.Context(), s.method, s.url, nil)
-		if err != nil {
-			t.Fatalf("%s: new request: %v", s.name, err)
-		}
-		if s.authorization != "" {
-			req.Header.Set("Authorization", s.authorization)
-		}
-		signer, err := NewEd25519SignerFromSeed(sKeyID, sSeed)
-		if err != nil {
-			t.Fatalf("%s: signer: %v", s.name, err)
-		}
-		sign := SignRequest
-		if s.appendOnly {
-			sign = AppendSignature
-		}
-		opts := SignOptions{Created: sCreated, Expires: sExpires, Nonce: s.nonce, SignatureAgent: s.signatureAgent}
-		if err := sign(context.Background(), req, s.body, signer, opts); err != nil {
-			t.Fatalf("%s: sign: %v", s.name, err)
-		}
-		params := sigParams{
-			Label: "sig1", Covered: coveredFor(req, "sig1"), KeyID: sKeyID, Alg: AlgEd25519,
-			Created: sCreated, Expires: sExpires, Nonce: s.nonce, Tag: WBATag,
-		}
-		base, err := buildSignatureBase(req, params)
-		if err != nil {
-			t.Fatalf("%s: build base: %v", s.name, err)
-		}
-		// The request was built bare, so what it carries after signing IS the
-		// signer's contribution.
-		emitted := make(map[string][]string, len(req.Header))
-		for name := range req.Header {
-			emitted[strings.ToLower(name)] = req.Header.Values(name)
-		}
-		out = append(out, signRequestVector{
-			Name: s.name, Method: s.method, URL: s.url, BodyHex: hex.EncodeToString(s.body),
-			Authorization: s.authorization, SignatureAgent: s.signatureAgent, AppendOnly: s.appendOnly,
-			KeyID: sKeyID, Created: sCreated, Expires: sExpires, Nonce: s.nonce,
-			SignerSeedHex: hex.EncodeToString(sSeed), PubkeyB64URL: seedPublicB64(sSeed),
-			ContentDigest: req.Header.Get("Content-Digest"), SignatureBase: base,
-			SignatureInput: req.Header.Get("Signature-Input"), Signature: req.Header.Get("Signature"),
-			EmittedHeaders: emitted,
-		})
+// signRequestVectorOf signs s and records what the signer emitted.
+func signRequestVectorOf(t *testing.T, s signSpec) signRequestVector {
+	t.Helper()
+	req, opts, sSeed, sKeyID := signSpecRequest(t, s)
+	sCreated, sExpires := opts.Created, opts.Expires
+	params := sigParams{
+		Label: "sig1", Covered: coveredFor(req, "sig1"), KeyID: sKeyID, Alg: AlgEd25519,
+		Created: sCreated, Expires: sExpires, Nonce: s.nonce, Tag: WBATag,
 	}
-	return out
+	base, err := buildSignatureBase(req, params)
+	if err != nil {
+		t.Fatalf("%s: build base: %v", s.name, err)
+	}
+	// The request was built bare, so what it carries after signing IS the
+	// signer's contribution.
+	emitted := make(map[string][]string, len(req.Header))
+	for name := range req.Header {
+		emitted[strings.ToLower(name)] = req.Header.Values(name)
+	}
+	return signRequestVector{
+		Name: s.name, Method: s.method, URL: s.url, BodyHex: hex.EncodeToString(s.body),
+		Authorization: s.authorization, SignatureAgent: s.signatureAgent, AppendOnly: s.appendOnly,
+		KeyID: sKeyID, Created: sCreated, Expires: sExpires, Nonce: s.nonce,
+		SignerSeedHex: hex.EncodeToString(sSeed), PubkeyB64URL: seedPublicB64(sSeed),
+		ContentDigest: req.Header.Get("Content-Digest"), SignatureBase: base,
+		SignatureInput: req.Header.Get("Signature-Input"), Signature: req.Header.Get("Signature"),
+		EmittedHeaders: emitted,
+	}
+}
+
+// signSpecRequest builds the request s describes, signs it, and returns it with the
+// options, seed and keyid it was signed with.
+func signSpecRequest(t *testing.T, s signSpec) (*http.Request, SignOptions, []byte, string) {
+	t.Helper()
+	const (
+		keyid   = "mcp.v1"
+		created = int64(1_700_000_000)
+		expires = int64(1_700_000_300)
+	)
+	sSeed, sKeyID, sCreated, sExpires := fixedSeed(0x55), keyid, created, expires
+	if s.seed != nil {
+		sSeed, sKeyID, sCreated, sExpires = s.seed, s.keyid, s.created, s.expires
+	}
+	req, err := http.NewRequestWithContext(t.Context(), s.method, s.url, nil)
+	if err != nil {
+		t.Fatalf("%s: new request: %v", s.name, err)
+	}
+	if s.authorization != "" {
+		req.Header.Set("Authorization", s.authorization)
+	}
+	signer, err := NewEd25519SignerFromSeed(sKeyID, sSeed)
+	if err != nil {
+		t.Fatalf("%s: signer: %v", s.name, err)
+	}
+	sign := SignRequest
+	if s.appendOnly {
+		sign = AppendSignature
+	}
+	opts := SignOptions{Created: sCreated, Expires: sExpires, Nonce: s.nonce, SignatureAgent: s.signatureAgent}
+	if err := sign(context.Background(), req, s.body, signer, opts); err != nil {
+		t.Fatalf("%s: sign: %v", s.name, err)
+	}
+	return req, opts, sSeed, sKeyID
 }

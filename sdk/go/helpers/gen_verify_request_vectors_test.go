@@ -3,10 +3,32 @@ package helpers
 import (
 	"crypto/ed25519"
 	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
+
+// negMember is the Signature-Agent dictionary the hand-signed forms name.
+const negMember = `sig1="` + negAgent + `"`
+
+// negFixture is the key and the one valid request the negative cases are made from.
+type negFixture struct {
+	t    *testing.T
+	seed []byte
+	base negRequest
+}
+
+// vectorFrom builds a vector carrying r's (valid) artifacts; each case then overrides
+// the field it mutates.
+func (f negFixture) vectorFrom(r negRequest, name string, now int64) verifyRequestNegVector {
+	return verifyRequestNegVector{verifyRequestRow: negRow(name, r, seedPublicB64(f.seed), now)}
+}
+
+// vector is vectorFrom over the base request.
+func (f negFixture) vector(name string, now int64) verifyRequestNegVector {
+	return f.vectorFrom(f.base, name, now)
+}
 
 // buildVerifyRequestNegVectors emits the SINGLE-SIG negative-verify corpus the
 // TS/py server-verify suites consume. Each case is a real signature, made by the
@@ -16,110 +38,9 @@ import (
 func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 	t.Helper()
 	seed := fixedSeed(0x77)
-	pubB64 := seedPublicB64(seed)
-	base := signNegBase(t, seed)
-
-	// mkFrom builds a vector template carrying r's (valid) artifacts; each case
-	// then overrides the field it mutates.
-	mkFrom := func(r negRequest, name string, now int64) verifyRequestNegVector {
-		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, now)}
-	}
-	mk := func(name string, now int64) verifyRequestNegVector { return mkFrom(base, name, now) }
-
-	badSig := mk("neg_bad_sig", negFreshNow)
-	badSig.Signature = corruptSignatureLastByte(base.sig)
-
-	// The base request is valid; presented twice the second trips the replay store.
-	replay := mk("neg_replay", negFreshNow)
-	replay.Replay = true
-
-	expired := mk("neg_expired", negStaleNow)
-
-	// The resolver serves a DIFFERENT key (seed 0x78) for the keyid.
-	wrongKey := mk("neg_wrong_key", negFreshNow)
-	wrongKey.ResolverPubkeyB64URL = seedPublicB64(fixedSeed(0x78))
-
-	tampered := mk("neg_tampered_authorization", negFreshNow)
-	tampered.Authorization = base.authorization + "-tampered"
-
-	// The covered Signature-Agent member repointed at another directory after
-	// signing: the signature no longer verifies.
-	repointed := mk("neg_repointed_signature_agent", negFreshNow)
-	repointed.SignatureAgent = `sig1="https://evil.example"`
-
-	// A validly-signed request that ALSO carries X-Entitlement-Token WITHOUT the
-	// signature covering it: the claim is unsigned, so it is refused, and the
-	// refusal asks for the header to be covered.
-	entitlement := mk("neg_entitlement_uncovered", negFreshNow)
-	entitlement.Entitlement = "jwt:demo-unsigned-entitlement-token"
-
-	// Signed over an EMPTY Authorization, which is load-bearing: omitting a header
-	// bound non-empty is refused whichever way a port reads it, while omitting one
-	// bound empty is refused only by a port that tells absent from empty.
-	emptyBase := signNegBaseWith(t, seed, "")
-	mkEmpty := func(name string, now int64) verifyRequestNegVector { return mkFrom(emptyBase, name, now) }
-	absentAuthz := mkEmpty("neg_absent_authorization", negFreshNow)
-	absentAuthz.OmitHeaders = []string{"Authorization"}
-	absentAgent := mkEmpty("neg_absent_signature_agent", negFreshNow)
-	absentAgent.OmitHeaders = []string{SignatureAgentHeader}
-
-	// A SECOND Authorization field line beside the signed one, under a different
-	// spelling: both lines join before the base is rebuilt, so the covered value
-	// changes and the request is refused.
-	dupAuthz := mkEmpty("neg_duplicate_authorization", negFreshNow)
-	dupAuthz.ExtraHeaders = map[string]string{"Authorization": "Bearer unsigned-token"}
-
-	// The entitlement header carried TWICE, an empty line ahead of a real token, on
-	// a signature that does not cover it. Joining makes the value non-empty, so the
-	// coverage rule fires. The EMPTY value sits under the capitalised spelling,
-	// which sorts first, so it is the first line a port replays.
-	shadowedEntitlement := mkEmpty("neg_shadowed_entitlement", negFreshNow)
-	shadowedEntitlement.ExtraHeaders = map[string]string{
-		"X-Entitlement-Token": "",
-		"x-entitlement-token": "jwt:unsigned-capability-token",
-	}
-
-	// The forms the profile refuses, signed by hand because the signer will not.
-	member := `sig1="` + negAgent + `"`
-	noTag := mkFrom(signNegByHand(t, seed, member, func(p *sigParams) { p.Tag = "" }), "neg_missing_tag", negFreshNow)
-	wrongTag := mkFrom(
-		signNegByHand(t, seed, member, func(p *sigParams) { p.Tag = "other-tag" }),
-		"neg_wrong_tag",
-		negFreshNow,
-	)
-	plainAgent := func(p *sigParams) {
-		p.Covered = append(plainComponents(requiredCoveredComponents...), CoveredComponent{Name: signatureAgentLower})
-	}
-	// The v1.0.8 form: an unquoted URL covered as plain signature-agent.
-	bare := mkFrom(signNegByHand(t, seed, negAgent, plainAgent), "neg_bare_signature_agent", negFreshNow)
-	// The signature covers member sig1, which the dictionary does not carry.
-	noMember := mkFrom(signNegByHand(t, seed, member, func(*sigParams) {}),
-		"neg_signature_agent_member_absent", negFreshNow)
-	noMember.SignatureAgent = `agent2="` + negAgent + `"`
-	typeOther := mkFrom(signNegByHand(t, seed, member+`;type="jwks"`, func(*sigParams) {}),
-		"neg_signature_agent_type_not_directory", negFreshNow)
-	notOrigin := mkFrom(signNegByHand(t, seed, `sig1="http://agent.example"`, func(*sigParams) {}),
-		"neg_signature_agent_not_https_origin", negFreshNow)
-	withPath := mkFrom(signNegByHand(t, seed, `sig1="https://agent.example/keys"`, func(*sigParams) {}),
-		"neg_signature_agent_not_an_origin", negFreshNow)
-	// A signature that omits authorization, a FORA RPC component.
-	noAuthz := mkFrom(signNegByHand(t, seed, member, func(p *sigParams) {
-		p.Covered = append(plainComponents("@method", "@target-uri", "content-digest"), signatureAgentComponent("sig1"))
-	}), "neg_missing_fora_component", negFreshNow)
-	// No signature at all.
-	unsigned := mk("neg_unsigned", negFreshNow)
-	unsigned.OmitHeaders = []string{"Signature-Input", "Signature"}
-	// An alg that is present must name ed25519: another algorithm is refused, and
-	// so is an empty alg, which names nothing.
-	otherAlg := mkFrom(signNegByHandAlg(t, seed, member, algOther), "neg_unsupported_alg", negFreshNow)
-	emptyAlg := mkFrom(signNegByHandAlg(t, seed, member, algEmpty), "neg_empty_alg", negFreshNow)
-
-	out := []verifyRequestNegVector{
-		badSig, replay, expired, wrongKey, tampered, repointed, entitlement, shadowedEntitlement,
-		absentAuthz, absentAgent, dupAuthz,
-		noTag, wrongTag, bare, noMember, typeOther, notOrigin, withPath, noAuthz, unsigned,
-		otherAlg, emptyAlg,
-	}
+	f := negFixture{t: t, seed: seed, base: signNegBase(t, seed)}
+	// The order here is the corpus order.
+	out := slices.Concat(f.mutated(), f.emptyAuthorization(), f.refusedForms(), f.unsignedAndAlg())
 	// Derive the expectations from the REAL Go verify path — never hand-author them.
 	for i := range out {
 		assertExtraHeaderSpelling(t, out[i].Name, out[i].ExtraHeaders)
@@ -129,6 +50,126 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 		}
 	}
 	return out
+}
+
+// mutated are valid signatures changed after signing, or judged under another input.
+func (f negFixture) mutated() []verifyRequestNegVector {
+	f.t.Helper()
+	badSig := f.vector("neg_bad_sig", negFreshNow)
+	badSig.Signature = corruptSignatureLastByte(f.base.sig)
+
+	// The base request is valid; presented twice the second trips the replay store.
+	replay := f.vector("neg_replay", negFreshNow)
+	replay.Replay = true
+
+	expired := f.vector("neg_expired", negStaleNow)
+
+	// The resolver serves a DIFFERENT key (f.seed 0x78) for the keyid.
+	wrongKey := f.vector("neg_wrong_key", negFreshNow)
+	wrongKey.ResolverPubkeyB64URL = seedPublicB64(fixedSeed(0x78))
+
+	tampered := f.vector("neg_tampered_authorization", negFreshNow)
+	tampered.Authorization = f.base.authorization + "-tampered"
+
+	// The covered Signature-Agent member repointed at another directory after
+	// signing: the signature no longer verifies.
+	repointed := f.vector("neg_repointed_signature_agent", negFreshNow)
+	repointed.SignatureAgent = `sig1="https://evil.example"`
+
+	// A validly-signed request that ALSO carries X-Entitlement-Token WITHOUT the
+	// signature covering it: the claim is unsigned, so it is refused, and the
+	// refusal asks for the header to be covered.
+	entitlement := f.vector("neg_entitlement_uncovered", negFreshNow)
+	entitlement.Entitlement = "jwt:demo-unsigned-entitlement-token"
+	return []verifyRequestNegVector{
+		badSig, replay, expired, wrongKey, tampered, repointed, entitlement,
+	}
+}
+
+// emptyAuthorization are requests signed over an empty Authorization, then changed.
+func (f negFixture) emptyAuthorization() []verifyRequestNegVector {
+	f.t.Helper()
+	// Signed over an EMPTY Authorization, which is load-bearing: omitting a header
+	// bound non-empty is refused whichever way a port reads it, while omitting one
+	// bound empty is refused only by a port that tells absent from empty.
+	emptyBase := signNegBaseWith(f.t, f.seed, "")
+	mkEmpty := func(name string) verifyRequestNegVector { return f.vectorFrom(emptyBase, name, negFreshNow) }
+	absentAuthz := mkEmpty("neg_absent_authorization")
+	absentAuthz.OmitHeaders = []string{"Authorization"}
+	absentAgent := mkEmpty("neg_absent_signature_agent")
+	absentAgent.OmitHeaders = []string{SignatureAgentHeader}
+
+	// A SECOND Authorization field line beside the signed one, under a different
+	// spelling: both lines join before the base is rebuilt, so the covered value
+	// changes and the request is refused.
+	dupAuthz := mkEmpty("neg_duplicate_authorization")
+	dupAuthz.ExtraHeaders = map[string]string{"Authorization": "Bearer unsigned-token"}
+
+	// The entitlement header carried TWICE, an empty line ahead of a real token, on
+	// a signature that does not cover it. Joining makes the value non-empty, so the
+	// coverage rule fires. The EMPTY value sits under the capitalised spelling,
+	// which sorts first, so it is the first line a port replays.
+	shadowedEntitlement := mkEmpty("neg_shadowed_entitlement")
+	shadowedEntitlement.ExtraHeaders = map[string]string{
+		"X-Entitlement-Token": "",
+		"x-entitlement-token": "jwt:unsigned-capability-token",
+	}
+	return []verifyRequestNegVector{
+		shadowedEntitlement, absentAuthz, absentAgent, dupAuthz,
+	}
+}
+
+// refusedForms are the forms the profile refuses.
+func (f negFixture) refusedForms() []verifyRequestNegVector {
+	f.t.Helper()
+	// The forms the profile refuses, signed by hand because the signer will not.
+	noTag := f.vectorFrom(
+		signNegByHand(f.t, f.seed, negMember, func(p *sigParams) { p.Tag = "" }),
+		"neg_missing_tag",
+		negFreshNow,
+	)
+	wrongTag := f.vectorFrom(
+		signNegByHand(f.t, f.seed, negMember, func(p *sigParams) { p.Tag = "other-tag" }),
+		"neg_wrong_tag",
+		negFreshNow,
+	)
+	plainAgent := func(p *sigParams) {
+		p.Covered = append(plainComponents(requiredCoveredComponents...), CoveredComponent{Name: signatureAgentLower})
+	}
+	// The v1.0.8 form: an unquoted URL covered as plain signature-agent.
+	bare := f.vectorFrom(signNegByHand(f.t, f.seed, negAgent, plainAgent), "neg_bare_signature_agent", negFreshNow)
+	// The signature covers member sig1, which the dictionary does not carry.
+	noMember := f.vectorFrom(signNegByHand(f.t, f.seed, negMember, func(*sigParams) {}),
+		"neg_signature_agent_member_absent", negFreshNow)
+	noMember.SignatureAgent = `agent2="` + negAgent + `"`
+	typeOther := f.vectorFrom(signNegByHand(f.t, f.seed, negMember+`;type="jwks"`, func(*sigParams) {}),
+		"neg_signature_agent_type_not_directory", negFreshNow)
+	notOrigin := f.vectorFrom(signNegByHand(f.t, f.seed, `sig1="http://agent.example"`, func(*sigParams) {}),
+		"neg_signature_agent_not_https_origin", negFreshNow)
+	withPath := f.vectorFrom(signNegByHand(f.t, f.seed, `sig1="https://agent.example/keys"`, func(*sigParams) {}),
+		"neg_signature_agent_not_an_origin", negFreshNow)
+	// A signature that omits authorization, a FORA RPC component.
+	noAuthz := f.vectorFrom(signNegByHand(f.t, f.seed, negMember, func(p *sigParams) {
+		p.Covered = append(plainComponents("@method", "@target-uri", "content-digest"), signatureAgentComponent("sig1"))
+	}), "neg_missing_fora_component", negFreshNow)
+	return []verifyRequestNegVector{
+		noTag, wrongTag, bare, noMember, typeOther, notOrigin, withPath, noAuthz,
+	}
+}
+
+// unsignedAndAlg are a request with no signature and the refused alg values.
+func (f negFixture) unsignedAndAlg() []verifyRequestNegVector {
+	f.t.Helper()
+	// No signature at all.
+	unsigned := f.vector("neg_unsigned", negFreshNow)
+	unsigned.OmitHeaders = []string{"Signature-Input", "Signature"}
+	// An alg that is present must name ed25519: another algorithm is refused, and
+	// so is an empty alg, which names nothing.
+	otherAlg := f.vectorFrom(signNegByHandAlg(f.t, f.seed, negMember, algOther), "neg_unsupported_alg", negFreshNow)
+	emptyAlg := f.vectorFrom(signNegByHandAlg(f.t, f.seed, negMember, algEmpty), "neg_empty_alg", negFreshNow)
+	return []verifyRequestNegVector{
+		unsigned, otherAlg, emptyAlg,
+	}
 }
 
 // buildVerifyRequestAcceptVectors emits the forms a FORA verifier must ACCEPT
@@ -144,7 +185,6 @@ func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 	mk := func(name string, r negRequest) verifyRequestNegVector {
 		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, negFreshNow)}
 	}
-	member := `sig1="` + negAgent + `"`
 	out := []verifyRequestNegVector{
 		mk("accept_signed_by_the_sdk", signNegBase(t, seed)),
 		mk("accept_legacy_string_signature_agent", signNegByHand(t, seed, `"`+negAgent+`"`, func(p *sigParams) {
@@ -156,16 +196,16 @@ func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 		mk("accept_member_key_differs_from_label", signNegByHand(t, seed, `agent="`+negAgent+`"`, func(p *sigParams) {
 			p.Covered = append(plainComponents(requiredCoveredComponents...), signatureAgentComponent("agent"))
 		})),
-		mk("accept_no_nonce", signNegByHand(t, seed, member, func(p *sigParams) { p.Nonce = "" })),
+		mk("accept_no_nonce", signNegByHand(t, seed, negMember, func(p *sigParams) { p.Nonce = "" })),
 		mk(
 			"accept_other_members_beside",
-			signNegByHand(t, seed, `other="https://other.example", `+member, func(*sigParams) {}),
+			signNegByHand(t, seed, `other="https://other.example", `+negMember, func(*sigParams) {}),
 		),
 		mk(
 			"accept_nonce_of_other_length",
-			signNegByHand(t, seed, member, func(p *sigParams) { p.Nonce = "AAECAwQFBgcICQoLDA0ODw" }),
+			signNegByHand(t, seed, negMember, func(p *sigParams) { p.Nonce = "AAECAwQFBgcICQoLDA0ODw" }),
 		),
-		mk("accept_no_alg", signNegByHandAlg(t, seed, member, algOmitted)),
+		mk("accept_no_alg", signNegByHandAlg(t, seed, negMember, algOmitted)),
 	}
 	for i := range out {
 		reason, accept, dir := oracleNegOutcome(t, out[i])

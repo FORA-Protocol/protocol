@@ -104,7 +104,7 @@ func directoryPeer(
 	directory := harness.NewPeer(t, harness.Named("agent"))
 	directory.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sig, err := helpers.SignDirectoryResponse(r.Context(), r.Host, body, []helpers.Signer{signer},
-			now.Unix(), now.Add(time.Hour).Unix())
+			helpers.DirectoryResponseWindow{Created: now.Unix(), Expires: now.Add(time.Hour).Unix()})
 		if err != nil {
 			t.Errorf("sign directory response: %v", err)
 		}

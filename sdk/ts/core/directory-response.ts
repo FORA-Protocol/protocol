@@ -26,6 +26,14 @@ export interface DirectoryResponseSignature {
 	signature: string;
 }
 
+/** The validity window of a directory response's signatures, as unix-seconds: their
+ * created and expires parameters. The window is the caller's, since a directory response
+ * is cached and may be signed for longer than a request. */
+export interface DirectoryResponseWindow {
+	created: number;
+	expires: number;
+}
+
 /** One key a directory response is signed with: the private key and its keyid, the
  * RFC 7638 thumbprint of a key the directory lists. */
 export interface DirectoryResponseSigner {
@@ -67,16 +75,15 @@ function directoryResponseValue(authority: string, digest: string): (c: CoveredC
  * exactly as a client's request names it: lowercase, and without a port when it is the
  * scheme's default. `body` is the exact response body. Each signer's keyid must be the
  * RFC 7638 thumbprint of a key the body lists; a verifier matches the two. The window is
- * the caller's: a directory response is cached and may be signed for longer than a
- * request, so only expires > created > 0 is required.
+ * not capped at the request-signature limit: only expires > created > 0 is required.
  */
 export async function signDirectoryResponse(
 	authority: string,
 	body: Uint8Array<ArrayBuffer>,
 	signers: readonly DirectoryResponseSigner[],
-	created: number,
-	expires: number,
+	window: DirectoryResponseWindow,
 ): Promise<DirectoryResponseSignature> {
+	const { created, expires } = window;
 	if (authority === "") throw new Error("directory response needs the authority it is served under");
 	if (signers.length === 0) throw new Error("directory response needs at least one signer");
 	if (created <= 0 || expires <= created) {

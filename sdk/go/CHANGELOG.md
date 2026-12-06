@@ -16,3 +16,9 @@ in its section below.
 [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rule.
 
 ## Unreleased
+
+### Breaking
+
+- `helpers.SignDirectoryResponse` takes the signature window as one
+  `helpers.DirectoryResponseWindow` value, in place of the `created` and `expires`
+  arguments: pass `helpers.DirectoryResponseWindow{Created: created, Expires: expires}`.

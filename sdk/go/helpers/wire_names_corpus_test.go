@@ -27,15 +27,25 @@ func TestWireNamesCorpusReplay(t *testing.T) {
 			wireNamesVectorsPath, len(doc.Snake), len(doc.Hex))
 	}
 
-	for _, v := range doc.Snake {
+	replaySnakeNames(t, doc.Snake)
+	replayHexDecoding(t, doc.Hex)
+}
+
+func replaySnakeNames(t *testing.T, cases []snakeCase) {
+	t.Helper()
+	for _, v := range cases {
 		t.Run("snake/"+v.Name, func(t *testing.T) {
 			if got := snakeFromJSONName(v.JSONName); got != v.Snake {
 				t.Errorf("snakeFromJSONName(%q) = %q, want %q", v.JSONName, got, v.Snake)
 			}
 		})
 	}
+}
+
+func replayHexDecoding(t *testing.T, cases []hexCase) {
+	t.Helper()
 	var refused int
-	for _, v := range doc.Hex {
+	for _, v := range cases {
 		t.Run("hex/"+v.Name, func(t *testing.T) {
 			decoded, err := hex.DecodeString(v.Hex)
 			if (err == nil) != v.Ok {
@@ -50,7 +60,7 @@ func TestWireNamesCorpusReplay(t *testing.T) {
 		}
 	}
 	// Both verdicts present, or the corpus asserts only half a rule.
-	if refused == 0 || refused == len(doc.Hex) {
-		t.Errorf("hex corpus refuses %d of %d — both outcomes are needed", refused, len(doc.Hex))
+	if refused == 0 || refused == len(cases) {
+		t.Errorf("hex corpus refuses %d of %d — both outcomes are needed", refused, len(cases))
 	}
 }

@@ -563,8 +563,8 @@ a service through the SDK and check every answer through it:
   `directory_document(keys)` for the directory to serve, and
   `signing_transport_for(key, directory)`. Serve the directory as
   `application/http-message-signatures-directory+json` with the three headers
-  `sign_directory_response(authority, body, seeds, created, expires)` returns, signed by
-  every key it lists for the authority it is served under; a verifier hands out no key
+  `sign_directory_response(authority, body, seeds, window)` returns, with `window` a
+  `DirectoryResponseWindow(created, expires)`, signed by every key it lists for the authority it is served under; a verifier hands out no key
   that did not sign.
 - **`fora_sdk.testing`** signs an acceptance that names an empty requester, which the
   `fora_sdk.core` signers refuse to produce, as fora.proto requires of a signer:

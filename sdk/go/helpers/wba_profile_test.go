@@ -147,16 +147,21 @@ func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {
 			if err := helpers.SignRequest(context.Background(), req, []byte(tc.ex.Body), signer, opts); err != nil {
 				t.Fatal(err)
 			}
-			if got := req.Header.Get(helpers.SignatureAgentHeader); got != `sig1="`+wbadir.URL(tc.ex.Origin)+`"` {
-				t.Errorf("Signature-Agent = %q", got)
-			}
-			if got := req.Header.Get("Signature-Input"); got != tc.wantInput {
-				t.Errorf("Signature-Input\n got %s\nwant %s", got, tc.wantInput)
-			}
-			if got := req.Header.Get("Signature"); got != tc.wantSig {
-				t.Errorf("Signature\n got %s\nwant %s", got, tc.wantSig)
-			}
+			requireHeaderValues(t, req.Header, map[string]string{
+				helpers.SignatureAgentHeader: `sig1="` + wbadir.URL(tc.ex.Origin) + `"`,
+				"Signature-Input":            tc.wantInput,
+				"Signature":                  tc.wantSig,
+			})
 		})
+	}
+}
+
+func requireHeaderValues(t *testing.T, h http.Header, want map[string]string) {
+	t.Helper()
+	for name, value := range want {
+		if got := h.Get(name); got != value {
+			t.Errorf("%s\n got %s\nwant %s", name, got, value)
+		}
 	}
 }
 
@@ -299,27 +304,40 @@ func TestVerifyRequest_refusesWhatTheProfileDoesNot(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := profileRequest(t, body, tc.header)
-			swap := false
-			rawSign(t, req, signer, func(r *helpers.RawSignature) {
-				if tc.edit != nil {
-					tc.edit(r)
-				}
-				if r.Label == "swap" {
-					r.Label, swap = "sig1", true
-				}
-			})
-			if swap {
-				req.Header.Set(helpers.SignatureAgentHeader, `agent2="`+tWellKnown+`"`)
-			}
+			signWithEdit(t, req, signer, tc.edit)
 			_, err := helpers.VerifyRequest(req, body, pub, helpers.VerifyOptions{Now: tNow})
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("VerifyRequest error = %v, want %v", err, tc.want)
 			}
-			accept, ok := helpers.AcceptSignatureFor(err)
-			if ok != tc.wantAccept {
-				t.Fatalf("AcceptSignatureFor answered %v (%q), want %v", ok, accept, tc.wantAccept)
-			}
+			requireAcceptAnswer(t, err, tc.wantAccept)
 		})
+	}
+}
+
+// signWithEdit signs req by hand with edit applied to the signature. An edit that
+// labels it "swap" signs over sig1's member, which the header then loses.
+func signWithEdit(t *testing.T, req *http.Request, signer helpers.Signer, edit func(*helpers.RawSignature)) {
+	t.Helper()
+	swap := false
+	rawSign(t, req, signer, func(r *helpers.RawSignature) {
+		if edit != nil {
+			edit(r)
+		}
+		if r.Label == "swap" {
+			r.Label, swap = "sig1", true
+		}
+	})
+	if swap {
+		req.Header.Set(helpers.SignatureAgentHeader, `agent2="`+tWellKnown+`"`)
+	}
+}
+
+// requireAcceptAnswer holds whether the refusal asks for another signature.
+func requireAcceptAnswer(t *testing.T, err error, want bool) {
+	t.Helper()
+	accept, ok := helpers.AcceptSignatureFor(err)
+	if ok != want {
+		t.Fatalf("AcceptSignatureFor answered %v (%q), want %v", ok, accept, want)
 	}
 }
 

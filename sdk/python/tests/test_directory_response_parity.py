@@ -102,8 +102,7 @@ def test_sign_directory_response_reproduces_the_oracle(pointer: str, row: dict[s
         row["authority"],
         row["body"].encode(),
         [bytes.fromhex(seed) for seed in row["signer_seeds_hex"]],
-        row["created"],
-        row["expires"],
+        fora_sdk.DirectoryResponseWindow(row["created"], row["expires"]),
     )
     assert signed.content_digest == row["content_digest"]
     assert signed.signature_input == row["signature_input"]
@@ -131,7 +130,9 @@ def test_a_publisher_signs_the_directory_it_builds(keys: Keys) -> None:
     ).encode()
     seeds = [first.private_bytes_raw(), second.private_bytes_raw()]
 
-    signed = fora_sdk.sign_directory_response("agent.example", body, seeds, 100, 200)
+    signed = fora_sdk.sign_directory_response(
+        "agent.example", body, seeds, fora_sdk.DirectoryResponseWindow(100, 200)
+    )
 
     listed = [keys.from_seed(seed.hex()).public for seed in seeds]
     verified = fora_sdk.verify_directory_response(
@@ -153,12 +154,15 @@ def test_a_publisher_signs_the_directory_it_builds(keys: Keys) -> None:
 def test_sign_directory_response_refuses_what_it_cannot_sign(
     authority: str, seeds: list[bytes], created: int, expires: int, error: type[Exception]
 ) -> None:
+    window = fora_sdk.DirectoryResponseWindow(created, expires)
     with pytest.raises(error):
-        sign_directory_response(authority, b"{}", seeds, created, expires)
+        sign_directory_response(authority, b"{}", seeds, window)
 
 
 def test_a_signature_by_a_key_the_body_does_not_list_verifies_nothing(keys: Keys) -> None:
     lister, stranger = keys("lister"), keys("stranger")
-    signed = sign_directory_response("agent.example", b"{}", [stranger.seed], 1, 9)
+    signed = sign_directory_response(
+        "agent.example", b"{}", [stranger.seed], fora_sdk.DirectoryResponseWindow(1, 9)
+    )
     listed = [lister.public]
     assert verify_directory_response("agent.example", signed.headers(), b"{}", listed, 5) == set()

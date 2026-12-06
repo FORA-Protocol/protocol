@@ -61,6 +61,7 @@ from .core import (
 from .crossfield import cross_field_rule_ids
 from .directory_signature import (
     DirectoryResponseSignature,
+    DirectoryResponseWindow,
     sign_directory_response,
     verify_directory_response,
 )
@@ -273,6 +274,7 @@ __all__ = [
     "DirectoryResponseSignature",
     "DirectoryResponseTag",
     "DirectoryResponseUnsignedError",
+    "DirectoryResponseWindow",
     "DirectoryUnavailableError",
     "DiscoveryHint",
     "DiscoveryResult",

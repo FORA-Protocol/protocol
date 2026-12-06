@@ -282,7 +282,13 @@ func signatureDirectory(h http.Header, p sigParams, sigCount int) (string, error
 		}
 		return legacyDirectory(h)
 	}
-	key, err := ownMemberKey(keyed, p.Label)
+	return keyedDirectory(h, keyed, p.Label)
+}
+
+// keyedDirectory reads the directory from the covered Signature-Agent dictionary
+// member that the signature labelled label follows.
+func keyedDirectory(h http.Header, keyed []string, label string) (string, error) {
+	key, err := ownMemberKey(keyed, label)
 	if err != nil {
 		return "", err
 	}

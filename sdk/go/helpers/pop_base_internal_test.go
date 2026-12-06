@@ -21,11 +21,12 @@ import (
 // back onto the request type fails here with the reason attached.
 
 // foraBaseFor renders the FORA base builder's view of the same covered set
-// (@method, @target-uri and the agent's Signature-Agent member), so the two
+// (@method, @target-uri and the agent's Signature-Agent member) over a GET of
+// rawURL, so the two
 // builders can be compared directly.
-func foraBaseFor(t *testing.T, method, rawURL, keyID string, created, expires int64) string {
+func foraBaseFor(t *testing.T, rawURL string) string {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), method, rawURL, nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, rawURL, nil)
 	if err != nil {
 		t.Fatalf("build request for %q: %v", rawURL, err)
 	}
@@ -33,10 +34,10 @@ func foraBaseFor(t *testing.T, method, rawURL, keyID string, created, expires in
 	base, err := buildSignatureBase(req, sigParams{
 		Label:   popLabel,
 		Covered: []CoveredComponent{{Name: "@method"}, {Name: "@target-uri"}, signatureAgentComponent(popLabel)},
-		KeyID:   keyID,
+		KeyID:   baseTestKeyID,
 		Alg:     AlgEd25519,
-		Created: created,
-		Expires: expires,
+		Created: baseTestCreated,
+		Expires: baseTestExpires,
 		Nonce:   baseTestNonce,
 		Tag:     WBATag,
 	})
@@ -73,7 +74,7 @@ func TestPopSignatureBase_AgreesWithFORABuilderOnStableURLs(t *testing.T) {
 	}
 	for name, rawURL := range stable {
 		t.Run(name, func(t *testing.T) {
-			want := foraBaseFor(t, http.MethodGet, rawURL, baseTestKeyID, baseTestCreated, baseTestExpires)
+			want := foraBaseFor(t, rawURL)
 			if got := popBaseFor(rawURL); got != want {
 				t.Errorf("signature bases disagree on a stable URL\n got %q\nwant %q", got, want)
 			}
@@ -99,7 +100,7 @@ func TestPopSignatureBase_DivergesOnAPercentEncodedPath(t *testing.T) {
 	}
 	for name, rawURL := range tricky {
 		t.Run(name, func(t *testing.T) {
-			fora := foraBaseFor(t, http.MethodGet, rawURL, baseTestKeyID, baseTestCreated, baseTestExpires)
+			fora := foraBaseFor(t, rawURL)
 			pop := popBaseFor(rawURL)
 			if pop == fora {
 				t.Errorf("expected the two builders to disagree on %q, but both produced %q — "+
