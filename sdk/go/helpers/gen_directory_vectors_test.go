@@ -76,7 +76,13 @@ func buildDirectoryResponseVectors(t *testing.T) []directoryResponseVector {
 			signers = append(signers, s)
 			hexSeeds = append(hexSeeds, hexOf(seed))
 		}
-		d, err := SignDirectoryResponse(context.Background(), authority, []byte(body), signers, DirectoryResponseWindow{Created: c, Expires: e})
+		d, err := SignDirectoryResponse(
+			context.Background(),
+			authority,
+			[]byte(body),
+			signers,
+			DirectoryResponseWindow{Created: c, Expires: e},
+		)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

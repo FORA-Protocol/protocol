@@ -119,8 +119,10 @@ func memberFormNegatives(t *testing.T, body []byte, agent, broker hopSpec, form 
 	req := msRequest(t, []string{msAuth})
 	recs := form.signHops(t, req, body, []hopSpec{agent})
 	covered := append(plainComponents(requiredCoveredComponents...), signatureAgentComponent("sig1"))
-	recs = append(recs, signHopByHand(t, req, broker, "sig2", covered,
-		signatureAgentMember("sig2", form.member(broker.directory))))
+	recs = append(recs, signHopByHand(t, req, handHop{
+		signer: broker, label: "sig2", covered: covered,
+		memberHeader: signatureAgentMember("sig2", form.member(broker.directory)),
+	}))
 	wrong := mkMultisigVector("wrong_directory_member"+form.suffix, req, recs, body, 0)
 	wrong.statesOutcome = form.statesOutcome
 	return []multisigChainVector{tamperedIndep, tamperedCov, repointed, wrong, absent, dup}
