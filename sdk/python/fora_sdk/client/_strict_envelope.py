@@ -29,7 +29,7 @@ from fora_sdk._errordetail_wire import WireDecodeError, _b64decode, decode_error
 from fora_sdk.errordetail import ERROR_DETAIL_TYPE, REASON_FIELDS, _proto_names, _TooDeepError
 from fora_sdk.strict import strict_violation
 
-from .errors import CallError, CallErrorKind
+from .errors import CallError, CallErrorFields, CallErrorKind
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -80,10 +80,8 @@ def check_strict_envelope(
         raise CallError(
             CallErrorKind.MALFORMED,
             op,
-            status=status,
+            CallErrorFields(status=status, code=code, headers=headers),
             cause=f"strict decoding refused the error answer: {problem}",
-            code=code,
-            headers=headers,
         )
 
 

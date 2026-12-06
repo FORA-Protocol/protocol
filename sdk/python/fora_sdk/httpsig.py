@@ -26,7 +26,7 @@ absolute URL verbatim.
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -36,12 +36,14 @@ from ._sigbase import (
     build_signature_base,
     content_digest,
     cover_earlier,
+    joined_header,
     parse_all_signatures,
     plain,
     signature_input_inner,
 )
-from ._sigverify import Request, failure_reason, verify_first
+from ._sigverify import failure_reason, verify_first
 from ._verified_request import VerifiedRequest
+from .http_request import HttpRequest
 
 # The framework-agnostic SERVER-verify faces live in server_verify.py (they compose the
 # shared verification core with the injected resolver / replay store / clock).
@@ -80,6 +82,25 @@ _RPC_COMPONENTS: tuple[str, ...] = ("@method", "@target-uri", "content-digest", 
 
 
 @dataclass(frozen=True)
+class SignOptions:
+    """What one request signature declares, the Python peer of Go ``helpers.SignOptions``.
+
+    ``created``/``expires`` are injected unix seconds. ``signature_agent`` is the signer's
+    key-directory origin, such as ``"https://agent.example"``, and is required.
+    ``nonce``, when non-empty, is emitted as the RFC 9421 ``nonce`` parameter. ``label``
+    names the signature; empty takes the default of the function that signs.
+    ``cover_previous`` is read by :func:`append_signature` only.
+    """
+
+    created: int
+    expires: int
+    signature_agent: str = ""
+    nonce: str = ""
+    label: str = ""
+    cover_previous: bool = False
+
+
+@dataclass(frozen=True)
 class SignedRequest:
     """The RFC 9421 headers + the signature base produced for a request.
 
@@ -94,7 +115,7 @@ class SignedRequest:
     signature_input: str
     signature: str
     signature_base: str
-    #: Echoed from the input. Empty is a value, not an absence, and REQUIRED, no
+    #: Echoed from the request. Empty is a value, not an absence, and REQUIRED, no
     #: default: a field that can be left out re-creates the "empty is a safe default"
     #: assumption the transport relies on this echo to remove.
     authorization: str
@@ -103,27 +124,26 @@ class SignedRequest:
     signature_agent: str
 
 
-def _check_sign_options(signature_agent: str, label: str, created: int, expires: int) -> None:
+def _check_sign_options(options: SignOptions, label: str) -> None:
     """Refuse what no conformant signature can carry: a missing or non-origin
     Signature-Agent, an unusable label, or a window that is not positive or longer than
     MAX_SIGNATURE_LIFETIME."""
-    if signature_agent == "":
+    if options.signature_agent == "":
         raise SignatureAgentRequiredError("a signature needs the signer's Signature-Agent origin")
-    check_https_origin(signature_agent)
+    check_https_origin(options.signature_agent)
     if not valid_label(label):
         raise SignatureLabelError(f"signature label is not a structured-field key: {label!r}")
-    life = expires - created
-    if created <= 0 or life <= 0 or life > MAX_SIGNATURE_LIFETIME:
+    life = options.expires - options.created
+    if options.created <= 0 or life <= 0 or life > MAX_SIGNATURE_LIFETIME:
         raise SignatureLifetimeError(
             f"signature lifetime must be positive and at most {MAX_SIGNATURE_LIFETIME}s: "
-            f"created={created} expires={expires}"
+            f"created={options.created} expires={options.expires}"
         )
 
 
 def _sign(
+    request: HttpRequest,
     *,
-    method: str,
-    url: str,
     headers: dict[str, str],
     params: SigParams,
     signer_seed: bytes,
@@ -131,7 +151,7 @@ def _sign(
     """Build the base for ``params``, sign it; return (base, input member, sig member)."""
     if not valid_nonce(params.nonce):
         raise InvalidNonceError("nonce must use only base64url characters")
-    base = build_signature_base(method, url, headers, params)
+    base = build_signature_base(request.method, request.url, headers, params)
     sig = Ed25519PrivateKey.from_private_bytes(signer_seed).sign(base.encode())
     member_input = f"{params.label}={signature_input_inner(params)}"
     member_sig = f"{params.label}=:{base64.b64encode(sig).decode()}:"
@@ -139,35 +159,22 @@ def _sign(
 
 
 def sign_request(
-    *,
-    method: str,
-    url: str,
-    body: bytes,
-    authorization: str,
-    signer_seed: bytes,
-    keyid: str,
-    created: int,
-    expires: int,
-    signature_agent: str = "",
-    nonce: str = "",
-    label: str = "",
+    request: HttpRequest, *, signer_seed: bytes, keyid: str, options: SignOptions
 ) -> SignedRequest:
     """Sign a request as a FORA RPC under the Web Bot Auth profile; return the headers.
 
-    ``signature_agent`` is the signer's key-directory origin, such as
-    ``"https://agent.example"``. It is required: the emitted Signature-Agent is the
-    one-member dictionary ``<label>="<origin>"``, and the signature covers that member.
-    ``label`` defaults to ``sig1``. ``created``/``expires`` are injected unix seconds.
+    The emitted Signature-Agent is the one-member dictionary ``<label>="<origin>"``,
+    from ``options.signature_agent``, and the signature covers that member. The label
+    defaults to ``sig1``. Signatures already on the request are ignored.
 
-    Authorization is always bound — pass an empty string when the caller holds no token,
-    which BINDS that emptiness. The header is still emitted and still sent; an absent
-    header is a different thing entirely and a verifier refuses it.
+    Authorization is always bound: the request's ``authorization`` header, or the empty
+    string when it has none, which BINDS that emptiness. The header is still emitted and
+    still sent; an absent header is a different thing entirely and a verifier refuses it.
 
-    ``nonce``, when non-empty, is emitted as the RFC 9421 ``nonce`` parameter. Ed25519
-    is deterministic and the timestamps have one-second resolution, so identical
+    Ed25519 is deterministic and the timestamps have one-second resolution, so identical
     requests signed in the same second produce the same signature and a replay store
     refuses the second. The helper reads no RNG: a caller that needs unique signatures
-    supplies a fresh nonce (``SigningTransport`` does).
+    supplies a fresh ``options.nonce`` (``SigningTransport`` does).
 
     Raises :class:`~fora_sdk.wba.SignatureAgentRequiredError`,
     :class:`~fora_sdk.wba.SignatureAgentNotOriginError`,
@@ -175,67 +182,47 @@ def sign_request(
     :class:`~fora_sdk.wba.SignatureLifetimeError` or
     :class:`~fora_sdk.wba.InvalidNonceError`, before anything is signed.
     """
-    label = label or "sig1"
-    _check_sign_options(signature_agent, label, created, expires)
-    digest_header = content_digest(body)
-    agent = signature_agent_member(label, signature_agent)
-    params = _request_params(label, keyid, created, expires, nonce)
+    label = options.label or "sig1"
+    _check_sign_options(options, label)
     headers = {
-        "content-digest": digest_header,
-        "authorization": authorization,
-        "signature-agent": agent,
+        "content-digest": content_digest(request.body),
+        "authorization": joined_header(request.headers, "authorization") or "",
+        "signature-agent": signature_agent_member(label, options.signature_agent),
     }
-    return _signed_request(
-        method=method, url=url, headers=headers, params=params, signer_seed=signer_seed
-    )
+    params = _request_params(label, keyid, options)
+    return _signed_request(request, headers=headers, params=params, signer_seed=signer_seed)
 
 
-def _request_params(label: str, keyid: str, created: int, expires: int, nonce: str) -> SigParams:
+def _request_params(label: str, keyid: str, options: SignOptions) -> SigParams:
     """The parameters of a FORA RPC signature labelled ``label``."""
     return SigParams(
         label=label,
         covered=(*plain(*_RPC_COMPONENTS), signature_agent_component(label)),
         keyid=keyid,
         alg="ed25519",
-        created=created,
-        expires=expires,
-        nonce=nonce,
+        created=options.created,
+        expires=options.expires,
+        nonce=options.nonce,
         tag=WBATag,
     )
 
 
 def append_signature(
-    *,
-    method: str,
-    url: str,
-    body: bytes,
-    authorization: str,
-    signer_seed: bytes,
-    keyid: str,
-    created: int,
-    expires: int,
-    signature_agent: str = "",
-    prev_signature_input: str = "",
-    prev_signature: str = "",
-    prev_signature_agent: str = "",
-    nonce: str = "",
-    label: str = "",
-    cover_previous: bool = False,
+    request: HttpRequest, *, signer_seed: bytes, keyid: str, options: SignOptions
 ) -> SignedRequest:
     """Add a signature to a request WITHOUT disturbing any signature already on it, the
     Python port of Go ``helpers.AppendSignature``.
 
-    ``prev_signature_input``, ``prev_signature`` and ``prev_signature_agent`` are the
-    request's current Signature-Input, Signature and Signature-Agent values (empty for
-    an unsigned request). The new signature's member ``<label>="<signature_agent>"`` is
-    appended to the Signature-Agent dictionary, and its Signature-Input and Signature
-    members to theirs; the returned values are the whole new headers. ``label`` defaults
-    to the first ``sigN`` no signature or member on the request uses; an explicit one
-    must be a free structured-field key.
+    The signatures already on the request are its Signature-Input, Signature and
+    Signature-Agent headers. The new signature's member
+    ``<label>="<signature_agent>"`` is appended to the Signature-Agent dictionary, and
+    its Signature-Input and Signature members to theirs; the returned values are the
+    whole new headers. The label defaults to the first ``sigN`` no signature or member
+    on the request uses; an explicit one must be a free structured-field key.
 
     The new signature covers its own request components and its own member only, unless
-    ``cover_previous`` is set: then it also covers the LAST signature already on the
-    request completely, as WG-00 §5.2.2 permits a party that forwards a request
+    ``options.cover_previous`` is set: then it also covers the LAST signature already on
+    the request completely, as WG-00 §5.2.2 permits a party that forwards a request
     unchanged — every component that signature lists, its Signature member and its
     Signature-Input member. With no earlier signature it is a no-op, and appending to an
     unsigned request produces the same headers as :func:`sign_request`.
@@ -247,42 +234,30 @@ def append_signature(
     label already in use.
     """
     prev = {
-        "signature-input": prev_signature_input,
-        "signature": prev_signature,
-        "signature-agent": prev_signature_agent,
+        name: value
+        for name in ("signature-input", "signature", "signature-agent")
+        if (value := joined_header(request.headers, name) or "").strip() != ""
     }
-    prev = {name: value for name, value in prev.items() if value.strip() != ""}
-    label = label or next_free_label(prev)
-    _check_sign_options(signature_agent, label, created, expires)
+    label = options.label or next_free_label(prev)
+    _check_sign_options(options, label)
     if label in used_labels(prev):
         raise SignatureLabelError(f"signature label {label!r} is already in use on the request")
     signature_agent_dictionary(prev)
-    earlier = _last_signature(prev) if cover_previous else None
-    digest_header = content_digest(body)
-    agent = signature_agent_member(label, signature_agent)
+    earlier = _last_signature(prev) if options.cover_previous else None
+    agent = signature_agent_member(label, options.signature_agent)
     if "signature-agent" in prev:
         agent = prev["signature-agent"].strip() + ", " + agent
-    params = _request_params(label, keyid, created, expires, nonce)
+    params = _request_params(label, keyid, options)
     if earlier is not None:
-        params = SigParams(
-            label=params.label,
-            covered=tuple(cover_earlier(list(params.covered), earlier)),
-            keyid=params.keyid,
-            alg=params.alg,
-            created=params.created,
-            expires=params.expires,
-            nonce=params.nonce,
-            tag=params.tag,
-        )
+        params = replace(params, covered=tuple(cover_earlier(list(params.covered), earlier)))
     headers = {
         **prev,
-        "content-digest": digest_header,
-        "authorization": authorization,
+        "content-digest": content_digest(request.body),
+        "authorization": joined_header(request.headers, "authorization") or "",
         "signature-agent": agent,
     }
     return _signed_request(
-        method=method,
-        url=url,
+        request,
         headers=headers,
         params=params,
         signer_seed=signer_seed,
@@ -302,9 +277,8 @@ def _last_signature(prev: dict[str, str]) -> SigParams | None:
 
 
 def _signed_request(
+    request: HttpRequest,
     *,
-    method: str,
-    url: str,
     headers: dict[str, str],
     params: SigParams,
     signer_seed: bytes,
@@ -315,7 +289,7 @@ def _signed_request(
     members added to those of ``prev``, the signatures already on the request."""
     prev = prev or {}
     base, member_input, member_sig = _sign(
-        method=method, url=url, headers=headers, params=params, signer_seed=signer_seed
+        request, headers=headers, params=params, signer_seed=signer_seed
     )
     return SignedRequest(
         content_digest=headers["content-digest"],
@@ -331,39 +305,17 @@ def _append_member(existing: str | None, member: str) -> str:
     return f"{existing.strip()}, {member}" if existing else member
 
 
-def verify_request(
-    *,
-    method: str,
-    url: str,
-    body: bytes,
-    signature_input: str,
-    signature: str,
-    content_digest: str,
-    authorization: str,
-    pubkey: bytes,
-    now: int,
-    signature_agent: str = "",
-) -> VerifiedRequest:
+def verify_request(request: HttpRequest, *, pubkey: bytes, now: int) -> VerifiedRequest:
     """Verify the request's first RFC 9421 signature against ``pubkey`` at ``now``.
 
-    ``signature_agent`` is the request's Signature-Agent header value ("" when the
-    request carries none); ``content_digest`` its Content-Digest. Every rule of the
-    profile applies, as in Go ``helpers.VerifyRequest``: alg, when present, ed25519; tag
-    web-bot-auth; the FORA RPC components and the signature's own Signature-Agent member
-    covered; the member an https origin; the digest; the created/expires window; and the
-    Ed25519 signature over the rebuilt base. Pure: the key and ``now`` are injected. The verdict
-    reports the directory the member names, and, for the refusals the profile answers
-    that way, the Accept-Signature value.
+    ``request.headers`` carries the signature headers as they were received. Every rule
+    of the profile applies, as in Go ``helpers.VerifyRequest``: alg, when present,
+    ed25519; tag web-bot-auth; the FORA RPC components and the signature's own
+    Signature-Agent member covered; the member an https origin; the digest; the
+    created/expires window; and the Ed25519 signature over the rebuilt base. Pure: the
+    key and ``now`` are injected. The verdict reports the directory the member names,
+    and, for the refusals the profile answers that way, the Accept-Signature value.
     """
-    headers = {
-        "signature-input": signature_input,
-        "signature": signature,
-        "content-digest": content_digest,
-        "authorization": authorization,
-    }
-    if signature_agent != "":
-        headers["signature-agent"] = signature_agent
-    request = Request(method=method, url=url, body=body, headers=headers)
     try:
         verified = verify_first(request, lambda _directory, _keyid: pubkey, now=now)
     except (SignatureCheckError, SignatureProfileError) as exc:
@@ -377,9 +329,11 @@ def verify_request(
 
 
 __all__ = [
+    "HttpRequest",
     "MultisigVerdict",
     "RejectReason",
     "ReplayStore",
+    "SignOptions",
     "SignedRequest",
     "VerifiedRequest",
     "append_signature",

@@ -30,6 +30,7 @@ Faces under test:
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -42,8 +43,9 @@ from harness.wba01_pending import (
     wba01_cases,
 )
 
+from fora_sdk import HttpRequest, SignOptions
 from fora_sdk.b64 import b64url_decode
-from fora_sdk.httpsig import append_signature, sign_request
+from fora_sdk.httpsig import SignedRequest, append_signature, sign_request
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
 from fora_sdk.wba import SignatureAgentFormError, SignatureLabelError
 
@@ -111,19 +113,21 @@ def test_vector_set_covers_the_positive_and_every_negative_case() -> None:
     } <= names
 
 
-def _verify(v: dict[str, Any], **overrides: object) -> MultisigVerdict:
+def _verify(v: dict[str, Any], **overrides: Any) -> MultisigVerdict:
     now = (int(v["created"]) + int(v["expires"])) // 2
+    request = HttpRequest(
+        method=str(v["method"]),
+        url=str(v["url"]),
+        body=bytes.fromhex(str(v["body_hex"])),
+        headers=overrides.pop("headers", vector_headers(v)),
+    )
     kwargs: dict[str, Any] = {
-        "method": str(v["method"]),
-        "url": str(v["url"]),
-        "body": bytes.fromhex(str(v["body_hex"])),
-        "headers": vector_headers(v),
         "resolver": _hop_resolver(v),
         "now": now,
         "max_signatures": int(v["max_signatures"]),
     }
     kwargs.update(overrides)
-    return verify_multisig_request_server(**kwargs)
+    return verify_multisig_request_server(request, **kwargs)
 
 
 _NEGATIVE = wba01_cases(
@@ -213,20 +217,26 @@ def _resign(v: dict[str, Any]) -> tuple[str, str, str]:
     signature_input = signature = signature_agent = ""
     for hop in v["hops"]:
         signed = append_signature(
-            method=str(v["method"]),
-            url=str(v["url"]),
-            body=bytes.fromhex(str(v["body_hex"])),
-            authorization=authorization,
+            HttpRequest(
+                method=str(v["method"]),
+                url=str(v["url"]),
+                body=bytes.fromhex(str(v["body_hex"])),
+                headers={
+                    "authorization": authorization,
+                    "signature-input": signature_input,
+                    "signature": signature,
+                    "signature-agent": signature_agent,
+                },
+            ),
             signer_seed=bytes.fromhex(str(hop["seed_hex"])),
             keyid=str(hop["keyid"]),
-            created=int(v["created"]),
-            expires=int(v["expires"]),
-            signature_agent=str(hop["directory"]),
-            prev_signature_input=signature_input,
-            prev_signature=signature,
-            prev_signature_agent=signature_agent,
-            nonce=str(hop.get("nonce", "")),
-            cover_previous=bool(hop.get("cover_previous")),
+            options=SignOptions(
+                created=int(v["created"]),
+                expires=int(v["expires"]),
+                signature_agent=str(hop["directory"]),
+                nonce=str(hop.get("nonce", "")),
+                cover_previous=bool(hop.get("cover_previous")),
+            ),
         )
         signature_input, signature = signed.signature_input, signed.signature
         signature_agent = signed.signature_agent
@@ -256,57 +266,76 @@ def test_append_to_unsigned_request_equals_sign_request_n1() -> None:
     # N=1 INVARIANT: appending to an unsigned request is byte-identical to sign_request,
     # and cover_previous is a no-op when there is no earlier signature.
     v = row_named(_VECTORS, "positive_covering_two")
-    h1 = v["hops"][0]
-    common: dict[str, Any] = {**_first_hop(v), "signature_agent": str(h1["directory"])}
-    signed = sign_request(**common)
+    options = replace(_first_hop_options(v), signature_agent=str(v["hops"][0]["directory"]))
+    signed = _sign_first_hop(v, options)
     for cover in (False, True):
-        appended = append_signature(cover_previous=cover, **common)
+        appended = _append_first_hop(v, replace(options, cover_previous=cover))
         assert appended.signature_input == signed.signature_input
         assert appended.signature == signed.signature
         assert appended.signature_agent == signed.signature_agent
 
 
-def _first_hop(v: dict[str, Any]) -> dict[str, Any]:
+def _first_hop_options(v: dict[str, Any]) -> SignOptions:
+    return SignOptions(created=int(v["created"]), expires=int(v["expires"]))
+
+
+def _first_hop_request(v: dict[str, Any], **prior: str) -> HttpRequest:
+    """The vector's request, carrying its Authorization and the ``prior`` signature
+    headers, each named with underscores."""
+    headers = {name.replace("_", "-"): value for name, value in prior.items()}
+    return HttpRequest(
+        method=str(v["method"]),
+        url=str(v["url"]),
+        body=bytes.fromhex(str(v["body_hex"])),
+        headers={"authorization": str(v["authorization"]), **headers},
+    )
+
+
+def _sign_first_hop(v: dict[str, Any], options: SignOptions) -> SignedRequest:
     h1 = v["hops"][0]
-    return {
-        "method": str(v["method"]),
-        "url": str(v["url"]),
-        "body": bytes.fromhex(str(v["body_hex"])),
-        "authorization": str(v["authorization"]),
-        "signer_seed": bytes.fromhex(str(h1["seed_hex"])),
-        "keyid": str(h1["keyid"]),
-        "created": int(v["created"]),
-        "expires": int(v["expires"]),
-    }
+    seed = bytes.fromhex(str(h1["seed_hex"]))
+    return sign_request(
+        _first_hop_request(v), signer_seed=seed, keyid=str(h1["keyid"]), options=options
+    )
+
+
+def _append_first_hop(v: dict[str, Any], options: SignOptions, **prior: str) -> SignedRequest:
+    """Append the first hop's signature to the vector's request carrying ``prior``."""
+    h1 = v["hops"][0]
+    seed = bytes.fromhex(str(h1["seed_hex"]))
+    return append_signature(
+        _first_hop_request(v, **prior), signer_seed=seed, keyid=str(h1["keyid"]), options=options
+    )
 
 
 def test_append_takes_the_first_label_no_signature_or_member_uses(agent: Agent) -> None:
     # The label is the first sigN not used by Signature-Input, Signature, or a
     # Signature-Agent member: a member "sig2" already present pushes the new one to sig3.
-    common = _first_hop(row_named(_VECTORS, "positive_covering_two"))
-    first = sign_request(signature_agent=agent.directory_url, **common)
-    appended = append_signature(
-        signature_agent="https://broker.example",
-        prev_signature_input=first.signature_input,
-        prev_signature=first.signature,
-        prev_signature_agent=first.signature_agent + ', sig2="https://other.example"',
-        **common,
+    v = row_named(_VECTORS, "positive_covering_two")
+    options = _first_hop_options(v)
+    first = _sign_first_hop(v, replace(options, signature_agent=agent.directory_url))
+    appended = _append_first_hop(
+        v,
+        replace(options, signature_agent="https://broker.example"),
+        signature_input=first.signature_input,
+        signature=first.signature,
+        signature_agent=first.signature_agent + ', sig2="https://other.example"',
     )
     assert appended.signature_input.split(", ")[-1].startswith("sig3=(")
     assert appended.signature_agent.endswith('sig3="https://broker.example"')
 
 
 def test_append_refuses_a_label_already_in_use(agent: Agent) -> None:
-    common = _first_hop(row_named(_VECTORS, "positive_covering_two"))
-    first = sign_request(signature_agent=agent.directory_url, **common)
+    v = row_named(_VECTORS, "positive_covering_two")
+    options = _first_hop_options(v)
+    first = _sign_first_hop(v, replace(options, signature_agent=agent.directory_url))
     with pytest.raises(SignatureLabelError):
-        append_signature(
-            signature_agent="https://broker.example",
-            prev_signature_input=first.signature_input,
-            prev_signature=first.signature,
-            prev_signature_agent=first.signature_agent,
-            label="sig1",
-            **common,
+        _append_first_hop(
+            v,
+            replace(options, signature_agent="https://broker.example", label="sig1"),
+            signature_input=first.signature_input,
+            signature=first.signature,
+            signature_agent=first.signature_agent,
         )
 
 
@@ -314,14 +343,14 @@ def test_append_refuses_a_label_already_in_use(agent: Agent) -> None:
 def test_append_refuses_a_signature_agent_that_is_not_a_dictionary(legacy: str) -> None:
     # The legacy String form and the bare v1.0.8 value cannot take a second member, and
     # rewriting them would break the earlier signature.
-    common = _first_hop(row_named(_VECTORS, "positive_covering_two"))
+    v = row_named(_VECTORS, "positive_covering_two")
     with pytest.raises(SignatureAgentFormError):
-        append_signature(
-            signature_agent="https://broker.example",
-            prev_signature_input='sig1=("@method");keyid="k";alg="ed25519"',
-            prev_signature="sig1=:AA==:",
-            prev_signature_agent=legacy,
-            **common,
+        _append_first_hop(
+            v,
+            replace(_first_hop_options(v), signature_agent="https://broker.example"),
+            signature_input='sig1=("@method");keyid="k";alg="ed25519"',
+            signature="sig1=:AA==:",
+            signature_agent=legacy,
         )
 
 

@@ -99,7 +99,7 @@
     "core.SigningOption": "Go functional-option type for the signing transport; py/ts pass options objects.",
     "core.Strict": "Member of the mapped core.Mode enum. Python spells it Mode.STRICT / Mode.OFF and TypeScript as the literal \"strict\" / \"off\".",
     "core.WithAppendSigner": "Go functional-option builder; py/ts pass options via kwargs/options objects.",
-    "core.WithClock": "Go functional-option builder for the clock the default window reads. Python passes the same clock as SigningTransport(now=...); the TypeScript default window reads Date.now and takes no clock option.",
+    "core.WithClock": "Go functional-option builder for the clock the default window reads. Python passes the same clock as SigningTransportOptions(now=...); the TypeScript default window reads Date.now and takes no clock option.",
     "core.WithSignPredicate": "Go functional-option builder; py/ts pass options via kwargs/options objects.",
     "core.WithSignatureAgent": "Go functional-option builder; py/ts pass options via kwargs/options objects.",
     "core.WithWindow": "Go functional-option builder; py/ts pass options via kwargs/options objects.",
@@ -166,7 +166,6 @@
     "helpers.NewEd25519Signer": "Go Ed25519 Signer constructor; py/ts inject a sign function rather than constructing a named signer.",
     "helpers.NewEd25519SignerFromSeed": "Go Ed25519 Signer-from-seed constructor; py/ts inject a sign function rather than constructing a named signer.",
     "helpers.NewMultisigContext": "Go context.Context accessor; py/ts thread multisig state explicitly.",
-    "helpers.PoPOptions": "Go options struct for the delivery-proof signer; Python takes the same values as keyword arguments and TS as an options object.",
     "helpers.RedactURL": "Go query-stripping helper for a signed URL headed to a log; py/ts redact inline at the log site.",
     "helpers.RegistrationDataAccepted": "Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token.",
     "helpers.RegistrationDataNoVerdict": "Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token.",
@@ -193,7 +192,6 @@
     "helpers.SchemaWrongDialect": "Member of the mapped helpers.SchemaVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token.",
     "helpers.SharedValidator": "Go protovalidate validator singleton; TS/Python ship no protovalidate face.",
     "helpers.SignOfferAcceptanceWith": "Go Signer-custody variant of SignOfferAcceptance so the SDK never holds the key; py/ts pass key material directly to their single acceptance signer.",
-    "helpers.SignOptions": "Go options struct for SignRequest; py/ts pass options via kwargs/options objects.",
     "helpers.SignRequestAcceptanceWith": "Go Signer-custody variant of SignRequestAcceptance; Python custody is a SigningTransport method and TypeScript passes its CryptoKey directly.",
     "helpers.SignatureAgentFromContext": "Go context.Context accessor; py/ts thread signature-agent state explicitly.",
     "helpers.SignedURL": "Go signed-URL result value type; py/ts return language-native result objects.",
@@ -951,7 +949,7 @@
     },
     "helpers.RuleRestrictionTokenRegistered": {
       "allowlist_reason": null,
-      "python": "RULE_RESTRICTION_TOKEN_REGISTERED",
+      "python": "RULE_RESTRICTION_TOKENS_REGISTERED",
       "ts": "RULE_RESTRICTION_TOKEN_REGISTERED"
     },
     "helpers.RuleViolation": {
@@ -998,6 +996,16 @@
       "allowlist_reason": null,
       "python": "sign_offer_acceptance_jcs",
       "ts": "signOfferAcceptance"
+    },
+    "helpers.PoPOptions": {
+      "allowlist_reason": null,
+      "python": "PoPOptions",
+      "ts": "SignInboundOptions"
+    },
+    "helpers.SignOptions": {
+      "allowlist_reason": null,
+      "python": "SignOptions",
+      "ts": "SignRequestOptions"
     },
     "helpers.SignRequest": {
       "allowlist_reason": null,
@@ -1320,8 +1328,8 @@
       "ts": "WBAKeyResolver"
     },
     "resolvers.WBAKeyResolverOptions": {
-      "allowlist_reason": "Go options struct / TS options object folds into Python constructor keyword arguments (WBAKeyResolver(...)); idiomatic Python has no separate options type. Its RootCAs has no keyword: the constructor is at its argument limit, so Python passes http=guarded_client(verify=...).",
-      "python": null,
+      "allowlist_reason": null,
+      "python": "WBAKeyResolverOptions",
       "ts": "WBAKeyResolverOptions"
     },
     "resolvers.WellKnownEndpointResolver": {

@@ -43,7 +43,7 @@ RULE_QUOTA_METRIC_REGISTERED = "quota.metric.registered"
 #: only in ASCII case — pass it and collide only after the fold.
 RULE_RESTRICTION_CANONICAL_DISJOINT = "restriction.canonical_disjoint"
 #: Warns about a bare restriction token not registered on its axis; the term is accepted.
-RULE_RESTRICTION_TOKEN_REGISTERED = "restriction.token.registered"
+RULE_RESTRICTION_TOKENS_REGISTERED = "restriction.token.registered"
 #: Warns about an OBLIGATION_KIND_OTHER obligation carrying no detail.
 RULE_OBLIGATION_OTHER_REQUIRES_DETAIL = "obligation.other.requires_detail"
 
@@ -238,7 +238,7 @@ def _restriction_token_warning(kind: str, tok: str, path: str) -> RuleWarning | 
     # bytes an Exchange puts in warnings[], so a doubled space here is a real difference
     # in what a publisher is told, not a rendering detail.
     return RuleWarning(
-        rule=RULE_RESTRICTION_TOKEN_REGISTERED,
+        rule=RULE_RESTRICTION_TOKENS_REGISTERED,
         path=path,
         token=tok,
         message=(

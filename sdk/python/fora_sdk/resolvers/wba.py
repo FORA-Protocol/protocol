@@ -19,7 +19,6 @@ import queue
 import random
 import threading
 import urllib.parse
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
@@ -36,6 +35,15 @@ from fora_sdk.resolvers._directory_keys import (
     jwk_ed25519_public_key as _public_key_of_safe,
 )
 from fora_sdk.resolvers._http import guarded_client
+from fora_sdk.resolvers._wba_options import (
+    DEFAULT_POLL_INTERVAL,
+    DEFAULT_SYNC_DEBOUNCE,
+    DEFAULT_TTL,
+    AfterFn,
+    Hook,
+    NowFn,
+    WBAKeyResolverOptions,
+)
 from fora_sdk.resolvers.documents import (
     WBA_DIRECTORY_PATH,
     fetch_revocation_list,
@@ -51,7 +59,6 @@ from fora_sdk.resolvers.errors import (
 from fora_sdk.thumbprint import thumbprint
 
 if TYPE_CHECKING:
-    import httpx
     from wire.models import JsonWebKey, KeyRevocationList, WBAFile
 
 # The resolver, its hooks, and the active-key selectors, which are defined in
@@ -61,40 +68,17 @@ __all__ = [
     "Hook",
     "NowFn",
     "WBAKeyResolver",
+    "WBAKeyResolverOptions",
     "active_ed25519_key",
     "active_ed25519_key_screened",
     "active_ed25519_key_with_expiry",
     "active_ed25519_key_with_expiry_screened",
 ]
 
-_DEFAULT_TTL = timedelta(hours=1)
-_DEFAULT_POLL_INTERVAL = timedelta(seconds=300)
-# Throttle for the unknown-thumbprint force-refresh, per directory host. The
-# resolver runs BEFORE the ed25519 check and the fetch host is the caller-supplied
-# Signature-Agent, so this caps the outbound directory GETs an unauthenticated
-# caller can drive by presenting unknown thumbprints (reflection/amplification +
-# self-DoS). The SSRF guard blocks private TARGETS, not the fetch RATE.
-_DEFAULT_SYNC_DEBOUNCE = timedelta(seconds=5)
 # Bounds how far into the future a revocation snapshot's as_of may sit before it
 # is clamped, so a compromised origin cannot stamp a far-future baseline that
 # permanently freezes later (legitimately earlier) snapshots under the guard.
 _AS_OF_SKEW = timedelta(seconds=300)
-
-NowFn = Callable[[], datetime]
-AfterFn = Callable[[timedelta], "queue.Queue[datetime]"]
-Hook = Callable[[], None]
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
-def _default_after(delay: timedelta) -> queue.Queue[datetime]:
-    q: queue.Queue[datetime] = queue.Queue(maxsize=1)
-    timer = threading.Timer(delay.total_seconds(), lambda: q.put(_now_utc()))
-    timer.daemon = True
-    timer.start()
-    return q
 
 
 @dataclass
@@ -128,47 +112,27 @@ class WBAKeyResolver:
     names. It is fetched with no redirect, must be served as
     ``application/http-message-signatures-directory+json``, and only the keys that
     signed its response are ever handed out: a listed key with no valid response
-    signature resolves as unknown.
+    signature resolves as unknown."""
 
-    It takes no ``verify``. For TLS roots other than certifi's, pass
-    ``http=guarded_client(verify=context)``: the SDK's own guarded client, with those roots."""
-
-    def __init__(
-        self,
-        *,
-        ttl: timedelta = _DEFAULT_TTL,
-        poll_interval: timedelta = _DEFAULT_POLL_INTERVAL,
-        sync_debounce: timedelta = _DEFAULT_SYNC_DEBOUNCE,
-        now: NowFn = _now_utc,
-        after: AfterFn = _default_after,
-        require_revocation: bool = False,
-        on_poll_armed: Hook | None = None,
-        on_poll_cycle: Hook | None = None,
-        # Safe by default: an SSRF-guarded httpx.Client. The directory host is
-        # derived from the caller-supplied Signature-Agent and fetched BEFORE the
-        # ed25519 check, so an unguarded default would be a pre-auth SSRF lever.
-        # ``guarded_client()`` resolves + pins to a checked IP (closing the
-        # DNS-rebinding window) and refuses reserved / non-public targets. A client
-        # supplied here is used as given and is the caller's responsibility.
-        http: httpx.Client | None = None,
-    ) -> None:
-        self._ttl = ttl if ttl > timedelta(0) else _DEFAULT_TTL
+    def __init__(self, options: WBAKeyResolverOptions | None = None) -> None:
+        options = options or WBAKeyResolverOptions()
+        self._ttl = options.ttl if options.ttl > timedelta(0) else DEFAULT_TTL
         self._poll_interval = (
-            poll_interval if poll_interval > timedelta(0) else _DEFAULT_POLL_INTERVAL
+            options.poll_interval if options.poll_interval > timedelta(0) else DEFAULT_POLL_INTERVAL
         )
         self._sync_debounce = (
-            sync_debounce if sync_debounce > timedelta(0) else _DEFAULT_SYNC_DEBOUNCE
+            options.sync_debounce if options.sync_debounce > timedelta(0) else DEFAULT_SYNC_DEBOUNCE
         )
-        self._now = now
-        self._after = after
+        self._now = options.now
+        self._after = options.after
         # When set, Resolve fails closed with RevocationUnevaluatedError when a
         # key's directory declares a revocation_url but no snapshot has been
         # fetched (unreachable or not host-anchored) — i.e. revocation could not
         # be evaluated. Default keeps the best-effort behavior.
-        self._require_revocation = require_revocation
-        self._on_poll_armed = on_poll_armed
-        self._on_poll_cycle = on_poll_cycle
-        self._http = http if http is not None else guarded_client()
+        self._require_revocation = options.require_revocation
+        self._on_poll_armed = options.on_poll_armed
+        self._on_poll_cycle = options.on_poll_cycle
+        self._http = options.http if options.http is not None else guarded_client()
         self._dir_lock = threading.Lock()
         self._dir_cache: dict[str, _DirEntry] = {}
         self._rev_lock = threading.Lock()

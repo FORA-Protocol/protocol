@@ -16,6 +16,7 @@ from harness.exchange import EXCHANGE_HOST, EXCHANGE_WITH_PATH
 from harness.verbs import TERMS_DIGEST
 from wire.models import RetrievalAuthFailureReason
 
+from fora_sdk import CallErrorFields
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.errordetail import retrieval_auth_failure_detail
@@ -283,12 +284,14 @@ def test_peer_message_stays_empty_for_a_detail_the_sdk_synthesized() -> None:
     err = CallError(
         CallErrorKind.REFUSED,
         "fetch content",
-        status=403,
-        reason="keyid_mismatch",
-        detail=retrieval_auth_failure_detail(
-            "fora.v1.Edge",
-            "delivery refused: keyid_mismatch",
-            RetrievalAuthFailureReason.RETRIEVAL_AUTH_FAILURE_REASON_KEYID_MISMATCH,
+        CallErrorFields(
+            status=403,
+            reason="keyid_mismatch",
+            detail=retrieval_auth_failure_detail(
+                "fora.v1.Edge",
+                "delivery refused: keyid_mismatch",
+                RetrievalAuthFailureReason.RETRIEVAL_AUTH_FAILURE_REASON_KEYID_MISMATCH,
+            ),
         ),
     )
     # The typed reason still reaches the caller — this is not about losing it.

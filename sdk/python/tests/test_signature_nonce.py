@@ -16,6 +16,7 @@ import pytest
 from harness.exchange import EXCHANGE_HOST
 from harness.replay import MemoryReplayStore, vector_headers
 
+from fora_sdk import HttpRequest, SignOptions
 from fora_sdk.httpsig import VerifiedRequest, sign_request, verify_request_server
 
 if TYPE_CHECKING:
@@ -53,10 +54,7 @@ class _Server:
 
     def verify(self, headers: dict[str, str]) -> VerifiedRequest:
         return verify_request_server(
-            method="POST",
-            url=_URL,
-            body=_BODY,
-            headers=headers,
+            HttpRequest(method="POST", url=_URL, body=_BODY, headers=headers),
             resolver=self.resolver,
             replay_store=self.store,
             now=_NOW,
@@ -120,15 +118,12 @@ def test_changed_or_removed_nonce_fails_verification(
 def test_a_signature_without_nonce_is_accepted(agent: Agent) -> None:
     # WG-00 lets a signer omit the nonce; a FORA verifier accepts one without it.
     signed = sign_request(
-        method="POST",
-        url=_URL,
-        body=_BODY,
-        authorization="",
+        HttpRequest(method="POST", url=_URL, body=_BODY),
         signer_seed=agent.keys.seed,
         keyid=agent.key_id,
-        created=_CREATED,
-        expires=_EXPIRES,
-        signature_agent=agent.directory_url,
+        options=SignOptions(
+            created=_CREATED, expires=_EXPIRES, signature_agent=agent.directory_url
+        ),
     )
     assert "nonce" not in signed.signature_input
     assert _Server(agent).verify(vector_headers(signed)).valid is True
@@ -158,14 +153,10 @@ def test_helper_rejects_nonce_outside_base64url(nonce: str, agent: Agent) -> Non
     # different bytes for the same input. Go and TS test the same cases.
     with pytest.raises(ValueError, match="base64url"):
         sign_request(
-            method="POST",
-            url=_URL,
-            body=_BODY,
-            authorization="",
+            HttpRequest(method="POST", url=_URL, body=_BODY),
             signer_seed=agent.keys.seed,
             keyid=agent.key_id,
-            created=_CREATED,
-            expires=_EXPIRES,
-            signature_agent=agent.directory_url,
-            nonce=nonce,
+            options=SignOptions(
+                created=_CREATED, expires=_EXPIRES, signature_agent=agent.directory_url, nonce=nonce
+            ),
         )

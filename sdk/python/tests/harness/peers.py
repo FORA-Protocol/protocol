@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any, Protocol, Self
 import pytest
 from cryptography import x509
 
+from fora_sdk import HttpRequest
 from fora_sdk.resolvers import blocked_address
 from fora_sdk.server_verify import verify_request_server
 
@@ -170,10 +171,9 @@ def server_verdict(
     """``verify_request_server`` on one received request, its header names lowercased,
     at the wall clock."""
     return verify_request_server(
-        method=method,
-        url=url,
-        body=body,
-        headers={k.lower(): v for k, v in headers.items()},
+        HttpRequest(
+            method=method, url=url, body=body, headers={k.lower(): v for k, v in headers.items()}
+        ),
         resolver=resolver,
         now=int(time.time()),
     )

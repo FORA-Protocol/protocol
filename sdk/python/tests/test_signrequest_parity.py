@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from harness.corpus import GO_TESTDATA, load_vectors
 from harness.wba01_pending import Wba01Observer, sign_outcome, verify_outcome, wba01_param
 
+from fora_sdk import HttpRequest, SigningTransportOptions, SignOptions
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import append_signature, sign_request, verify_request
 from fora_sdk.signing_transport import SigningTransport
@@ -89,11 +90,13 @@ def test_sign_outbound_emits_the_header_set_the_oracle_emits(
 
     created, expires = int(vector["created"]), int(vector["expires"])
     transport = SigningTransport(
-        signer_seed=bytes.fromhex(str(vector["signer_seed_hex"])),
-        keyid=str(vector["keyid"]),
-        signature_agent=str(vector["signature_agent"]),
-        window=lambda: (created, expires),
-        append_only=bool(vector.get("append_only")),
+        SigningTransportOptions(
+            signer_seed=bytes.fromhex(str(vector["signer_seed_hex"])),
+            keyid=str(vector["keyid"]),
+            signature_agent=str(vector["signature_agent"]),
+            window=lambda: (created, expires),
+            append_only=bool(vector.get("append_only")),
+        )
     )
     # The transport mints a random nonce per signature; pin it to the vector's
     # so the bytes are comparable.
@@ -123,18 +126,19 @@ def test_sign_request_produces_byte_identical_signature(
     body = bytes.fromhex(str(vector["body_hex"]))
 
     sign = append_signature if vector.get("append_only") else sign_request
-    result = sign(
+    request = HttpRequest(
         method=str(vector["method"]),
         url=str(vector["url"]),
         body=body,
-        authorization=str(vector["authorization"]),
-        signer_seed=seed,
-        keyid=str(vector["keyid"]),
+        headers={"authorization": str(vector["authorization"])},
+    )
+    options = SignOptions(
         created=int(vector["created"]),
         expires=int(vector["expires"]),
         signature_agent=str(vector.get("signature_agent", "")),
         nonce=str(vector.get("nonce", "")),
     )
+    result = sign(request, signer_seed=seed, keyid=str(vector["keyid"]), options=options)
     wba01.observe(sign_outcome(result.signature_agent))
 
     # Full signature base is byte-identical to the Go oracle.
@@ -165,16 +169,20 @@ def test_sign_request_roundtrips_through_verify(
     Ed25519PublicKey.from_public_bytes(pub)  # well-formed key
 
     result = verify_request(
-        method=str(vector["method"]),
-        url=str(vector["url"]),
-        body=body,
-        signature_input=str(vector["signature_input"]),
-        signature=str(vector["signature"]),
-        content_digest=str(vector["content_digest"]),
-        authorization=str(vector["authorization"]),
+        HttpRequest(
+            method=str(vector["method"]),
+            url=str(vector["url"]),
+            body=body,
+            headers={
+                "signature-input": str(vector["signature_input"]),
+                "signature": str(vector["signature"]),
+                "content-digest": str(vector["content_digest"]),
+                "authorization": str(vector["authorization"]),
+                "signature-agent": str(vector["emitted_headers"]["signature-agent"][0]),
+            },
+        ),
         pubkey=pub,
         now=now,
-        signature_agent=str(vector["emitted_headers"]["signature-agent"][0]),
     )
     wba01.observe(verify_outcome(result.valid, result.reason))
     assert result.valid is True

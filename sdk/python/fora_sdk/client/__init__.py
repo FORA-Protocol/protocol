@@ -61,7 +61,7 @@ from .content import (
     read_content,
     transport_failure,
 )
-from .errors import NOT_CANONICAL_WIRE_NAMING, CallError, CallErrorKind
+from .errors import NOT_CANONICAL_WIRE_NAMING, CallError, CallErrorFields, CallErrorKind
 from .route import EndpointResolver, RegistrationRequirementsReader
 
 if TYPE_CHECKING:
@@ -98,6 +98,7 @@ __all__ = [
     "BeforeSign",
     "BrokerClient",
     "CallError",
+    "CallErrorFields",
     "CallErrorKind",
     "CatalogClient",
     "Client",

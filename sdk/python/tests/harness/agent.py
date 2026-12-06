@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from fora_sdk.keyresolver import StaticKeyResolver
 from fora_sdk.resolvers import WBA_DIRECTORY_PATH
-from fora_sdk.signing_transport import SigningTransport
+from fora_sdk.signing_transport import SigningTransport, SigningTransportOptions
 
 from .answers import Answer
 from .corpus import peer_network
@@ -63,7 +63,7 @@ class Agent:
             "signature_agent": self.directory_url if directory is None else directory,
             **options,
         }
-        return cls(**arguments)
+        return cls(SigningTransportOptions(**arguments))
 
     def resolver(self) -> StaticKeyResolver:
         """A key resolver that finds the agent's public key under ``key_id``, in any

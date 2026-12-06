@@ -119,6 +119,23 @@ class PopResult:
 
 
 @dataclass(frozen=True)
+class PoPOptions:
+    """What one proof of possession declares, the Python peer of Go ``helpers.PoPOptions``.
+
+    ``url`` is the signed delivery URL, ``created``/``expires`` are injected unix seconds,
+    ``signature_agent`` is the https origin of the agent's key directory (required),
+    ``nonce`` the RFC 9421 nonce, base64url, and ``method`` the verb of the fetch.
+    """
+
+    url: str
+    created: int
+    expires: int
+    signature_agent: str = ""
+    nonce: str = ""
+    method: str = "GET"
+
+
+@dataclass(frozen=True)
 class AgentBinding:
     """The proof a fetcher attaches to a bound delivery request: four header values.
 
@@ -178,11 +195,11 @@ def _control_byte_at(value: str) -> int | None:
     return next((i for i, b in enumerate(value.encode("utf-8")) if b < _C0_END or b == _DEL), None)
 
 
-def _validate_binding(
-    *, url: str, method: str, created: int, expires: int, signature_agent: str, nonce: str
-) -> None:
+def _validate_binding(options: PoPOptions, method: str) -> None:
     """Every precondition of a bound fetch, checked before anything is signed — the
     Python port of Go ``validateAgentBinding``."""
+    url, created, expires = options.url, options.created, options.expires
+    signature_agent, nonce = options.signature_agent, options.nonce
     if url == "":
         raise ValueError("missing target URI (required by the agent-binding profile)")
     # The base is line-delimited and both values are written into it verbatim, so a
@@ -213,23 +230,13 @@ def _validate_binding(
         raise InvalidNonceError("nonce must use only base64url characters")
 
 
-def sign_agent_binding(
-    *,
-    url: str,
-    signer_seed: bytes,
-    created: int,
-    expires: int,
-    signature_agent: str = "",
-    nonce: str = "",
-    method: str = "GET",
-) -> AgentBinding:
+def sign_agent_binding(*, signer_seed: bytes, options: PoPOptions) -> AgentBinding:
     """Produce the proof of possession a fetcher presents for a bound delivery URL.
 
-    ``signature_agent`` is the https origin of the agent's key directory, the one that
-    publishes the key; it is required, written as the member ``sig1="<origin>"`` and
-    covered. ``nonce`` is the RFC 9421 nonce, base64url; the helper reads no RNG, and
-    the signing transport passes 64 fresh random bytes. ``created``/``expires`` are
-    injected unix seconds and the window is at most
+    ``options.signature_agent`` is the https origin of the agent's key directory, the one
+    that publishes the key; it is required, written as the member ``sig1="<origin>"`` and
+    covered. The helper reads no RNG, and the signing transport passes a nonce of 64
+    fresh random bytes. The window is at most
     :data:`~fora_sdk.wba.MAX_SIGNATURE_LIFETIME`. The keyid is the RFC 7638 thumbprint
     of the signer's public key, the anchor of the three-way identity.
 
@@ -239,15 +246,8 @@ def sign_agent_binding(
     :class:`~fora_sdk.wba.SignatureAgentNotOriginError` and
     :class:`~fora_sdk.wba.InvalidNonceError` for the rest.
     """
-    method = method or "GET"
-    _validate_binding(
-        url=url,
-        method=method,
-        created=created,
-        expires=expires,
-        signature_agent=signature_agent,
-        nonce=nonce,
-    )
+    method = options.method or "GET"
+    _validate_binding(options, method)
     priv = Ed25519PrivateKey.from_private_bytes(signer_seed)
     pub = priv.public_key().public_bytes_raw()
     params = SigParams(
@@ -255,13 +255,13 @@ def sign_agent_binding(
         covered=(*plain("@method", "@target-uri"), signature_agent_component(_POP_LABEL)),
         keyid=thumbprint(pub),
         alg="ed25519",
-        created=created,
-        expires=expires,
-        nonce=nonce,
+        created=options.created,
+        expires=options.expires,
+        nonce=options.nonce,
         tag=WBATag,
     )
-    agent = signature_agent_member(_POP_LABEL, signature_agent)
-    base = build_signature_base(method, url, {"signature-agent": agent}, params)
+    agent = signature_agent_member(_POP_LABEL, options.signature_agent)
+    base = build_signature_base(method, options.url, {"signature-agent": agent}, params)
     raw = priv.sign(base.encode())
     return AgentBinding(
         agent_key=b64url_nopad(pub),

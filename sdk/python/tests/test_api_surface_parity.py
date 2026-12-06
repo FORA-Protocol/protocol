@@ -44,8 +44,6 @@ from __future__ import annotations
 
 import inspect
 import re
-import shutil
-import subprocess
 
 from harness.api_surface import (
     BASELINE_ALLOWLIST,
@@ -61,7 +59,8 @@ from harness.api_surface import (
     staleness_failures,
     undocumented_gaps,
 )
-from harness.paths import PARITY_MATRIX, REPO_ROOT
+from harness.paths import PARITY_MATRIX
+from scope import run
 
 import fora_sdk
 from fora_sdk import client, resolvers
@@ -161,17 +160,9 @@ def _parse_go_doc(text: str) -> set[str]:
 
 def enumerate_go() -> dict[str, str]:
     """pkg-qualified -> bare name for every exported symbol in the SDK Go packages."""
-    go_bin = shutil.which("go")
-    assert go_bin is not None  # callers gate on go_available()
     out: dict[str, str] = {}
     for pkg in _GO_PACKAGES:
-        proc = subprocess.run(  # noqa: S603 — fixed argv, resolved `go` binary, repo-local package path
-            [go_bin, "doc", "-all", f"./sdk/go/{pkg}"],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
+        proc = run(["go", "doc", "-all", f"./sdk/go/{pkg}"])
         for name in _parse_go_doc(proc.stdout):
             out[f"{pkg}.{name}"] = name
     return out

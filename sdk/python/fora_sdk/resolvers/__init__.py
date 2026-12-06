@@ -62,6 +62,7 @@ from fora_sdk.resolvers.registration_requirements import (
 )
 from fora_sdk.resolvers.wba import (
     WBAKeyResolver,
+    WBAKeyResolverOptions,
     active_ed25519_key,
     active_ed25519_key_screened,
     active_ed25519_key_with_expiry,
@@ -97,6 +98,7 @@ __all__ = [
     "SsrfError",
     "UnknownKeyError",
     "WBAKeyResolver",
+    "WBAKeyResolverOptions",
     "WellKnownEndpointResolver",
     "WellKnownKeyResolver",
     "WellKnownRequirementsReader",

@@ -15,6 +15,7 @@ from harness.corpus import GO_TESTDATA, load_json, row_named
 from harness.wba01_pending import Wba01Observer, sign_outcome, wba01_pending
 
 import fora_sdk
+from fora_sdk import PoPOptions
 from fora_sdk.pop import (
     AGENT_KEY_HEADER,
     AgentBinding,
@@ -54,14 +55,13 @@ def _sign_valid(**overrides: object) -> AgentBinding:
     created, expires = _parse_created_expires(str(v["signature_input"]))
     kwargs: dict[str, Any] = {
         "url": str(v["url"]),
-        "signer_seed": _seed_of(v),
         "created": created,
         "expires": expires,
         "signature_agent": str(v["agent_directory"]),
         "nonce": str(v["nonce"]),
     }
     kwargs.update(overrides)
-    return sign_agent_binding(**kwargs)
+    return sign_agent_binding(signer_seed=_seed_of(v), options=PoPOptions(**kwargs))
 
 
 def _verify_valid(headers: dict[str, str], *, now: int) -> PopResult:
@@ -169,11 +169,8 @@ def test_sign_agent_binding_refuses_control_bytes_in_the_url(url: str, agent: Ag
     """
     with pytest.raises(ValueError, match="control byte"):
         sign_agent_binding(
-            url=url,
             signer_seed=agent.keys.seed,
-            created=1,
-            expires=2,
-            signature_agent=agent.directory_url,
+            options=PoPOptions(url=url, created=1, expires=2, signature_agent=agent.directory_url),
         )
 
 
@@ -200,11 +197,8 @@ def test_sign_agent_binding_still_signs_an_ordinary_url(agent: Agent) -> None:
     """The refusals are narrow: a normal URL, and a percent-encoded one, still sign."""
     for url in ("https://cdn.test/a?agent_id=x", "https://cdn.test/a%20b%2Fc"):
         binding = sign_agent_binding(
-            url=url,
             signer_seed=agent.keys.seed,
-            created=1,
-            expires=2,
-            signature_agent=agent.directory_url,
+            options=PoPOptions(url=url, created=1, expires=2, signature_agent=agent.directory_url),
         )
         assert binding.agent_key
         assert binding.signature_input.startswith("sig1=")

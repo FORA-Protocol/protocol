@@ -81,7 +81,10 @@ Entry = dict[str, Any]
 # twelve entries carry the "delegation verifier" decision_anchor, so the gap is a DECISION
 # bullet in the matrix, never a silent null. The failure-token constants sit in
 # go_exclusions like the PoP tokens. Shrinks back by twelve when the two ports land.
-BASELINE_ALLOWLIST = 29
+#
+# Then 29 -> 28, a RESOLUTION: Python has a WBAKeyResolverOptions class, so
+# resolvers.WBAKeyResolverOptions is a real 1:1 mapping.
+BASELINE_ALLOWLIST = 28
 
 
 # HARD ZERO (was a shrink-only ratchet at 19) — undocumented TS-present / Python-null

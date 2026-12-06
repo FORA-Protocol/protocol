@@ -24,14 +24,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 from ._sigbase import SignatureCheckError
-from ._sigverify import Request, verify_all, verify_first
+from ._sigverify import verify_all, verify_first
 from ._verified_request import VerifiedRequest
 from .wba import SignatureProfileError, accept_signature_for
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from ._sigverify import Resolve
+    from .http_request import HttpRequest
     from .keyresolver import KeyResolver
 
 # RejectReason — the classified verify-gate reject vocabulary, mirroring the Go
@@ -87,11 +86,8 @@ def _replay_nonce(keyid: str, signature: bytes) -> str:
 
 
 def verify_request_server(
+    request: HttpRequest,
     *,
-    method: str,
-    url: str,
-    body: bytes,
-    headers: Mapping[str, str],
     resolver: KeyResolver,
     replay_store: ReplayStore | None = None,
     now: int,
@@ -100,7 +96,7 @@ def verify_request_server(
 ) -> VerifiedRequest:
     """Verify an inbound FORA request's first signature; return a reason-tagged verdict.
 
-    ``headers`` carries at least ``signature-input``, ``signature``,
+    ``request.headers`` carries at least ``signature-input``, ``signature``,
     ``content-digest``, ``authorization`` and ``signature-agent``. Lowercased keys are
     the convention, but every name is matched case-insensitively and repeated spellings
     of one name are JOINED with ", " before the base is rebuilt — the wire has one field
@@ -120,7 +116,6 @@ def verify_request_server(
     covered-set, form and lifetime failure) or ``"replay"``. A valid verdict carries
     the signer's directory in ``signature_agent``.
     """
-    request = Request(method=method, url=url, body=body, headers=headers)
     try:
         verified = verify_first(
             request, _resolve_through(resolver), now=now, max_signature_age=max_signature_age
@@ -155,11 +150,8 @@ class MultisigVerdict:
 
 
 def verify_multisig_request_server(
+    request: HttpRequest,
     *,
-    method: str,
-    url: str,
-    body: bytes,
-    headers: Mapping[str, str],
     resolver: KeyResolver,
     now: int,
     max_signatures: int = 0,
@@ -180,9 +172,8 @@ def verify_multisig_request_server(
     meaning. ``max_signature_age`` clamps each signature's lifetime as in
     :func:`verify_request_server`. No replay check: the Go helpers oracle performs none.
 
-    ``headers`` is read as for :func:`verify_request_server`.
+    ``request.headers`` is read as for :func:`verify_request_server`.
     """
-    request = Request(method=method, url=url, body=body, headers=headers)
     try:
         verified = verify_all(
             request,

@@ -30,6 +30,7 @@ from .client import (
     BeforeSign,
     BrokerClient,
     CallError,
+    CallErrorFields,
     CallErrorKind,
     CatalogClient,
     Client,
@@ -97,10 +98,12 @@ from .hosts import (
     is_bare_domain,
     is_bare_host,
 )
+from .http_request import HttpRequest
 from .httpsig import (
     MultisigVerdict,
     RejectReason,
     ReplayStore,
+    SignOptions,
     append_signature,
     content_digest,
     sign_request,
@@ -121,7 +124,7 @@ from .licenseterm import (
     RULE_PRICING_UNIT_REGISTERED,
     RULE_QUOTA_METRIC_REGISTERED,
     RULE_RESTRICTION_CANONICAL_DISJOINT,
-    RULE_RESTRICTION_TOKEN_REGISTERED,
+    RULE_RESTRICTION_TOKENS_REGISTERED,
     EntryVerdict,
     RuleViolation,
     RuleWarning,
@@ -145,6 +148,7 @@ from .pop import (
     AGENT_KEY_HEADER,
     POP_ACCEPT_SIGNATURE,
     AgentBinding,
+    PoPOptions,
     sign_agent_binding,
     verify_agent_binding,
 )
@@ -182,13 +186,19 @@ from .resolvers import (
     ResolverError,
     UnknownKeyError,
     WBAKeyResolver,
+    WBAKeyResolverOptions,
     WellKnownEndpointResolver,
     WellKnownKeyResolver,
     wba_directory_url,
 )
 from .scopes import apply_scopes, normalize_scopes, scope_covers, scopes_cover, scopes_subset
 from .signedurl import sign_ed25519_signed_url, verify_ed25519_signed_url
-from .signing_transport import OutboundRequest, SignedOutbound, SignerSource, SigningTransport
+from .signing_transport import (
+    SignedOutbound,
+    SignerSource,
+    SigningTransport,
+    SigningTransportOptions,
+)
 from .strict import StrictViolationError, check_strict
 from .thumbprint import thumbprint
 from .wba import (
@@ -251,7 +261,7 @@ __all__ = [
     "RULE_PRICING_UNIT_REGISTERED",
     "RULE_QUOTA_METRIC_REGISTERED",
     "RULE_RESTRICTION_CANONICAL_DISJOINT",
-    "RULE_RESTRICTION_TOKEN_REGISTERED",
+    "RULE_RESTRICTION_TOKENS_REGISTERED",
     "WBA_DIRECTORY_PATH",
     "AcceptSignatureHeader",
     "AdminClient",
@@ -260,6 +270,7 @@ __all__ = [
     "BeforeSign",
     "BrokerClient",
     "CallError",
+    "CallErrorFields",
     "CallErrorKind",
     "CatalogClient",
     "Client",
@@ -283,6 +294,7 @@ __all__ = [
     "ExchangeHeader",
     "HintAgreement",
     "HintState",
+    "HttpRequest",
     "InvalidNonceError",
     "KeyExpiredError",
     "KeyResolver",
@@ -293,7 +305,7 @@ __all__ = [
     "MultisigVerdict",
     "NoEndpointError",
     "OfferGroupResult",
-    "OutboundRequest",
+    "PoPOptions",
     "ProtocolVersion",
     "RawBody",
     "RedirectRefusedError",
@@ -309,6 +321,7 @@ __all__ = [
     "RuleViolation",
     "RuleWarning",
     "SchemaVerdict",
+    "SignOptions",
     "SignatureAgentFormError",
     "SignatureAgentHeader",
     "SignatureAgentNotOriginError",
@@ -320,6 +333,7 @@ __all__ = [
     "SignedOutbound",
     "SignerSource",
     "SigningTransport",
+    "SigningTransportOptions",
     "StaticKeyResolver",
     "StrictViolationError",
     "TermVerdict",
@@ -328,6 +342,7 @@ __all__ = [
     "VerifiedOffer",
     "Verifier",
     "WBAKeyResolver",
+    "WBAKeyResolverOptions",
     "WBATag",
     "WellKnownEndpointResolver",
     "WellKnownKeyResolver",
