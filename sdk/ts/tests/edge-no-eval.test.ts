@@ -14,15 +14,14 @@
 
 import vm from "node:vm";
 import { describe } from "vitest";
-import { bundleProbe, sandbox, WORKERS_CONDITIONS, workersGlobals } from "./harness/edge-sandbox.ts";
+import { bundleProbe, PROBE_DOCUMENTS, sandbox, WORKERS_CONDITIONS, workersGlobals } from "./harness/edge-sandbox.ts";
 import { here } from "./harness/paths.ts";
 import { expect, test } from "./harness/test.ts";
 
 // The probe a Worker would run: each reader against a fetch answering one document.
-const PROBE = `
+const PROBE = `${PROBE_DOCUMENTS}
 import { readLicenseDocument, readManifest, readRevocationList, readWBADirectory, StrictViolation } from ${JSON.stringify(here("../resolvers/edge.ts"))};
 import { checkStrict } from ${JSON.stringify(here("../src/strict.ts"))};
-import { WellKnownManifestVersion } from ${JSON.stringify(here("../src/wire.ts"))};
 
 const serve = (body, contentType) => async () =>
 	new Response(body, { status: 200, headers: contentType ? { "content-type": contentType } : {} });
@@ -36,23 +35,11 @@ async function outcome(run) {
 	}
 }
 
-async function sha256(text) {
-	const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-	return "sha256:" + Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 globalThis.probe = async () => {
-	const manifest = JSON.stringify({
-		ver: WellKnownManifestVersion,
-		role: "ROLE_PUBLISHER",
-		domain: "pub.example",
-		exchanges: [{ domain: "x.example", endpoint: "https://x.example", relationship: "PROVIDER_RELATIONSHIP_DIRECT" }],
-	});
-	const text = "Licensed for retrieval-augmented answers.\\n";
 	return {
-		manifest: await outcome(() => readManifest("pub.example", { fetch: serve(manifest, "application/json") })),
+		manifest: await outcome(() => readManifest("pub.example", { fetch: serve(MANIFEST, "application/json") })),
 		manifestUnknownField: await outcome(() =>
-			readManifest("pub.example", { fetch: serve(JSON.stringify({ ...JSON.parse(manifest), surplus: 1 }), "application/json") }),
+			readManifest("pub.example", { fetch: serve(JSON.stringify({ ...JSON.parse(MANIFEST), surplus: 1 }), "application/json") }),
 		),
 		directory: await outcome(() =>
 			readWBADirectory("pub.example", { fetch: serve('{"keys":[]}', "application/http-message-signatures-directory+json") }),
@@ -64,7 +51,7 @@ globalThis.probe = async () => {
 		),
 		revocations: await outcome(() =>
 			readRevocationList("https://pub.example/revoked.json", {
-				fetch: serve('{"as_of":"2026-05-01T12:00:00Z","revoked":[]}'),
+				fetch: serve(REVOCATIONS),
 			}),
 		),
 		revocationsOverCap: await outcome(() =>
@@ -76,7 +63,7 @@ globalThis.probe = async () => {
 			}),
 		),
 		license: await outcome(async () =>
-			readLicenseDocument({ uri: "https://pub.example/terms.txt", uri_digest: await sha256(text) }, { fetch: serve(text) }),
+			readLicenseDocument({ uri: "https://pub.example/terms.txt", uri_digest: await sha256(LICENSE) }, { fetch: serve(LICENSE) }),
 		),
 		byName: await outcome(async () => checkStrict("fora.v1.ErrorDetail", { surplus: 1 })),
 	};

@@ -134,6 +134,28 @@ export async function bundle(source: string, opts: BundleOptions): Promise<Bundl
 export const bundleProbe = (source: string, conditions: readonly string[]): Promise<string> =>
 	bundleSource(source, { conditions, format: "iife" });
 
+/** The module code both edge probes open with: the documents the readers are driven over (a
+ * manifest, a license text, a revocation list) and `sha256`, the `uri_digest` of a text. Each
+ * probe is a template that starts with this and reads those names. */
+export const PROBE_DOCUMENTS = `
+import { bytesToHex } from ${JSON.stringify(here("../src/hex.ts"))};
+import { utf8Bytes } from ${JSON.stringify(here("../src/base64url.ts"))};
+import { WellKnownManifestVersion } from ${JSON.stringify(here("../src/wire.ts"))};
+
+const MANIFEST = JSON.stringify({
+	ver: WellKnownManifestVersion,
+	role: "ROLE_PUBLISHER",
+	domain: "pub.example",
+	exchanges: [{ domain: "x.example", endpoint: "https://x.example", relationship: "PROVIDER_RELATIONSHIP_DIRECT" }],
+});
+const LICENSE = "Licensed for retrieval-augmented answers.\\n";
+const REVOCATIONS = '{"as_of":"2026-05-01T12:00:00Z","revoked":[]}';
+
+async function sha256(text) {
+	return "sha256:" + bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", utf8Bytes(text))));
+}
+`;
+
 /** The globals a Worker has that the readers reach. There is no ReadableStream among them,
  * as the reader's bounds must not need one. Read at the call, so a context made after
  * vi.useFakeTimers() runs on the fake timers. */

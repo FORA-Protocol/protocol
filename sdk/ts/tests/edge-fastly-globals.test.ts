@@ -19,14 +19,14 @@ import { beforeAll, describe } from "vitest";
 import { DOCUMENT_READ_TIMEOUT_MS, MAX_DOC_BYTES } from "../resolvers/fetch.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
 import { deadlineTransports, fakeTimers } from "./harness/doubles.ts";
-import { bundleProbe, FASTLY_CONDITIONS, fastlyGlobals, sandbox } from "./harness/edge-sandbox.ts";
+import { bundleProbe, FASTLY_CONDITIONS, fastlyGlobals, PROBE_DOCUMENTS, sandbox } from "./harness/edge-sandbox.ts";
 import type { ResponseFetch } from "./harness/loopback.ts";
 import { stalledBody } from "./harness/origin.ts";
 import { here } from "./harness/paths.ts";
 import { expect, test } from "./harness/test.ts";
 import { viewAs } from "./harness/view.ts";
 
-const PROBE = `
+const PROBE = `${PROBE_DOCUMENTS}
 import {
 	createCachedOfferKeyResolver,
 	createWBAKeyResolver,
@@ -38,10 +38,6 @@ import {
 	WBA_DIRECTORY_PATH,
 } from ${JSON.stringify(here("../resolvers/edge.ts"))};
 import { directoryDocument, generateKey, signDirectoryResponse } from ${JSON.stringify(here("../core/identity.ts"))};
-import { WellKnownManifestVersion } from ${JSON.stringify(here("../src/wire.ts"))};
-
-const REVOCATIONS = '{"as_of":"2026-05-01T12:00:00Z","revoked":[]}';
-const LICENSE = "Licensed for retrieval-augmented answers.\\n";
 
 // A fetch answering from route, recording the members of every init it was handed.
 function recording(route) {
@@ -85,28 +81,17 @@ async function signedDirectory() {
 	};
 }
 
-async function sha256(text) {
-	const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-	return "sha256:" + Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 globalThis.readers = async () => {
 	const directory = await signedDirectory();
 	const keys = recording(directory.answer);
 	const offerKey = await createCachedOfferKeyResolver({ fetch: keys.fetch }).resolve("pub.example");
 	const key = await createWBAKeyResolver({ fetch: keys.fetch }).resolve(directory.thumbprint, "https://pub.example");
-	const manifest = JSON.stringify({
-		ver: WellKnownManifestVersion,
-		role: "ROLE_PUBLISHER",
-		domain: "pub.example",
-		exchanges: [{ domain: "x.example", endpoint: "https://x.example", relationship: "PROVIDER_RELATIONSHIP_DIRECT" }],
-	});
 	const documents = recording((url) =>
 		url.endsWith("/terms.txt")
 			? new Response(LICENSE)
 			: url.endsWith("/revoked.json")
 				? new Response(REVOCATIONS)
-				: new Response(manifest, { headers: { "content-type": "application/json" } }),
+				: new Response(MANIFEST, { headers: { "content-type": "application/json" } }),
 	);
 	return {
 		directory: await outcome(() => readWBADirectory("pub.example", { fetch: keys.fetch })),
