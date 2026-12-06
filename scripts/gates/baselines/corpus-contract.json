@@ -10,30 +10,12 @@
       ]
     },
     {
-      "path": "sdk/go/connect/testdata/client-request-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "client-request: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        15
-      ]
-    },
-    {
       "path": "sdk/go/connect/testdata/connect-error-vectors.json",
       "rule": "corpus-outcome",
       "message": "connect-error: rows without an outcome, accepted or refused:<token>",
       "count": 1,
       "sizes": [
         27
-      ]
-    },
-    {
-      "path": "sdk/go/connect/testdata/error-detail-wire-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "error-detail-wire: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        12
       ]
     },
     {
@@ -145,15 +127,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/testdata/error-detail-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "error-detail: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        17
-      ]
-    },
-    {
       "path": "sdk/go/helpers/testdata/host-rule-vectors.json",
       "rule": "corpus-outcome",
       "message": "host-rule.host_anchored: rows without an outcome, accepted or refused:<token>",
@@ -196,33 +169,6 @@
       "count": 1,
       "sizes": [
         33
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/licenseterm-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "licenseterm.fold: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        21
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/licenseterm-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "licenseterm.known: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        18
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/licenseterm-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "licenseterm.normalize: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        11
       ]
     },
     {
@@ -282,24 +228,6 @@
     {
       "path": "sdk/go/helpers/testdata/registration-schema-vectors.json",
       "rule": "corpus-outcome",
-      "message": "registration-schema.match: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        29
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/registration-schema-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "registration-schema.pattern: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        69
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/registration-schema-vectors.json",
-      "rule": "corpus-outcome",
       "message": "registration-schema.registration_data: rows without an outcome, accepted or refused:<token>",
       "count": 1,
       "sizes": [
@@ -334,60 +262,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/testdata/scope-match-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "scope-match.cover_sets: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        15
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/scope-match-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "scope-match.covers: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        28
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/scopes-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "scopes.normalize: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        9
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/scopes-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "scopes.subset: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        14
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/sign-request-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "sign-request: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        8
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/thumbprint-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "thumbprint: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        4
-      ]
-    },
-    {
       "path": "sdk/go/helpers/testdata/verify-request-accept-vectors.json",
       "rule": "corpus-outcome",
       "message": "verify-request-accept: rows without an outcome, accepted or refused:<token>",
@@ -415,48 +289,12 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/testdata/wire-canonical-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "wire-canonical: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        5
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/wire-constants-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "wire-constants: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        17
-      ]
-    },
-    {
       "path": "sdk/go/helpers/testdata/wire-names-vectors.json",
       "rule": "corpus-outcome",
       "message": "wire-names.hex_decode: rows without an outcome, accepted or refused:<token>",
       "count": 1,
       "sizes": [
         12
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/wire-names-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "wire-names.snake_from_json_name: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        9
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/testdata/wire-null-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "wire-null: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        4
       ]
     },
     {
@@ -523,15 +361,6 @@
       ]
     },
     {
-      "path": "sdk/go/resolvers/testdata/offer-key-clamp-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "offer-key-clamp: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        3
-      ]
-    },
-    {
       "path": "sdk/go/resolvers/testdata/revocation-membership-vectors.json",
       "rule": "corpus-fixture",
       "message": "list 'directories' is a declared fixture",
@@ -553,15 +382,6 @@
       "count": 1,
       "sizes": [
         8
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/testdata/wba-url-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "wba-url: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        4
       ]
     }
   ]

@@ -46,6 +46,8 @@ type snakeCase struct {
 	JSONName string `json:"json_name"`
 	// Snake is what every language must recover from it.
 	Snake string `json:"snake"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 type hexCase struct {
@@ -110,7 +112,7 @@ func buildWireNameVectors() ([]snakeCase, []hexCase) {
 	snakes := make([]snakeCase, 0, len(snakeCases))
 	for _, c := range snakeCases {
 		snakes = append(snakes, snakeCase{
-			Name: c.name, JSONName: c.jsonName, Snake: snakeFromJSONName(c.jsonName),
+			Name: c.name, JSONName: c.jsonName, Snake: snakeFromJSONName(c.jsonName), Outcome: vectorio.Accepted,
 		})
 	}
 	hexes := make([]hexCase, 0, len(hexCases))

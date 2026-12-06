@@ -23,9 +23,11 @@ import { Answer } from "./harness/answers.ts";
 import { EXCHANGE_HOST, samplePush, VERB_ANSWER } from "./harness/client.ts";
 import type { Exchange } from "./harness/exchange.ts";
 import type { Request } from "./harness/peers.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { expect, type Fixtures, test } from "./harness/test.ts";
 
 type ClientRequestVector = {
+	outcome: string;
 	name: string;
 	verb: string;
 	path: string;
@@ -131,6 +133,7 @@ describe("sdk/ts addresses the same RPCs and stamps the same envelope as the ora
 		test(`${v.verb}: ${v.name}`, async ({ exchange, client }) => {
 			const request = await call(exchange, client, v.name);
 			const body = request.json();
+			expect(v.outcome).toBe(ACCEPTED);
 
 			// A different method name reaches a different RPC, or none.
 			expect(request.path).toBe(v.path);

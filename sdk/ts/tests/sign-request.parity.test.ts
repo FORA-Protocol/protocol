@@ -24,10 +24,12 @@ import { appendSignature, type SignedRequest, signRequest } from "../core/sign-r
 import { ed25519Verify } from "../core/verify-request.ts";
 import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import { headersFor } from "./harness/requests.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
 import { signOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
 type SignRequestVector = {
+	outcome: string;
 	name: string;
 	method: string;
 	url: string;
@@ -86,6 +88,7 @@ describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", 
 			`${v.name}: signature base, Signature-Input and Signature are byte-identical to the Go oracle`,
 			async (observe, { keys }) => {
 				const result = await sign(keys, v);
+				expect(v.outcome).toBe(ACCEPTED);
 				observe(signOutcome(result.signatureAgent));
 				expect(result.signatureBase).toBe(v.signature_base);
 				expect(result.contentDigest).toBe(v.content_digest);

@@ -20,9 +20,10 @@ import { signOfferAcceptance, verifyOfferAcceptance } from "../src/acceptance.ts
 import { snakeFromJsonName } from "../src/wire-names.ts";
 import { AGENT_REQUESTER } from "./harness/agent.ts";
 import { strictVerifier } from "./harness/client.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
-type SnakeVector = { name: string; json_name: string; snake: string };
+type SnakeVector = { outcome: string; name: string; json_name: string; snake: string };
 type HexVector = { name: string; hex: string; ok: boolean; bytes: string };
 
 const doc = vectorsFile as {
@@ -38,6 +39,7 @@ describe("snake_from_json_name", () => {
 	for (const v of doc.snake_from_json_name) {
 		test(v.name, () => {
 			expect(snakeFromJsonName(v.json_name)).toBe(v.snake);
+			expect(v.outcome).toBe(ACCEPTED);
 		});
 	}
 });

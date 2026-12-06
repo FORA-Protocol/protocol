@@ -38,6 +38,8 @@ type patternVector struct {
 	Name    string `json:"name"`
 	Pattern string `json:"pattern"`
 	Safe    bool   `json:"safe"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // regDataVector is one CheckRegistrationData case: a submitted payload and the bound
@@ -121,6 +123,8 @@ type matchVector struct {
 	Pattern string `json:"pattern"`
 	Value   string `json:"value"`
 	Matches bool   `json:"matches"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // regDataVerdictVocabulary is every token the payload check can answer with, recorded

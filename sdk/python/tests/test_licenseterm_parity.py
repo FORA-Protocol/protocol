@@ -20,7 +20,7 @@ from dataclasses import asdict
 from typing import Any
 
 import pytest
-from harness.corpus import CONFORMANCE_CORPUS, GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, CONFORMANCE_CORPUS, GO_TESTDATA, load_json
 
 from fora_sdk.licenseterm import (
     RULE_PRICING_UNIT_REGISTERED,
@@ -75,6 +75,7 @@ def test_vector_lists_nonempty() -> None:
 @pytest.mark.parametrize("vector", _FOLD, ids=[v["name"] for v in _FOLD])
 def test_fold_matches_go_oracle(vector: dict[str, Any]) -> None:
     assert canonical_restriction_token(vector["kind"], vector["token"]) == vector["canonical"]
+    assert vector["outcome"] == ACCEPTED
 
 
 @pytest.mark.parametrize("vector", _NORMALIZE, ids=[v["name"] for v in _NORMALIZE])
@@ -84,11 +85,13 @@ def test_normalize_matches_go_oracle(vector: dict[str, Any]) -> None:
     assert got == vector["normalized"]
     assert vector["term"] == before  # the input is never modified
     assert normalize_license_term(got) == vector["normalized"]  # idempotent
+    assert vector["outcome"] == ACCEPTED
 
 
 @pytest.mark.parametrize("vector", _KNOWN, ids=[v["name"] for v in _KNOWN])
 def test_known_matches_go_oracle(vector: dict[str, Any]) -> None:
     assert known_restriction_token(vector["kind"], vector["token"]) is vector["known"]
+    assert vector["outcome"] == ACCEPTED
 
 
 @pytest.mark.parametrize("vector", _VALIDATE, ids=[v["name"] for v in _VALIDATE])

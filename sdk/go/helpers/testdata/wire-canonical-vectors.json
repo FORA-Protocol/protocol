@@ -21,7 +21,8 @@
       "canonical_json": {
         "exchange": "exchange.example.com",
         "offer_id": "offer-wire-unspec"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "set_empty_optional_unit",
@@ -53,7 +54,8 @@
           "model": "PRICING_MODEL_FREE",
           "unit": ""
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "struct_ext_multi_key",
@@ -90,7 +92,8 @@
           "zebra": "last"
         },
         "offer_id": "offer-wire-struct"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "two_timestamps",
@@ -116,7 +119,8 @@
         "exchange": "exchange.example.com",
         "expires_at": "2023-11-14T22:28:20Z",
         "offer_id": "offer-wire-two-ts"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "repeated_terms_enum",
@@ -166,7 +170,8 @@
             "semantics": "TERM_SEMANTICS_ENUMERATED"
           }
         ]
-      }
+      },
+      "outcome": "accepted"
     }
   ]
 }

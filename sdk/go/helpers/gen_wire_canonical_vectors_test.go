@@ -26,6 +26,8 @@ type wireCanonicalVector struct {
 	Name          string          `json:"name"`
 	WireJSON      json.RawMessage `json:"wire_json"`
 	CanonicalJSON json.RawMessage `json:"canonical_json"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // wireEmitJSONOptions is the Connect wire emission the broker's codec produces:
@@ -57,7 +59,7 @@ func buildWireCanonicalVectors(t *testing.T) []wireCanonicalVector {
 		if err != nil {
 			t.Fatalf("%s: canonical payload: %v", name, err)
 		}
-		return wireCanonicalVector{Name: name, WireJSON: wireCanon, CanonicalJSON: canonical}
+		return wireCanonicalVector{Name: name, WireJSON: wireCanon, CanonicalJSON: canonical, Outcome: vectorio.Accepted}
 	}
 
 	structExt, err := structpb.NewStruct(map[string]any{

@@ -37,6 +37,8 @@ type wbaURLVector struct {
 	Scheme      string `json:"scheme"`
 	Host        string `json:"host"`
 	ExpectedURL string `json:"expected_url"` // emitted by the Go WBADirectoryURL
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 type wbaURLCorpus struct {
@@ -51,6 +53,7 @@ func buildWBAURLCorpus() wbaURLCorpus {
 			Scheme:      scheme,
 			Host:        host,
 			ExpectedURL: WBADirectoryURL(scheme, host),
+			Outcome:     vectorio.Accepted,
 		}
 	}
 	return wbaURLCorpus{

@@ -10,10 +10,11 @@
 import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/scope-match-vectors.json";
 import { scopeCovers, scopesCover, scopesSubset } from "../src/scopes.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
-type CoverVector = { name: string; granted: string; required: string; expected: boolean };
-type CoverSetVector = { name: string; granted: string[]; required: string[]; expected: boolean };
+type CoverVector = { outcome: string; name: string; granted: string; required: string; expected: boolean };
+type CoverSetVector = { outcome: string; name: string; granted: string[]; required: string[]; expected: boolean };
 type ScopeMatchVectorsFile = { covers: CoverVector[]; cover_sets: CoverSetVector[] };
 
 const vectors = vectorsFile as ScopeMatchVectorsFile;
@@ -25,6 +26,7 @@ describe("sdk/ts scopeCovers matches the written scope-matching rule", () => {
 	for (const v of vectors.covers) {
 		test(`scopeCovers(${v.name}) === ${v.expected}`, () => {
 			expect(scopeCovers(v.granted, v.required)).toBe(v.expected);
+			expect(v.outcome).toBe(ACCEPTED);
 		});
 	}
 });
@@ -37,6 +39,7 @@ describe("sdk/ts scopesCover and scopesSubset match the written rule", () => {
 		test(`scopesCover(${v.name}) === ${v.expected}`, () => {
 			expect(scopesCover(v.granted, v.required)).toBe(v.expected);
 			expect(scopesSubset(v.required, v.granted)).toBe(v.expected);
+			expect(v.outcome).toBe(ACCEPTED);
 		});
 	}
 });

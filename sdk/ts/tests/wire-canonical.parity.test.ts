@@ -11,10 +11,12 @@ import canonicalize from "canonicalize";
 import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/wire-canonical-vectors.json";
 import { fromWireOffer } from "../core/wire-canon.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 import { viewAs } from "./harness/view.ts";
 
 type WireCanonVector = {
+	outcome: string;
 	name: string;
 	wire_json: Record<string, unknown>;
 	canonical_json: Record<string, unknown>;
@@ -32,6 +34,7 @@ describe("fromWireOffer matches the sdk/go wire-canonical-vectors oracle", () =>
 		test(`${v.name}: jcs(fromWireOffer(wire)) === jcs(canonical)`, () => {
 			const got = canonicalize(fromWireOffer(v.wire_json));
 			const want = canonicalize(v.canonical_json);
+			expect(v.outcome).toBe(ACCEPTED);
 			// Both sides are objects → JCS is always defined; guard so an undefined
 			// pair can never masquerade as a passing (vacuous) equality.
 			expect(typeof got).toBe("string");

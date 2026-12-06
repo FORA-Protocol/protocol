@@ -438,175 +438,204 @@
       "name": "anchored_literal_exact",
       "pattern": "^abc$",
       "value": "abc",
-      "matches": true
+      "matches": true,
+      "outcome": "accepted"
     },
     {
       "name": "anchored_literal_trailing_newline",
       "pattern": "^abc$",
       "value": "abc\n",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     },
     {
       "name": "vat_pattern_exact",
       "pattern": "^[A-Z]{2}[0-9]+$",
       "value": "DE12345",
-      "matches": true
+      "matches": true,
+      "outcome": "accepted"
     },
     {
       "name": "vat_pattern_trailing_newline",
       "pattern": "^[A-Z]{2}[0-9]+$",
       "value": "DE12345\n",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     },
     {
       "name": "vat_pattern_embedded_newline",
       "pattern": "^[A-Z]{2}[0-9]+$",
       "value": "DE123\n45",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     },
     {
       "name": "vat_pattern_wrong_shape",
       "pattern": "^[A-Z]{2}[0-9]+$",
       "value": "not-a-vat",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     },
     {
       "name": "digits_ascii",
       "pattern": "^\\d+$",
       "value": "12345",
-      "matches": true
+      "matches": true,
+      "outcome": "accepted"
     },
     {
       "name": "digits_arabic_indic",
       "pattern": "^\\d+$",
       "value": "١٢٣",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     },
     {
       "name": "digits_fullwidth",
       "pattern": "^\\d+$",
       "value": "１２３",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     },
     {
       "name": "word_ascii",
       "pattern": "^\\w+$",
       "value": "abc_123",
-      "matches": true
+      "matches": true,
+      "outcome": "accepted"
     },
     {
       "name": "word_latin_supplement",
       "pattern": "^\\w+$",
       "value": "Ä",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     },
     {
       "name": "explicit_space_matches",
       "pattern": "^a[ \\t]b$",
       "value": "a b",
-      "matches": true
+      "matches": true,
+      "outcome": "accepted"
     },
     {
       "name": "explicit_space_refuses_nbsp",
       "pattern": "^a[ \\t]b$",
       "value": "a b",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     },
     {
       "name": "hex_escape_matches",
       "pattern": "^\\x41$",
       "value": "A",
-      "matches": true
+      "matches": true,
+      "outcome": "accepted"
     },
     {
       "name": "dot_matches_a_carriage_return",
       "pattern": "^.$",
       "value": "\r",
-      "matches": true
+      "matches": true,
+      "outcome": "accepted"
     },
     {
       "name": "dot_refuses_a_newline",
       "pattern": "^.$",
       "value": "\n",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     },
     {
       "name": "dot_matches_an_ordinary_character",
       "pattern": "^.$",
       "value": "a",
-      "matches": true
+      "matches": true,
+      "outcome": "accepted"
     },
     {
       "name": "hex_escape_refuses_another_letter",
       "pattern": "^\\x41$",
       "value": "B",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     },
     {
       "name": "class_range",
       "pattern": "^[a-z0-9-]+$",
       "value": "thistlecomb-gmbh",
-      "matches": true
+      "matches": true,
+      "outcome": "accepted"
     },
     {
       "name": "class_range_refuses_uppercase",
       "pattern": "^[a-z0-9-]+$",
       "value": "Thistlecomb",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     },
     {
       "name": "alternation_first",
       "pattern": "^(cat|dog)$",
       "value": "cat",
-      "matches": true
+      "matches": true,
+      "outcome": "accepted"
     },
     {
       "name": "alternation_second",
       "pattern": "^(cat|dog)$",
       "value": "dog",
-      "matches": true
+      "matches": true,
+      "outcome": "accepted"
     },
     {
       "name": "alternation_neither",
       "pattern": "^(cat|dog)$",
       "value": "fox",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     },
     {
       "name": "non_capturing_repeat",
       "pattern": "^(?:ab)+$",
       "value": "ababab",
-      "matches": true
+      "matches": true,
+      "outcome": "accepted"
     },
     {
       "name": "non_capturing_repeat_partial",
       "pattern": "^(?:ab)+$",
       "value": "aba",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     },
     {
       "name": "counted_repeat_exact",
       "pattern": "^\\d{5}$",
       "value": "12345",
-      "matches": true
+      "matches": true,
+      "outcome": "accepted"
     },
     {
       "name": "counted_repeat_too_few",
       "pattern": "^\\d{5}$",
       "value": "1234",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     },
     {
       "name": "unanchored_substring",
       "pattern": "[0-9]+",
       "value": "abc123def",
-      "matches": true
+      "matches": true,
+      "outcome": "accepted"
     },
     {
       "name": "empty_value_against_plus",
       "pattern": "^[a-z]+$",
       "value": "",
-      "matches": false
+      "matches": false,
+      "outcome": "accepted"
     }
   ],
   "max_field_error_path_len": 255,
@@ -624,347 +653,416 @@
     {
       "name": "empty",
       "pattern": "",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "literal",
       "pattern": "abc",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "anchored_class",
       "pattern": "^[A-Z]{2}[0-9]+$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "alternation",
       "pattern": "^(cat|dog)$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "capturing_group",
       "pattern": "^(ab)+$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "non_capturing_group",
       "pattern": "^(?:ab)+$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "quantified_group_with_optional_body",
       "pattern": "^(?:a(?:bc)?)+$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "shared_escape_classes",
       "pattern": "^\\d+\\w+$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "whitespace_class",
       "pattern": "^a\\sb$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "negated_whitespace_class",
       "pattern": "^a\\Sb$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "explicit_space_class",
       "pattern": "^a[ \\t]b$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "escaped_metacharacters",
       "pattern": "^\\.\\+\\*\\?\\[\\]\\{\\}$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "escaped_paren_before_a_question_mark",
       "pattern": "^\\(\\?=x\\)$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "escaped_backslash_then_a_group",
       "pattern": "^\\\\(?:ab)$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "class_opening_with_a_bracket",
       "pattern": "^[][]$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "lookahead",
       "pattern": "^(?=.*x).+$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "negative_lookahead",
       "pattern": "^(?!x).*$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "lookbehind",
       "pattern": "(?\u003c=a)b",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "negative_lookbehind",
       "pattern": "(?\u003c!a)b",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "ecma_named_group",
       "pattern": "(?\u003cyear\u003e[0-9]{4})",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "atomic_group",
       "pattern": "(?\u003ea+)b",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "backreference",
       "pattern": "^(a)\\1$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "named_backreference",
       "pattern": "^(?\u003cx\u003ea)\\k\u003cx\u003e$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "inline_flags",
       "pattern": "(?i)abc",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "go_named_group",
       "pattern": "(?P\u003cyear\u003e[0-9]{4})",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "unicode_property_class",
       "pattern": "^\\p{L}+$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "negated_unicode_property_class",
       "pattern": "^\\P{L}+$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "text_start_anchor",
       "pattern": "\\Aabc",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "text_end_anchor",
       "pattern": "abc\\z",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "absolute_end_anchor",
       "pattern": "abc\\Z",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "literal_span",
       "pattern": "\\Qa.b\\E",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "posix_class",
       "pattern": "^[[:alpha:]]+$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "word_boundary",
       "pattern": "\\bword\\b",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "non_word_boundary",
       "pattern": "a\\Bb",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "backspace_in_class",
       "pattern": "[\\b]",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "control_escape",
       "pattern": "\\cA",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "js_unicode_escape",
       "pattern": "\\u0041",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "alert_escape",
       "pattern": "\\a",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "identity_escape_hyphen",
       "pattern": "a\\-z",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "identity_escape_underscore",
       "pattern": "\\_",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "class_range_from_a_class",
       "pattern": "[\\w-x]",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "hex_escape",
       "pattern": "^\\x41$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "hex_escape_lowercase_in_class",
       "pattern": "^[\\x0a]$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "brace_hex_escape",
       "pattern": "\\x{41}",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "short_hex_escape",
       "pattern": "\\x4",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "non_hex_escape",
       "pattern": "\\xZZ",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "null_escape",
       "pattern": "\\0",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "octal_escape",
       "pattern": "\\012",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "quantified_group_with_inner_plus",
       "pattern": "(a+)+$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "quantified_group_with_inner_star",
       "pattern": "^(?:a*)*b$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "quantified_group_with_inner_optional",
       "pattern": "(a?)+$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "quantified_group_with_alternation",
       "pattern": "(a|a)*$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "quantified_group_with_class_repeat",
       "pattern": "([a-zA-Z]+)*$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "unquantified_group_with_alternation",
       "pattern": "^(cat|dog)$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "quantified_group_with_a_fixed_body",
       "pattern": "^(?:ab)+$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "repeat_at_the_portable_bound",
       "pattern": "^a{1000}$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "repeat_missing_the_first_bound",
       "pattern": "^a{,5}$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "open_ended_repeat_keeps_its_empty_second_part",
       "pattern": "^a{2,}$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "repeat_with_three_parts",
       "pattern": "^a{1,2,3}$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "unmatched_closing_brace",
       "pattern": "^price}$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "escaped_closing_brace_is_a_literal",
       "pattern": "^price\\}$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "repeat_over_the_portable_bound",
       "pattern": "^a{1001}$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "open_ended_repeat",
       "pattern": "^a{2,}$",
-      "safe": true
+      "safe": true,
+      "outcome": "accepted"
     },
     {
       "name": "bare_brace",
       "pattern": "a{",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "posix_class_mid_bracket",
       "pattern": "^[a[:alpha:]]+$",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "unmatched_closing_bracket",
       "pattern": "]",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "unclosed_class",
       "pattern": "^[abc",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "trailing_backslash",
       "pattern": "abc\\",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     },
     {
       "name": "bare_group_prefix",
       "pattern": "(?",
-      "safe": false
+      "safe": false,
+      "outcome": "accepted"
     }
   ],
   "portable_pattern_escapes": "$()*+./?DW[\\]^dfnrtvw{|}",

@@ -11,14 +11,17 @@
 import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/scopes-vectors.json";
 import { normalizeScopes, scopesSubset } from "../src/scopes.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 type NormalizeVector = {
+	outcome: string;
 	name: string;
 	input: string[];
 	normalized: string[] | null;
 };
 type SubsetVector = {
+	outcome: string;
 	name: string;
 	sub: string[] | null;
 	super: string[] | null;
@@ -39,6 +42,7 @@ describe("sdk/ts normalizeScopes matches the sdk/go oracle vectors", () => {
 	for (const v of vectors.normalize) {
 		test(`normalizeScopes(${v.name}) === ${JSON.stringify(v.normalized)}`, () => {
 			const got = normalizeScopes(v.input);
+			expect(v.outcome).toBe(ACCEPTED);
 			// Go emits `null` for empty/all-empty; the TS face returns []. The
 			// comparator treats null == [] so the empty-input vector matches.
 			const want = v.normalized ?? [];
@@ -56,6 +60,7 @@ describe("sdk/ts scopesSubset matches the sdk/go oracle vectors", () => {
 		test(`scopesSubset(${v.name}) === ${v.expected}`, () => {
 			const got = scopesSubset(v.sub ?? [], v.super ?? []);
 			expect(got).toBe(v.expected);
+			expect(v.outcome).toBe(ACCEPTED);
 		});
 	}
 });

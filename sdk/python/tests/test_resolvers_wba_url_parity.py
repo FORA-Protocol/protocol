@@ -27,7 +27,13 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import GO_RESOLVERS_TESTDATA, assert_labels_covered, labelled_params, load_json
+from harness.corpus import (
+    ACCEPTED,
+    GO_RESOLVERS_TESTDATA,
+    assert_labels_covered,
+    labelled_params,
+    load_json,
+)
 
 # RED: `wba_directory_url` is not defined/exported from fora_sdk.resolvers yet.
 from fora_sdk.resolvers import wba_directory_url
@@ -58,3 +64,4 @@ def test_wba_url_corpus_covers_required_behaviors() -> None:
 @pytest.mark.parametrize("vec", labelled_params(_CORPUS["vectors"]))
 def test_wba_url_matches_go_oracle(vec: dict[str, Any]) -> None:
     assert wba_directory_url(vec["scheme"], vec["host"]) == vec["expected_url"]
+    assert vec["outcome"] == ACCEPTED

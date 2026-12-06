@@ -19,7 +19,7 @@
 import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/error-detail-vectors.json";
 import { errorDetailFrom, parseErrorDetail } from "../src/errordetail.ts";
-import { type ErrorDetailVectorsFile, expectRecordedReason } from "./harness/corpus.ts";
+import { ACCEPTED, type ErrorDetailVectorsFile, expectRecordedReason } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 const vectors = (vectorsFile as ErrorDetailVectorsFile).vectors;
@@ -32,6 +32,7 @@ describe("sdk/ts ErrorDetail reader matches the sdk/go oracle vectors", () => {
 	for (const v of vectors) {
 		test(`reader extracts the Go projection for ${v.name}`, () => {
 			const detail = parseErrorDetail(v.wire_json);
+			expect(v.outcome).toBe(ACCEPTED);
 
 			expect(detail.domain ?? "").toBe(v.domain);
 			expect(detail.message ?? "").toBe(v.message);

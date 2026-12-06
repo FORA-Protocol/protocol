@@ -1261,127 +1261,148 @@
       "name": "function_alias_tdm",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "tdm",
-      "canonical": "text-and-data-mining"
+      "canonical": "text-and-data-mining",
+      "outcome": "accepted"
     },
     {
       "name": "function_alias_mixed_case_padded",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "  Generative-AI ",
-      "canonical": "ai-input"
+      "canonical": "ai-input",
+      "outcome": "accepted"
     },
     {
       "name": "function_registered_upper",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "AI-INPUT",
-      "canonical": "ai-input"
+      "canonical": "ai-input",
+      "outcome": "accepted"
     },
     {
       "name": "function_unknown_lowercased",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "Flibbertigibbet",
-      "canonical": "flibbertigibbet"
+      "canonical": "flibbertigibbet",
+      "outcome": "accepted"
     },
     {
       "name": "function_alias_derivative",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "Derivative",
-      "canonical": "modify"
+      "canonical": "modify",
+      "outcome": "accepted"
     },
     {
       "name": "user_type_alias_business",
       "kind": "RESTRICTION_KIND_USER_TYPE",
       "token": "Business",
-      "canonical": "commercial_entity"
+      "canonical": "commercial_entity",
+      "outcome": "accepted"
     },
     {
       "name": "user_type_registered_untouched",
       "kind": "RESTRICTION_KIND_USER_TYPE",
       "token": "commercial_entity",
-      "canonical": "commercial_entity"
+      "canonical": "commercial_entity",
+      "outcome": "accepted"
     },
     {
       "name": "geography_lower_to_upper",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "us",
-      "canonical": "US"
+      "canonical": "US",
+      "outcome": "accepted"
     },
     {
       "name": "geography_padded",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": " de ",
-      "canonical": "DE"
+      "canonical": "DE",
+      "outcome": "accepted"
     },
     {
       "name": "geography_wildcard",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "*",
-      "canonical": "*"
+      "canonical": "*",
+      "outcome": "accepted"
     },
     {
       "name": "geography_special_eea",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "eea",
-      "canonical": "EEA"
+      "canonical": "EEA",
+      "outcome": "accepted"
     },
     {
       "name": "other_untouched",
       "kind": "RESTRICTION_KIND_OTHER",
       "token": "  Custom-Token ",
-      "canonical": "  Custom-Token "
+      "canonical": "  Custom-Token ",
+      "outcome": "accepted"
     },
     {
       "name": "unspecified_kind_untouched",
       "kind": "RESTRICTION_KIND_UNSPECIFIED",
       "token": "AI-Train",
-      "canonical": "AI-Train"
+      "canonical": "AI-Train",
+      "outcome": "accepted"
     },
     {
       "name": "kelvin_sign_not_folded",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "KEEP",
-      "canonical": "Keep"
+      "canonical": "Keep",
+      "outcome": "accepted"
     },
     {
       "name": "dotted_capital_i_not_folded",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "İnput",
-      "canonical": "İnput"
+      "canonical": "İnput",
+      "outcome": "accepted"
     },
     {
       "name": "eszett_not_folded",
       "kind": "RESTRICTION_KIND_USER_TYPE",
       "token": "STRAßE",
-      "canonical": "straße"
+      "canonical": "straße",
+      "outcome": "accepted"
     },
     {
       "name": "nbsp_not_trimmed",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": " tdm ",
-      "canonical": " tdm "
+      "canonical": " tdm ",
+      "outcome": "accepted"
     },
     {
       "name": "ideographic_space_not_trimmed",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "　us　",
-      "canonical": "　US　"
+      "canonical": "　US　",
+      "outcome": "accepted"
     },
     {
       "name": "rfc8259_whitespace_trimmed",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "\t\ntdm\r ",
-      "canonical": "text-and-data-mining"
+      "canonical": "text-and-data-mining",
+      "outcome": "accepted"
     },
     {
       "name": "namespaced_lowercased_not_aliased",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "Thistlecomb:Custom-Use",
-      "canonical": "thistlecomb:custom-use"
+      "canonical": "thistlecomb:custom-use",
+      "outcome": "accepted"
     },
     {
       "name": "empty",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "",
-      "canonical": ""
+      "canonical": "",
+      "outcome": "accepted"
     }
   ],
   "known": [
@@ -1389,109 +1410,127 @@
       "name": "function_registered",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "ai-train",
-      "known": true
+      "known": true,
+      "outcome": "accepted"
     },
     {
       "name": "function_registered_second",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "ai-input",
-      "known": true
+      "known": true,
+      "outcome": "accepted"
     },
     {
       "name": "function_unknown",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "ai-foo",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "function_alias_is_not_registered",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "tdm",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "function_uppercase_not_registered",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "AI-TRAIN",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "geography_iso_alpha2",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "US",
-      "known": true
+      "known": true,
+      "outcome": "accepted"
     },
     {
       "name": "geography_iso_alpha2_any_two_letters",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "ZZ",
-      "known": true
+      "known": true,
+      "outcome": "accepted"
     },
     {
       "name": "geography_special_wildcard",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "*",
-      "known": true
+      "known": true,
+      "outcome": "accepted"
     },
     {
       "name": "geography_special_eea",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "EEA",
-      "known": true
+      "known": true,
+      "outcome": "accepted"
     },
     {
       "name": "geography_lowercase",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "us",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "geography_three_letters",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "USA",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "geography_non_ascii_two_letters",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "ÉE",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "user_type_registered",
       "kind": "RESTRICTION_KIND_USER_TYPE",
       "token": "commercial_entity",
-      "known": true
+      "known": true,
+      "outcome": "accepted"
     },
     {
       "name": "user_type_unknown",
       "kind": "RESTRICTION_KIND_USER_TYPE",
       "token": "robots",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "user_type_alias_is_not_registered",
       "kind": "RESTRICTION_KIND_USER_TYPE",
       "token": "business",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "other_never_known",
       "kind": "RESTRICTION_KIND_OTHER",
       "token": "ai-train",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "unspecified_never_known",
       "kind": "RESTRICTION_KIND_UNSPECIFIED",
       "token": "ai-train",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "empty_not_known",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     }
   ],
   "normalize": [
@@ -1530,7 +1569,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "function_prohibited_aliases",
@@ -1569,7 +1609,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "function_mixed_case_padding",
@@ -1604,7 +1645,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "user_type_aliases",
@@ -1641,7 +1683,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "geography_upper",
@@ -1680,7 +1723,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "other_untouched",
@@ -1715,7 +1759,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "function_unknown_lowercased",
@@ -1750,7 +1795,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "three_axes_at_once",
@@ -1839,7 +1885,8 @@
           "Subscription:Premium"
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "restriction_without_tokens",
@@ -1866,7 +1913,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "non_ascii_untouched",
@@ -1901,12 +1949,14 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "empty_term",
       "term": {},
-      "normalized": {}
+      "normalized": {},
+      "outcome": "accepted"
     }
   ],
   "note": "Go-emitted oracle for the ingest-tier license-term checks. fold: CanonicalRestrictionToken; normalize: NormalizeLicenseTerm (idempotent); known: KnownRestrictionToken; validate: ValidateLicenseTerm over canonical terms; entry: ValidateResourceEntry (wire tier over the raw entry, then the ingest tier over a canonicalised copy). Messages are the exact strings the Exchange puts in PushResourcesResponse.warnings. Regenerate with scripts/vectors.sh.",

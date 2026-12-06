@@ -41,6 +41,7 @@ import {
 	schemaVerdicts,
 } from "../src/regschema";
 import { b64urlToBytes } from "./harness/keys.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 type CompileVector = {
@@ -74,13 +75,13 @@ type ValidateVector = {
 	expected_paths: string[];
 	expected_keywords: string[];
 };
-type PatternVector = { name: string; pattern: string; safe: boolean };
+type PatternVector = { outcome: string; name: string; pattern: string; safe: boolean };
 type RegDataVector = {
 	name: string;
 	data: Record<string, unknown>;
 	expected_verdict: string;
 };
-type MatchVector = { name: string; pattern: string; value: string; matches: boolean };
+type MatchVector = { outcome: string; name: string; pattern: string; value: string; matches: boolean };
 type VectorsFile = {
 	dialect: string;
 	max_schema_bytes: number;
@@ -207,6 +208,7 @@ describe("registration-schema parity (part 2)", () => {
 
 	test.each(vectors.pattern.map((v) => [v.name, v] as const))("pattern %s", (_name, v) => {
 		expect(isSafeSchemaPattern(v.pattern)).toBe(v.safe);
+		expect(v.outcome).toBe(ACCEPTED);
 	});
 });
 
@@ -215,6 +217,7 @@ describe("registration-schema parity (part 3)", () => {
 	// three record which schemas are ADMITTED; this one records what an admitted
 	// schema then MATCHES, which is where the three engines silently disagreed.
 	test.each(vectors.match.map((v) => [v.name, v] as const))("match %s", (_name, v) => {
+		expect(v.outcome).toBe(ACCEPTED);
 		const schema = JSON.stringify({
 			type: "object",
 			properties: { vat_id: { type: "string", pattern: v.pattern } },

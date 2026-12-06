@@ -3,6 +3,8 @@ package helpers
 import (
 	"strconv"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // buildRegSchemaMatchVectors pins the SEMANTICS of the admitted alphabet: for a fixed
@@ -76,7 +78,10 @@ func buildRegSchemaMatchVectors(t *testing.T) []matchVector {
 			t.Fatalf("match vector %s: oracle matches=%v, intended=%v for pattern %q value %q",
 				c.name, got, c.want, c.pattern, c.value)
 		}
-		out = append(out, matchVector{Name: c.name, Pattern: c.pattern, Value: c.value, Matches: got})
+		out = append(
+			out,
+			matchVector{Name: c.name, Pattern: c.pattern, Value: c.value, Matches: got, Outcome: vectorio.Accepted},
+		)
 	}
 	return out
 }

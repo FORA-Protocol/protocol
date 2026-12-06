@@ -40,6 +40,8 @@ type scopesNormalizeVector struct {
 	Name       string   `json:"name"`
 	Input      []string `json:"input"`
 	Normalized []string `json:"normalized"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // scopesSubsetVector is one ScopesSubset case: whether every scope in sub is
@@ -51,6 +53,8 @@ type scopesSubsetVector struct {
 	Sub      []string `json:"sub"`
 	Super    []string `json:"super"`
 	Expected bool     `json:"expected"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // moneyVector is one CanonicalizeMoney case: an input wire string, the canonical
@@ -85,6 +89,8 @@ type hashURLVector struct {
 type wireConstantVector struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // buildScopesNormalizeVectors emits the NormalizeScopes corpus, deriving every
@@ -111,6 +117,7 @@ func buildScopesNormalizeVectors() []scopesNormalizeVector {
 			Name:       in.name,
 			Input:      in.input,
 			Normalized: NormalizeScopes(in.input), // REAL face
+			Outcome:    vectorio.Accepted,
 		})
 	}
 	return out
@@ -148,6 +155,7 @@ func buildScopesSubsetVectors() []scopesSubsetVector {
 			Sub:      c.sub,
 			Super:    c.super,
 			Expected: ScopesSubset(c.sub, c.super), // REAL face
+			Outcome:  vectorio.Accepted,
 		})
 	}
 	return out
@@ -265,23 +273,23 @@ func buildHashURLVectors(t *testing.T) []hashURLVector {
 // discovery lives.
 func buildWireConstantsVectors() []wireConstantVector {
 	return []wireConstantVector{
-		{"ContentTypeProto", ContentTypeProto},
-		{"ContentTypeJSON", ContentTypeJSON},
-		{"ConnectProtocolVersionHeader", ConnectProtocolVersionHeader},
-		{"ConnectProtocolVersion", ConnectProtocolVersion},
-		{"ProtocolVersion", ProtocolVersion},
-		{"WellKnownManifestVersion", WellKnownManifestVersion},
-		{"RequestIDHeader", RequestIDHeader},
-		{"SignatureAgentHeader", SignatureAgentHeader},
-		{"AgentKeyHeader", AgentKeyHeader},
-		{"WellKnownPath", WellKnownPath},
-		{"ContentRulesHeader", ContentRulesHeader},
-		{"ExchangeHeader", ExchangeHeader},
-		{"WBATag", WBATag},
-		{"DirectoryResponseTag", DirectoryResponseTag},
-		{"AcceptSignatureHeader", AcceptSignatureHeader},
-		{"AcceptSignature", AcceptSignature(false)},
-		{"AcceptSignatureWithEntitlement", AcceptSignature(true)},
+		{"ContentTypeProto", ContentTypeProto, vectorio.Accepted},
+		{"ContentTypeJSON", ContentTypeJSON, vectorio.Accepted},
+		{"ConnectProtocolVersionHeader", ConnectProtocolVersionHeader, vectorio.Accepted},
+		{"ConnectProtocolVersion", ConnectProtocolVersion, vectorio.Accepted},
+		{"ProtocolVersion", ProtocolVersion, vectorio.Accepted},
+		{"WellKnownManifestVersion", WellKnownManifestVersion, vectorio.Accepted},
+		{"RequestIDHeader", RequestIDHeader, vectorio.Accepted},
+		{"SignatureAgentHeader", SignatureAgentHeader, vectorio.Accepted},
+		{"AgentKeyHeader", AgentKeyHeader, vectorio.Accepted},
+		{"WellKnownPath", WellKnownPath, vectorio.Accepted},
+		{"ContentRulesHeader", ContentRulesHeader, vectorio.Accepted},
+		{"ExchangeHeader", ExchangeHeader, vectorio.Accepted},
+		{"WBATag", WBATag, vectorio.Accepted},
+		{"DirectoryResponseTag", DirectoryResponseTag, vectorio.Accepted},
+		{"AcceptSignatureHeader", AcceptSignatureHeader, vectorio.Accepted},
+		{"AcceptSignature", AcceptSignature(false), vectorio.Accepted},
+		{"AcceptSignatureWithEntitlement", AcceptSignature(true), vectorio.Accepted},
 	}
 }
 

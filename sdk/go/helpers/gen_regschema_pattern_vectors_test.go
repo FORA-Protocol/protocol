@@ -5,6 +5,8 @@ import (
 	"slices"
 	"sort"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 type patternCase struct {
@@ -46,7 +48,7 @@ func buildRegSchemaPatternVectors(t *testing.T) []patternVector {
 				)
 			}
 		}
-		out = append(out, patternVector{Name: c.name, Pattern: c.pattern, Safe: got})
+		out = append(out, patternVector{Name: c.name, Pattern: c.pattern, Safe: got, Outcome: vectorio.Accepted})
 	}
 	return out
 }

@@ -22,7 +22,7 @@ import base64
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json
 from harness.exchange import EXCHANGE_HOST, offer_verifier
 
 from fora_sdk._wire_names import snake_from_json_name
@@ -45,6 +45,7 @@ def test_the_vector_sets_assert_both_outcomes() -> None:
 @pytest.mark.parametrize("vector", _SNAKE, ids=[v["name"] for v in _SNAKE])
 def test_snake_from_json_name(vector: dict[str, Any]) -> None:
     assert snake_from_json_name(vector["json_name"]) == vector["snake"]
+    assert vector["outcome"] == ACCEPTED
 
 
 @pytest.mark.parametrize("vector", _HEX, ids=[v["name"] for v in _HEX])

@@ -20,6 +20,8 @@ type ltFoldVector struct {
 	Kind      string `json:"kind"`
 	Token     string `json:"token"`
 	Canonical string `json:"canonical"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // ltNormalizeVector is one NormalizeLicenseTerm case: a term as proto-JSON and the
@@ -29,6 +31,8 @@ type ltNormalizeVector struct {
 	Name       string          `json:"name"`
 	Term       json.RawMessage `json:"term"`
 	Normalized json.RawMessage `json:"normalized"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // ltKnownVector is one KnownRestrictionToken case.
@@ -37,6 +41,8 @@ type ltKnownVector struct {
 	Kind  string `json:"kind"`
 	Token string `json:"token"`
 	Known bool   `json:"known"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // ltFinding is a violation or a warning as the three SDKs report it: the rule

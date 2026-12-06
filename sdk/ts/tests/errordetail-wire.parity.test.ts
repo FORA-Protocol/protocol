@@ -18,9 +18,10 @@ import {
 	ERROR_DETAIL_WIRE_ENUMS,
 	ERROR_DETAIL_WIRE_MESSAGES,
 } from "../src/errordetail-wire.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
-type WireVector = { name: string; value: string; detail: Record<string, unknown> };
+type WireVector = { outcome: string; name: string; value: string; detail: Record<string, unknown> };
 const file = corpus as {
 	wire: { messages: unknown; enums: unknown };
 	vectors: WireVector[];
@@ -43,6 +44,7 @@ describe("sdk/ts decodes a binary ErrorDetail the way the sdk/go oracle does", (
 	for (const v of file.vectors) {
 		test(v.name, () => {
 			expect(decodeErrorDetailValue(v.value, REASON_FIELDS)).toEqual(v.detail);
+			expect(v.outcome).toBe(ACCEPTED);
 			// And through the public reader, as a Connect envelope carrying only the value.
 			const detail = errorDetailFrom([{ type: "fora.v1.ErrorDetail", value: v.value }]);
 			expect(detail).toEqual(ErrorDetailSchema.parse(v.detail));

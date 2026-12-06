@@ -20,7 +20,8 @@
             "RESTRICTION_KIND_GEOGRAPHY"
           ]
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "catalog_rejection_every_field",
@@ -39,7 +40,8 @@
           "region": "eu",
           "retryAfterSeconds": "30"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "registration_failure_every_field",
@@ -64,7 +66,8 @@
           ],
           "reason": "REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "dispute_failure_every_field",
@@ -79,7 +82,8 @@
           "region": "eu",
           "retryAfterSeconds": "30"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "domain_verification_failure_every_field",
@@ -94,7 +98,8 @@
           "region": "eu",
           "retryAfterSeconds": "30"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "retrieval_auth_failure_every_field",
@@ -109,7 +114,8 @@
         "retrieval_auth_failure": {
           "reason": "RETRIEVAL_AUTH_FAILURE_REASON_THUMBPRINT_MISMATCH"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "usage_report_rejection_every_field",
@@ -124,7 +130,8 @@
         "usage_report_rejection": {
           "reason": "USAGE_REPORT_REJECTION_REASON_MISSING_REQUIRED_FIELDS"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "request_auth_failure_every_field",
@@ -139,7 +146,8 @@
         "request_auth_failure": {
           "reason": "REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "unpacked_repeated_enum",
@@ -153,14 +161,16 @@
             "RESTRICTION_KIND_OTHER"
           ]
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "singular_field_last_value_wins",
       "value": "EgxmaXJzdC5kb21haW4SF2ZvcmEudjEuRXhjaGFuZ2VTZXJ2aWNl",
       "detail": {
         "domain": "fora.v1.ExchangeService"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "unknown_fields_skipped",
@@ -171,12 +181,14 @@
         },
         "domain": "fora.v1.ExchangeService",
         "message": "dup"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "empty_detail",
       "value": "",
-      "detail": {}
+      "detail": {},
+      "outcome": "accepted"
     }
   ],
   "wire": {

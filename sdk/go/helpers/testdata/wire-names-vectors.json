@@ -78,47 +78,56 @@
     {
       "name": "single_word",
       "json_name": "exchange",
-      "snake": "exchange"
+      "snake": "exchange",
+      "outcome": "accepted"
     },
     {
       "name": "two_words",
       "json_name": "transactionId",
-      "snake": "transaction_id"
+      "snake": "transaction_id",
+      "outcome": "accepted"
     },
     {
       "name": "three_words",
       "json_name": "agentIdentityHash",
-      "snake": "agent_identity_hash"
+      "snake": "agent_identity_hash",
+      "outcome": "accepted"
     },
     {
       "name": "already_snake",
       "json_name": "transaction_id",
-      "snake": "transaction_id"
+      "snake": "transaction_id",
+      "outcome": "accepted"
     },
     {
       "name": "trailing_digit",
       "json_name": "c2paStatus",
-      "snake": "c2pa_status"
+      "snake": "c2pa_status",
+      "outcome": "accepted"
     },
     {
       "name": "consecutive_capitals",
       "json_name": "uriDigest",
-      "snake": "uri_digest"
+      "snake": "uri_digest",
+      "outcome": "accepted"
     },
     {
       "name": "empty",
       "json_name": "",
-      "snake": ""
+      "snake": "",
+      "outcome": "accepted"
     },
     {
       "name": "unicode_titlecase",
       "json_name": "aǅb",
-      "snake": "aǅb"
+      "snake": "aǅb",
+      "outcome": "accepted"
     },
     {
       "name": "unicode_uppercase_non_ascii",
       "json_name": "aÉb",
-      "snake": "aÉb"
+      "snake": "aÉb",
+      "outcome": "accepted"
     }
   ]
 }

@@ -15,9 +15,11 @@
 import { describe } from "vitest";
 import corpus from "../../go/resolvers/testdata/offer-key-clamp-vectors.json";
 import { clampOfferKeyExpiry } from "../resolvers/offer-key-cache.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 interface ClampVector {
+	outcome: string;
 	label: string;
 	now: string;
 	ttl_seconds: number;
@@ -41,6 +43,7 @@ describe("sdk/ts clampOfferKeyExpiry matches the sdk/go clamp oracle", () => {
 			const nowMs = Date.parse(v.now);
 			const ttlMs = v.ttl_seconds * 1000;
 			const notAfterMs = Date.parse(v.not_after);
+			expect(v.outcome).toBe(ACCEPTED);
 			expect(clampOfferKeyExpiry(nowMs, ttlMs, notAfterMs)).toBe(Date.parse(v.expected_expiry));
 		});
 	}

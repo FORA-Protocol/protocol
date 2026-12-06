@@ -70,6 +70,8 @@ type wireVector struct {
 	Value string `json:"value"`
 	// Detail is the canonical proto-JSON under the proto field names.
 	Detail any `json:"detail"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // TestGenerateErrorDetailWireVectors emits the ErrorDetail binary-decoding corpus.
@@ -155,6 +157,8 @@ func buildErrorDetailWireVectors(t *testing.T) []wireVector {
 			t.Fatalf("%s: the corpus value does not decode: %v", name, err)
 		}
 		out = append(out, wireVector{
+			Outcome: vectorio.Accepted,
+
 			Name: name, Value: base64.RawStdEncoding.EncodeToString(raw), Detail: protoJSONOf(&detail),
 		})
 	}

@@ -32,7 +32,7 @@ from typing import Any, get_args
 import jsonschema
 import pytest
 import referencing.exceptions
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json
 
 from fora_sdk._regschema_pattern import (
     _PORTABLE_ESCAPES,
@@ -138,6 +138,7 @@ def test_validate_matches_the_oracle(vector: dict[str, Any]) -> None:
 @pytest.mark.parametrize("vector", _PATTERN, ids=[v["name"] for v in _PATTERN])
 def test_pattern_alphabet_matches_the_oracle(vector: dict[str, Any]) -> None:
     assert is_safe_schema_pattern(vector["pattern"]) is vector["safe"]
+    assert vector["outcome"] == ACCEPTED
 
 
 @pytest.mark.parametrize("vector", _MATCH, ids=[v["name"] for v in _MATCH])
@@ -160,6 +161,7 @@ def test_pattern_matching_matches_the_oracle(vector: dict[str, Any]) -> None:
     assert compiled is not None
     conforms = not compiled.validate({"vat_id": vector["value"]})
     assert conforms is vector["matches"]
+    assert vector["outcome"] == ACCEPTED
 
 
 def test_field_errors_never_echo_the_submitted_value() -> None:

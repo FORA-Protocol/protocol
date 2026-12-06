@@ -23,14 +23,15 @@ import {
 	validateLicenseTerm,
 	validateResourceEntry,
 } from "../src/licenseterm.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 type Finding = { rule: string; path: string; token: string; message: string };
 type Obj = Record<string, unknown>;
 type Vectors = {
-	fold: { name: string; kind: string; token: string; canonical: string }[];
-	normalize: { name: string; term: Obj; normalized: Obj }[];
-	known: { name: string; kind: string; token: string; known: boolean }[];
+	fold: { name: string; kind: string; token: string; canonical: string; outcome: string }[];
+	normalize: { name: string; term: Obj; normalized: Obj; outcome: string }[];
+	known: { name: string; kind: string; token: string; known: boolean; outcome: string }[];
 	validate: { name: string; term: Obj; violation: Finding | null; warnings: Finding[] }[];
 	entry: {
 		name: string;
@@ -78,6 +79,7 @@ describe("sdk/ts license-term faces match the sdk/go oracle vectors", () => {
 	for (const v of vectors.fold) {
 		test(`fold ${v.name}: canonicalRestrictionToken(${v.kind}, ${JSON.stringify(v.token)})`, () => {
 			expect(canonicalRestrictionToken(v.kind, v.token)).toBe(v.canonical);
+			expect(v.outcome).toBe(ACCEPTED);
 		});
 	}
 
@@ -86,6 +88,7 @@ describe("sdk/ts license-term faces match the sdk/go oracle vectors", () => {
 			const input = structuredClone(v.term);
 			expect(normalizeLicenseTerm(v.term)).toEqual(v.normalized);
 			expect(v.term).toEqual(input); // the input is never modified
+			expect(v.outcome).toBe(ACCEPTED);
 			expect(normalizeLicenseTerm(normalizeLicenseTerm(v.term))).toEqual(v.normalized); // idempotent
 		});
 	}
@@ -93,6 +96,7 @@ describe("sdk/ts license-term faces match the sdk/go oracle vectors", () => {
 	for (const v of vectors.known) {
 		test(`known ${v.name}: knownRestrictionToken(${v.kind}, ${JSON.stringify(v.token)})`, () => {
 			expect(knownRestrictionToken(v.kind, v.token)).toBe(v.known);
+			expect(v.outcome).toBe(ACCEPTED);
 		});
 	}
 

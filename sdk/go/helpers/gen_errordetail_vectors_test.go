@@ -62,6 +62,8 @@ type errorDetailVector struct {
 	// extracts it — the same double duty metadata already does.
 	FieldErrors []errorDetailFieldError `json:"field_errors"`
 	WireJSON    any                     `json:"wire_json"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // errorDetailFieldError is the projection of one RegistrationFieldError.
@@ -133,6 +135,7 @@ func vectorFrom(t *testing.T, name string, d *forav1.ErrorDetail) errorDetailVec
 	t.Helper()
 	field, enum := reasonProjection(d)
 	return errorDetailVector{
+		Outcome:     vectorio.Accepted,
 		Name:        name,
 		Domain:      d.GetDomain(),
 		Message:     d.GetMessage(),

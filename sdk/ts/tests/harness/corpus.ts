@@ -161,6 +161,7 @@ export function missingLabels(rows: readonly { label: string }[], required: read
 
 /** A row of error-detail-vectors.json. */
 export type ErrorDetailVector = {
+	outcome: string;
 	name: string;
 	domain: string;
 	message: string;
