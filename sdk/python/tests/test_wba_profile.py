@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from harness.clocks import SIGNED_AT
 from harness.exchange import DISCOVER_URL
 
 from fora_sdk import (
@@ -37,7 +38,6 @@ if TYPE_CHECKING:
     from harness.agent import Agent
 
 _BODY = b'{"ver":"1.0"}'
-_CREATED = 1_700_000_000
 
 
 # --- check_https_origin -------------------------------------------------------------
@@ -92,8 +92,8 @@ def test_check_https_origin_refuses_anything_else(origin: str) -> None:
 
 def _sign(agent: Agent, **overrides: object) -> SignedRequest:
     options: dict[str, Any] = {
-        "created": _CREATED,
-        "expires": _CREATED + MAX_SIGNATURE_LIFETIME,
+        "created": SIGNED_AT,
+        "expires": SIGNED_AT + MAX_SIGNATURE_LIFETIME,
         "signature_agent": agent.directory_url,
     }
     options.update(overrides)
@@ -110,9 +110,9 @@ def _sign(agent: Agent, **overrides: object) -> SignedRequest:
         ({"signature_agent": "agent.example"}, SignatureAgentNotOriginError),
         ({"signature_agent": "https://agent.example/"}, SignatureAgentNotOriginError),
         ({"created": 0}, SignatureLifetimeError),
-        ({"expires": _CREATED}, SignatureLifetimeError),
-        ({"expires": _CREATED - 1}, SignatureLifetimeError),
-        ({"expires": _CREATED + MAX_SIGNATURE_LIFETIME + 1}, SignatureLifetimeError),
+        ({"expires": SIGNED_AT}, SignatureLifetimeError),
+        ({"expires": SIGNED_AT - 1}, SignatureLifetimeError),
+        ({"expires": SIGNED_AT + MAX_SIGNATURE_LIFETIME + 1}, SignatureLifetimeError),
         ({"nonce": 'a";tag="x'}, InvalidNonceError),
         ({"label": "Sig1"}, SignatureLabelError),
         ({"label": "1sig"}, SignatureLabelError),
@@ -150,15 +150,15 @@ def test_sign_request_emits_the_profile(agent: Agent) -> None:
     assert signed.signature_agent == f'agent="{agent.directory_url}"'
     assert signed.signature_input == (
         'agent=("@method" "@target-uri" "content-digest" "authorization" '
-        f'"signature-agent";key="agent");created={_CREATED};'
-        f'expires={_CREATED + MAX_SIGNATURE_LIFETIME};keyid="{agent.key_id}";alg="ed25519";'
+        f'"signature-agent";key="agent");created={SIGNED_AT};'
+        f'expires={SIGNED_AT + MAX_SIGNATURE_LIFETIME};keyid="{agent.key_id}";alg="ed25519";'
         'nonce="abc";tag="web-bot-auth"'
     )
     assert signed.signature.startswith("agent=:")
 
 
 def test_a_window_of_exactly_five_minutes_is_accepted(agent: Agent) -> None:
-    assert _sign(agent, expires=_CREATED + MAX_SIGNATURE_LIFETIME).signature
+    assert _sign(agent, expires=SIGNED_AT + MAX_SIGNATURE_LIFETIME).signature
 
 
 # --- Accept-Signature ---------------------------------------------------------------
@@ -191,7 +191,7 @@ def _verify(agent: Agent, signed: SignedRequest, **overrides: str) -> VerifiedRe
     headers = {name.replace("_", "-"): value for name, value in fields.items() if value}
     headers.setdefault("authorization", "")
     request = HttpRequest(method="POST", url=DISCOVER_URL, body=_BODY, headers=headers)
-    return verify_request(request, pubkey=agent.keys.public, now=_CREATED + 10)
+    return verify_request(request, pubkey=agent.keys.public, now=SIGNED_AT + 10)
 
 
 def test_verify_request_reports_the_directory_the_member_names(agent: Agent) -> None:
