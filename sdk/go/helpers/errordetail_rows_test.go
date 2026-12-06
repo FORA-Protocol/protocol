@@ -26,6 +26,8 @@ type errorDetailVector struct {
 	// extracts it — the same double duty metadata already does.
 	FieldErrors []errorDetailFieldError `json:"field_errors"`
 	WireJSON    any                     `json:"wire_json"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // errorDetailFieldError is the projection of one RegistrationFieldError.

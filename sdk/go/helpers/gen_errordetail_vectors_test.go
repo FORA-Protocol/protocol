@@ -95,6 +95,7 @@ func vectorFrom(t *testing.T, name string, d *forav1.ErrorDetail) errorDetailVec
 	t.Helper()
 	field, enum := reasonProjection(d)
 	return errorDetailVector{
+		Outcome:     vectorio.Accepted,
 		Name:        name,
 		Domain:      d.GetDomain(),
 		Message:     d.GetMessage(),

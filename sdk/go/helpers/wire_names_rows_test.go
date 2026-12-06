@@ -15,6 +15,8 @@ type snakeCase struct {
 	JSONName string `json:"json_name"`
 	// Snake is what every language must recover from it.
 	Snake string `json:"snake"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 type hexCase struct {

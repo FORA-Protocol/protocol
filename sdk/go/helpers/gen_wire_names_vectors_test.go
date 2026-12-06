@@ -72,7 +72,8 @@ func buildWireNameVectors() ([]snakeCase, []hexCase) {
 	snakes := make([]snakeCase, 0, len(snakeCases))
 	for _, c := range snakeCases {
 		snakes = append(snakes, snakeCase{
-			Name: c.name, JSONName: c.jsonName, Snake: snakeFromJSONName(c.jsonName),
+			Outcome: vectorio.Accepted,
+			Name:    c.name, JSONName: c.jsonName, Snake: snakeFromJSONName(c.jsonName),
 		})
 	}
 	hexes := make([]hexCase, 0, len(hexCases))

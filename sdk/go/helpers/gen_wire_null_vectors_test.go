@@ -51,7 +51,7 @@ func buildWireNullVectors(t *testing.T) []wireNullVector {
 			Name:     name,
 			Message:  message,
 			WireJSON: body,
-			Accepted: acceptedByOracle(t, name, message, body),
+			Outcome:  acceptedByOracle(t, name, message, body),
 			Note:     note,
 		}
 	}
@@ -89,7 +89,7 @@ func buildWireNullVectors(t *testing.T) []wireNullVector {
 			Name:     "defaulted_scalar_sent_as_null",
 			Message:  "ResourceAttestation",
 			WireJSON: defaulted,
-			Accepted: acceptedByOracle(t, "defaulted_scalar_sent_as_null", "ResourceAttestation", defaulted),
+			Outcome:  acceptedByOracle(t, "defaulted_scalar_sent_as_null", "ResourceAttestation", defaulted),
 			Note: "a null on a field carrying a default is the default, not an absence — the oracle reads keyid as the " +
 				"empty string",
 		},
@@ -98,7 +98,7 @@ func buildWireNullVectors(t *testing.T) []wireNullVector {
 
 // acceptedByOracle records whether protojson reads the body, so the corpus carries the
 // oracle's verdict rather than the emitter's belief about it.
-func acceptedByOracle(t *testing.T, name, message string, body []byte) bool {
+func acceptedByOracle(t *testing.T, name, message string, body []byte) string {
 	t.Helper()
 	var m proto.Message
 	switch message {
@@ -113,7 +113,10 @@ func acceptedByOracle(t *testing.T, name, message string, body []byte) bool {
 	}
 	// Default read options: the wire contract adds nothing on the way in, so this is the
 	// same parse a FORA server performs on a request and a client on a response.
-	return protojson.Unmarshal(body, m) == nil
+	if err := protojson.Unmarshal(body, m); err != nil {
+		t.Fatalf("%s: the oracle refuses a body the wire carries: %v", name, err)
+	}
+	return vectorio.Accepted
 }
 
 func TestGenerateWireNullVectors(t *testing.T) {
