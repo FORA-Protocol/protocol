@@ -21,6 +21,7 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // ---------------------------------------------------------------------------
@@ -95,7 +96,7 @@ func TestServerVerify_ContextPopulated(t *testing.T) {
 
 	origin := &contextCapturingExchange{}
 	srv := serveHandler(t, origin, f.resolver, newCountingReplayStore())
-	if _, err := f.client(srv).Discover(context.Background(), &forav1.ResourceQuery{}); err != nil {
+	if _, err := f.client(srv).Discover(context.Background(), stack.ValidQuery()); err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
 

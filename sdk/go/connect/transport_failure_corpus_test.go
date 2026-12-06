@@ -93,7 +93,9 @@ func transportFailureCallError(t *testing.T, i int) *CallError {
 	_, err := NewClient(
 		srv.URL,
 		WithRootCAs(srv.Trust),
-	).Discover(context.Background(), &forav1.ResourceQuery{Exchange: vectorio.ExchangeHost})
+	).Discover(context.Background(), &forav1.ResourceQuery{
+		Exchange: vectorio.ExchangeHost, Uris: []string{"https://publisher.test/a"}, Requester: harness.Requester(),
+	})
 	var callErr *CallError
 	if !errors.As(err, &callErr) {
 		t.Fatalf("%s: not a typed failure: %v", c.name, err)

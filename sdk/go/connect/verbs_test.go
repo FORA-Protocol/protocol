@@ -10,6 +10,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -99,7 +100,7 @@ func TestDiscover_FlatFallback(t *testing.T) {
 	client := sig.agentClient(srv, foraconnect.WithOfferKey(vectorio.ExchangeHost, offers.exchangePub))
 
 	single, err := client.Discover(context.Background(),
-		&forav1.ResourceQuery{Uris: []string{"https://site.test/a"}})
+		stack.ValidQueryFor("https://site.test/a"))
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
@@ -107,7 +108,7 @@ func TestDiscover_FlatFallback(t *testing.T) {
 		t.Errorf("a single-URI flat answer takes that URI, got %+v", single.Groups)
 	}
 	multi, err := client.Discover(context.Background(),
-		&forav1.ResourceQuery{Uris: []string{"https://site.test/a", "https://site.test/b"}})
+		stack.ValidQueryFor("https://site.test/a", "https://site.test/b"))
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}

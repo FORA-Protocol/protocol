@@ -219,14 +219,14 @@ func TestReadCap_DefaultIsAppliedAndNonPositiveRestoresIt(t *testing.T) {
 func TestReadCap_AppliesToEveryHandlerBinding(t *testing.T) {
 	t.Parallel()
 	const capBytes = 32 << 10
-	opt := foraserver.WithMaxRequestBytes(capBytes)
+	opt, store := foraserver.WithMaxRequestBytes(capBytes), foraserver.WithReplayStore(newCountingReplayStore())
 
 	exchangePath, exchangeHandler := foraserver.NewExchangeServiceHandler(
-		forav1connect.UnimplementedExchangeServiceHandler{}, opt)
+		forav1connect.UnimplementedExchangeServiceHandler{}, opt, store)
 	brokerPath, brokerHandler := foraserver.NewBrokerServiceHandler(
-		forav1connect.UnimplementedBrokerServiceHandler{}, opt)
+		forav1connect.UnimplementedBrokerServiceHandler{}, opt, store)
 	catalogPath, catalogHandler := foraserver.NewCatalogServiceHandler(
-		forav1connect.UnimplementedCatalogServiceHandler{}, opt)
+		forav1connect.UnimplementedCatalogServiceHandler{}, opt, store)
 
 	for _, tc := range []struct {
 		name, procedure string

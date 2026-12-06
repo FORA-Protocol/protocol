@@ -30,8 +30,8 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // serveHandler serves origin behind the SDK server face on a peer, with the
@@ -118,7 +118,9 @@ func signedDiscover(t *testing.T, target harness.Target, f serverFixture, body [
 
 func discoverBody(t *testing.T) []byte {
 	t.Helper()
-	raw, err := protojson.Marshal(&forav1.ResourceQuery{Ver: helpers.ProtocolVersion})
+	query := stack.ValidQuery()
+	query.Ver = helpers.ProtocolVersion
+	raw, err := protojson.Marshal(query)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,15 +279,20 @@ func TestServerVerify_ARequiredReplayStore(t *testing.T) {
 	}
 }
 
-// TestServerVerify_LongLifetimeIsRefused pins that a server accepts no signature longer
-// than helpers.MaxAcceptedSignatureLifetime, whatever its options say.
-func TestServerVerify_LongLifetimeIsRefused(t *testing.T) {
+// TestServerVerify_MaxSignatureAgeTightens pins that WithMaxSignatureAge lowers how long
+// a signature may live (expires − created): a window over it is refused and one at it is
+// accepted. helpers.MaxAcceptedSignatureLifetime, the ceiling no option raises, is held by
+// the helpers tests, which can sign a window the signer itself refuses.
+func TestServerVerify_MaxSignatureAgeTightens(t *testing.T) {
 	f := newServerFixture(t)
-	srv := serveHandler(t, f.origin, f.resolver, newCountingReplayStore(), foraserver.WithMaxSignatureAge(1000*time.Hour))
+	srv := serveHandler(t, f.origin, f.resolver, newCountingReplayStore(), foraserver.WithMaxSignatureAge(30*time.Second))
 	now := harness.Wall().Unix()
-	over := int64(helpers.MaxAcceptedSignatureLifetime/time.Second) + 1
-	if reply := srv.Do(t, signedDiscover(t, srv.Target, f, discoverBody(t), sigWindow{now, now + over})); reply.Status !=
+	if reply := srv.Do(t, signedDiscover(t, srv.Target, f, discoverBody(t), sigWindow{now, now + 31})); reply.Status !=
 		http.StatusUnauthorized {
-		t.Fatalf("a signature over the ceiling: status %d, want 401", reply.Status)
+		t.Fatalf("a window over the maximum: status %d, want 401", reply.Status)
+	}
+	if reply := srv.Do(t, signedDiscover(t, srv.Target, f, discoverBody(t), sigWindow{now + 1, now + 31})); reply.Status !=
+		http.StatusOK {
+		t.Fatalf("a window equal to the maximum: status %d, want 200", reply.Status)
 	}
 }

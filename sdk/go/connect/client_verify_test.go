@@ -30,6 +30,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/proto"
 )
@@ -94,7 +95,7 @@ func TestClientSign_NakedClientRejected(t *testing.T) {
 	// A naked Connect client built directly over the generated stub — no SDK sign
 	// face, so the request carries no RFC 9421 signature.
 	naked := forav1connect.NewExchangeServiceClient(harness.OwnClient(t, srv.Target), srv.URL)
-	_, err := naked.DiscoverResources(context.Background(), connectrpc.NewRequest(&forav1.ResourceQuery{}))
+	_, err := naked.DiscoverResources(context.Background(), connectrpc.NewRequest(stack.ValidQuery()))
 	if err == nil {
 		t.Fatal("unsigned request must be rejected by the verify face")
 	}

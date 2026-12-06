@@ -222,7 +222,7 @@ func TestServerVerify_RejectsReplayViaInjectedStore(t *testing.T) {
 	f := newServerFixture(t)
 	srv := f.serve(t, alwaysReplayStore{}) // every nonce is a replay
 
-	_, err := f.client(srv).Discover(context.Background(), &forav1.ResourceQuery{})
+	_, err := f.client(srv).Discover(context.Background(), stack.ValidQuery())
 	if err == nil {
 		t.Fatal("a replayed request must be rejected by the verify face")
 	}
@@ -257,7 +257,7 @@ func TestServerVerify_ReExecuteWithSameKeyAndWindowPassesGate(t *testing.T) {
 		// client that has not been told who it is cannot buy.
 		foraconnect.WithRequester(harness.Requester()),
 	)
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
+	res, err := client.Discover(context.Background(), stack.ValidQuery())
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
@@ -291,7 +291,7 @@ func TestServerVerify_RequestIDStampedOnRejectPath(t *testing.T) {
 	f := newServerFixture(t)
 	srv := f.serve(t, alwaysReplayStore{})
 
-	_, err := f.client(srv).Discover(context.Background(), &forav1.ResourceQuery{})
+	_, err := f.client(srv).Discover(context.Background(), stack.ValidQuery())
 	if err == nil {
 		t.Fatal("replay must be rejected")
 	}

@@ -13,10 +13,10 @@ import (
 	"sync"
 	"testing"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // capturedReject records the last (request, error) the gate observer received.
@@ -64,7 +64,7 @@ func TestOnReject_ReplayIsObservedAsErrReplayed(t *testing.T) {
 	obs := &capturedReject{}
 	srv := serveWithOnReject(t, f, alwaysReplayStore{}, obs)
 
-	if _, err := f.client(srv).Discover(context.Background(), &forav1.ResourceQuery{}); err == nil {
+	if _, err := f.client(srv).Discover(context.Background(), stack.ValidQuery()); err == nil {
 		t.Fatal("a replayed request must be rejected")
 	}
 
@@ -91,7 +91,7 @@ func TestOnReject_SignatureFailureIsObservedNotAsReplay(t *testing.T) {
 
 	// A client with NO signer: the request carries no RFC 9421 signature, so the
 	// verify face rejects it before any replay check.
-	if _, err := unsignedClient(srv).Discover(context.Background(), &forav1.ResourceQuery{}); err == nil {
+	if _, err := unsignedClient(srv).Discover(context.Background(), stack.ValidQuery()); err == nil {
 		t.Fatal("an unsigned request must be rejected")
 	}
 

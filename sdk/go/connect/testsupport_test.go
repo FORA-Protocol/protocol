@@ -390,7 +390,7 @@ func brokerClient(srv *harness.Peer, sig signingFixture, extra ...foraconnect.Cl
 // discover fails.
 func discoverAll(t *testing.T, client *foraconnect.Client) core.DiscoveryResult {
 	t.Helper()
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
+	res, err := client.Discover(context.Background(), stack.ValidQuery())
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}

@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
@@ -103,7 +102,7 @@ func newNonceScene(t *testing.T) *nonceScene {
 		foraconnect.WithSignWindow(scene.window))
 
 	for i := range 2 {
-		if _, err := client.Discover(context.Background(), &forav1.ResourceQuery{}); err != nil {
+		if _, err := client.Discover(context.Background(), stack.ValidQuery()); err != nil {
 			t.Fatalf("identical request %d refused: %v", i+1, err)
 		}
 	}
