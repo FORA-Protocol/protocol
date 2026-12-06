@@ -27,6 +27,7 @@ import (
 	"errors"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -88,16 +89,8 @@ func steady(start, step int64, n int) []int64 {
 // repeat returns n copies of ms.
 func repeat(ms int64, n int) []int64 { return steady(ms, 0, n) }
 
-func concat(parts ...[]int64) []int64 {
-	var out []int64
-	for _, p := range parts {
-		out = append(out, p...)
-	}
-	return out
-}
-
 // The clock steps back 40 s in the middle of a same-second burst, then forward again.
-var windowStepsBack = concat(repeat(windowT0, 20), repeat(windowT0-40_000, 5), []int64{windowT0 + 1_000})
+var windowStepsBack = slices.Concat(repeat(windowT0, 20), repeat(windowT0-40_000, 5), []int64{windowT0 + 1_000})
 
 // A hundred requests spread over one second, 10 ms apart: one created second.
 var windowOneSecond = steady(windowT0, 10, 100)
@@ -131,11 +124,6 @@ func signingWindowScenarios() []signingWindowScenario {
 		signingWindowScenario{"default_clock_steps_back", "default", limit, windowStepsBack},
 	)
 }
-
-// steppedClock is a test clock that the test moves by hand.
-type steppedClock struct{ at time.Time }
-
-func (c *steppedClock) now() time.Time { return c.at }
 
 // windowOption returns the option that gives a row's transport its window over now. A
 // "default" row gets no window, only the clock, so it signs through the window the
@@ -195,12 +183,12 @@ func buildSigningWindowVectors(t *testing.T) []signingWindowVector {
 	peer := harness.NewPeer(t)
 	out := make([]signingWindowVector, 0, len(signingWindowScenarios()))
 	for _, s := range signingWindowScenarios() {
-		clk := &steppedClock{}
+		clk := harness.NewClock(t)
 		tr := newTransport(t, peer, signer, core.WithSignatureAgent(testDir),
-			windowOption(t, s.window, clk.now, s.ttlSec))
+			windowOption(t, s.window, clk.Now, s.ttlSec))
 		v := signingWindowVector{Name: s.name, Window: s.window, TTLSec: s.ttlSec, ClockMS: s.clockMS}
 		for i, ms := range s.clockMS {
-			clk.at = time.UnixMilli(ms)
+			clk.Set(time.UnixMilli(ms))
 			exp, reason := signOnce(t, tr, peer)
 			if i == 0 {
 				v.Outcome = vectorio.Outcome(reason)
