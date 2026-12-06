@@ -59,11 +59,6 @@
       "list": "",
       "row_key": "id"
     },
-    "deprecated-option": {
-      "file": "sdk/go/resolvers/testdata/deprecated-option-vectors.json",
-      "list": "vectors",
-      "row_key": "name"
-    },
     "directory-response": {
       "file": "sdk/go/helpers/testdata/directory-response-vectors.json",
       "list": "vectors",
@@ -237,6 +232,11 @@
     "resolver-default": {
       "file": "sdk/go/resolvers/testdata/resolver-default-vectors.json",
       "list": "resolver_defaults",
+      "row_key": "name"
+    },
+    "revocation-evaluation": {
+      "file": "sdk/go/resolvers/testdata/revocation-evaluation-vectors.json",
+      "list": "vectors",
       "row_key": "name"
     },
     "revocation-membership": {

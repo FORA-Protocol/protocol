@@ -9,12 +9,15 @@ package connect_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -73,14 +76,32 @@ func TestWithInterceptors_CannotPutAnInvalidRequestOnTheWire(t *testing.T) {
 }
 
 // TestClient_RefusesAnInvalidAnswer pins that the answer is validated too: a response
-// that violates the proto rules is refused as CallMalformed, not handed back.
+// that violates the proto rules is refused as CallMalformed, not handed back. The
+// Exchange here is a generated handler with none of the SDK's server face, since that
+// face validates what it answers and would never send such a response.
 func TestClient_RefusesAnInvalidAnswer(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
-	srv := serveExchange(t, sig, &stubExchange{offers: []*forav1.Offer{modelessOffer()}})
+	path, handler := forav1connect.NewExchangeServiceHandler(invalidAnswer{})
+	mux := http.NewServeMux()
+	mux.Handle(path, handler)
+	srv := harness.NewPeer(t, harness.Serving(mux))
 
 	_, err := sig.agentClient(srv).Discover(context.Background(), &forav1.ResourceQuery{
 		Exchange: vectorio.ExchangeHost, Uris: []string{"https://publisher.test/a"},
 	})
 	wantCallError(t, err, foraconnect.CallMalformed)
+}
+
+// invalidAnswer is an Exchange whose discovery answer breaks the proto rules.
+type invalidAnswer struct {
+	forav1connect.UnimplementedExchangeServiceHandler
+}
+
+func (invalidAnswer) DiscoverResources(
+	context.Context, *connectrpc.Request[forav1.ResourceQuery],
+) (*connectrpc.Response[forav1.ResourceResponse], error) {
+	return connectrpc.NewResponse(&forav1.ResourceResponse{
+		Exchange: vectorio.ExchangeHost, Offers: []*forav1.Offer{modelessOffer()},
+	}), nil
 }

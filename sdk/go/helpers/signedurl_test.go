@@ -133,3 +133,17 @@ func TestVerifyURLEd25519_KeepsARefusalBeforeExpiryPastExp(t *testing.T) {
 		t.Fatal("no signedurl row is refused as signature_mismatch, so the signature check is not covered")
 	}
 }
+
+// A zero clock is the wall clock, never a verifier that skips the expiry: a URL whose
+// exp is long past is refused.
+func TestVerifyURL_aZeroClockIsTheWallClock(t *testing.T) {
+	priv, pub := harness.Key(t, "helpers/TestVerifyURL_zeroClock/1").Pair()
+	su, err := helpers.SignURLEd25519(priv, "ex.v1", "https://cdn.example/a?doc=1", "", time.Unix(1700000300, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = helpers.VerifyURLEd25519(su.URL, pub, time.Time{})
+	if got := helpers.RefusalReason(err); got != "expired" {
+		t.Fatalf("a zero now: err = %v (reason %q), want expired", err, got)
+	}
+}

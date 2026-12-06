@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // negMember is the Signature-Agent dictionary the hand-signed forms name.
@@ -40,7 +42,7 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 	seed := fixedSeed(0x77)
 	f := negFixture{t: t, seed: seed, base: signNegBase(t, seed)}
 	// The order here is the corpus order.
-	out := slices.Concat(f.mutated(), f.emptyAuthorization(), f.refusedForms(), f.unsignedAndAlg())
+	out := slices.Concat(f.mutated(), f.emptyAuthorization(), f.refusedForms(), f.unsignedAndAlg(), f.lifetime())
 	// Derive the expectations from the REAL Go verify path — never hand-author them.
 	for i := range out {
 		assertExtraHeaderSpelling(t, out[i].Name, out[i].ExtraHeaders)
@@ -48,8 +50,23 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 		if out[i].ExpectedReason == "" {
 			t.Fatalf("neg vector %s: the oracle accepted it", out[i].Name)
 		}
+		if out[i].statesOutcome {
+			out[i].Outcome = vectorio.Outcome(out[i].ExpectedReason)
+		}
 	}
 	return out
+}
+
+// lifetime is a request whose window is a second over MaxAcceptedSignatureLifetime. It is
+// refused whatever the verifier's own options say, and signed by hand because the shipped
+// signer refuses a window over its own limit.
+func (f negFixture) lifetime() []verifyRequestNegVector {
+	f.t.Helper()
+	over := f.vectorFrom(signNegByHand(f.t, f.seed, negMember, func(p *sigParams) {
+		p.Expires = p.Created + int64(MaxAcceptedSignatureLifetime/time.Second) + 1
+	}), "neg_lifetime_over_ceiling", negFreshNow)
+	over.statesOutcome = true
+	return []verifyRequestNegVector{over}
 }
 
 // mutated are valid signatures changed after signing, or judged under another input.
@@ -206,6 +223,9 @@ func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 			signNegByHand(t, seed, negMember, func(p *sigParams) { p.Nonce = "AAECAwQFBgcICQoLDA0ODw" }),
 		),
 		mk("accept_no_alg", signNegByHandAlg(t, seed, negMember, algOmitted)),
+		mk("accept_lifetime_at_ceiling", signNegByHand(t, seed, negMember, func(p *sigParams) {
+			p.Expires = p.Created + int64(MaxAcceptedSignatureLifetime/time.Second)
+		})),
 	}
 	for i := range out {
 		reason, accept, dir := oracleNegOutcome(t, out[i])

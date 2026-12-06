@@ -22,10 +22,12 @@ package helpers
 import (
 	"context"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
@@ -68,7 +70,7 @@ type multisigChainVector struct {
 	Created int64         `json:"created"`
 	Expires int64         `json:"expires"`
 	Hops    []multisigHop `json:"hops"`
-	// MaxSignatures is the hop budget the verifier is pinned to (0 = unbounded).
+	// MaxSignatures is the hop budget the verifier is pinned to (0 = the default budget).
 	MaxSignatures int `json:"max_signatures"`
 	// ExpectedVerified is the verdict; ExpectedKeyIDs and ExpectedDirectories are
 	// the verified signatures' keyids and directories in header order (present
@@ -164,6 +166,8 @@ type handHop struct {
 	label        string
 	covered      []CoveredComponent
 	memberHeader string
+	// lifetime is the signature's window, expires − created; 0 means the corpus's own.
+	lifetime int64
 }
 
 // signHopByHand appends the signature hop describes. It builds the signatures the
@@ -181,6 +185,9 @@ func signHopByHand(t *testing.T, req *http.Request, hop handHop) multisigHop {
 	p := sigParams{
 		Label: hop.label, Covered: hop.covered, KeyID: h.keyID(t), Alg: AlgEd25519,
 		Created: msCreated, Expires: msExpires, Nonce: h.nonce, Tag: WBATag,
+	}
+	if hop.lifetime != 0 {
+		p.Expires = msCreated + hop.lifetime
 	}
 	if err := signWithParams(context.Background(), req, p, signer, sigWriteAppend); err != nil {
 		t.Fatalf("sign %s by hand: %v", hop.label, err)
@@ -248,6 +255,7 @@ func buildMultisigChainVectors(t *testing.T) []multisigChainVector {
 		memberFormNegatives(t, m.body, m.agent, m.broker, keyDirectoryMembers),
 		m.absentHeaderRefusals(),
 		m.headerSpellingChains(),
+		m.limitChains(),
 	)
 	for i := range out {
 		recordOracleOutcome(t, &out[i])
@@ -396,4 +404,47 @@ func msSwapTwoMembers(raw string) string {
 		return raw
 	}
 	return parts[1] + ", " + parts[0]
+}
+
+// limitChains are the chains that pin the limits no option relaxes: a signature's
+// lifetime may not pass MaxAcceptedSignatureLifetime, and a verifier given no hop budget
+// accepts DefaultMaxSignatures signatures and refuses one more. The lifetime chains are
+// signed by hand, because the shipped signer refuses a window over its own limit.
+func (m msFixture) limitChains() []multisigChainVector {
+	m.t.Helper()
+	day := int64(MaxAcceptedSignatureLifetime / time.Second)
+	out := []multisigChainVector{
+		m.longChain("lifetime_at_ceiling", day),
+		m.longChain("lifetime_over_ceiling", day+1),
+	}
+	hops := make([]hopSpec, DefaultMaxSignatures+1)
+	for i := range hops {
+		hops[i] = hopSpec{seedByte: byte(0xA0 + i), directory: fmt.Sprintf("https://hop%d.example", i)}
+	}
+	out = append(out,
+		m.signed("hop_budget_default_eight", 0, hops[:DefaultMaxSignatures]...),
+		m.signed("hop_budget_default_nine", 0, hops...),
+	)
+	for i := range out {
+		out[i].statesOutcome = true
+	}
+	return out
+}
+
+// longChain is two independent signatures, each with a window of lifetime seconds.
+func (m msFixture) longChain(name string, lifetime int64) multisigChainVector {
+	m.t.Helper()
+	req := msRequest(m.t, []string{msAuth})
+	req.Header.Set("Content-Digest", ContentDigest(m.body))
+	recs := make([]multisigHop, 0, 2)
+	for i, signer := range []hopSpec{m.agent, m.broker} {
+		label := fmt.Sprintf("sig%d", i+1)
+		recs = append(recs, signHopByHand(m.t, req, handHop{
+			signer: signer, label: label, covered: coveredFor(req, label),
+			memberHeader: signatureAgentMember(label, signer.directory), lifetime: lifetime,
+		}))
+	}
+	v := mkMultisigVector(name, req, recs, m.body, 0)
+	v.Expires = msCreated + lifetime
+	return v
 }

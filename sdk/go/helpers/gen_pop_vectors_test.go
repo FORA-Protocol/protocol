@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,7 @@ type popSpec struct {
 	member    string
 	covered   []CoveredComponent // nil means the shipped signer
 	tag       string
+	lifetime  int64             // the proof's window, expires − created; 0 means the emitter's
 	alg       sigAlg            // the alg of a proof signed by hand
 	presented ed25519.PublicKey // nil means the signing key's public half
 	unsigned  bool              // no Signature-Input, Signature or Signature-Agent at all
@@ -141,7 +143,9 @@ func buildPopVectors(t *testing.T) []popVector {
 	member := signatureAgentComponent(popLabel)
 	wbaCovered := []CoveredComponent{{Name: "@method"}, {Name: "@target-uri"}, member}
 	base := popSpec{url: url, seed: agentSeed, keyID: agentTP, directory: directory, nonce: nonce, now: freshNow}
-	specs := append(popProfileSpecs(base, wbaCovered, staleNow), wba01PopSpecs(base, wbaCovered)...)
+	specs := slices.Concat(
+		popProfileSpecs(base, wbaCovered, staleNow), wba01PopSpecs(base, wbaCovered), popLifetimeSpecs(base, wbaCovered),
+	)
 	out := make([]popVector, 0, len(specs))
 	for _, sp := range specs {
 		out = append(out, emitPopVector(t, sp, created, expires))
@@ -234,11 +238,29 @@ func popProfileSpecs(base popSpec, wbaCovered []CoveredComponent, staleNow int64
 	}
 }
 
+// popLifetimeSpecs are the proofs that pin the ceiling on a proof's window: one of
+// MaxAcceptedSignatureLifetime is accepted and one a second longer is refused, however
+// the verifier is configured. Both are signed by hand, because the shipped signer
+// refuses a window over its own limit.
+func popLifetimeSpecs(base popSpec, covered []CoveredComponent) []popSpec {
+	day := int64(MaxAcceptedSignatureLifetime / time.Second)
+	mk := func(name string, lifetime int64, valid bool) popSpec {
+		sp := base
+		sp.name, sp.lifetime, sp.valid = name, lifetime, valid
+		sp.covered, sp.tag = covered, WBATag
+		return sp
+	}
+	return []popSpec{mk("window_at_ceiling", day, true), mk("window_over_ceiling", day+1, false)}
+}
+
 // emitPopVector signs sp (through the shipped signer, or by hand when it names a
 // covered set) and records the vector.
 func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 	t.Helper()
 	priv, _ := harness.KeyFromSeedBytes(sp.seed).Pair()
+	if sp.lifetime != 0 {
+		expires = created + sp.lifetime
+	}
 	presented := sp.presented
 	if presented == nil {
 		presented = priv.Public().(ed25519.PublicKey)
