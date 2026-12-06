@@ -20,6 +20,7 @@ import (
 	"crypto/ed25519"
 	"fmt"
 	"log"
+	"math"
 
 	// fora:example imports
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -30,20 +31,24 @@ import (
 	// fora:/example imports
 )
 
+// identity is what a real agent holds: its request signer, the public half of the
+// key a bound delivery fetch presents, who it says it is, and the key the Exchange
+// signs offers with.
+type identity struct {
+	signer         helpers.Signer
+	agentPublic    ed25519.PublicKey
+	requester      *forav1.Requester
+	exchangePublic ed25519.PublicKey
+}
+
 // buy fetches one URL through the four shipped verbs and reports what it used.
 //
-// The identity arguments are what a real agent holds: its request signer, the public
-// half of the key a bound delivery fetch presents, who it says it is, and the key the
-// Exchange signs offers with. They are parameters rather than globals because the SDK
-// takes every one of them as an injected seam.
-func buy(
-	ctx context.Context,
-	baseURL string,
-	signer helpers.Signer,
-	agentPublic ed25519.PublicKey,
-	requester *forav1.Requester,
-	exchangePublic ed25519.PublicKey,
-) error {
+// The identity is a parameter rather than a set of globals because the SDK takes
+// every part of it as an injected seam.
+func buy(ctx context.Context, baseURL string, who identity) error {
+	signer, agentPublic := who.signer, who.agentPublic
+	requester, exchangePublic := who.requester, who.exchangePublic
+
 	// fora:example client
 	// The endpoint an Exchange serves comes from its own /.well-known/fora.json,
 	// never from configuration; the same resolver routes usage reports back to
@@ -118,7 +123,7 @@ func buy(
 		TransactionId: item.GetTransactionId(),
 		BillingId:     item.GetBillingId(),
 		Usage: &forav1.Usage{
-			ConsumedQuantity: int32(len(content.Body)),
+			ConsumedQuantity: int32(min(len(content.Body), math.MaxInt32)),
 			Function:         []string{functiontokens.AiInput},
 		},
 	})
