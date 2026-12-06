@@ -67,5 +67,6 @@ func sampleOffer(id string) *forav1.Offer {
 		Exchange:  vectorio.ExchangeHost,
 		ExpiresAt: timestampProto(harness.Wall().Add(1 * time.Hour)),
 		Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FLAT, Rate: "0.05", Currency: "USD"},
+		Terms:     []*forav1.LicenseTerm{{Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED}},
 	}
 }

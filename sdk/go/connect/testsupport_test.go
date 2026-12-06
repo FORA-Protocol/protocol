@@ -175,7 +175,7 @@ func homeFaces() []rpcFace {
 			"Broker", forav1connect.BrokerServiceResolveProcedure,
 			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
 				opts = append([]foraconnect.ClientOption{foraconnect.WithRequester(harness.Requester())}, opts...)
-				_, err := foraconnect.NewBrokerClient(baseURL, opts...).Resolve(ctx, &forav1.DiscoveryRequest{})
+				_, err := foraconnect.NewBrokerClient(baseURL, opts...).Resolve(ctx, &forav1.DiscoveryRequest{Uris: []string{"https://publisher.test/a"}})
 				return err
 			},
 		},
@@ -183,7 +183,7 @@ func homeFaces() []rpcFace {
 			"Catalog", forav1connect.CatalogServicePushResourcesProcedure,
 			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
 				_, err := foraconnect.NewCatalogClient(baseURL, opts...).
-					PushResources(ctx, &forav1.PushResourcesRequest{Exchange: vectorio.ExchangeHost})
+					PushResources(ctx, validPush())
 				return err
 			},
 		},
@@ -191,7 +191,9 @@ func homeFaces() []rpcFace {
 			"Admin", foraadminv1connect.AdminServiceSetTenantFeeRateProcedure,
 			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
 				_, err := foraconnect.NewAdminClient(baseURL, opts...).
-					SetTenantFeeRate(ctx, &foraadminv1.SetTenantFeeRateRequest{})
+					SetTenantFeeRate(ctx, &foraadminv1.SetTenantFeeRateRequest{
+						Rate: &foraadminv1.TenantFeeRate{TenantId: "tenant-1", FeeRateBps: 250},
+					})
 				return err
 			},
 		},
@@ -270,7 +272,7 @@ func discoverError(ctx context.Context, p *harness.Peer, opts ...foraconnect.Cli
 // discoverAt is the error a discover of the test Exchange ends in, on a client of baseURL
 // built with opts.
 func discoverAt(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
-	_, err := foraconnect.NewClient(baseURL, opts...).Discover(ctx, &forav1.ResourceQuery{Exchange: vectorio.ExchangeHost})
+	_, err := foraconnect.NewClient(baseURL, opts...).Discover(ctx, stack.ValidQuery())
 	return err
 }
 

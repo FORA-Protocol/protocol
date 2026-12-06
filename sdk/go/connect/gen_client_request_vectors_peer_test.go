@@ -46,6 +46,7 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -55,6 +56,9 @@ import (
 )
 
 const clientRequestVectorsPath = "testdata/client-request-vectors.json"
+
+// publisherURI is the one URI the discovery verbs of this corpus ask about.
+const publisherURI = "https://publisher.test/a"
 
 // clientRequestVector is one verb's destination and stamped envelope.
 type clientRequestVector struct {
@@ -89,6 +93,14 @@ func recordingOrigin(t *testing.T) *harness.Peer {
 	t.Helper()
 	origin := harness.NewPeer(t)
 	origin.Answer(harness.Bytes(nil).WithHeader("Content-Type", helpers.ContentTypeProto))
+	// The one answer that is not empty: a discovery answer names its Exchange, and the
+	// client refuses one that does not, as it refuses any answer that breaks the proto rules.
+	discovered, err := proto.Marshal(&forav1.ResourceResponse{Exchange: vectorio.ExchangeHost})
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin.Route(forav1connect.ExchangeServiceDiscoverResourcesProcedure,
+		harness.Bytes(discovered).WithHeader("Content-Type", helpers.ContentTypeProto))
 	return origin
 }
 
@@ -179,12 +191,12 @@ func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 	}
 
 	capture("discover", "discover", func(c *foraconnect.Client, exchange string) error {
-		_, err := c.Discover(context.Background(), &forav1.ResourceQuery{Exchange: exchange})
+		_, err := c.Discover(context.Background(), &forav1.ResourceQuery{Exchange: exchange, Uris: []string{publisherURI}})
 		return err
 	})
 	capture("discover_caller_ver_wins", "discover", func(c *foraconnect.Client, exchange string) error {
 		_, err := c.Discover(context.Background(),
-			&forav1.ResourceQuery{Exchange: exchange, Ver: "9.9"})
+			&forav1.ResourceQuery{Exchange: exchange, Uris: []string{publisherURI}, Ver: "9.9"})
 		return err
 	})
 	capture("report_usage_key_minted", "reportUsage", func(c *foraconnect.Client, exchange string) error {
@@ -345,7 +357,7 @@ func brokerResolveVector(t *testing.T, opts []foraconnect.ClientOption) clientRe
 	t.Helper()
 	srv := recordingOrigin(t)
 	if _, err := foraconnect.NewBrokerClient(srv.URL, append(opts, foraconnect.WithRootCAs(srv.Trust))...).
-		Resolve(context.Background(), &forav1.DiscoveryRequest{}); err != nil {
+		Resolve(context.Background(), &forav1.DiscoveryRequest{Uris: []string{publisherURI}}); err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
 	path, body := sentRequest(t, srv)

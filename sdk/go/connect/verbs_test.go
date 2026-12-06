@@ -2,7 +2,6 @@ package connect_test
 
 import (
 	"context"
-	"crypto/ed25519"
 	"strings"
 	"testing"
 
@@ -169,31 +168,6 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 	}
 	if _, err := helpers.VerifyRequestAcceptanceProjection(got, ra, vectorio.ExchangeHost, sig.pub); err != nil {
 		t.Errorf("the request acceptance an Exchange would check does not verify: %v", err)
-	}
-}
-
-// An offer that names no exchange cannot appear in a request-acceptance item
-// (the item requires a recipient), so the client sends the request without the
-// field instead of constructing an acceptance no verifier could accept.
-func TestExecute_SkipsRequestAcceptanceWhenTheOfferNamesNoExchange(t *testing.T) {
-	sig := newSigningFixture(t)
-	origin := &recordingExecute{}
-	srv := serveExchange(t, sig, origin)
-
-	exchangePriv := harness.Key(t, "exchange-offer-without-exchange").Private
-	offer := sampleOffer("offer-no-exchange")
-	offer.Exchange = ""
-	offer = signOffer(t, exchangePriv, offer)
-
-	client := sig.agentClient(srv)
-	keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{
-		"": harness.Key(t, "exchange-offer-without-exchange").Public,
-	})
-	if _, err := client.Execute(context.Background(), sortOne(t, keys, offer)); err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
-	if origin.req.GetAgentRequestAcceptance() != nil {
-		t.Error("an exchange-less offer must not carry a request acceptance")
 	}
 }
 

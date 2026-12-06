@@ -11,6 +11,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -102,7 +103,7 @@ func TestWithSignatureAgent_ReachesTheWireCovered(t *testing.T) {
 	// The call must SUCCEED: the header participates in the signature, so a value
 	// that reached the wire without being covered correctly would fail here.
 	if _, err := client.Discover(context.Background(), &forav1.ResourceQuery{
-		Uris: []string{"https://site.test/a"}, Ver: helpers.ProtocolVersion,
+		Exchange: vectorio.ExchangeHost, Uris: []string{"https://site.test/a"}, Ver: helpers.ProtocolVersion,
 	}); err != nil {
 		t.Fatalf("Discover: %v", err)
 	}

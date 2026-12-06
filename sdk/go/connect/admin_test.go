@@ -15,7 +15,6 @@ import (
 	connectrpc "connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/reflect/protoregistry"
 
 	foraadminv1 "github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1/foraadminv1connect"
@@ -126,8 +125,19 @@ func TestAdminClient_CoversEveryAdminRPC(t *testing.T) {
 	}
 }
 
-// callByName calls the AdminClient method named for an RPC with an empty request of
-// its input type, and returns the answer.
+// adminRequests are requests that pass the proto rules, by the name of the RPC: what
+// every client sends is validated, so an empty message would be refused before the call.
+var adminRequests = map[string]proto.Message{
+	"SetTenantFeeRate": &foraadminv1.SetTenantFeeRateRequest{
+		Rate: &foraadminv1.TenantFeeRate{TenantId: "tenant-1", FeeRateBps: 250},
+	},
+	"SetReportingPolicy": &foraadminv1.SetReportingPolicyRequest{
+		Policy: &foraadminv1.ReportingPolicy{TenantId: "tenant-1"},
+	},
+}
+
+// callByName calls the AdminClient method named for an RPC with the valid request of its
+// input type (adminRequests), and returns the answer.
 func callByName(
 	t *testing.T,
 	client *foraconnect.AdminClient,
@@ -139,11 +149,11 @@ func callByName(
 	if !method.IsValid() {
 		t.Fatalf("AdminClient has no method %s", name)
 	}
-	mt, err := protoregistry.GlobalTypes.FindMessageByName(input.FullName())
-	if err != nil {
-		t.Fatal(err)
+	request, ok := adminRequests[name]
+	if !ok || request.ProtoReflect().Descriptor().FullName() != input.FullName() {
+		t.Fatalf("%s has no valid request of %s in adminRequests", name, input.FullName())
 	}
-	out := method.Call([]reflect.Value{reflect.ValueOf(context.Background()), reflect.ValueOf(mt.New().Interface())})
+	out := method.Call([]reflect.Value{reflect.ValueOf(context.Background()), reflect.ValueOf(request)})
 	if errV := out[1].Interface(); errV != nil {
 		t.Fatalf("%s: %v", name, errV)
 	}
