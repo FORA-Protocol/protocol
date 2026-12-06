@@ -251,16 +251,20 @@ describe("createGuardedFetch's deadline", () => {
 	 * call, and no single hop comes near it. */
 	const HOLD_MS = 3000;
 
-	test("covers the whole call, every redirect hop included", async ({ peer }) => {
+	test("covers the whole call, every redirect hop included", async ({ peer, clock }) => {
+		const real = clock();
 		const hop = chain(false, peer);
 		peer.answer(async (request) => {
 			await new Promise((resolve) => setTimeout(resolve, HOLD_MS));
 			return hop(request);
 		});
+		const started = real.wall();
 		const outcome = await settle(() => createGuardedFetch({ ca: peer.trust })(`${peer.url}/4`));
+		const elapsed = real.wall() - started;
 		// A deadline per hop would let all five hops through, at five times HOLD_MS.
 		expect(outcome.ok, "the call outlived its deadline").toBe(false);
 		if (!outcome.ok) expect((outcome.error as Error).name, String(outcome.error)).toBe("TimeoutError");
+		expect(elapsed, "the call ended at its deadline").toBeLessThan(4 * HOLD_MS);
 		expect(pathsOf(peer), "the fourth hop was the one cut off").toEqual(["/4", "/3", "/2", "/1"]);
 	}, 30_000);
 });

@@ -99,6 +99,24 @@ describe("the WBA revocation anchor wrapper", () => {
 		expect(await polled(origin, origin.host, `https://${origin.host}/rev.json`)).toEqual(["/rev.json"]);
 	});
 
+	// The anchoring compares authorities, so a revocation_url that spells the port out in
+	// plaintext is polled too. The user's own fetch is handed the URL as the resolver asks
+	// for it; its plaintext request reaches no TLS peer, which the poll contains.
+	test("polls a plaintext revocation_url that spells the directory's own port out", async ({ origin, ownClient }) => {
+		const revocationURL = `http://${origin.host}/rev.json`;
+		origin.directory({ keys: [], revocation_url: revocationURL });
+		const own = ownClient(origin);
+		const asked: string[] = [];
+		const r = createWBAKeyResolver({
+			fetch: (url, init) => {
+				asked.push(url);
+				return own.fetch(url, init);
+			},
+		});
+		await r.resolve("unknown-thumbprint", origin.host).catch(() => undefined);
+		expect([...new Set(asked.filter((url) => !url.includes(WBA_DIRECTORY_PATH)))]).toEqual([revocationURL]);
+	});
+
 	// And the guard still holds where it matters.
 	test("does not poll a revocation_url on another port of the same name", async ({ origin, origins }) => {
 		const other = await origins("publisher");
