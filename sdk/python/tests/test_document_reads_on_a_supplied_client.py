@@ -14,10 +14,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.answers import Answer, Request
+from harness.answers import Answer, redirect_countdown
 from harness.clocks import ANCHOR
 from harness.corpus import REDIRECT_CAP, refusal_outcome
-from harness.origin import REVOCATION_PATH, PlainOrigin, revocations
+from harness.origin import REVOCATION_PATH, UNMATCHED_DIGEST, PlainOrigin, revocations
 from wire.models import License
 
 from fora_sdk.resolvers import (
@@ -66,7 +66,7 @@ def test_a_plaintext_license_uri_is_refused_before_a_dial(
     http = own_client(plain, guarded=False)
     with pytest.raises(DirectoryUnavailableError) as caught:
         read_license_document(
-            License(uri=f"http://{plain.host}/license", uri_digest="sha256:" + "0" * 64), http=http
+            License(uri=f"http://{plain.host}/license", uri_digest=UNMATCHED_DIGEST), http=http
         )
     assert refusal_outcome(caught.value) == "refused:scheme_refused", repr(caught.value)
     assert plain.connections == 0
@@ -100,14 +100,6 @@ def test_a_hop_that_carries_credentials_is_refused_before_a_dial(
     assert origin.hits(REVOCATION_PATH) == 1
 
 
-def _countdown(request: Request) -> Answer:
-    """/n redirects to /(n-1), relatively, and /0 answers a revocation list."""
-    hops = int(request.path.removeprefix("/"))
-    if hops <= 0:
-        return Answer.json(revocations(ANCHOR, []))
-    return Answer.redirect(f"/{hops - 1}")
-
-
 @pytest.mark.parametrize(
     ("hops", "outcome"),
     [(0, "accepted"), (REDIRECT_CAP, "accepted"), (REDIRECT_CAP + 1, "refused:redirect_refused")],
@@ -117,7 +109,7 @@ def test_the_hop_cap_is_the_reads_whatever_the_client_allows(
     hops: int, outcome: str, origin: Origin, own_client: Callable[..., Any]
 ) -> None:
     """A client that would follow fifty redirects is held to five by the read."""
-    origin.answer(_countdown)
+    origin.answer(redirect_countdown(Answer.json(revocations(ANCHOR, []))))
     failure: BaseException | None = None
     try:
         _read(f"{origin.url}/{hops}", _plain(own_client, origin))

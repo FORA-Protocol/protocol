@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.corpus import GO_RESOLVERS_TESTDATA, load_json, row_refusal
-from wire.models import WBAFile
+from harness.origin import wba_file
 
 from fora_sdk.b64 import b64url_decode_strict
 from fora_sdk.resolvers import (
@@ -37,10 +37,6 @@ if TYPE_CHECKING:
 
 _CORPUS = load_json(GO_RESOLVERS_TESTDATA / "active-ed25519-key-vectors.json")
 _NOW = datetime.fromisoformat(_CORPUS["now"])
-
-
-def _directory(keys: list[dict[str, Any]]) -> WBAFile:
-    return WBAFile.model_validate({"keys": keys})
 
 
 def _scan_kwargs(vec: dict[str, Any]) -> dict[str, int]:
@@ -64,7 +60,7 @@ def test_active_key_corpus_nonempty() -> None:
     ids=[v["label"] for v in _CORPUS["vectors"]],
 )
 def test_active_key_matches_go_oracle(vec: dict[str, Any]) -> None:
-    directory = _directory(vec["keys"])
+    directory = wba_file(vec["keys"])
     kwargs = _scan_kwargs(vec)
     revoked = _revoked_predicate(vec)
 

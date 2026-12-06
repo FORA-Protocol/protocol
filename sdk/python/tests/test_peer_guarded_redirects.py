@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from harness.answers import Answer, Request
+from harness.answers import Answer, Request, redirect_countdown
 from harness.corpus import (
     ACCEPTED,
     REDIRECT_CAP,
@@ -271,12 +271,6 @@ def test_the_key_resolver_follows_a_redirect_to_another_port_through_the_guard(
     assert refusal_outcome(caught.value) == "accepted", "the empty 200 fails to decode, no token"
 
 
-def _countdown(request: Request) -> Answer:
-    """/n redirects to /(n-1), relatively, and /0 answers 200."""
-    hops = int(request.path.removeprefix("/"))
-    return _OK if hops <= 0 else Answer.redirect(f"/{hops - 1}")
-
-
 @pytest.mark.parametrize("row", REDIRECT_CHAINS, ids=lambda v: v["name"])
 @pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
 def test_each_redirect_chain_of_the_shared_corpus_is_followed_or_refused(
@@ -288,7 +282,7 @@ def test_each_redirect_chain_of_the_shared_corpus_is_followed_or_refused(
     ``TooManyRedirects``, caused by the ``redirect_refused`` refusal."""
     assert REDIRECT_CHAINS, "the redirect corpus has no row"
     refused = row["outcome"] != "accepted"
-    peer.answer(_countdown)
+    peer.answer(redirect_countdown(_OK))
     url = f"{peer.url}/{row['hops']}"
     if refused:
         with pytest.raises(httpx.TooManyRedirects) as caught:

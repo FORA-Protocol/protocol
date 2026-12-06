@@ -66,7 +66,7 @@ from .clients import role_config
 from .exchange import DISCOVER_PATH
 from .faces import FACE_NAMES, Face
 from .keys import key_named
-from .origin import caused_by
+from .origin import UNMATCHED_DIGEST, caused_by
 from .peers import CA_FILE, Peer, Target
 
 if TYPE_CHECKING:
@@ -192,7 +192,7 @@ HOST_FACES: dict[str, Callable[..., object]] = {
 
 
 def _license(target: Target, verify: Verify) -> object:
-    lic = License(uri=f"{target.url}/license", uri_digest="sha256:" + "0" * 64)
+    lic = License(uri=f"{target.url}/license", uri_digest=UNMATCHED_DIGEST)
     return read_license_document(lic, verify=verify)
 
 
