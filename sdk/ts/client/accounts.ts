@@ -31,11 +31,11 @@ import type {
 	RegisterResponse,
 	Request,
 } from "./messages.ts";
-import { call, type Resolved } from "./options.ts";
+import type { Resolved } from "./options.ts";
 import { isInvalidHostRefusal, vetExchangeEndpoint } from "./route.ts";
 import { EXCHANGE_SERVICE } from "./routed.ts";
 import { requireRecipient, stampVer, stringField } from "./stamp.ts";
-import { parseMessage, validateRequest } from "./transport.ts";
+import { sendVerb, type Verb } from "./verb.ts";
 
 /** The ErrorDetail domain for a refusal THIS CLIENT computed, before anything was
  * sent. It names the failing surface, which here is the client's own tier: the
@@ -44,6 +44,28 @@ import { parseMessage, validateRequest } from "./transport.ts";
  * an RPC service that exists in the contract, a bare noun for a tier that does not —
  * is recorded on the Go oracle's edgeErrorDomain, beside EDGE_ERROR_DOMAIN's twin. */
 const CLIENT_ERROR_DOMAIN = "fora.v1.Client";
+
+const REGISTER: Verb = {
+	op: "register",
+	service: EXCHANGE_SERVICE,
+	method: "Register",
+	request: RegisterRequestSchema,
+	requestName: "fora.v1.RegisterRequest",
+	response: RegisterResponseSchema,
+	responseName: "fora.v1.RegisterResponse",
+	guarded: true,
+};
+
+const GET_ACCOUNT_STATUS: Verb = {
+	op: "get account status",
+	service: EXCHANGE_SERVICE,
+	method: "GetAccountStatus",
+	request: GetAccountStatusRequestSchema,
+	requestName: "fora.v1.GetAccountStatusRequest",
+	response: GetAccountStatusResponseSchema,
+	responseName: "fora.v1.GetAccountStatusResponse",
+	guarded: true,
+};
 
 /**
  * register creates the calling agent's account at the Exchange the request names.
@@ -66,7 +88,7 @@ const CLIENT_ERROR_DOMAIN = "fora.v1.Client";
  * refused here with the offending members named.
  */
 export async function register(r: Resolved, request: Request<RegisterRequest>): Promise<RegisterResponse> {
-	const op = "register";
+	const op = REGISTER.op;
 	const sent = stampVer(op, request);
 	requireRecipient(op, stringField(sent, "exchange"));
 	// Narrowed rather than asserted. The bounds below are defined over an OBJECT, and
@@ -83,20 +105,7 @@ export async function register(r: Resolved, request: Request<RegisterRequest>): 
 		await applyRegistrationRequirements(r, op, sent);
 	}
 	const endpoint = await vetExchangeEndpoint(r.opts.endpointResolver, stringField(sent, "exchange"), op);
-	validateRequest(op, sent, RegisterRequestSchema, "fora.v1.RegisterRequest");
-	const raw = await call(
-		r,
-		{
-			op: op,
-			baseURL: endpoint,
-			service: EXCHANGE_SERVICE,
-			method: "Register",
-			guarded: true,
-			response: "fora.v1.RegisterResponse",
-		},
-		sent,
-	);
-	return parseMessage(op, raw, RegisterResponseSchema);
+	return sendVerb(r, REGISTER, endpoint, sent);
 }
 
 /**
@@ -118,24 +127,11 @@ export async function getAccountStatus(
 	r: Resolved,
 	request: Request<GetAccountStatusRequest>,
 ): Promise<GetAccountStatusResponse> {
-	const op = "get account status";
+	const op = GET_ACCOUNT_STATUS.op;
 	const sent = stampVer(op, request);
 	requireRecipient(op, stringField(sent, "exchange"));
 	const endpoint = await vetExchangeEndpoint(r.opts.endpointResolver, stringField(sent, "exchange"), op);
-	validateRequest(op, sent, GetAccountStatusRequestSchema, "fora.v1.GetAccountStatusRequest");
-	const raw = await call(
-		r,
-		{
-			op: op,
-			baseURL: endpoint,
-			service: EXCHANGE_SERVICE,
-			method: "GetAccountStatus",
-			guarded: true,
-			response: "fora.v1.GetAccountStatusResponse",
-		},
-		sent,
-	);
-	return parseMessage(op, raw, GetAccountStatusResponseSchema);
+	return sendVerb(r, GET_ACCOUNT_STATUS, endpoint, sent);
 }
 
 /**

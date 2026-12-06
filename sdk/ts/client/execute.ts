@@ -7,10 +7,32 @@ import {
 } from "../../../gen/ts/wire/schemas.ts";
 import type { VerifiedOffer } from "../core/verifier.ts";
 import type { BrokerTransactionResponse, TransactionResponse } from "./messages.ts";
-import { type CallOptions, call, type Resolved } from "./options.ts";
+import type { CallOptions, Resolved } from "./options.ts";
 import { buildTransaction, requireOneExchange, requireRequesterIsSigner, requireRoutable } from "./purchase.ts";
 import { BROKER_SERVICE, EXCHANGE_SERVICE } from "./routed.ts";
-import { parseMessage, validateRequest } from "./transport.ts";
+import { sendVerb, type Verb } from "./verb.ts";
+
+const EXECUTE: Verb = {
+	op: "execute",
+	service: EXCHANGE_SERVICE,
+	method: "ExecuteTransaction",
+	request: TransactionRequestSchema,
+	requestName: "fora.v1.TransactionRequest",
+	response: TransactionResponseSchema,
+	responseName: "fora.v1.TransactionResponse",
+	guarded: false,
+};
+
+const BROKER_EXECUTE: Verb = {
+	op: "broker execute",
+	service: BROKER_SERVICE,
+	method: "ExecuteTransaction",
+	request: TransactionRequestSchema,
+	requestName: "fora.v1.TransactionRequest",
+	response: BrokerTransactionResponseSchema,
+	responseName: "fora.v1.BrokerTransactionResponse",
+	guarded: false,
+};
 
 /**
  * execute commits to one VERIFIED offer, or several issued by ONE Exchange, and returns
@@ -34,23 +56,10 @@ export async function execute(
 	offer: VerifiedOffer | readonly VerifiedOffer[],
 	opts: CallOptions,
 ): Promise<TransactionResponse> {
-	const op = "execute";
+	const op = EXECUTE.op;
 	const offers: readonly VerifiedOffer[] = isOfferList(offer) ? offer : [offer];
 	const request = await buildTransaction(r, op, offers, opts, { admit: requireOneExchange });
-	validateRequest(op, request, TransactionRequestSchema, "fora.v1.TransactionRequest");
-	const raw = await call(
-		r,
-		{
-			op: op,
-			baseURL: baseURL,
-			service: EXCHANGE_SERVICE,
-			method: "ExecuteTransaction",
-			guarded: false,
-			response: "fora.v1.TransactionResponse",
-		},
-		request,
-	);
-	return parseMessage<TransactionResponse>(op, raw, TransactionResponseSchema);
+	return sendVerb<TransactionResponse>(r, EXECUTE, baseURL, request);
 }
 
 /**
@@ -89,25 +98,12 @@ export async function brokerExecute(
 	offers: readonly VerifiedOffer[],
 	opts: CallOptions,
 ): Promise<BrokerTransactionResponse> {
-	const op = "broker execute";
+	const op = BROKER_EXECUTE.op;
 	const request = await buildTransaction(r, op, offers, opts, {
 		admit: requireRoutable,
 		vet: requireRequesterIsSigner,
 	});
-	validateRequest(op, request, TransactionRequestSchema, "fora.v1.TransactionRequest");
-	const raw = await call(
-		r,
-		{
-			op: op,
-			baseURL: baseURL,
-			service: BROKER_SERVICE,
-			method: "ExecuteTransaction",
-			guarded: false,
-			response: "fora.v1.BrokerTransactionResponse",
-		},
-		request,
-	);
-	return parseMessage<BrokerTransactionResponse>(op, raw, BrokerTransactionResponseSchema);
+	return sendVerb<BrokerTransactionResponse>(r, BROKER_EXECUTE, baseURL, request);
 }
 
 function isOfferList(offer: VerifiedOffer | readonly VerifiedOffer[]): offer is readonly VerifiedOffer[] {
