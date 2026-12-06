@@ -235,8 +235,12 @@ func buildMultisigChainVectors(t *testing.T) []multisigChainVector {
 		m.acceptedChains(),
 		m.budgetAndCoverageRefusals(),
 		[]multisigChainVector{
-			m.coverageWithoutSignatureInput(),
-			m.coverageMissingComponent(),
+			// Coverage of sig1's Signature member without its Signature-Input member.
+			m.partialCoverage("broken_coverage_without_signature_input",
+				signatureAgentComponent("sig1"), chainComponent("signature", "sig1")),
+			// Coverage of sig1 that omits a component sig1 lists (sig1's own member).
+			m.partialCoverage("broken_coverage_missing_component",
+				chainComponent("signature", "sig1"), chainComponent("signature-input", "sig1")),
 			m.legacyFormOnTwoSignatures(),
 		},
 		// The refused chains whose check sits past the member rule, in both member forms.
@@ -303,40 +307,17 @@ func (m msFixture) budgetAndCoverageRefusals() []multisigChainVector {
 	return out
 }
 
-// Coverage of sig1's Signature member without its Signature-Input member.
-func (m msFixture) coverageWithoutSignatureInput() multisigChainVector {
+// partialCoverage is a second signature covering only the components of sig1 given,
+// beside its own.
+func (m msFixture) partialCoverage(name string, ofFirst ...CoveredComponent) multisigChainVector {
 	m.t.Helper()
 	req := msRequest(m.t, []string{msAuth})
 	recs := signHopsOn(m.t, req, m.body, []hopSpec{m.agent})
-	covered := append(coveredFor(req, "sig2"), signatureAgentComponent("sig1"), chainComponent("signature", "sig1"))
-	recs = append(
-		recs,
-		signHopByHand(m.t, req, handHop{
-			signer: m.broker, label: "sig2", covered: covered,
-			memberHeader: signatureAgentMember("sig2", m.broker.directory),
-		}),
-	)
-	return mkMultisigVector("broken_coverage_without_signature_input", req, recs, m.body, 0)
-}
-
-// Coverage of sig1 that omits a component sig1 lists (sig1's own member).
-func (m msFixture) coverageMissingComponent() multisigChainVector {
-	m.t.Helper()
-	req := msRequest(m.t, []string{msAuth})
-	recs := signHopsOn(m.t, req, m.body, []hopSpec{m.agent})
-	covered := append(
-		coveredFor(req, "sig2"),
-		chainComponent("signature", "sig1"),
-		chainComponent("signature-input", "sig1"),
-	)
-	recs = append(
-		recs,
-		signHopByHand(m.t, req, handHop{
-			signer: m.broker, label: "sig2", covered: covered,
-			memberHeader: signatureAgentMember("sig2", m.broker.directory),
-		}),
-	)
-	return mkMultisigVector("broken_coverage_missing_component", req, recs, m.body, 0)
+	recs = append(recs, signHopByHand(m.t, req, handHop{
+		signer: m.broker, label: "sig2", covered: append(coveredFor(req, "sig2"), ofFirst...),
+		memberHeader: signatureAgentMember("sig2", m.broker.directory),
+	}))
+	return mkMultisigVector(name, req, recs, m.body, 0)
 }
 
 // The legacy String form cannot name two directories: refused on a request

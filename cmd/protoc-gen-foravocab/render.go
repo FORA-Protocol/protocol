@@ -218,4 +218,3 @@ func renderPy(g *protogen.GeneratedFile, pkg, source string, entries []constEntr
 		`(no trimming or case folding: the SDK folds first)."""`)
 	g.P("    return ALIASES.get(s, s)")
 }
-

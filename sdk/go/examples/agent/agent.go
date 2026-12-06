@@ -118,12 +118,16 @@ func buy(ctx context.Context, baseURL string, who identity) error {
 	// 4. Report what was used. ConsumedQuantity is the billed quantity, so a report
 	//    without it bills nothing. Content.Body holds the fetched bytes, and function
 	//    tokens come from the generated vocabulary rather than a string literal.
+	consumed := len(content.Body)
+	if consumed > math.MaxInt32 {
+		return fmt.Errorf("%d bytes do not fit one report", consumed)
+	}
 	resp, err := client.ReportUsage(ctx, &forav1.UsageReport{
 		Exchange:      "exchange.example", // the Exchange that issued the offer
 		TransactionId: item.GetTransactionId(),
 		BillingId:     item.GetBillingId(),
 		Usage: &forav1.Usage{
-			ConsumedQuantity: int32(min(len(content.Body), math.MaxInt32)),
+			ConsumedQuantity: int32(consumed),
 			Function:         []string{functiontokens.AiInput},
 		},
 	})

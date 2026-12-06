@@ -91,6 +91,7 @@ func buildDiscoveryHintParseVectors(t *testing.T) []discoveryHintParseVector {
 		wellFormedHintRows(),
 		missingHeaderAndStatusHintRows(),
 		malformedContentRulesHintRows(),
+		malformedContentRulesAuthorityHintRows(),
 		malformedExchangeHintRows(),
 	)
 	for i, r := range rows {
@@ -251,6 +252,16 @@ func malformedContentRulesHintRows() []discoveryHintParseVector {
 			[][2]string{cr(hintManifestURL + "#terms"), ex(hintExchange)},
 			crMalformed("valid", hintExchange),
 		},
+	}
+}
+
+// malformedContentRulesAuthorityHintRows are X-Content-Rules values refused for their
+// authority, or for not being one value.
+func malformedContentRulesAuthorityHintRows() []discoveryHintParseVector {
+	crMalformed := func(exchangeState, exchange string) hintExpectation {
+		return hintExpectation{"", hintMalformed, exchange, exchangeState}
+	}
+	return []discoveryHintParseVector{
 		{
 			"content_rules_userinfo", 403,
 			[][2]string{cr("https://agent@publisher.example/.well-known/fora.json"), ex(hintExchange)},
