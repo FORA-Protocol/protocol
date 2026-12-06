@@ -134,7 +134,8 @@
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
       "expected_reason": "",
-      "expected_signature_agent": "https://agent.example"
+      "expected_signature_agent": "https://agent.example",
+      "outcome": "accepted"
     }
   ]
 }

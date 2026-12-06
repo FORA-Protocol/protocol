@@ -24,7 +24,6 @@ import (
 	"testing"
 	"time"
 
-
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
