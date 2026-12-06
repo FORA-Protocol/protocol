@@ -40,8 +40,8 @@ import {
 	registrationSchemaDialect,
 	schemaVerdicts,
 } from "../src/regschema";
-import { b64urlToBytes } from "./harness/keys.ts";
 import { ACCEPTED } from "./harness/corpus.ts";
+import { b64urlToBytes } from "./harness/keys.ts";
 import { expect, test } from "./harness/test.ts";
 
 type CompileVector = {

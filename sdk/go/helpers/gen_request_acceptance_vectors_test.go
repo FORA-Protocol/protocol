@@ -4,7 +4,6 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/hex"
-	"errors"
 	"path/filepath"
 	"testing"
 
@@ -95,16 +94,11 @@ func buildRefusedRequestAcceptanceVectors(t *testing.T, priv ed25519.PrivateKey)
 			Payload: payload, Signature: hex.EncodeToString(sig), SignatureAlgorithm: AcceptanceSignatureAlgorithm,
 		}
 		_, verifyRefusal := VerifyRequestAcceptance(req, acceptance, pub)
-		for face, err := range map[string]error{
-			"CanonicalRequestAcceptanceBytes": refusal, "SignRequestAcceptance": signRefusal,
-			"VerifyRequestAcceptance": verifyRefusal,
-		} {
-			if !errors.Is(err, ErrAcceptanceRequesterEmpty) || RefusalReason(err) != RefusalReason(refusal) {
-				t.Fatalf("%s: %s = %v, want ErrAcceptanceRequesterEmpty with the token %q",
-					v.Name, face, err, RefusalReason(refusal))
-			}
-		}
-		v.Outcome = vectorio.Outcome(RefusalReason(refusal))
+		v.Outcome = acceptanceRefusalOutcome(t, v.Name, ErrAcceptanceRequesterEmpty, map[string]error{
+			"CanonicalRequestAcceptanceBytes": refusal,
+			"SignRequestAcceptance":           signRefusal,
+			"VerifyRequestAcceptance":         verifyRefusal,
+		})
 		v.CanonicalJCS = string(unchecked)
 		v.SignatureHex = hex.EncodeToString(sig)
 		v.PubkeyB64 = base64.StdEncoding.EncodeToString(pub)

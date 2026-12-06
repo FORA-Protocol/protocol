@@ -163,4 +163,4 @@ def test_the_verb_addresses_the_same_rpc_and_stamps_the_same_envelope(
         "the caller's own idempotency key was not carried; discarding it turns each of "
         "their retries into a second action"
     )
-    assert face["outcome"] == ACCEPTED
+    assert vector["outcome"] == ACCEPTED

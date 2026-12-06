@@ -21,9 +21,9 @@ import type { BrokerClient, CatalogClient, Client } from "../client/index.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
 import { Answer } from "./harness/answers.ts";
 import { EXCHANGE_HOST, samplePush, VERB_ANSWER } from "./harness/client.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import type { Exchange } from "./harness/exchange.ts";
 import type { Request } from "./harness/peers.ts";
-import { ACCEPTED } from "./harness/corpus.ts";
 import { expect, type Fixtures, test } from "./harness/test.ts";
 
 type ClientRequestVector = {

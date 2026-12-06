@@ -22,9 +22,9 @@ import { describe } from "vitest";
 import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.json";
 import { appendSignature, type SignedRequest, signRequest } from "../core/sign-request.ts";
 import { ed25519Verify } from "../core/verify-request.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
 import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import { headersFor } from "./harness/requests.ts";
-import { ACCEPTED } from "./harness/corpus.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
 import { signOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 

@@ -7,7 +7,6 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/hex"
-	"errors"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -101,15 +100,9 @@ func buildRefusedAcceptanceVectors(t *testing.T) []vectorio.OfferAcceptanceRow {
 		_, refusal := CanonicalAcceptanceBytes(offer, requester, v.IdempotencyKey)
 		_, signRefusal := SignOfferAcceptance(priv, offer, requester, v.IdempotencyKey)
 		verifyRefusal := VerifyOfferAcceptance(offer, requester, v.IdempotencyKey, hex.EncodeToString(sig), pub)
-		for face, err := range map[string]error{
+		v.Outcome = acceptanceRefusalOutcome(t, v.Name, ErrAcceptanceRequesterEmpty, map[string]error{
 			"CanonicalAcceptanceBytes": refusal, "SignOfferAcceptance": signRefusal, "VerifyOfferAcceptance": verifyRefusal,
-		} {
-			if !errors.Is(err, ErrAcceptanceRequesterEmpty) || RefusalReason(err) != RefusalReason(refusal) {
-				t.Fatalf("%s: %s = %v, want ErrAcceptanceRequesterEmpty with the token %q",
-					v.Name, face, err, RefusalReason(refusal))
-			}
-		}
-		v.Outcome = vectorio.Outcome(RefusalReason(refusal))
+		})
 		v.CanonicalJCS = string(unchecked)
 		v.SignatureHex = hex.EncodeToString(sig)
 		v.PubkeyB64 = base64.StdEncoding.EncodeToString(pub)
