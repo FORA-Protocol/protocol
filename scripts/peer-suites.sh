@@ -18,6 +18,12 @@
 # name to its reserved address (10.0.0.5, fd00::1 and the like), so the guard's
 # name-based refusals have a name that resolves to a refused address and no peer there.
 #
+# The Python and TypeScript suites also get a DNS server, scripts/peer-dns.py in a container
+# of its own, for the answers a hosts file cannot give: each name of the file's dns_zone
+# spells the answer the server gives for it (an address, no address, or no such name). The
+# suite's container takes it as its nameserver once its packages are installed, so the SDK
+# resolves such a name through the platform's resolver.
+#
 # Each run mints a test CA and one leaf, in a volume mounted read-only at
 # /peer-tls (ca.pem, leaf.pem, leaf.key), and puts the CA in capath/ under the
 # name OpenSSL looks a root up by (openssl rehash), for a trust parameter whose
@@ -100,12 +106,15 @@ proxied_for() {
     printf 'proxied() ( %s exec "$@" )\n' "$exports"
 }
 
+# The static host number of the DNS server, in the upper half of the /24 like the suites'.
+DNS_HOST=203
+
 die() {
     echo "peer-suites: $*" >&2
     exit 1
 }
 
-# The names of the peer network, from sdk/parity/peer-network.json: DOMAIN, CAST (the short
+# The names of the peer network, from sdk/parity/peer-network.json: DOMAIN, DNS_ZONE, CAST (the short
 # names, space separated) and RESERVED (one "name address" pair per line).
 command -v python3 >/dev/null 2>&1 || die "python3 is not installed; it reads sdk/parity/peer-network.json"
 NETWORK_ENV="$(python3 -I - "$ROOT/sdk/parity/peer-network.json" <<'PY'
@@ -113,6 +122,7 @@ import json, shlex, sys
 
 network = json.load(open(sys.argv[1]))
 print("DOMAIN=" + shlex.quote(network["domain"]))
+print("DNS_ZONE=" + shlex.quote(network["dns_zone"]))
 print("CAST=" + shlex.quote(" ".join(network["cast"])))
 print("RESERVED=" + shlex.quote("\n".join(f'{r["name"]} {r["address"]}' for r in network["reserved"])))
 PY
@@ -133,7 +143,9 @@ done
 
 NAME="fora-peer-$$-$RANDOM"
 TLS_VOLUME="$NAME-tls"
+DNS_NAME="$NAME-dns"
 cleanup() {
+    docker rm -f "$DNS_NAME" >/dev/null 2>&1 || true
     "$PEER_NET" network-down "$NAME" || true
     docker volume rm "$TLS_VOLUME" >/dev/null 2>&1 || true
 }
@@ -191,6 +203,20 @@ $RESERVED
 HOSTS
 }
 
+# The DNS server of the run (see the header). It stops by itself after two hours, so a run
+# that was killed leaves no container holding the network.
+docker run -d --rm --name "$DNS_NAME" --network "$NAME" --ip "$PREFIX.$DNS_HOST" \
+    -v "$ROOT/scripts/peer-dns.py:/peer-dns.py:ro" --entrypoint timeout "$PYTHON_IMAGE" \
+    7200 python3 -I /peer-dns.py "$DNS_ZONE" "$PREFIX.$DNS_HOST" >/dev/null
+for attempt in $(seq 1 100); do
+    docker logs "$DNS_NAME" 2>/dev/null | grep -qx ready && break
+    [ "$attempt" -lt 100 ] || die "the DNS server did not start: $(docker logs "$DNS_NAME" 2>&1)"
+    sleep 0.1
+done
+# What a suite's command runs to take that server as its nameserver. The hosts file still
+# answers the cast and the reserved names first.
+USE_PEER_DNS="printf 'nameserver $PREFIX.$DNS_HOST\noptions timeout:5 attempts:1\n' > /etc/resolv.conf"
+
 # run_suite SUITE IMAGE COMMAND [docker-run-args...]
 run_suite() {
     local suite="$1" image="$2" command="$3" address hosts=() host
@@ -236,6 +262,7 @@ for suite in "${suites[@]}"; do
                 uv sync --project sdk/python --locked --extra test --no-install-project --quiet
                 export PATH="$PATH:/goroot/bin" GOFLAGS=-buildvcs=false GOMODCACHE=/go/pkg/mod GOCACHE=/go-build
                 go mod download
+                '"$USE_PEER_DNS"'
                 proxied env PYTHONPATH=gen/python:sdk/python /venv/bin/python -m pytest sdk/python/tests \
                     -q -p no:cacheprovider
             ' -e UV_PROJECT_ENVIRONMENT=/venv -e UV_CACHE_DIR=/uv-cache -v "$CACHE-uv:/uv-cache" \
@@ -252,6 +279,7 @@ for suite in "${suites[@]}"; do
                     version="$(node -p "require(\"/src/sdk/ts/node_modules/zod/package.json\").version")"
                     case "$version" in 4.*) echo "zod $version" ;; *) echo "zod@4 requested, installed $version" >&2; exit 1 ;; esac
                 fi
+                '"$USE_PEER_DNS"'
                 cd sdk/ts && proxied env NODE_USE_ENV_PROXY=1 npx vitest run
             ' -e ZOD="${PEER_TS_ZOD:-3}" -v "$CACHE-ts-modules:/src/sdk/ts/node_modules" -e npm_config_cache=/npm-cache -v "$CACHE-npm:/npm-cache" \
                 || failed+=(ts)

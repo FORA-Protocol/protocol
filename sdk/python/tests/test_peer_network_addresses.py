@@ -5,8 +5,8 @@ on a Docker network whose subnet comes from ``STACK_BLOCK`` in ``scripts/peer-ne
 a /16 of public address space, because the guard refuses every private, shared,
 loopback, documentation and benchmarking range. This test reads the layout from the
 two scripts (the block, the subnet and the automatic range ``network-up`` passes to
-Docker, and the static host of each suite) and asks the SDK itself: it puts every
-host of every subnet the block holds through ``fora_sdk.resolvers.blocked_address``,
+Docker, and the static host of each suite and of the DNS server) and asks the SDK itself:
+it puts every host of every subnet the block holds through ``fora_sdk.resolvers.blocked_address``,
 the classifier the guarded clients dial through. A change of block, or a new blocked
 range in the Python SDK, then fails here instead of turning every peer suite into a
 refusal. Each peer harness checks the /16 of its own address through its own SDK's
@@ -67,7 +67,8 @@ def _automatic(subnet: ipaddress.IPv4Network) -> ipaddress.IPv4Network:
 
 
 def _static_hosts() -> dict[str, int]:
-    """Each suite's static host number, from ``host_of`` in peer-suites.sh. Every arm of its
+    """Each suite's static host number, from ``host_of`` in peer-suites.sh, and the DNS
+    server's, from ``DNS_HOST``. Every arm of its
     ``case`` but the ``*)`` fallback must read ``<suite>) echo <host> ;;``, and the arms must
     name exactly the default suites."""
     body = _one(r"(?s)^host_of\(\) \{\n(?P<body>.*?)\n\}$", _PEER_SUITES).group("body")
@@ -81,6 +82,9 @@ def _static_hosts() -> dict[str, int]:
         hosts[parsed.group(1)] = int(parsed.group(2))
     default = _one(r"^\s*\[ .* \] \|\| suites=\((?P<names>[\w ]+)\)$", _PEER_SUITES)
     assert sorted(hosts) == sorted(default.group("names").split()), hosts
+    # The DNS server's container takes a static host too.
+    hosts["dns"] = int(_one(r"^DNS_HOST=(\d{1,3})$", _PEER_SUITES).group(1))
+    assert len(set(hosts.values())) == len(hosts), hosts
     return hosts
 
 

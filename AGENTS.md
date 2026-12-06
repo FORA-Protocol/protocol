@@ -524,8 +524,8 @@ languages.
 | Concurrent callers released together, for the single-flight tests | `bursts.py` | | |
 | Case data of the cross-field replay | | `crossfield-instances.ts` | |
 | Transport doubles for the document reads | | `doubles.ts` | |
-| The proxy variables a client the suite itself builds must not inherit | `ssrf_env.py` (`SSRF_ENV`, which a test sets on purpose); the loopback clients take none (`loopback.py`, `trust_env=False`) | `ssrf-env.ts` (`SSRF_ENV`, which a test sets on purpose); the loopback fetches take none (`origin.ts`, an undici `Agent` as their dispatcher) | |
-| The system resolver's answer for a name, as a test chooses it | `ssrf_env.py` (`answer_dns`, `NO_ADDRESS`, `NO_ANSWER`) | none: the hosts file and `RESERVED_NAMES` give a name its address | |
+| The proxy variables a client the suite itself builds must not inherit | the loopback clients take none (`loopback.py`, `trust_env=False`) | the loopback fetches take none (`origin.ts`, an undici `Agent` as their dispatcher) | |
+| A name the run's DNS server answers (`scripts/peer-dns.py`), and how often it was asked | `dns.py` (`dns_name`, `times_asked`, `NO_ADDRESS`, `NO_ANSWER`) | `dns.ts` (`dnsName`, `timesAsked`, `NO_ADDRESS`, `NO_ANSWER`) | |
 | Edge runtime sandbox | | `edge-sandbox.ts` | |
 | Paths in the repository and the SDK tree | `paths.py` (`REPO_ROOT`, `PY_SDK`, `PY_TESTS`, `TS_SDK`, `TS_PACKAGE`, `SYMBOL_MAP`, `PARITY_MATRIX`) | `paths.ts` (`here`, `REPO_ROOT`, `repoJson`, `sourceText`, `sourcesUnder`) | the `guardscan` package (`sdk/go/internal/guardscan`: `Root`) |
 | The walk the structural guards share: the files a guard reads, its exemption table, and the exemptions that match no file | `paths.py` (`scan`) | `paths.ts` (`scan`, `Exemption`, `exemptionOf`, `SOURCE`) | the `guardscan` package (`Walk`, `Table`, `Exemption`, `New`) |

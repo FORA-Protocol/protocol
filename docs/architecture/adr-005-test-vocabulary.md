@@ -66,7 +66,7 @@ One harness per language, named `harness`:
 
 Module files inside `harness/` are one per concept, with the same stem in Python and
 TypeScript: `peers`, `answers`, `keys`, `agent`, `exchange`, `origin`, `clients`,
-`clocks`, `refusals`, `corpus`, and `faces` (Python only). A Go file holds one concept
+`clocks`, `refusals`, `corpus`, `dns`, and `faces` (Python only). A Go file holds one concept
 too. Fixture declarations live only in `plugin.py` and `test.ts`.
 
 The following files are not in `harness/`: test modules, `conftest.py`, and data
@@ -120,6 +120,7 @@ type for the language. The following table lists one row per concept.
 | Own client | fixture `own_client` | fixture `ownClient` | `harness.OwnClient(tb, target, opts...)` | the client a user supplies: an `httpx` client, an undici `Dispatcher`, an `*http.Client` |
 | Face | fixtures `face` (runs each test once per face: `async`, `sync`) and `async_face` | none | none | `Face` |
 | Clock | fixture `clock` | fixture `clock` | `harness.NewClock(tb, at...)` | a `Clock` |
+| DNS name | `dns_name(*answers)`, `times_asked(name)` | `dnsName(...answers)`, `timesAsked(name)` | none | a name of its own that the run's DNS server answers as it spells |
 | Blocked target | fixture `blocked` | fixture `blocked` | `harness.NewBlocked(tb, opts...)` | a `Blocked` |
 | Refusal | fixture `refused`, `refused("reason")` | `expect(p).rejects.toBeRefused("reason")` | `stack.Refused(tb, err, "reason")` | the refusal error |
 | Corpus rows | `@pytest.mark.corpus("id")` and a `row` argument | `test.for(cases("id", rows))`, which names each case by its pointer | `vectorio.Load(path, &rows)`, then `t.Run(vectorio.Pointer(corpus, row), ...)` | rows, each with its pointer as the test id; a row in the expected-failure file is a strict expected failure (Python and TypeScript) |
@@ -246,8 +247,16 @@ Python also has `https_url` and `refusal`, the message that the guard gives for 
 address. `Blocked` fails its test at teardown if it saw a connection. A Go test of a
 client that is built without the guard by design says so with `Dialled`. Tests cover
 the guard's refusals of a reserved address that a host name resolves to through the
-reserved names of section 5. A check that asserts an absence carries a positive
-control (ADR-003).
+reserved names of section 5, and through the names of the run's DNS server. A check that
+asserts an absence carries a positive control (ADR-003).
+
+**DNS name** is a name of the zone `dns_zone` of `sdk/parity/peer-network.json`, which
+the DNS server of the run answers (`scripts/peer-dns.py`). The name spells its answer:
+addresses, `NO_ADDRESS`, or `NO_ANSWER`. The suite's container takes that server as its
+nameserver, so the SDK resolves the name through the platform's resolver and no test
+patches one. `times_asked` gives how many times the server was asked for the name. A DNS
+record holds no IPv6 zone, and the platform resolver of the suite images reads no zoned
+address from a hosts file, so no name is answered with one. Go has no such concept.
 
 **Refusal**: `refused(reason)` matches the typed refusal error of the SDK and its
 reason token (`sdk/parity/reasons.json`). A different reason fails the test. Python

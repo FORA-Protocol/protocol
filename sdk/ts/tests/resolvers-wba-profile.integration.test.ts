@@ -183,6 +183,20 @@ describe("createWBAKeyResolver requests a directory over https", () => {
 		expect(await requested(origin, origin.host)).toEqual([WBA_DIRECTORY_PATH]);
 	});
 
+	// The user's own fetch sends every host to the origin, so a name with no port, which no
+	// peer serves on 443, is read too. The origin records the URL each request was for.
+	test("prefixes a bare host, with or without a port, with https://", async ({ origin, ownClient }) => {
+		const { fetch } = ownClient(origin);
+		for (const directory of ["agent.example", "agent.example:8443"]) {
+			const before = origin.requests.length;
+			await createWBAKeyResolver({ fetch })
+				.resolve("some-thumbprint", directory)
+				.catch(() => undefined);
+			const urls = new Set(origin.requests.slice(before).map((req) => req.url));
+			expect([...urls], directory).toEqual([`https://${directory}${WBA_DIRECTORY_PATH}`]);
+		}
+	});
+
 	test("never fetches an https origin in plaintext, even when a caller still passes the removed scheme option", async ({
 		origin,
 	}) => {

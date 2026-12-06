@@ -6,8 +6,8 @@ by driving its own face through a recording client. This replay drives the same 
 through this SDK's public API with the client a user supplies, which routes every host a
 row names to the peer (``own_client(peer, anywhere=True)``). It compares the token
 :func:`fora_sdk.refusal_reason` reads from the face's error with the row's outcome, the
-path the face requested with the path of ``dials`` (the peer is the one host, so the row's
-host and port are not seen), and, for the two client rows, the
+URL the face requested, as the peer records it (its host and port are the request's own),
+with ``dials``, and, for the two client rows, the
 :class:`~fora_sdk.client.errors.CallError` kind with ``call_kind``.
 
 The offer-directory fetch contains every failure of a fetch as ``None``, but refuses a
@@ -84,12 +84,12 @@ def _call(vector: dict[str, Any], http: Any, peer: Peer) -> object:
 def _run(
     vector: dict[str, Any], peer: Peer, own_client: ClientFactory
 ) -> tuple[BaseException | None, list[str]]:
-    """The exception the face raised (or None), and the path of each request the peer got."""
+    """The exception the face raised (or None), and the URL of each request the peer got."""
     try:
         _call(vector, own_client(peer, anywhere=True), peer)
     except Exception as exc:  # the refusal is compared, not handled
-        return exc, [request.path for request in peer.requests]
-    return None, [request.path for request in peer.requests]
+        return exc, [request.url for request in peer.requests]
+    return None, [request.url for request in peer.requests]
 
 
 @pytest.mark.parametrize(
@@ -101,8 +101,12 @@ def test_deprecated_option_matches_the_oracle(
     vector: dict[str, Any], peer: Peer, own_client: ClientFactory
 ) -> None:
     exc, dialled = _run(vector, peer, own_client)
-    want_dials = [httpx.URL(vector["dials"]).path] if vector["dials"] else []
+    # Read through httpx.URL, which drops a default port as the request's Host field
+    # already has, so https://exchange.example:443/ names the URL the face requested.
+    want_dials = [str(httpx.URL(vector["dials"]))] if vector["dials"] else []
     assert dialled == want_dials, f"dialled {dialled}, want {want_dials} (error: {exc!r})"
+    # A plaintext request would reach the TLS peer and leave no record, only a connection.
+    assert peer.connections == len(want_dials), f"connections (error: {exc!r})"
     assert refusal_outcome(exc) == vector["outcome"], f"error: {exc!r}"
     assert caused_by(exc, SsrfError) is None, f"error: {exc!r}"
     if vector["call_kind"]:

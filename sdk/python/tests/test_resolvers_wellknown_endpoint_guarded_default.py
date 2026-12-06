@@ -82,7 +82,7 @@ def test_an_httpx_client_is_built_once_per_resolver_not_per_resolve(
 ) -> None:
     """The default client holds a connection pool, so a default built per resolve would dial
     a new connection each time. A refusal is never cached, so each of the resolves below goes
-    back to the transport, and the peer sees fewer connections than resolves."""
+    back to the transport, and the peer sees one connection."""
     origin = origins(PooledOrigin)
     resolves = 6
     origin.manifest(manifest("https://cdn.other.example/fora.v1.ExchangeService"))
@@ -91,4 +91,4 @@ def test_an_httpx_client_is_built_once_per_resolver_not_per_resolve(
         with pytest.raises(EndpointRefusedError):
             r.resolve_endpoint(origin.host)
     assert len(origin.requests) == resolves, "every resolve reached the peer"
-    assert origin.connections < resolves
+    assert origin.connections == 1, "one client, one pooled connection"

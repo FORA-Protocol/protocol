@@ -28,7 +28,8 @@ describe("createWellKnownEndpointResolver default transport", () => {
 	test("builds its guarded transport once per resolver, not once per resolve", async ({ origin }) => {
 		// The default transport holds a connection pool, so a default built per resolve would
 		// dial a new connection each time. A refusal is never cached, so each of the resolves
-		// below goes back to the transport, and the peer sees fewer connections than resolves.
+		// below goes back to the transport, and the peer sees fewer
+		// connections than resolves. The count is not exact: undici may open a second connection.
 		const resolves = 6;
 		origin.manifest(manifest("https://cdn.other.example/fora.v1.ExchangeService"));
 		const r = createWellKnownEndpointResolver({ ca: origin.trust });

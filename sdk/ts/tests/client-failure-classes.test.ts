@@ -43,7 +43,8 @@ describe("the DELIVERY leg's own failures", () => {
 
 		expect(failure.kind).toBe("unreachable");
 		// The refusal reaches a log, and a delivery URL's query is the credential.
-		expect(String(failure.cause ?? "")).not.toContain("127.0.0.1");
+		expect(String(failure.cause ?? "")).not.toContain(peer.name);
+		expect(String(failure.cause ?? "")).not.toContain(peer.address);
 	}, 20000);
 });
 
