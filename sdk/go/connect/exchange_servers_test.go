@@ -69,9 +69,7 @@ func verifyingExchange(
 	path, h := foraserver.NewExchangeServiceHandler(svc, append([]foraserver.ServerOption{
 		foraserver.WithKeyResolver(sig.resolver), foraserver.WithReplayStore(harness.NewReplayStore()),
 	}, opts...)...)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	return mux
+	return harness.Mount(path, h)
 }
 
 // serveExchange serves verifyingExchange as a peer.

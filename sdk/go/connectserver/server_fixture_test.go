@@ -5,7 +5,6 @@ package connectserver_test
 import (
 	"context"
 	"crypto/ed25519"
-	"net/http"
 	"sync"
 	"testing"
 
@@ -139,7 +138,5 @@ func serveHandler(
 		foraserver.WithReplayStore(replay),
 	}, extra...)
 	path, h := foraserver.NewExchangeServiceHandler(origin, opts...)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	return harness.NewPeer(t, harness.Serving(mux))
+	return harness.NewPeer(t, harness.ServingAt(path, h))
 }

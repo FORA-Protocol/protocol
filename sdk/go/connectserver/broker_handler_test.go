@@ -8,7 +8,6 @@ package connectserver_test
 import (
 	"context"
 	"crypto/ed25519"
-	"net/http"
 	"sync"
 	"testing"
 
@@ -143,9 +142,7 @@ func TestServerVerify_BrokerHandlerRejectsUnsigned(t *testing.T) {
 		foraserver.WithKeyResolver(resolver),
 		foraserver.WithReplayStore(harness.ReplayAll{}),
 	)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := harness.NewPeer(t, harness.Serving(mux))
+	srv := harness.NewPeer(t, harness.ServingAt(path, h))
 
 	// Send an UNSIGNED request through a client that has no signer (so no signing
 	// transport). The seam passes an unsigned request through (typed-fault

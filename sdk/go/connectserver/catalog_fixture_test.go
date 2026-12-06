@@ -4,7 +4,6 @@ package connectserver_test
 
 import (
 	"context"
-	"net/http"
 	"sync"
 	"testing"
 
@@ -59,9 +58,7 @@ func mountCatalog(
 	path, h := foraserver.NewCatalogServiceHandler(origin, append([]foraserver.ServerOption{
 		foraserver.WithReplayStore(harness.NewReplayStore()),
 	}, opts...)...)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	return harness.NewPeer(t, harness.Serving(mux))
+	return harness.NewPeer(t, harness.ServingAt(path, h))
 }
 
 // catalogClient is a client that signs with f's key, followed by clientOpts, for a

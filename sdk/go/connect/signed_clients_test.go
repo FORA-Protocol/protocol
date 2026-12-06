@@ -4,7 +4,6 @@ package connect_test
 // sit in a file that declares no test (ADR-003 rule 5).
 
 import (
-	"net/http"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
@@ -30,9 +29,7 @@ func serveCatalog(t *testing.T, sig signingFixture, svc forav1connect.CatalogSer
 	t.Helper()
 	path, h := foraserver.NewCatalogServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver),
 		foraserver.WithReplayStore(harness.NewReplayStore()))
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	return harness.NewPeer(t, harness.Serving(mux))
+	return harness.NewPeer(t, harness.ServingAt(path, h))
 }
 
 // signedCatalogClient is a catalog client of a peer serving svc, trusting it and signing as the

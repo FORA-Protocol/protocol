@@ -299,9 +299,7 @@ func serveBroker(t *testing.T, sig signingFixture, svc forav1connect.BrokerServi
 	t.Helper()
 	path, h := foraserver.NewBrokerServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver),
 		foraserver.WithReplayStore(harness.NewReplayStore()))
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	return harness.NewPeer(t, harness.Serving(mux), harness.Named("broker"))
+	return harness.NewPeer(t, harness.ServingAt(path, h), harness.Named("broker"))
 }
 
 // brokerClient is a Broker client of the peer srv, trusting it, built with sig's agent

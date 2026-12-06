@@ -216,9 +216,7 @@ func TestReadCap_AppliesToEveryHandlerBinding(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			mux := http.NewServeMux()
-			mux.Handle(tc.mountPath, tc.handler)
-			srv := harness.NewPeer(t, harness.Serving(mux))
+			srv := harness.NewPeer(t, harness.ServingAt(tc.mountPath, tc.handler))
 
 			resp := postRaw(t, srv.Target, tc.procedure, oversizeJSON(capBytes*2))
 			if resp.Status != http.StatusRequestEntityTooLarge {

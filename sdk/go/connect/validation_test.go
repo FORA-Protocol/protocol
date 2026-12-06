@@ -9,7 +9,6 @@ package connect_test
 import (
 	"context"
 	"errors"
-	"net/http"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
@@ -76,9 +75,7 @@ func TestClient_RefusesAnInvalidAnswer(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
 	path, handler := forav1connect.NewExchangeServiceHandler(invalidAnswer{})
-	mux := http.NewServeMux()
-	mux.Handle(path, handler)
-	srv := harness.NewPeer(t, harness.Serving(mux))
+	srv := harness.NewPeer(t, harness.ServingAt(path, handler))
 
 	_, err := sig.agentClient(srv).Discover(context.Background(), &forav1.ResourceQuery{
 		Exchange: vectorio.ExchangeHost, Uris: []string{"https://publisher.test/a"},

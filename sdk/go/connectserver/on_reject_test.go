@@ -50,9 +50,7 @@ func serveWithOnReject(
 		foraserver.WithReplayStore(replay),
 		foraserver.WithOnReject(obs.observe),
 	)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	return harness.NewPeer(t, harness.Serving(mux))
+	return harness.NewPeer(t, harness.ServingAt(path, h))
 }
 
 // TestOnReject_ReplayIsObservedAsErrReplayed pins that a replay rejection reaches
