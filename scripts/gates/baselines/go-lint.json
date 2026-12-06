@@ -479,26 +479,6 @@
       ]
     },
     {
-      "path": "sdk/go/core/library_adoption_guard_test.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function TestCoreConnectrpcFree is N, max is 10",
-      "source": "func TestCoreConnectrpcFree(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/go/core/library_adoption_guard_test.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `TestCoreConnectrpcFree` is high (> 10)",
-      "source": "func TestCoreConnectrpcFree(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
       "path": "sdk/go/examples/agent/agent.go",
       "rule": "gosec",
       "message": "G115: integer overflow conversion int -> int32",

@@ -19,18 +19,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/core/library_adoption_guard_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/helpers/connectrpc_free_test.go, fragment a5ba8e60958c4d08",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/core/library_adoption_guard_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/helpers/connectrpc_free_test.go, fragment e6f63d61a0429046",
-      "count": 1
-    },
-    {
       "path": "sdk/go/helpers/delegation_test.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment 6a69c125ff306bfa",

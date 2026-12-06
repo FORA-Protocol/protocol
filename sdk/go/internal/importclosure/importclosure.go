@@ -14,11 +14,8 @@ package importclosure
 import (
 	"bufio"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -26,7 +23,7 @@ import (
 func ModulePath(root string) (string, error) {
 	f, err := os.Open(filepath.Clean(filepath.Join(root, "go.mod")))
 	if err != nil {
-		return "", fmt.Errorf("importclosure: %w", err)
+		return "", fmtError(err)
 	}
 	defer func() { _ = f.Close() }()
 	lines := bufio.NewScanner(f)
@@ -71,7 +68,7 @@ func Walk(root, module, start string) (map[string]string, error) {
 		}
 		closure[path] = dir
 		for _, file := range files {
-			imports, err := importsOf(file)
+			imports, err := importsOf(file, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -89,7 +86,7 @@ func Walk(root, module, start string) (map[string]string, error) {
 func SourceFiles(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("importclosure: %w", err)
+		return nil, fmtError(err)
 	}
 	var out []string
 	for _, e := range entries {
@@ -114,19 +111,5 @@ func dirOf(root, module, path string) (string, error) {
 	return filepath.Join(root, filepath.FromSlash(rest)), nil
 }
 
-// importsOf returns the import paths file names.
-func importsOf(file string) ([]string, error) {
-	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
-	if err != nil {
-		return nil, fmt.Errorf("importclosure: %w", err)
-	}
-	out := make([]string, 0, len(f.Imports))
-	for _, spec := range f.Imports {
-		path, err := strconv.Unquote(spec.Path.Value)
-		if err != nil {
-			return nil, fmt.Errorf("importclosure: %s: %w", file, err)
-		}
-		out = append(out, path)
-	}
-	return out, nil
-}
+// fmtError says where a failure came from.
+func fmtError(err error) error { return fmt.Errorf("importclosure: %w", err) }
