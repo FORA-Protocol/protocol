@@ -68,4 +68,27 @@ describe("createCachedOfferKeyResolver", () => {
 		c.advance((EXPIRES + 1) * 1000 - IN_WINDOW_MS + 300_000);
 		expect(await resolver.resolve(origin.host)).toBeUndefined();
 	});
+
+	test("a clock that throws rejects the read with its own error and dials nothing", async ({
+		origin,
+		keys,
+		ownClient,
+		clock,
+	}) => {
+		const key = await serve(origin, keys);
+		const { fetch } = ownClient(origin);
+		const broken = createCachedOfferKeyResolver({
+			fetch,
+			now: () => {
+				throw new Error("no clock");
+			},
+		});
+		await expect(broken.resolve(origin.host)).rejects.toThrow("no clock");
+		expect(origin.requests).toHaveLength(0);
+
+		// The control: the same origin and transport answer a resolver whose clock works.
+		const working = createCachedOfferKeyResolver({ fetch, now: clock(IN_WINDOW_MS).now });
+		expect(await working.resolve(origin.host)).toEqual(key.pub);
+		expect(origin.requests).not.toHaveLength(0);
+	});
 });
