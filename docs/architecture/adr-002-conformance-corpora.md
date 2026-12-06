@@ -40,10 +40,9 @@ it ends, a write to a file that matches `.gitignore` and was staged with
 rule 7 does not name. Review also enforces rule 8, the pointer as a test name in
 rule 5, and one operation per row in rule 3.
 
-The gate's baseline holds the case lists that do not state their outcomes in the
-one format, each at its number of such rows. Like every gate baseline, it only
-shrinks. A corpus that someone adds or extends meets rule 3, and a case list
-leaves the baseline when its corpus, its replays, and its SDK errors are migrated.
+Every case list states its outcome in the one format, so the gate's baseline holds no finding. A
+corpus that someone adds or extends meets rule 3: a row without its `outcome`, or a retired column,
+fails the gate.
 
 ## Context
 
