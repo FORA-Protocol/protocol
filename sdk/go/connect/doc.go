@@ -12,8 +12,7 @@
 //
 // A purchase returns its delivery URLs as the Exchange issued them; verifying one
 // is the delivery edge's job when Fetch presents it. The client carries what a
-// conformance harness needs to drive a service through it:
-// a pre-signing hook (WithBeforeSign), raw mode (WithRawBody), strict response
+// conformance harness needs to read a service's answers through it: strict response
 // decoding (WithStrictDecoding), the Connect code of every peer answer
 // (CallError.Code), and the status and header fields of every refusal
 // (CallError.Status, CallError.Header).

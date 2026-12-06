@@ -35,8 +35,6 @@ type BrokerClient struct {
 	// signatureAgent is the WBA directory this client signs as. A Broker requires
 	// requester.domain to name it, so Execute checks the two agree before sending.
 	signatureAgent string
-
-	home rawTarget
 }
 
 // NewBrokerClient builds a BrokerClient against a Broker's base URL. It accepts
@@ -73,7 +71,6 @@ func NewBrokerClient(baseURL string, opts ...ClientOption) *BrokerClient {
 		requester:      cfg.requester,
 		signer:         cfg.signer,
 		signatureAgent: cfg.signatureAgent,
-		home:           newHomeTarget(cfg, httpClient, baseURL),
 	}
 }
 
@@ -100,16 +97,14 @@ func NewBrokerClient(baseURL string, opts ...ClientOption) *BrokerClient {
 // one that names none, so leaving it to every caller to remember
 // would make the identity the client already holds useless exactly where it is
 // needed.
-//
-// WithRawBody sends caller bytes instead; the answer's offers are still verified.
 func (b *BrokerClient) Resolve(
 	ctx context.Context,
 	req *forav1.DiscoveryRequest,
-	opts ...CallOption,
+	_ ...CallOption,
 ) (core.DiscoveryResult, error) {
 	const op = "resolve"
 	msg, err := sendConfigured(ctx, configuredCall[forav1.DiscoveryRequest, forav1.DiscoveryResponse]{
-		verb: newVerb(op, forav1connect.BrokerServiceResolveProcedure, func(sent *forav1.DiscoveryRequest) error {
+		verb: newVerb(op, func(sent *forav1.DiscoveryRequest) error {
 			stampDiscovery(&sent.Ver, &sent.Requester, b.requester)
 			// Refused locally rather than sent: a Broker resolves the calling agent
 			// from the requester and declines a request that names none, so this is a
@@ -120,9 +115,8 @@ func (b *BrokerClient) Resolve(
 			}
 			return nil
 		}),
-		to:   b.home,
 		send: b.rpc.Resolve,
-	}, req, opts)
+	}, req)
 	if err != nil {
 		return core.DiscoveryResult{}, err
 	}
@@ -185,7 +179,7 @@ func (b *BrokerClient) Execute(
 	opts ...CallOption,
 ) (*forav1.BrokerTransactionResponse, error) {
 	const op = "broker execute"
-	return buy(ctx, b.home, forav1connect.BrokerServiceExecuteTransactionProcedure, purchase{
+	return buy(ctx, purchase{
 		op: op, signer: b.signer, requester: b.requester, offers: offers,
 		vet: func(op string, requester *forav1.Requester) error {
 			return requireRequesterIsSigner(op, requester, b.signatureAgent)

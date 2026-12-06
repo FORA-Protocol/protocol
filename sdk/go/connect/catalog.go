@@ -35,8 +35,7 @@ import (
 // same redirect refusal, the same request-id and validate interceptors, the
 // same read cap — so the faces cannot drift in how they sign or correlate.
 type CatalogClient struct {
-	rpc  forav1connect.CatalogServiceClient
-	home rawTarget
+	rpc forav1connect.CatalogServiceClient
 }
 
 // NewCatalogClient builds a CatalogClient against an Exchange's catalog endpoint.
@@ -57,8 +56,7 @@ func NewCatalogClient(baseURL string, opts ...ClientOption) *CatalogClient {
 	cfg := resolvedConfig(opts...)
 	httpClient, connectOpts, _ := plumbing(cfg)
 	return &CatalogClient{
-		rpc:  forav1connect.NewCatalogServiceClient(httpClient, baseURL, connectOpts...),
-		home: newHomeTarget(cfg, httpClient, baseURL),
+		rpc: forav1connect.NewCatalogServiceClient(httpClient, baseURL, connectOpts...),
 	}
 }
 
@@ -82,17 +80,16 @@ func NewCatalogClient(baseURL string, opts ...ClientOption) *CatalogClient {
 func (c *CatalogClient) PushResources(
 	ctx context.Context,
 	req *forav1.PushResourcesRequest,
-	opts ...CallOption,
+	_ ...CallOption,
 ) (*forav1.PushResourcesResponse, error) {
 	const op = "push resources"
 	prepare := func(sent *forav1.PushResourcesRequest) error {
 		return stampAddressed(op, &sent.Ver, sent.GetExchange())
 	}
 	return sendConfigured(ctx, configuredCall[forav1.PushResourcesRequest, forav1.PushResourcesResponse]{
-		verb: newVerb(op, forav1connect.CatalogServicePushResourcesProcedure, prepare),
-		to:   c.home,
+		verb: newVerb(op, prepare),
 		send: c.rpc.PushResources,
-	}, req, opts)
+	}, req)
 }
 
 // RemoveResources removes the catalog entries the request's resources name, each
@@ -102,17 +99,16 @@ func (c *CatalogClient) PushResources(
 func (c *CatalogClient) RemoveResources(
 	ctx context.Context,
 	req *forav1.RemoveResourcesRequest,
-	opts ...CallOption,
+	_ ...CallOption,
 ) (*forav1.RemoveResourcesResponse, error) {
 	const op = "remove resources"
 	prepare := func(sent *forav1.RemoveResourcesRequest) error {
 		return stampAddressed(op, &sent.Ver, sent.GetExchange())
 	}
 	return sendConfigured(ctx, configuredCall[forav1.RemoveResourcesRequest, forav1.RemoveResourcesResponse]{
-		verb: newVerb(op, forav1connect.CatalogServiceRemoveResourcesProcedure, prepare),
-		to:   c.home,
+		verb: newVerb(op, prepare),
 		send: c.rpc.RemoveResources,
-	}, req, opts)
+	}, req)
 }
 
 // RefreshCatalog asks the Exchange to refresh the tenant's catalog from its
@@ -120,17 +116,16 @@ func (c *CatalogClient) RemoveResources(
 func (c *CatalogClient) RefreshCatalog(
 	ctx context.Context,
 	req *forav1.RefreshCatalogRequest,
-	opts ...CallOption,
+	_ ...CallOption,
 ) (*forav1.RefreshCatalogResponse, error) {
 	const op = "refresh catalog"
 	prepare := func(sent *forav1.RefreshCatalogRequest) error {
 		return stampAddressed(op, &sent.Ver, sent.GetExchange())
 	}
 	return sendConfigured(ctx, configuredCall[forav1.RefreshCatalogRequest, forav1.RefreshCatalogResponse]{
-		verb: newVerb(op, forav1connect.CatalogServiceRefreshCatalogProcedure, prepare),
-		to:   c.home,
+		verb: newVerb(op, prepare),
 		send: c.rpc.RefreshCatalog,
-	}, req, opts)
+	}, req)
 }
 
 // stampAddressed is the preparation of a request that names its recipient: `ver`

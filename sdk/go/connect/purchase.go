@@ -135,15 +135,8 @@ func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionReque
 	return req, nil
 }
 
-// buy sends the purchase p: the raw body when its options carry one, otherwise the
-// TransactionRequest built and signed from it.
-func buy[Res any](
-	ctx context.Context, to rawTarget, procedure string, p purchase,
-	send sendFunc[forav1.TransactionRequest, Res],
-) (*Res, error) {
-	if cc := resolveCall(p.opts); cc.rawSet {
-		return rawCall[Res](ctx, to, p.op, procedure, cc.rawBody)
-	}
+// buy sends the TransactionRequest built and signed from p.
+func buy[Res any](ctx context.Context, p purchase, send sendFunc[forav1.TransactionRequest, Res]) (*Res, error) {
 	req, err := buildTransaction(ctx, p)
 	if err != nil {
 		return nil, err
