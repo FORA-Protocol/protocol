@@ -24,6 +24,9 @@ import (
 	"testing"
 	"time"
 
+	connectrpc "connectrpc.com/connect"
+
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
@@ -294,5 +297,38 @@ func TestServerVerify_MaxSignatureAgeTightens(t *testing.T) {
 	if reply := srv.Do(t, signedDiscover(t, srv.Target, f, discoverBody(t), sigWindow{now + 1, now + 31})); reply.Status !=
 		http.StatusOK {
 		t.Fatalf("a window equal to the maximum: status %d, want 200", reply.Status)
+	}
+}
+
+// TestServerVerify_InterceptorsCannotAdmitAnInvalidRequest pins the order of the handler's
+// stack: an application interceptor runs outside validation, so a request it breaks is
+// refused before the origin sees it, and the origin runs for the same request unchanged.
+func TestServerVerify_InterceptorsCannotAdmitAnInvalidRequest(t *testing.T) {
+	f := newServerFixture(t)
+	breaking := connectrpc.UnaryInterceptorFunc(func(next connectrpc.UnaryFunc) connectrpc.UnaryFunc {
+		return func(ctx context.Context, req connectrpc.AnyRequest) (connectrpc.AnyResponse, error) {
+			if query, ok := req.Any().(*forav1.ResourceQuery); ok {
+				query.Exchange = "not a domain"
+			}
+			return next(ctx, req)
+		}
+	})
+	now := harness.Wall().Unix()
+	body := discoverBody(t)
+
+	plain := serveHandler(t, f.origin, f.resolver, newCountingReplayStore())
+	if reply := plain.Do(t, signedDiscover(t, plain.Target, f, body, sigWindow{now, now + 60})); reply.Status !=
+		http.StatusOK {
+		t.Fatalf("without the interceptor: status %d, want 200", reply.Status)
+	}
+	hits := f.origin.hitCount()
+
+	broken := serveHandler(t, f.origin, f.resolver, newCountingReplayStore(), foraserver.WithInterceptors(breaking))
+	if reply := broken.Do(t, signedDiscover(t, broken.Target, f, body, sigWindow{now + 1, now + 61})); reply.Status !=
+		http.StatusBadRequest {
+		t.Fatalf("with the breaking interceptor: status %d, want 400", reply.Status)
+	}
+	if got := f.origin.hitCount(); got != hits {
+		t.Fatalf("the origin ran %d more times for a request an interceptor broke", got-hits)
 	}
 }
