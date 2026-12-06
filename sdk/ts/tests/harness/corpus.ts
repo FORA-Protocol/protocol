@@ -8,6 +8,7 @@ import { refusalReason } from "@fora-protocol/sdk-l1/refusal";
 import { expect } from "vitest";
 import refusalHeaderFile from "../../../go/connect/testdata/refusal-header-vectors.json";
 import synthesizedDetailFile from "../../../go/connect/testdata/synthesized-detail-vectors.json";
+import multisigVectors from "../../../go/helpers/testdata/multisig-chain-vectors.json";
 import addressVectorsFile from "../../../go/resolvers/testdata/ssrf-address-vectors.json";
 import redirectSchemeVectorsFile from "../../../go/resolvers/testdata/ssrf-redirect-scheme-vectors.json";
 import redirectVectorsFile from "../../../go/resolvers/testdata/ssrf-redirect-vectors.json";
@@ -15,6 +16,7 @@ import schemeVectorsFile from "../../../go/resolvers/testdata/ssrf-scheme-vector
 import registry from "../../../parity/corpora.json";
 import { Answer } from "./answers.ts";
 import { repoJson } from "./paths.ts";
+import type { MultisigChainVector } from "./requests.ts";
 
 /** The outcome of a call that did not refuse. */
 export const ACCEPTED = "accepted";
@@ -119,6 +121,14 @@ export function namedCases<R extends object, const N extends readonly string[]>(
 		if (found === undefined) throw new Error(`${pointer} is not a row of the corpus`);
 		return found;
 	}) as { -readonly [K in keyof N]: Case<R> };
+}
+
+/** The rows of multisig-chain-vectors.json. */
+export const multisigChainVectors = (multisigVectors as { vectors: MultisigChainVector[] }).vectors;
+
+/** The row of multisig-chain-vectors.json named `name`; a name with no row throws. */
+export function multisigChainRow(name: string): MultisigChainVector {
+	return namedCases("multisig-chain", multisigChainVectors, [name])[0].row;
 }
 
 /** The cases() of `rows` whose `outcome` is `outcome` and for which ownResultApplies holds
