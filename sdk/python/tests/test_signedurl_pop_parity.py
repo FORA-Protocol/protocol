@@ -35,7 +35,6 @@ from harness.corpus import (
     own_result_applies,
     row_named,
 )
-from harness.origin import ed25519_verifies
 from harness.replay import key_directory_of, verify_signedurl_row
 from harness.wba01_pending import Wba01Observer, verify_outcome, wba01_cases
 
@@ -43,7 +42,6 @@ from fora_sdk._sigbase import authority_of
 from fora_sdk.pop import (
     AGENT_KEY_HEADER,
     POP_ACCEPT_SIGNATURE,
-    Ed25519Verify,
     PopResult,
     verify_agent_binding,
 )
@@ -114,9 +112,7 @@ def _assert_oracle_verdict(
             assert key_directory_of(result) == vector["expected_key_directory"]
 
 
-def _verify_pop_vector(
-    vector: dict[str, Any], verify_ed25519: Ed25519Verify | None = None
-) -> PopResult:
+def _verify_pop_vector(vector: dict[str, Any]) -> PopResult:
     """Verify the proof a pop vector carries, at the vector's own instant."""
     return verify_agent_binding(
         method=str(vector["method"]),
@@ -124,7 +120,6 @@ def _verify_pop_vector(
         headers=_pop_headers(vector),
         agent_id=str(vector["agent_id"]),
         now=int(vector["now_unix"]),
-        verify_ed25519=verify_ed25519,
     )
 
 
@@ -133,29 +128,15 @@ _POP_VERIFY_CASES = wba01_cases("pop", _POP_VECTORS, "pop-vectors", "verify")
 
 
 @pytest.mark.parametrize(("pointer", "vector"), _POP_VERIFY_CASES)
-def test_pop_verify_default_primitive_matches_go_oracle(
+def test_pop_verify_matches_go_oracle(
     pointer: str, vector: dict[str, Any], wba01: Wba01Observer
 ) -> None:
-    # DEFAULT-primitive path: verify_agent_binding uses its built-in
-    # `cryptography` Ed25519 verify. Observes byte-identical verdict on the
-    # default path — no injected primitive.
+    # verify_agent_binding verifies with `cryptography`'s Ed25519: nothing replaces it.
     result = _verify_pop_vector(vector)
     _assert_oracle_verdict(pointer, result, vector, wba01)
     # A proof that verifies names the agent's key directory, as its member carries it.
     if result.ok:
         assert result.signature_agent == str(vector["agent_directory"])
-
-
-@pytest.mark.parametrize(("pointer", "vector"), _POP_VERIFY_CASES)
-def test_pop_verify_injected_primitive_matches_go_oracle(
-    pointer: str, vector: dict[str, Any], wba01: Wba01Observer
-) -> None:
-    # INJECTED-primitive path: same vectors verified through a caller-supplied
-    # Ed25519 verify primitive (the non-default-crypto path). The verdict MUST
-    # match the default path — the byte contract is the signature base, not the
-    # primitive.
-    result = _verify_pop_vector(vector, verify_ed25519=ed25519_verifies)
-    _assert_oracle_verdict(pointer, result, vector, wba01)
 
 
 def test_pop_a_covered_component_the_request_cannot_supply_is_refused_with_accept() -> None:

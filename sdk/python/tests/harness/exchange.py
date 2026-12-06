@@ -10,7 +10,6 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from fora_sdk.core import (
-    Mode,
     OfferKeyResolver,
     StaticOfferKeyResolver,
     VerifiedOffer,
@@ -26,6 +25,7 @@ from .answers import Answer
 from .keys import KeyPair, key_named
 from .origin import manifest, rfc3339, signed_directory, wba_directory, wba_jwk
 from .peers import Peer, server_verdict, unauthenticated
+from .replay import MemoryReplayStore
 
 if TYPE_CHECKING:
     from .agent import Agent
@@ -77,37 +77,35 @@ def signed_offer(
 def offer_verifier(
     public: bytes | None = None,
     exchange: str = EXCHANGE_HOST,
-    mode: Mode = Mode.STRICT,
     *,
     resolver: OfferKeyResolver | None = None,
     now: int = OFFER_NOW,
 ) -> Verifier:
-    """A verifier in ``mode`` at ``now`` that reads offer keys from ``resolver``, or else
+    """A verifier at ``now`` that reads offer keys from ``resolver``, or else
     resolves ``public``, when given, as ``exchange``'s offer key."""
     if resolver is None:
         resolver = StaticOfferKeyResolver({exchange: public} if public is not None else {})
-    return Verifier(mode=mode, resolver=resolver, now=lambda: now)
+    return Verifier(resolver=resolver, now=lambda: now)
 
 
 def verified_offer(
     offer: dict[str, Any],
     public: bytes | None = None,
-    mode: Mode = Mode.STRICT,
     *,
     resolver: OfferKeyResolver | None = None,
 ) -> VerifiedOffer:
-    """``offer`` as ``offer_verifier`` in ``mode`` accepts it under ``public``, or reading its
+    """``offer`` as ``offer_verifier`` accepts it under ``public``, or reading its
     key from ``resolver``; fails the test when it does not."""
-    verifier = offer_verifier(public, str(offer.get("exchange", "")), mode, resolver=resolver)
+    verifier = offer_verifier(public, str(offer.get("exchange", "")), resolver=resolver)
     result = verifier.sort([offer])
     assert result.verified, result.rejected[0].reason if result.rejected else "no offer"
     return result.verified[0]
 
 
 def unaddressed_offer() -> VerifiedOffer:
-    """A signed offer that names no Exchange, as a verifier with verification off accepts
-    it: no wire-valid offer has this shape."""
-    return verified_offer(signed_offer(exchange="")[0], mode=Mode.OFF)
+    """A signed offer that names no Exchange, as a verifier whose resolver answers for the
+    empty exchange accepts it: no wire-valid offer has this shape."""
+    return verified_offer(*signed_offer(exchange=""))
 
 
 @dataclass(frozen=True)
@@ -162,6 +160,7 @@ class Exchange(Peer):
         #: Whether the WBA directory is served; off makes it a 404.
         self.serve_directory = True
         self.seen: list[tuple[str, dict[str, Any]]] = []
+        self._replay = MemoryReplayStore()
         self.trust_directory(agent.directory_url)
         self._offer_key = key_named(f"{cast}-offer")
         self._delivery_key = key_named(f"{cast}-delivery")
@@ -202,7 +201,11 @@ class Exchange(Peer):
     def _rpc(self, build: Any) -> Any:
         def handle(request: Request) -> Answer:
             verdict = server_verdict(
-                request.method, request.url, request.body, dict(request.headers), self._resolver
+                request.method,
+                request.url,
+                request.body,
+                dict(request.headers),
+                (self._resolver, self._replay),
             )
             request.verdict = verdict
             if not verdict.valid:

@@ -9,7 +9,8 @@ SDK's guarded client, which trusts the peer's test CA; the ``clock`` fixture and
 poll-timer seam are injected so no test sleeps. The monotonic guard / as_of clamp /
 forward-progress cases run via Resolve + TTL-expiry (NO poller), so a poller-only
 guard would fail them — only the poller test exercises the background Run poller,
-via the on_poll_armed/on_poll_cycle determinism seams.
+via the timer seam (``after``): a call of it is the poller arming, and the next call is the
+refresh done.
 
 RED CONTRACT: ``fora_sdk.resolvers`` does not exist yet — the file is RED at
 collection on the missing faces, not on a fixture error.
@@ -250,14 +251,13 @@ def test_wba_run_poller_applies_revocation(
     origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
 ) -> None:
     # The background Run poller applies a newly-published revocation without a
-    # directory re-fetch, driven by the deterministic clock + armed/cycle seams
-    # (no sleeps).
+    # directory re-fetch, driven by the deterministic clock and the timer seam (no sleeps).
     k = keys("wba-poller")
     origin.directory(wba_directory([long_jwk(k.x)], origin.revocation_url()))
     origin.revocations(revocations(ANCHOR - HOUR, []))  # nothing revoked yet
 
     poll_interval = timedelta(seconds=10)
-    signals = PollSignals()
+    signals = PollSignals(clock)
     stop = threading.Event()
 
     r = WBAKeyResolver(
@@ -266,9 +266,7 @@ def test_wba_run_poller_applies_revocation(
             ttl=100 * HOUR,
             poll_interval=poll_interval,
             now=clock.now,
-            after=clock.after,
-            on_poll_armed=signals.on_armed,
-            on_poll_cycle=signals.on_cycled,
+            after=signals.after,
         )
     )
     thread = threading.Thread(target=r.run, args=(stop,), daemon=True)
@@ -279,7 +277,7 @@ def test_wba_run_poller_applies_revocation(
 
         # Publish a newer snapshot revoking the key, then cross one poll boundary.
         origin.revocations(revocations(ANCHOR, [k.thumbprint]))
-        signals.cross_one(clock, 2 * poll_interval)
+        signals.cross_one(2 * poll_interval)
 
         with pytest.raises(KeyRevokedError):
             r.resolve(k.thumbprint, origin.url)

@@ -6,8 +6,8 @@ The legs, which are every place the SDK builds an HTTP client or transport itsel
   ``guarded_async_client``;
 - the resolver faces that build their own default client: ``read_manifest``,
   ``read_wba_directory``, ``read_revocation_list``, ``read_license_document``,
-  ``WellKnownKeyResolver`` (on ``default_client``), ``WellKnownEndpointResolver``,
-  ``WellKnownRequirementsReader`` and ``create_wba_offer_directory_fetch``;
+  ``WellKnownKeyResolver`` (on ``configured_origin_client``), ``WellKnownEndpointResolver``,
+  ``WellKnownRequirementsReader`` and ``CachedOfferKeyResolver``;
 - ``WBAKeyResolver``, which takes no ``verify``: its default is ``guarded_client()``, and
   a caller that needs other roots passes ``http=guarded_client(verify=...)``, the SDK's
   own guarded client, so that is the route driven here;
@@ -42,13 +42,13 @@ from wire.models import License
 from fora_sdk import WBAKeyResolverOptions
 from fora_sdk.resolvers import (
     WBA_DIRECTORY_PATH,
+    CachedOfferKeyResolver,
     SsrfError,
     WBAKeyResolver,
     WellKnownEndpointResolver,
     WellKnownKeyResolver,
     WellKnownRequirementsReader,
     async_ssrf_guard,
-    create_wba_offer_directory_fetch,
     guarded_async_client,
     guarded_client,
     read_license_document,
@@ -64,17 +64,13 @@ from .agent import the_agent
 from .blocked import Blocked, blocked_target
 from .clients import role_config
 from .exchange import DISCOVER_PATH
-from .faces import FACE_NAMES, Face, run_async
+from .faces import FACE_NAMES, Face
 from .keys import key_named
 from .origin import caused_by
 from .peers import CA_FILE, Peer, Target
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    from wire.models import WBAFile
-
-    from fora_sdk.resolvers import DirectoryFetch
 
     #: A GET of a URL through one of the guarded factories, with ``verify`` as its trust
     #: parameter.
@@ -95,16 +91,13 @@ class Leg:
     ``LEGS``.
 
     ``drive`` drives the leg at a peer through the public API, with a trust parameter;
-    ``path`` is the path of a request it sends. A soft leg answers a failed read with
-    ``None`` instead of an exception (an offer-directory fetch contains every failure that
-    way), so its refusal is observed at the peer alone. An ``unguarded`` leg is built without
+    ``path`` is the path of a request it sends. An ``unguarded`` leg is built without
     the SSRF guard by design: the home leg of a client, and the key resolver of a fixed,
     operator-chosen URL, dial any address."""
 
     name: str
     drive: Callable[[Target, Verify], object]
     path: str
-    soft: bool = False
     unguarded: bool = False
 
 
@@ -181,9 +174,8 @@ GETS: dict[str, Get] = {
 #: The resolver faces that read a host another party named, by the name the Go corpora
 #: give them (resolver-default-vectors.json). Each
 #: entry calls the face with the host and the keyword arguments a row sets: an injected
-#: ``http`` client, the deprecated ``scheme`` or ``port``, an ``allow`` overlay. A row that
-#: sets nothing calls the face as a caller injecting nothing does, and only an argument the
-#: row sets is passed, so a deprecated argument warns only when a row names it.
+#: ``http`` client, an ``allow`` overlay. A row that sets nothing calls the face as a caller
+#: injecting nothing does, and only an argument the row sets is passed.
 HOST_FACES: dict[str, Callable[..., object]] = {
     "manifest_reader": read_manifest,
     "wba_directory_reader": read_wba_directory,
@@ -193,20 +185,10 @@ HOST_FACES: dict[str, Callable[..., object]] = {
     "registration_requirements_reader": lambda host, **options: WellKnownRequirementsReader(
         **options
     ).resolve_registration_requirements(host),
-    "offer_directory_fetch": lambda host, **options: fetch_once(
-        create_wba_offer_directory_fetch(**options), host
+    "offer_directory_fetch": lambda host, **options: CachedOfferKeyResolver(**options).resolve(
+        host
     ),
 }
-
-
-def fetch_once(fetch: DirectoryFetch, domain: str) -> WBAFile | None:
-    """What one call of ``fetch`` for ``domain`` returns, run to completion in an event loop
-    of its own, typed as the fetch's result."""
-
-    async def awaited() -> WBAFile | None:
-        return await fetch(domain)
-
-    return run_async(awaited())
 
 
 def _license(target: Target, verify: Verify) -> object:
@@ -215,7 +197,7 @@ def _license(target: Target, verify: Verify) -> object:
 
 
 def _offer_directory(target: Target, verify: Verify) -> object:
-    return fetch_once(create_wba_offer_directory_fetch(verify=verify), target.host)
+    return CachedOfferKeyResolver(verify=verify).resolve(target.host)
 
 
 def _wba_key(target: Target, verify: Verify) -> object:
@@ -311,12 +293,7 @@ LEGS = [
         ),
         WellKnownPath,
     ),
-    Leg(
-        "create_wba_offer_directory_fetch",
-        _offer_directory,
-        WBA_DIRECTORY_PATH,
-        soft=True,
-    ),
+    Leg("CachedOfferKeyResolver", _offer_directory, WBA_DIRECTORY_PATH),
     Leg("WBAKeyResolver", _wba_key, WBA_DIRECTORY_PATH),
     *(leg for name in FACE_NAMES for leg in _client_legs(name)),
 ]
@@ -373,12 +350,12 @@ def trust_tests() -> tuple[Callable[..., None], Callable[..., None], Callable[..
 
     Without the trust parameter the leg's TLS check refuses the test CA: the peer
     accepted the connection, so the dial reached it, and then no handshake completed and
-    no request arrived; a leg reports the untrusted issuer, and a soft leg returns
-    ``None``. With the parameter set to the test CA, the peer receives a request for the
-    leg's path, at any point in the sequence, whatever the leg then returns: the peer
-    answers 404. The second case runs with the test CA as a CA file and as the roots of a
-    ``capath`` directory, which the context loads only at the handshake: a leg that read a
-    context with no loaded certificate as certifi's bundle would refuse the peer there.
+    no request arrived; a leg reports the untrusted issuer. With the parameter set to the
+    test CA, the peer receives a request for the leg's path, at any point in the sequence,
+    whatever the leg then returns: the peer answers 404. The second case runs with the test
+    CA as a CA file and as the roots of a ``capath`` directory, which the context loads
+    only at the handshake: a leg that read a context with no loaded certificate as
+    certifi's bundle would refuse the peer there.
     The proxy variables name a listener of the harness's own throughout, and the ``peers``
     fixture fails a test that connects to it: no leg the SDK builds takes a proxy from the
     environment.
@@ -401,10 +378,7 @@ def trust_tests() -> tuple[Callable[..., None], Callable[..., None], Callable[..
         assert peer.connections >= 1, f"the dial never reached the peer: {outcome!r}"
         assert peer.handshakes == 0
         assert peer.requests == []
-        if leg.soft:
-            assert outcome == Outcome(), repr(outcome)
-        else:
-            assert certificate_refused(outcome.raised), repr(outcome.raised)
+        assert certificate_refused(outcome.raised), repr(outcome.raised)
 
     @pytest.mark.parametrize("trust", _TRUST_FORMS.values(), ids=_TRUST_FORMS.keys())
     @pytest.mark.parametrize("leg", LEGS, ids=ids)
@@ -425,9 +399,6 @@ def trust_tests() -> tuple[Callable[..., None], Callable[..., None], Callable[..
         outcome = drive(leg, blocked_target(blocked), verify)
 
         assert blocked.connections == 0, "the leg opened a connection to the blocked target"
-        if leg.soft:
-            assert outcome == Outcome(), repr(outcome)
-        else:
-            assert isinstance(caused_by(outcome.raised, SsrfError), SsrfError), repr(outcome)
+        assert isinstance(caused_by(outcome.raised, SsrfError), SsrfError), repr(outcome)
 
     return refuses, reaches, keeps_guard

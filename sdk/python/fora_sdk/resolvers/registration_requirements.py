@@ -27,7 +27,6 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from fora_sdk._deprecation import deprecated_arguments
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.hosts import is_bare_domain
 from fora_sdk.regschema import (
@@ -36,7 +35,7 @@ from fora_sdk.regschema import (
     compile_registration_schema,
 )
 from fora_sdk.resolvers._http import guarded_client
-from fora_sdk.resolvers._urls import manifest_url, refuse_scheme_option
+from fora_sdk.resolvers._urls import manifest_url
 from fora_sdk.resolvers.documents import fetch_manifest
 from fora_sdk.resolvers.errors import (
     ExchangeNotPermittedError,
@@ -91,19 +90,17 @@ class WellKnownRequirementsReader:
     ``ttl`` and ``now`` are deliberately absent from the constructor: this face caches
     nothing, so it has no freshness to compute. ``http`` defaults to
     :func:`~fora_sdk.resolvers.guarded_client`, built with ``verify``. A client passed as
-    ``http`` is used as given and is the caller's responsibility (AGENTS.md, "SDK code").
+    ``http`` is used as given; its address check and TLS trust are the caller's
+    responsibility (AGENTS.md, "SDK code"), and the read still requires https.
     """
 
-    @deprecated_arguments("scheme")
     def __init__(
         self,
         *,
-        scheme: str = "https",
         http: httpx.Client | None = None,
         allow: AllowFn | None = None,
         verify: ssl.SSLContext | None = None,
     ) -> None:
-        self._scheme = scheme or "https"
         # The domain is CALLER-NAMED — an agent registers at whichever Exchange it
         # means to transact with, and that domain routinely arrives at runtime rather
         # than from configuration. That is REQUEST-DERIVED provenance, which takes the
@@ -140,10 +137,6 @@ class WellKnownRequirementsReader:
         """
         if not is_bare_domain(exchange):
             raise _invalid_host(exchange, "not a bare domain")
-        # The deprecated ``scheme`` argument accepts https, in any letter case, or nothing
-        # (removed in 2.0); any other value is refused with the allow list's own verdict,
-        # undialled.
-        refuse_scheme_option(self._scheme, "registration requirements", ExchangeNotPermittedError)
         if self._allow is not None and not self._allow(exchange):
             raise ExchangeNotPermittedError(f"exchange {exchange} not permitted by policy")
         # The manifest is fetched and decoded where every reader of it does that, and

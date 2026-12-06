@@ -43,8 +43,8 @@ class _Face:
     that back disarmed the guard on the leg that needed it.
 
     A client passed as ``http`` carries every leg, used as given and closed by whoever built
-    it. It is the caller's responsibility, and the https check of the offer-derived legs and
-    the delivery fetch runs above it (AGENTS.md, "SDK code"). ``verify`` sets the TLS roots
+    it. It is the caller's responsibility, and the https check of every leg that signs, the
+    delivery fetch included, runs above it (AGENTS.md, "SDK code"). ``verify`` sets the TLS roots
     (certifi's by default) of the clients this face builds: the home leg, the guarded leg
     (which the delivery fetch shares) and the default requirements reader; none reads a
     trust, proxy or switch variable.
@@ -107,10 +107,10 @@ class _Face:
         megabytes before it could fire. These peers include one an offer named.
         """
         self._refuse_if_closed(plan.op)
-        # The scheme, before the transport — which an injected client replaces. Only the
-        # guarded legs: the configured home Exchange is the operator's own address.
-        if plan.guarded:
-            require_dialable_scheme(plan.op, plan.url)
+        # The scheme, before the transport, which an injected client replaces: every leg
+        # signs, and a signature never goes out over plaintext. The address of the home
+        # Exchange stays the operator's own; only the scheme is held to https.
+        require_dialable_scheme(plan.op, plan.url)
         http = self._guarded if plan.guarded else self._http
         try:
             async with http.stream("POST", plan.url, **rpc_stream_args(plan)) as response:

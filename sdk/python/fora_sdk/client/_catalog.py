@@ -19,7 +19,7 @@ from wire.models import (
     RemoveResourcesResponse,
 )
 
-from ._call import RawBody, validate_request
+from ._call import validate_request
 from ._fields import _str_field
 from ._planning import (
     ClientConfig,
@@ -95,9 +95,7 @@ def _plan_catalog(cfg: ClientConfig, verb: _CatalogVerb, message: RequestMessage
     """
     op = verb.op
     route = _Route(op, cfg.base_url, CATALOG_SERVICE, verb.method)
-    if isinstance(message, RawBody):
-        return _plan(cfg, route, message)
     sent = _stamp_ver(op, message, model=verb.model, strict_requests=cfg.strict_requests)
     _require_recipient(op, _str_field(sent, "exchange"))
-    validate_request(op, sent, verb.model, cfg.validation, strict_requests=cfg.strict_requests)
+    validate_request(op, sent, verb.model, strict_requests=cfg.strict_requests)
     return _plan(cfg, route, sent)

@@ -8,7 +8,7 @@ is SKIP-NOT-FAIL: a key with an empty kid, a non-OKP/Ed25519 type, or a
 wrong-length ``x`` is skipped and one bad key never fails the whole set.
 
 ``WellKnownEndpointResolver`` is host-keyed: it fetches
-``{scheme}://{host}/.well-known/fora.json``, refuses the document unless its
+``https://{host}/.well-known/fora.json``, refuses the document unless its
 ``ver`` carries a recognised major (``ManifestVersionRefusedError``), then reads
 the ``endpoint`` field (ignoring unknown fields). The version gate is this
 face's alone — the key face reads a JWKS document that carries no manifest
@@ -17,12 +17,15 @@ single-flight coalescing and its fail-closed taxonomy.
 
 Each face's default client follows its URL's provenance, as the Go oracle's
 ``WellKnownOptions.HTTP`` does. The key face's URL is fixed and operator-chosen, so it
-defaults to the plain :func:`~fora_sdk.resolvers._http.default_client`. The endpoint
-face's host is an ``Offer.exchange`` domain another party chose, so it defaults to the
-SSRF-guarded :func:`~fora_sdk.resolvers._http.guarded_client`. An ``http=`` client
-replaces either default, is used as given and is the caller's responsibility
-(AGENTS.md, "SDK code"); ``verify=`` replaces the TLS roots a default
-client trusts (certifi's), and is not applied to a client passed as ``http=``.
+defaults to :func:`~fora_sdk.resolvers._http.configured_origin_client`: that URL's host and
+port are dialled with no address guard, over https alone, and a redirect to any other host
+or port is dialled through the guard. The endpoint face's host is an ``Offer.exchange``
+domain another party chose, so it defaults to the SSRF-guarded
+:func:`~fora_sdk.resolvers._http.guarded_client`. An ``http=`` client replaces either
+default; its address check and TLS trust are then the caller's responsibility (AGENTS.md,
+"SDK code"), and every read still requires https and caps the redirects. ``verify=``
+replaces the TLS roots a default client trusts (certifi's), and is not applied to a
+client passed as ``http=``.
 """
 
 from __future__ import annotations
@@ -33,14 +36,13 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from fora_sdk._deprecation import deprecated_arguments
 from fora_sdk._endpoint_rule import endpoint_refusal
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.b64 import b64url_decode_strict
 from fora_sdk.hosts import is_bare_host
 from fora_sdk.resolvers._fetch import fetch_strict
-from fora_sdk.resolvers._http import default_client, guarded_client
-from fora_sdk.resolvers._urls import manifest_url, refuse_scheme_option
+from fora_sdk.resolvers._http import configured_origin_client, guarded_client
+from fora_sdk.resolvers._urls import manifest_url
 from fora_sdk.resolvers.documents import fetch_manifest
 from fora_sdk.resolvers.errors import (
     DirectoryUnavailableError,
@@ -104,9 +106,12 @@ def _extract_ed25519(entry: object) -> tuple[str, bytes] | None:
 class WellKnownKeyResolver:
     """Lazily fetch the JWKS at ``url`` and cache resolved keys with a TTL.
 
-    ``http`` defaults to :func:`~fora_sdk.resolvers._http.default_client`, built with
-    ``verify``. A client passed as ``http`` is used as given and is the caller's
-    responsibility (AGENTS.md, "SDK code")."""
+    ``http`` defaults to :func:`~fora_sdk.resolvers._http.configured_origin_client`, built
+    with ``verify``. A client passed as ``http`` is used as given; its address check and TLS
+    trust are the caller's responsibility (AGENTS.md, "SDK code"). The read requires https
+    whatever the client is: a ``url`` that is not https raises
+    :class:`~fora_sdk.resolvers.DirectoryUnavailableError` caused by the ``scheme_refused``
+    refusal."""
 
     def __init__(
         self,
@@ -121,7 +126,7 @@ class WellKnownKeyResolver:
         self._url = url
         self._ttl = ttl if ttl > timedelta(0) else _DEFAULT_TTL
         self._now = now
-        self._http = http if http is not None else default_client(verify=verify)
+        self._http = http if http is not None else configured_origin_client(url, verify=verify)
         self._allow = allow
         self._lock = threading.Lock()
         self._cache: dict[str, bytes] = {}
@@ -172,22 +177,20 @@ class WellKnownEndpointResolver:
     ``http`` defaults to :func:`~fora_sdk.resolvers._http.guarded_client`, built once
     for this resolver with ``verify``: the host is request-derived, so the SSRF address
     guard and the https-only scheme guard apply to that default. A client passed as ``http``
-    is used as given and is the caller's responsibility (AGENTS.md, "SDK code").
+    is used as given; its address check and TLS trust are the caller's responsibility
+    (AGENTS.md, "SDK code"), and the read still requires https.
     """
 
-    @deprecated_arguments("scheme")
     def __init__(
         self,
         *,
         ttl: timedelta = _DEFAULT_TTL,
-        scheme: str = "https",
+        allow: AllowFn | None = None,
         now: NowFn = _now_utc,
         http: httpx.Client | None = None,
-        allow: AllowFn | None = None,
         verify: ssl.SSLContext | None = None,
     ) -> None:
         self._ttl = ttl if ttl > timedelta(0) else _DEFAULT_TTL
-        self._scheme = scheme or "https"
         self._now = now
         # Built ONCE per resolver, never per resolve: guarded_client constructs a
         # connection pool, so a per-resolve default would trade an unguarded dial for a
@@ -231,11 +234,6 @@ class WellKnownEndpointResolver:
         # one path into these refusals that would name the credential.
         if not is_bare_host(host):
             raise _invalid_host(host, "not a bare host")
-        # The deprecated ``scheme`` argument accepts https, in any letter case, or nothing
-        # (removed in 2.0); any other value refuses every resolution, undialled, with the
-        # allow list's own verdict, which the client reports as not sent rather than
-        # retrying.
-        refuse_scheme_option(self._scheme, "resolve endpoint", NoEndpointError)
         if self._allow is not None and not self._allow(host):
             raise NoEndpointError(f"host {host} not allowed")
         cached = self._cached(host)

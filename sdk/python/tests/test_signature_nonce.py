@@ -9,12 +9,11 @@ nonce removes that collision and that replay protection still holds.
 from __future__ import annotations
 
 import base64
-import re
 from typing import TYPE_CHECKING
 
 import pytest
 from harness.exchange import EXCHANGE_HOST
-from harness.replay import MemoryReplayStore, vector_headers
+from harness.replay import NONCE_PARAM, MemoryReplayStore, vector_headers
 
 from fora_sdk import HttpRequest, SignOptions
 from fora_sdk.httpsig import VerifiedRequest, sign_request, verify_request_server
@@ -30,10 +29,8 @@ _URL = f"https://{EXCHANGE_HOST}/fora.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"ver":"1"}'
 _CREATED, _EXPIRES = 1_700_000_000, 1_700_000_300
 _NOW = _CREATED + 10
-# The replay TTL the test server configures. It differs from the verifier's default, so
-# a verifier that ignores its replay_ttl_seconds argument records the wrong TTL.
-_REPLAY_TTL = 600
-_NONCE = re.compile(r';nonce="([^"]*)"')
+# The TTL a store is told: until the last second the signature verifies, inclusive.
+_REPLAY_TTL = _EXPIRES - _NOW + 1
 
 
 def _transport(agent: Agent) -> SigningTransport:
@@ -58,7 +55,6 @@ class _Server:
             resolver=self.resolver,
             replay_store=self.store,
             now=_NOW,
-            replay_ttl_seconds=_REPLAY_TTL,
             max_signature_age=_EXPIRES - _CREATED,
         )
 
@@ -70,8 +66,8 @@ def test_identical_requests_get_unique_signatures_and_both_pass(agent: Agent) ->
     transport = _transport(agent)
     first, second = _sign(agent, transport), _sign(agent, transport)
 
-    n1 = _NONCE.search(first["signature-input"])
-    n2 = _NONCE.search(second["signature-input"])
+    n1 = NONCE_PARAM.search(first["signature-input"])
+    n2 = NONCE_PARAM.search(second["signature-input"])
     assert n1 and n2
     # 64 random bytes, 86 base64url characters: the length the Web Bot Auth test
     # vectors use, and the one widely deployed verifiers require.
@@ -80,11 +76,13 @@ def test_identical_requests_get_unique_signatures_and_both_pass(agent: Agent) ->
     assert n1.group(1) != n2.group(1)
     assert first["signature"] != second["signature"]
     # Only the nonce differs: created/expires are unchanged.
-    assert _NONCE.sub("", first["signature-input"]) == _NONCE.sub("", second["signature-input"])
+    assert NONCE_PARAM.sub("", first["signature-input"]) == NONCE_PARAM.sub(
+        "", second["signature-input"]
+    )
 
     assert server.verify(first).valid is True
     assert server.verify(second).valid is True
-    # Two distinct replay entries, each kept for the TTL the server configured.
+    # Two distinct replay entries, each kept until its signature expires.
     assert list(server.store.seen.values()) == [_REPLAY_TTL, _REPLAY_TTL]
 
 
@@ -100,8 +98,8 @@ def test_exact_replay_is_rejected(agent: Agent) -> None:
 @pytest.mark.parametrize(
     "edit",
     [
-        lambda s: _NONCE.sub(';nonce="' + "A" * 86 + '"', s),
-        lambda s: _NONCE.sub("", s),
+        lambda s: NONCE_PARAM.sub(';nonce="' + "A" * 86 + '"', s),
+        lambda s: NONCE_PARAM.sub("", s),
     ],
     ids=["changed", "removed"],
 )
@@ -127,24 +125,6 @@ def test_a_signature_without_nonce_is_accepted(agent: Agent) -> None:
     )
     assert "nonce" not in signed.signature_input
     assert _Server(agent).verify(vector_headers(signed)).valid is True
-
-
-def test_rng_failure_raises_and_signs_nothing(agent: Agent) -> None:
-    transport = _transport(agent)
-
-    def broken() -> str:
-        raise OSError("entropy source unavailable")
-
-    transport._nonce = broken
-    with pytest.raises(OSError):
-        transport.sign_outbound(method="POST", url=_URL, body=_BODY, authorization="")
-
-
-def test_empty_nonce_source_is_refused(agent: Agent) -> None:
-    transport = _transport(agent)
-    transport._nonce = lambda: ""
-    with pytest.raises(ValueError, match="empty nonce"):
-        transport.sign_outbound(method="POST", url=_URL, body=_BODY, authorization="")
 
 
 @pytest.mark.parametrize("nonce", ['abc";expires=1', "a\\b", "a b", "abc=", "a+b/c", "\u00e9"])

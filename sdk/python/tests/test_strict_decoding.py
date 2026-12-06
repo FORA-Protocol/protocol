@@ -21,11 +21,11 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from harness.answers import Answer
 from harness.clients import FixedEndpoint
-from harness.exchange import EXCHANGE_HOST
+from harness.exchange import EXCHANGE_HOST, signed_offer, verified_offer
 from harness.verbs import TERMS_DIGEST, verb_answer
 from wire.models import ResourceResponse
 
-from fora_sdk.client import CallError, CallErrorKind, RawBody
+from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.client._answer import decode
 from fora_sdk.wire import ProtocolVersion
 
@@ -44,6 +44,13 @@ def _serve(peer: Peer, agent: Agent, answer: Any, status: int = 200) -> None:
     """Have ``peer`` verify each request's signature and answer ``answer``."""
     peer.verify_with(agent.resolver())
     peer.answer(Answer.json(answer, status))
+
+
+def _purchase(client: ClientFactory, peer: Peer, **config: Any) -> Any:
+    """The awaitable of an ``execute`` of one verified offer of ``peer``'s Exchange, by a
+    client built with ``config``: a verb whose request the client builds itself."""
+    offer = verified_offer(*signed_offer(peer.host, "offer-good"))
+    return client(peer, role="account", **config).execute(offer)
 
 
 def _refused(face: Face, call: Callable[[], Any]) -> CallError:
@@ -84,9 +91,9 @@ def test_an_unknown_field_deep_in_the_answer_is_refused(
             "items": [{"offer_id": "o-1", "cost": {"amount": "1", "currency": "USD", "x": 1}}],
         },
     )
-    face.run(client(peer, strict=False).execute(_raw()))
+    face.run(_purchase(client, peer, strict=False))
 
-    err = _refused(face, lambda: client(peer, strict=True).execute(_raw()))
+    err = _refused(face, lambda: _purchase(client, peer, strict=True))
     assert "/items/0/cost" in str(err)
 
 
@@ -122,11 +129,11 @@ def test_a_field_level_rule_is_enforced(
             "items": [{"offer_id": "o-1", "restriction_mismatches": ["NOPE"]}],
         },
     )
-    err = _refused(face, lambda: client(peer, strict=True).execute(_raw()))
+    err = _refused(face, lambda: _purchase(client, peer, strict=True))
     assert "restriction_mismatches" in str(err)
 
 
-def test_a_cross_field_rule_on_a_nested_message_is_enforced(
+def test_a_cross_field_rule_on_a_nested_message_is_refused_with_and_without_strict(
     face: Face, peer: Peer, client: ClientFactory, agent: Agent
 ) -> None:
     # Pricing.per_unit.requires_unit, on an offer two levels down.
@@ -136,24 +143,33 @@ def test_a_cross_field_rule_on_a_nested_message_is_enforced(
         "pricing": {"model": "PRICING_MODEL_PER_UNIT", "rate": "1", "currency": "USD"},
     }
     _serve(peer, agent, {**verb_answer(), "offers": [offer]})
-    face.run(client(peer, strict=False).discover(_QUERY))
 
+    # Every client refuses an answer that breaks a cross-field rule; ``strict`` says so in
+    # its own words, which is how the two are told apart.
+    lenient = _refused(face, lambda: client(peer, strict=False).discover(_QUERY))
+    assert "peer answer breaks the contract" in str(lenient)
+    assert "pricing.per_unit.requires_unit" in str(lenient)
     err = _refused(face, lambda: client(peer, strict=True).discover(_QUERY))
+    assert "strict decoding refused the answer" in str(err)
     assert "pricing.per_unit.requires_unit" in str(err)
 
 
-def test_a_cross_field_rule_on_the_answer_itself_is_enforced(
+def test_a_cross_field_rule_on_the_answer_itself_is_refused_with_and_without_strict(
     face: Face, peer: Peer, client: ClientFactory, agent: Agent
 ) -> None:
     _serve(peer, agent, {"ver": ProtocolVersion, "terms_digest": TERMS_DIGEST})
 
     request = {"exchange": peer.host}
+    rule = "get_account_status_response.terms_digest_requires_billing_ref"
     lenient = client(peer, strict=False, endpoint_resolver=FixedEndpoint(peer.url))
-    face.run(lenient.get_account_status(request))
+    refused = _refused(face, lambda: lenient.get_account_status(request))
+    assert "peer answer breaks the contract" in str(refused)
+    assert rule in str(refused)
 
     strict = client(peer, strict=True, endpoint_resolver=FixedEndpoint(peer.url))
     err = _refused(face, lambda: strict.get_account_status(request))
-    assert "get_account_status_response.terms_digest_requires_billing_ref" in str(err)
+    assert "strict decoding refused the answer" in str(err)
+    assert rule in str(err)
 
 
 def test_an_error_envelope_with_an_unknown_member_is_refused(
@@ -298,8 +314,3 @@ def test_error_envelope_rules(status: int, body: str, refused: bool) -> None:
     assert (strict.kind is CallErrorKind.MALFORMED) is refused, str(strict)
     # The strict read keeps the code the lenient read reports, refused or not.
     assert strict.code == lenient.code
-
-
-def _raw() -> Any:
-
-    return RawBody(b"{}")

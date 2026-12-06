@@ -13,25 +13,32 @@ HOUR = timedelta(hours=1)
 
 
 class PollSignals:
-    """Bridges a poller's ``on_poll_armed`` and ``on_poll_cycle`` seams to a test: it waits
-    for the poller to arm its timer, moves the clock, then waits for the refresh to
-    complete."""
+    """Observes a poller through its timer source, the only seam it has: a call of its
+    ``after`` is the poller arming its timer, and the call after that is the poller having
+    finished the refresh the timer woke it for. ``after`` is passed to the resolver in place
+    of ``clock.after``, and :meth:`cross_one` waits for one armed timer, moves the clock past
+    it, and waits for the next."""
 
-    def __init__(self) -> None:
-        self.armed: queue.Queue[bool] = queue.Queue()
-        self.cycled: queue.Queue[bool] = queue.Queue()
+    def __init__(self, clock: Clock) -> None:
+        self._clock = clock
+        self._armed: queue.Queue[bool] = queue.Queue()
+        self._seen = False
 
-    def on_armed(self) -> None:
-        self.armed.put(True)
+    def after(self, delay: timedelta) -> queue.Queue[datetime]:
+        """The poller's timer source: ``clock.after``, noting that the poller armed it."""
+        timer = self._clock.after(delay)
+        self._armed.put(True)
+        return timer
 
-    def on_cycled(self) -> None:
-        self.cycled.put(True)
-
-    def cross_one(self, clock: Clock, advance: timedelta) -> None:
-        """Wait for one armed timer, advance ``clock`` by ``advance``, wait for the cycle."""
-        self.armed.get(timeout=5)
-        clock.advance(advance)
-        self.cycled.get(timeout=5)
+    def cross_one(self, advance: timedelta) -> None:
+        """Wait for the poller to arm a timer, advance the clock by ``advance``, and wait for
+        the poller to arm the next, which it does once the refresh the first woke it for is
+        done."""
+        if not self._seen:
+            self._armed.get(timeout=5)
+        self._clock.advance(advance)
+        self._armed.get(timeout=5)
+        self._seen = True
 
 
 @dataclass

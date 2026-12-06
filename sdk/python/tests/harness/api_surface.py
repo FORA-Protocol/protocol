@@ -13,7 +13,7 @@ import shutil
 from typing import TYPE_CHECKING, Any
 
 import fora_sdk
-from fora_sdk import client, music, resolvers, testing
+from fora_sdk import client, music, resolvers
 from fora_sdk import sync as blocking
 from harness.corpus import load_json
 from harness.paths import SYMBOL_MAP, TS_PACKAGE, TS_SDK
@@ -91,7 +91,7 @@ BASELINE_ALLOWLIST = 28
 # gaps. The PRESENCE check skips nulls, so absent this ceiling a NEW Python-null gap
 # would ship GREEN — the exact blind spot this gate closes, in the Python direction.
 # The original 19 were resolved to zero: 9 became exported Python symbols (the
-# Verifier/Result/Mode/VerifiedOffer/RejectedOffer family, the two *_SIGNATURE_ALGORITHM
+# Verifier/Result/VerifiedOffer/RejectedOffer family, the two *_SIGNATURE_ALGORITHM
 # constants, content_digest, and the RejectReason Literal), and 10 genuine language-idiom
 # folds (Go NewX -> Python class ctor; Go/TS options types -> Python ctor kwargs) moved
 # under BASELINE_ALLOWLIST with per-entry reasons. Both directions now sit at hard zero:
@@ -113,7 +113,7 @@ def go_available() -> bool:
 #: in one and absent from the other.
 def public_modules() -> list[ModuleType]:
 
-    return [fora_sdk, resolvers, client, blocking, music, testing]
+    return [fora_sdk, resolvers, client, blocking, music]
 
 
 def enumerate_python() -> set[str]:

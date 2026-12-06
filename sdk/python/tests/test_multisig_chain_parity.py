@@ -43,7 +43,7 @@ from harness.corpus import (
     row_named,
     row_refusal,
 )
-from harness.replay import RecordingResolver, vector_headers
+from harness.replay import MemoryReplayStore, hop_resolver, vector_headers
 from harness.wba01_pending import (
     Wba01Observer,
     sign_outcome,
@@ -52,7 +52,6 @@ from harness.wba01_pending import (
 )
 
 from fora_sdk import HttpRequest, SignOptions
-from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import SignedRequest, append_signature, sign_request
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
 from fora_sdk.wba import SignatureAgentFormError, SignatureLabelError
@@ -73,17 +72,6 @@ _RESIGNABLE = [
     if str(v["name"]).startswith(("positive_", "hop_budget_", "absent_authorization", "duplicate_"))
     or v["name"] == "canonical_case_two"
 ]
-
-
-def _hop_resolver(v: dict[str, Any]) -> RecordingResolver:
-    """A resolver that answers only for the directory each hop's key is published in."""
-    hops: Any = v["hops"]
-    return RecordingResolver(
-        {
-            (str(h["directory"]), str(h["keyid"])): b64url_decode(str(h["pubkey_b64url"]))
-            for h in hops
-        }
-    )
 
 
 def test_vector_set_covers_the_positive_and_every_negative_case() -> None:
@@ -130,7 +118,8 @@ def _verify(v: dict[str, Any], **overrides: Any) -> MultisigVerdict:
         headers=overrides.pop("headers", vector_headers(v)),
     )
     kwargs: dict[str, Any] = {
-        "resolver": _hop_resolver(v),
+        "resolver": hop_resolver(v),
+        "replay_store": MemoryReplayStore(),
         "now": now,
         "max_signatures": int(v["max_signatures"]),
     }
@@ -208,7 +197,7 @@ _COVERING_PAIRS = wba01_cases(
 def test_each_key_is_resolved_in_its_own_signers_directory(
     pointer: str, v: dict[str, Any], wba01: Wba01Observer
 ) -> None:
-    resolver = _hop_resolver(v)
+    resolver = hop_resolver(v)
     verdict = _verify(v, resolver=resolver)
     wba01.observe(_outcome(verdict))
     assert verdict.valid is True, pointer

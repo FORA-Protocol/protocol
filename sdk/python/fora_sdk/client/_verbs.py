@@ -11,6 +11,7 @@ it hands back.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -37,10 +38,7 @@ from fora_sdk.core import (
 from fora_sdk.wire_canon import from_wire_offer
 
 from ._answer import decode_with_raw
-from ._call import (
-    RawBody,
-    validate_request,
-)
+from ._call import validate_request
 from ._planning import (
     BROKER_SERVICE,
     EXCHANGE_SERVICE,
@@ -48,7 +46,6 @@ from ._planning import (
     Plan,
     RequestMessage,
     _plan,
-    _plan_raw_routed,
     _plan_routed_keyless,
     _Route,
     _Routed,
@@ -65,8 +62,6 @@ from ._purchase import (
 from .errors import malformed
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from ._call import Answer
 
 # ---------------------------------------------------------------------------
@@ -90,12 +85,10 @@ def plan_discover(cfg: ClientConfig, query: RequestMessage) -> Plan:
     """
     op = "discover"
     route = _Route(op, cfg.base_url, EXCHANGE_SERVICE, "DiscoverResources")
-    if isinstance(query, RawBody):
-        return _plan(cfg, route, query)
     sent = _stamp_discovery(
         op, query, cfg.requester, model=ResourceQuery, strict_requests=cfg.strict_requests
     )
-    validate_request(op, sent, ResourceQuery, cfg.validation, strict_requests=cfg.strict_requests)
+    validate_request(op, sent, ResourceQuery, strict_requests=cfg.strict_requests)
     return _plan(cfg, route, sent)
 
 
@@ -205,8 +198,6 @@ def plan_resolve(cfg: ClientConfig, request: RequestMessage) -> Plan:
     there is nothing for a server to deduplicate — the request message has no such field.
     """
     op = "resolve"
-    if isinstance(request, RawBody):
-        return _plan(cfg, _Route(op, cfg.base_url, BROKER_SERVICE, "Resolve"), request)
     sent = _stamp_discovery(
         op, request, cfg.requester, model=DiscoveryRequest, strict_requests=cfg.strict_requests
     )
@@ -216,9 +207,7 @@ def plan_resolve(cfg: ClientConfig, request: RequestMessage) -> Plan:
     # round trip away. execute refuses the same way.
     if sent.get("requester") is None:
         raise malformed(op, "no requester configured; a Broker resolves who is asking")
-    validate_request(
-        op, sent, DiscoveryRequest, cfg.validation, strict_requests=cfg.strict_requests
-    )
+    validate_request(op, sent, DiscoveryRequest, strict_requests=cfg.strict_requests)
     return _plan(cfg, _Route(op, cfg.base_url, BROKER_SERVICE, "Resolve"), sent)
 
 
@@ -260,7 +249,7 @@ def finish_resolve(cfg: ClientConfig, plan: Plan, answer: Answer) -> DiscoveryRe
 
 def plan_execute(
     cfg: ClientConfig,
-    offer: VerifiedOffer | Sequence[VerifiedOffer] | RawBody,
+    offer: VerifiedOffer | Sequence[VerifiedOffer],
     idempotency_key: str | None,
 ) -> Plan:
     """Assemble ExecuteTransaction for one VERIFIED offer, or several issued by ONE Exchange.
@@ -275,18 +264,16 @@ def plan_execute(
     set is refused here. Buying across Exchanges in one call is ``BrokerClient.execute``.
     """
     op = "execute"
-    if isinstance(offer, RawBody):
-        return _plan(cfg, _Route(op, cfg.base_url, EXCHANGE_SERVICE, "ExecuteTransaction"), offer)
-    offers = [offer] if isinstance(offer, VerifiedOffer) else list(offer)
+    # Anything that is not a sequence is one item, so a value that is no VerifiedOffer is
+    # refused as an item that carries none, rather than failing to iterate.
+    offers = list(offer) if isinstance(offer, Sequence) else [offer]
     sent = _build_transaction(cfg, op, offers, idempotency_key, _require_one_exchange)
-    validate_request(
-        op, sent, TransactionRequest, cfg.validation, strict_requests=cfg.strict_requests
-    )
+    validate_request(op, sent, TransactionRequest, strict_requests=cfg.strict_requests)
     return _plan(cfg, _Route(op, cfg.base_url, EXCHANGE_SERVICE, "ExecuteTransaction"), sent)
 
 
 def plan_broker_execute(
-    cfg: ClientConfig, offers: Sequence[VerifiedOffer] | RawBody, idempotency_key: str | None
+    cfg: ClientConfig, offers: Sequence[VerifiedOffer], idempotency_key: str | None
 ) -> Plan:
     """Assemble the Broker's ExecuteTransaction: one purchase across any number of Exchanges.
 
@@ -298,20 +285,16 @@ def plan_broker_execute(
     Refused here, with nothing sent: no signer (NOT_SIGNABLE); no requester, or one with an
     empty ``id`` or ``domain``; no Signature-Agent on the signer, one that names no usable
     host, or a ``requester.domain`` that is not the host of the directory the signer signs
-    as; no offers, an item that carries no offer, an offer naming no exchange, an unsigned
-    offer (all MALFORMED), each with a ``RefusalError`` cause naming its token. Which one a
+    as; no offers, an item that carries no offer, an offer naming no exchange
+    (all MALFORMED), each with a ``RefusalError`` cause naming its token. Which one a
     request with several faults gets is not part of the contract. The ``requester.domain``
     check mirrors the Broker's own (``request_auth_failure`` SIGNATURE_INVALID).
     """
     op = "broker execute"
-    if isinstance(offers, RawBody):
-        return _plan(cfg, _Route(op, cfg.base_url, BROKER_SERVICE, "ExecuteTransaction"), offers)
     sent = _build_transaction(
         cfg, op, list(offers), idempotency_key, _require_routable, _require_requester_is_signer
     )
-    validate_request(
-        op, sent, TransactionRequest, cfg.validation, strict_requests=cfg.strict_requests
-    )
+    validate_request(op, sent, TransactionRequest, strict_requests=cfg.strict_requests)
     return _plan(cfg, _Route(op, cfg.base_url, BROKER_SERVICE, "ExecuteTransaction"), sent)
 
 
@@ -406,8 +389,6 @@ def _plan_offer_derived(
 ) -> Plan:
     # Discovery and execute keep the plain transport, because their address is the
     # operator's own configuration. The same split the Go client makes.
-    if isinstance(message, RawBody):
-        return _plan_raw_routed(cfg, verb.op, verb.method, message)
     sent = _stamp_envelope(
         verb.op,
         message,

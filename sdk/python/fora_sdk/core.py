@@ -16,8 +16,8 @@ It carries three things:
 
     so the core reproduces the exact signed bytes without a protobuf binary codec;
 
-  * the VerifiedOffer guard (a frozen dataclass the API mints only here; see its
-    docstring) + the .unsafe() escape on a RejectedOffer;
+  * the VerifiedOffer guard (a frozen dataclass the API mints only here, from a Verifier;
+    see its docstring);
 
   * re-exported from fora_sdk._acceptance_jcs, the JCS acceptance canonicalizer +
     sign/verify, re-pinned off the old L1 proto-binary form onto the SAME
@@ -30,7 +30,6 @@ library and ``cryptography``.
 from __future__ import annotations
 
 import copy
-import enum
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -63,7 +62,6 @@ __all__ = [
     "ACCEPTANCE_SIGNATURE_ALGORITHM",
     "OFFER_SIGNATURE_ALGORITHM",
     "DiscoveryResult",
-    "Mode",
     "OfferGroupResult",
     "OfferKeyResolver",
     "RejectedOffer",
@@ -86,24 +84,11 @@ __all__ = [
 OFFER_SIGNATURE_ALGORITHM = "EdDSA"
 
 
-class Mode(enum.Enum):
-    """Offer-verification strictness.
-
-    STRICT (the default) is fail-closed: an offer that does not verify against the
-    exchange's offer-signing key lands in ``rejected`` and cannot reach execute. OFF
-    is the single, loud, named opt-out — it surfaces every offer as verified WITHOUT
-    checking a signature.
-    """
-
-    STRICT = "strict"
-    OFF = "off"
-
-
 class OfferKeyResolver:
     """Resolve an exchange identity to its raw 32-byte Ed25519 offer-signing key.
 
     Injected — the core owns no key state. ``resolve`` returns None when no key is
-    known for the exchange (→ fail-closed reject under STRICT). This is the offer
+    known for the exchange (→ fail-closed reject). This is the offer
     face of the same resolver seam the request-signature face resolves through.
     """
 
@@ -122,16 +107,15 @@ class StaticOfferKeyResolver(OfferKeyResolver):
 
 
 # _VERIFIED_TOKEN is the module-private construction token, the Python analogue of the Go
-# unexported-field guard. It is passed only by this module's mint (_mint_verified and
-# RejectedOffer.unsafe) and is cleared from every VerifiedOffer once checked, so neither
+# unexported-field guard. It is passed only by this module's mint (_mint_verified, which
+# only a Verifier calls) and is cleared from every VerifiedOffer once checked, so neither
 # dataclasses.replace nor a reused token can build one.
 _VERIFIED_TOKEN = object()
 
 
 @dataclass(frozen=True)
 class VerifiedOffer:
-    """An offer that passed the core's fail-closed verification — or was surfaced
-    under mode OFF / RejectedOffer.unsafe().
+    """An offer that passed the core's fail-closed verification.
 
     Construction requires the module-private ``_token``; ``__post_init__`` refuses any
     other value and then clears it, so the API mints one only here: a direct call, a reused
@@ -148,8 +132,7 @@ class VerifiedOffer:
     def __post_init__(self) -> None:
         if self._token is not _VERIFIED_TOKEN:
             raise TypeError(
-                "VerifiedOffer cannot be constructed directly; it is minted only by "
-                "the core Verifier or RejectedOffer.unsafe()",
+                "VerifiedOffer cannot be constructed directly; it is minted only by the Verifier",
             )
         object.__setattr__(self, "_token", None)
         object.__setattr__(self, "offer", copy.deepcopy(object.__getattribute__(self, "offer")))
@@ -163,16 +146,13 @@ class VerifiedOffer:
 class RejectedOffer:
     """An offer the Verifier could NOT accept: the wrapped offer + the reason.
 
-    VISIBLE (the app learns which offers failed and why) but not directly
-    executable. Acting on it requires the explicit ``.unsafe()`` escape.
+    VISIBLE (the app learns which offers failed and why) but never executable: a
+    VerifiedOffer comes only from a Verifier, so the way to act on a rejected offer is to
+    fix the key resolver, or to discard the offer.
     """
 
     offer: Any
     reason: str
-
-    def unsafe(self) -> VerifiedOffer:
-        """The single, audit-visible escape hatch: mint an executable VerifiedOffer."""
-        return VerifiedOffer(self.offer, _VERIFIED_TOKEN)
 
 
 @dataclass(frozen=True)
@@ -321,19 +301,16 @@ class Verifier:
     def __init__(
         self,
         *,
-        mode: Mode,
         resolver: OfferKeyResolver,
         now: Callable[[], int],
     ) -> None:
-        self._mode = mode
         self._resolver = resolver
         self._now = now
 
     def sort(self, offers: Sequence[Any]) -> Result:
-        """Split offers into verified and rejected per the configured mode.
+        """Split offers into verified and rejected.
 
-        Under OFF every offer is surfaced verified with no check. Under STRICT each
-        offer is verified against its resolved exchange key and its expiry — a
+        Each offer is verified against its resolved exchange key and its expiry — a
         failure of either lands it in ``rejected`` with the reason.
         """
         verified: list[VerifiedOffer] = []
@@ -343,9 +320,6 @@ class Verifier:
             # caller's own offer can change during the check without changing what was
             # verified.
             held = copy.deepcopy(offer)
-            if self._mode is Mode.OFF:
-                verified.append(_mint_verified(held))
-                continue
             reason = self._check(held)
             if reason is None:
                 verified.append(_mint_verified(held))

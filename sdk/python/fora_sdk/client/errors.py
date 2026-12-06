@@ -150,8 +150,8 @@ class CallError(Exception):
     def reason_of(self) -> str:
         """The peer's own token when it sent one, otherwise the failure class.
 
-        It reads only those two; a refusal the SDK made itself, such as a deprecated
-        ``scheme=`` argument, answers the class here (``not_sent``), and
+        It reads only those two; a refusal the SDK made itself, such as a plaintext
+        address, answers the class here (``not_sent``), and
         :func:`fora_sdk.refusal_reason` reads that refusal's token from the cause chain."""
         return self.reason or self.kind.value
 

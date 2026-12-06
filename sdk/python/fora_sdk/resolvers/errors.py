@@ -16,6 +16,7 @@ from __future__ import annotations
 from fora_sdk.directory_signature import (
     DirectoryResponseUnsignedError as _L1DirectoryResponseUnsignedError,
 )
+from fora_sdk.refusal import RefusalError
 
 
 class ResolverError(Exception):
@@ -34,17 +35,24 @@ class KeyExpiredError(ResolverError):
     """The key exists but ``now`` is outside its [not_before, not_after) window."""
 
 
-class RevocationUnevaluatedError(ResolverError):
-    """The key resolved, but its directory declares a revocation_url whose
-    snapshot has never been fetched (unreachable or not host-anchored) — so
-    revocation was NEVER EVALUATED, which is DISTINCT from "evaluated and not
-    revoked" (:class:`KeyRevokedError` is the revoked verdict).
+#: The reason token of :class:`RevocationUnevaluatedError` (``sdk/parity/reasons.json``).
+REVOCATION_UNEVALUATED = "revocation_unevaluated"
 
-    Only raised when the resolver is constructed with ``require_revocation=True``;
-    the default keeps the prior best-effort behavior (a declared-but-unreachable
-    revocation channel does not block resolution). It lets a caller that treats
-    revocation as mandatory fail closed instead of trusting an unevaluated key.
+
+class RevocationUnevaluatedError(ResolverError, RefusalError):
+    """The key resolved, but its directory declares a revocation_url on its own host whose
+    list was never read, so revocation was NEVER EVALUATED, which is DISTINCT from
+    "evaluated and not revoked" (:class:`KeyRevokedError` is the revoked verdict).
+
+    Every resolver that reads a key directory raises it, always: a key whose directory
+    names a revocation channel it cannot read is not handed out. A ``revocation_url`` on
+    another host names no channel (a list named anywhere else revokes nothing), so it
+    never causes it. Its reason token is ``revocation_unevaluated``
+    (:func:`fora_sdk.refusal_reason`). Peer of Go ``ErrRevocationUnevaluated``.
     """
+
+    def __init__(self, message: str) -> None:
+        RefusalError.__init__(self, REVOCATION_UNEVALUATED, message)
 
 
 class DirectoryUnavailableError(ResolverError):
@@ -93,10 +101,8 @@ class NoEndpointError(ResolverError):
     """A manifest was fetched and decoded but advertises no endpoint.
 
     :class:`~fora_sdk.resolvers.WellKnownEndpointResolver` also raises it, before
-    anything is dialled, for a host its ``allow`` list rejects, and for every host when
-    its deprecated ``scheme`` argument names a scheme other than https; the second is
-    caused by the scheme refusal, a :class:`~fora_sdk.RefusalError` with the token
-    ``scheme_refused``. Both are final, so the client reports them as not sent.
+    anything is dialled, for a host its ``allow`` list rejects. That is final, so the
+    client reports it as not sent.
     """
 
 
@@ -114,9 +120,7 @@ class EndpointRefusedError(ResolverError):
 
 class ExchangeNotPermittedError(ResolverError):
     """The deployment's allow overlay excluded this Exchange domain, before anything
-    was dialled, or the reader's deprecated ``scheme`` argument names a scheme other
-    than https (then caused by the scheme refusal, a :class:`~fora_sdk.RefusalError`
-    with the token ``scheme_refused``).
+    was dialled.
 
     It says nothing about whether the Exchange exists or answers, only that this
     deployment declined to ask, so the remedy is a configuration change rather than a

@@ -32,7 +32,7 @@ import pytest
 
 import fora_sdk
 from fora_sdk.client import CallError, CallErrorKind
-from fora_sdk.resolvers import WellKnownEndpointResolver, create_wba_offer_directory_fetch
+from fora_sdk.resolvers import CachedOfferKeyResolver, WellKnownEndpointResolver
 from fora_sdk.sync import Client
 
 if TYPE_CHECKING:
@@ -130,9 +130,7 @@ def _load(exchange: Exchange) -> dict[str, Any]:
     namespace["WellKnownEndpointResolver"] = functools.partial(
         WellKnownEndpointResolver, verify=trust
     )
-    namespace["create_wba_offer_directory_fetch"] = functools.partial(
-        create_wba_offer_directory_fetch, verify=trust
-    )
+    namespace["CachedOfferKeyResolver"] = functools.partial(CachedOfferKeyResolver, verify=trust)
     namespace["Client"] = functools.partial(Client, verify=trust)
     exchange.trust_directory(_AGENT_DIRECTORY)
     return namespace

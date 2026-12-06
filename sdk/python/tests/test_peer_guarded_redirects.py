@@ -14,11 +14,12 @@ the shared redirect-depth corpus is followed or refused, by the token, as the co
 records, and a refused chain never dials past the cap. A 302 with no Location is the
 answer.
 
-The plain client the well-known key resolver builds by default dials http and https. The
-shared scheme corpus is replayed at its request URL. The shared redirect-scheme corpus is
-replayed as a live redirect from a peer of the row's ``from`` scheme (a plaintext peer for
-http) to a second peer named with the row's ``to`` scheme: the hops it follows reach the
-second peer, and the hops it refuses, by the token, never connect to it.
+The well-known key resolver's default client dials its configured origin with no address
+guard, over https alone. The shared scheme corpus is replayed at its request URL. The shared
+redirect-scheme corpus is replayed as a live redirect from a peer of the row's ``from``
+scheme (a plaintext peer for http) to a second peer named with the row's ``to`` scheme: the
+hops it follows reach the second peer, and the hops it refuses, by the token, never connect
+to it; a ``from`` that is plaintext is refused at the first URL, and its peer sees nothing.
 """
 
 from __future__ import annotations
@@ -49,6 +50,7 @@ from fora_sdk.resolvers import DirectoryUnavailableError, SsrfError, WellKnownKe
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from harness.blocked import Blocked
     from harness.peers import Peer
     from harness.trust_legs import Get
 
@@ -185,10 +187,10 @@ def test_a_redirect_with_no_location_is_the_answer(
 def test_the_well_known_key_resolver_reads_each_scheme_as_the_corpus_records(
     pointer: str, row: dict[str, Any], origins: Callable[..., Peer]
 ) -> None:
-    """The well-known key resolver's plain default client dials a URL of http or https and
-    refuses any other scheme with scheme_refused before a dial, as Go's well-known key
-    resolver and the TypeScript reads do. An https URL reaches the peer's /0; an http one
-    reaches its TLS listener in plaintext and fails there, with no token."""
+    """The well-known key resolver's default client dials a URL of https and refuses any
+    other scheme, plaintext http included, with scheme_refused before a dial, as Go's
+    well-known key resolver and the TypeScript reads do. An https URL reaches the peer's
+    /0."""
     assert SCHEME_ROWS, "the scheme corpus has no row"
     want = expected_outcome(pointer, row["outcome"])
     peer = origins().answer(_OK)
@@ -199,10 +201,8 @@ def test_the_well_known_key_resolver_reads_each_scheme_as_the_corpus_records(
     assert refusal_outcome(caught.value) == want, repr(caught.value)
     if want != ACCEPTED:
         assert peer.connections == 0, "the refused URL was dialled"
-    elif row["scheme"].lower() == "https":
-        assert _paths(peer) == ["/0"]
     else:
-        assert peer.connections == 1, "the http URL was not dialled"
+        assert _paths(peer) == ["/0"]
 
 
 @pytest.mark.parametrize(("pointer", "row"), cases("ssrf-redirect-scheme", REDIRECT_SCHEME_ROWS))
@@ -212,11 +212,12 @@ def test_the_plain_client_follows_each_redirect_hop_as_the_corpus_records(
     """The first peer, over https or in plaintext as the row's ``from`` says, redirects
     /start to /0 on a second peer, named with the row's ``to`` scheme. The second peer
     serves TLS when ``to`` is https and plaintext otherwise, so a target httpx would dial as
-    http (ws) reaches it if followed. The well-known key resolver's plain default client
-    follows the hop or refuses it, by the token, as the corpus records: a hop it follows
-    reaches the second peer's /0, whose empty 200 then fails to decode with no token, and a
-    hop it refuses never connects to the second peer. The first peer received /start
-    either way, so the redirect was answered."""
+    http (ws) reaches it if followed. The well-known key resolver's default client follows
+    the hop or refuses it, by the token, as the corpus records: a hop it follows reaches the
+    second peer's /0, whose empty 200 then fails to decode with no token, and a hop it
+    refuses never connects to the second peer. The first peer received /start when it is
+    served over https, so the redirect was answered; a plaintext first URL is refused
+    before a dial."""
     assert REDIRECT_SCHEME_ROWS, "the redirect-scheme corpus has no row"
     want = expected_outcome(pointer, row["outcome"])
     target = _serving(origins, plaintext=row["to"] != "https").answer(_OK)
@@ -227,12 +228,47 @@ def test_the_plain_client_follows_each_redirect_hop_as_the_corpus_records(
     with pytest.raises(DirectoryUnavailableError) as caught:
         resolver.resolve("any-key")
 
-    assert _paths(start) == ["/start"]
+    assert _paths(start) == (["/start"] if row["from"] == "https" else [])
     assert refusal_outcome(caught.value) == want, repr(caught.value)
     if want == ACCEPTED:
         assert _paths(target) == ["/0"]
     else:
         assert target.connections == 0, "the refused target was dialled"
+
+
+def test_the_key_resolver_dials_a_redirect_off_its_origin_through_the_guard(
+    origins: Callable[..., Peer], blocked: Blocked
+) -> None:
+    """The key resolver dials its configured origin with no address guard, and the host the
+    server redirects to is the server's choice, not the operator's: a redirect to a reserved
+    address is refused at the dial with ``address_refused``, and nothing connects to it."""
+    start = origins().answer(_OK)
+    _redirecting(start, f"{blocked.https_url}/0")
+    resolver = WellKnownKeyResolver(f"{start.url}/start", verify=start.trust)
+
+    with pytest.raises(DirectoryUnavailableError) as caught:
+        resolver.resolve("any-key")
+
+    assert _paths(start) == ["/start"]
+    assert refusal_outcome(caught.value) == "refused:address_refused", repr(caught.value)
+    assert blocked.connections == 0
+
+
+def test_the_key_resolver_follows_a_redirect_to_another_port_through_the_guard(
+    origins: Callable[..., Peer],
+) -> None:
+    """A redirect to another port of the same host is no longer the configured origin, so
+    it is dialled through the guard too, which a public address passes."""
+    target = origins().answer(_OK)
+    start = origins().answer(_OK)
+    _redirecting(start, f"https://{target.host}/0")
+    resolver = WellKnownKeyResolver(f"{start.url}/start", verify=start.trust)
+
+    with pytest.raises(DirectoryUnavailableError) as caught:
+        resolver.resolve("any-key")
+
+    assert _paths(target) == ["/0"]
+    assert refusal_outcome(caught.value) == "accepted", "the empty 200 fails to decode, no token"
 
 
 def _countdown(request: Request) -> Answer:

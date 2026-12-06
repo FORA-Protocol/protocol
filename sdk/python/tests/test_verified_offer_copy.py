@@ -1,11 +1,10 @@
 """A VerifiedOffer holds its own copy of the offer it was minted from, and the API mints
 one only in the core (mirror of the Go oracle's sdk/go/connect/verified_offer_copy_test.go).
 
-Neither the offer the caller passed to ``Verifier.sort`` or ``RejectedOffer.unsafe``, nor
-the offer ``.offer`` hands out, can change it afterwards, nested fields included, and a
-change the caller makes while ``sort`` checks the offer does not reach what was verified.
-So ``execute`` sends the offer exactly as it was minted. ``dataclasses.replace`` and a
-reused token cannot build one.
+Neither the offer the caller passed to ``Verifier.sort``, nor the offer ``.offer`` hands
+out, can change it afterwards, nested fields included, and a change the caller makes while
+``sort`` checks the offer does not reach what was verified. So ``execute`` sends the offer
+exactly as it was minted. ``dataclasses.replace`` and a reused token cannot build one.
 """
 
 from __future__ import annotations
@@ -15,11 +14,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.answers import Answer
-from harness.exchange import signed_offer, verified_offer
+from harness.exchange import EXCHANGE_HOST, offer_verifier, signed_offer, verified_offer
 
 from fora_sdk import RefusalError
 from fora_sdk.client import CallError
-from fora_sdk.core import Mode, OfferKeyResolver, RejectedOffer, VerifiedOffer
+from fora_sdk.core import OfferKeyResolver, StaticOfferKeyResolver, VerifiedOffer, Verifier
 from fora_sdk.wire import ProtocolVersion
 
 if TYPE_CHECKING:
@@ -45,22 +44,13 @@ class _ChangingResolver(OfferKeyResolver):
 
 
 def _mint(how: str, offer: dict[str, Any], public: bytes) -> VerifiedOffer:
-    if how == "Verifier.sort strict":
+    if how == "Verifier.sort":
         return verified_offer(offer, public)
-    if how == "Verifier.sort off":
-        return verified_offer(offer, mode=Mode.OFF)
-    if how == "RejectedOffer.unsafe":
-        return RejectedOffer(offer=offer, reason="caller's choice").unsafe()
-    assert how == "Verifier.sort strict, changed during the check", how
+    assert how == "Verifier.sort, changed during the check", how
     return verified_offer(offer, resolver=_ChangingResolver(public, offer))
 
 
-_MINTS = [
-    "Verifier.sort strict",
-    "Verifier.sort off",
-    "RejectedOffer.unsafe",
-    "Verifier.sort strict, changed during the check",
-]
+_MINTS = ["Verifier.sort", "Verifier.sort, changed during the check"]
 
 
 @pytest.mark.parametrize("how", _MINTS)
@@ -82,8 +72,8 @@ def test_a_verified_offer_is_not_changed_through_the_offers_it_was_minted_from_o
 
 
 def test_a_verified_offer_cannot_be_built_around_the_guard() -> None:
-    source, _public = signed_offer()
-    verified = RejectedOffer(offer=source, reason="caller's choice").unsafe()
+    source, public = signed_offer()
+    verified = verified_offer(source, public)
 
     with pytest.raises(TypeError, match="minted only by"):
         dataclasses.replace(verified, offer={"offer_id": "forged"})
@@ -104,3 +94,22 @@ def test_an_item_that_is_not_a_minted_verified_offer_is_refused_before_sending(
     assert caught.value.cause.reason == "no_offer"
     assert "is not a VerifiedOffer the core minted" in str(caught.value.cause)
     assert peer.requests == []
+
+
+def test_a_rejected_offer_cannot_be_made_executable() -> None:
+    # The way back from a rejection is a key resolver that knows the Exchange, or
+    # discarding the offer: the rejected offer carries no escape of its own.
+    offer, _public = signed_offer()
+    result = offer_verifier().sort([offer])
+
+    assert [r.reason for r in result.rejected] == [
+        f"no offer-signing key for exchange {EXCHANGE_HOST!r}"
+    ]
+    assert result.verified == []
+    assert not hasattr(result.rejected[0], "unsafe")
+
+
+def test_a_verifier_takes_no_mode() -> None:
+    arguments: dict[str, Any] = {"mode": "off", "resolver": StaticOfferKeyResolver(), "now": int}
+    with pytest.raises(TypeError, match="mode"):
+        Verifier(**arguments)
