@@ -197,8 +197,14 @@ describe("signDirectoryResponse reproduces the Go oracle", () => {
 
 	test("refuses no authority, no signer, or a window that is not positive", async ({ keys }) => {
 		const signer = await signerOf(keys, "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
-		await expect(signDirectoryResponse("", utf8Bytes("{}"), [signer], { created: 1, expires: 2 })).rejects.toThrow(/authority/);
-		await expect(signDirectoryResponse("a.example", utf8Bytes("{}"), [], { created: 1, expires: 2 })).rejects.toThrow(/signer/);
-		await expect(signDirectoryResponse("a.example", utf8Bytes("{}"), [signer], { created: 2, expires: 2 })).rejects.toThrow(/window/);
+		await expect(signDirectoryResponse("", utf8Bytes("{}"), [signer], { created: 1, expires: 2 })).rejects.toThrow(
+			/authority/,
+		);
+		await expect(signDirectoryResponse("a.example", utf8Bytes("{}"), [], { created: 1, expires: 2 })).rejects.toThrow(
+			/signer/,
+		);
+		await expect(
+			signDirectoryResponse("a.example", utf8Bytes("{}"), [signer], { created: 2, expires: 2 }),
+		).rejects.toThrow(/window/);
 	});
 });

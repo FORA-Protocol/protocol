@@ -1,7 +1,11 @@
 // The keys and documents the resolver suites serve.
 
 import { WBAFileSchema } from "../../../../gen/ts/wire/schemas.ts";
-import { type DirectoryResponseSigner, type DirectoryResponseWindow, signDirectoryResponse } from "../../core/directory-response.ts";
+import {
+	type DirectoryResponseSigner,
+	type DirectoryResponseWindow,
+	signDirectoryResponse,
+} from "../../core/directory-response.ts";
 import { MANIFEST_MEDIA_TYPE, WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH } from "../../resolvers/documents.ts";
 import { encodeBase64Url } from "../../src/base64url.ts";
 import { refusalReason } from "../../src/refusal.ts";
