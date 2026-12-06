@@ -88,16 +88,6 @@ func (b *brokerEcho) hitCount() int {
 // handler. Specifically:
 //   - len(sigs) == 1 (single-sig request)
 //   - sigs[0].KeyID matches the signing key's ID
-//
-// RED reason (assertion): verifyMiddleware (connectserver/verify.go) calls
-// cfg.verify(r, body) which returns only an error, never the []VerifiedRequest
-// slice needed for r.WithContext(helpers.NewMultisigContext(...)). On HEAD,
-// helpers.AllSignaturesFromContext inside the handler returns nil, so
-// len(captured) == 0 and the assertion fails.
-//
-// After Gap 3 fix: cfg.verify returns ([]VerifiedRequest, error); verifyMiddleware
-// calls r.WithContext(helpers.NewMultisigContext(r.Context(), sigs)); the handler
-// sees a non-nil slice; the test PASSES.
 func TestServerVerify_ContextPopulated(t *testing.T) {
 	t.Parallel()
 

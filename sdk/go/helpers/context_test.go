@@ -6,6 +6,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/verifiedctx"
 )
 
 // The pure context slot and its accessors over verified signatures. L1 has no
@@ -32,7 +33,7 @@ func TestAllSignaturesFromContext_NilContext(t *testing.T) {
 
 func TestAllSignaturesFromContext_SingleSignature(t *testing.T) {
 	v := ctxVerified(t, "key1", "sig1")
-	ctx := helpers.NewMultisigContext(context.Background(), []helpers.VerifiedRequest{v})
+	ctx := verifiedctx.With(context.Background(), []helpers.VerifiedRequest{v})
 	sigs := helpers.AllSignaturesFromContext(ctx)
 	if len(sigs) != 1 {
 		t.Fatalf("AllSignaturesFromContext returned %d sigs, want 1", len(sigs))
@@ -45,7 +46,7 @@ func TestAllSignaturesFromContext_SingleSignature(t *testing.T) {
 func TestAllSignaturesFromContext_MultipleSignatures(t *testing.T) {
 	v1 := ctxVerified(t, "key1", "sig1")
 	v2 := ctxVerified(t, "key2", "sig2")
-	ctx := helpers.NewMultisigContext(context.Background(), []helpers.VerifiedRequest{v1, v2})
+	ctx := verifiedctx.With(context.Background(), []helpers.VerifiedRequest{v1, v2})
 	sigs := helpers.AllSignaturesFromContext(ctx)
 	if len(sigs) != 2 {
 		t.Fatalf("AllSignaturesFromContext returned %d sigs, want 2", len(sigs))
@@ -55,25 +56,11 @@ func TestAllSignaturesFromContext_MultipleSignatures(t *testing.T) {
 	}
 }
 
-func TestFromContext_BackwardCompatWithMultisig(t *testing.T) {
+func TestFromContext_FirstSignature(t *testing.T) {
 	v := ctxVerified(t, "key1", "sig1")
-	ctx := helpers.NewMultisigContext(context.Background(), []helpers.VerifiedRequest{v})
+	ctx := verifiedctx.With(context.Background(), []helpers.VerifiedRequest{v})
 	sig := helpers.FromContext(ctx)
 	if sig == nil || sig.KeyID != "key1" {
 		t.Fatalf("FromContext = %+v, want first signature key1", sig)
-	}
-}
-
-func TestFromContext_BackwardCompatWithSingleSlot(t *testing.T) {
-	v := ctxVerified(t, "key1", "sig1")
-	ctx := helpers.NewContext(context.Background(), &v)
-	sig := helpers.FromContext(ctx)
-	if sig == nil || sig.KeyID != "key1" {
-		t.Fatalf("FromContext = %+v, want key1", sig)
-	}
-	// AllSignaturesFromContext falls back to the single slot.
-	all := helpers.AllSignaturesFromContext(ctx)
-	if len(all) != 1 || all[0].KeyID != "key1" {
-		t.Fatalf("AllSignaturesFromContext fallback = %+v, want [key1]", all)
 	}
 }

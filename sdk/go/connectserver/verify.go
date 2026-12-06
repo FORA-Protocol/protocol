@@ -12,6 +12,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/httpbody"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/verifiedctx"
 )
 
 // ErrReplayed is the verify-face sentinel for a nonce the injected ReplayStore
@@ -48,7 +49,7 @@ func verifyMiddleware(cfg serverConfig, next http.Handler) http.Handler {
 		}
 		// Expose the proven signatures to the handler: downstream authz reads
 		// them via helpers.FromContext / helpers.AllSignaturesFromContext.
-		next.ServeHTTP(w, r.WithContext(helpers.NewMultisigContext(r.Context(), sigs)))
+		next.ServeHTTP(w, r.WithContext(verifiedctx.With(r.Context(), sigs)))
 	})
 }
 
