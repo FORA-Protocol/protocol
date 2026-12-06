@@ -203,6 +203,27 @@ export function capturingSend(): { send: OutboundSend<{ status: number }>; calls
  * constant, never written as a literal. */
 export const SIGNATURE_AGENT_EMITTED = SignatureAgentHeader.toLowerCase();
 
+/** The nonce parameter of a Signature-Input, its value in group 1. */
+export const NONCE_PARAM = /;nonce="([^"]*)"/;
+
+/** The nonce a Signature-Input carries, or undefined when it carries none. */
+export function nonceOf(signatureInput: string | undefined): string | undefined {
+	return NONCE_PARAM.exec(signatureInput ?? "")?.[1];
+}
+
+/** The Signature-Input with its nonce parameter removed, for a comparison that ignores the
+ * one member of a signature that is fresh on every signing. */
+export function withoutNonce<T extends string | undefined>(signatureInput: T): T {
+	return signatureInput?.replace(NONCE_PARAM, "") as T;
+}
+
+/** The nonce a Signature-Input carries; the test fails when it carries none. */
+export function requireNonce(signatureInput: string): string {
+	const nonce = nonceOf(signatureInput);
+	if (nonce === undefined) throw new Error(`no nonce in ${signatureInput}`);
+	return nonce;
+}
+
 /** A signed-URL key resolver that records every kid it was asked for, then returns what
  * `answer` returns for it, or rejects with what `answer` throws. */
 export function recordingKeyResolver(answer: (kid: string | undefined) => Uint8Array<ArrayBuffer> | undefined): {

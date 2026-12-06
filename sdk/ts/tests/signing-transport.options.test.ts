@@ -14,7 +14,7 @@ import { WebBotAuthError } from "../core/wba.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
 import { EXCHANGE_URL, rejection } from "./harness/client.ts";
 import { b64urlToBytes, bytesEqual } from "./harness/keys.ts";
-import { type Captured, capturingSend, SIGNATURE_AGENT_EMITTED } from "./harness/requests.ts";
+import { type Captured, capturingSend, nonceOf, SIGNATURE_AGENT_EMITTED } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
 
 // The option-behavior legs pin plumbing (window/append/predicate/directory), not
@@ -65,7 +65,7 @@ describe("createSigningTransport window and nonce", () => {
 		const signing = createSigningTransport(send, agent.signing);
 		await signing(URL_, { method: "POST", headers: {}, body: BODY });
 		const input = (calls[0] as Captured).init.headers?.["signature-input"] ?? "";
-		const nonce = /;nonce="([^"]*)"/.exec(input)?.[1] ?? "";
+		const nonce = nonceOf(input) ?? "";
 		expect(nonce).toHaveLength(86);
 		expect(b64urlToBytes(nonce)).toHaveLength(64);
 	});

@@ -12,6 +12,7 @@ import { ProtocolVersion } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
 import { clientAnswering } from "./harness/clients.ts";
 import { verbAnswer } from "./harness/discovery.ts";
+import { nonceOf } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
 
 describe("execute", () => {
@@ -155,7 +156,7 @@ describe("fetch", () => {
 		// The proof is a Web Bot Auth signature: it names the agent's directory, carries a
 		// 64-byte nonce, and verifies for the agent the URL is bound to.
 		expect(proof.get("signature-agent")).toBe(`sig1="${agent.directoryUrl}"`);
-		expect(/;nonce="([^"]*)"/.exec(proof.get("signature-input") ?? "")?.[1]).toHaveLength(86);
+		expect(nonceOf(proof.get("signature-input") ?? "")).toHaveLength(86);
 		const verdict = await verifyAgentBinding({
 			url: req.url,
 			method: "GET",
