@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/endpointrule"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/lrucache"
 )
@@ -222,10 +223,7 @@ func NewWellKnownEndpointResolver(opts WellKnownOptions) *WellKnownEndpointResol
 	if ttl <= 0 {
 		ttl = 5 * time.Minute
 	}
-	now := opts.Now
-	if now == nil {
-		now = time.Now
-	}
+	now := clock.Or(opts.Now)
 	return &WellKnownEndpointResolver{
 		http:  client,
 		ttl:   ttl,

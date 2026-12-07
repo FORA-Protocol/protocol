@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/lrucache"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
@@ -88,10 +89,7 @@ func NewCachedOfferKeyResolver(cfg CachedOfferKeyResolverConfig) *CachedOfferKey
 	if ttl <= 0 || ttl > defaultOfferKeyTTL {
 		ttl = defaultOfferKeyTTL
 	}
-	now := cfg.Now
-	if now == nil {
-		now = time.Now
-	}
+	now := clock.Or(cfg.Now)
 	logger := cfg.Logger
 	if logger == nil {
 		logger = slog.Default()

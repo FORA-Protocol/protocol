@@ -4,9 +4,10 @@ import (
 	"crypto/ed25519"
 	"fmt"
 	"math"
-	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 )
 
 // The walks of a delegation chain, which VerifyDelegation runs in order: decode the
@@ -108,11 +109,8 @@ func verifyChainLink(tok, parent *delegationToken, n int) error {
 // parent, then audience, and returns the earliest exp of the chain. The clock is
 // read once so every token is judged against the same instant.
 func checkChainValidity(chain []*delegationToken, in DelegationInput) (float64, error) {
-	clock := in.Now
-	if clock.IsZero() {
-		clock = time.Now()
-	}
-	now := float64(clock.Unix()) + float64(clock.Nanosecond())/1e9
+	instant := clock.At(in.Now)
+	now := float64(instant.Unix()) + float64(instant.Nanosecond())/1e9
 	leeway := DelegationClockLeeway.Seconds()
 	want := normalizeDomain(in.Audience)
 	earliest := math.Inf(1)

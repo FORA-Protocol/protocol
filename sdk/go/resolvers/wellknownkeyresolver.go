@@ -15,6 +15,7 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/urlref"
 )
@@ -83,10 +84,7 @@ func NewWellKnownKeyResolver(url string, opts WellKnownOptions) *WellKnownKeyRes
 	if ttl <= 0 {
 		ttl = 5 * time.Minute
 	}
-	now := opts.Now
-	if now == nil {
-		now = time.Now
-	}
+	now := clock.Or(opts.Now)
 	return &WellKnownKeyResolver{
 		url:   url,
 		http:  client,

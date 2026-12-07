@@ -9,6 +9,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 )
 
 // ErrOfferExpired signals an offer whose expires_at is in the past. Verification
@@ -76,10 +77,7 @@ type Verifier struct {
 // unexported fields are not composite-literal-constructible across packages, so
 // this constructor is the sole way to build one outside package core.
 func NewVerifier(resolver helpers.KeyResolver, now func() time.Time) Verifier {
-	if now == nil {
-		now = time.Now
-	}
-	return Verifier{resolver: resolver, now: now}
+	return Verifier{resolver: resolver, now: clock.Or(now)}
 }
 
 // Sort splits offers into verified and rejected. Each offer is

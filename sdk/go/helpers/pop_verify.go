@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 )
 
 // The VERIFY face of the agent-binding proof of possession, the one a delivery
@@ -206,7 +208,7 @@ func coversPoPProfile(covered []CoveredComponent) bool {
 }
 
 func popFreshness(p sigParams, opts PoPVerifyOptions) PoPFailure {
-	now := clockOr(opts.Now).Unix()
+	now := clock.At(opts.Now).Unix()
 	skew := tighten(opts.MaxFutureSkew, maxFutureSkew)
 	switch {
 	case p.Created == 0:

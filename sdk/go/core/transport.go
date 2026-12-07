@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/httpbody"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/nonce"
 )
@@ -195,11 +196,7 @@ func NewSigningTransport(signer helpers.Signer, base http.RoundTripper, opts ...
 		opt(t)
 	}
 	if t.window == nil {
-		now := t.now
-		if now == nil {
-			now = time.Now
-		}
-		t.window = defaultWindow(now)
+		t.window = defaultWindow(clock.Or(t.now))
 	}
 	return t
 }

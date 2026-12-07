@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/keylen"
 )
 
@@ -260,7 +261,7 @@ func VerifyURLEd25519(rawURL string, pub ed25519.PublicKey, now time.Time) (Veri
 
 	expUnix := int64(expDigits)
 	expiry := time.Unix(expUnix, 0)
-	now = clockOr(now)
+	now = clock.At(now)
 	if !now.Before(expiry) {
 		return VerifiedURL{}, refusedFor(URLExpired, fmt.Errorf("%w: exp=%d now=%d", ErrURLExpired, expUnix, now.Unix()))
 	}

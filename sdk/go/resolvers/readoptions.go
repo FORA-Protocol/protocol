@@ -4,6 +4,8 @@ import (
 	"crypto/x509"
 	"net/http"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 )
 
 // ReadOptions configures a document reader. The zero value reads over https
@@ -35,8 +37,5 @@ func (o ReadOptions) client() *http.Client {
 }
 
 func (o ReadOptions) now() time.Time {
-	if !o.Now.IsZero() {
-		return o.Now
-	}
-	return time.Now()
+	return clock.At(o.Now)
 }

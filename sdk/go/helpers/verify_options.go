@@ -44,15 +44,6 @@ type VerifyOptions struct {
 	MaxSignatureAge time.Duration
 }
 
-// clockOr is now, or the wall clock when now is the zero value: a verifier never
-// skips freshness for want of a clock.
-func clockOr(now time.Time) time.Time {
-	if now.IsZero() {
-		return time.Now()
-	}
-	return now
-}
-
 // tighten is value when it lies in (0, ceiling], and ceiling otherwise.
 func tighten[N ~int | ~int64](value, ceiling N) N {
 	if value <= 0 || value > ceiling {

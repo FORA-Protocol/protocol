@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 )
 
 // Pure RFC 9421 request verification: given the request, its exact body bytes,
@@ -147,7 +149,7 @@ func (c signatureCheck) checkParameters() error {
 // member, which it returns, the entitlement header, the created/expires window and
 // the content digest.
 func (c signatureCheck) checkRequest() (string, error) {
-	now := clockOr(c.opts.Now)
+	now := clock.At(c.opts.Now)
 	directory, err := signatureDirectory(c.req.Header, c.params, c.sigCount)
 	if err != nil {
 		return "", err
