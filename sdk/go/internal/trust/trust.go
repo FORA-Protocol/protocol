@@ -15,6 +15,8 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/pooled"
 )
 
 // ErrEmptyPool is the error of every request on a leg whose trust parameter is a pool
@@ -100,17 +102,12 @@ func Harden(cfg *tls.Config) *tls.Config {
 }
 
 // fresh is the SDK's own base transport: the dial, connection-pool and timeout
-// values net/http gives http.DefaultTransport, written out here so that they are
-// read from no global. Proxy is left nil.
+// values net/http gives http.DefaultTransport, none read from a global: the pool and
+// timeout values are pooled.Transport's, which leaves Proxy nil.
 func fresh(pool *x509.CertPool) *http.Transport {
 	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
-	return &http.Transport{
-		DialContext:           dialer.DialContext,
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          100,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ExpectContinueTimeout: 1 * time.Second,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool},
-	}
+	t := pooled.Transport()
+	t.DialContext = dialer.DialContext
+	t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
+	return t
 }
