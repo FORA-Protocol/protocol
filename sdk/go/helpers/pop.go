@@ -211,7 +211,7 @@ func SignAgentBinding(
 		AgentKey:       base64.RawURLEncoding.EncodeToString(pub),
 		SignatureAgent: signatureAgentMember(popLabel, agent),
 		SignatureInput: popLabel + "=" + params,
-		Signature:      popLabel + "=:" + base64.StdEncoding.EncodeToString(raw) + ":",
+		Signature:      signatureValueMember(popLabel, raw),
 	}, nil
 }
 
@@ -284,14 +284,14 @@ func validateProofRequest(opts PoPOptions) (string, error) {
 	if opts.Expires <= 0 {
 		return "", ErrMissingExpires
 	}
-	if life := opts.Expires - opts.Created; life <= 0 || life > int64(MaxSignatureLifetime.Seconds()) {
+	if !signableLifetime(opts.Created, opts.Expires) {
 		return "", fmt.Errorf("%w: created=%d expires=%d", ErrSignatureLifetime, opts.Created, opts.Expires)
 	}
 	agent, err := checkSignatureAgent(opts.SignatureAgent)
 	if err != nil {
 		return "", err
 	}
-	if !validNonce(opts.Nonce) {
+	if !isBase64URL(opts.Nonce) {
 		return "", ErrInvalidNonce
 	}
 	return agent, nil

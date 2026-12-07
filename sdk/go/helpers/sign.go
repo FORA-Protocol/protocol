@@ -220,6 +220,13 @@ func addSignatureAgentMember(h http.Header, member string) {
 	h.Set(SignatureAgentHeader, member)
 }
 
+// signableLifetime reports whether a signer may stamp the window from created to
+// expires: it is positive and at most MaxSignatureLifetime.
+func signableLifetime(created, expires int64) bool {
+	life := expires - created
+	return life > 0 && life <= int64(MaxSignatureLifetime.Seconds())
+}
+
 // checkSignOptions refuses what no conformant signature can carry: a missing
 // Signature-Agent or one that names no key directory, an unusable label, or a
 // window that is not positive or longer than MaxSignatureLifetime. It returns the
@@ -233,8 +240,7 @@ func checkSignOptions(opts SignOptions, label string) (SignOptions, error) {
 	if !validLabel(label) {
 		return opts, fmt.Errorf("%w: %q", ErrSignatureLabel, label)
 	}
-	if life := opts.Expires - opts.Created; opts.Created <= 0 || life <= 0 ||
-		life > int64(MaxSignatureLifetime.Seconds()) {
+	if opts.Created <= 0 || !signableLifetime(opts.Created, opts.Expires) {
 		return opts, fmt.Errorf("%w: created=%d expires=%d", ErrSignatureLifetime, opts.Created, opts.Expires)
 	}
 	opts.SignatureAgent = agent
@@ -296,21 +302,11 @@ const (
 // a nonce that one SDK accepts is written as the same bytes by all three.
 var ErrInvalidNonce = errors.New("helpers: nonce must use only base64url characters")
 
-// validNonce reports whether n is empty or uses only base64url characters.
-func validNonce(n string) bool {
-	for _, c := range n {
-		if (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' && c != '_' {
-			return false
-		}
-	}
-	return true
-}
-
 // signWithParams builds the signature base for params, signs it via signer, and
 // writes the Signature-Input / Signature headers per mode. Shared by SignRequest
 // and AppendSignature so base construction and header emission live in one place.
 func signWithParams(ctx context.Context, req *http.Request, params sigParams, signer Signer, mode sigWriteMode) error {
-	if !validNonce(params.Nonce) {
+	if !isBase64URL(params.Nonce) {
 		return ErrInvalidNonce
 	}
 	base, err := buildSignatureBase(req, params)
@@ -322,7 +318,7 @@ func signWithParams(ctx context.Context, req *http.Request, params sigParams, si
 		return fmt.Errorf("helpers: signer.Sign: %w", err)
 	}
 	input := params.Label + "=" + signatureInputInner(params)
-	value := fmt.Sprintf("%s=:%s:", params.Label, base64.StdEncoding.EncodeToString(sig))
+	value := signatureValueMember(params.Label, sig)
 	if mode == sigWriteAppend {
 		if existing := joinedHeader(req.Header, "Signature-Input"); existing != "" {
 			input = existing + ", " + input
@@ -334,6 +330,12 @@ func signWithParams(ctx context.Context, req *http.Request, params sigParams, si
 	req.Header.Set("Signature-Input", input)
 	req.Header.Set("Signature", value)
 	return nil
+}
+
+// signatureValueMember is the Signature dictionary member of label: its signature as
+// an RFC 8941 Byte Sequence.
+func signatureValueMember(label string, sig []byte) string {
+	return label + "=:" + base64.StdEncoding.EncodeToString(sig) + ":"
 }
 
 // joinedHeader is every field line under name joined with ", " and trimmed, the

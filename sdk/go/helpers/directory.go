@@ -3,7 +3,6 @@ package helpers
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -105,7 +104,7 @@ func SignDirectoryResponse(
 			return DirectoryResponseSignature{}, fmt.Errorf("helpers: sign directory response: %w", err)
 		}
 		inputs = append(inputs, params.Label+"="+inner)
-		sigs = append(sigs, params.Label+"=:"+base64.StdEncoding.EncodeToString(raw)+":")
+		sigs = append(sigs, signatureValueMember(params.Label, raw))
 	}
 	return DirectoryResponseSignature{
 		ContentDigest:  digest,
