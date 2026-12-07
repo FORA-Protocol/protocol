@@ -242,7 +242,9 @@ function unwrapped(schema: z.ZodTypeAny): z.ZodTypeAny {
 /** Which kind of Zod 3 effect a schema carries. Only reached when `innerType` is present,
  * which in Zod 3 is ZodEffects and nothing else. */
 function effectType(s: z.ZodTypeAny): string {
-	return (s as { _def: { effect: { type: string } } })._def.effect.type;
+	// Zod 4 types `_def` with no effect member, so it is read as unknown first.
+	const { _def } = s as { _def: unknown };
+	return (_def as { effect: { type: string } }).effect.type;
 }
 
 /**
