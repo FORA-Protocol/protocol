@@ -5,7 +5,7 @@
 // parity tests consume: each case is a proto-JSON instance with the verdict Go
 // protovalidate — the requirement's only executable form — assigns it. This test
 // re-validates every committed case so the corpus can never silently drift from
-// what Go actually does; the drift gate (scripts/ci-local.sh) keeps the file
+// what Go actually does; the drift gate (make proto) keeps the file
 // itself in sync with `go run ./conformance/corpusgen`.
 package conformance
 

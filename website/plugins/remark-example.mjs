@@ -12,7 +12,7 @@
 //
 // Now there is one copy per language, in a file an existing gate already builds:
 //
-//   sdk/go/examples/agent/agent.go  -> `go build ./...`, step 5 of scripts/ci-local.sh
+//   sdk/go/examples/agent/agent.go  -> `go build ./...`, run by make proto
 //   sdk/ts/examples/agent.ts        -> `tsc -p tsconfig.json --strict --noEmit`
 //   sdk/python/README.md            -> sdk/python/tests/test_readme_agent_example.py,
 //                                      which extracts the block and RUNS it

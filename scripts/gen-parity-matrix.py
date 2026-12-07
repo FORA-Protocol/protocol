@@ -23,7 +23,7 @@ rather than duplicating it.
 
 Regenerate:  python3 scripts/gen-parity-matrix.py         (writes docs/sdk-parity-matrix.md)
 Check drift: python3 scripts/gen-parity-matrix.py --check (nonzero exit if stale)
-Drift-gated in scripts/ci-local.sh, mirroring the gen/ and sdk-types drift gates.
+Drift-gated in `make proto`, mirroring the gen/ and sdk-types drift gates.
 """
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ def _render_header(n_mapped: int, n_diverged: int, n_exclusions: int, n_corpora:
     w("       • Vector replay  — the corpora sdk/parity/corpora.json lists (enforced by")
     w("                          gate-corpus-contract.sh)")
     w("     Regenerate:  python3 scripts/gen-parity-matrix.py")
-    w("     Drift-gated in scripts/ci-local.sh. Narrative/rationale: docs/design-history.md. -->")
+    w("     Drift-gated by make proto. Narrative/rationale: docs/design-history.md. -->")
     w("")
     w(
         "Go is the oracle "

@@ -59,7 +59,7 @@ jobs:
       - name: npm gate tools (scripts/gates/node-tools.sh install)
         run: scripts/gates/node-tools.sh install
 
-      - name: quality gates (scripts/gates/run.sh)
+      - name: make gates
         # A push's earlier commit reaches the script through the environment, never
         # through the script text: GitHub substitutes an expression into `run:` before
         # bash parses it. The base is assigned on a line of its own, so a refusal from
@@ -69,4 +69,4 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           base=$(scripts/gates/ci-base-ref.sh)
-          scripts/gates/run.sh --base-ref "$base"
+          make gates BASE_REF="$base"

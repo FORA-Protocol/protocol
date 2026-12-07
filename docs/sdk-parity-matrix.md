@@ -8,7 +8,7 @@
        • Vector replay  — the corpora sdk/parity/corpora.json lists (enforced by
                           gate-corpus-contract.sh)
      Regenerate:  python3 scripts/gen-parity-matrix.py
-     Drift-gated in scripts/ci-local.sh. Narrative/rationale: docs/design-history.md. -->
+     Drift-gated by make proto. Narrative/rationale: docs/design-history.md. -->
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 

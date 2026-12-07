@@ -28,7 +28,7 @@ replays see as nothing dialled.
 Four checks enforce rule 7:
 
 - each emitter's comparison;
-- the corpusgen drift step in `scripts/ci-local.sh`, for the corpora under
+- the corpusgen drift step of `make proto`, for the corpora under
   `conformance/corpus`;
 - forbidigo in the Go lint gate (`.golangci.yml`);
 - `scripts/check-tree-unchanged.sh`, which runs around the Go tests.
@@ -174,7 +174,7 @@ its own conventions:
      entries in `.golangci.yml` name, also under a renamed import or as a function
      value. It checks every test under `sdk/go` and every Go file of `vectorio`.
      Review catches a switch read in other files, or of another shape.
-   - `scripts/ci-local.sh` runs the Go tests through
+   - `make proto` and `make sdk` run the tests through
      `scripts/check-tree-unchanged.sh`. That script fails when the tests leave a
      file that git does not ignore changed, created, or removed. So a test that
      leaves a committed corpus changed fails, whatever it writes through. The

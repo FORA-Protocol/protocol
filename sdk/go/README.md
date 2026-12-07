@@ -456,7 +456,7 @@ bytes with `core.NewSigningTransport` over its own HTTP client and decodes the a
   the service-internal implementations it replaces (reference-implementation ADR-020 §8).
 - **Cross-field CEL is pinned** to `conformance/corpus/crossfield.json`, generated
   by the same protovalidate oracle the rest of the conformance suite uses.
-- Covered by the repo gate: `go build/vet/test ./...` via `scripts/ci-local.sh`.
+- Covered by the repo gate: `go build/vet/test ./...` via `make proto`.
 - **The host rule does not depend on how the consumer is configured.** `net/url`'s
   host-colon strictness is the `urlstrictcolons` GODEBUG, and a GODEBUG is the
   consumer's to set: under `urlstrictcolons=0` — from the environment or a

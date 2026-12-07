@@ -32,9 +32,10 @@ Read the rules for the job your change does. Most changes touch more than one.
 
 ## Gates
 
-Run `scripts/ci-local.sh` before you push. It runs everything continuous
-integration (CI) runs. Pass `--base-ref REF` when the base of your pull request
-is not `origin/main`.
+Run `make ci` before you push. The root `Makefile` holds every check that
+continuous integration (CI) runs, and each workflow sets up its tools and calls a
+target of it. Add a check to a target, never to a workflow. Pass `BASE_REF=REF`
+when the base of your pull request is not `origin/main`.
 
 The quality gates live in `scripts/gates/`. Each gate is one file named
 `scripts/gates/gate-<name>.sh`, so `ls scripts/gates/gate-*.sh` lists them, and
@@ -185,9 +186,7 @@ comment that gives the reason, and say why in the pull request. "The tool is
 noisy" is not a reason. Exclusion lists only shrink.
 
 A gate whose tool is missing fails and prints the install command. It is never
-skipped. The one place the gates do not run is the proto-ci workflow. That
-workflow sets `FORA_CI_SKIP_GATES=1` for `scripts/ci-local.sh` only because the
-gates workflow runs the same gates on the same commit.
+skipped.
 
 ## Make the wrong way not exist
 
@@ -385,7 +384,7 @@ it does to a comment.
   reports under `sdk/ts/api` are committed. After a change to the SDK's API or
   its doc comments, run `python3 scripts/gates/api_diff.py ts --update` to
   rewrite them. Until a release carries the reports, the TypeScript gate needs
-  `--base-ref`, which `scripts/ci-local.sh` passes. The gate compares with the
+  `--base-ref`, which `make gates` passes. The gate compares with the
   reports where the change left that ref. When the commit is already on that
   ref, as in a release's run, the gate compares with the first reports committed
   there.
@@ -482,8 +481,8 @@ short:
   build tag, or list of fixtures tells them apart.
   `scripts/peer-suites.sh <language>` runs the whole suite of `sdk/go/...`,
   `sdk/python/tests`, or `sdk/ts` in the container. So no test that sends a
-  request runs on the host, none is skipped, and `scripts/ci-local.sh` leaves
-  those suites out of its host runs. A fixture that needs the peer network fails
+  request runs on the host, none is skipped, and `make proto` leaves those
+  suites out of its host run. A fixture that needs the peer network fails
   outside it with one sentence, written the same in each harness: `a test that
   sends a request runs only on the peer network; run scripts/peer-suites.sh
   <language>`. `sdk/parity/peer-network.json` holds the hosts of the peer

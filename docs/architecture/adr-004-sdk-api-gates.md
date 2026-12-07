@@ -17,7 +17,7 @@ that way.
 
 1. Each SDK has an API gate, `scripts/gates/gate-api-<sdk>.sh`, which runs like
    every other gate: through `scripts/gates/ratchet.py`, against a shrink-only
-   baseline, from `scripts/gates/run.sh`, `scripts/ci-local.sh` and
+   baseline, from `scripts/gates/run.sh`, `make gates` and
    `.github/workflows/gates.yml`. The Go and Python gates leave the comparison to
    their tool; the TypeScript gate compares the committed API reports itself,
    because no tool classifies a change of one (decision 3).

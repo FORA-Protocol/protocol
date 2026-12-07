@@ -93,7 +93,7 @@ duplicated blocks.
    the build and the inherited ones can only go down.
 6. A gate whose tool is missing fails; it is never skipped.
 7. `scripts/gates/run.sh` finds every `scripts/gates/gate-*.sh` and runs it.
-   `scripts/ci-local.sh` runs it locally and `.github/workflows/gates.yml` runs it
+   `make gates` runs it, locally and from `.github/workflows/gates.yml`
    in CI, for every pull request, every push to main, and every release. Each CI
    run compares the baselines with a base that a rerun cannot move. The base is
    a pull request's base side; the commit main pointed at before a push; or, for

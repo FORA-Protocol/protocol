@@ -51,7 +51,7 @@
 # only here, so no run outside the container sends one and none is skipped.
 #   go      the whole of ./sdk/go/..., one package at a time (-p 1), because Go reads the
 #           proxy variables once per process. A test that sends a request fails outside
-#           the container, so ci-local.sh runs the other packages of the module on the host.
+#           the container, so `make proto` runs the other packages of the module on the host.
 #   python  the whole of sdk/python/tests. Some of its tests need the repository's own tools
 #           (git for the scope reader, go for the API-surface oracle), so the run gives the
 #           container git (apt) and the pinned Go toolchain (copied from GO_IMAGE into a

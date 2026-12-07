@@ -11,7 +11,7 @@
 // website build with the page and region named, so a region cannot be removed while a
 // page still asks for it.
 //
-// This file is built by `go build ./...`, which is step 5 of scripts/ci-local.sh. That
+// This file is built by `go build ./...`, which `make proto` runs. That
 // is the whole point: the gate that compiles the SDK compiles its documentation too.
 package main
 

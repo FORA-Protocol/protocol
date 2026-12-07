@@ -57,7 +57,7 @@
 #     or the number of a permitted value, which proto-JSON parsers also accept.
 #
 # Run by scripts/gen-sdk-types.sh; byte-compared against the committed tree by the drift
-# gate (scripts/ci-local.sh, .github/workflows/sdk-types-ci.yml).
+# gate (make sdk-types).
 import json
 import re
 import sys

@@ -19,12 +19,14 @@ on:
       - 'website/**'
       - 'proto/**'
       - 'gen/descriptor.binpb'
+      - 'Makefile'
       - '.github/workflows/docs-ci.yml'
   pull_request:
     paths:
       - 'website/**'
       - 'proto/**'
       - 'gen/descriptor.binpb'
+      - 'Makefile'
       - '.github/workflows/docs-ci.yml'
 
   # Also callable from release.yml, so the tag release runs this gate on the
@@ -34,9 +36,6 @@ on:
 jobs:
   docs:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: website
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,20 +44,8 @@ jobs:
           cache: npm
           cache-dependency-path: website/package-lock.json
 
-      - name: npm ci
-        run: npm ci
-
-      - name: docs guards (remark-proto fail-path)
-        run: npm test
-
-      - name: build (remark guard + link validator)
-        run: npm run build
-
-      # The link validator above only sees links inside the site. This sees the
-      # other half: a URL that main served and this branch does not. Needs main
-      # fetched, which the shallow checkout above does not provide.
       - name: fetch main for the route comparison
         run: git fetch --depth=1 origin main
 
-      - name: route retirement gate
-        run: npm run routes:check
+      - name: make docs
+        run: make docs
