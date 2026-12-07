@@ -2,7 +2,6 @@ package helpers
 
 import (
 	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -274,9 +273,7 @@ func verifyContentDigest(h http.Header, body []byte, covered []CoveredComponent)
 	if raw == "" {
 		return ErrMissingContentDigest
 	}
-	sum := sha256.Sum256(body)
-	expected := "sha-256=:" + base64.StdEncoding.EncodeToString(sum[:]) + ":"
-	if strings.TrimSpace(raw) != expected {
+	if strings.TrimSpace(raw) != ContentDigest(body) {
 		return ErrDigestMismatch
 	}
 	return nil
