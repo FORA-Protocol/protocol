@@ -19,6 +19,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/httpbody"
 )
 
 // Strict decoding of an error answer.
@@ -100,13 +101,13 @@ func captureErrorBody(capture *envelopeCapture, resp *http.Response) {
 	if capture == nil || resp.StatusCode < http.StatusBadRequest || resp.Body == nil {
 		return
 	}
-	head, err := io.ReadAll(io.LimitReader(resp.Body, DefaultMaxRPCReadBytes+1))
+	head, over, err := httpbody.ReadMax(resp.Body, DefaultMaxRPCReadBytes)
 	var rest io.Reader = resp.Body
 	if err != nil {
 		rest = errReader{err: err}
 	}
 	resp.Body = replayBody{Reader: io.MultiReader(bytes.NewReader(head), rest), Closer: resp.Body}
-	if err != nil || len(head) > DefaultMaxRPCReadBytes {
+	if err != nil || over {
 		return
 	}
 	body, ok := decodedErrorBody(head, resp.Header.Get("Content-Encoding"))
@@ -126,8 +127,8 @@ func decodedErrorBody(body []byte, coding string) ([]byte, bool) {
 		if err != nil {
 			return nil, false
 		}
-		plain, err := io.ReadAll(io.LimitReader(zr, DefaultMaxRPCReadBytes+1))
-		if err != nil || len(plain) > DefaultMaxRPCReadBytes {
+		plain, over, err := httpbody.ReadMax(zr, DefaultMaxRPCReadBytes)
+		if err != nil || over {
 			return nil, false
 		}
 		return plain, true

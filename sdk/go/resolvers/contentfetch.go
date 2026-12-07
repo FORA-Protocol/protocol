@@ -15,6 +15,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/failure"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/httpbody"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 )
 
@@ -394,15 +395,15 @@ func redactTransportError(err error) error {
 
 // read consumes the body under the configured cap.
 //
-// It reads one byte past the cap so an oversized body is DETECTED rather than
-// silently truncated. Truncated content that looks whole is worse than a refusal:
-// the caller has paid for it and has no way to tell it is incomplete.
+// An oversized body is DETECTED rather than silently truncated (httpbody.ReadMax).
+// Truncated content that looks whole is worse than a refusal: the caller has paid for
+// it and has no way to tell it is incomplete.
 func (f *ContentFetcher) read(r io.Reader) ([]byte, error) {
-	body, err := io.ReadAll(io.LimitReader(r, f.maxBytes+1))
+	body, over, err := httpbody.ReadMax(r, f.maxBytes)
 	if err != nil {
 		return nil, &FetchError{Failure: FetchUnreachable, Op: "read content", Err: err}
 	}
-	if int64(len(body)) > f.maxBytes {
+	if over {
 		return nil, &FetchError{
 			Failure: FetchTooLarge, Op: "read content",
 			Err: fmt.Errorf("body exceeds the %d byte cap", f.maxBytes),
