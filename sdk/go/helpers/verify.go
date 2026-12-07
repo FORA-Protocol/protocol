@@ -64,13 +64,21 @@ func VerifyRequest(
 	if len(pub) != ed25519.PublicKeySize {
 		return nil, fmt.Errorf("helpers: public key length %d != %d", len(pub), ed25519.PublicKeySize)
 	}
+	return verifyFirstSignature(req, body, staticPub(pub), opts)
+}
+
+// verifyFirstSignature verifies the first signature req carries, under the key resolve
+// answers for it.
+func verifyFirstSignature(
+	req *http.Request, body []byte, resolve resolveFunc, opts VerifyOptions,
+) (*VerifiedRequest, error) {
 	allParams, sigMap, err := parseAllSignatures(req.Header)
 	if err != nil {
 		return nil, err
 	}
 	return verifySingleSignature(signatureCheck{
 		req: req, params: allParams[0], sigMap: sigMap, body: body,
-		resolve: staticPub(pub), opts: opts, sigCount: len(allParams),
+		resolve: resolve, opts: opts, sigCount: len(allParams),
 	})
 }
 

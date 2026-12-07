@@ -145,7 +145,7 @@ const (
 // It takes no case trick and no unusual client — two field lines is ordinary
 // HTTP. Joining removes the shadow: any second line makes the value non-empty.
 func entitlementValue(h http.Header) string {
-	return strings.TrimSpace(strings.Join(h.Values(entitlementHeader), ", "))
+	return joinedHeader(h, entitlementHeader)
 }
 
 // ContentDigest returns the RFC 9530 Content-Digest header value for body:
@@ -326,11 +326,20 @@ func authorityComponent(req *http.Request) string {
 // headerComponent is the value of a literal request header component. Values (not Get)
 // distinguishes an explicitly-set empty header (bound intentionally) from an absent one.
 func headerComponent(req *http.Request, c CoveredComponent) (string, error) {
-	values := req.Header.Values(http.CanonicalHeaderKey(c.Name))
-	if len(values) == 0 {
-		return "", fmt.Errorf("helpers: header %q missing from request", c.Name)
+	if _, err := componentLines(req, c); err != nil {
+		return "", err
 	}
-	return strings.TrimSpace(strings.Join(values, ", ")), nil
+	return joinedHeader(req.Header, c.Name), nil
+}
+
+// componentLines is the field lines of the header a covered component names, refusing
+// a request that carries none.
+func componentLines(req *http.Request, c CoveredComponent) ([]string, error) {
+	values := req.Header.Values(c.Name)
+	if len(values) == 0 {
+		return nil, fmt.Errorf("helpers: header %q missing from request", c.Name)
+	}
+	return values, nil
 }
 
 // memberValue resolves a header component carrying a "key" parameter to the
@@ -345,9 +354,9 @@ func memberValue(req *http.Request, c CoveredComponent) (string, error) {
 		return "", fmt.Errorf("%w: unsupported component parameters on %q", ErrMalformedSignatureInput, c.Name)
 	}
 	key := c.Params[0].Val
-	values := req.Header.Values(http.CanonicalHeaderKey(c.Name))
-	if len(values) == 0 {
-		return "", fmt.Errorf("helpers: header %q missing from request", c.Name)
+	values, err := componentLines(req, c)
+	if err != nil {
+		return "", err
 	}
 	dict, err := httpsfv.UnmarshalDictionary(values)
 	if err != nil {
