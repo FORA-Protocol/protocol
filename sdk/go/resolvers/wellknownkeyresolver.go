@@ -16,6 +16,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/urlref"
 )
 
 // WellKnownKeyResolver fetches a JWKS-shaped document from one fixed,
@@ -131,7 +132,7 @@ func (t originTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func authorityOf(u *url.URL) string {
 	port := u.Port()
 	if port == "" {
-		port = "443"
+		port = urlref.HTTPSPort
 	}
 	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/urlref"
 )
 
 // The audience check: does a request that arrived here actually name this
@@ -160,7 +162,8 @@ func CheckAudience(self string, claimed ...string) (AudienceVerdict, error) {
 //
 // This is the second place in the package that folds a default port; canonicalPort
 // is the other, and the two MUST keep agreeing that 443 written out and 443 left
-// off are one port. They are not merged deliberately: canonicalPort answers the
+// off are one port, so both read the port from urlref. The two functions are not
+// merged, deliberately: canonicalPort answers the
 // question scheme-relatively for values that may be full URLs, which is why it
 // takes a scheme at all, while both operands here are already regex-gated bare
 // domains that name no scheme. Reusing it would mean passing a scheme this path
@@ -183,7 +186,7 @@ func normalizeDomain(v string) string {
 	// A schemeless domain is read as https everywhere in this SDK, so 443 spelled
 	// out and 443 left implicit are the same port. Any other port is kept, 80
 	// included: folding it would be reading a scheme into a value that names none.
-	if port == "" || port == "443" {
+	if port == "" || port == urlref.HTTPSPort {
 		return host
 	}
 	return host + ":" + port

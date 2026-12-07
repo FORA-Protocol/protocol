@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/hostredact"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/urlref"
 )
 
 // Host and domain predicates: what a network party's value is allowed to be
@@ -57,11 +58,7 @@ func parseRef(ref string) (parsed *url.URL, hadScheme bool, err error) {
 	if strings.TrimSpace(ref) == "" {
 		return nil, false, invalidHost(fmt.Errorf("%w: empty reference", ErrInvalidHost))
 	}
-	toParse := ref
-	hadScheme = strings.Contains(ref, "://")
-	if !hadScheme {
-		toParse = "https://" + ref
-	}
+	toParse, hadScheme := urlref.AssumeHTTPS(ref)
 	parsed, err = url.Parse(toParse)
 	if err != nil {
 		// url.Parse wraps its cause in a *url.Error carrying the reference it was
@@ -69,10 +66,7 @@ func parseRef(ref string) (parsed *url.URL, hadScheme bool, err error) {
 		// is redacted. Only the cause is kept: unlike the transport errors the
 		// resolvers tier rebuilds, where the URL is the sole place the value
 		// appears, here it is already named a few characters to the left.
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
+		err = urlref.Cause(err)
 		return nil, false, invalidHost(fmt.Errorf("%w: %q: %w", ErrInvalidHost, hostredact.Userinfo(ref), err))
 	}
 	if parsed.Host == "" {
@@ -262,17 +256,11 @@ func HostAnchored(anchor, candidate string) (bool, error) {
 			canonicalPort(candidateScheme, candidateURL.Port()), nil
 }
 
-// defaultPorts is the port a scheme reaches when none is written.
-var defaultPorts = map[string]string{"http": "80", "https": "443"}
-
 // canonicalPort renders "the same port" as one string, so a port written out in
 // full and the same port left implicit compare equal. An unknown scheme has no
 // default to fold, so its port is kept verbatim.
 func canonicalPort(scheme, port string) string {
-	if port == "" {
-		return ""
-	}
-	if def, ok := defaultPorts[strings.ToLower(scheme)]; ok && port == def {
+	if urlref.DefaultPort(scheme, port) {
 		return ""
 	}
 	return port
