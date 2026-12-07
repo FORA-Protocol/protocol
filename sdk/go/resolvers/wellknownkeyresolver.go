@@ -15,7 +15,9 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/urlref"
 )
 
 // WellKnownKeyResolver fetches a JWKS-shaped document from one fixed,
@@ -72,6 +74,10 @@ type WellKnownOptions struct {
 	Allow func(id string) bool
 }
 
+// defaultWellKnownTTL is how long the two caching well-known resolvers reuse a fetched
+// document when WellKnownOptions.TTL is unset.
+const defaultWellKnownTTL = 5 * time.Minute
+
 // NewWellKnownKeyResolver returns a resolver that lazily fetches the JWKS at url.
 func NewWellKnownKeyResolver(url string, opts WellKnownOptions) *WellKnownKeyResolver {
 	client := opts.HTTP
@@ -80,12 +86,9 @@ func NewWellKnownKeyResolver(url string, opts WellKnownOptions) *WellKnownKeyRes
 	}
 	ttl := opts.TTL
 	if ttl <= 0 {
-		ttl = 5 * time.Minute
+		ttl = defaultWellKnownTTL
 	}
-	now := opts.Now
-	if now == nil {
-		now = time.Now
-	}
+	now := clock.Or(opts.Now)
 	return &WellKnownKeyResolver{
 		url:   url,
 		http:  client,
@@ -131,7 +134,7 @@ func (t originTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func authorityOf(u *url.URL) string {
 	port := u.Port()
 	if port == "" {
-		port = "443"
+		port = urlref.HTTPSPort
 	}
 	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }

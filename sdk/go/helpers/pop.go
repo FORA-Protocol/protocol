@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/keylen"
 )
 
 // Agent-binding proof of possession for signed delivery URLs (reference-implementation ADR-013).
@@ -211,7 +213,7 @@ func SignAgentBinding(
 		AgentKey:       base64.RawURLEncoding.EncodeToString(pub),
 		SignatureAgent: signatureAgentMember(popLabel, agent),
 		SignatureInput: popLabel + "=" + params,
-		Signature:      popLabel + "=:" + base64.StdEncoding.EncodeToString(raw) + ":",
+		Signature:      signatureValueMember(popLabel, raw),
 	}, nil
 }
 
@@ -224,12 +226,8 @@ func validateAgentBinding(signer Signer, pub ed25519.PublicKey, opts PoPOptions)
 	if signer == nil {
 		return "", "", errors.New("helpers: agent-binding signer is nil")
 	}
-	if len(pub) != ed25519.PublicKeySize {
-		return "", "", fmt.Errorf(
-			"helpers: ed25519 public key must be %d bytes, got %d",
-			ed25519.PublicKeySize,
-			len(pub),
-		)
+	if err := keylen.Public(pub); err != nil {
+		return "", "", err
 	}
 	agent, err = validateProofRequest(opts)
 	if err != nil {
@@ -284,14 +282,14 @@ func validateProofRequest(opts PoPOptions) (string, error) {
 	if opts.Expires <= 0 {
 		return "", ErrMissingExpires
 	}
-	if life := opts.Expires - opts.Created; life <= 0 || life > int64(MaxSignatureLifetime.Seconds()) {
+	if !signableLifetime(opts.Created, opts.Expires) {
 		return "", fmt.Errorf("%w: created=%d expires=%d", ErrSignatureLifetime, opts.Created, opts.Expires)
 	}
 	agent, err := checkSignatureAgent(opts.SignatureAgent)
 	if err != nil {
 		return "", err
 	}
-	if !validNonce(opts.Nonce) {
+	if !isBase64URL(opts.Nonce) {
 		return "", ErrInvalidNonce
 	}
 	return agent, nil

@@ -20,6 +20,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/urlref"
 )
 
 // fetchWBAFile GETs the key directory URL dir through client, with no redirect, and
@@ -101,12 +102,8 @@ func signedDirectoryKeys(f fetchedDocument, file *forav1.WBAFile, now time.Time)
 
 // keyVerified reports whether k is an Ed25519 key whose thumbprint is among the verified.
 func keyVerified(k *forav1.JsonWebKey, verified map[string]bool) bool {
-	pub, err := wbaPublicKey(k)
-	if err != nil {
-		return false
-	}
-	tp, err := helpers.Thumbprint(pub)
-	return err == nil && verified[tp]
+	tp, ok := wbaThumbprint(k)
+	return ok && verified[tp]
 }
 
 // requestAuthority is the RFC 9421 @authority of a fetch of rawURL: the host,
@@ -120,7 +117,7 @@ func requestAuthority(rawURL string) (string, error) {
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
 	}
-	if port == "" || (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+	if port == "" || urlref.DefaultPort(u.Scheme, port) {
 		return host, nil
 	}
 	return host + ":" + port, nil

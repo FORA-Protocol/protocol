@@ -15,6 +15,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -185,12 +186,9 @@ type wbaDirEntry struct {
 
 // NewWBAKeyResolver constructs a WBAKeyResolver with defaults applied.
 func NewWBAKeyResolver(opts WBAKeyResolverOptions) *WBAKeyResolver {
-	client := opts.HTTP
-	if client == nil {
-		// Safe by default: block SSRF to internal networks. A client supplied through
-		// opts.HTTP is used as given and is the caller's responsibility.
-		client = guardedClient(opts.RootCAs)
-	}
+	// Safe by default: block SSRF to internal networks. A client supplied through
+	// opts.HTTP is used as given and is the caller's responsibility.
+	client := clientOr(opts.HTTP, opts.RootCAs)
 	ttl := opts.TTL
 	if ttl <= 0 {
 		ttl = defaultWBADirectoryTTL
@@ -203,10 +201,7 @@ func NewWBAKeyResolver(opts WBAKeyResolverOptions) *WBAKeyResolver {
 	if debounce <= 0 {
 		debounce = defaultWBASyncDebounce
 	}
-	now := opts.Now
-	if now == nil {
-		now = time.Now
-	}
+	now := clock.Or(opts.Now)
 	after := opts.After
 	if after == nil {
 		after = time.After

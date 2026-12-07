@@ -52,6 +52,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/keylen"
 )
 
 // JSONOptions is the single, pinned protojson marshal option set every
@@ -212,7 +213,7 @@ func SignOfferAcceptance(
 	idempotencyKey string,
 	check RequesterCheck,
 ) (string, error) {
-	if err := checkKey(priv); err != nil {
+	if err := keylen.Private(priv); err != nil {
 		return "", err
 	}
 	payload, err := AcceptanceBytes(offer, requester, idempotencyKey, check)
@@ -303,7 +304,7 @@ func SignRequestAcceptance(
 	check RequesterCheck,
 	algorithm string,
 ) (*forav1.AgentRequestAcceptance, error) {
-	if err := checkKey(priv); err != nil {
+	if err := keylen.Private(priv); err != nil {
 		return nil, err
 	}
 	payload, err := RequestAcceptancePayload(req, check)
@@ -319,11 +320,4 @@ func SignRequestAcceptance(
 		Signature:          hex.EncodeToString(ed25519.Sign(priv, canonical)),
 		SignatureAlgorithm: algorithm,
 	}, nil
-}
-
-func checkKey(priv ed25519.PrivateKey) error {
-	if len(priv) != ed25519.PrivateKeySize {
-		return fmt.Errorf("helpers: ed25519 private key must be %d bytes, got %d", ed25519.PrivateKeySize, len(priv))
-	}
-	return nil
 }

@@ -3,10 +3,10 @@ package resolvers
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/httpbody"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 )
 
@@ -47,7 +47,7 @@ func transportOf(client *http.Client) http.RoundTripper {
 // refuse more.
 func vettedClient(client *http.Client) *http.Client {
 	vetted := *client
-	vetted.Transport = hopCheck{base: transportOf(client)}
+	vetted.Transport = peerleg.RequireHTTPS(hopCheck{base: transportOf(client)})
 	own := client.CheckRedirect
 	vetted.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if err := checkRedirectHop(req, via); err != nil {
@@ -94,11 +94,11 @@ func getDocument(ctx context.Context, client *http.Client, url string, refuseRed
 	if err := documentStatusError(resp.StatusCode, refuseRedirect); err != nil {
 		return fetchedDocument{}, err
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxWellKnownDocBytes+1))
+	body, over, err := httpbody.ReadMax(resp.Body, maxWellKnownDocBytes)
 	if err != nil {
 		return fetchedDocument{}, fmt.Errorf("%w: read: %w", ErrDirectoryUnavailable, err)
 	}
-	if len(body) > maxWellKnownDocBytes {
+	if over {
 		return fetchedDocument{}, fmt.Errorf(
 			"%w: document exceeds the %d byte cap",
 			ErrDirectoryUnavailable,

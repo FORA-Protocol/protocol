@@ -3,7 +3,6 @@ package helpers
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -99,28 +98,19 @@ func SignDirectoryResponse(
 			Tag: DirectoryResponseTag,
 		}
 		inner := signatureInputInner(params)
-		raw, err := signer.Sign(ctx, []byte(directoryResponseBase(authority, digest, inner)))
+		params.RawInner = inner
+		raw, err := signer.Sign(ctx, []byte(directoryResponseBaseFor(authority, digest, params)))
 		if err != nil {
 			return DirectoryResponseSignature{}, fmt.Errorf("helpers: sign directory response: %w", err)
 		}
 		inputs = append(inputs, params.Label+"="+inner)
-		sigs = append(sigs, params.Label+"=:"+base64.StdEncoding.EncodeToString(raw)+":")
+		sigs = append(sigs, signatureValueMember(params.Label, raw))
 	}
 	return DirectoryResponseSignature{
 		ContentDigest:  digest,
 		SignatureInput: strings.Join(inputs, ", "),
 		Signature:      strings.Join(sigs, ", "),
 	}, nil
-}
-
-// directoryResponseBase is the signature base of a directory response signature:
-// the authority, the Content-Digest value, and the verbatim parameters.
-func directoryResponseBase(authority, digest, rawInner string) string {
-	return strings.Join([]string{
-		`"@authority";req: ` + strings.ToLower(authority),
-		`"content-digest": ` + digest,
-		`"@signature-params": ` + rawInner,
-	}, "\n")
 }
 
 // VerifyDirectoryResponse checks the response signatures of a fetched key
@@ -191,8 +181,9 @@ func directoryResponseParamsValid(p sigParams, now time.Time) bool {
 	return p.Created <= now.Unix()+int64(maxFutureSkew.Seconds()) && p.Expires >= now.Unix()
 }
 
-// directoryResponseBaseFor rebuilds a directory response signature's base in the
-// order its own covered set lists, ending with its verbatim parameters.
+// directoryResponseBaseFor builds the signature base of a directory response
+// signature, for the signer and the verifier: the authority and the Content-Digest
+// value in the order p's covered set lists them, ending with its verbatim parameters.
 func directoryResponseBaseFor(authority, digest string, p sigParams) string {
 	lines := make([]string, 0, len(p.Covered)+1)
 	for _, c := range p.Covered {

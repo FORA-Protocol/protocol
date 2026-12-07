@@ -2,13 +2,14 @@ package helpers
 
 import (
 	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 )
 
 // Pure RFC 9421 request verification: given the request, its exact body bytes,
@@ -62,16 +63,32 @@ func VerifyRequest(
 	pub ed25519.PublicKey,
 	opts VerifyOptions,
 ) (*VerifiedRequest, error) {
-	if len(pub) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("helpers: public key length %d != %d", len(pub), ed25519.PublicKeySize)
+	if err := checkVerifyKey(pub); err != nil {
+		return nil, err
 	}
+	return verifyFirstSignature(req, body, staticPub(pub), opts)
+}
+
+// checkVerifyKey refuses a request verification key of the wrong size.
+func checkVerifyKey(pub ed25519.PublicKey) error {
+	if len(pub) != ed25519.PublicKeySize {
+		return fmt.Errorf("helpers: public key length %d != %d", len(pub), ed25519.PublicKeySize)
+	}
+	return nil
+}
+
+// verifyFirstSignature verifies the first signature req carries, under the key resolve
+// answers for it.
+func verifyFirstSignature(
+	req *http.Request, body []byte, resolve resolveFunc, opts VerifyOptions,
+) (*VerifiedRequest, error) {
 	allParams, sigMap, err := parseAllSignatures(req.Header)
 	if err != nil {
 		return nil, err
 	}
 	return verifySingleSignature(signatureCheck{
 		req: req, params: allParams[0], sigMap: sigMap, body: body,
-		resolve: staticPub(pub), opts: opts, sigCount: len(allParams),
+		resolve: resolve, opts: opts, sigCount: len(allParams),
 	})
 }
 
@@ -132,7 +149,7 @@ func (c signatureCheck) checkParameters() error {
 // member, which it returns, the entitlement header, the created/expires window and
 // the content digest.
 func (c signatureCheck) checkRequest() (string, error) {
-	now := clockOr(c.opts.Now)
+	now := clock.At(c.opts.Now)
 	directory, err := signatureDirectory(c.req.Header, c.params, c.sigCount)
 	if err != nil {
 		return "", err
@@ -161,8 +178,8 @@ func (c signatureCheck) checkSignature(directory string) (*VerifiedRequest, erro
 	if err != nil {
 		return nil, err
 	}
-	if len(pub) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("helpers: public key length %d != %d", len(pub), ed25519.PublicKeySize)
+	if err := checkVerifyKey(pub); err != nil {
+		return nil, err
 	}
 	base, err := buildSignatureBase(c.req, params)
 	if err != nil {
@@ -274,9 +291,7 @@ func verifyContentDigest(h http.Header, body []byte, covered []CoveredComponent)
 	if raw == "" {
 		return ErrMissingContentDigest
 	}
-	sum := sha256.Sum256(body)
-	expected := "sha-256=:" + base64.StdEncoding.EncodeToString(sum[:]) + ":"
-	if strings.TrimSpace(raw) != expected {
+	if strings.TrimSpace(raw) != ContentDigest(body) {
 		return ErrDigestMismatch
 	}
 	return nil

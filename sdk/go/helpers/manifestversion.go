@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/ascii"
 )
 
 // ErrManifestVersionRefused signals that a /.well-known/fora.json document
@@ -97,20 +99,8 @@ func majorOf(ver string) string {
 // non-digit — is not a version this rule recognises.
 func parseMajor(ver string) (string, bool) {
 	major, minor, found := strings.Cut(ver, ".")
-	if !found || !allASCIIDigits(major) || !allASCIIDigits(minor) {
+	if !found || !ascii.IsDigits(major) || !ascii.IsDigits(minor) {
 		return "", false
 	}
 	return major, true
-}
-
-func allASCIIDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
 }

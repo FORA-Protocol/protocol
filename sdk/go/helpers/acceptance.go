@@ -9,6 +9,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/keylen"
 )
 
 // Agent offer-acceptance (fora.proto AgentAcceptance). An agent
@@ -171,8 +172,8 @@ func VerifyOfferAcceptance(
 	idempotencyKey, signatureHex string,
 	pub ed25519.PublicKey,
 ) error {
-	if len(pub) != ed25519.PublicKeySize {
-		return fmt.Errorf("helpers: ed25519 public key must be %d bytes, got %d", ed25519.PublicKeySize, len(pub))
+	if err := keylen.Public(pub); err != nil {
+		return err
 	}
 	sig, err := hex.DecodeString(signatureHex)
 	if err != nil {

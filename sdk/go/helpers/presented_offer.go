@@ -7,6 +7,7 @@ import (
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 )
 
 // ErrOfferExpired signals that a presented offer is not usable on freshness
@@ -40,7 +41,7 @@ func VerifyPresentedOffer(offer *forav1.Offer, exchangePub ed25519.PublicKey, no
 	if ts == nil {
 		return &RefusalError{Reason: "offer_expired", Err: fmt.Errorf("%w: offer carries no expires_at", ErrOfferExpired)}
 	}
-	now = clockOr(now)
+	now = clock.At(now)
 	if expiry := ts.AsTime(); expiry.Before(now) {
 		return &RefusalError{Reason: "offer_expired", Err: fmt.Errorf("%w: expires_at %s is before now %s",
 			ErrOfferExpired, expiry.Format(time.RFC3339), now.Format(time.RFC3339))}

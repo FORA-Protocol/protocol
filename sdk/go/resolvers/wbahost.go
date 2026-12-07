@@ -9,7 +9,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/ascii"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/urlref"
 )
 
 // directoryBase normalizes a directory reference, a bare host (with an optional
@@ -31,11 +33,12 @@ import (
 // validated to a CA via the AIA URI) — but this SDK implements no part of that,
 // so accepting data: would authenticate nothing.
 func directoryBase(ref string) (base, host string, err error) {
-	if !strings.Contains(ref, "://") {
+	withScheme, hadScheme := urlref.AssumeHTTPS(ref)
+	if !hadScheme {
 		if err := requireHostForm(ref); err != nil {
 			return "", "", err
 		}
-		ref = "https://" + ref
+		ref = withScheme
 	}
 	u, err := url.Parse(ref)
 	if err != nil {
@@ -195,5 +198,5 @@ func requireHostForm(ref string) error {
 // startsWithPort reports whether the text of opaque before its first "/" is all digits.
 func startsWithPort(opaque string) bool {
 	portText, _, _ := strings.Cut(opaque, "/")
-	return portText != "" && strings.IndexFunc(portText, func(r rune) bool { return r < '0' || r > '9' }) < 0
+	return ascii.IsDigits(portText)
 }

@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/httpbody"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/nonce"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/pooled"
 )
 
 // signWindow is the freshness TTL stamped on an outbound signature's
@@ -153,23 +155,14 @@ func WithSignPredicate(fn func(*http.Request) bool) SigningOption {
 
 // defaultBase is the one transport every signing transport built with a nil base
 // shares, so those callers share a connection pool instead of each holding their own
-// idle connections. It is written out here, never read from http.DefaultTransport,
+// idle connections. It is pooled.Transport, never read from http.DefaultTransport,
 // so a change another package makes to that global does not reach it: Proxy is nil,
 // so no proxy is honoured, and TLSClientConfig is nil, so the runtime's system pool
 // and standard verification apply. It names no dialer and imports neither net nor
 // crypto/tls: core stays dial-free, and net/http dials with its own zero dialer. A
 // caller that needs a dial timeout, a trust pool or the SSRF guard passes its own
 // base; sdk/go/connect and sdk/go/resolvers build theirs in the I/O tier.
-var defaultBase = sync.OnceValue(func() http.RoundTripper {
-	return &http.Transport{
-		Proxy:                 nil,
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          100,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ExpectContinueTimeout: 1 * time.Second,
-	}
-})
+var defaultBase = sync.OnceValue(func() http.RoundTripper { return pooled.Transport() })
 
 // NewSigningTransport returns the client sign-face RoundTripper: it buffers each
 // outbound request body, stamps Content-Digest, binds Authorization, and writes
@@ -195,11 +188,7 @@ func NewSigningTransport(signer helpers.Signer, base http.RoundTripper, opts ...
 		opt(t)
 	}
 	if t.window == nil {
-		now := t.now
-		if now == nil {
-			now = time.Now
-		}
-		t.window = defaultWindow(now)
+		t.window = defaultWindow(clock.Or(t.now))
 	}
 	return t
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/FORA-Protocol/protocol/gen/go/vocab/pricingunits"
 	"github.com/FORA-Protocol/protocol/gen/go/vocab/quotametrics"
 	"github.com/FORA-Protocol/protocol/gen/go/vocab/usertypes"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/ascii"
 )
 
 // License-term canonicalisation and the ingest-tier checks (reference-implementation ADR-014; the
@@ -83,11 +84,11 @@ const (
 func CanonicalRestrictionToken(kind forav1.RestrictionKind, token string) string {
 	switch kind {
 	case forav1.RestrictionKind_RESTRICTION_KIND_FUNCTION:
-		return functiontokens.Canonical(asciiLower(trimJSONWhitespace(token)))
+		return functiontokens.Canonical(ascii.Lower(trimJSONWhitespace(token)))
 	case forav1.RestrictionKind_RESTRICTION_KIND_USER_TYPE:
-		return usertypes.Canonical(asciiLower(trimJSONWhitespace(token)))
+		return usertypes.Canonical(ascii.Lower(trimJSONWhitespace(token)))
 	case forav1.RestrictionKind_RESTRICTION_KIND_GEOGRAPHY:
-		return geographytokens.Canonical(asciiUpper(trimJSONWhitespace(token)))
+		return geographytokens.Canonical(ascii.Upper(trimJSONWhitespace(token)))
 	default:
 		return token
 	}
@@ -398,27 +399,4 @@ func trimJSONWhitespace(s string) string {
 
 func isJSONWhitespace(b byte) bool {
 	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
-}
-
-// asciiLower lowercases the ASCII letters of s and leaves every other byte
-// untouched, so a non-ASCII code point can never fold into a registered token.
-func asciiLower(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if c >= 'A' && c <= 'Z' {
-			b[i] = c + ('a' - 'A')
-		}
-	}
-	return string(b)
-}
-
-// asciiUpper is the uppercase twin of asciiLower.
-func asciiUpper(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if c >= 'a' && c <= 'z' {
-			b[i] = c - ('a' - 'A')
-		}
-	}
-	return string(b)
 }

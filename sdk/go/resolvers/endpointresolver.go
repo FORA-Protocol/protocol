@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/endpointrule"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/lrucache"
 )
@@ -214,18 +215,12 @@ type endpointEntry struct {
 // A client supplied through opts.HTTP is used as given and is the caller's
 // responsibility.
 func NewWellKnownEndpointResolver(opts WellKnownOptions) *WellKnownEndpointResolver {
-	client := opts.HTTP
-	if client == nil {
-		client = guardedClient(opts.RootCAs)
-	}
+	client := clientOr(opts.HTTP, opts.RootCAs)
 	ttl := opts.TTL
 	if ttl <= 0 {
-		ttl = 5 * time.Minute
+		ttl = defaultWellKnownTTL
 	}
-	now := opts.Now
-	if now == nil {
-		now = time.Now
-	}
+	now := clock.Or(opts.Now)
 	return &WellKnownEndpointResolver{
 		http:  client,
 		ttl:   ttl,
