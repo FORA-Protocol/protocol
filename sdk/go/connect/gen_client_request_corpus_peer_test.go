@@ -10,8 +10,8 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// TestGenerateClientRequestVectors emits the client-request golden corpus.
-func TestGenerateClientRequestVectors(t *testing.T) {
+// TestPeerGenerateClientRequestVectors emits the client-request golden corpus.
+func TestPeerGenerateClientRequestVectors(t *testing.T) {
 	doc := map[string]any{
 		"note": "Where each client verb sends and what it stamps, captured from the real " +
 			"Go client. The body's BYTES are deliberately not pinned: Go serializes " +

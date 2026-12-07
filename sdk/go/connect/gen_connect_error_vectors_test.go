@@ -178,8 +178,8 @@ func connectErrorCases() []errorCase {
 	}
 }
 
-// TestGenerateConnectErrorVectors emits the Connect error-envelope golden corpus.
-func TestGenerateConnectErrorVectors(t *testing.T) {
+// TestPeerGenerateConnectErrorVectors emits the Connect error-envelope golden corpus.
+func TestPeerGenerateConnectErrorVectors(t *testing.T) {
 	doc := map[string]any{
 		"note": "Connect JSON error envelopes captured from a real connect-go handler. " +
 			"details[].value is the base64 binary ErrorDetail and is the authoritative copy; " +

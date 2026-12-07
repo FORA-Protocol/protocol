@@ -222,10 +222,10 @@ func assertRevMembershipSemantics(t *testing.T, cases []revMembershipCase) {
 	}
 }
 
-// TestGenerateRevocationMembershipVector emits the revocation-membership golden vector. It
+// TestPeerGenerateRevocationMembershipVector emits the revocation-membership golden vector. It
 // asserts the committed file is byte-identical to a fresh emit; a mismatch leaves a .got
 // file beside the corpus (vectorio.Check).
-func TestGenerateRevocationMembershipVector(t *testing.T) {
+func TestPeerGenerateRevocationMembershipVector(t *testing.T) {
 	t.Parallel()
 	vec := buildRevocationMembershipVector(t)
 	path := filepath.Join("testdata", "revocation-membership-vectors.json")

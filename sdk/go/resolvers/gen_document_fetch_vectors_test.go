@@ -99,8 +99,8 @@ func documentFetchCases() []documentFetchVector {
 	}
 }
 
-// TestGenerateDocumentFetchVectors emits the document-fetch golden corpus.
-func TestGenerateDocumentFetchVectors(t *testing.T) {
+// TestPeerGenerateDocumentFetchVectors emits the document-fetch golden corpus.
+func TestPeerGenerateDocumentFetchVectors(t *testing.T) {
 	cases := documentFetchCases()
 	vectors := make([]documentFetchVector, 0, len(cases))
 	for _, c := range cases {

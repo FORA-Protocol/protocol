@@ -226,9 +226,9 @@ func checkSigningWindowVector(t *testing.T, v signingWindowVector) {
 	}
 }
 
-// TestGenerateSigningWindowVectors emits the signing-window corpus. It only compares; a
+// TestPeerGenerateSigningWindowVectors emits the signing-window corpus. It only compares; a
 // mismatch leaves a .got file beside the corpus (vectorio.Check).
-func TestGenerateSigningWindowVectors(t *testing.T) {
+func TestPeerGenerateSigningWindowVectors(t *testing.T) {
 	vectors := buildSigningWindowVectors(t)
 	for _, v := range vectors {
 		checkSigningWindowVector(t, v)

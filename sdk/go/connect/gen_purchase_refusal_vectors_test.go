@@ -41,8 +41,8 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// TestGeneratePurchaseRefusalVectors emits the purchase-refusal corpus.
-func TestGeneratePurchaseRefusalVectors(t *testing.T) {
+// TestPeerGeneratePurchaseRefusalVectors emits the purchase-refusal corpus.
+func TestPeerGeneratePurchaseRefusalVectors(t *testing.T) {
 	doc := map[string]any{
 		"note": "Local refusals of the purchase verbs' own checks whose token the three SDKs " +
 			"share, one fault per row except for a dependency the emitter names, captured from " +

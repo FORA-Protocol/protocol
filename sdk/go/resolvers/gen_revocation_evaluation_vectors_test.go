@@ -42,8 +42,8 @@ func revocationEvaluationCases() []revocationEvaluationVector {
 	return out
 }
 
-// TestGenerateRevocationEvaluationVectors emits the revocation-evaluation golden corpus.
-func TestGenerateRevocationEvaluationVectors(t *testing.T) {
+// TestPeerGenerateRevocationEvaluationVectors emits the revocation-evaluation golden corpus.
+func TestPeerGenerateRevocationEvaluationVectors(t *testing.T) {
 	cases := revocationEvaluationCases()
 	vectors := make([]revocationEvaluationVector, 0, len(cases))
 	for _, c := range cases {

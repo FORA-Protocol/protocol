@@ -30,7 +30,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-func TestGenerateTransportFailureVectors(t *testing.T) {
+func TestPeerGenerateTransportFailureVectors(t *testing.T) {
 	doc := map[string]any{"transport_failures": buildTransportFailureVectors(t)}
 	vectorio.Require(t, transportFailureVectorsPath, doc)
 }
