@@ -25,7 +25,7 @@ from scan_formats import row
 from scope import sources
 
 # An Astro component takes the TypeScript limit: its frontmatter is TypeScript.
-LIMITS = {"go": 500, "python": 500, "typescript": 400, "javascript": 400, "astro": 400}
+LIMITS = {"go": 500, "python": 500, "typescript": 400, "javascript": 400, "astro": 400, "make": 400}
 
 
 def line_count(text: str) -> int:

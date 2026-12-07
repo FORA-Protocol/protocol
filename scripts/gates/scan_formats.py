@@ -1,7 +1,9 @@
-"""The readers of the output of this repository's own scanners and of jscpd.
+"""The readers of the output of this repository's own scanners, of jscpd and of checkmake.
 
 SCAN_FORMATS holds them by format name; formats.py merges it into FORMATS. The `lines`
-format has a test in test_ratchet.py, `jscpd` in test_ratchet_jscpd.py.
+format has a test in test_ratchet.py, `jscpd` in test_ratchet_jscpd.py, `checkmake`
+in test_ratchet_checkmake.py,
+which runs its gate with the real tool.
 """
 
 from __future__ import annotations
@@ -115,4 +117,7 @@ SCAN_FORMATS: dict[str, Format] = {
     # jscpd exits 1 when the duplication exceeds its threshold, and also when it
     # crashes; a crash writes no report, which the parser refuses.
     "jscpd": Format(parse_jscpd, ran=frozenset({0}), found=frozenset({1})),
+    # gate-make-lint.sh has checkmake print `lines` rows. It exits 1 when it reports
+    # something, and also when it cannot read a file, which prints no row.
+    "checkmake": Format(parse_lines, ran=frozenset({0}), found=frozenset({1}), line_refs=False),
 }

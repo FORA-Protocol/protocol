@@ -38,6 +38,9 @@ How each tool's files are found:
   jscpd leaves a one-line file out of its report; a file shorter than the
   smallest clone .jscpd.json reports (minLines) cannot hold one, so such a file
   is not required there.
+- make-lint: checkmake has no listing; it reads the files `go-tools.sh
+  ratchet-make` appends to its command, which are `scope.py files --language
+  make`, when gate-make-lint.sh runs that step (checked here).
 - file-length and inline-suppressions: their scanners read scope.sources(), so
   they read exactly the scope by construction and are not asked.
 
@@ -51,24 +54,24 @@ import re
 import sys
 import tomllib
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
 import scope
 from scope import (
     GATES,
-    LANGUAGES,
     REPO_ROOT,
     check_generated,
     gated_files,
     generated_by,
     hand_written,
+    language_of,
     read,
 )
-from toolfiles import tool_args
+from toolfiles import tool_args, words
 
 if TYPE_CHECKING:
     import subprocess
+    from pathlib import Path
 
 VENV = "sdk/python/.venv/bin"
 NODE = "sdk/ts/node_modules/.bin"
@@ -243,6 +246,17 @@ def python_files() -> dict[str, set[str]]:
     return {"python-lint": ruff, "python-format": ruff, "python-types": mypy, "python-ty": ty}
 
 
+def make_files() -> set[str]:
+    helper = (REPO_ROOT / "scripts/gates/go-tools.sh").read_text()
+    gate = (REPO_ROOT / "scripts/gates/gate-make-lint.sh").read_text()
+    if "scope.py files --language make" not in helper or "ratchet-make" not in words(gate):
+        raise SystemExit(
+            "scope_coverage: gate-make-lint.sh does not run `go-tools.sh ratchet-make`, or that "
+            "does not pass `scope.py files --language make`, so what checkmake reads is not known"
+        )
+    return set(hand_written(["make"]))
+
+
 def biome_files(argv: list[str]) -> set[str]:
     out = run([f"{NODE}/biome", *argv, "--verbose", "--max-diagnostics=0"]).stdout
     block = out.split("Files processed:", 1)[-1] if "Files processed:" in out else ""
@@ -288,6 +302,7 @@ def gate_files() -> dict[str, set[str]]:
     files["ts-types"] = tsc_files()
     files["astro-types"] = astro_files()
     files["duplication"] = jscpd_files()
+    files["make-lint"] = make_files()
     return files
 
 
@@ -306,7 +321,8 @@ def problems(read: dict[str, set[str]]) -> list[str]:
         out += [
             f"{path}: {gate} reads it, but it is not a tracked file in scope"
             for path in sorted(files - languages.keys())
-            if Path(path).suffix in LANGUAGES
+            # jscpd reads only the formats .jscpd.json maps, a file with no suffix as Make.
+            if gate == "duplication" or language_of(path)
         ]
     return out
 

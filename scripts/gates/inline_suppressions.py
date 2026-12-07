@@ -42,7 +42,9 @@ each written to the grammar of the tool that reads it:
 - Astro: the TypeScript forms, in the frontmatter, a script, a template
   expression (`{/* ... */}`) or a style block, and `biome-ignore` in an HTML
   comment (`<!-- biome-ignore ... -->`), which biome reads in the template.
-- Every language, shell included: jscpd's two markers, `jscpd:ignore-` followed by
+- Make: none of its own. checkmake reads no suppression comment, only an ini file,
+  and gate-make-lint.sh gives it an empty one.
+- Every language, shell and Make included: jscpd's two markers, `jscpd:ignore-` followed by
   `start` or `end`, which hide the code between them from jscpd and so from the
   duplication gate. The scanner reads exactly the languages that gate reads (a
   test holds it). jscpd finds the markers as bare text, in their letter case,
@@ -138,6 +140,7 @@ KINDS: dict[str, tuple[Form, ...]] = {
     ),
     # Shell has no tool that reads a suppression of its own; jscpd reads JSCPD_IGNORE.
     "shell": (),
+    "make": (),
 }
 # jscpd's markers, matched as jscpd matches them: the bare text, in its letter case,
 # with nothing asked of what comes before or after it.

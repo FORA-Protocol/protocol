@@ -46,7 +46,7 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Go gate tools (scripts/gates/go-tools.sh install)
+      - name: Go and Make gate tools (scripts/gates/go-tools.sh install)
         run: scripts/gates/go-tools.sh install
 
       - uses: ./.github/actions/setup-uv

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The hand-written code the gates cover, written once.
 
-A file is hand-written when git tracks it, its suffix names one of the LANGUAGES,
+A file is hand-written when git tracks it, its suffix names one of the LANGUAGES
+or its name is one of the NAMES,
 it is outside every tree EXCLUDED declares (none: the list is empty), and
 GENERATED does not list it. GENERATED is the one declaration of generated code:
 each entry names the paths a generator writes and the generator. Every listed
@@ -41,7 +42,8 @@ if TYPE_CHECKING:
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# The language of each gated file suffix. A suffix that is not here is not gated.
+# The language of each gated file suffix, and of each file gated by its name: the names
+# GNU make looks for. A file that neither table holds is not gated.
 LANGUAGES = {
     ".go": "go",
     ".py": "python",
@@ -52,15 +54,18 @@ LANGUAGES = {
     ".mjs": "javascript",
     ".sh": "shell",
     ".astro": "astro",
+    ".mk": "make",
 }
+NAMES = {"Makefile": "make", "makefile": "make", "GNUmakefile": "make"}
 
 # The gates that read each language, by the name in scripts/gates/gate-<name>.sh.
 # Shell has no format, lint, type or file-length gate. The duplication gate reads it,
 # and so does the inline-suppression gate, for jscpd's markers: it reads every
-# language the duplication gate reads. An Astro component (the documentation site's
-# .astro files) is formatted and linted by biome, frontmatter, template and styles
-# alike, and type-checked by the checker `astro check` runs (gate-astro-types.sh),
-# because tsc does not read the format.
+# language the duplication gate reads. Make has no format or type gate: checkmake lints
+# it (gate-make-lint.sh), and the three gates of every source read it. An Astro
+# component (the documentation site's .astro files) is formatted and linted by biome,
+# frontmatter, template and styles alike, and type-checked by the checker `astro check`
+# runs (gate-astro-types.sh), because tsc does not read the format.
 _SOURCE_GATES = ("file-length", "inline-suppressions", "duplication")
 _TS_GATES = ("ts-format", "ts-lint", "ts-types", *_SOURCE_GATES)
 GATES = {
@@ -70,6 +75,7 @@ GATES = {
     "javascript": _TS_GATES,
     "shell": ("inline-suppressions", "duplication"),
     "astro": ("ts-format", "ts-lint", "astro-types", *_SOURCE_GATES),
+    "make": ("make-lint", *_SOURCE_GATES),
 }
 
 # Generated code: glob patterns over repository paths (`**` crosses directories),
@@ -227,11 +233,17 @@ def tracked(*pathspecs: str) -> list[str]:
         raise SystemExit(f"scope.py: {exc}") from exc
 
 
+def language_of(path: str) -> str | None:
+    """Return the language of `path`, by its name or its suffix, or None when not gated."""
+    p = Path(path)
+    return NAMES.get(p.name) or LANGUAGES.get(p.suffix)
+
+
 def gated_files() -> list[tuple[str, str]]:
-    """Return (path, language) for every tracked file with a gated suffix, sorted."""
+    """Return (path, language) for every tracked file of a gated language, sorted."""
     found = []
     for path in tracked():
-        language = LANGUAGES.get(Path(path).suffix)
+        language = language_of(path)
         if language is not None and not path.startswith(_EXCLUDED):
             found.append((path, language))
     return found

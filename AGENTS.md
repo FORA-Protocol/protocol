@@ -118,7 +118,9 @@ is empty, and it only shrinks. The documentation site (`website/`) is gated like
 every other tree. The gates of their language read its TypeScript, JavaScript,
 and Python. Biome (format and lint) reads its Astro components, and so does the
 checker that `astro check` runs (types, in `scripts/gates/gate-astro-types.sh`).
-The three gates that read every source read the site too.
+The three gates that read every source read the site too. The root `Makefile`,
+and any other `Makefile` or `*.mk` file, is read by those three gates and linted
+by checkmake with its default rules (`scripts/gates/gate-make-lint.sh`).
 
 The size and complexity limits apply to every file, tests included, because
 people have to read and maintain a test as they do other code. The following
@@ -129,6 +131,7 @@ table lists the limits:
 | Go | 500 lines | 80 lines, 50 statements | 5 | cyclomatic 10, cognitive 15, nested `if` 5 |
 | Python | 500 lines | 50 statements, 12 branches, 6 returns | 6 | cyclomatic 10 |
 | TypeScript, JavaScript, Astro | 400 lines | 60 lines | 5 | cognitive 15 |
+| Make | 400 lines | 5 recipe lines per target | none | none |
 
 A line is at most 120 characters in Go and 100 in Python. The TypeScript
 formatter wraps at 120. Cyclomatic complexity 10 is McCabe's limit, the one that
@@ -176,7 +179,9 @@ patterns for the following forms:
   scripts, which the TypeScript parser reads; the template has no lexer, so there
   a form is counted wherever it appears, and a component that names one builds it
   from parts.
-- Every language the duplication gate reads, shell included: jscpd's
+- Make: no form of its own. checkmake reads no suppression comment, and the gate
+  gives it an empty config, so no `checkmake.ini` turns a rule off.
+- Every language the duplication gate reads, shell and Make included: jscpd's
   `jscpd:ignore-start` and `jscpd:ignore-end`, anywhere on a line, in a string
   too, because jscpd also honors one that a comment quotes. A file that names
   them builds them from parts.

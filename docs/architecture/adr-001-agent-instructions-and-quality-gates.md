@@ -30,8 +30,10 @@ duplicated blocks.
 2. The hand-written code of every language is gated for format, lint, types,
    duplication, file length and inline suppressions: the SDK code, its tests,
    the corpus emitters, the scripts and the documentation site. Go has no type
-   gate of its own, because its compiler and `go vet` check its types.
-   Generated code is excluded.
+   gate of its own, because its compiler and `go vet` check its types. The
+   `Makefile`, which holds every CI check, is gated for lint (checkmake),
+   duplication, file length and inline suppressions; it has no format or type
+   gate. Generated code is excluded.
 3. Every gate runs its tool through `scripts/gates/ratchet.py`, against a
    committed baseline of the findings the repository inherited:
    - a finding that is not in the baseline fails the build;
@@ -102,7 +104,8 @@ duplicated blocks.
    commit off main, the comparison covers every commit since it left main. Any
    other trigger fails until it is given a base (`scripts/gates/ci-base-ref.sh`).
 8. Every language has size and complexity limits: file length, function length,
-   argument count and complexity (AGENTS.md lists them). The complexity limits
+   argument count and complexity (AGENTS.md lists them). Make has the first two
+   only, a function being a target's recipe, at checkmake's default limit. The complexity limits
    follow published guidance: cyclomatic complexity 10, McCabe's limit, which
    NIST SP 500-235 recommends, and cognitive complexity 15, the default of the
    tools that measure it. The size limits are this repository's own choice; no
@@ -212,6 +215,6 @@ both baselines empty that costs no baseline entry, so the rules stay.
 
 Each tool's reader, the code that turns its output into findings, is in a module per
 language: `golangci_formats.py`, `python_formats.py` (ruff, mypy and ty), `ts_formats.py` and
-`scan_formats.py` (jscpd and the repository's own scanners). `format_model.py` holds the
+`scan_formats.py` (jscpd, checkmake and the repository's own scanners). `format_model.py` holds the
 finding model they share, and `formats.py` is the registry that lists them. The reader of a
 gate's format is a tool file of the gate, together with the part of the model it uses.

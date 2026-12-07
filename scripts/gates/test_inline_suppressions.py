@@ -54,6 +54,7 @@ class InlineSuppressionsTest(SuppressionsTestCase):
             "javascript": TS_FORMS,
             "astro": ASTRO_FORMS,
             "shell": [],
+            "make": [],
         }
         self.assertEqual(set(planted), set(KINDS))
         for language, forms in planted.items():
@@ -82,6 +83,7 @@ class InlineSuppressionsTest(SuppressionsTestCase):
         read = languages_read_by("duplication")
         self.assertEqual(languages_read_by("inline-suppressions"), read)
         self.assertIn("shell", read)
+        self.assertIn("make", read)
         forms = [(text, "jscpd-ignore") for text in JSCPD_FORMS]
         # A `#` line is no Go, TypeScript or JavaScript, and their readers refuse it, so
         # those languages hold it in a comment.
@@ -89,9 +91,12 @@ class InlineSuppressionsTest(SuppressionsTestCase):
         quoted = [(f"{SLASHES} {t}" if t.startswith(HASH) else t, k) for t, k in forms]
         self.assert_files(
             {
-                f"scripts/m{suffix}": quoted if lang in c_family else forms
-                for suffix, lang in LANGUAGES.items()
-                if lang in read
+                "Makefile": forms,
+                **{
+                    f"scripts/m{suffix}": quoted if lang in c_family else forms
+                    for suffix, lang in LANGUAGES.items()
+                    if lang in read
+                },
             }
         )
 

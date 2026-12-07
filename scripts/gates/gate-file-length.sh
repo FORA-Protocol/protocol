@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# File-length gate: every hand-written Go, Python, TypeScript and JavaScript file,
-# tests included, against its language's line limit, and against
+# File-length gate: every hand-written Go, Python, TypeScript, JavaScript, Astro and
+# Make file, tests included, against its language's line limit, and against
 # scripts/gates/baselines/file-length.json. A baselined file may shrink; the gate
 # fails if it grows. scripts/gates/file_length.py holds the limits and lists the
 # files over them.
