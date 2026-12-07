@@ -102,12 +102,8 @@ func signedDirectoryKeys(f fetchedDocument, file *forav1.WBAFile, now time.Time)
 
 // keyVerified reports whether k is an Ed25519 key whose thumbprint is among the verified.
 func keyVerified(k *forav1.JsonWebKey, verified map[string]bool) bool {
-	pub, err := wbaPublicKey(k)
-	if err != nil {
-		return false
-	}
-	tp, err := helpers.Thumbprint(pub)
-	return err == nil && verified[tp]
+	tp, ok := wbaThumbprint(k)
+	return ok && verified[tp]
 }
 
 // requestAuthority is the RFC 9421 @authority of a fetch of rawURL: the host,

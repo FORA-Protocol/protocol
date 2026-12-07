@@ -81,10 +81,7 @@ type offerKeyEntry struct {
 
 // NewCachedOfferKeyResolver builds a resolver with defaults applied.
 func NewCachedOfferKeyResolver(cfg CachedOfferKeyResolverConfig) *CachedOfferKeyResolver {
-	client := cfg.HTTP
-	if client == nil {
-		client = guardedClient(cfg.RootCAs)
-	}
+	client := clientOr(cfg.HTTP, cfg.RootCAs)
 	ttl := cfg.TTL
 	if ttl <= 0 || ttl > defaultOfferKeyTTL {
 		ttl = defaultOfferKeyTTL

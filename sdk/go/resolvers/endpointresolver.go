@@ -215,13 +215,10 @@ type endpointEntry struct {
 // A client supplied through opts.HTTP is used as given and is the caller's
 // responsibility.
 func NewWellKnownEndpointResolver(opts WellKnownOptions) *WellKnownEndpointResolver {
-	client := opts.HTTP
-	if client == nil {
-		client = guardedClient(opts.RootCAs)
-	}
+	client := clientOr(opts.HTTP, opts.RootCAs)
 	ttl := opts.TTL
 	if ttl <= 0 {
-		ttl = 5 * time.Minute
+		ttl = defaultWellKnownTTL
 	}
 	now := clock.Or(opts.Now)
 	return &WellKnownEndpointResolver{

@@ -47,7 +47,7 @@ func transportOf(client *http.Client) http.RoundTripper {
 // refuse more.
 func vettedClient(client *http.Client) *http.Client {
 	vetted := *client
-	vetted.Transport = hopCheck{base: transportOf(client)}
+	vetted.Transport = peerleg.RequireHTTPS(hopCheck{base: transportOf(client)})
 	own := client.CheckRedirect
 	vetted.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if err := checkRedirectHop(req, via); err != nil {

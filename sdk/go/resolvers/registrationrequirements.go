@@ -143,10 +143,7 @@ type WellKnownRequirementsReader struct {
 // it has no freshness to compute. They are not errors, so one WellKnownOptions
 // value can build every face in this package.
 func NewWellKnownRequirementsReader(opts WellKnownOptions) *WellKnownRequirementsReader {
-	client := opts.HTTP
-	if client == nil {
-		client = guardedClient(opts.RootCAs)
-	}
+	client := clientOr(opts.HTTP, opts.RootCAs)
 	return &WellKnownRequirementsReader{http: client, allow: opts.Allow}
 }
 

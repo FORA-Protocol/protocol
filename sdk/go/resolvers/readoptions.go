@@ -29,12 +29,7 @@ type ReadOptions struct {
 	Now time.Time
 }
 
-func (o ReadOptions) client() *http.Client {
-	if o.Client != nil {
-		return o.Client
-	}
-	return guardedClient(o.RootCAs)
-}
+func (o ReadOptions) client() *http.Client { return clientOr(o.Client, o.RootCAs) }
 
 func (o ReadOptions) now() time.Time {
 	return clock.At(o.Now)

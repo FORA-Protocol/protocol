@@ -74,6 +74,10 @@ type WellKnownOptions struct {
 	Allow func(id string) bool
 }
 
+// defaultWellKnownTTL is how long the two caching well-known resolvers reuse a fetched
+// document when WellKnownOptions.TTL is unset.
+const defaultWellKnownTTL = 5 * time.Minute
+
 // NewWellKnownKeyResolver returns a resolver that lazily fetches the JWKS at url.
 func NewWellKnownKeyResolver(url string, opts WellKnownOptions) *WellKnownKeyResolver {
 	client := opts.HTTP
@@ -82,7 +86,7 @@ func NewWellKnownKeyResolver(url string, opts WellKnownOptions) *WellKnownKeyRes
 	}
 	ttl := opts.TTL
 	if ttl <= 0 {
-		ttl = 5 * time.Minute
+		ttl = defaultWellKnownTTL
 	}
 	now := clock.Or(opts.Now)
 	return &WellKnownKeyResolver{

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
-
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
@@ -23,19 +22,22 @@ func wbaKeyByThumbprint(f *forav1.WBAFile, thumbprint string) (*forav1.JsonWebKe
 		return nil, false
 	}
 	for _, k := range f.GetKeys() {
-		pub, err := wbaPublicKey(k)
-		if err != nil {
-			continue
-		}
-		tp, err := helpers.Thumbprint(pub)
-		if err != nil {
-			continue
-		}
-		if tp == thumbprint {
+		if tp, ok := wbaThumbprint(k); ok && tp == thumbprint {
 			return k, true
 		}
 	}
 	return nil, false
+}
+
+// wbaThumbprint is the RFC 7638 thumbprint of k, and false when k is not an Ed25519
+// key the SDK reads.
+func wbaThumbprint(k *forav1.JsonWebKey) (string, bool) {
+	pub, err := wbaPublicKey(k)
+	if err != nil {
+		return "", false
+	}
+	tp, err := helpers.Thumbprint(pub)
+	return tp, err == nil
 }
 
 // wbaPublicKey decodes k's Ed25519 public key. Explicit post-unmarshal field
