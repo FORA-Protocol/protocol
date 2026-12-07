@@ -106,6 +106,11 @@ go vet ./... || fail=1
 ./scripts/check-tree-unchanged.sh go test -count=1 \
   $(go list ./... | grep -v '^github.com/FORA-Protocol/protocol/sdk/go\(/\|$\)') || fail=1
 
+step "Go golden vectors on the host (mirrors sdk-types-ci.yml)"
+# An emitter that sends a request is named TestPeerGenerate... and this selector leaves
+# it out; one named TestGenerate... fails here outside the peer network.
+go test -count=1 ./sdk/go/... -run 'TestGenerate' || fail=1
+
 step "SDK peer suites (Docker)"
 # The tests that need a live peer: each SDK reaches a TLS server on an address its
 # SSRF guard passes for real, on a Docker network of public address space
@@ -183,6 +188,10 @@ else
   ".sdk-types-work/venv/bin/pip" install -q --disable-pip-version-check --require-hashes -r scripts/sdk-types/requirements-test.txt || fail=1
   PYTHONPATH=gen/python ".sdk-types-work/venv/bin/python" -m pytest gen/python/tests -q || fail=1
   (cd gen/ts && npm ci --no-audit --no-fund && npm test --silent) || fail=1
+  # The peer range is zod ^3.23.0 || ^4.0.0 and the lockfile pins Zod 3; the last
+  # npm ci puts Zod 3 back.
+  (cd gen/ts && npm install --no-save --no-audit --no-fund zod@4 && npm test --silent &&
+    npm ci --no-audit --no-fund) || fail=1
 
   step "TypeScript SDK package build (the NodeNext compile that the release ships)"
   # tsconfig.json resolves modules the way a bundler does, so the typecheck cannot see a
