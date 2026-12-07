@@ -247,8 +247,10 @@ for suite in "${suites[@]}"; do
                 || failed+=(go)
             ;;
         python)
-            # --no-install-project: the SDK is read from the tree through PYTHONPATH,
-            # so nothing is built into the mounted checkout.
+            # --no-install-project, --no-install-package: the SDK and the generated package are
+            # read from the tree through PYTHONPATH, so nothing is built into the mounted
+            # checkout. A build there leaves files the container's root owns, which a later
+            # build on the host cannot update.
             go_root="$CACHE-go-root-$(printf '%s' "$GO_IMAGE" | cksum | cut -d' ' -f1)"
             docker run --rm -v "$go_root:/dst" "$GO_IMAGE" sh -euc \
                 'test -x /dst/bin/go || cp -a /usr/local/go/. /dst/' || { failed+=(python); continue; }
@@ -259,7 +261,7 @@ for suite in "${suites[@]}"; do
                 apt-get update -qq >/dev/null
                 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null 2>&1
                 git config --global --add safe.directory /src
-                uv sync --project sdk/python --locked --extra test --no-install-project --quiet
+                uv sync --project sdk/python --locked --extra test --no-install-project --no-install-package fora-protocol --quiet
                 export PATH="$PATH:/goroot/bin" GOFLAGS=-buildvcs=false GOMODCACHE=/go/pkg/mod GOCACHE=/go-build
                 go mod download
                 '"$USE_PEER_DNS"'
