@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/ascii"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 )
 
@@ -195,5 +196,5 @@ func requireHostForm(ref string) error {
 // startsWithPort reports whether the text of opaque before its first "/" is all digits.
 func startsWithPort(opaque string) bool {
 	portText, _, _ := strings.Cut(opaque, "/")
-	return portText != "" && strings.IndexFunc(portText, func(r rune) bool { return r < '0' || r > '9' }) < 0
+	return ascii.IsDigits(portText)
 }
