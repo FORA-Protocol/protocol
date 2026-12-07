@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/keylen"
 )
 
 // Agent-binding proof of possession for signed delivery URLs (reference-implementation ADR-013).
@@ -224,12 +226,8 @@ func validateAgentBinding(signer Signer, pub ed25519.PublicKey, opts PoPOptions)
 	if signer == nil {
 		return "", "", errors.New("helpers: agent-binding signer is nil")
 	}
-	if len(pub) != ed25519.PublicKeySize {
-		return "", "", fmt.Errorf(
-			"helpers: ed25519 public key must be %d bytes, got %d",
-			ed25519.PublicKeySize,
-			len(pub),
-		)
+	if err := keylen.Public(pub); err != nil {
+		return "", "", err
 	}
 	agent, err = validateProofRequest(opts)
 	if err != nil {

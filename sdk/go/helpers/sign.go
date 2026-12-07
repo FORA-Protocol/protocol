@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/keylen"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -50,12 +51,8 @@ func NewEd25519Signer(keyID string, priv ed25519.PrivateKey) (Signer, error) {
 	if keyID == "" {
 		return nil, fmt.Errorf("helpers: signer keyID is empty")
 	}
-	if len(priv) != ed25519.PrivateKeySize {
-		return nil, fmt.Errorf(
-			"helpers: ed25519 private key must be %d bytes, got %d",
-			ed25519.PrivateKeySize,
-			len(priv),
-		)
+	if err := keylen.Private(priv); err != nil {
+		return nil, err
 	}
 	return &ed25519Signer{keyID: keyID, priv: priv}, nil
 }

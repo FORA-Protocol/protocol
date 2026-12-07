@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/keylen"
 )
 
 // Ed25519 signed delivery URLs (reference-implementation ADR-013). The Exchange issues a URL signed over
@@ -183,12 +185,8 @@ func setParam(pairs [][2]string, key, value string) [][2]string {
 // preserved verbatim; only the query is deterministically re-encoded. The result
 // matches the edge worker's verifier.
 func SignURLEd25519(priv ed25519.PrivateKey, keyID, rawURL, agentID string, expiry time.Time) (SignedURL, error) {
-	if len(priv) != ed25519.PrivateKeySize {
-		return SignedURL{}, fmt.Errorf(
-			"helpers: ed25519 private key must be %d bytes, got %d",
-			ed25519.PrivateKeySize,
-			len(priv),
-		)
+	if err := keylen.Private(priv); err != nil {
+		return SignedURL{}, err
 	}
 	addParams := func(pairs [][2]string) [][2]string {
 		pairs = setParam(pairs, urlExpParam, strconv.FormatInt(expiry.Unix(), 10))
@@ -223,12 +221,8 @@ func SignURLEd25519(priv ed25519.PrivateKey, keyID, rawURL, agentID string, expi
 // whose Reason is a URLFailure, wrapping the sentinel. A public key of the wrong
 // length, and a query that cannot be unescaped, are plain errors with no token.
 func VerifyURLEd25519(rawURL string, pub ed25519.PublicKey, now time.Time) (VerifiedURL, error) {
-	if len(pub) != ed25519.PublicKeySize {
-		return VerifiedURL{}, fmt.Errorf(
-			"helpers: ed25519 public key must be %d bytes, got %d",
-			ed25519.PublicKeySize,
-			len(pub),
-		)
+	if err := keylen.Public(pub); err != nil {
+		return VerifiedURL{}, err
 	}
 	_, rawQuery := splitURL(rawURL)
 	pairs, err := parseQueryPairs(rawQuery)

@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 
+	"google.golang.org/protobuf/proto"
+
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
-	"google.golang.org/protobuf/proto"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/keylen"
 )
 
 // Offer authenticity (reference-implementation ADR-020 §4, fora.proto Offer.signature). An Exchange signs
@@ -59,12 +61,8 @@ func CheckOfferTermsUnpriced(offer *forav1.Offer) error {
 // is an offer built wrong, and a signature over it would only be refused by
 // every verifier.
 func SignOffer(priv ed25519.PrivateKey, offer *forav1.Offer) (string, error) {
-	if len(priv) != ed25519.PrivateKeySize {
-		return "", fmt.Errorf(
-			"helpers: ed25519 private key must be %d bytes, got %d",
-			ed25519.PrivateKeySize,
-			len(priv),
-		)
+	if err := keylen.Private(priv); err != nil {
+		return "", err
 	}
 	if err := CheckOfferTermsUnpriced(offer); err != nil {
 		return "", err
@@ -81,8 +79,8 @@ func SignOffer(priv ed25519.PrivateKey, offer *forav1.Offer) (string, error) {
 // expires_at is in the past") is enforced by the caller's {verified, rejected}
 // selection layer, not here.
 func VerifyOffer(offer *forav1.Offer, signatureHex string, pub ed25519.PublicKey) error {
-	if len(pub) != ed25519.PublicKeySize {
-		return fmt.Errorf("helpers: ed25519 public key must be %d bytes, got %d", ed25519.PublicKeySize, len(pub))
+	if err := keylen.Public(pub); err != nil {
+		return err
 	}
 	sig, err := hex.DecodeString(signatureHex)
 	if err != nil {

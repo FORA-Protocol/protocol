@@ -9,6 +9,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/keylen"
 )
 
 // ErrRequestAcceptanceSignatureInvalid signals that the agent did not sign the
@@ -108,8 +109,8 @@ func VerifyRequestAcceptance(
 func checkAcceptanceBinding(
 	req *forav1.TransactionRequest, acceptance *forav1.AgentRequestAcceptance, pub ed25519.PublicKey,
 ) error {
-	if len(pub) != ed25519.PublicKeySize {
-		return fmt.Errorf("helpers: ed25519 public key must be %d bytes, got %d", ed25519.PublicKeySize, len(pub))
+	if err := keylen.Public(pub); err != nil {
+		return err
 	}
 	if req == nil || req.GetRequester() == nil {
 		return errors.New("helpers: transaction request or requester is nil")

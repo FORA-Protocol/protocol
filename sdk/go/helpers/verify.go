@@ -61,10 +61,18 @@ func VerifyRequest(
 	pub ed25519.PublicKey,
 	opts VerifyOptions,
 ) (*VerifiedRequest, error) {
-	if len(pub) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("helpers: public key length %d != %d", len(pub), ed25519.PublicKeySize)
+	if err := checkVerifyKey(pub); err != nil {
+		return nil, err
 	}
 	return verifyFirstSignature(req, body, staticPub(pub), opts)
+}
+
+// checkVerifyKey refuses a request verification key of the wrong size.
+func checkVerifyKey(pub ed25519.PublicKey) error {
+	if len(pub) != ed25519.PublicKeySize {
+		return fmt.Errorf("helpers: public key length %d != %d", len(pub), ed25519.PublicKeySize)
+	}
+	return nil
 }
 
 // verifyFirstSignature verifies the first signature req carries, under the key resolve
@@ -168,8 +176,8 @@ func (c signatureCheck) checkSignature(directory string) (*VerifiedRequest, erro
 	if err != nil {
 		return nil, err
 	}
-	if len(pub) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("helpers: public key length %d != %d", len(pub), ed25519.PublicKeySize)
+	if err := checkVerifyKey(pub); err != nil {
+		return nil, err
 	}
 	base, err := buildSignatureBase(c.req, params)
 	if err != nil {
