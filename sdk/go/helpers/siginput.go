@@ -175,54 +175,45 @@ func applySignatureParams(p *sigParams, params *httpsfv.Params) error {
 		p.AlgOmitted = true
 		return nil
 	}
-	if err := setStringParam(params, "keyid", &p.KeyID); err != nil {
+	if err := readParam(params, "keyid", aString, &p.KeyID); err != nil {
 		return err
 	}
-	if err := setStringParam(params, "alg", &p.Alg); err != nil {
+	if err := readParam(params, "alg", aString, &p.Alg); err != nil {
 		return err
 	}
 	if _, ok := params.Get("alg"); !ok {
 		p.AlgOmitted = true
 	}
-	if err := setIntParam(params, "created", &p.Created); err != nil {
+	if err := readParam(params, "created", anInteger, &p.Created); err != nil {
 		return err
 	}
-	if err := setIntParam(params, "expires", &p.Expires); err != nil {
+	if err := readParam(params, "expires", anInteger, &p.Expires); err != nil {
 		return err
 	}
-	if err := setStringParam(params, "nonce", &p.Nonce); err != nil {
+	if err := readParam(params, "nonce", aString, &p.Nonce); err != nil {
 		return err
 	}
-	return setStringParam(params, "tag", &p.Tag)
+	return readParam(params, "tag", aString, &p.Tag)
 }
 
-// setStringParam reads the String parameter name into dst when it is present. A
-// parameter of another type is malformed.
-func setStringParam(params *httpsfv.Params, name string, dst *string) error {
+// The types a signature parameter is read as, as the error names them.
+const (
+	aString   = "a string"
+	anInteger = "an integer"
+)
+
+// readParam reads the parameter name into dst when it is present. A parameter whose type
+// is not T is malformed; kind names the type in the error.
+func readParam[T string | int64](params *httpsfv.Params, name, kind string, dst *T) error {
 	v, ok := params.Get(name)
 	if !ok {
 		return nil
 	}
-	s, isStr := v.(string)
-	if !isStr {
-		return fmt.Errorf("%w: %s not a string", ErrMalformedSignatureInput, name)
+	typed, isType := v.(T)
+	if !isType {
+		return fmt.Errorf("%w: %s not %s", ErrMalformedSignatureInput, name, kind)
 	}
-	*dst = s
-	return nil
-}
-
-// setIntParam reads the Integer parameter name into dst when it is present. A parameter
-// of another type is malformed.
-func setIntParam(params *httpsfv.Params, name string, dst *int64) error {
-	v, ok := params.Get(name)
-	if !ok {
-		return nil
-	}
-	n, isInt := v.(int64)
-	if !isInt {
-		return fmt.Errorf("%w: %s not an integer", ErrMalformedSignatureInput, name)
-	}
-	*dst = n
+	*dst = typed
 	return nil
 }
 
