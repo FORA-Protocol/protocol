@@ -191,8 +191,8 @@ func readIdentityClaims(tok *delegationToken, where string) error {
 }
 
 // readAudienceClaim reads aud, a bare host or an array of them, as the set of
-// normalized recipient identities.
-func readAudienceClaim(v any, where string) (map[string]bool, error) {
+// recipient hosts under the one host comparison rule.
+func readAudienceClaim(v any, where string) (map[Host]bool, error) {
 	var auds []string
 	switch v := v.(type) {
 	case string:
@@ -211,12 +211,13 @@ func readAudienceClaim(v any, where string) (map[string]bool, error) {
 	if len(auds) == 0 {
 		return nil, refuse(DelegationBadClaim, 0, where+": aud must name at least one recipient")
 	}
-	set := map[string]bool{}
+	set := map[Host]bool{}
 	for _, a := range auds {
-		if !IsBareDomain(a) {
+		h, err := ParseHost(a)
+		if err != nil {
 			return nil, refuse(DelegationBadClaim, 0, where+": aud entry is not a bare host: "+a)
 		}
-		set[normalizeDomain(a)] = true
+		set[h] = true
 	}
 	return set, nil
 }

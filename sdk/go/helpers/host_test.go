@@ -1,0 +1,92 @@
+package helpers_test
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+)
+
+// TestHost_comparesParties pins the one host comparison rule on the Host type:
+// every value in the table parses; the spellings of one party give Hosts that
+// are equal with == and render as the same bare host, and a subdomain, another
+// port or port 80 names another party.
+func TestHost_comparesParties(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		same bool
+		want string
+	}{
+		{"PayWall.Example", "paywall.example", true, "paywall.example"},
+		{"paywall.example:443", "paywall.example", true, "paywall.example"},
+		{"PAYWALL.EXAMPLE:443", "paywall.example", true, "paywall.example"},
+		{"xn--bcher-kva.example", "XN--BCHER-KVA.example", true, "xn--bcher-kva.example"},
+		{"exchange.example:8443", "Exchange.Example:8443", true, "exchange.example:8443"},
+		{"paywall.example:8443", "paywall.example", false, "paywall.example:8443"},
+		{"news.paywall.example", "paywall.example", false, "news.paywall.example"},
+		{"paywall.example", "paywall.example.com", false, "paywall.example"},
+		{"exchange.example:8443", "exchange.example:8444", false, "exchange.example:8443"},
+		{"exchange.example:80", "exchange.example", false, "exchange.example:80"},
+	} {
+		a, errA := helpers.ParseHost(c.a)
+		b, errB := helpers.ParseHost(c.b)
+		if errA != nil || errB != nil {
+			t.Fatalf("ParseHost(%q), ParseHost(%q): %v, %v; want both to parse", c.a, c.b, errA, errB)
+		}
+		if (a == b) != c.same || a.String() != c.want {
+			t.Errorf("%q and %q: equal %v, String %q; want equal %v, %q", c.a, c.b, a == b, a.String(), c.same, c.want)
+		}
+	}
+}
+
+// TestParseHost_refuses: a value that is not a bare host as sent is refused
+// for invalid_host, never folded into one, and the zero Host comes back.
+func TestParseHost_refuses(t *testing.T) {
+	for _, s := range []string{
+		"", "paywall.example.", "bücher.example", "https://paywall.example", "paywall.example/path",
+		"paywall.example?q", "paywall.example#f", "user@paywall.example", "paywall.example:0",
+		"paywall.example:65536", "paywall.example:", "-paywall.example", "paywall_example", "[::1]",
+		"Kelvin.example",
+	} {
+		t.Run(s, func(t *testing.T) {
+			h, err := helpers.ParseHost(s)
+			_ = stack.Refused(t, err, "invalid_host")
+			if !errors.Is(err, helpers.ErrInvalidHost) || !h.IsZero() {
+				t.Errorf("ParseHost(%q) = %v, %v; want ErrInvalidHost and the zero Host", s, h, err)
+			}
+		})
+	}
+}
+
+// TestHostFromOrigin reads the host of an https origin and refuses anything
+// more or other than one for invalid_host.
+func TestHostFromOrigin(t *testing.T) {
+	for _, c := range []struct {
+		origin, want string
+	}{
+		{"https://Broker-One.Example", "broker-one.example"},
+		{"https://broker-one.example:443", "broker-one.example"},
+		{"https://broker-one.example:8443", "broker-one.example:8443"},
+		{"https://broker-one.example/", "broker-one.example"},
+	} {
+		h, err := helpers.HostFromOrigin(c.origin)
+		if err != nil || h.String() != c.want {
+			t.Errorf("HostFromOrigin(%q) = %q, %v; want %q", c.origin, h, err, c.want)
+		}
+	}
+	for _, s := range []string{
+		"http://broker-one.example", "broker-one.example", "https://user@broker-one.example",
+		"https://broker-one.example/dir", "https://broker-one.example?q", "https://broker-one.example?",
+		"https://broker-one.example#", "https://broker-one.example.", "https://bücher.example",
+		"https:broker-one.example",
+	} {
+		t.Run(s, func(t *testing.T) {
+			h, err := helpers.HostFromOrigin(s)
+			_ = stack.Refused(t, err, "invalid_host")
+			if !h.IsZero() {
+				t.Errorf("HostFromOrigin(%q) = %v; want the zero Host", s, h)
+			}
+		})
+	}
+}

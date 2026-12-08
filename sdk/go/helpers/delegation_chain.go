@@ -112,7 +112,7 @@ func checkChainValidity(chain []*delegationToken, in DelegationInput) (float64, 
 	instant := clock.At(in.Now)
 	now := float64(instant.Unix()) + float64(instant.Nanosecond())/1e9
 	leeway := DelegationClockLeeway.Seconds()
-	want := normalizeDomain(in.Audience)
+	want, _ := ParseHost(in.Audience) // VerifyDelegation refused an audience that does not parse
 	earliest := math.Inf(1)
 	for i, tok := range chain {
 		n := i + 1

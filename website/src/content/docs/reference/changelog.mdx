@@ -112,6 +112,13 @@ re-export them, are `"1.1"`. Both numbers move because profile 1.1 adds manifest
 receiver still accepts a `"1.0"` message: `ver` is advisory, and a minor revision is never
 rejected. The committed corpora that stamp `ver` are regenerated.
 
+**Go SDK: the profile 1.1 entitlement helpers (Go SDK API additions; no wire change).** The one
+host comparison rule is a type, `helpers.Host`, made only by `helpers.ParseHost` (a bare host as
+sent) and `helpers.HostFromOrigin` (an https origin): parsing validates the value as sent, then
+lowercases it and counts an absent port as 443, and two hosts name the same party when they are
+equal. `helpers.CheckAudience` and the 1.0 delegation verifier compare hosts through it. The
+Python and TypeScript SDKs follow with their entitlement helpers.
+
 **The Go SDK offers no way to relax a check, and holds limits no option can raise (SDK API
 breaking changes and behavior; no wire change).** The Go SDK drops what let a caller, or a
 test that shipped as a public symbol, turn a check off: the pre-signing hook and raw mode, the

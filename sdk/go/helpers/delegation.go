@@ -175,7 +175,7 @@ type delegationToken struct {
 	jwk          json.RawMessage // protected jwk header, nil when absent
 	claims       map[string]any
 	iss          string
-	aud          map[string]bool // normalized recipient identities
+	aud          map[Host]bool // recipient hosts under the one host comparison rule
 	jkt          string
 	exp, nbf     float64
 	hasNbf       bool
