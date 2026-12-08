@@ -519,7 +519,7 @@ languages.
 
 | Responsibility | Python, under `sdk/python/tests/harness/` | TypeScript, under `sdk/ts/tests/harness/` | Go, under `sdk/go/internal/` unless a path names another package |
 |---|---|---|---|
-| Peers: the TLS peer, its trust, its counted connections, the `blocked` listener | `peers.py`, `blocked.py` (`Blocked`, `blocked_target`), `loopback.py` (`CountingServer`), `quiet_log.py` | `peers.ts` (`Blocked`), `loopback.ts` | `harness/peers.go`, `blocked.go`, `serverlog.go` |
+| Peers: the TLS peer, its trust, its counted connections, the `blocked` listener | `peers.py`, `blocked.py` (`Blocked`, `blocked_target`), `loopback.py` (`CountingServer`), `quiet_log.py` | `peers.ts` (`Blocked`), `loopback.ts` | `harness/peers.go`, `port443.go` (`OnPort443`), `blocked.go`, `serverlog.go` |
 | The peer network's material, names and proxy contract | `peers.py` (`leaf_names`, `host_name`), `corpus.py` (`peer_network`), `proxy.py` | `peer-material.ts` (`RESERVED_NAMES`, `AGENT_IDENTITY`), `peernet-proxy.ts` | `harness/tls.go`, `network.go`, `proxy.go` |
 | Answers and the requests a peer records, and an answer whose body stalls after its first bytes | `answers.py` (`Answer.stall`) | `answers.ts`, `peers.ts` (`Request`); `origin.ts` (`stalledBody`) | `harness/answers.go` (`Stall`), `requests.go`, `requests_replay.go` |
 | Keys and bytes, and an Ed25519 check of raw bytes | `keys.py`; `origin.py` (`ed25519_verifies`) | `keys.ts` (`ed25519Verifies`, which uses WebCrypto and no SDK verifier) | `harness/keys.go`, `jwk.go` (`JWK`, `Instant`); `harness/stack/signers.go` (`Thumbprint`) |

@@ -137,6 +137,10 @@ Some additions exist in one language only:
 - Python's `wba01` observes the Web Bot Auth -01 rows that the port does not meet.
 - TypeScript's `peers` returns an `Exchange` for `exchange`, `exchange-a`, and
   `exchange-b`.
+- Go's `harness.OnPort443` serves a peer on port 443 of its name, for the profile 1.1
+  rule that keeps a key directory's revocation list on the directory's origin. The peers
+  on port 443 share one listener that routes by name, so a test that takes one does not
+  call `t.Parallel`.
 
 "Recorder" is not a separate concept: a peer records, and its record is
 `peer.requests`.
@@ -270,9 +274,10 @@ other than a client call's `CallError`.
 The cast is the set of named hosts of the peer network. `sdk/parity/peer-network.json`
 lists them once, and `scripts/peer-suites.sh` reads the file. The run's leaf
 certificate names every host of the cast as a Domain Name System (DNS) name, with no IP
-address: `peer`, `exchange`, `exchange-a`, `exchange-b`, `broker`, `agent`, and
-`publisher`, each under `fora.test`. The container's hosts file maps each of them to
-the container's own address. `peers(name)` takes one of these names and nothing else.
+address: `peer`, `lists.peer`, `exchange`, `exchange-a`, `exchange-b`, `broker`,
+`agent`, and `publisher`, each under `fora.test`. `lists.peer` is a subdomain of `peer`,
+for the tests that a rule comparing hosts exactly refuses a subdomain. The container's
+hosts file maps each of them to the container's own address. `peers(name)` takes one of these names and nothing else.
 A harness fails when the leaf does not name the host that the test asks for.
 
 The same file lists the reserved names, each under `fora.test` too: `private-10`,

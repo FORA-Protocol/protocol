@@ -69,6 +69,7 @@ type Option func(*settings)
 type settings struct {
 	name    string
 	handler http.Handler
+	port443 bool
 }
 
 // Named serves the peer as the cast member name: "exchange-a" is exchange-a.fora.test.
@@ -117,20 +118,22 @@ func NewPeer(tb testing.TB, opts ...Option) *Peer {
 	if err != nil {
 		tb.Fatalf("harness: %v", err)
 	}
+	p := &Peer{Name: host, routes: map[string]serveFunc{}}
+	if cfg.handler != nil {
+		p.fallback = ignoringRecord(cfg.handler)
+	}
+	if cfg.port443 {
+		p.Target = Target{URL: "https://" + host, Host: host, Trust: m.roots}
+		servePort443(tb, p, addr, m)
+		return p
+	}
 	var lc net.ListenConfig
 	ln, err := lc.Listen(tb.Context(), "tcp", net.JoinHostPort(addr.String(), "0"))
 	if err != nil {
 		tb.Fatalf("harness: %v", err)
 	}
 	hostport := net.JoinHostPort(host, strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
-	p := &Peer{
-		Name:   host,
-		Target: Target{URL: "https://" + hostport, Host: hostport, Trust: m.roots},
-		routes: map[string]serveFunc{},
-	}
-	if cfg.handler != nil {
-		p.fallback = ignoringRecord(cfg.handler)
-	}
+	p.Target = Target{URL: "https://" + hostport, Host: hostport, Trust: m.roots}
 	p.serve(tb, ln, m)
 	return p
 }
