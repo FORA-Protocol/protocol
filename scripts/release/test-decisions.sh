@@ -51,7 +51,7 @@ cat > "$work/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 # PyPI JSON: curl -s -w '\n%{http_code}' <url> (the status on the last line)
 #            curl -sSf <url> (an error status fails with 22, as -f does)
-# index:     curl -sf -H <accept> https://pypi.org/simple/<name>/ (PEP 691 JSON)
+# index:     curl -sf --compressed -H <accept> https://pypi.org/simple/<name>/ (PEP 691 JSON)
 # download:  curl -sSfL -o <file> https://files.example/<name>/<file>
 # npm:       curl -sf -H <accept> https://registry.npmjs.org/@fora-protocol/sdk
 set -euo pipefail; shopt -s nullglob; echo "curl $*" >> "$LOG"
@@ -366,8 +366,8 @@ run "smoke-python: prerelease pin not named -> refused, as uv before 0.12.0 does
 said "the install does not name fora-protocol"; said "smoke-python: cannot install fora-protocol-sdk==$bpy"
 run "smoke-python: --constraint without a spec -> usage, no install" 2 "$smoke" --constraint
 said "::error::--constraint needs a requirement spec"; not_called "uv pip install"
-# verify-pypi.sh asks for PyPI's index page as uv does: same URL, same Accept header.
-index="^curl -sf -H Accept: application/vnd.pypi.simple.v1+json, application/vnd.pypi.simple.v1+html;q=0.2,"
+# verify-pypi.sh asks for PyPI's index page as uv does: the same URL, the same Accept header, compressed.
+index="^curl -sf --compressed -H Accept: application/vnd.pypi.simple.v1+json, application/vnd.pypi.simple.v1+html;q=0.2,"
 index="$index text/html;q=0.01 https://pypi.org/simple"
 run "verify-pypi: final -> both wheels on the index, the wheel through the pin, sdists rebuilt" 0 \
   "$here/verify-pypi.sh" "$tag"

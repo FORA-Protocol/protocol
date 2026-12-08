@@ -4,10 +4,12 @@
 # hand too. Takes the tag and installs its PEP 440 spelling
 # (scripts/release/version.py): v1.3.0-beta.1 is 1.3.0b1.
 #   1. both release wheels (scripts/release/files.sh) show up on PyPI's index, in the
-#      document uv resolves against: the same URL and the same Accept header. PyPI's
-#      CDN keeps that page for up to a day and replaces it through a purge that can
-#      lag an upload by several minutes, so this waits, up to 30 lookups 30 seconds
-#      apart;
+#      form uv resolves against: the same URL, the same Accept header and a compressed
+#      answer (see below). PyPI's CDN keeps that page for up to a day. An upload marks
+#      every cached copy stale, and for 5 minutes after that the CDN can still answer a
+#      request for a copy with the old page while it fetches the new one
+#      (stale-while-revalidate, RFC 5861 section 3), so this waits, up to 30 lookups
+#      30 seconds apart;
 #   2. the SDK wheel installs and imports, with fora-protocol resolved from PyPI
 #      through the SDK's exact pin, the resolution a consumer's install performs
 #      and the one no pre-publish check can make (both files are handed to it). It
@@ -25,8 +27,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 v=$(python3 "$here/version.py" "$1" python)
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 # The Accept header uv 0.12.11 sends for an index page (MediaType::pypi in its
-# registry client). PyPI answers with Vary: Accept, so a cache in front of it keeps
-# a copy per Accept header: the wait reads the copy uv reads.
+# registry client). PyPI varies the page on Accept and Accept-Encoding, and its CDN
+# caches a separate copy for each format and each encoding: uv asks for a compressed
+# page (Accept-Encoding: gzip, deflate, zstd), so the wait asks for one too
+# (--compressed), and both requests select the same copy.
 accept='application/vnd.pypi.simple.v1+json, application/vnd.pypi.simple.v1+html;q=0.2, text/html;q=0.01'
 files=$("$here/files.sh" "$1")
 wheels=(); while read -r f; do case "$f" in *.whl) wheels+=("$f") ;; esac; done <<<"$files"
@@ -35,7 +39,7 @@ indexed() { # indexed: each wheel is listed on its project's index page
   local w p
   for w in "${wheels[@]}"; do
     p=${w%%-*}; p=${p//_/-}
-    curl -sf -H "Accept: $accept" "https://pypi.org/simple/$p/" \
+    curl -sf --compressed -H "Accept: $accept" "https://pypi.org/simple/$p/" \
       | jq -e --arg f "$w" 'any(.files[]; .filename == $f)' >/dev/null || return 1
   done
 }
