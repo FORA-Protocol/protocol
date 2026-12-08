@@ -48,7 +48,10 @@ import * as wellknown from "./wellknown.ts";
 
 /** How a document reader dials. `fetch` defaults to createGuardedFetch(), built for the
  * call over the roots `ca` names. A `fetch` the caller supplies is used as given and is
- * the caller's responsibility (AGENTS.md, "SDK code"). */
+ * the caller's responsibility (AGENTS.md, "SDK code"); whatever it is, the read requires
+ * https on the first URL and on every redirect, follows at most five and none that
+ * carries credentials, caps the body, keeps one deadline, and reads a key directory with
+ * no redirect (fetchDocument). */
 export type ReadDocumentOptions = Omit<BaseReadDocumentOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
@@ -56,7 +59,8 @@ export type ReadDocumentOptions = Omit<BaseReadDocumentOptions, "fetch"> & {
 /** Options for the WBA resolver. `fetch` defaults to the SSRF-guarded transport: the
  * directory host comes from the request-supplied Signature-Agent and is fetched pre-auth
  * (matches the Go oracle). A `fetch` the caller supplies is used as given and is the
- * caller's responsibility (AGENTS.md, "SDK code"). */
+ * caller's responsibility (AGENTS.md, "SDK code"); the directory is still read over https
+ * with no redirect, and the revocation list over https on every hop. */
 export type WBAKeyResolverOptions = Omit<BaseWBAKeyResolverOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
@@ -64,21 +68,24 @@ export type WBAKeyResolverOptions = Omit<BaseWBAKeyResolverOptions, "fetch"> & {
 /** Options for the well-known key resolver. `fetch` defaults to the configured-origin
  * transport (configuredOriginFetch); the endpoint resolver's defaults to a guarded one (EndpointOptions). A
  * `fetch` the caller supplies is used as given and is the caller's responsibility
- * (AGENTS.md, "SDK code"). */
+ * (AGENTS.md, "SDK code"); the JWKS read still requires https on every hop and caps the
+ * redirects. */
 export type WellKnownOptions = Omit<BaseWellKnownOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
 
 /** Options for the endpoint resolver. `fetch` defaults to the SSRF-guarded
  * createGuardedFetch(), built once per resolver. A `fetch` the caller supplies is used as
- * given and is the caller's responsibility (AGENTS.md, "SDK code"). */
+ * given and is the caller's responsibility (AGENTS.md, "SDK code"); the manifest read
+ * still requires https on every hop and caps the redirects. */
 export type EndpointOptions = Omit<BaseEndpointOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
 
 /** Options for the registration-requirements reader. `fetch` defaults to the SSRF-guarded
  * createGuardedFetch(), built once per reader. A `fetch` the caller supplies is used as
- * given and is the caller's responsibility (AGENTS.md, "SDK code"). */
+ * given and is the caller's responsibility (AGENTS.md, "SDK code"); the reader's manifest
+ * read keeps https on every hop and its redirect cap. */
 export type WellKnownRequirementsOptions = Omit<BaseWellKnownRequirementsOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
@@ -86,7 +93,8 @@ export type WellKnownRequirementsOptions = Omit<BaseWellKnownRequirementsOptions
 /** Options for the offer-key cache. `fetch` defaults to the SSRF-guarded
  * createGuardedFetch(), built once per resolver. A `fetch` the caller supplies is used as
  * given and is the caller's responsibility for the transport (AGENTS.md, "SDK code"); every
- * check of the directory and its revocation list runs all the same. */
+ * check of the directory and its revocation list runs all the same: the directory is read
+ * over https with no redirect, and the list over https on every hop. */
 export type CachedOfferKeyResolverOptions = Omit<BaseCachedOfferKeyResolverOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;

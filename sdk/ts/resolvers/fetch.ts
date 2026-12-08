@@ -57,9 +57,10 @@ export interface FetchInit {
 /** An injected HTTP GET. The edge entry (@fora-protocol/sdk/resolvers/edge) has no
  * default and every reader there takes one; the Node entry
  * (@fora-protocol/sdk/resolvers) defaults to its SSRF-guarded undici transport. A
- * FetchLike that ignores `init` still cannot widen what a read accepts: the read refuses
- * a response marked `redirected`, bounds the body itself, and gives up at its deadline
- * whether or not the transport stops, or was handed a signal at all. */
+ * FetchLike that ignores `init` still cannot widen what a read accepts: the read fetches
+ * only https URLs, the first and every redirect it follows itself, refuses a response
+ * marked `redirected`, bounds the body itself, and gives up at its deadline whether or
+ * not the transport stops, or was handed a signal at all. */
 export type FetchLike = (url: string, init?: FetchInit) => Promise<FetchResponse>;
 
 /** One document as it was served: its bytes, the media type it was labelled with, and

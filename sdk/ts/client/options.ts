@@ -123,13 +123,17 @@ export interface ClientOptions {
 	/** Mints the X-Request-ID correlation value. Absent sends no header. */
 	requestId?: () => string;
 	/** The dialing seam for the configured (home Exchange / Broker) leg. A send the caller
-	 * supplies is used as given and is the caller's responsibility (AGENTS.md, "SDK code"). */
+	 * supplies is used as given and is the caller's responsibility (AGENTS.md, "SDK code");
+	 * the call still checks the URL above it, so one that is not https is refused with
+	 * scheme_refused before the send is called. A send must not follow a redirect
+	 * (UnarySend): a 3xx answer fails the call as unreachable. */
 	send?: UnarySend;
 	/** The dialing seam for the OFFER-DERIVED leg. Defaults to the SSRF-guarded send over
 	 * `ca`, because the caller names a domain, the manifest it serves names an endpoint, and
 	 * a signed call then goes there. A send the caller supplies is used as given and is the
 	 * caller's responsibility, and the https check runs above it (AGENTS.md, "SDK code"),
-	 * so a URL that is not https is refused with scheme_refused before it is called. */
+	 * so a URL that is not https is refused with scheme_refused before it is called. Like
+	 * `send`, it must not follow a redirect. */
 	guardedSend?: UnarySend;
 	/** The dispatcher of the DELIVERY fetch. Defaults to one whose connector is the SSRF
 	 * guard over `ca`, because a delivery URL names a host another party chose. A

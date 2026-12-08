@@ -22,7 +22,9 @@ import { SingleFlight } from "./single-flight.ts";
  * it for deterministic TTL expiry. `fetch` is required here. The Node entry's
  * factories default it by the URL's provenance: the key resolver's fixed,
  * operator-chosen JWKS URL to the configured-origin transport (configuredOriginFetch), the endpoint
- * resolver's request-derived host to the SSRF-guarded createGuardedFetch(). */
+ * resolver's request-derived host to the SSRF-guarded createGuardedFetch(). A `fetch`
+ * supplied here is used as given; both reads still require https on every hop and cap
+ * the redirects. */
 export interface WellKnownOptions {
 	ttlMs?: number;
 	now?: () => number;

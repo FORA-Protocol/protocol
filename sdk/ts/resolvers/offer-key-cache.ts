@@ -44,7 +44,8 @@ export interface CachedOfferKeyResolverOptions {
 	/** The transport the directory and its revocation list are read through. REQUIRED. The
 	 * Node entry defaults it to the SSRF-guarded transport; an edge runtime supplies its own,
 	 * used as given and the caller's responsibility for the address check. Every check of the
-	 * documents runs all the same. */
+	 * documents runs all the same: the directory is read over https with no redirect, and the
+	 * revocation list over https on every hop. */
 	fetch: FetchLike;
 	/** Tightens how long a key, and the revocation answer it was selected under, is reused,
 	 * in ms. Undefined, a value that is not positive and a value above 5 minutes all mean 5

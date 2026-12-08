@@ -54,7 +54,9 @@ export interface WBAKeyResolverOptions {
 	/** The transport directories and revocation lists are fetched through. Required
 	 * here; the Node entry's createWBAKeyResolver defaults it to the SSRF-guarded
 	 * transport, because the directory host comes from the request-supplied
-	 * Signature-Agent and is fetched pre-auth. An edge runtime injects its own. */
+	 * Signature-Agent and is fetched pre-auth. An edge runtime injects its own, used as
+	 * given: a directory is still read over https with no redirect, and a revocation list
+	 * over https on every hop. */
 	fetch: FetchLike;
 }
 

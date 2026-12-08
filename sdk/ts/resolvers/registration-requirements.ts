@@ -63,7 +63,8 @@ export interface WellKnownRequirementsOptions {
 	 * Exchange it means to transact with, and that domain routinely arrives at runtime
 	 * rather than from configuration — so this is request-derived provenance, which
 	 * takes the guarded default. A transport supplied here is used as given and is the
-	 * caller's responsibility; nothing relaxes the guarded default. */
+	 * caller's responsibility; the manifest read over it still requires https on every hop
+	 * and caps the redirects, and nothing relaxes the guarded default. */
 	fetch: FetchLike;
 	/** Trust allowlist consulted BEFORE the fetch. A domain it rejects never
 	 * reaches the network. */
