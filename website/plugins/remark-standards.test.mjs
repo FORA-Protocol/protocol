@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { links, para, t } from "./remark-fixtures.mjs";
+import { heading, links, para, root, t } from "./remark-fixtures.mjs";
 import remarkStandards from "./remark-standards.mjs";
 
 /**
@@ -91,8 +91,7 @@ test("no nested anchor: a standard inside emphasis inside a link is left alone",
 });
 
 test("headings are not linked", () => {
-	/** @type {import("mdast").Root} */
-	const tree = { type: "root", children: [{ type: "heading", depth: 2, children: [t("RFC 9421 details")] }] };
+	const tree = root(heading("RFC 9421 details", 2));
 	run(tree);
 	assert.equal(links(tree).length, 0);
 });

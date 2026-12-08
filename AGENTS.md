@@ -591,7 +591,10 @@ languages.
   enum's and service's proto comment above its table
   (`website/plugins/proto-section.mjs`), and the site build fails on a
   reference-page section that adds prose beside it other than a "See ..."
-  pointer. A section whose directive carries `nodoc` keeps prose written before
-  that rule; the set of such sections only shrinks.
+  pointer: one sentence that starts with "See" and holds a link. The sections
+  that kept prose from before that rule are listed in
+  `website/proto-section-prose.json` and render the table alone. The list only
+  shrinks: the build fails on an entry whose section has no prose left or does
+  not exist, and the plugin's test pins the entry count.
 - Cite an external specification by its published name and section, at the
   version this repository implements.

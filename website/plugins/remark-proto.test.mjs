@@ -5,17 +5,32 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { visit } from "unist-util-visit";
-import { code, file, leafDirective, para, t, texts } from "./remark-fixtures.mjs";
+import { prepareSections, proseSections, rendersComment } from "./proto-section.mjs";
+import {
+	code,
+	directive,
+	file,
+	heading,
+	leafDirective,
+	link,
+	para,
+	paragraph,
+	root,
+	t,
+	texts,
+} from "./remark-fixtures.mjs";
 import remarkProto from "./remark-proto.mjs";
 
-/** @param {import("mdast").Root} tree */
-const run = (tree) => {
-	remarkProto()(tree, file("test.mdx"));
+/**
+ * @param {import("mdast").Root} tree
+ * @param {string} [path] the page the tree is
+ */
+const run = (tree, path = "test.mdx") => {
+	remarkProto()(tree, file(path));
 	return tree;
 };
 /** A paragraph holding one inline-code reference. @param {string} value */
 const ref = (value) => para(code(value));
-const directive = leafDirective;
 /**
  * @param {import("mdast").Root} tree
  * @param {(n: import("mdast").Nodes) => boolean} pred
@@ -107,7 +122,7 @@ test("ignore-listed historical reference does not fail", () => {
 });
 
 test("proto-enum directive expands to a table", () => {
-	const tree = run(directive("proto-enum", { name: "ObligationKind" }));
+	const tree = run(leafDirective("proto-enum", { name: "ObligationKind" }));
 	assert.ok(
 		has(tree, (n) => n.type === "table"),
 		"directive should inject a table",
@@ -119,11 +134,11 @@ test("proto-enum directive expands to a table", () => {
 });
 
 test("proto-enum on an unknown enum fails the build", () => {
-	assert.throws(() => run(directive("proto-enum", { name: "NotARealEnum" })), /unknown enum/);
+	assert.throws(() => run(leafDirective("proto-enum", { name: "NotARealEnum" })), /unknown enum/);
 });
 
 test("proto-message directive expands to a field table", () => {
-	const tree = run(directive("proto-message", { name: "DiscoveryResponse" }));
+	const tree = run(leafDirective("proto-message", { name: "DiscoveryResponse" }));
 	assert.ok(
 		has(tree, (n) => n.type === "table"),
 		"directive should inject a table",
@@ -135,11 +150,11 @@ test("proto-message directive expands to a field table", () => {
 });
 
 test("proto-message on an unknown message fails the build", () => {
-	assert.throws(() => run(directive("proto-message", { name: "NotARealMessage" })), /unknown message/);
+	assert.throws(() => run(leafDirective("proto-message", { name: "NotARealMessage" })), /unknown message/);
 });
 
 test("proto-service directive expands to an RPC table", () => {
-	const tree = run(directive("proto-service", { name: "BrokerService" }));
+	const tree = run(leafDirective("proto-service", { name: "BrokerService" }));
 	assert.ok(
 		has(tree, (n) => n.type === "table"),
 		"directive should inject a table",
@@ -151,11 +166,11 @@ test("proto-service directive expands to an RPC table", () => {
 });
 
 test("proto-service on an unknown service fails the build", () => {
-	assert.throws(() => run(directive("proto-service", { name: "NotARealService" })), /unknown service/);
+	assert.throws(() => run(leafDirective("proto-service", { name: "NotARealService" })), /unknown service/);
 });
 
 test("proto-vocab directive renders the axis tokens", () => {
-	const tree = run(directive("proto-vocab", { axis: "function" }));
+	const tree = run(leafDirective("proto-vocab", { axis: "function" }));
 	assert.ok(
 		has(tree, (n) => n.type === "inlineCode" && n.value === "ai-train"),
 		"vocab tokens should render",
@@ -166,85 +181,110 @@ test("proto-vocab directive renders the axis tokens", () => {
 		has(tree, (n) => n.type === "inlineCode" && n.value === "train-ai"),
 		"vocab aliases should render",
 	);
-	const noAliases = run(directive("proto-vocab", { axis: "pricing-unit" }));
+	const noAliases = run(leafDirective("proto-vocab", { axis: "pricing-unit" }));
 	assert.ok(!has(noAliases, (n) => n.type === "emphasis"), "an axis without aliases renders no alias line");
 });
 
 // A section of a proto reference page shows the element's own proto comment, so the page
 // never carries a hand copy of it that can drift from the proto.
-const REFERENCE = "src/content/docs/reference/proto-fora.mdx";
+// A reference page that proto-section-prose.json lists no section of.
+const REFERENCE = "src/content/docs/reference/proto-test.mdx";
 /**
- * @param {string} path
+ * Whether a rendered tree carries `text` in some text node.
  * @param {import("mdast").Root} tree
+ * @param {string} text
  */
-const runAt = (path, tree) => {
-	remarkProto()(tree, file(path));
-	return tree;
-};
-/** @param {...import("mdast").RootContent} children @returns {import("mdast").Root} */
-const page = (...children) => ({ type: "root", children });
-/** @param {string} value @returns {import("mdast").Heading} */
-const heading = (value) => ({ type: "heading", depth: 3, children: [t(value)] });
-/** @param {Record<string, string>} attributes @returns {import("mdast").RootContent} */
-const scopeLabel = (attributes = {}) => ({
-	type: "leafDirective",
-	name: "proto-message",
-	attributes: { name: "ScopeLabel", ...attributes },
-	children: [],
-});
-/** @param {import("mdast").Root} tree */
-const rendersScopeLabelComment = (tree) => texts(tree).some((v) => v.includes("Display only: it grants nothing."));
+const shows = (tree, text) => texts(tree).some((v) => v.includes(text));
+const scopeLabel = directive("proto-message", { name: "ScopeLabel" });
+const SCOPE_LABEL_DOC = "Display only: it grants nothing.";
+const pointer = paragraph(
+	t("See "),
+	link("/protocol/authentication/#issuing-entitlements", t("Issuing entitlements")),
+	t("."),
+);
 
-test("a reference page renders the message's own comment above its table", () => {
-	const tree = runAt(REFERENCE, page(heading("ScopeLabel"), scopeLabel()));
-	assert.ok(rendersScopeLabelComment(tree), "the ScopeLabel comment should render");
+test("a reference page renders a message's own comment above its table", () => {
+	const tree = run(root(heading("ScopeLabel"), structuredClone(scopeLabel)), REFERENCE);
+	assert.ok(shows(tree, SCOPE_LABEL_DOC), "the ScopeLabel comment should render");
 	const kinds = tree.children.map((n) => n.type);
 	assert.ok(kinds.indexOf("paragraph") < kinds.indexOf("table"), "the comment renders above the table");
 });
 
-test("the comment drops the proto file's banner lines", () => {
-	const tree = runAt(
+test("a reference page renders an enum's own comment", () => {
+	const tree = run(
+		root(heading("IssuanceStatus"), directive("proto-enum", { name: "IssuanceStatus", numbers: "" })),
 		REFERENCE,
-		page(heading("EntitlementService"), leafDirective("proto-service", { name: "EntitlementService" }).children[0]),
 	);
-	assert.ok(
-		texts(tree).some((v) => v.includes("issuance and subscription status")),
-		"the service comment renders",
+	assert.ok(shows(tree, "IssueEntitlements"), "the IssuanceStatus comment should render");
+});
+
+test("the comment drops the proto file's banner lines", () => {
+	const tree = run(
+		root(heading("EntitlementService"), directive("proto-service", { name: "EntitlementService" })),
+		REFERENCE,
 	);
+	assert.ok(shows(tree, "issuance and subscription status"), "the service comment renders");
 	assert.ok(!texts(tree).some((v) => /={3,}/.test(v)), "no banner line renders");
 });
 
-test("nodoc and a guide page render the table alone", () => {
-	assert.ok(!rendersScopeLabelComment(runAt(REFERENCE, page(heading("ScopeLabel"), scopeLabel({ nodoc: "" })))));
-	assert.ok(!rendersScopeLabelComment(runAt("src/content/docs/protocol/authentication.mdx", page(scopeLabel()))));
+test("a guide page renders the table alone", () => {
+	assert.ok(
+		!shows(run(root(structuredClone(scopeLabel)), "src/content/docs/protocol/authentication.mdx"), SCOPE_LABEL_DOC),
+	);
 });
 
 test("prose beside a directive that renders the comment fails the build", () => {
-	const restated = page(heading("ScopeLabel"), para(t("A display name for one scope.")).children[0], scopeLabel());
-	assert.throws(() => runAt(REFERENCE, restated), /restates the proto comment/);
-	const marked = page(
+	const message = root(
 		heading("ScopeLabel"),
-		para(t("A display name for one scope.")).children[0],
-		scopeLabel({ nodoc: "" }),
+		paragraph(t("A display name for one scope.")),
+		structuredClone(scopeLabel),
 	);
-	assert.doesNotThrow(() => runAt(REFERENCE, marked));
+	assert.throws(() => run(message, REFERENCE), /restates the proto comment/);
+	const enumeration = root(
+		heading("IssuanceStatus"),
+		paragraph(t("Why an issuer answered.")),
+		directive("proto-enum", { name: "IssuanceStatus" }),
+	);
+	assert.throws(() => run(enumeration, REFERENCE), /restates the proto comment/);
 });
 
-test("a See pointer beside a directive that renders the comment passes", () => {
-	/** @type {import("mdast").Paragraph} */
-	const pointer = {
-		type: "paragraph",
-		children: [
-			t("See "),
-			{ type: "link", url: "/protocol/authentication/#issuing-entitlements", children: [t("Issuing entitlements")] },
-			t("."),
-		],
-	};
-	assert.doesNotThrow(() => runAt(REFERENCE, page(heading("ScopeLabel"), pointer, scopeLabel())));
-	/** @type {import("mdast").Paragraph} */
-	const longer = { ...pointer, children: [...pointer.children, t(" It grants nothing.")] };
-	assert.throws(
-		() => runAt(REFERENCE, page(heading("ScopeLabel"), longer, scopeLabel())),
-		/restates the proto comment/,
+test("a See pointer beside a directive that renders the comment passes, and only with a link", () => {
+	assert.doesNotThrow(() =>
+		run(root(heading("ScopeLabel"), structuredClone(pointer), structuredClone(scopeLabel)), REFERENCE),
 	);
+	const longer = paragraph(...structuredClone(pointer).children, t(" It grants nothing."));
+	assert.throws(() => run(root(heading("ScopeLabel"), longer, structuredClone(scopeLabel)), REFERENCE), /restates/);
+	const unlinked = paragraph(t("See Issuing entitlements."));
+	assert.throws(() => run(root(heading("ScopeLabel"), unlinked, structuredClone(scopeLabel)), REFERENCE), /restates/);
+});
+
+// The sections that keep hand prose are listed in proto-section-prose.json. A listed section
+// renders its table alone, and the list only shrinks: an entry with no prose left or no
+// section fails the build, and this count is lowered with each entry removed.
+const LISTED = new Set(["proto-test#requester"]);
+const requester = () => directive("proto-message", { name: "Requester" });
+
+test("a listed section keeps its prose and renders the table alone", () => {
+	const node = requester();
+	const tableOnly = prepareSections(
+		root(heading("Requester"), paragraph(t("Hand-written prose.")), node),
+		REFERENCE,
+		LISTED,
+	);
+	assert.ok(!rendersComment(node, REFERENCE, tableOnly), "the listed section's directive renders its table alone");
+});
+
+test("a listed section with no prose left fails the build", () => {
+	assert.throws(() => prepareSections(root(heading("Requester"), requester()), REFERENCE, LISTED), /no prose left/);
+});
+
+test("a listed section that no longer exists fails the build", () => {
+	assert.throws(
+		() => prepareSections(root(heading("ScopeLabel"), structuredClone(scopeLabel)), REFERENCE, LISTED),
+		/no such section/,
+	);
+});
+
+test("the list of sections that keep prose only shrinks", () => {
+	assert.equal(proseSections().size, 90, "lower this count when a section leaves the list; never raise it");
 });

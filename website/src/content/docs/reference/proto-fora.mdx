@@ -32,13 +32,13 @@ The core protocol. Both AI agents and Brokers are valid clients; an Exchange tel
 
 `ExecuteTransaction` answers every per-item denial in the body: an item the Exchange denies carries `TransactionResultItem.denial_reason` in a successful response, whatever the item count. A non-OK error carrying `ErrorDetail.transaction_denial` is used only when the Exchange refuses the whole request and decides no item.
 
-::proto-service{name=ExchangeService nodoc}
+::proto-service{name=ExchangeService}
 
 ### CatalogService
 
 Optional RPC for providers/CMS/third-party intelligence providers to push content metadata. A push is **all-or-nothing at both validation tiers**: a hard rejection anywhere in the submission refuses the entire submission and persists nothing, and the refusal names the entries that failed so the publisher can fix and resubmit the whole set. That per-entry detail is reporting, not partial acceptance.
 
-::proto-service{name=CatalogService nodoc}
+::proto-service{name=CatalogService}
 
 ### BrokerService
 
@@ -48,7 +48,7 @@ The Broker entry point. It has two methods.
 
 `ExecuteTransaction(TransactionRequest) → BrokerTransactionResponse` buys offers from any number of Exchanges in one call. The Broker verifies the agent's request, groups the items by each signed offer's `exchange`, and sends one `ExchangeService.ExecuteTransaction` per Exchange, signed with **its own** key. The agent's per-item `AgentAcceptance` and its `AgentRequestAcceptance` travel in each sub-request body, so every Exchange still verifies the agent's consent. The Broker combines the answers in request order. Re-packaging is safe because each item is atomic and its integrity is per resource: the offer carries its Exchange's signature, the acceptance binds the agent to that one offer, and the result comes from the Exchange that owns the resource. The Broker's own refusals (a bad agent signature, a `requester.domain` that is not the agent's signing directory, a malformed request, an Exchange it cannot route to or does not approve) are non-OK errors and buy nothing. An Exchange's per-item denial, including `DENIAL_REASON_RELAY_NOT_ACCEPTED` (decided per item by each offer's provider), is that Exchange's result item unchanged. An Exchange's refusal of its whole sub-request is never turned into a Broker error: it rides in the body, on each affected item's `refusal`. The purchase is the agent's, billed to and owned by the agent's account at each Exchange, and the agent's `idempotency_key` is scoped to the agent whatever the route (see [Accounts](/protocol/authentication/#accounts)).
 
-::proto-service{name=BrokerService nodoc}
+::proto-service{name=BrokerService}
 
 ### EntitlementService
 
@@ -66,7 +66,7 @@ See [Issuing entitlements](/protocol/authentication/#issuing-entitlements).
 
 The limits a query operates within on one restriction axis, in the same `RestrictionKind` vocabulary the terms use. The Exchange/Broker MAY pre-select offers whose term restrictions fall within these (convenience, not enforcement). Used in `ResourceQuery` and `DiscoveryRequest`.
 
-::proto-message{name=AcceptableRestriction nodoc}
+::proto-message{name=AcceptableRestriction}
 
 ### ResourceResponse
 
@@ -80,7 +80,7 @@ The limits a query operates within on one restriction axis, in the same `Restric
 
 Rate limit status modeled after IETF RateLimit header fields.
 
-::proto-message{name=RateLimitInfo nodoc}
+::proto-message{name=RateLimitInfo}
 
 ## Messages -- Requester Identity
 
@@ -90,7 +90,7 @@ Identity and entitlements only — who is asking and what they're entitled to. W
 
 `id` and `domain` are both required. `domain` is the host of the requester's key directory and is never a free label: on a direct request a verifier resolves the agent's keys from the covered `Signature-Agent` header and requires `domain` to name that same directory, refusing a mismatch as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID`; on a purchase relayed through `BrokerService.ExecuteTransaction`, the Exchange verifies the agent's acceptances against the directory `domain` names, because the request signature there is the Broker's. `id` is a free label the agent chooses for attribution, such as which sub-agent or end customer is asking; it is never identity, never used to find keys, never selects an account, and never trusted. See [Requester domain and the key directory](/protocol/authentication/#requester-domain-and-the-key-directory) and [Accounts](/protocol/authentication/#accounts).
 
-::proto-message{name=Requester nodoc}
+::proto-message{name=Requester}
 
 ### Delegation
 
@@ -108,7 +108,7 @@ There is no in-message hop chain. Request authentication is carried in **RFC 942
 
 ### Offer
 
-::proto-message{name=Offer nodoc}
+::proto-message{name=Offer}
 
 :::note[An offer carries its price once]
 `Offer.pricing` is the offer's only price: the price execute charges, an agent compares, and a metered purchase is charged at. The one term the offer sells, in `Offer.terms`, carries no `pricing` (rule `offer.terms.pricing_unset`). Catalog terms (`ResourceEntry.terms`) still carry their pricing; each offer derives from exactly one of them, so the offer's price and its term's price cannot disagree.
@@ -126,7 +126,7 @@ An offer whose `pricing` is `PER_UNIT` may state `pricing.estimated_quantity` or
 
 Signed envelope of claims from a trusted party (provider or verification vendor) about content at a specific URI.
 
-::proto-message{name=ResourceAttestation nodoc}
+::proto-message{name=ResourceAttestation}
 
 Three verification levels:
 
@@ -138,7 +138,7 @@ Three verification levels:
 
 ### Pricing
 
-::proto-message{name=Pricing nodoc}
+::proto-message{name=Pricing}
 
 `Pricing` has no `ext` / `ext_critical` fields — the licensing core is closed.
 
@@ -148,19 +148,17 @@ Three verification levels:
 
 Layered content identification for cross-exchange dedup and integrity verification.
 
-::proto-message{name=ResourceIdentity nodoc}
+::proto-message{name=ResourceIdentity}
 
 ### SubscriptionQuotaInfo
 
-Quota status for a subscription within the current billing period. Appears on `Offer` (field 17) as a pre-commit snapshot and on `TransactionResponse` (field 17) as the post-transaction remaining quota. The field is `repeated` to support multi-dimensional quotas (e.g. access count + spend cap).
-
-::proto-message{name=SubscriptionQuotaInfo nodoc}
+::proto-message{name=SubscriptionQuotaInfo}
 
 ### Preview
 
 Lightweight resource preview for offer evaluation. The Exchange populates preview URLs during catalog ingestion; assets are served by the provider's CDN, not by the Exchange. Carried on `Offer` (field 18, `repeated`).
 
-::proto-message{name=Preview nodoc}
+::proto-message{name=Preview}
 
 ## Messages -- Transaction
 
@@ -170,7 +168,7 @@ Lightweight resource preview for offer evaluation. The Exchange populates previe
 
 ### TransactionResponse
 
-::proto-message{name=TransactionResponse nodoc}
+::proto-message{name=TransactionResponse}
 
 :::note[Denials are in the body]
 Every per-item denial is returned in this body, on `TransactionResultItem` (`denial_reason`), whatever the item count: a denied one-item purchase is a successful response whose only item is denied. A non-OK transport error carrying [`ErrorDetail.transaction_denial`](#unified-error-model) is used only when the Exchange refuses the whole request and decides no item, for a reason about the caller such as `DENIAL_REASON_ACCOUNT_NOT_REGISTERED`.
@@ -182,55 +180,55 @@ Every per-item denial is returned in this body, on `TransactionResultItem` (`den
 
 A single offer commitment within a batch transaction.
 
-::proto-message{name=TransactionItem nodoc}
+::proto-message{name=TransactionItem}
 
 ### AgentAcceptance
 
 The agent's detached acceptance signature over an accepted Offer. It travels in the execute body alongside the reflected Offer and is independent of the transport (RFC 9421) request signature, so it survives any number of broker relays. The Exchange verifies it against an Ed25519 key in the WBA directory `requester.domain` names and binds the delivery URL to that key (RFC 7638 thumbprint). On a purchase relayed through a Broker it is the only agent signature the Exchange sees, so it must name a requester: its canonical bytes carry a non-empty `requester_id` and `requester_domain`, a signer refuses to sign bytes that name an empty requester, and a verifier refuses an acceptance whose bytes name one, even when the signature verifies. `signature` is a hex-encoded detached Ed25519 signature over the JCS-canonicalized (RFC 8785) proto-JSON of [`AgentAcceptancePayload`](#agentacceptancepayload) — the same canonical signing form `Offer.signature` defines, reduced here to `JCS(protojson(payload))` because the payload carries no signature fields to clear; `signature_algorithm` is `EdDSA`.
 
-::proto-message{name=AgentAcceptance nodoc}
+::proto-message{name=AgentAcceptance}
 
 ### AgentRequestAcceptance
 
 The agent's detached authorization of one complete ordered execute set. Its payload travels with the signature so a Broker can forward the same proof unchanged on every per-Exchange projection. A receiving Exchange verifies the agent signature and requires its subrequest to equal the complete in-order projection of signed items addressed to that Exchange before creating or serving request-level idempotency state. A subrequest whose items are not exactly that projection (an item dropped, added or reordered) is refused per item, in the body: every item is denied with `DENIAL_REASON_SIGNATURE_INVALID`, because the agent's signature does not cover what arrived. It is not an `invalid_argument` error.
 
-::proto-message{name=AgentRequestAcceptance nodoc}
+::proto-message{name=AgentRequestAcceptance}
 
 ### AgentRequestAcceptancePayload
 
 The signed field set: ordered [`AgentRequestAcceptanceItem`](#agentrequestacceptanceitem) references plus the requester identity and idempotency key. `requester_id` and `requester_domain` are never empty, under the same rule as [`AgentAcceptance`](#agentacceptance). Canonical bytes use the same RFC 8785 JCS over canonical proto-JSON rule as Offer and AgentAcceptance signatures.
 
-::proto-message{name=AgentRequestAcceptancePayload nodoc}
+::proto-message{name=AgentRequestAcceptancePayload}
 
 ### AgentRequestAcceptanceItem
 
 A signed request-set reference containing `offer_sig` and `exchange`. The offer signature binds the complete Offer; the explicit issuing Exchange lets each fan-out recipient derive the exact subset it must receive without copying every full Offer into every subrequest.
 
-::proto-message{name=AgentRequestAcceptanceItem nodoc}
+::proto-message{name=AgentRequestAcceptanceItem}
 
 ### AgentAcceptancePayload
 
 The canonical signing structure for [`AgentAcceptance`](#agentacceptance). It is **never sent on the wire** — this message fixes the *field set*, and the *byte layout* is the canonical signing form defined on `Offer.signature`: RFC 8785 JCS over canonical proto-JSON with a pinned option set. Both halves are normative, so signer and verifier derive byte-identical signed bytes in any language without a protobuf binary codec, and the contract cannot drift between implementations. `offer_sig` is the accepted `Offer.signature` (which transitively binds pricing, terms, and expiry); `requester_id`, `requester_domain`, and `idempotency_key` come from the enclosing `TransactionRequest`, and the two requester fields are never empty.
 
-::proto-message{name=AgentAcceptancePayload nodoc}
+::proto-message{name=AgentAcceptancePayload}
 
 ### TransactionResultItem
 
 Result for a single offer in a batch transaction. `refusal` is set only in a `BrokerTransactionResponse`, on an item whose Exchange refused the Broker's whole sub-request or did not answer it. For a metered item, `cost` is the purchase charge: estimate × rate, or one unit's rate without an estimate. The charge is final.
 
-::proto-message{name=TransactionResultItem nodoc}
+::proto-message{name=TransactionResultItem}
 
 ### UpstreamRefusal
 
 A peer's refusal of a call made on the caller's behalf: the refusing `party`, the Connect `code` it answered with, and its `ErrorDetail` unchanged. It is the one shape for "a peer refused". On a Broker purchase it rides on each affected item instead of becoming an error of the Broker's own, and the party is the Exchange. An Identity Service MCP tool error carries it as `{"refusal": UpstreamRefusal}`.
 
-::proto-message{name=UpstreamRefusal nodoc}
+::proto-message{name=UpstreamRefusal}
 
 ### Cost
 
 Actual transaction cost.
 
-::proto-message{name=Cost nodoc}
+::proto-message{name=Cost}
 
 ## Messages -- Reporting
 
@@ -242,7 +240,7 @@ Actual transaction cost.
 
 Requirements attached to a delivery.
 
-::proto-message{name=ReportingObligation nodoc}
+::proto-message{name=ReportingObligation}
 
 ### Usage
 
@@ -252,19 +250,19 @@ Requirements attached to a delivery.
 
 Structured attribution metadata for usage reporting.
 
-::proto-message{name=AttributionDetail nodoc}
+::proto-message{name=AttributionDetail}
 
 ### UsageAsset
 
 A single asset included in the usage report.
 
-::proto-message{name=UsageAsset nodoc}
+::proto-message{name=UsageAsset}
 
 ### UsageReportResponse
 
 Acknowledgment of a usage report. A successful response means the report was accepted; a rejection travels as a non-OK transport error carrying [`ErrorDetail.usage_report_rejection`](#unified-error-model). A report past its reporting window is refused with `USAGE_REPORT_REJECTION_REASON_WINDOW_EXPIRED` and the code `failed_precondition`; a malformed report with `USAGE_REPORT_REJECTION_REASON_MALFORMED` and `invalid_argument`. The reported quantity is unrestricted: a consumed quantity that differs from the estimate, above or below, is never a reason to refuse a report.
 
-::proto-message{name=UsageReportResponse nodoc}
+::proto-message{name=UsageReportResponse}
 
 ## Messages -- Dispute Resolution
 
@@ -272,13 +270,13 @@ Acknowledgment of a usage report. A successful response means the report was acc
 
 Agent signals a content delivery problem for a completed transaction.
 
-::proto-message{name=DisputeRequest nodoc}
+::proto-message{name=DisputeRequest}
 
 ### DisputeResponse
 
 Exchange acknowledges and processes the dispute. Every Exchange implements `DisputeTransaction`. A successful response means the dispute was accepted for processing; a refusal to file travels as a non-OK transport error carrying [`ErrorDetail.dispute_failure`](#unified-error-model), whose `DisputeFailureReason` names the one check the filing failed.
 
-::proto-message{name=DisputeResponse nodoc}
+::proto-message{name=DisputeResponse}
 
 ## Messages -- Domain Verification
 
@@ -286,25 +284,25 @@ Exchange acknowledges and processes the dispute. Every Exchange implements `Disp
 
 Request an ACME-style domain verification challenge.
 
-::proto-message{name=DomainVerificationRequest nodoc}
+::proto-message{name=DomainVerificationRequest}
 
 ### DomainVerificationChallenge
 
 Exchange returns a challenge token to be placed at the provider's domain.
 
-::proto-message{name=DomainVerificationChallenge nodoc}
+::proto-message{name=DomainVerificationChallenge}
 
 ### DomainVerificationConfirmation
 
 Confirm domain verification and register a signing key.
 
-::proto-message{name=DomainVerificationConfirmation nodoc}
+::proto-message{name=DomainVerificationConfirmation}
 
 ### DomainVerificationResult
 
 A successful response means verification succeeded; a failure travels as a non-OK transport error carrying [`ErrorDetail.domain_verification_failure`](#unified-error-model).
 
-::proto-message{name=DomainVerificationResult nodoc}
+::proto-message{name=DomainVerificationResult}
 
 ## Messages -- Agent Account Registration
 
@@ -314,25 +312,25 @@ Agent asks the Exchange to create its account. The caller's identity is proven b
 
 Every gate above applies to **account creation only**. A repeat registration, from an agent that already holds an account, is answered from the stored record: the Exchange returns the existing `billing_ref` and changes nothing. It runs none of the `registration_data` checks, no terms gate and no schema check, because it discards `registration_data` rather than validating it — and because applying operator-controlled gates to a returning caller would break every one of them on the day the operator revises its terms. What a repeat still runs is everything outside those gates: the request signature is verified, `exchange` is checked against the recipient, and the field-level constraints still apply.
 
-::proto-message{name=RegisterRequest nodoc}
+::proto-message{name=RegisterRequest}
 
 ### RegisterResponse
 
 Exchange returns the minted `billing_ref` — the opaque, long-lived, per-Exchange account handle — and the account's current active state. A repeat `Register` for the same agent returns the same `billing_ref`; a refused registration travels as a non-OK transport error carrying [`ErrorDetail.registration_failure`](#unified-error-model).
 
-::proto-message{name=RegisterResponse nodoc}
+::proto-message{name=RegisterResponse}
 
 ### GetAccountStatusRequest
 
 Read-only check of whether the calling agent's account is active. Deliberately carries no identifying field — the agent always sends it itself, and the Exchange resolves the account from the verified request signature (see [Accounts](/protocol/authentication/#accounts)).
 
-::proto-message{name=GetAccountStatusRequest nodoc}
+::proto-message{name=GetAccountStatusRequest}
 
 ### GetAccountStatusResponse
 
 The account's current state. An agent the Exchange knows, its request signature verified, but that holds no account at this Exchange is answered with the Connect code `not_found` instead, so an OK answer always carries `billing_ref`; a receiver reads an empty `billing_ref` from an Exchange built before that rule as the same answer. `balances` `balances` lists what the account can spend now, one entry per currency. An empty `balances` list means the Exchange does not report balances, not a zero balance.
 
-::proto-message{name=GetAccountStatusResponse nodoc}
+::proto-message{name=GetAccountStatusResponse}
 
 ## Messages -- Entitlement issuance
 
@@ -386,7 +384,7 @@ Two advertised addresses carry the same host binding: `endpoint` (ExchangeServic
 
 **Who checks each is not the same today.** The rule on `endpoint` is enforced below the caller: it runs inside the shared endpoint resolver in all three SDKs, before the value is returned and before it is cached, and it is corpus-locked. No SDK reads `catalog_endpoint` at all — a publisher configures the catalog address the way the agent client's home Exchange is configured — so a deployment that does read it from a manifest MUST apply the binding itself before dialling. The MUST is on the consumer, not on a library it can assume.
 
-::proto-message{name=WellKnownManifest nodoc}
+::proto-message{name=WellKnownManifest}
 
 ### AccountRegistration
 
@@ -394,13 +392,13 @@ How to open an account at an Exchange, published as the optional `account_regist
 
 `data_schema` carries a normative safety rule set, because a client reads it out of a **third party's** manifest and validates against it before any signature has been checked: same-document references only and no reference cycles, one pinned dialect, a JSON object at the top level, a 16KB size cap, a 32-container depth cap, a 10,000-evaluation **work** cap, a restricted `pattern` alphabet with no nested quantifiers, and `format` left as an annotation. The bounds are numbers in the contract rather than each implementation's choice, because a schema is validated at both ends of one registration and a limit invented by one side refuses payloads the other accepts. The work cap is the one that is easy to omit: the size and depth caps bound the document and say nothing about how expensive checking a payload against it is, and branches multiply along a reference chain. See [Registration schema rules](/protocol/exchange-manifest/#registration-schema-rules) for the list and the reasoning.
 
-::proto-message{name=AccountRegistration nodoc}
+::proto-message{name=AccountRegistration}
 
 ### WBAFile
 
 The pure WBA directory, served at `/.well-known/http-message-signatures-directory` (`Content-Type: application/http-message-signatures-directory+json`). Holds each participant's inline signing keys and an optional emergency-revocation pointer. Keys are identified by their RFC 7638 thumbprint (the RFC 9421 `keyid`). Each key carries `alg` `EdDSA`, the JOSE name RFC 7517 defines, which WG-01 §5.5.1 requires of a JWK `alg` member (see [Key Directory](/protocol/authentication/#key-directory)). The two directory rules where FORA departs from WG-01, the signed response and each key's `not_before` and `not_after`, are listed in [Where FORA departs from WG-01](/protocol/authentication/#where-fora-departs-from-wg-01).
 
-::proto-message{name=WBAFile nodoc}
+::proto-message{name=WBAFile}
 
 ### JsonWebKey
 
@@ -410,7 +408,7 @@ The pure WBA directory, served at `/.well-known/http-message-signatures-director
 
 Body served at `WBAFile.revocation_url`. Snapshot semantics: `revoked` is the complete set of revoked key thumbprints at `as_of`; consumers replace their local revocation set on each successful poll.
 
-::proto-message{name=KeyRevocationList nodoc}
+::proto-message{name=KeyRevocationList}
 
 ### EntitlementKeyDirectory
 
@@ -422,13 +420,13 @@ See [Entitlement key directory](/protocol/authentication/#entitlement-key-direct
 
 Authorizes a third party to push catalog metadata on the provider's behalf.
 
-::proto-message{name=CatalogContributor nodoc}
+::proto-message{name=CatalogContributor}
 
 ### AuthorizedExchange
 
 A Exchange authorized to sell this provider's content.
 
-::proto-message{name=AuthorizedExchange nodoc}
+::proto-message{name=AuthorizedExchange}
 
 ## Messages -- Broker Protocol
 
@@ -438,31 +436,31 @@ Messages for the Agent-to-Broker path (Steps 1 and 6), and the combined answer o
 
 Agent sends to Broker (Step 1), carried by `BrokerService.Resolve`. Pure discovery: it returns offers, executes no transaction, and so carries no `idempotency_key` (retrying is naturally safe). Correlation rides on the `X-Request-ID` header, not the body.
 
-::proto-message{name=DiscoveryRequest nodoc}
+::proto-message{name=DiscoveryRequest}
 
 ### RequestConstraints
 
 Budget and preference constraints for exchange filtering and offer selection. `BrokerService.Resolve` may apply the budget as a filter over offers (`OFFER_ABSENCE_REASON_BUDGET_EXCEEDED` when no offer for a URI remains); it neither denies nor charges. How the budget is computed is the Broker's own behaviour.
 
-::proto-message{name=RequestConstraints nodoc}
+::proto-message{name=RequestConstraints}
 
 ### DiscoveryResponse
 
 Broker returns to Agent (Step 6). Discovery-only: `offer_groups` (field 4, one `OfferGroup` per requested URI, each carrying the full signed `Offer` with `Offer.exchange` as the execute-routing target) or `absence_reason` (field 16) with empty `offer_groups`. There are no inline delivery fields — the per-transaction result rides on `TransactionResponse`, or on `BrokerTransactionResponse` through the Broker, via the separate execute path.
 
-::proto-message{name=DiscoveryResponse nodoc}
+::proto-message{name=DiscoveryResponse}
 
 ### BrokerTransactionResponse
 
 The Broker's answer to `BrokerService.ExecuteTransaction`. `items` has one entry per request item, in request order: an Exchange's `TransactionResultItem` unchanged, or an item carrying `refusal`. `exchanges` has one `ExchangeOutcome` per Exchange contacted. `totals` holds the charged amounts, one `Cost` per currency, never summed across currencies and never converted: currency conversion is out of scope for this version. No field is signed; a result item's one signed value is its `retrieval_endpoint`, signed by the issuing Exchange.
 
-::proto-message{name=BrokerTransactionResponse nodoc}
+::proto-message{name=BrokerTransactionResponse}
 
 ### ExchangeOutcome
 
 The request-level part of one Exchange's answer to its sub-request: the offers sent to it, its `agent_identity_hash` (what each of its retrieval URLs is bound to) and its `subscription_quota`.
 
-::proto-message{name=ExchangeOutcome nodoc}
+::proto-message{name=ExchangeOutcome}
 
 ## Messages -- CatalogService
 
@@ -474,7 +472,7 @@ Every pushed entry is checked in two tiers, and both are stated so a publisher c
 
 Push or update content entries in the Exchange catalog. `entries` carries at least one entry and at most 256 — an empty push is refused rather than answered with zero counts, and a larger feed is pushed in several submissions. Both bounds are wire rules: a push outside them is a malformed request, refused `invalid_argument` by wire validation with no `catalog_rejection`. The cap bounds one submission, not the work of checking it: that is bounded by the maximum request size the recipient will read. `exchange` is the bare domain of the Exchange the push is meant for (the recipient-addressing rule), and the caller is whoever signs the request: `caller_id` is deprecated and not needed, because each entry's domain names whose resource it is and the Exchange checks the signer against it.
 
-::proto-message{name=PushResourcesRequest nodoc}
+::proto-message{name=PushResourcesRequest}
 
 ### ResourceEntry
 
@@ -488,25 +486,25 @@ A single resource catalog entry. The envelope carries its own wire rules, so an 
 - `attestations` carries at most 64 entries and `terms` at most 32, stated on the wire so every implementation refuses the same size. Because the terms cap is a wire rule, an over-cap entry is refused at the boundary before any per-entry classification runs — which is why `CATALOG_REJECTION_REASON_TERMS_LIMIT_EXCEEDED` can no longer be produced for a push.
 - `resource_mutability`, when present, must not be `RESOURCE_MUTABILITY_UNSPECIFIED`; omitted, the Exchange applies `RESOURCE_MUTABILITY_STATIC` at Offer build.
 
-::proto-message{name=ResourceEntry nodoc}
+::proto-message{name=ResourceEntry}
 
 ### PushResourcesResponse
 
 `accepted` tallies the entries a successful push stored — and because a push is all-or-nothing, a success stores every entry it carried. A push the Exchange processed and could not apply travels as a non-OK transport error carrying [`ErrorDetail.catalog_rejection`](#unified-error-model). A push refused before processing follows the general rules instead: a mis-addressed or malformed push is `invalid_argument` with no typed reason, and one whose signature fails is `unauthenticated` with `request_auth_failure`.
 
-::proto-message{name=PushResourcesResponse nodoc}
+::proto-message{name=PushResourcesResponse}
 
 ### RemoveResourcesRequest
 
 `resources` names at least one resource and at most 256 — the same batch bound `PushResourcesRequest.entries` carries — each by the domain and path a push names it by (`ResourceRef`). For each one the Exchange resolves `/.well-known/fora.json` from its domain and checks that the request's signer is authorized to push for that domain, exactly as for a push; the caller is whoever signs. `paths` is deprecated and ignored: a bare path names no domain, and a request carrying only `paths` has no `resources` and is refused as malformed.
 
-::proto-message{name=RemoveResourcesRequest nodoc}
+::proto-message{name=RemoveResourcesRequest}
 
 ### ResourceRef
 
 One catalog resource, named the way a push names it: `ResourceEntry.domain` and `ResourceEntry.path`, under the same rules.
 
-::proto-message{name=ResourceRef nodoc}
+::proto-message{name=ResourceRef}
 
 ### RemoveResourcesResponse
 
@@ -542,13 +540,13 @@ code is the cross-field CEL rule `id:` that enforces the rule (e.g. `license_ter
 - A bare (non-namespaced) `pricing.unit` or `quotas[].metric` that is not a registered token IS a hard rejection at ingest (registry membership, not CEL: a rule that re-listed the vocabulary would drift from it). A `vendor:token` value bypasses membership on every axis.
 - The same checks ship in the SDK as a publisher pre-check (`ValidateLicenseTerm` / `ValidateResourceEntry` and their Python and TypeScript twins); the Exchange's own run is the deciding one.
 
-::proto-message{name=LicenseTerm nodoc}
+::proto-message{name=LicenseTerm}
 
 ### License
 
 Identifies the governing license document for a `LicenseTerm`.
 
-::proto-message{name=License nodoc}
+::proto-message{name=License}
 
 ### Restriction
 
@@ -558,7 +556,7 @@ A single constraint on one licensing dimension: function (what), geography (wher
 
 **Vocabulary sources**: proto-native — `(fora.v1.vocab_enum)` on the `RESTRICTION_KIND_FUNCTION` / `RESTRICTION_KIND_GEOGRAPHY` / `RESTRICTION_KIND_USER_TYPE` enum values (no side-car JSON registry).
 
-::proto-message{name=Restriction nodoc}
+::proto-message{name=Restriction}
 
 ### Quota
 
@@ -568,13 +566,13 @@ A usage cap that gates whether a `LicenseTerm` remains valid. Quotas limit consu
 
 ::proto-vocab{axis=quota-metric}
 
-::proto-message{name=Quota nodoc}
+::proto-message{name=Quota}
 
 ### Obligation
 
 A post-use behavioral requirement attached to a `LicenseTerm`. Attribution and contribution are behavioral requirements here, not pricing models.
 
-::proto-message{name=Obligation nodoc}
+::proto-message{name=Obligation}
 
 ## Unified Error Model
 
@@ -586,7 +584,7 @@ One way to communicate failure across every RPC. The transport carries a coarse 
 
 The structured detail attached to every non-OK transport error.
 
-::proto-message{name=ErrorDetail nodoc}
+::proto-message{name=ErrorDetail}
 
 Exactly one typed reason block is set, selected by the failing method. The `reason` oneof is absent for generic transport-class failures (e.g. `INVALID_ARGUMENT`, `INTERNAL`) that carry no domain-specific reason.
 
@@ -594,55 +592,55 @@ Exactly one typed reason block is set, selected by the failing method. The `reas
 
 ExecuteTransaction refused the **whole** request and decided no item, for a reason about the requester that would deny every item alike (for example `DENIAL_REASON_ACCOUNT_NOT_REGISTERED` or `DENIAL_REASON_REPORTING_OVERDUE`). On a purchase a Broker relayed, the requester is the agent and the account is the agent's, never the Broker's. Reuses the `DenialReason` vocabulary. A denial of an item is never carried here: it is that item's `TransactionResultItem.denial_reason`, in a successful response, whatever the item count. `restriction_mismatches` and `offer_id` are deprecated and never set.
 
-::proto-message{name=TransactionDenial nodoc}
+::proto-message{name=TransactionDenial}
 
 ### CatalogRejection
 
 A CatalogService call could not be applied.
 
-::proto-message{name=CatalogRejection nodoc}
+::proto-message{name=CatalogRejection}
 
 ### RegistrationFailure
 
 A registration request could not be completed.
 
-::proto-message{name=RegistrationFailure nodoc}
+::proto-message{name=RegistrationFailure}
 
 ### RegistrationFieldError
 
 One `registration_data` member that failed the Exchange's published `AccountRegistration.data_schema`, carried on `RegistrationFailure.field_errors`.
 
-::proto-message{name=RegistrationFieldError nodoc}
+::proto-message{name=RegistrationFieldError}
 
 ### DisputeFailure
 
 A dispute could not be filed (distinct from `DisputeReason`, why the agent disputes, and `DisputeStatus`, an accepted dispute's lifecycle).
 
-::proto-message{name=DisputeFailure nodoc}
+::proto-message{name=DisputeFailure}
 
 ### DomainVerificationFailure
 
 `RequestDomainVerification` / `ConfirmDomainVerification` failed.
 
-::proto-message{name=DomainVerificationFailure nodoc}
+::proto-message{name=DomainVerificationFailure}
 
 ### RetrievalAuthFailure
 
 A signed-URL retrieval or its proof-of-possession check failed at the delivery edge.
 
-::proto-message{name=RetrievalAuthFailure nodoc}
+::proto-message{name=RetrievalAuthFailure}
 
 ### UsageReportRejection
 
 A usage report could not be accepted.
 
-::proto-message{name=UsageReportRejection nodoc}
+::proto-message{name=UsageReportRejection}
 
 ### RequestAuthFailure
 
 The RFC 9421 HTTP message signature on an RPC request failed verification, refused with the Connect code `unauthenticated`. Distinct from `RetrievalAuthFailure`, which reports the signed-URL / proof-of-possession check at the delivery edge.
 
-::proto-message{name=RequestAuthFailure nodoc}
+::proto-message{name=RequestAuthFailure}
 
 ### CatalogRejectionReason
 
@@ -664,7 +662,7 @@ The RFC 9421 HTTP message signature on an RPC request failed verification, refus
 
 Single-sources the delivery-edge token unions (signed-URL checks in `verify.ts`, RFC 9421 proof-of-possession in `pop.ts`).
 
-::proto-enum{name=RetrievalAuthFailureReason numbers nodoc}
+::proto-enum{name=RetrievalAuthFailureReason numbers}
 
 ### UsageReportRejectionReason
 
@@ -674,7 +672,7 @@ Single-sources the delivery-edge token unions (signed-URL checks in `verify.ts`,
 
 Deliberately coarse: each value names what the caller does next (sign the request, fix the signature, or re-sign now), never which validation step failed, so a refusal does not tell a forger how far its request got.
 
-::proto-enum{name=RequestAuthFailureReason numbers nodoc}
+::proto-enum{name=RequestAuthFailureReason numbers}
 
 ## Enums
 
@@ -682,7 +680,7 @@ Deliberately coarse: each value names what the caller does next (sign the reques
 
 The charging **structure** only (a closed set). The open-ended metering basis ("per what") is NOT enumerated here — it lives in `Pricing.unit` as a registry-governed vocabulary. `UNSPECIFIED` is rejected on `Pricing.model` (omission cannot default to FREE).
 
-::proto-enum{name=PricingModel numbers nodoc}
+::proto-enum{name=PricingModel numbers}
 
 The metering basis ("per what") is the `Pricing.unit` vocabulary, not a model; a subscription is `FREE` + `scopes`; attribution and contribution are `Obligation.kind`s; revenue-share settlement is off-protocol.
 
@@ -694,19 +692,19 @@ The metering basis ("per what") is the `Pricing.unit` vocabulary, not a model; a
 
 How usage is tracked for billing reconciliation. Used in `Pricing.metering` (field 9). Absent = `ONLINE`.
 
-::proto-enum{name=PricingMetering numbers nodoc}
+::proto-enum{name=PricingMetering numbers}
 
 ### TermSemantics
 
 How the Exchange interprets a `LicenseTerm`'s machine fields.
 
-::proto-enum{name=TermSemantics numbers nodoc}
+::proto-enum{name=TermSemantics numbers}
 
 ### RestrictionKind
 
 Which dimension a `Restriction` constrains.
 
-::proto-enum{name=RestrictionKind numbers nodoc}
+::proto-enum{name=RestrictionKind numbers}
 
 #### Registered tokens
 
@@ -731,25 +729,23 @@ on every axis; these are the registered bare tokens.
 
 Time window over which a `Quota.limit` accumulates.
 
-::proto-enum{name=QuotaWindow numbers nodoc}
+::proto-enum{name=QuotaWindow numbers}
 
 ### ObligationKind
 
 What the agent must do after use. `ATTRIBUTION` and `CONTRIBUTION` are behavioral requirements, not pricing models.
 
-::proto-enum{name=ObligationKind numbers nodoc}
+::proto-enum{name=ObligationKind numbers}
 
 ### ObligationTrigger
 
 When an `Obligation` activates.
 
-::proto-enum{name=ObligationTrigger numbers nodoc}
+::proto-enum{name=ObligationTrigger numbers}
 
 ### DenialReason
 
-Why a purchase was refused. No value refuses a purchase for scope: an offer the Exchange presented is honoured until it expires. The value the table marks deprecated is never sent, and a receiver treats it as unknown.
-
-::proto-enum{name=DenialReason numbers nodoc}
+::proto-enum{name=DenialReason numbers}
 
 ### DisputeReason
 
@@ -759,19 +755,19 @@ Why a purchase was refused. No value refuses a purchase for scope: an offer the 
 
 Full dispute lifecycle from filing to final resolution.
 
-::proto-enum{name=DisputeStatus numbers nodoc}
+::proto-enum{name=DisputeStatus numbers}
 
 ### ResolutionType
 
 Outcome of a resolved dispute.
 
-::proto-enum{name=ResolutionType numbers nodoc}
+::proto-enum{name=ResolutionType numbers}
 
 ### CitationFormat
 
 How the citation is presented to the user.
 
-::proto-enum{name=CitationFormat numbers nodoc}
+::proto-enum{name=CitationFormat numbers}
 
 ### OfferAbsenceReason
 
@@ -783,13 +779,13 @@ See [Existence hiding](/protocol/authentication/#existence-hiding).
 
 What kind of entity is making the request.
 
-::proto-enum{name=RequesterType numbers nodoc}
+::proto-enum{name=RequesterType numbers}
 
 ### Role
 
 Identifies which FORA participant a `WellKnownManifest` describes.
 
-::proto-enum{name=Role numbers nodoc}
+::proto-enum{name=Role numbers}
 
 ### DiscoveryMethod
 
@@ -803,7 +799,7 @@ Identifies which FORA participant a `WellKnownManifest` describes.
 
 Signals whether resource content changes over time. Drives hash verification behavior.
 
-::proto-enum{name=ResourceMutability numbers nodoc}
+::proto-enum{name=ResourceMutability numbers}
 
 ### IngestionSource
 
@@ -817,10 +813,10 @@ Signals whether resource content changes over time. Drives hash verification beh
 
 Authentication methods a participant advertises in its `WellKnownManifest`.
 
-::proto-enum{name=AuthMethod numbers nodoc}
+::proto-enum{name=AuthMethod numbers}
 
 ### C2PAStatus
 
 C2PA / content-provenance status carried on `ResourceIdentity`.
 
-::proto-enum{name=C2PAStatus numbers nodoc}
+::proto-enum{name=C2PAStatus numbers}

@@ -7,7 +7,8 @@
 //   ::proto-vocab{axis=function}               -> the registered token list for an axis
 // On a proto reference page, a message, enum or service directive also renders the
 // element's own leading comment above its table, and a section that restates that comment
-// in prose fails the build (proto-section.mjs; `nodoc` renders the table alone).
+// in prose fails the build (proto-section.mjs; a section listed in
+// proto-section-prose.json renders the table alone).
 // Then every `Message.field` / `Service.Method` / `ENUM_VALUE` / `Type` inline-code
 // reference (in prose and in the generated cells) is resolved against the descriptor:
 // resolved + documented on SOME reference/proto-*.mdx -> a link to that page's anchor; a
@@ -24,13 +25,20 @@ import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { SKIP, visit } from "unist-util-visit";
 import { loadSchema } from "./proto-schema.mjs";
-import { checkSections, commentNodes, plainText, rendersComment } from "./proto-section.mjs";
+import {
+	commentNodes,
+	plainText,
+	prepareSections,
+	proseSections,
+	REFERENCE_DIR,
+	REFERENCE_FILE,
+	rendersComment,
+} from "./proto-section.mjs";
 
 // Reference pages are DISCOVERED, not listed: every reference/proto-*.mdx is a proto
 // package's page, and a new package's page registers itself. The descriptor already spans
 // every package (proto-schema.mjs walks all of fds.file), so a hardcoded single page meant
 // every symbol of a second package resolved yet silently linked nowhere.
-const refDir = new URL("../src/content/docs/reference/", import.meta.url);
 const ignoreFile = new URL("../proto-symbols-ignore.json", import.meta.url);
 
 const RE_MSG_FIELD = /^[A-Z][A-Za-z0-9]+\.[a-z][A-Za-z0-9_]+$/;
@@ -43,6 +51,7 @@ const RE_TYPE = /^[A-Z][A-Za-z0-9]+$/;
  *   pageOf: Map<string, string>,
  *   ignore: Set<string>,
  *   enumPrefixes: string[],
+ *   prose: Set<string>,
  * }} State
  */
 
@@ -65,7 +74,7 @@ function setup() {
 	// value, so it must resolve (a renamed/removed value fails the build) — unlike a
 	// bare short form (PER_UNIT) or a non-proto ALL_CAPS token (RFC_9421).
 	const enumPrefixes = Object.keys(enums).map((n) => `${screamingSnake(n)}_`);
-	state = { ...schema, pageOf, ignore, enumPrefixes };
+	state = { ...schema, pageOf, ignore, enumPrefixes, prose: proseSections() };
 	return state;
 }
 
@@ -78,11 +87,11 @@ function discoverPages(symbols) {
 	const symSlugs = new Set(Object.values(symbols).map((s) => slug(s.type)));
 	/** @type {Map<string, string>} */
 	const pageOf = new Map();
-	for (const file of readdirSync(refDir)
-		.filter((n) => /^proto-.*\.mdx$/.test(n))
+	for (const file of readdirSync(REFERENCE_DIR)
+		.filter((n) => REFERENCE_FILE.test(n))
 		.sort()) {
 		const url = `/reference/${file.replace(/\.mdx$/, "")}/`; // trailing slash: starlight-links-validator
-		for (const s of headingSlugs(readFileSync(new URL(file, refDir), "utf8"))) {
+		for (const s of headingSlugs(readFileSync(new URL(file, REFERENCE_DIR), "utf8"))) {
 			if (!symSlugs.has(s)) continue;
 			const owner = pageOf.get(s);
 			if (owner !== undefined) {
@@ -229,11 +238,12 @@ function vocabParagraph(tokens, aliases = []) {
  * @param {import("mdast-util-directive").Directives} node
  * @param {State} schema
  * @param {string} where
+ * @param {Set<import("mdast").Nodes>} tableOnly the directives that render their table alone
  * @returns {import("mdast").RootContent[] | null}
  */
-function expandDirective(node, schema, where) {
+function expandDirective(node, schema, where, tableOnly) {
 	const nodes = directiveTable(node, schema, where);
-	if (!nodes || !rendersComment(node, where)) return nodes;
+	if (!nodes || !rendersComment(node, where, tableOnly)) return nodes;
 	const attrs = node.attributes ?? {};
 	return [...commentNodes(schema.docs[attrs.name || plainText(node)] ?? ""), ...nodes];
 }
@@ -344,13 +354,13 @@ export default function remarkProto() {
 		const where = file?.path ?? "doc";
 
 		// 0. a reference-page section shows the proto comment, not a hand copy of it
-		checkSections(tree, where);
+		const tableOnly = prepareSections(tree, where, schema.prose);
 
 		// 1. expand directives into tables / token lists
 		visit(tree, (node, index, parent) => {
 			if (node.type !== "leafDirective" && node.type !== "containerDirective" && node.type !== "textDirective") return;
 			if (!parent || index == null) return;
-			const nodes = expandDirective(node, schema, where);
+			const nodes = expandDirective(node, schema, where, tableOnly);
 			if (!nodes) return;
 			parent.children.splice(index, 1, ...nodes);
 			return [SKIP, index + nodes.length];
