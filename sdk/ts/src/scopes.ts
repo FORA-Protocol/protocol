@@ -1,7 +1,8 @@
-// Scopes / entitlements (reference-implementation ADR-020 §5) — TS port of the sdk/go oracle
-// (helpers/scopes.go). The subscriptions/entitlements a requester holds are a
-// SUPPLIED credential: the application hands the SDK what it holds and the SDK
-// plumbs it into the request. NormalizeScopes/ScopesSubset are pure, byte-
+// Scopes — TS port of the sdk/go oracle (helpers/scopes.go). applyScopes
+// prepares Requester.scopes, which profile 1.1 deprecates: the Exchange ignores
+// it, and entitlements travel in the delegation's presentation. scopesCover and
+// scopesSubset check that every required scope is covered, the profile 1.0 rule
+// for terms. NormalizeScopes/ScopesSubset are pure, byte-
 // deterministic string ops pinned to the shared scopes-vectors.json;
 // scopeCovers/scopesCover implement the protocol's segment-wise scope-matching
 // rule and are pinned to scope-match-vectors.json.
@@ -70,6 +71,7 @@ export function scopesSubset(sub: string[], sup: string[]): boolean {
  * applyScopes is the functional analogue of the Go ApplyScopes (which mutates a
  * proto Requester). The TS port has no generated Requester mutation face, so it
  * returns the normalized scopes array the caller stamps onto its own request.
+ * Profile 1.1 deprecates Requester.scopes: the Exchange ignores it.
  */
 export function applyScopes(scopes: string[]): string[] {
 	return normalizeScopes(scopes);
