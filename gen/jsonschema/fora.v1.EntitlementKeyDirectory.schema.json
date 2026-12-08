@@ -49,7 +49,7 @@
   },
   "$id": "fora.v1.EntitlementKeyDirectory.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Each issuer serves the keys it signs entitlements with at the fixed path\n /.well-known/fora-entitlement-keys on its own origin, https://{iss}, where\n {iss} is the entitlement's `iss`. Its keys are JsonWebKey entries, each with\n the `kid` that JsonWebKey.kid requires here, and it differs from a WBA\n directory in these ways: its media type is application/jwk-set+json, its\n response is not signed, and it must name a revocation_url. A key with a\n private key member such as `d` is never valid. The revocation list it names\n follows WBAFile.revocation_url, and one list may serve both of an issuer's\n directories, because thumbprints are unique. It is fetched under \"Redirects\"\n and kept under the \"Caching contract\" (both under Well-Known Discovery).\n\n A discovery failure for one issuer leaves the other issuers' entitlements\n unaffected. Besides the failures \"Redirects\" and WBAFile.revocation_url\n state, these are discovery failures: a status other than 200, a timeout, a\n media type other than application/jwk-set+json, and a missing\n revocation_url. The protocol sets no size limit on a directory; each\n verifier configures the largest body it fetches.",
+  "description": "Each issuer serves the keys it signs entitlements with at the fixed path\n /.well-known/fora-entitlement-keys on its own origin, https://{iss}, where\n {iss} is the entitlement's `iss`. Its keys are JsonWebKey entries, each with\n the `kid` that JsonWebKey.kid requires here, and it differs from a WBA\n directory in these ways: its media type is application/jwk-set+json, any\n other being a discovery failure; its response is not signed; and it carries\n a revocation_url (see that field). A key with a private key member such as `d`\n is never valid. An issuer keeps a key listed until every entitlement it\n signed has expired. It is fetched under \"Redirects\" and kept under the\n \"Caching contract\" (both under Well-Known Discovery).\n\n A discovery failure for one issuer leaves the other issuers' entitlements\n unaffected. Besides the failures above and those that \"Redirects\" and\n WBAFile.revocation_url state, a status other than 200 and a timeout are\n discovery failures. The protocol sets no size limit on a directory; each\n verifier configures the largest body it fetches.",
   "properties": {
     "keys": {
       "description": "The issuer's entitlement-signing keys.",
@@ -60,7 +60,7 @@
     },
     "revocation_url": {
       "default": "",
-      "description": "REQUIRED. The revocation list of these keys, on this directory's origin.",
+      "description": "REQUIRED, and a directory without it is a discovery failure. The revocation\n list of these keys, under the rules of WBAFile.revocation_url; one list may\n serve both of an issuer's directories, because thumbprints are unique.",
       "type": "string"
     }
   },
