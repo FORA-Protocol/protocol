@@ -271,7 +271,7 @@ func linkageRefusals(t *testing.T) []delegationRefusal {
 	return []delegationRefusal{
 		{"child_without_jwk", chain2(tokenSpec{header: map[string]any{"jwk": nil}}), DelegationBadJWK},
 		{"child_jwk_ec", chain2(tokenSpec{header: map[string]any{"jwk": ecJWK}}), DelegationBadJWK},
-		{"child_jwk_ed448", chain2(tokenSpec{header: map[string]any{"jwk": ed448JWK}}), DelegationBadJWK},
+		{"child_jwk_ed448", chain2(tokenSpec{header: map[string]any{"jwk": ed448JWK}}), DelegationMalformed},
 		{
 			"child_jwk_not_parents_cnf",
 			chain2(tokenSpec{header: map[string]any{"jwk": publicJWK(dOtherPub)}}),

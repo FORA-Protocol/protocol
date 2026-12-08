@@ -2,125 +2,101 @@ package helpers
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"strings"
+
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/json"
+	"github.com/go-jose/go-jose/v4/jwt"
 )
 
-// The decoding of one delegation token: the compact JWS, its protected header and the
-// claims table of the profile. Signatures are verified by the chain walk, not here.
+// The decoding of one delegation token, through go-jose as every token of the SDK is
+// read: the library parses the compact JWS and its protected header and decodes the
+// claims, refusing duplicate members and trailing data. This file checks the header
+// against the 1.0 profile and the claims against its table. Signatures are verified
+// by the chain walk, not here.
 
-// decodeDelegationToken splits one compact JWS, checks its protected header
-// and the shape of its claims, and leaves signature verification to the chain
-// walk. index counts from the outer token; it is turned into a root-first
-// token number only once the chain's depth is known, so refusals from here
-// carry the position from the terminal token as a negative-free offset.
+// delegationAlgorithms are the alg values the parse admits, so the profile check can
+// tell an algorithm it refuses (DelegationBadAlg) from a token that does not parse.
+var delegationAlgorithms = []jose.SignatureAlgorithm{
+	jose.EdDSA, algRFC9864, jose.HS256, jose.HS384, jose.HS512, jose.RS256, jose.RS384, jose.RS512,
+	jose.ES256, jose.ES384, jose.ES512, jose.PS256, jose.PS384, jose.PS512, "none",
+}
+
+// decodeDelegationToken parses one compact JWS, checks its protected header and the
+// shape of its claims, and leaves signature verification to the chain walk. index
+// counts from the outer token; it is turned into a root-first token number only once
+// the chain's depth is known, so refusals from here carry the position from the
+// terminal token as a negative-free offset.
 func decodeDelegationToken(raw string, index int) (*delegationToken, error) {
 	// Positions in refusals count from the root; at decode time the depth is
 	// unknown, so the position is reported later by the caller when possible.
 	// Here the token number is 0 (chain as a whole) with the index in the detail.
 	where := fmt.Sprintf("token %d from the outside", index)
-	tok, hdrBytes, payload, err := splitDelegationJWS(raw, where)
+	if err := lexicalGate(raw); err != nil {
+		return nil, refuse(DelegationMalformed, 0, where+": "+err.Error())
+	}
+	parsed, err := jwt.ParseSigned(raw, delegationAlgorithms)
 	if err != nil {
+		return nil, refuse(DelegationMalformed, 0, where+": not a compact JWS: "+err.Error())
+	}
+	tok := &delegationToken{parsed: parsed}
+	if err := readProtectedHeader(tok, parsed.Headers, where); err != nil {
 		return nil, err
 	}
-	if err := readProtectedHeader(tok, hdrBytes, where); err != nil {
-		return nil, err
+	var claims delegationClaimSet
+	if err := parsed.UnsafeClaimsWithoutVerification(&claims); err != nil || claims == nil {
+		return nil, refuse(DelegationMalformed, 0, where+": payload is not one JSON object")
 	}
-	if err := readClaimsObject(tok, payload, where); err != nil {
-		return nil, err
-	}
+	tok.claims = claims
 	if err := checkDelegationClaims(tok, where); err != nil {
 		return nil, err
 	}
 	return tok, nil
 }
 
-// splitDelegationJWS splits a compact JWS into its three segments, decodes them, and
-// returns the token holding the signing input and the signature, with the protected
-// header and the payload still to be read.
-func splitDelegationJWS(raw, where string) (tok *delegationToken, hdrBytes, payload []byte, err error) {
-	parts := strings.Split(raw, ".")
-	if len(parts) != 3 {
-		return nil, nil, nil, refuse(DelegationMalformed, 0, where+": not a compact JWS")
+// delegationClaimSet is the claims object of a 1.0 token, decoded by go-jose's JSON
+// package, which refuses duplicate members, with numbers kept as json.Number: a
+// NumericDate past the range of a float64 is then a bad claim, not a payload that does
+// not decode. go-jose has refused trailing data before it calls UnmarshalJSON.
+type delegationClaimSet map[string]any
+
+func (c *delegationClaimSet) UnmarshalJSON(b []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.SetNumberType(json.UnmarshalJSONNumber)
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil {
+		return err
 	}
-	// Go's base64 decoder skips CR and LF, so the alphabet is checked by hand:
-	// a segment is base64url without padding and nothing else, so the bytes
-	// the signature covers are exactly the bytes that were read.
-	for _, seg := range parts {
-		if seg == "" || !isBase64URL(seg) {
-			return nil, nil, nil, refuse(DelegationMalformed, 0, where+": a segment is not unpadded base64url")
-		}
-	}
-	hdrBytes, err = base64.RawURLEncoding.Strict().DecodeString(parts[0])
-	if err != nil {
-		return nil, nil, nil, refuse(DelegationMalformed, 0, where+": protected header is not base64url")
-	}
-	payload, err = base64.RawURLEncoding.Strict().DecodeString(parts[1])
-	if err != nil {
-		return nil, nil, nil, refuse(DelegationMalformed, 0, where+": payload is not base64url")
-	}
-	sig, err := base64.RawURLEncoding.Strict().DecodeString(parts[2])
-	if err != nil || len(sig) != ed25519.SignatureSize {
-		return nil, nil, nil, refuse(DelegationMalformed, 0, where+": signature is not 64 base64url bytes")
-	}
-	tok = &delegationToken{signingInput: []byte(parts[0] + "." + parts[1]), signature: sig}
-	return tok, hdrBytes, payload, nil
+	*c = m
+	return nil
 }
 
-// readProtectedHeader checks the protected header: a JSON object whose alg and typ the
-// profile allows, and whose other members readHeaderMembers checks. It records alg on tok.
-func readProtectedHeader(tok *delegationToken, hdrBytes []byte, where string) error {
-	var hdr map[string]json.RawMessage
-	if err := json.Unmarshal(hdrBytes, &hdr); err != nil || hdr == nil {
-		return refuse(DelegationMalformed, 0, where+": protected header is not a JSON object")
+// readProtectedHeader checks the protected header: one signature whose alg and typ the
+// profile allows, no crit and no b64. It records the jwk.
+func readProtectedHeader(tok *delegationToken, headers []jose.Header, where string) error {
+	if len(headers) != 1 {
+		return refuse(DelegationMalformed, 0, where+": not one signature")
 	}
-	if err := json.Unmarshal(hdr["alg"], &tok.alg); err != nil || (tok.alg != "EdDSA" && tok.alg != "Ed25519") {
+	h := headers[0]
+	if alg := jose.SignatureAlgorithm(h.Algorithm); alg != jose.EdDSA && alg != algRFC9864 {
 		return refuse(DelegationBadAlg, 0, where+": alg must be EdDSA or Ed25519")
 	}
-	var typ string
-	if err := json.Unmarshal(hdr["typ"], &typ); err != nil || typ != DelegationTokenType {
+	if typ, _ := h.ExtraHeaders[jose.HeaderType].(string); typ != DelegationTokenType {
 		return refuse(DelegationBadTyp, 0, where+": typ must be "+DelegationTokenType)
 	}
-	return readHeaderMembers(tok, hdr, where)
-}
-
-// readHeaderMembers refuses the header members the profile does not allow, crit and b64,
-// and records the jwk.
-func readHeaderMembers(tok *delegationToken, hdr map[string]json.RawMessage, where string) error {
-	if _, has := hdr["crit"]; has {
+	if _, has := h.ExtraHeaders["crit"]; has {
 		return refuse(DelegationCritPresent, 0, where+": crit is not allowed")
 	}
 	// RFC 7797 unencoded payloads are not part of the profile; a b64 parameter
 	// without crit is itself invalid under that RFC, and with crit it is caught
 	// above, so its presence is malformed either way.
-	if _, has := hdr["b64"]; has {
+	if _, has := h.ExtraHeaders["b64"]; has {
 		return refuse(DelegationMalformed, 0, where+": b64 is not allowed")
 	}
-	if jwk, has := hdr["jwk"]; has {
-		tok.jwk = jwk
-	}
-	return nil
-}
-
-// readClaimsObject decodes the payload into tok.claims.
-//
-// The payload is exactly one JSON object: json.Unmarshal would refuse
-// trailing bytes, but the decoder is needed for UseNumber, and a decoder
-// stops after the first value, so the rest of the input is checked by hand.
-func readClaimsObject(tok *delegationToken, payload []byte, where string) error {
-	dec := json.NewDecoder(bytes.NewReader(payload))
-	dec.UseNumber()
-	if err := dec.Decode(&tok.claims); err != nil || tok.claims == nil {
-		return refuse(DelegationMalformed, 0, where+": payload is not a JSON object")
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return refuse(DelegationMalformed, 0, where+": payload carries bytes after the JSON object")
-	}
+	tok.jwk = h.JSONWebKey
 	return nil
 }
 

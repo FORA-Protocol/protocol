@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"math"
 
-	jose "github.com/go-jose/go-jose/v4"
-
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 )
 
@@ -57,7 +55,7 @@ func verifyChainRoot(root *delegationToken, trusted []TrustedIssuer) error {
 		return refuse(DelegationUntrustedIssuer, 1, fmt.Sprintf("no configured key for issuer %q", root.iss))
 	}
 	for _, k := range keys {
-		if ed25519.Verify(k, root.signingInput, root.signature) {
+		if root.verifiedBy(k) {
 			return nil
 		}
 	}
@@ -81,12 +79,8 @@ func verifyChainLink(tok, parent *delegationToken, n int) error {
 	if tok.jwk == nil {
 		return refuse(DelegationBadJWK, n, "child carries no protected jwk header")
 	}
-	var k jose.JSONWebKey
-	if err := k.UnmarshalJSON(tok.jwk); err != nil {
-		return refuse(DelegationBadJWK, n, "protected jwk does not parse: "+err.Error())
-	}
-	pub, ok := k.Key.(ed25519.PublicKey)
-	if !ok || !k.IsPublic() {
+	pub, ok := tok.jwk.Key.(ed25519.PublicKey)
+	if !ok || !tok.jwk.IsPublic() {
 		return refuse(DelegationBadJWK, n, "protected jwk is not an Ed25519 public key")
 	}
 	thumb, err := Thumbprint(pub)
@@ -99,10 +93,17 @@ func verifyChainLink(tok, parent *delegationToken, n int) error {
 	if tok.iss != thumb {
 		return refuse(DelegationChildIssuerMismatch, n, "iss is not the thumbprint of the signing key")
 	}
-	if !ed25519.Verify(pub, tok.signingInput, tok.signature) {
+	if !tok.verifiedBy(pub) {
 		return refuse(DelegationBadSignature, n, "signature does not verify with the protected jwk")
 	}
 	return nil
+}
+
+// verifiedBy reports whether key verifies the token's signature, through go-jose with
+// the profile's Ed25519 verifier.
+func (tok *delegationToken) verifiedBy(key ed25519.PublicKey) bool {
+	var claims map[string]any
+	return tok.parsed.Claims(edVerifier{key}, &claims) == nil
 }
 
 // checkChainValidity judges, on every token, time, then attenuation against the

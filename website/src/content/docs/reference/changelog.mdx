@@ -130,7 +130,9 @@ entitlement, visibility and denial per term; `helpers.CheckPresentationAtBroker`
 execution's and the receiving agent's checks, and `helpers.MayIssueFor` is the issuer rule. `helpers.LicenseEndsAt` is the end of the rights
 a purchase grants, for `TransactionResultItem.license_ends_at`. Every
 token is read and signed through go-jose with one token profile, and each refusal carries a
-`helpers.CheckReason` token. `helpers.ApplyScopes` is deprecated: `Requester.scopes` grants nothing in 1.1, and no
+`helpers.CheckReason` token. The 1.0 `helpers.VerifyDelegation` reads its tokens through go-jose too, so no SDK code
+checks a JWS by hand: a token with a duplicate member name is now malformed, and so is a child
+whose protected `jwk` go-jose cannot parse, which was `bad_jwk`. `helpers.ApplyScopes` is deprecated: `Requester.scopes` grants nothing in 1.1, and no
 helper counts it. The Go key resolvers (`resolvers.WBAKeyResolver`, `resolvers.CachedOfferKeyResolver`)
 apply the 1.1 revocation rules: a revocation list sits on its directory's origin, is read with no
 redirect, and must be read once before a key counts, so a `revocation_url` off the origin is
