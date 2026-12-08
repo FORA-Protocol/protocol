@@ -1,10 +1,12 @@
 name: sdk-types-ci
 
-# Drift gate for the generated TYPES EXPORT (Pydantic + Zod) and the published JSON
-# Schemas (gen/jsonschema/). Regenerates from the proto via scripts/gen-sdk-types.sh and
-# fails if the committed output differs — the
-# same regenerate-and-diff contract as the gen/ drift gate, for the SDK types. Runs
-# only when the proto, the descriptor, the generators, or the committed output change.
+# Two jobs. sdk-types is the drift gate for the generated TYPES EXPORT (Pydantic + Zod)
+# and the published JSON Schemas (gen/jsonschema/): it regenerates them from the proto via
+# scripts/gen-sdk-types.sh and fails if the committed output differs, the same
+# regenerate-and-diff contract as the gen/ drift gate. sdk-l1 runs the Go golden vectors,
+# the TypeScript build, every SDK suite on the peer network and the release checks. No
+# other workflow runs the Go SDK's tests (make proto leaves sdk/go out), so the paths
+# below name the SDK trees and the files their tests read outside them.
 on:
   push:
     branches: [main]
@@ -36,6 +38,18 @@ on:
       - 'scripts/**'
       - '.github/workflows/release.yml'
       - '.github/workflows/sdk-types-ci.yml'
+      # What the Go SDK's tests read outside sdk/go: the generated Go code, the generators
+      # under cmd/ (a test also scans their source for version literals), the profile
+      # schemas that schemas/ embeds, the music profile page (the only copy of its schema,
+      # read by sdk/go/profiles/music), and the lint config whose forbidigo entries a
+      # sdk/go/internal/vectorio test reads.
+      - 'gen/go/**'
+      - 'cmd/**'
+      - 'schemas/**'
+      - 'website/src/content/docs/protocol/ext-music.mdx'
+      - '.golangci.yml'
+      # The uv setup the sdk-l1 job runs, whose pinned version a Python test reads.
+      - '.github/actions/setup-uv/action.yml'
   pull_request:
     paths: *paths
 
