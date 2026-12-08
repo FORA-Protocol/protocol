@@ -127,7 +127,8 @@ that caller's host from its key directory's origin. `helpers.MintEntitlement` si
 Exchange's checks and reports the delegation and each entitlement apart, with the covering
 entitlement, visibility and denial per term; `helpers.CheckPresentationAtBroker`,
 `helpers.CheckExecutionHolder` and `helpers.CheckReceivedEntitlement` are the Broker's, the
-execution's and the receiving agent's checks, and `helpers.MayIssueFor` is the issuer rule. Every
+execution's and the receiving agent's checks, and `helpers.MayIssueFor` is the issuer rule. `helpers.LicenseEndsAt` is the end of the rights
+a purchase grants, for `TransactionResultItem.license_ends_at`. Every
 token is read and signed through go-jose with one token profile, and each refusal carries a
 `helpers.CheckReason` token. The Python and TypeScript SDKs follow with their entitlement helpers.
 
