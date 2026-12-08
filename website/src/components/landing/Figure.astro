@@ -99,3 +99,98 @@ for (const img of document.querySelectorAll<HTMLImageElement>("[data-lightbox] i
 	});
 }
 </script>
+
+<style is:global>
+[data-lightbox] img {
+	cursor: zoom-in;
+}
+.image-zoom-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 9999;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: rgba(0, 0, 0, 0.9);
+	cursor: zoom-out;
+	opacity: 0;
+	visibility: hidden;
+	transition:
+		opacity 0.2s ease,
+		visibility 0.2s ease;
+}
+.image-zoom-overlay.active {
+	opacity: 1;
+	visibility: visible;
+}
+.image-zoom-overlay img {
+	max-width: 95vw;
+	max-height: 95vh;
+	object-fit: contain;
+	cursor: zoom-out;
+	background: #fff;
+	border-radius: 6px;
+}
+</style>
+
+<style>
+.fig {
+	margin: 0;
+	min-width: 0;
+}
+.fig-frame {
+	background: #fff;
+	border: 1px solid var(--lp-rule);
+	border-radius: 12px;
+	padding: 0.75rem;
+}
+img {
+	display: block;
+	width: 100%;
+	height: auto;
+	border-radius: 6px;
+}
+figcaption {
+	margin-top: 0.875rem;
+	color: var(--lp-text);
+	font-size: 0.9375rem;
+	line-height: 1.5;
+}
+figcaption b {
+	color: var(--lp-strong);
+	font-weight: 600;
+}
+details {
+	margin-top: 0.625rem;
+}
+summary {
+	cursor: pointer;
+	list-style: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	font-family: var(--mono);
+	font-size: 0.75rem;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--lp-link);
+}
+summary::-webkit-details-marker {
+	display: none;
+}
+summary::before {
+	content: "\25B8";
+	transition: transform 0.15s;
+}
+details[open] summary::before {
+	transform: rotate(90deg);
+}
+details p {
+	margin-top: 0.625rem;
+	padding-left: 0.875rem;
+	border-left: 1px solid var(--lp-rule);
+	color: var(--lp-text);
+	font-size: 0.9375rem;
+	line-height: 1.6;
+}
+</style>
