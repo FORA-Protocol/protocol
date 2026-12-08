@@ -121,8 +121,15 @@ equal. `helpers.CheckAudience` and the 1.0 delegation verifier compare hosts thr
 no scopes is public, and a gated term is covered when one grant covers any one of its scopes
 under `helpers.ScopeCovers`. `helpers.OutermostSigner` names the caller of a request with several
 RFC 9421 signatures, the one no other signature covers, and `VerifiedRequest.SignerHost` reads
-that caller's host from its key directory's origin. The Python and TypeScript SDKs follow with their entitlement
-helpers.
+that caller's host from its key directory's origin. `helpers.MintEntitlement` signs a
+`fora-entitlement+jwt` and `helpers.PackPresentation` a `fora-presentation+jwt` in a
+`Delegation`, each with any Ed25519 `crypto.Signer`. `helpers.VerifyPresentation` runs the
+Exchange's checks and reports the delegation and each entitlement apart, with the covering
+entitlement, visibility and denial per term; `helpers.CheckPresentationAtBroker`,
+`helpers.CheckExecutionHolder` and `helpers.CheckReceivedEntitlement` are the Broker's, the
+execution's and the receiving agent's checks, and `helpers.MayIssueFor` is the issuer rule. Every
+token is read and signed through go-jose with one token profile, and each refusal carries a
+`helpers.CheckReason` token. The Python and TypeScript SDKs follow with their entitlement helpers.
 
 **The Go SDK offers no way to relax a check, and holds limits no option can raise (SDK API
 breaking changes and behavior; no wire change).** The Go SDK drops what let a caller, or a

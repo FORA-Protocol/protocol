@@ -542,6 +542,7 @@ languages.
 | Acceptance-corpus rows as SDK inputs, and a request to accept | `acceptance.py` | `acceptance.ts` | `vectorio/acceptancerows.go`, `fixtures.go` (`TransactionRequest`) |
 | The signers of an acceptance that names an empty requester, which the SDK refuses to make | `acceptance.py` (`sign_any_requester`) | `acceptance.ts` (`acceptancePayloadAnyRequester`, `requestAcceptancePayloadAnyRequester`) | `harness/stack/anyrequester.go` (`SignOfferAcceptanceAnyRequester`, `SignRequestAcceptanceAnyRequester`) |
 | Key resolvers, replay store, signed-URL and signature replays, the identity and key directory an accepted verdict names | `replay.py` | `requests.ts` | `harness/replaystore.go` (`ReplayStore`, `NewReplayStore`, `ReplayAll`) |
+| A key source over the keys a test lists, with lookup counts, an unreadable directory and revoked keys, for the entitlement checks, which never dial | | | `harness/stack/keybook.go` (`KeyBook`, `NewKeyBook`) |
 | A peer that verifies each request with the SDK's server-side verifier | `peers.py` (`verify_with`, `server_verdict`) | `peers.ts` (`verifyWith`); `signed-peer.ts` | |
 | The check, in an origin handler served behind the SDK's server face, that the face verified the caller | | | `harness/stack/verifiedcaller.go` (`RequireVerified`) |
 | A signer that names a key id and an algorithm and holds no key, for the algorithm refusals | | | `harness/stack/algorithmsigner.go` (`AlgorithmSigner`) |
