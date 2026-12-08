@@ -517,36 +517,49 @@ short:
 The following table maps each harness responsibility to its files in the three
 languages.
 
-| Responsibility | Python, under `sdk/python/tests/harness/` | TypeScript, under `sdk/ts/tests/harness/` | Go, under `sdk/go/internal/` |
+| Responsibility | Python, under `sdk/python/tests/harness/` | TypeScript, under `sdk/ts/tests/harness/` | Go, under `sdk/go/internal/` unless a path names another package |
 |---|---|---|---|
-| Peers: the TLS peer, its trust, its counted connections, the `blocked` listener | `peers.py`, `loopback.py` (`CountingServer`), `quiet_log.py` | `peers.ts`, `loopback.ts` | `harness/peers.go`, `blocked.go`, `serverlog.go` |
+| Peers: the TLS peer, its trust, its counted connections, the `blocked` listener | `peers.py`, `blocked.py` (`Blocked`, `blocked_target`), `loopback.py` (`CountingServer`), `quiet_log.py` | `peers.ts` (`Blocked`), `loopback.ts` | `harness/peers.go`, `blocked.go`, `serverlog.go` |
 | The peer network's material, names and proxy contract | `peers.py` (`leaf_names`, `host_name`), `corpus.py` (`peer_network`), `proxy.py` | `peer-material.ts` (`RESERVED_NAMES`, `AGENT_IDENTITY`), `peernet-proxy.ts` | `harness/tls.go`, `network.go`, `proxy.go` |
-| Answers and the requests a peer records | `answers.py` | `answers.ts`, `peers.ts` (`Request`) | `harness/answers.go`, `requests.go`, `requests_replay.go` |
-| Keys and bytes, and an Ed25519 check of raw bytes | `keys.py`; `origin.py` (`ed25519_verifies`) | `keys.ts` (the check is the SDK's own `ed25519Verify`) | `harness/keys.go`, `jwk.go` (`JWK`, `Instant`); `harness/stack/signers.go` (`Thumbprint`) |
+| Answers and the requests a peer records, and an answer whose body stalls after its first bytes | `answers.py` (`Answer.stall`) | `answers.ts`, `peers.ts` (`Request`); `origin.ts` (`stalledBody`) | `harness/answers.go` (`Stall`), `requests.go`, `requests_replay.go` |
+| Keys and bytes, and an Ed25519 check of raw bytes | `keys.py`; `origin.py` (`ed25519_verifies`) | `keys.ts` (`ed25519Verifies`, which uses WebCrypto and no SDK verifier) | `harness/keys.go`, `jwk.go` (`JWK`, `Instant`); `harness/stack/signers.go` (`Thumbprint`) |
 | The agent | `agent.py` | `agent.ts` | `harness/agent.go` |
 | Test clocks | `clocks.py` | `clocks.ts`; `requests.ts` (`fixedClock`) | `harness/clocks.go` |
-| The Exchange, signed offers, and the verbs' sample requests and answers | `exchange.py`, `verbs.py` | `exchange.ts`, `client.ts` (`samplePush`, `VERB_ANSWER`) | `harness/stack/origin.go` (`NewExchange`) |
-| Served well-known documents and their keys, and a response body that stalls after its first bytes | `origin.py` | `origin.ts` (`stalledBody`) | `harness/stack/origin.go` (`NewOrigin`) |
+| The Exchange, signed offers, and the verbs' sample requests and answers | `exchange.py`, `verbs.py` | `exchange.ts` (`verbMembers`, `verbAnswer`), `client.ts` (`samplePush`), `discovery.ts` (`discoveryClient`, `offerDiscovery`) | `harness/stack/origin.go` (`NewExchange`), `queries.go` (`ValidQuery`, `ValidPush`, `Discovery`) |
+| The fixed Exchange host and URL, the RFC 8037 and RFC 9421 seeds, and the documentation's example requests | `exchange.py` (`EXCHANGE_HOST`, `EXCHANGE_URL`) | `client.ts` (`EXCHANGE_HOST`, `EXCHANGE_URL`) | `vectorio/fixtures.go` (`ExchangeHost`, `ExchangeURL`, `RFC8037SeedHex`, `RFC9421SeedHex`) |
+| Served well-known documents and their keys, and a document rendered as the protocol serves it | `origin.py` | `origin.ts` | `harness/stack/origin.go` (`NewOrigin`); `harness/protojson.go` (`ProtoJSON`) |
 | Clients, their roles and configs | `clients.py`, `faces.py` (`Face`; `Face.closing` runs a call and closes the client), `plugin.py` (`client`, `face`) | `clients.ts`, `client.ts` | `harness/stack/clients.go` |
-| A client the user supplies, and the guard's own transport | `plugin.py` (`own_client`, `guard_client`) | `clients.ts` (`ownClientFor`) | `harness/ownoptions.go`, `clientover.go`, `basetransport.go`, `globaltransport.go` |
+| A client the user supplies, and the guard's own transport | `plugin.py` (`own_client`, `guard_client`) | `clients.ts` (`ownClientFor`) | `harness/peers.go` (`OwnClient`, `OwnTransport`), `ownoptions.go`, `clientover.go`, `basetransport.go`, `globaltransport.go` |
 | The trust cases, one for each request path that the SDK builds (`trust_legs`, `trust-legs`, and `trustlegs` name this code) | `trust_legs.py` | `trust-legs.ts`, `peernet.ts` | `harness/trustlegs.go`, `roots.go`; `harness/stack/keepguard.go`, `guardrefusal.go` (`RequireGuardRefusal`) |
-| The guarded factories by name, each with the face its client is driven on, and one GET through a client each builds, sent the same way whichever factory built it | `trust_legs.py` (`FACTORIES`, `GETS`) | | `resolvers/corpus_harness_test.go` (`guardedGet`) |
-| The resolver faces that read a host another party named, by the name the corpora give each | `trust_legs.py` (`HOST_FACES`) | `trust-legs.ts` (`HOST_FACES`, `FaceOptions`) | `resolvers/faces_test.go` (`hostFaces`, `faceOptions`) |
-| Reason check, the failure a call ends in, and an error's cause chain | `refusals.py`; `origin.py` (`caused_by`) | `refusals.ts`, `corpus.ts` (`expectRecordedReason`), `client.ts` (`rejection`, `thrown`, `callError`); `origin.ts` (`causedBy`, `refusedByGuard`) | `harness/stack/refusal.go`; `vectorio` (`RefusalOf`) |
+| The guarded factories by name, each with the face its client is driven on, and one GET through a client each builds, sent the same way whichever factory built it | `trust_legs.py` (`FACTORIES`, `GETS`) | | `sdk/go/resolvers/corpus_harness_test.go` (`guardedGet`); `harness/fetch.go` (`Doer`, `Status`, `StatusOver`, `DialingBase`) |
+| The resolver faces that read a host another party named, by the name the corpora give each | `trust_legs.py` (`HOST_FACES`) | `trust-legs.ts` (`HOST_FACES`, `FaceOptions`) | `sdk/go/resolvers/faces_test.go` (`hostFaces`, `faceOptions`) |
+| Bytes a test sends that no SDK client would, and the reply read in full | | | `harness/send.go` (`Send`, `Sender`, `Reply`) |
+| Reason check, the failure a call ends in, and an error's cause chain | `refusals.py`; `origin.py` (`caused_by`) | `refusals.ts`, `corpus.ts` (`expectRecordedReason`), `client.ts` (`rejection`, `thrown`, `callError`); `origin.ts` (`causedBy`, `refusedByGuard`) | `harness/stack/refusal.go`; `vectorio/vectorio.go` (`RefusalOf`) |
 | Corpus locations and reader, row pointers, outcomes | `corpus.py` | `corpus.ts` | `vectorio/vectorio.go`, `corpusrows.go` |
 | A port's expected failures | `corpus.py`; the Web Bot Auth -01 rows, `wba01_pending.py` | `corpus.ts`; the Web Bot Auth -01 rows, `wba01-pending.ts` | |
-| The SSRF corpora's rows: the address rows, the redirect chains and the redirect cap, the schemes and the redirect-scheme hops | `corpus.py` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `url_host`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `SCHEME_ROWS`, `REDIRECT_SCHEME_ROWS`) | `corpus.ts` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `expectReservedRefusal`, `urlHost`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `REDIRECT_SCHEME_ROWS`, `SCHEME_ROWS`) | `resolvers/corpus_harness_test.go` (`reservedRows`, `reservedURL`) |
+| The SSRF corpora's rows: the address rows, the redirect chains and the redirect cap, the schemes and the redirect-scheme hops | `corpus.py` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `url_host`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `SCHEME_ROWS`, `REDIRECT_SCHEME_ROWS`) | `corpus-ssrf.ts` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `expectReservedRefusal`, `urlHost`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `REDIRECT_SCHEME_ROWS`, `SCHEME_ROWS`) | `sdk/go/resolvers/corpus_harness_test.go` (`reservedRows`, `reservedURL`) |
+| The multisig-chain rows, and the Ed25519 corpora's verdicts that a runtime with no WebCrypto Ed25519 is compared on | | `corpus-multisig.ts` (`multisigChainVectors`, `multisigChainRow`), `corpus-verdicts.ts` (`Verdicts`, `allVerdicts`) | |
 | Acceptance-corpus rows as SDK inputs, and a request to accept | `acceptance.py` | `acceptance.ts` | `vectorio/acceptancerows.go`, `fixtures.go` (`TransactionRequest`) |
-| Key resolvers, replay store, signed-URL and signature replays, the identity and key directory an accepted verdict names | `replay.py` | `requests.ts` | |
+| The signers of an acceptance that names an empty requester, which the SDK refuses to make | `acceptance.py` (`sign_any_requester`) | `acceptance.ts` (`acceptancePayloadAnyRequester`, `requestAcceptancePayloadAnyRequester`) | `harness/stack/anyrequester.go` (`SignOfferAcceptanceAnyRequester`, `SignRequestAcceptanceAnyRequester`) |
+| Key resolvers, replay store, signed-URL and signature replays, the identity and key directory an accepted verdict names | `replay.py` | `requests.ts` | `harness/replaystore.go` (`ReplayStore`, `NewReplayStore`, `ReplayAll`) |
 | A peer that verifies each request with the SDK's server-side verifier | `peers.py` (`verify_with`, `server_verdict`) | `peers.ts` (`verifyWith`); `signed-peer.ts` | |
+| The check, in an origin handler served behind the SDK's server face, that the face verified the caller | | | `harness/stack/verifiedcaller.go` (`RequireVerified`) |
+| A signer that names a key id and an algorithm and holds no key, for the algorithm refusals | | | `harness/stack/algorithmsigner.go` (`AlgorithmSigner`) |
 | Concurrent callers released together, for the single-flight tests | `bursts.py` | | |
 | Case data of the cross-field replay | | `crossfield-instances.ts` | |
 | Transport doubles for the document reads | | `doubles.ts` | |
-| The proxy variables a client the suite itself builds must not inherit | the loopback clients take none (`loopback.py`, `trust_env=False`) | the loopback fetches take none (`origin.ts`, an undici `Agent` as their dispatcher) | |
+| Values that are no bound (zero, a negative number, NaN, an infinity), for the tests that a limit refuses them | | `bounds.ts` (`NOT_A_BOUND`) | |
+| What the SDK writes to the console | | `logs.ts` (`captureWarnings`) | |
+| A shape a test states that its input's type does not carry, and a value checked to be present | | `view.ts` (`viewAs`, `present`) | |
+| The proxy variables a client the suite itself builds must not inherit | `plugin.py` (`own_client`), whose plain clients take `trust_env=False` | `clients.ts` (`ownClientFor`), whose dispatcher is an undici `Agent` | `harness/peers.go` (`OwnClient`), which takes no proxy |
 | A name the run's DNS server answers (`scripts/peer-dns.py`), and how often it was asked | `dns.py` (`dns_name`, `times_asked`, `NO_ADDRESS`, `NO_ANSWER`) | `dns.ts` (`dnsName`, `timesAsked`, `NO_ADDRESS`, `NO_ANSWER`) | |
 | Edge runtime sandbox | | `edge-sandbox.ts` | |
-| Paths in the repository and the SDK tree | `paths.py` (`REPO_ROOT`, `PY_SDK`, `PY_TESTS`, `TS_SDK`, `TS_PACKAGE`, `SYMBOL_MAP`, `PARITY_MATRIX`) | `paths.ts` (`here`, `REPO_ROOT`, `repoJson`, `sourceText`, `sourcesUnder`) | the `guardscan` package (`sdk/go/internal/guardscan`: `Root`) |
-| The walk the structural guards share: the files a guard reads, its exemption table, and the exemptions that match no file | `paths.py` (`scan`) | `paths.ts` (`scan`, `Exemption`, `exemptionOf`, `SOURCE`) | the `guardscan` package (`Walk`, `Table`, `Exemption`, `New`) |
+| The fixtures each test receives, and the refusal matcher | `plugin.py` | `test.ts` (`test`, `expect`, `Fixtures`) | the harness constructors, which take a `testing.TB` and register `t.Cleanup` |
+| A check that a harness check refuses what it claims to | | | `harness/failing.go` (`FailureOf`) |
+| The three SDKs' public API read against the symbol map | `api_surface.py` | | |
+| Paths in the repository and the SDK tree | `paths.py` (`REPO_ROOT`, `PY_SDK`, `PY_TESTS`, `TS_SDK`, `TS_PACKAGE`, `SYMBOL_MAP`, `PARITY_MATRIX`) | `paths.ts` (`here`, `REPO_ROOT`, `repoJson`, `sourceText`, `sourcesUnder`) | the `guardscan` package (`sdk/go/internal/guardscan`: `Root`, the `sdk/go` tree seen from a guard package); other tests name a repository path relative to their package |
+| The walk the structural guards share: the files a guard reads, its exemption table, and the exemptions that match no file | `paths.py` (`scan`) | `paths.ts` (`scan`, `Scan`, `SiteGuard`, `siteViolations`, `Exemption`, `exemptionOf`, `SOURCE`) | the `guardscan` package (`sdk/go/internal/guardscan`: `Walk`, `Table`, `Exemption`, `New`, `Site`, `Check`, `Violations`, `Parse`, `StubImporter`) |
+| The import closure of a package, for the guards that hold a tier to its imports | | | the `importclosure` package (`sdk/go/internal/importclosure`: `ModulePath`, `Walk`, `SourceFiles`, `ImportsUnder`) |
 
 ## Release scripts
 
