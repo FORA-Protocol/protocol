@@ -22,15 +22,16 @@
 // Every vector here was CAPTURED from a real connect-go handler, so the fix is asserted
 // against what the wire does rather than against a description of it. Each row is also
 // decoded with strict decoding on, which must refuse exactly the rows marked
-// `strict_malformed` and read every other row as the lenient client does.
-import { describe, expect, it } from "vitest";
+// `malformed_when_strict` and read every other row as the lenient client does.
+import { describe } from "vitest";
 import { ErrorDetailSchema } from "../../../gen/ts/wire/schemas.ts";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
 import type { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { errorDetailFrom, reason } from "../src/errordetail.ts";
 import { jsonAnswer, thrownCallError } from "./harness/client.ts";
-import { expectRecordedReason } from "./harness/corpus.ts";
+import { expectRecordedReason, outcomeOf } from "./harness/corpus.ts";
+import { expect, test } from "./harness/test.ts";
 
 type ConnectErrorVector = {
 	name: string;
@@ -47,19 +48,21 @@ type ConnectErrorVector = {
 		detail: Record<string, unknown> | null;
 	};
 	peer_message: string;
-	strict_malformed: boolean;
+	malformed_when_strict: boolean;
+	/** refused:<what ForaCallError.reasonOf() reports> of the lenient read. */
+	outcome: string;
 };
 type VectorsFile = { note: string; vectors: ConnectErrorVector[] };
 
 const vectors = (vectorsFile as VectorsFile).vectors;
 
 // The row through a strict decode: refused as malformed with the code kept and no detail
-// when the corpus marks it strict_malformed, otherwise exactly the lenient read.
+// when the corpus marks it malformed_when_strict, otherwise exactly the lenient read.
 function assertStrictRead(v: ConnectErrorVector, lenient: ForaCallError): void {
 	const strict = thrownCallError(() => decodeResponse("discover", jsonAnswer(v.envelope, v.http_status), true), v.name);
 	expect(strict.code, v.name).toBe(v.code);
 	expect(strict.status, v.name).toBe(v.http_status);
-	if (v.strict_malformed) {
+	if (v.malformed_when_strict) {
 		expect(strict.kind, `${v.name}: ${String(strict.cause)}`).toBe("malformed");
 		expect(strict.detail, v.name).toBeUndefined();
 		expect(strict.peerMessage ?? "", v.name).toBe("");
@@ -71,11 +74,11 @@ function assertStrictRead(v: ConnectErrorVector, lenient: ForaCallError): void {
 }
 
 describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does", () => {
-	it("connect-error vector set is non-empty", () => {
+	test("connect-error vector set is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
-	it("every vector records the status connect-go maps its code onto", () => {
+	test("every vector records the status connect-go maps its code onto", () => {
 		// Recorded by the emitter and, until now, read by nobody — so the corpus carried a
 		// column that asserted nothing. It matters because this reader is reached from a
 		// non-2xx, and which non-2xx decides the failure CLASS when an envelope names no
@@ -86,9 +89,11 @@ describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does",
 			expect(v.http_status).toBeLessThan(600);
 		}
 	});
+});
 
+describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does (part 2)", () => {
 	for (const v of vectors) {
-		it(`extracts the Go projection: ${v.name}`, () => {
+		test(`extracts the Go projection: ${v.name}`, () => {
 			const detail = errorDetailFrom(v.envelope);
 
 			// BEFORE the early return, because the row that carries no detail is the one
@@ -106,6 +111,7 @@ describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does",
 			// The Connect code the envelope names, on its own field: every row, detail or
 			// not, because the code is a property of the answer rather than of the detail.
 			expect(thrown.code, v.name).toBe(v.code);
+			expect(outcomeOf(false, thrown.reasonOf()), v.name).toBe(v.outcome);
 			expect(thrown.detail ?? null).toEqual(detail);
 			assertStrictRead(v, thrown);
 
@@ -131,12 +137,14 @@ describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does",
 			expectRecordedReason(got, v.expect);
 		});
 	}
+});
 
+describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does (part 3)", () => {
 	// The regression itself, stated once in the open rather than only via the corpus. A
 	// snake-only read of this envelope parses successfully and reports no reason — which
 	// is why nothing caught it before the corpus existed. The entry carries no `value`,
 	// which is the one case the projection is read at all.
-	it("decodes the lowerCamelCase debug projection when no value is present", () => {
+	test("decodes the lowerCamelCase debug projection when no value is present", () => {
 		const detail = errorDetailFrom({
 			code: "permission_denied",
 			message: "balance too low",

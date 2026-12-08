@@ -2,72 +2,83 @@ package connect_test
 
 // WithPeerTransport, the caller's own transport for the two legs that dial a peer
 // another party named: a supplied transport is used exactly as given, and the https
-// check stays above it. The transport is an in-memory recorder that answers; no
-// socket is opened.
+// check stays above it. The supplied transport is the harness's own client for a peer,
+// which trusts the run's test CA and nothing else. The SDK client holds no WithRootCAs,
+// so a request that reaches the peer proves the leg dialled the supplied transport and
+// built none of its own: the same client without the option fails the handshake against
+// the test CA.
 
 import (
 	"context"
 	"crypto/x509"
-	"net/http"
 	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
-// suppliedPeer is the recorder a test supplies: it answers every request with a 200
-// carrying body as contentType.
-func suppliedPeer(contentType, body string) *recorder.Transport {
-	header := http.Header{"Content-Type": []string{contentType}}
-	return &recorder.Transport{Answer: recorder.Reply(http.StatusOK, header, body)}
-}
-
-// reportThrough sends a usage report for issuer.example, whose endpoint is endpoint,
-// through a client whose offer-derived leg dials rt.
-func reportThrough(t *testing.T, rt http.RoundTripper, endpoint string) (*forav1.UsageReportResponse, error) {
-	t.Helper()
-	sig := newSigningFixture(t)
-	client := sig.agentClient(undialledHome,
-		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: endpoint}),
-		foraconnect.WithPeerTransport(rt),
-	)
-	return client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange:      "issuer.example",
-		TransactionId: "txn-1",
-	})
-}
-
-// reportAnswer is a usage report's answer as the Connect protobuf codec carries it.
-func reportAnswer(t *testing.T) *recorder.Transport {
+// issuerPeer is a peer that answers a usage report with the report id r-1 and a delivery
+// fetch of /doc with the document "licensed".
+func issuerPeer(t *testing.T) *harness.Peer {
 	t.Helper()
 	body, err := proto.Marshal(&forav1.UsageReportResponse{Ver: helpers.ProtocolVersion, ReportId: "r-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return suppliedPeer("application/proto", string(body))
+	issuer := harness.NewPeer(t, harness.Named("exchange"))
+	issuer.Route(forav1connect.ExchangeServiceReportUsageProcedure,
+		harness.Bytes(body).WithHeader("Content-Type", "application/proto"))
+	issuer.Route("/doc", harness.Bytes([]byte("licensed")).WithHeader("Content-Type", "text/plain"))
+	return issuer
+}
+
+// suppliedClient is a client that signs as the test agent, resolves every Exchange to
+// endpoint and holds no WithRootCAs, with opts after its own options.
+func suppliedClient(t *testing.T, endpoint string, opts ...foraconnect.ClientOption) *foraconnect.Client {
+	t.Helper()
+	resolver := foraconnect.WithEndpointResolver(foraconnect.FixedEndpoint{Endpoint: endpoint})
+	return foraconnect.NewClient(undialledHome,
+		newSigningFixture(t).agentOptions(append([]foraconnect.ClientOption{resolver}, opts...)...)...)
+}
+
+// reportTo sends client's usage report for the Exchange issuer, which routes to the
+// endpoint the client resolves.
+func reportTo(client *foraconnect.Client, issuer *harness.Peer) (*forav1.UsageReportResponse, error) {
+	return client.ReportUsage(context.Background(), &forav1.UsageReport{
+		Exchange:      issuer.Host,
+		TransactionId: "txn-1",
+	})
 }
 
 func TestReportUsage_DialsASuppliedPeerTransportAsGiven(t *testing.T) {
-	rt := reportAnswer(t)
+	issuer := issuerPeer(t)
 
-	resp, err := reportThrough(t, rt, "https://issuer.example")
+	// The control: without the option the leg builds its own transport, which trusts the
+	// system pool, so the handshake against the test CA fails and nothing is received.
+	_, err := reportTo(suppliedClient(t, issuer.URL), issuer)
+	issuer.Untrusted(t, err)
+
+	resp, err := reportTo(suppliedClient(t, issuer.URL,
+		foraconnect.WithPeerTransport(harness.OwnTransport(t, issuer.Target))), issuer)
 	if err != nil {
 		t.Fatalf("report through the supplied transport: %v", err)
 	}
-	const want = "https://issuer.example/fora.v1.ExchangeService/ReportUsage"
-	if got := rt.URLs(); !slices.Equal(got, []string{want}) {
-		t.Fatalf("supplied transport saw %q, want exactly %q", got, want)
+	seen := issuer.Only(t)
+	if seen.Path != forav1connect.ExchangeServiceReportUsageProcedure {
+		t.Errorf("the peer received a request for %s, want exactly the report", seen.Path)
 	}
-	if rt.Last().Request.Header.Get("Signature") == "" {
-		t.Error("the request the supplied transport saw carries no signature")
+	if _, signed := seen.Header("Signature"); !signed {
+		t.Error("the request the supplied transport carried is not signed")
 	}
 	if resp.GetReportId() != "r-1" {
-		t.Errorf("report id = %q, want the supplied transport's answer", resp.GetReportId())
+		t.Errorf("report id = %q, want the peer's answer", resp.GetReportId())
 	}
 }
 
@@ -75,32 +86,44 @@ func TestReportUsage_DialsASuppliedPeerTransportAsGiven(t *testing.T) {
 // the transport decides how a request is dialed, never whether a signature may travel
 // over plaintext.
 func TestReportUsage_RefusesPlaintextAboveASuppliedPeerTransport(t *testing.T) {
-	rt := reportAnswer(t)
+	issuer := issuerPeer(t)
+	supplied := foraconnect.WithPeerTransport(harness.OwnTransport(t, issuer.Target))
 
-	_, err := reportThrough(t, rt, "http://issuer.example")
+	_, err := reportTo(suppliedClient(t, "http://"+issuer.Host, supplied), issuer)
 	if cerr := callErrorFrom(t, err); cerr.Kind != foraconnect.CallUnreachable {
 		t.Errorf("Kind = %v, want CallUnreachable: a refused scheme is a dial that did not happen", cerr.Kind)
 	}
-	if reason := helpers.RefusalReason(err); reason != "scheme_refused" {
-		t.Fatalf("error = %v (%q), want the https check's scheme_refused", err, reason)
+	_ = stack.Refused(t, err, "scheme_refused")
+	if n := issuer.Connections(); n != 0 {
+		t.Errorf("the peer accepted %d connections; a plaintext endpoint must never reach the transport", n)
 	}
-	if got := rt.URLs(); len(got) != 0 {
-		t.Errorf("supplied transport saw %q; a plaintext endpoint must never reach it", got)
+
+	// The control: the same client reaches the peer over https, so the refusal above is the
+	// scheme and not a transport that cannot reach it.
+	if _, err := reportTo(suppliedClient(t, issuer.URL, supplied), issuer); err != nil {
+		t.Fatalf("report over https through the same transport: %v", err)
 	}
+	issuer.Reached(t, forav1connect.ExchangeServiceReportUsageProcedure, nil)
 }
 
 // The delivery fetch dials the same supplied transport. Its https check is the content
 // fetcher's own, which resolvers' supplied-transport tests drive.
 func TestFetch_DialsTheSuppliedPeerTransportToo(t *testing.T) {
-	rt := suppliedPeer("text/plain", "licensed")
-	client := newSigningFixture(t).agentClient(undialledHome, foraconnect.WithPeerTransport(rt))
+	issuer := issuerPeer(t)
+	target := issuer.URL + "/doc?agent_id=tp"
+	unsupplied := foraconnect.NewClient(undialledHome, newSigningFixture(t).agentOptions()...)
 
-	content, err := client.Fetch(context.Background(), "https://edge.example/doc?agent_id=tp")
+	_, err := unsupplied.Fetch(context.Background(), target)
+	issuer.Untrusted(t, err)
+
+	client := foraconnect.NewClient(undialledHome, newSigningFixture(t).agentOptions(
+		foraconnect.WithPeerTransport(harness.OwnTransport(t, issuer.Target)))...)
+	content, err := client.Fetch(context.Background(), target)
 	if err != nil || string(content.Body) != "licensed" {
-		t.Fatalf("Fetch = %q, %v; want the supplied transport's answer", content.Body, err)
+		t.Fatalf("Fetch = %q, %v; want the peer's answer", content.Body, err)
 	}
-	if got := rt.URLs(); !slices.Equal(got, []string{"https://edge.example/doc?agent_id=tp"}) {
-		t.Errorf("supplied transport saw %q, want the one delivery URL", got)
+	if got := issuer.Only(t); got.Path+"?"+got.RawQuery != "/doc?agent_id=tp" {
+		t.Errorf("the peer received %s?%s, want the one delivery URL", got.Path, got.RawQuery)
 	}
 }
 
@@ -108,33 +131,23 @@ func TestFetch_DialsTheSuppliedPeerTransportToo(t *testing.T) {
 // a client built with all three sends the usage report and the delivery fetch through
 // the supplied transport. The roots are a pool that holds no certificate, so a leg the
 // client built itself instead would refuse its request with trust's empty-pool error,
-// before any dial; nothing here opens a socket either way.
+// before any dial, and the base is one that trusts no peer.
 func TestPeerTransport_WinsOverTheBaseAndTheRoots(t *testing.T) {
-	report := reportAnswer(t)
-	rt := &recorder.Transport{Answer: func(req *http.Request) (*http.Response, error) {
-		if req.URL.Host == "issuer.example" {
-			return report.Answer(req)
-		}
-		return recorder.Reply(http.StatusOK, nil, "licensed")(req)
-	}}
-	client := newSigningFixture(t).agentClient(undialledHome,
-		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "https://issuer.example"}),
-		foraconnect.WithGuardedBaseTransport(&http.Transport{}),
+	issuer := issuerPeer(t)
+	client := suppliedClient(t, issuer.URL,
+		foraconnect.WithGuardedBaseTransport(harness.GuardedBase(t)),
 		foraconnect.WithRootCAs(x509.NewCertPool()),
-		foraconnect.WithPeerTransport(rt),
+		foraconnect.WithPeerTransport(harness.OwnTransport(t, issuer.Target)),
 	)
 
-	if _, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange: "issuer.example", TransactionId: "txn-1",
-	}); err != nil {
+	if _, err := reportTo(client, issuer); err != nil {
 		t.Fatalf("report with all three options set: %v; want it sent through the supplied transport", err)
 	}
-	const target = "https://edge.example/doc?agent_id=tp"
-	if _, err := client.Fetch(context.Background(), target); err != nil {
+	if _, err := client.Fetch(context.Background(), issuer.URL+"/doc?agent_id=tp"); err != nil {
 		t.Fatalf("fetch with all three options set: %v; want it sent through the supplied transport", err)
 	}
-	want := []string{"https://issuer.example/fora.v1.ExchangeService/ReportUsage", target}
-	if got := rt.URLs(); !slices.Equal(got, want) {
-		t.Fatalf("supplied transport saw %q, want %q", got, want)
+	want := []string{forav1connect.ExchangeServiceReportUsageProcedure, "/doc"}
+	if got := issuer.Paths(); !slices.Equal(got, want) {
+		t.Fatalf("the peer received %q, want %q", got, want)
 	}
 }

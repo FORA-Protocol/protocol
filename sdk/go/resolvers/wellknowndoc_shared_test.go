@@ -2,17 +2,15 @@ package resolvers_test
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -32,16 +30,11 @@ import (
 // The wrong-type answer is also what both ports already give, so the three SDKs
 // agree on a value rather than on an error.
 
-// literalManifest serves body verbatim, which is what lets these tests put a
-// member on the wire that no typed encoder here would produce.
-func literalManifest(body string, hits *int) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if hits != nil {
-			*hits++
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(body))
-	})
+// literalManifest serves body verbatim from a new peer, which is what lets these tests put
+// a member on the wire that no typed encoder here would produce.
+func literalManifest(t *testing.T, body string) *harness.Peer {
+	t.Helper()
+	return harness.AnsweringPeer(t, harness.Bytes([]byte(body)).WithHeader("Content-Type", "application/json"))
 }
 
 // offSpecMembers are optional members served with a type the contract does not
@@ -68,15 +61,15 @@ func TestWellKnownDoc_anOffSpecOptionalMemberDoesNotFailTheEndpointFace(t *testi
 			// The advertised endpoint must anchor to the host that served the
 			// manifest, so the body is built per request from the Host header
 			// rather than from a value fixed before the listener has a port.
-			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			srv := harness.NewPeer(t)
+			srv.Serve(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = fmt.Fprintf(w, `{"ver":%q,"role":"ROLE_EXCHANGE","endpoint":"https://%s",%s}`,
 					helpers.WellKnownManifestVersion, req.Host, tc.member)
 			}))
-			defer srv.Close()
-			host := srv.Listener.Addr().String()
+			host := srv.Host
 
-			got, err := loopbackEndpointResolver().ResolveEndpoint(context.Background(), host)
+			got, err := endpointResolver(srv).ResolveEndpoint(context.Background(), host)
 			if err != nil {
 				t.Fatalf("resolve endpoint: %v", err)
 			}
@@ -88,20 +81,16 @@ func TestWellKnownDoc_anOffSpecOptionalMemberDoesNotFailTheEndpointFace(t *testi
 }
 
 func TestWellKnownDoc_anOffSpecOptionalMemberDoesNotFailTheKeyFace(t *testing.T) {
-	pub, _, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate key: %v", err)
-	}
+	pub := harness.Key(t, "wellknowndoc-key-face").Public
 	x := base64.RawURLEncoding.EncodeToString(pub)
 
 	for _, tc := range offSpecMembers {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewTLSServer(literalManifest(fmt.Sprintf(
+			srv := literalManifest(t, fmt.Sprintf(
 				`{"ver":%q,"role":"ROLE_EXCHANGE","keys":[{"kid":"ex.v1","kty":"OKP","crv":"Ed25519","x":%q}],%s}`,
-				helpers.WellKnownManifestVersion, x, tc.member), nil))
-			defer srv.Close()
+				helpers.WellKnownManifestVersion, x, tc.member))
 
-			r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{TTL: time.Hour, HTTP: loopbackClient})
+			r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{TTL: time.Hour, RootCAs: srv.Trust})
 			got, err := r.Resolve(context.Background(), "ex.v1")
 			if err != nil {
 				t.Fatalf("resolve key: %v", err)
@@ -116,9 +105,9 @@ func TestWellKnownDoc_anOffSpecOptionalMemberDoesNotFailTheKeyFace(t *testing.T)
 func TestWellKnownDoc_anOffSpecOptionalMemberReadsAsAbsent(t *testing.T) {
 	for _, tc := range offSpecMembers {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := requirementsServed(t, literalManifest(fmt.Sprintf(
+			got, err := requirementsServed(literalManifest(t, fmt.Sprintf(
 				`{"ver":%q,"role":"ROLE_EXCHANGE","endpoint":%q,%s}`,
-				helpers.WellKnownManifestVersion, vectorio.ExchangeURL, tc.member), nil))
+				helpers.WellKnownManifestVersion, vectorio.ExchangeURL, tc.member)))
 			if err != nil {
 				t.Fatalf("resolve requirements: %v", err)
 			}
@@ -141,10 +130,10 @@ func TestWellKnownDoc_anOffSpecOptionalMemberReadsAsAbsent(t *testing.T) {
 // a good digest is still returned, and a good schema still compiles.
 func TestWellKnownDoc_toleranceDoesNotSwallowAConformantMember(t *testing.T) {
 	digest := "sha256:" + repeat64("cd")
-	got, err := requirementsServed(t, literalManifest(fmt.Sprintf(
+	got, err := requirementsServed(literalManifest(t, fmt.Sprintf(
 		`{"ver":%q,"role":"ROLE_EXCHANGE","endpoint":%q,"terms_digest":%q,`+
 			`"account_registration":{"data_schema":%s}}`,
-		helpers.WellKnownManifestVersion, vectorio.ExchangeURL, digest, acceptedSchema), nil))
+		helpers.WellKnownManifestVersion, vectorio.ExchangeURL, digest, acceptedSchema)))
 	if err != nil {
 		t.Fatalf("resolve requirements: %v", err)
 	}
@@ -162,32 +151,27 @@ func TestWellKnownDoc_toleranceDoesNotSwallowAConformantMember(t *testing.T) {
 // ErrDocumentNotFound, so a caller can tell an absent manifest from an unreachable
 // host. It is never an unknown key, and never a refused redirect.
 func TestWellKnownDoc_aMissingManifestIsNotFoundOnEveryFace(t *testing.T) {
-	var hits atomic.Int32
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		hits.Add(1)
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer srv.Close()
-	ctx, host := context.Background(), srv.Listener.Addr().String()
+	srv := harness.AnsweringPeer(t, harness.Bytes(nil).WithStatus(http.StatusNotFound))
+	ctx, host := context.Background(), srv.Host
 	for name, read := range map[string]func() error{
 		"key": func() error {
-			r := resolvers.NewWellKnownKeyResolver(
-				srv.URL+helpers.WellKnownPath, resolvers.WellKnownOptions{TTL: time.Hour, HTTP: loopbackClient})
+			opts := resolvers.WellKnownOptions{TTL: time.Hour, RootCAs: srv.Trust}
+			r := resolvers.NewWellKnownKeyResolver(srv.URL+helpers.WellKnownPath, opts)
 			_, err := r.Resolve(ctx, "ex.v1")
 			return err
 		},
 		"endpoint": func() error {
-			_, err := loopbackEndpointResolver().ResolveEndpoint(ctx, host)
+			_, err := endpointResolver(srv).ResolveEndpoint(ctx, host)
 			return err
 		},
 		"requirements": func() error {
-			_, err := loopbackReader(nil).ResolveRegistrationRequirements(ctx, host)
+			_, err := requirementsReader(srv, nil).ResolveRegistrationRequirements(ctx, host)
 			return err
 		},
 	} {
-		before := hits.Load()
+		before := len(srv.Requests())
 		err := read()
-		if hits.Load() == before {
+		if len(srv.Requests()) == before {
 			t.Fatalf("%s: the host was never asked", name)
 		}
 		if !errors.Is(err, resolvers.ErrDocumentNotFound) || !errors.Is(err, resolvers.ErrDirectoryUnavailable) {

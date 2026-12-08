@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -83,10 +84,7 @@ func TestThumbprintRejectsBadLength(t *testing.T) {
 
 func TestThumbprintRealKey(t *testing.T) {
 	t.Parallel()
-	pub, _, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate key: %v", err)
-	}
+	_, pub := harness.Key(t, "helpers/TestThumbprintRealKey/1").Pair()
 	tp, err := helpers.Thumbprint(pub)
 	if err != nil {
 		t.Fatalf("Thumbprint: %v", err)

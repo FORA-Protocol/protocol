@@ -48,9 +48,7 @@ export function utf8Bytes(s: string): Uint8Array<ArrayBuffer> {
 
 /** Encode bytes as base64url with no padding. */
 export function encodeBase64Url(bytes: Uint8Array): string {
-	let bin = "";
-	for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i] as number);
-	return btoa(bin).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+	return stdBase64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
 /** Encode bytes as standard (padded) base64 — the RFC 8941 byte-sequence encoding an

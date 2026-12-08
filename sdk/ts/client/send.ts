@@ -26,9 +26,9 @@
 // and a peer that never does is the case the guard exists for. See reclaim.
 
 import { type Dispatcher, request as undiciRequest } from "undici";
-
 import { dialAgent } from "../resolvers/http.ts";
 import { type TrustOptions, trustOf } from "../resolvers/trust.ts";
+import { readBoundedBody } from "../src/bounded-body.ts";
 import { ForaCallError } from "./errors.ts";
 import {
 	answerHeaders,
@@ -58,7 +58,7 @@ export interface SendOptions extends TrustOptions {
  * an ordinary response this tier can classify.
  */
 export function createUnarySend(opts: SendOptions): UnarySend {
-	// The address guard on every guarded leg; nothing turns it off. A send the caller
+	// The address guard on every guarded send; nothing turns it off. A send the caller
 	// supplies is used as given and is the caller's responsibility. The https check is
 	// unaryCall's, above the send.
 	const dispatcher: Dispatcher = dialAgent(opts.guarded ? "guarded" : "plain", trustOf(opts));
@@ -102,20 +102,21 @@ export async function readBounded(
 	maxBytes: number,
 	op = "read response",
 ): Promise<string> {
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	for await (const chunk of body) {
-		total += chunk.length;
-		if (total > maxBytes) {
-			throw new ForaCallError({
-				kind: "too_large",
-				op,
-				cause: new Error(`body exceeds the ${maxBytes} byte cap`),
-			});
-		}
-		chunks.push(chunk);
-	}
-	return new TextDecoder().decode(concat(chunks, total));
+	return new TextDecoder().decode(await readBoundedBytes(body, maxBytes, op));
+}
+
+/** readBoundedBytes is readBounded's read, left as bytes: the delivery leg returns the content
+ * undecoded. */
+export async function readBoundedBytes(
+	body: AsyncIterable<Uint8Array>,
+	maxBytes: number,
+	op = "read response",
+): Promise<Uint8Array> {
+	return readBoundedBody(
+		body,
+		maxBytes,
+		() => new ForaCallError({ kind: "too_large", op, cause: new Error(`body exceeds the ${maxBytes} byte cap`) }),
+	);
 }
 
 /**
@@ -161,15 +162,4 @@ export function reclaim(body: {
 	// helper carries the same one for the same reason.
 	body.on("error", () => {});
 	body.destroy();
-}
-
-/** concat joins the read chunks into one buffer. */
-export function concat(chunks: Uint8Array[], total: number): Uint8Array {
-	const out = new Uint8Array(total);
-	let at = 0;
-	for (const chunk of chunks) {
-		out.set(chunk, at);
-		at += chunk.length;
-	}
-	return out;
 }

@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 from fora_sdk._hostref import _redact_userinfo as redact_userinfo
+from fora_sdk._wirevalue import str_field
 from fora_sdk.core import ACCEPTANCE_SIGNATURE_ALGORITHM, VerifiedOffer
 from fora_sdk.hosts import check_audience
 from fora_sdk.idempotency import generate_idempotency_key
@@ -20,7 +21,6 @@ from fora_sdk.refusal import RefusalError
 from fora_sdk.wba import check_https_origin
 from fora_sdk.wire import ProtocolVersion
 
-from ._fields import _str_field
 from .errors import CallError, CallErrorKind, malformed
 
 if TYPE_CHECKING:
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
     from fora_sdk.signing_transport import SigningTransport
 
-    from ._verbs import ClientConfig
+    from ._planning import ClientConfig
 
 
 def _refused(op: str, reason: str, message: str, cause: BaseException | None = None) -> CallError:
@@ -78,13 +78,12 @@ def _admit_configuration(
 
 def _admit_offers(op: str, offers: list[VerifiedOffer], admit: _Admit) -> list[dict[str, Any]]:
     """Run every check on the offers of a purchase: the list is not empty, each item carries
-    an offer, the verb's own rule, and each offer carries a signature; the checks that read
-    an offer's fields run after the check that each item carries one. Returns the offers'
-    wire forms, one copy each.
+    an offer, and the verb's own rule; the check that reads an offer's fields runs after the
+    check that each item carries one. A carried offer is one a Verifier accepted, so its
+    signature needs no check here. Returns the offers' wire forms, one copy each.
 
     An item carries an offer when it is a ``VerifiedOffer`` whose offer is a ``dict``;
-    anything else (``None`` from ``RejectedOffer(None, ...).unsafe()``, a value that is not
-    an offer, or an item that is not a VerifiedOffer at all) carries none, the counterpart
+    anything else (an item that is not a VerifiedOffer at all) carries none, the counterpart
     of the Go oracle's zero ``VerifiedOffer``.
     """
     if not offers:
@@ -98,18 +97,11 @@ def _admit_offers(op: str, offers: list[VerifiedOffer], admit: _Admit) -> list[d
             raise _refused(
                 op,
                 "no_offer",
-                f"item {i} carries no offer; a VerifiedOffer comes from Verifier.sort or "
-                "RejectedOffer.unsafe, and one minted from no offer carries none",
+                f"item {i} carries no offer; a VerifiedOffer comes from Verifier.sort "
+                "and one minted from no offer carries none",
             )
         wires.append(wire)
     admit(op, wires)
-    for i, wire in enumerate(wires):
-        # An acceptance floating free of a concrete offer is meaningless, and an unsigned
-        # offer is reachable here: Mode.OFF and RejectedOffer.unsafe() both mint a
-        # VerifiedOffer without a signature check.
-        offer_sig = wire.get("signature")
-        if not isinstance(offer_sig, str) or offer_sig == "":
-            raise _refused(op, "unsigned_offer", f"cannot accept an unsigned offer (item {i})")
     return wires
 
 
@@ -145,10 +137,10 @@ def _build_transaction(
     wires = _admit_offers(op, offers, admit)
     offer_sigs: list[str] = [wire["signature"] for wire in wires]
     key = idempotency_key or generate_idempotency_key()
-    requester_id = _str_field(requester, "id")
-    requester_domain = _str_field(requester, "domain")
+    requester_id = str_field(requester, "id")
+    requester_domain = str_field(requester, "domain")
     request_items = [
-        (sig, _str_field(w, "exchange")) for sig, w in zip(offer_sigs, wires, strict=True)
+        (sig, str_field(w, "exchange")) for sig, w in zip(offer_sigs, wires, strict=True)
     ]
     items: list[dict[str, Any]] = []
     request_acceptance: dict[str, Any] | None = None
@@ -212,7 +204,7 @@ def _require_named_requester(op: str, requester: dict[str, Any]) -> None:
     fault as MALFORMED rather than as a custody failure (NOT_SIGNABLE).
     """
     for key in ("id", "domain"):
-        if _str_field(requester, key) == "":
+        if str_field(requester, key) == "":
             raise _refused(
                 op,
                 "unnamed_requester",
@@ -223,9 +215,9 @@ def _require_named_requester(op: str, requester: dict[str, Any]) -> None:
 
 def _require_one_exchange(op: str, offers: list[dict[str, Any]]) -> None:
     """Refuse a direct purchase whose offers were issued by more than one Exchange."""
-    first = _str_field(offers[0], "exchange")
+    first = str_field(offers[0], "exchange")
     for i, wire in enumerate(offers[1:], start=1):
-        other = _str_field(wire, "exchange")
+        other = str_field(wire, "exchange")
         if other != first:
             raise _refused(
                 op,
@@ -239,7 +231,7 @@ def _require_routable(op: str, offers: list[dict[str, Any]]) -> None:
     """Refuse a relayed purchase carrying an offer that names no Exchange: a Broker routes
     each item to the Exchange its offer names."""
     for i, wire in enumerate(offers):
-        if _str_field(wire, "exchange") == "":
+        if str_field(wire, "exchange") == "":
             raise _refused(
                 op,
                 "unaddressed_offer",
@@ -270,7 +262,7 @@ def _require_requester_is_signer(op: str, requester: dict[str, Any], signature_a
     try:
         check_https_origin(signature_agent)  # the signer's own reader of the value
         host = signature_agent.removeprefix("https://")
-        verdict = check_audience(host, _str_field(requester, "domain"))
+        verdict = check_audience(host, str_field(requester, "domain"))
     except ValueError as exc:
         refusal = RefusalError(
             "signature_agent_not_origin",
@@ -283,7 +275,7 @@ def _require_requester_is_signer(op: str, requester: dict[str, Any], signature_a
         raise _refused(
             op,
             "requester_not_signer",
-            f"requester.domain {_str_field(requester, 'domain')!r} is not {host!r}, the host "
+            f"requester.domain {str_field(requester, 'domain')!r} is not {host!r}, the host "
             "of the directory this client signs as; a Broker refuses the request "
             "(request_auth_failure SIGNATURE_INVALID)",
         )

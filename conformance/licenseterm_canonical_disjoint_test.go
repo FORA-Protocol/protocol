@@ -56,16 +56,16 @@ func canonicalDisjointFires(t *testing.T) bool {
 	}
 	var doc struct {
 		Validate []struct {
-			Violation *struct {
+			Finding *struct {
 				Rule string `json:"rule"`
-			} `json:"violation"`
+			} `json:"finding"`
 		} `json:"validate"`
 	}
 	if err := json.Unmarshal(b, &doc); err != nil {
 		t.Fatalf("decode %s: %v", licenseTermVectors, err)
 	}
 	for _, v := range doc.Validate {
-		if v.Violation != nil && v.Violation.Rule == canonicalDisjointRuleID {
+		if v.Finding != nil && v.Finding.Rule == canonicalDisjointRuleID {
 			return true
 		}
 	}

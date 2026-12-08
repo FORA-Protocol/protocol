@@ -14,6 +14,8 @@ type precheckVector struct {
 	Schema string `json:"schema"`
 	// The registration_data the caller offered against that schema.
 	Data map[string]any `json:"data"`
+	// Outcome is "refused:" and what the client reports for the refusal (CallError.ReasonOf).
+	Outcome string `json:"outcome"`
 	// The failing surface. A refusal computed here names the CLIENT's own tier: the
 	// Exchange never saw the request, so naming it would attribute a local verdict to a
 	// party that reached none.
@@ -44,6 +46,9 @@ type edgeRefusalVector struct {
 	Name string `json:"name"`
 	// The token the edge answered in its own vocabulary.
 	ReasonToken string `json:"reason_token"`
+	// Outcome is "refused:" and what the client reports for the refusal (CallError.ReasonOf):
+	// the edge's token.
+	Outcome string `json:"outcome"`
 	// The failing surface: the delivery edge, not the fetched resource. A per-URL value
 	// has unbounded cardinality and groups nothing. EMPTY when the protocol records no
 	// typed reason for this token — there is then no detail at all, and the caller falls

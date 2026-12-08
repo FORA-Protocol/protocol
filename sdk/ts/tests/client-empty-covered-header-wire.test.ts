@@ -15,58 +15,44 @@
 // Node only. The edge runtimes named in the docs (Workers, Fastly) host the signed-URL
 // edge function, a different surface from the signing client, and cannot be exercised
 // from here.
-import { describe, expect, it } from "vitest";
-
-import { SignatureAgentHeader } from "../src/wire.ts";
-import { AGENT, agentOptions, agentSigner, callError, discoverAt } from "./harness/client.ts";
-import { listenJson } from "./harness/loopback.ts";
+import { describe } from "vitest";
+import { ProtocolVersion, SignatureAgentHeader } from "../src/wire.ts";
+import { Answer } from "./harness/answers.ts";
+import { callError } from "./harness/client.ts";
+import { expect, test } from "./harness/test.ts";
 
 const SIGNATURE_AGENT_LOWER = SignatureAgentHeader.toLowerCase();
 
-/** rawHeaders is a flat [name, value, name, value, …] list; collect every line under one name. */
-function linesFor(raw: string[], name: string): string[] {
-	const out: string[] = [];
-	for (let i = 0; i + 1 < raw.length; i += 2) {
-		if ((raw[i] as string).toLowerCase() === name) out.push(raw[i + 1] as string);
-	}
-	return out;
-}
-
 describe("an empty covered header survives the transport", () => {
-	it("the empty authorization arrives present-and-empty, and every covered name exactly once", async () => {
-		const { url, seen, stop } = await listenJson();
-		const agent = await agentSigner();
+	test("the empty authorization arrives present-and-empty, and every covered name exactly once", async ({
+		peer,
+		agent,
+		client,
+	}) => {
+		peer.answer(Answer.json({ ver: ProtocolVersion, exchange: peer.host }));
 
-		try {
-			// The configured leg's default send, which dials the loopback listener as given.
-			// No bearer token, so the covered authorization value is empty: the shape that
-			// never left the socket before.
-			await discoverAt(url, { signer: agent });
+		// No bearer token, so the covered authorization value is empty: the shape that
+		// never left the socket before.
+		await client(peer).discover({ exchange: peer.host });
 
-			const received = seen.at(-1)?.rawHeaders ?? [];
-			// PRESENT, and empty — not absent. An adapter that drops an empty value would
-			// leave zero lines here and every signed call would be refused downstream.
-			expect(linesFor(received, "authorization")).toEqual([""]);
-			expect(linesFor(received, SIGNATURE_AGENT_LOWER)).toEqual([`sig1="${AGENT.directory}"`]);
-			// And exactly ONE line per covered name: two lines under one name join with
-			// ", " before the base is rebuilt, which breaks an otherwise valid signature.
-			for (const name of ["authorization", SIGNATURE_AGENT_LOWER, "content-digest", "signature-input", "signature"]) {
-				expect(linesFor(received, name), `field lines for ${name}`).toHaveLength(1);
-			}
-		} finally {
-			await stop();
+		const received = peer.only();
+		// PRESENT, and empty — not absent. An adapter that drops an empty value would
+		// leave zero lines here and every signed call would be refused downstream.
+		expect(received.headerAll("authorization")).toEqual([""]);
+		expect(received.headerAll(SIGNATURE_AGENT_LOWER)).toEqual([`sig1="${agent.directoryUrl}"`]);
+		// And exactly ONE line per covered name: two lines under one name join with
+		// ", " before the base is rebuilt, which breaks an otherwise valid signature.
+		for (const name of ["authorization", SIGNATURE_AGENT_LOWER, "content-digest", "signature-input", "signature"]) {
+			expect(received.headerAll(name), `field lines for ${name}`).toHaveLength(1);
 		}
 	});
 
-	it("a signer with no key directory is refused as malformed and nothing leaves the socket", async () => {
-		const { url, seen, stop } = await listenJson();
-		const agent = await agentSigner();
-		try {
-			const err = await callError(discoverAt(url, { signer: agentOptions(agent).signer }));
-			expect(err.kind).toBe("malformed");
-			expect(seen).toEqual([]);
-		} finally {
-			await stop();
-		}
+	test("a signer with no key directory is refused as malformed and nothing leaves the socket", async ({
+		peer,
+		client,
+	}) => {
+		const err = await callError(client(peer, { signatureAgent: undefined }).discover({ exchange: peer.host }));
+		expect(err.kind).toBe("malformed");
+		expect(peer.requests).toEqual([]);
 	});
 });

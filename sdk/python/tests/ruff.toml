@@ -1,0 +1,55 @@
+# The test tree's ruff configuration: the SDK's own (../pyproject.toml, which extends the
+# repository's), plus the primitives a test never uses. A test takes a peer, a client, keys,
+# a clock, an answer and a refusal from the harness (docs/architecture/adr-005-test-vocabulary.md)
+# and builds none of them. The harness (tests/harness) is where they are built, so it is
+# the one place the rule does not apply. A method of the `monkeypatch` argument is not a name
+# ruff resolves, so test_harness_boundary.py refuses monkeypatch.setenv and delenv.
+extend = "../pyproject.toml"
+# The SDK is the first-party code; the harness, a sibling of the test modules, sorts with the
+# third-party imports as it did when this tree used the SDK's own configuration.
+src = [".."]
+
+[lint.flake8-tidy-imports.banned-api]
+"http.server".msg = "Serve a peer with the `peer` fixture."
+"socketserver".msg = "Serve a peer with the `peer` fixture."
+"socket.socket".msg = "Serve a peer with `peer`; a target that must see no connection is `blocked`."
+"socket.create_server".msg = "Serve a peer with `peer`; a target that must see no connection is `blocked`."
+"socket.getaddrinfo".msg = "Names resolve through the platform resolver; take an answer from `dns_name`."
+"ssl.SSLContext".msg = "A peer's trust is `peer.trust`."
+"ssl.create_default_context".msg = "A peer's trust is `peer.trust`."
+"httpx.Client".msg = "The SDK builds its client: the `client` fixture, or `own_client` for a supplied one."
+"httpx.AsyncClient".msg = "The SDK builds its client: the `client` fixture, or `own_client` for a supplied one."
+"httpx.MockTransport".msg = "Reach a peer over the peer network: the `peer` fixture."
+"httpx.HTTPTransport".msg = "Reach a peer over the peer network: the `peer` fixture."
+"httpx.AsyncHTTPTransport".msg = "Reach a peer over the peer network: the `peer` fixture."
+"httpx.Response".msg = "Describe the answer with `harness.answers.Answer`."
+"cryptography.hazmat.primitives.asymmetric.ed25519.Ed25519PrivateKey.generate".msg = "Take keys from the `keys` or `agent` fixture."
+"cryptography.hazmat.primitives.asymmetric.ed25519.Ed25519PrivateKey.from_private_bytes".msg = "Take keys from `keys.from_seed`."
+"os.environ".msg = "A test reads and sets no environment."
+"os.getenv".msg = "A test reads and sets no environment."
+"os.putenv".msg = "A test reads and sets no environment."
+"time.time".msg = "Take the time from the `clock` fixture."
+"datetime.datetime.now".msg = "Take the time from the `clock` fixture."
+"asyncio.run".msg = "Run a face's call with `face.run`."
+"json.load".msg = "Read corpus rows with `@pytest.mark.corpus` and a `row` argument."
+"httpx.get".msg = "The SDK builds its client: the `client` fixture, or `own_client` for a supplied one."
+"httpx.options".msg = "The SDK builds its client: the `client` fixture, or `own_client` for a supplied one."
+"httpx.head".msg = "The SDK builds its client: the `client` fixture, or `own_client` for a supplied one."
+"httpx.post".msg = "The SDK builds its client: the `client` fixture, or `own_client` for a supplied one."
+"httpx.put".msg = "The SDK builds its client: the `client` fixture, or `own_client` for a supplied one."
+"httpx.patch".msg = "The SDK builds its client: the `client` fixture, or `own_client` for a supplied one."
+"httpx.delete".msg = "The SDK builds its client: the `client` fixture, or `own_client` for a supplied one."
+"httpx.request".msg = "The SDK builds its client: the `client` fixture, or `own_client` for a supplied one."
+"httpx.stream".msg = "The SDK builds its client: the `client` fixture, or `own_client` for a supplied one."
+"urllib.request.urlopen".msg = "The SDK sends; reach a peer with the `peer` fixture."
+"http.client".msg = "The SDK sends; reach a peer with the `peer` fixture."
+"asyncio.Runner".msg = "Run a face's call with `face.run`."
+"asyncio.new_event_loop".msg = "Run a face's call with `face.run`."
+"cryptography.hazmat.primitives.asymmetric.rsa.generate_private_key".msg = "Take keys from the `keys` or `agent` fixture."
+"cryptography.hazmat.primitives.asymmetric.ec.generate_private_key".msg = "Take keys from the `keys` or `agent` fixture."
+"time.time_ns".msg = "Take the time from the `clock` fixture."
+"datetime.datetime.utcnow".msg = "Take the time from the `clock` fixture."
+"pytest.fixture".msg = "Fixtures are the harness's; take one by naming it as an argument."
+
+[lint.extend-per-file-ignores]
+"harness/**" = ["TID251"]

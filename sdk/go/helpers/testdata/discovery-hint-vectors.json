@@ -22,7 +22,8 @@
         "content_rules_state": "valid",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "both_valid_with_ports",
@@ -42,7 +43,8 @@
         "content_rules_state": "valid",
         "exchange": "exchange.example:8081",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "header_names_any_case",
@@ -62,7 +64,8 @@
         "content_rules_state": "valid",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "surrounding_whitespace_trimmed",
@@ -82,7 +85,8 @@
         "content_rules_state": "valid",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "plaintext_scheme_is_a_transport_question",
@@ -102,7 +106,8 @@
         "content_rules_state": "valid",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "exchange_kept_as_sent",
@@ -122,7 +127,8 @@
         "content_rules_state": "valid",
         "exchange": "Exchange.Example:443",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "exchange_missing",
@@ -138,7 +144,8 @@
         "content_rules_state": "valid",
         "exchange": "",
         "exchange_state": "absent"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_missing",
@@ -154,7 +161,8 @@
         "content_rules_state": "absent",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "neither_header",
@@ -170,7 +178,8 @@
         "content_rules_state": "absent",
         "exchange": "",
         "exchange_state": "absent"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "status_200_ignored",
@@ -190,7 +199,8 @@
         "content_rules_state": "absent",
         "exchange": "",
         "exchange_state": "absent"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "status_401_ignored",
@@ -210,7 +220,8 @@
         "content_rules_state": "absent",
         "exchange": "",
         "exchange_state": "absent"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "status_402_ignored",
@@ -230,7 +241,8 @@
         "content_rules_state": "absent",
         "exchange": "",
         "exchange_state": "absent"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "status_404_ignored",
@@ -250,7 +262,8 @@
         "content_rules_state": "absent",
         "exchange": "",
         "exchange_state": "absent"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_points_at_an_exchange",
@@ -270,7 +283,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_relative",
@@ -290,7 +304,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_schemeless",
@@ -310,7 +325,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_scheme_relative",
@@ -330,7 +346,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_other_scheme",
@@ -350,7 +367,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_uppercase_scheme",
@@ -370,7 +388,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_other_path",
@@ -390,7 +409,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_path_prefix",
@@ -410,7 +430,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_trailing_slash",
@@ -430,7 +451,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_query",
@@ -450,7 +472,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_fragment",
@@ -470,7 +493,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_userinfo",
@@ -490,7 +514,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_ipv6_literal",
@@ -510,7 +535,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_trailing_root_dot",
@@ -530,7 +556,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_bad_port",
@@ -550,7 +577,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_no_host",
@@ -570,7 +598,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_empty",
@@ -590,7 +619,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_sent_twice",
@@ -614,7 +644,8 @@
         "content_rules_state": "malformed",
         "exchange": "exchange.example",
         "exchange_state": "valid"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "content_rules_comma_list",
@@ -630,7 +661,8 @@
         "content_rules_state": "malformed",
         "exchange": "",
         "exchange_state": "absent"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "exchange_is_a_url",
@@ -650,7 +682,8 @@
         "content_rules_state": "valid",
         "exchange": "",
         "exchange_state": "malformed"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "exchange_has_a_path",
@@ -670,7 +703,8 @@
         "content_rules_state": "valid",
         "exchange": "",
         "exchange_state": "malformed"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "exchange_underscore",
@@ -690,7 +724,8 @@
         "content_rules_state": "valid",
         "exchange": "",
         "exchange_state": "malformed"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "exchange_port_out_of_range",
@@ -710,7 +745,8 @@
         "content_rules_state": "valid",
         "exchange": "",
         "exchange_state": "malformed"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "exchange_trailing_root_dot",
@@ -730,7 +766,8 @@
         "content_rules_state": "valid",
         "exchange": "",
         "exchange_state": "malformed"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "exchange_non_ascii",
@@ -750,7 +787,8 @@
         "content_rules_state": "valid",
         "exchange": "",
         "exchange_state": "malformed"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "exchange_empty",
@@ -770,7 +808,8 @@
         "content_rules_state": "valid",
         "exchange": "",
         "exchange_state": "malformed"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "exchange_sent_twice",
@@ -794,7 +833,8 @@
         "content_rules_state": "valid",
         "exchange": "",
         "exchange_state": "malformed"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "exchange_comma_list",
@@ -814,7 +854,8 @@
         "content_rules_state": "valid",
         "exchange": "",
         "exchange_state": "malformed"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "both_malformed",
@@ -834,7 +875,8 @@
         "content_rules_state": "malformed",
         "exchange": "",
         "exchange_state": "malformed"
-      }
+      },
+      "outcome": "accepted"
     }
   ],
   "reconcile": [
@@ -854,7 +896,8 @@
       "listed": [
         "exchange.example"
       ],
-      "expected_agreement": "listed"
+      "expected_agreement": "listed",
+      "outcome": "accepted"
     },
     {
       "name": "listed_among_several",
@@ -873,7 +916,8 @@
         "other-exchange.example",
         "exchange.example"
       ],
-      "expected_agreement": "listed"
+      "expected_agreement": "listed",
+      "outcome": "accepted"
     },
     {
       "name": "listed_case_folded",
@@ -891,7 +935,8 @@
       "listed": [
         "exchange.example"
       ],
-      "expected_agreement": "listed"
+      "expected_agreement": "listed",
+      "outcome": "accepted"
     },
     {
       "name": "listed_default_port_folded",
@@ -909,7 +954,8 @@
       "listed": [
         "exchange.example"
       ],
-      "expected_agreement": "listed"
+      "expected_agreement": "listed",
+      "outcome": "accepted"
     },
     {
       "name": "listed_with_same_port",
@@ -927,7 +973,8 @@
       "listed": [
         "exchange.example:8081"
       ],
-      "expected_agreement": "listed"
+      "expected_agreement": "listed",
+      "outcome": "accepted"
     },
     {
       "name": "unlisted",
@@ -945,7 +992,8 @@
       "listed": [
         "other-exchange.example"
       ],
-      "expected_agreement": "unlisted"
+      "expected_agreement": "unlisted",
+      "outcome": "accepted"
     },
     {
       "name": "unlisted_manifest_lists_none",
@@ -961,7 +1009,8 @@
         ]
       ],
       "listed": [],
-      "expected_agreement": "unlisted"
+      "expected_agreement": "unlisted",
+      "outcome": "accepted"
     },
     {
       "name": "unlisted_subdomain_is_another_party",
@@ -979,7 +1028,8 @@
       "listed": [
         "exchange.example"
       ],
-      "expected_agreement": "unlisted"
+      "expected_agreement": "unlisted",
+      "outcome": "accepted"
     },
     {
       "name": "unlisted_parent_is_another_party",
@@ -997,7 +1047,8 @@
       "listed": [
         "eu.exchange.example"
       ],
-      "expected_agreement": "unlisted"
+      "expected_agreement": "unlisted",
+      "outcome": "accepted"
     },
     {
       "name": "unlisted_other_port",
@@ -1015,7 +1066,8 @@
       "listed": [
         "exchange.example"
       ],
-      "expected_agreement": "unlisted"
+      "expected_agreement": "unlisted",
+      "outcome": "accepted"
     },
     {
       "name": "unlisted_port_80_not_folded",
@@ -1033,7 +1085,8 @@
       "listed": [
         "exchange.example"
       ],
-      "expected_agreement": "unlisted"
+      "expected_agreement": "unlisted",
+      "outcome": "accepted"
     },
     {
       "name": "unlisted_malformed_listing_matches_nothing",
@@ -1051,7 +1104,8 @@
       "listed": [
         "https://exchange.example"
       ],
-      "expected_agreement": "unlisted"
+      "expected_agreement": "unlisted",
+      "outcome": "accepted"
     },
     {
       "name": "no_exchange_header_missing",
@@ -1065,7 +1119,8 @@
       "listed": [
         "exchange.example"
       ],
-      "expected_agreement": "no_exchange"
+      "expected_agreement": "no_exchange",
+      "outcome": "accepted"
     },
     {
       "name": "no_exchange_header_malformed",
@@ -1083,7 +1138,8 @@
       "listed": [
         "exchange.example"
       ],
-      "expected_agreement": "no_exchange"
+      "expected_agreement": "no_exchange",
+      "outcome": "accepted"
     },
     {
       "name": "no_exchange_not_a_403",
@@ -1101,7 +1157,8 @@
       "listed": [
         "exchange.example"
       ],
-      "expected_agreement": "no_exchange"
+      "expected_agreement": "no_exchange",
+      "outcome": "accepted"
     }
   ]
 }

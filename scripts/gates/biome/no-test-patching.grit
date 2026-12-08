@@ -1,0 +1,17 @@
+// The call patterns a TypeScript test does not use: it takes the harness's clock, peer and
+// log capture instead (ADR-005). Each branch names the fixture to take.
+language js
+
+or {
+  `globalThis.fetch` as $call where { register_diagnostic(span=$call, message="The SDK sends; reach a peer with the `peer` fixture.") },
+  `Date.now()` as $call where { register_diagnostic(span=$call, message="Take the time from the `clock` fixture.") },
+  `vi.useFakeTimers($args)` as $call where { register_diagnostic(span=$call, message="Take the time from the `clock` fixture.") },
+  `vi.setSystemTime($args)` as $call where { register_diagnostic(span=$call, message="Take the time from the `clock` fixture.") },
+  `new Date()` as $call where { register_diagnostic(span=$call, message="Take the time from the `clock` fixture.") },
+  `performance.now()` as $call where { register_diagnostic(span=$call, message="Take the time from the `clock` fixture.") },
+  `vi.mock($args)` as $call where { register_diagnostic(span=$call, message="A test patches nothing: take the harness fixture (peer for a server, clock for time, captureWarnings for console.warn).") },
+  `vi.doMock($args)` as $call where { register_diagnostic(span=$call, message="A test patches nothing: take the harness fixture (peer for a server, clock for time, captureWarnings for console.warn).") },
+  `vi.stubGlobal($args)` as $call where { register_diagnostic(span=$call, message="A test patches nothing: take the harness fixture (peer for a server, clock for time, captureWarnings for console.warn).") },
+  `vi.stubEnv($args)` as $call where { register_diagnostic(span=$call, message="A test patches nothing: take the harness fixture (peer for a server, clock for time, captureWarnings for console.warn).") },
+  `vi.spyOn($args)` as $call where { register_diagnostic(span=$call, message="A test patches nothing: take the harness fixture (peer for a server, clock for time, captureWarnings for console.warn).") }
+}

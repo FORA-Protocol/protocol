@@ -18,7 +18,8 @@ import (
 // the whole reason AudienceAccepted is not the zero value, so it is pinned here
 // rather than left to the declaration order.
 func TestCheckAudience_UnusableIdentityIsAnErrorAndNeverAnAcceptance(t *testing.T) {
-	for _, self := range []string{"", "https://exchange.example", "exchange.example/v1", "-bad.example", "exchange.example."} {
+	unusable := []string{"", "https://exchange.example", "exchange.example/v1", "-bad.example", "exchange.example."}
+	for _, self := range unusable {
 		verdict, err := helpers.CheckAudience(self, "exchange.example")
 		if !errors.Is(err, helpers.ErrAudienceIdentity) {
 			t.Errorf("CheckAudience(%q, ...) error = %v, want ErrAudienceIdentity", self, err)
@@ -86,53 +87,48 @@ func TestAudienceVerdict_Tokens(t *testing.T) {
 // has to delete a test that says why they are not the same predicate: the first
 // asks whether a value is safe to build a URL from, the second whether it is the
 // shape the wire admits.
+// requireIsBareHost is IsBareHost(ref), which must reach a verdict.
+func requireIsBareHost(t *testing.T, ref string) bool {
+	t.Helper()
+	bareHost, err := helpers.IsBareHost(ref)
+	if err != nil {
+		t.Fatalf("IsBareHost(%q): %v", ref, err)
+	}
+	return bareHost
+}
+
+// requirePredicates holds each ref to what IsBareHost and IsBareDomain answer.
+func requirePredicates(t *testing.T, wantHost, wantDomain bool, refs ...string) {
+	t.Helper()
+	for _, ref := range refs {
+		if got := requireIsBareHost(t, ref); got != wantHost {
+			t.Errorf("IsBareHost(%q) = %v, want %v", ref, got, wantHost)
+		}
+		if got := helpers.IsBareDomain(ref); got != wantDomain {
+			t.Errorf("IsBareDomain(%q) = %v, want %v", ref, got, wantDomain)
+		}
+	}
+}
+
 func TestIsBareDomain_DivergesFromIsBareHostOnPurpose(t *testing.T) {
 	// Both halves are asserted. Checking only that IsBareDomain refuses these
 	// would leave the test green if IsBareHost were narrowed to refuse them too —
 	// which is the very collapse this test exists to prevent.
-	for _, ref := range []string{
+	requirePredicates(t, true, false,
 		"exchange.example.", // a usable host; the wire rule has no trailing root dot
 		"-exchange.example", // a usable host; a label may not start with a hyphen
 		"exchange-.example", // a usable host; a label may not end with one either
 		"_acme.example",     // a usable host; underscores are not in the wire alphabet
 		"[::1]:443",         // a usable host; the wire rule takes no bracketed literal
-	} {
-		bareHost, err := helpers.IsBareHost(ref)
-		if err != nil {
-			t.Fatalf("IsBareHost(%q): %v", ref, err)
-		}
-		if !bareHost {
-			t.Errorf("IsBareHost(%q) = false, want true — the predicates no longer diverge here", ref)
-		}
-		if helpers.IsBareDomain(ref) {
-			t.Errorf("IsBareDomain(%q) = true, want false", ref)
-		}
-	}
+	)
 	// A trailing colon is refused by both, for unrelated reasons: it is not a host
 	// anyone meant to write, and it is not the shape the wire admits. It cannot
-	// join the divergence table above, and saying so is why that table is not
+	// join the divergence list above, and saying so is why that list is not
 	// simply "everything either predicate refuses".
-	for _, ref := range []string{"exchange.example:"} {
-		bareHost, err := helpers.IsBareHost(ref)
-		if err != nil {
-			t.Fatalf("IsBareHost(%q): %v", ref, err)
-		}
-		if bareHost || helpers.IsBareDomain(ref) {
-			t.Errorf("IsBareHost(%q) = %v, IsBareDomain = %v; want both false",
-				ref, bareHost, helpers.IsBareDomain(ref))
-		}
-	}
+	requirePredicates(t, false, false, "exchange.example:")
 	// The far side of the same claim: what both accept, so the divergence above
 	// reads as narrowing rather than as two unrelated predicates.
-	for _, ref := range []string{"exchange.example", "eu.exchange.example", "exchange:8081", "1.2.3.4"} {
-		bareHost, err := helpers.IsBareHost(ref)
-		if err != nil || !bareHost {
-			t.Fatalf("IsBareHost(%q) = %v, %v; want true", ref, bareHost, err)
-		}
-		if !helpers.IsBareDomain(ref) {
-			t.Errorf("IsBareDomain(%q) = false, want true", ref)
-		}
-	}
+	requirePredicates(t, true, true, "exchange.example", "eu.exchange.example", "exchange:8081", "1.2.3.4")
 }
 
 // The length bound is the protovalidate max_len. It is checked before the

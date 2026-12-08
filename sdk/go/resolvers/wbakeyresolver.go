@@ -4,25 +4,18 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/x509"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
-	"net"
 	"net/http"
-	"net/netip"
-	"net/url"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"golang.org/x/sync/singleflight"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -57,12 +50,11 @@ var (
 	// matches both.
 	ErrDirectoryUnavailable = errors.New("resolvers: document unavailable")
 	// ErrRevocationUnevaluated signals that the key resolved, but its directory
-	// declares a revocation_url whose snapshot has never been fetched (unreachable
-	// or not host-anchored) — so revocation was NEVER EVALUATED, which is distinct
-	// from "evaluated and not revoked". Only surfaced when RequireRevocation is
-	// set; the default keeps the prior best-effort behavior. It lets a caller that
-	// treats revocation as mandatory fail closed instead of trusting an
-	// unevaluated key.
+	// declares an anchored revocation_url whose snapshot has never been fetched
+	// (unreachable or unreadable) — so revocation was NEVER EVALUATED, which is
+	// distinct from "evaluated and not revoked". Every resolver fails closed on
+	// it. The refusal carries the token revocation_unevaluated
+	// (helpers.RefusalReason).
 	ErrRevocationUnevaluated = errors.New("resolvers: key revocation unevaluated")
 )
 
@@ -74,7 +66,7 @@ const WBADirectoryPath = wbadir.Path
 // already-joined host: scheme://host + WBADirectoryPath. An empty scheme defaults
 // to https. It is a PURE string function — the host arrives pre-formed (any
 // port-join / IPv6 bracketing is the caller's concern, e.g. net.JoinHostPort at
-// NewWBADirectoryFetcher), there is no env read, and no scheme-in-host detection.
+// CachedOfferKeyResolver), there is no env read, and no scheme-in-host detection.
 // It is the cross-language oracle for the wba-url-vectors.json parity corpus that
 // sdk/python wba_directory_url and sdk/ts wbaDirectoryURL replay. It joins the
 // origin and the path through wbadir.URL, the builder the directory fetches and the
@@ -115,206 +107,6 @@ const (
 	defaultWBAHTTPTimeout = 10 * time.Second
 )
 
-// ssrfBlockedPrefixes returns the reserved / non-public address set the SSRF guard
-// rejects, built on each call and held in no package variable, so no code, a test of
-// this package included, can empty or rewrite the table the guard reads. It replaces
-// the net.IP.IsPrivate/IsLinkLocalUnicast heuristic, which misses CGNAT
-// (100.64.0.0/10), 0.0.0.0/8, the TEST-NETs, benchmarking, protocol-assignment, and
-// other reserved ranges that are still IsGlobalUnicast()==true. IPv4-mapped and NAT64
-// forms are unwrapped separately (see ssrfBlocked) so an IPv6 literal cannot smuggle a
-// private v4 past a v6-form-only check.
-func ssrfBlockedPrefixes() []netip.Prefix {
-	cidrs := []string{
-		// IPv4
-		"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
-		"169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
-		"192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24",
-		"203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4", "255.255.255.255/32",
-		// IPv6
-		"::/96", "::1/128", "100::/64", "2001:db8::/32", "2001::/23",
-		"fc00::/7", "fe80::/10", "ff00::/8",
-		// 6to4 (embeds a v4 in bits 16-48; block the block wholesale — RFC 3056)
-		"2002::/16",
-		// NAT64 (also unwrapped in ssrfBlocked so the embedded v4 is re-checked)
-		"64:ff9b::/96", "64:ff9b:1::/48",
-	}
-	out := make([]netip.Prefix, 0, len(cidrs))
-	for _, c := range cidrs {
-		out = append(out, netip.MustParsePrefix(c).Masked())
-	}
-	return out
-}
-
-// ssrfBlocked reports whether addr is non-public. It first strips any IPv6 zone
-// (netip.Prefix.Contains is false for a zoned address, so a zoned literal like
-// fe80::1%eth0 would otherwise skip every prefix — a guard bypass) and unwraps
-// v4-mapped (::ffff:a.b.c.d) and NAT64 (64:ff9b::a.b.c.d) forms, re-checking the
-// embedded v4, so an IPv6 literal embedding a private v4 cannot slip past a
-// v6-only test.
-func ssrfBlocked(addr netip.Addr) bool {
-	addr = addr.WithZone("").Unmap() // drop scope id, then v4-mapped ::ffff:a.b.c.d -> a.b.c.d
-	if addr.Is6() {
-		if v4, ok := nat64EmbeddedV4(addr); ok && ssrfBlocked(v4) {
-			return true
-		}
-	}
-	for _, p := range ssrfBlockedPrefixes() {
-		if p.Contains(addr) {
-			return true
-		}
-	}
-	return false
-}
-
-// nat64EmbeddedV4 extracts the trailing 32 bits of a 64:ff9b::/96 (well-known
-// NAT64 prefix, RFC 6052) address as an IPv4 address so its reserved-ness can be
-// re-checked. Only the /96 well-known prefix is handled — the /48 local-use
-// prefix is caught directly by the prefix table.
-func nat64EmbeddedV4(addr netip.Addr) (netip.Addr, bool) {
-	nat64 := netip.MustParsePrefix("64:ff9b::/96")
-	if !nat64.Contains(addr) {
-		return netip.Addr{}, false
-	}
-	b := addr.As16()
-	return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true
-}
-
-// allowedScheme is the deny-by-default URL-scheme allowlist for the guarded
-// transport: only http/https may be dialed, on the initial request AND every
-// redirect target. A scheme denylist is unwinnable (ftp, ftps, telnet, gopher,
-// file, data, dict, …), so the policy is an allowlist. Case-insensitive per
-// RFC 3986. Shared, corpus-tested across the three SDKs.
-func allowedScheme(scheme string) bool {
-	switch strings.ToLower(scheme) {
-	case "http", "https":
-		return true
-	default:
-		return false
-	}
-}
-
-// maxWBARedirects bounds redirect following: a client follows at most this many hops
-// and refuses the next. The Go CheckRedirect, httpx's max_redirects and the TypeScript
-// redirect step honor this SAME cap, and the shared redirect corpus pins it in all three.
-const maxWBARedirects = 5
-
-// redirectChainRefused is the shared redirect-depth policy: a chain of hops
-// redirects is refused iff it EXCEEDS maxWBARedirects (deny-by-default parity).
-// Called with len(via) (the requests already made when a redirect is offered), so
-// the client follows the first maxWBARedirects hops and refuses the next, and no
-// language inherits its HTTP library's looser default (~20 hops).
-func redirectChainRefused(hops int) bool { return hops > maxWBARedirects }
-
-// anyAddrBlocked reports whether ANY address in addrs is reserved / non-public.
-// It is the multi-address fail-closed rule the three SDKs share: a host that
-// resolves to a MIXED public/reserved set is refused OUTRIGHT, so a rebinding or
-// round-robin DNS answer cannot land a later connect on the reserved member. The
-// corpus emitter self-checks against this predicate so the Go dialer and the
-// cross-language vectors agree on the whole-set verdict.
-func anyAddrBlocked(addrs []netip.Addr) bool {
-	for _, a := range addrs {
-		if ssrfBlocked(a) {
-			return true
-		}
-	}
-	return false
-}
-
-// SSRFGuard returns base with an SSRF-guarded dialer installed: it resolves every
-// candidate address for the target host, refuses OUTRIGHT if ANY of them is a
-// reserved / non-public address (anyAddrBlocked — fail-closed on a mixed set),
-// and otherwise dials PINNED to a checked address literal. No re-resolution
-// happens at connect, so a rebinding DNS cannot steer the connect onto a reserved
-// address after the check. It is the INJECTABLE form of the WBA default client's
-// dial-seam guard — drop it into any *http.Client so a fetch of a caller-supplied
-// host cannot reach an internal target.
-//
-// base==nil yields a fresh, minimal transport; a non-nil base is cloned so the
-// caller's other transport settings are kept. In BOTH cases the guard forces
-// Proxy=nil and clears any custom TLS dialer: each would route the dial around
-// the address check, so each is mutually exclusive with the pin by construction.
-// Pair it with SSRFCheckRedirect on the *http.Client to also vet redirect schemes
-// and bound redirect depth.
-//
-// A caller's TLSClientConfig — client certificates, a pinned root set — is kept
-// and still applies; only the dialer itself is dropped.
-func SSRFGuard(base *http.Transport) *http.Transport {
-	if base == nil {
-		base = &http.Transport{}
-	} else {
-		base = base.Clone()
-	}
-	// A proxied CONNECT would tunnel past the dial-time address check (the dialer
-	// would resolve+check the PROXY, not the destination). Force it off so the
-	// guard always vets the real target.
-	base.Proxy = nil
-	// net/http prefers a transport's OWN TLS dialer over DialContext whenever the
-	// scheme is https — which is every FORA leg — so a base carrying one would
-	// take the dial through the caller's dialer and the pin below would never run.
-	// The control would be silently absent rather than weaker, so both the current
-	// and the legacy field are cleared. Dial needs no such treatment: DialContext
-	// supersedes it whenever it is set, and it is set on the next line.
-	base.DialTLSContext, base.DialTLS = nil, nil
-	base.DialContext = guardedDialContext
-	return base
-}
-
-// guardedDialContext is the http.Transport.DialContext that closes the SSRF and
-// DNS-rebinding windows: it resolves the target host, refuses if ANY resolved
-// address is reserved (fail-closed on a mixed set), then dials PINNED to a checked
-// address literal so the connection lands on a vetted peer and no second lookup
-// can steer it. TLS SNI is unaffected — http.Transport sets the server name from
-// the request URL, not from the dialed address.
-func guardedDialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return nil, err
-	}
-	addrs, err := ssrfResolveChecked(ctx, host)
-	if err != nil {
-		return nil, err
-	}
-	var d net.Dialer
-	var dialErr error
-	for _, a := range addrs {
-		conn, cerr := d.DialContext(ctx, network, net.JoinHostPort(a.String(), port))
-		if cerr == nil {
-			return conn, nil
-		}
-		dialErr = cerr
-	}
-	return nil, dialErr
-}
-
-// ssrfResolveChecked resolves host and returns its candidate addresses ONLY if
-// every one is public; otherwise it returns the GENERIC addressRefusal. A bare IP
-// literal is checked directly (no lookup). The error deliberately neither echoes the
-// resolved address nor distinguishes an unresolvable host from a resolved-reserved
-// one, so it cannot serve as a pre-auth DNS oracle against internal networks.
-func ssrfResolveChecked(ctx context.Context, host string) ([]netip.Addr, error) {
-	refuse := addressRefusal(host)
-	if addr, perr := netip.ParseAddr(host); perr == nil {
-		if ssrfBlocked(addr) {
-			return nil, refuse
-		}
-		return []netip.Addr{addr}, nil
-	}
-	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil || len(addrs) == 0 || anyAddrBlocked(addrs) {
-		return nil, refuse
-	}
-	return addrs, nil
-}
-
-// SSRFCheckRedirect is an http.Client.CheckRedirect with the guarded client's redirect
-// policy and the http/https allowlist (allowedScheme): the hop past the shared cap, and a
-// target carrying credentials, refused with redirect_refused, then a scheme out of http(s),
-// or a step down from https to http, with scheme_refused. Address re-vetting is automatic
-// over an SSRFGuard-wrapped transport.
-func SSRFCheckRedirect(req *http.Request, via []*http.Request) error {
-	return checkRedirectHop(req, via, allowedScheme)
-}
-
 // WBAKeyResolverOptions tune a WBAKeyResolver. Zero values are safe defaults.
 type WBAKeyResolverOptions struct {
 	// HTTP overrides the client used for directory and revocation GETs. When nil,
@@ -324,7 +116,9 @@ type WBAKeyResolverOptions struct {
 	// refuses private/link-local/loopback targets. A client the caller supplies is
 	// used as given and is the caller's responsibility (AGENTS.md, "SDK code"). A
 	// directory is always fetched over https from the origin the signature's
-	// Signature-Agent member names; there is no option that fetches it any other way.
+	// Signature-Agent member names, with no redirect; there is no option that fetches
+	// it any other way. A revocation list is read over https on every hop, with at
+	// most five redirects and none that carries credentials.
 	HTTP *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies a
 	// directory's certificate chain against, in place of the system pool. It applies
@@ -345,27 +139,12 @@ type WBAKeyResolverOptions struct {
 	// Now overrides the clock for TTL and validity-window comparisons (nil →
 	// time.Now). Tests inject.
 	Now func() time.Time
-	// After overrides the poll-tick timer source (nil → time.After). Tests
-	// inject a deterministic clock.
+	// After overrides the poll-tick timer source (nil → time.After). Run calls it
+	// once each time it arms the next tick, after the previous refresh completed.
 	After func(time.Duration) <-chan time.Time
-	// RequireRevocation makes Resolve fail closed with ErrRevocationUnevaluated
-	// when a key's directory declares a revocation_url but no snapshot has been
-	// fetched (unreachable or not host-anchored) — i.e. revocation could not be
-	// evaluated. Default false keeps the best-effort behavior (a declared-but-
-	// unreachable revocation channel does not block resolution). Set it where a
-	// revoked-key must never resolve even if the revocation channel is down.
-	RequireRevocation bool
 	// Logger receives best-effort revocation-refresh diagnostics (nil →
 	// slog.Default()).
 	Logger *slog.Logger
-	// OnPollArmed and OnPollCycle are optional determinism seams for the Run
-	// poller (nil in production). OnPollArmed fires each time the poller has
-	// registered its next tick timer and is about to block; OnPollCycle fires
-	// after each completed refresh. A deterministic-clock test waits for
-	// OnPollArmed, advances the clock to fire the tick, then waits for
-	// OnPollCycle — proving a poll boundary was crossed without sleeping.
-	OnPollArmed func()
-	OnPollCycle func()
 }
 
 // WBAKeyResolver resolves signing keys from WBA identity directories
@@ -380,16 +159,12 @@ type WBAKeyResolverOptions struct {
 // fresh by the Run poller. See the sentinel var block for the authority
 // contract: revoked/expired/unavailable verdicts surface raw.
 type WBAKeyResolver struct {
-	http              *http.Client
-	ttl               time.Duration
-	pollInterval      time.Duration
-	syncDebounce      time.Duration
-	now               func() time.Time
-	after             func(time.Duration) <-chan time.Time
-	requireRevocation bool
-	logger            *slog.Logger
-	onPollArmed       func()
-	onPollCycle       func()
+	http         *http.Client
+	ttl          time.Duration
+	pollInterval time.Duration
+	syncDebounce time.Duration
+	now          func() time.Time
+	after        func(time.Duration) <-chan time.Time
 
 	dirMu    sync.Mutex
 	dirCache map[string]wbaDirEntry
@@ -403,8 +178,7 @@ type WBAKeyResolver struct {
 	syncMu   sync.Mutex
 	lastSync map[string]time.Time
 
-	revMu   sync.RWMutex
-	revoked map[string]wbaRevSet
+	book *revocationBook
 }
 
 type wbaDirEntry struct {
@@ -412,19 +186,11 @@ type wbaDirEntry struct {
 	exp  time.Time
 }
 
-type wbaRevSet struct {
-	thumbprints map[string]struct{}
-	asOf        time.Time
-}
-
 // NewWBAKeyResolver constructs a WBAKeyResolver with defaults applied.
 func NewWBAKeyResolver(opts WBAKeyResolverOptions) *WBAKeyResolver {
-	client := opts.HTTP
-	if client == nil {
-		// Safe by default: block SSRF to internal networks. A client supplied through
-		// opts.HTTP is used as given and is the caller's responsibility.
-		client = guardedClient(opts.RootCAs)
-	}
+	// Safe by default: block SSRF to internal networks. A client supplied through
+	// opts.HTTP is used as given and is the caller's responsibility.
+	client := clientOr(opts.HTTP, opts.RootCAs)
 	ttl := opts.TTL
 	if ttl <= 0 {
 		ttl = defaultWBADirectoryTTL
@@ -437,10 +203,7 @@ func NewWBAKeyResolver(opts WBAKeyResolverOptions) *WBAKeyResolver {
 	if debounce <= 0 {
 		debounce = defaultWBASyncDebounce
 	}
-	now := opts.Now
-	if now == nil {
-		now = time.Now
-	}
+	now := clock.Or(opts.Now)
 	after := opts.After
 	if after == nil {
 		after = time.After
@@ -450,20 +213,16 @@ func NewWBAKeyResolver(opts WBAKeyResolverOptions) *WBAKeyResolver {
 		logger = slog.Default()
 	}
 	return &WBAKeyResolver{
-		http:              client,
-		ttl:               ttl,
-		pollInterval:      interval,
-		syncDebounce:      debounce,
-		now:               now,
-		after:             after,
-		requireRevocation: opts.RequireRevocation,
-		logger:            logger,
-		onPollArmed:       opts.OnPollArmed,
-		onPollCycle:       opts.OnPollCycle,
-		dirCache:          map[string]wbaDirEntry{},
-		dirBase:           map[string]string{},
-		lastSync:          map[string]time.Time{},
-		revoked:           map[string]wbaRevSet{},
+		http:         client,
+		ttl:          ttl,
+		pollInterval: interval,
+		syncDebounce: debounce,
+		now:          now,
+		after:        after,
+		dirCache:     map[string]wbaDirEntry{},
+		dirBase:      map[string]string{},
+		lastSync:     map[string]time.Time{},
+		book:         newRevocationBook(client, now, logger, 0),
 	}
 }
 
@@ -479,7 +238,7 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 	if dir == "" || keyID == "" {
 		return nil, fmt.Errorf("%w: no signature-agent directory for keyid=%q", helpers.ErrUnknownKey, keyID)
 	}
-	base, host, err := r.directoryBase(dir)
+	base, host, err := directoryBase(dir)
 	if err != nil {
 		// A Signature-Agent that does not name a fetchable directory cannot resolve
 		// a key here — this is "not a directory", not "the directory is down", so it
@@ -492,36 +251,57 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 	if err != nil {
 		return nil, err
 	}
-	key, ok := wbaKeyByThumbprint(f, keyID)
-	if !ok {
-		// The force-refresh below bypasses the TTL cache, so it is the lever an
-		// unauthenticated caller could pull once per unknown thumbprint. Gate it
-		// to one fetch per SyncDebounce window per host: outside the window the
-		// thumbprint is reported unknown WITHOUT a fetch. Removal-vs-rotation
-		// self-heal still works — the first unknown lookup in each window refetches.
-		if !r.beginSync(host) {
-			return nil, fmt.Errorf("%w: keyid=%q host=%q (refresh debounced)", helpers.ErrUnknownKey, keyID, host)
-		}
-		if f, err = r.syncRefresh(ctx, base, host); err != nil {
-			return nil, err
-		}
-		if key, ok = wbaKeyByThumbprint(f, keyID); !ok {
-			return nil, fmt.Errorf("%w: keyid=%q host=%q", helpers.ErrUnknownKey, keyID, host)
-		}
+	key, f, err := r.keyByThumbprint(ctx, f, base, host, keyID)
+	if err != nil {
+		return nil, err
 	}
-	if r.isRevoked(host, keyID) {
-		return nil, fmt.Errorf("%w: keyid=%q", ErrKeyRevoked, keyID)
-	}
-	// Fail-closed on unevaluated revocation: the directory advertises a
-	// revocation channel but we hold no snapshot for it, so we cannot assert the
-	// key is un-revoked. Only enforced when the caller opted into RequireRevocation.
-	if r.requireRevocation && f.GetRevocationUrl() != "" && !r.revocationSnapshotPresent(host) {
-		return nil, fmt.Errorf("%w: keyid=%q host=%q", ErrRevocationUnevaluated, keyID, host)
-	}
-	if !wbaKeyActiveAt(key, r.now()) {
-		return nil, fmt.Errorf("%w: keyid=%q", ErrKeyExpired, keyID)
+	if err := r.usable(f, key, base, host, keyID); err != nil {
+		return nil, err
 	}
 	return wbaPublicKey(key)
+}
+
+// usable refuses a key found in f that is revoked, whose revocation could not be
+// evaluated, or that is outside its validity window.
+func (r *WBAKeyResolver) usable(f *forav1.WBAFile, key *forav1.JsonWebKey, base, host, keyID string) error {
+	if r.book.isRevoked(host, keyID) {
+		return fmt.Errorf("%w: keyid=%q", ErrKeyRevoked, keyID)
+	}
+	if err := r.book.admit(base, host, f); err != nil {
+		return err
+	}
+	if !wbaKeyActiveAt(key, r.now()) {
+		return fmt.Errorf("%w: keyid=%q", ErrKeyExpired, keyID)
+	}
+	return nil
+}
+
+// keyByThumbprint finds keyID in f, the directory just read. A thumbprint it does not hold
+// earns one force-refresh, and then the answer of the refreshed directory; it returns the
+// directory the key was found in.
+func (r *WBAKeyResolver) keyByThumbprint(
+	ctx context.Context, f *forav1.WBAFile, base, host, keyID string,
+) (*forav1.JsonWebKey, *forav1.WBAFile, error) {
+	if key, ok := wbaKeyByThumbprint(f, keyID); ok {
+		return key, f, nil
+	}
+	// The force-refresh below bypasses the TTL cache, so it is the lever an
+	// unauthenticated caller could pull once per unknown thumbprint. Gate it
+	// to one fetch per SyncDebounce window per host: outside the window the
+	// thumbprint is reported unknown WITHOUT a fetch. Removal-vs-rotation
+	// self-heal still works — the first unknown lookup in each window refetches.
+	if !r.beginSync(host) {
+		return nil, nil, fmt.Errorf("%w: keyid=%q host=%q (refresh debounced)", helpers.ErrUnknownKey, keyID, host)
+	}
+	f, err := r.syncRefresh(ctx, base, host)
+	if err != nil {
+		return nil, nil, err
+	}
+	key, ok := wbaKeyByThumbprint(f, keyID)
+	if !ok {
+		return nil, nil, fmt.Errorf("%w: keyid=%q host=%q", helpers.ErrUnknownKey, keyID, host)
+	}
+	return key, f, nil
 }
 
 // Run drives the revocation poller until ctx is cancelled. Each tick refreshes
@@ -530,196 +310,13 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 func (r *WBAKeyResolver) Run(ctx context.Context) {
 	for {
 		timer := r.after(r.jitteredInterval())
-		wbaNotify(r.onPollArmed)
 		select {
 		case <-ctx.Done():
 			return
 		case <-timer:
 			r.refreshAllRevocations(ctx)
-			wbaNotify(r.onPollCycle)
 		}
 	}
-}
-
-// wbaNotify invokes a determinism-seam hook when set (nil in production).
-func wbaNotify(hook func()) {
-	if hook != nil {
-		hook()
-	}
-}
-
-// directoryBase normalizes a Signature-Agent value (bare host, host:port, or
-// full URL) into a scheme://host base and its host key.
-//
-// A key directory must be something this resolver FETCHES, so the scheme has to
-// be one this resolver can fetch over. That is enforced ONCE, on the parsed URL,
-// rather than per syntactic form: a value may arrive with an authority
-// ("data://x", "ftp://x") or as an opaque URI ("data:{…}"), and a guard that saw
-// only one of those shapes would let the other through to fail later as a
-// transport error — a different verdict class, which a composite resolver reads
-// as "directory down" rather than "not a directory".
-//
-// The scheme that matters is data:, which the WBA directory draft §4.1 permits
-// and which embeds a whole key directory in the header. FORA refuses it: key
-// resolution rests on fetching the directory from a location the signer had to
-// control, so a signer shipping its own directory inline is asserting its own
-// keys. The draft does substitute a boundary there — a certificate chain (x5c
-// validated to a CA via the AIA URI) — but this SDK implements no part of that,
-// so accepting data: would authenticate nothing.
-func (r *WBAKeyResolver) directoryBase(ref string) (base, host string, err error) {
-	if !strings.Contains(ref, "://") {
-		if err := requireHostForm(ref); err != nil {
-			return "", "", err
-		}
-		ref = "https://" + ref
-	}
-	u, err := url.Parse(ref)
-	if err != nil {
-		// Framed, not passed through raw. A value that is not a URL at all used to
-		// surface whatever url.Parse happened to complain about — for the spec's
-		// dictionary form that is `invalid port ":application"`, which names a port
-		// nobody wrote and hides that the value was never a directory reference.
-		return "", "", fmt.Errorf("is not a directory reference: %w", err)
-	}
-	// Reference-level policy, independent of whose transport does the fetching: a
-	// directory must be named by something fetchable at all. Whether plaintext
-	// http is then permitted is a TRANSPORT decision and lives on the client — see
-	// NewGuardedClient. Reusing the predicate rather than re-deriving the
-	// verdict is the point: a second, differently-shaped rule here would be a
-	// place for the two to disagree.
-	if !allowedScheme(u.Scheme) {
-		return "", "", fmt.Errorf("%q directory is not fetchable; only http(s) directories are accepted", u.Scheme)
-	}
-	if u.Host == "" {
-		return "", "", fmt.Errorf("no host in %q", ref)
-	}
-	// A reference that survives parsing can still carry a Host no host-port split
-	// reproduces — "data:" prefixed becomes "https://data:", whose Host keeps a
-	// dangling colon. Such values are not merely unreachable: this Host is the
-	// cache key and the Host header for every later fetch, so admitting one puts
-	// a malformed key in a shared map.
-	// Credentials in a directory reference are meaningless — nothing here presents
-	// them — and url.Parse drops them silently from Host, so accepting the value
-	// would mean fetching a different URL than the caller wrote.
-	if u.User != nil {
-		return "", "", fmt.Errorf("directory reference carries credentials")
-	}
-	if err := wellFormedHost(u); err != nil {
-		return "", "", err
-	}
-	return u.Scheme + "://" + u.Host, u.Host, nil
-}
-
-// wellFormedHost reports whether u.Host is an addressable host[:port] rather than
-// merely non-empty. url.Parse is deliberately lenient — it carries a trailing
-// colon, an out-of-range port, or text no name resolver could ever look up
-// through as a Host instead of failing — and this Host becomes the directory
-// cache key and the Host header of every later fetch, so leniency here puts junk
-// in a shared map.
-//
-// It runs on the PARSED url, which is what keeps one policy from reaching two
-// verdicts depending on how the reference was spelled. The port range was
-// previously checked only on the branch that has no "://", so "host:65536" was
-// refused while "https://a.example:65536" sailed through to fail as an outage —
-// the same split this check was written to remove for schemes.
-//
-// Three conditions. The name must be a registered name or an IP literal, which is
-// what rejects the sf-dictionary form: "agent2=\"a.example\"" parses to exactly
-// that Host, and quotes and equals signs are not host characters. Any port must
-// fit 16 bits. And Host must be precisely what re-assembling the parsed name and
-// port produces, which is what rejects a dangling colon.
-func wellFormedHost(u *url.URL) error {
-	name := u.Hostname()
-	if name == "" {
-		return fmt.Errorf("%q has no host", u.Host)
-	}
-	reassembled := name
-	if strings.Contains(name, ":") {
-		// Colons are legal in a host only inside an IPv6 literal, and Hostname()
-		// strips the brackets that Host carries.
-		if net.ParseIP(name) == nil {
-			return fmt.Errorf("%q is not a host[:port]", u.Host)
-		}
-		reassembled = "[" + name + "]"
-	} else if !isRegisteredName(name) {
-		return fmt.Errorf("%q is not a host[:port]", u.Host)
-	}
-	if port := u.Port(); port != "" {
-		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
-			return fmt.Errorf("port %q is out of range", port)
-		}
-		reassembled += ":" + port
-	}
-	if u.Host != reassembled {
-		return fmt.Errorf("%q is not a host[:port]", u.Host)
-	}
-	return nil
-}
-
-// isRegisteredName reports whether name holds only characters a host may carry.
-//
-// What it exists to reject is ASCII punctuation that cannot appear in a host
-// because a URL parser would have treated it as a delimiter — quotes and equals
-// signs above all, since those are what the sf-dictionary form
-// (`agent2="a.example"`) is made of. Underscore is admitted: service records and
-// container hostnames use it.
-//
-// Non-ASCII is admitted rather than required to arrive punycoded. An
-// internationalized name like "bücher.example" is a perfectly ordinary host, and
-// net/http converts it at dial time, so demanding "xn--bcher-kva.example" here
-// would refuse a name that resolves — a restriction with no security argument
-// behind it. Invalid UTF-8 is refused, because there is no name to convert.
-func isRegisteredName(name string) bool {
-	if !utf8.ValidString(name) {
-		return false
-	}
-	for _, c := range name {
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
-		case c == '-', c == '.', c == '_':
-		case c >= utf8.RuneSelf: // an IDN label; punycoded at dial
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-// requireHostForm decides whether a reference carrying no "://" is a bare host
-// (possibly with a port and a path) or an opaque scheme:payload URI. Only the
-// former may have a scheme prefixed onto it; prefixing an opaque URI produces a
-// pseudo-authority like "https://data:application/json" whose failure reads as a
-// malformed host rather than a declined directory.
-//
-// url.Parse cannot tell the two apart on its own — "identity:8080" and "data:{…}"
-// both come back as scheme:opaque — so the decision is made on the text before
-// the first "/", which is the only part that could be a port. Getting this wrong
-// in either direction is costly: too strict and compose stacks addressing
-// "identity:8080" break, too loose and inline directories get through.
-//
-// The error is not prefixed with the reference: the caller in Resolve already
-// echoes it, and repeating it produced a message naming the value twice.
-func requireHostForm(ref string) error {
-	u, err := url.Parse(ref)
-	if err != nil || u.Opaque == "" {
-		// Unparseable or no opaque part: not the shape this guard covers. A
-		// genuinely malformed value still fails the host check downstream.
-		return nil
-	}
-	// "identity:8080/dir" parses to Opaque "8080/dir"; a path after the port is
-	// legal on a bare host reference and must not be read as an opaque payload.
-	//
-	// Digits are the whole test, and the RANGE is deliberately not judged here:
-	// "host:65536" is a host with a bad port, not an inline payload, and saying
-	// otherwise would be the misdiagnosis this guard exists to end pointed the
-	// other way. Letting it through to wellFormedHost is also what keeps the two
-	// spellings converged — "https://a.example:65536" reaches the same verdict by
-	// the same rule, rather than each branch keeping its own copy of the policy.
-	portText, _, _ := strings.Cut(u.Opaque, "/")
-	if portText != "" && strings.IndexFunc(portText, func(r rune) bool { return r < '0' || r > '9' }) < 0 {
-		return nil // host:port — the port's range is judged on the parsed URL
-	}
-	return fmt.Errorf("carries an inline %q URI; only fetchable http(s) directories are accepted", u.Scheme)
 }
 
 // wbaFile returns host's cached directory when fresh, else fetches, stores, and
@@ -767,7 +364,7 @@ func (r *WBAKeyResolver) syncRefresh(ctx context.Context, base, host string) (*f
 		r.dirCache[host] = wbaDirEntry{file: f, exp: r.now().Add(r.ttl)}
 		r.dirBase[host] = base
 		r.dirMu.Unlock()
-		r.refreshRevocationFor(ctx, base, host, f)
+		r.book.refresh(ctx, base, host, f)
 		return f, nil
 	})
 	if err != nil {
@@ -785,508 +382,4 @@ func (r *WBAKeyResolver) syncRefresh(ctx context.Context, base, host string) (*f
 // contract: a directory outage must stay distinguishable from an unknown key.
 func (r *WBAKeyResolver) fetchDirectory(ctx context.Context, base string) (*forav1.WBAFile, error) {
 	return fetchWBAFile(ctx, r.http, wbadir.URL(base), r.now())
-}
-
-func (r *WBAKeyResolver) isRevoked(host, thumbprint string) bool {
-	r.revMu.RLock()
-	defer r.revMu.RUnlock()
-	set, ok := r.revoked[host]
-	if !ok {
-		return false
-	}
-	_, revoked := set.thumbprints[thumbprint]
-	return revoked
-}
-
-// revocationSnapshotPresent reports whether a revocation snapshot has ever been
-// fetched for host. This is DISTINCT from "the snapshot is empty": an empty
-// snapshot means revocation WAS evaluated and nothing is revoked, whereas an
-// absent snapshot means revocation was never evaluated (revocation_url
-// unreachable / not host-anchored / not yet polled).
-func (r *WBAKeyResolver) revocationSnapshotPresent(host string) bool {
-	r.revMu.RLock()
-	defer r.revMu.RUnlock()
-	_, ok := r.revoked[host]
-	return ok
-}
-
-// Revoked reports whether keyID (an RFC 7638 thumbprint) is on the revocation
-// list of the key directory `directory` names, and on no other list. A list
-// covers only its own directory's keys: no party's list revokes another party's
-// key, even when it names that key's thumbprint, so a list fetched from any other
-// directory never answers here.
-//
-// directory is a directory reference in the form Resolve reads off a
-// Signature-Agent member — an https origin or a bare host — and it is normalized
-// the same way. Its host names the same directory as a fetched one under the
-// request-recipient identity rule: case is folded, and a port of 443 written out
-// is the same as none. A reference that is empty or names no fetchable directory
-// answers false, as does an empty keyID.
-//
-// The answer is membership, INDEPENDENT of whether the directory still lists the
-// key. Resolve gates a key only when the directory lists it (removal is not
-// revocation); a key resolved from another source — e.g. a static bootstrap
-// file holding a copy of that party's key — is invisible to that path, so a
-// composite resolver consults this to fail closed against the key owner's own
-// revocation list. A directory's list is known once the directory has been
-// fetched (Resolve loads it; Run keeps it fresh), including a directory that
-// lists no key, since a party that removed every key may still revoke the copies
-// held elsewhere. Before that it answers false: this accessor reports membership
-// only, never an outage, and the caller decides whether an unevaluated revocation
-// channel is itself fail-closed.
-func (r *WBAKeyResolver) Revoked(keyID, directory string) bool {
-	if keyID == "" || directory == "" {
-		return false
-	}
-	_, host, err := r.directoryBase(directory)
-	if err != nil {
-		return false
-	}
-	r.revMu.RLock()
-	defer r.revMu.RUnlock()
-	for fetched, set := range r.revoked {
-		if fetched != host && !sameDirectoryHost(fetched, host) {
-			continue
-		}
-		if _, ok := set.thumbprints[keyID]; ok {
-			return true
-		}
-	}
-	return false
-}
-
-// sameDirectoryHost reports whether two directory hosts name one party under the
-// request-recipient identity rule that Requester.domain is compared by: case
-// folded, a port of 443 written out the same as none, a subdomain a different
-// party. Hosts that rule cannot read (an IP literal, an internationalized name)
-// match only when spelled identically, which the caller checks first.
-func sameDirectoryHost(a, b string) bool {
-	v, err := helpers.CheckAudience(a, b)
-	return err == nil && v == helpers.AudienceAccepted
-}
-
-// refreshRevocationFor replaces host's revocation snapshot from f's
-// revocation_url. Best-effort: a fetch failure leaves the prior snapshot in
-// place and is logged, never propagated (a stale-but-present snapshot is safer
-// than dropping revocations on a transient blip).
-func (r *WBAKeyResolver) refreshRevocationFor(
-	ctx context.Context, base, host string, f *forav1.WBAFile,
-) {
-	revURL := f.GetRevocationUrl()
-	if revURL == "" {
-		return
-	}
-	// Anchor the revocation_url to the directory before polling it. A WBA
-	// directory that names a revocation_url on a different host would otherwise
-	// steer the poller at an arbitrary target every cadence — cross-host polling
-	// and SSRF amplification. The SCHEME is anchored for the same reason: the
-	// value is chosen by the directory, so a directory served over https naming a
-	// plaintext revocation_url on its own host would pass a host-only check and be
-	// polled in the clear, where an on-path answer carrying a newer as_of and an
-	// empty list wipes every revocation — the monotonic guard accepts it. Only a
-	// same-scheme, same-host-or-subdomain revocation_url is fetched; a mismatch is
-	// logged and skipped, leaving the prior snapshot.
-	if !wbaRevocationAnchored(base, host, revURL) {
-		r.logger.WarnContext(ctx, "revocation_url not anchored to directory; skipping poll",
-			"host", host, "base", base, "revocation_url", revURL)
-		return
-	}
-	list, err := fetchRevocationList(ctx, r.http, revURL)
-	if err != nil {
-		r.logger.WarnContext(ctx, "revocation refresh failed",
-			"host", host, "revocation_url", revURL, "err", err)
-		return
-	}
-	// Clamp a future as_of to now+skew so a compromised origin cannot seed a
-	// far-future baseline that permanently freezes later (legitimately earlier)
-	// snapshots under the monotonic guard below — the first-poll integrity bug.
-	asOf := list.GetAsOf().AsTime()
-	if ceiling := r.now().Add(wbaRevocationAsOfSkew); asOf.After(ceiling) {
-		asOf = ceiling
-	}
-	set := make(map[string]struct{}, len(list.GetRevoked()))
-	for _, tp := range list.GetRevoked() {
-		set[tp] = struct{}{}
-	}
-	r.revMu.Lock()
-	prev, ok := r.revoked[host]
-	// Monotonic guard: a successful fetch whose as_of is not strictly newer than
-	// the snapshot already held is a rollback (stale cache, replayed prior
-	// snapshot, regressed document) and is ignored — a revoked thumbprint must
-	// not be silently un-revoked. The guard fires only once a real snapshot has
-	// been seeded; the first seed is always accepted.
-	rollback := ok && !asOf.After(prev.asOf)
-	if !rollback {
-		r.revoked[host] = wbaRevSet{thumbprints: set, asOf: asOf}
-	}
-	r.revMu.Unlock()
-	if rollback {
-		r.logger.WarnContext(ctx, "revocation rollback ignored",
-			"host", host, "fetched_as_of", asOf, "held_as_of", prev.asOf)
-	}
-}
-
-func (r *WBAKeyResolver) refreshAllRevocations(ctx context.Context) {
-	r.dirMu.Lock()
-	entries := make(map[string]*forav1.WBAFile, len(r.dirCache))
-	bases := make(map[string]string, len(r.dirCache))
-	for host, e := range r.dirCache {
-		entries[host] = e.file
-		bases[host] = r.dirBase[host]
-	}
-	r.dirMu.Unlock()
-	for host, f := range entries {
-		r.refreshRevocationFor(ctx, bases[host], host, f)
-	}
-}
-
-// jitteredInterval returns PollInterval ±10% to avoid synchronized polling.
-func (r *WBAKeyResolver) jitteredInterval() time.Duration {
-	delta := int64(r.pollInterval) / 10
-	if delta <= 0 {
-		return r.pollInterval
-	}
-	//nolint:gosec // G404: poll jitter is not security-sensitive
-	jitter := rand.Int64N(2*delta+1) - delta
-	return time.Duration(int64(r.pollInterval) + jitter)
-}
-
-// wbaKeyByThumbprint returns the key in f whose RFC 7638 thumbprint equals
-// thumbprint (the RFC 9421 keyid) and whether it was found. Each key's
-// thumbprint is computed locally from its decoded public key; keys with an
-// undecodable x are skipped.
-func wbaKeyByThumbprint(f *forav1.WBAFile, thumbprint string) (*forav1.JsonWebKey, bool) {
-	if f == nil || thumbprint == "" {
-		return nil, false
-	}
-	for _, k := range f.GetKeys() {
-		pub, err := wbaPublicKey(k)
-		if err != nil {
-			continue
-		}
-		tp, err := helpers.Thumbprint(pub)
-		if err != nil {
-			continue
-		}
-		if tp == thumbprint {
-			return k, true
-		}
-	}
-	return nil, false
-}
-
-// wbaPublicKey decodes k's Ed25519 public key. Explicit post-unmarshal field
-// checks (kty/crv/x length) stand in for schema validation of the wire doc.
-func wbaPublicKey(k *forav1.JsonWebKey) (ed25519.PublicKey, error) {
-	if !strings.EqualFold(k.GetKty(), "OKP") || !strings.EqualFold(k.GetCrv(), "Ed25519") {
-		return nil, fmt.Errorf("resolvers: unsupported key type kty=%q crv=%q", k.GetKty(), k.GetCrv())
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(k.GetX())
-	if err != nil {
-		return nil, fmt.Errorf("resolvers: decode jwk x: %w", err)
-	}
-	if len(raw) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("resolvers: jwk x length %d != %d", len(raw), ed25519.PublicKeySize)
-	}
-	return ed25519.PublicKey(raw), nil
-}
-
-// ActiveKeyScanOptions tunes the document-order scan the ActiveEd25519Key* faces
-// perform. The zero value — and omitting it entirely — scans the WHOLE directory,
-// UNBOUNDED, which is the safe default: a silent cap makes a valid key at a high
-// document position permanently unselectable AND indistinguishable from "no active
-// key" (a DoS-by-directory-padding footgun), so a bound is now opt-IN, never the
-// default.
-//
-// It follows the file's options-struct convention (cf. WBAKeyResolverOptions),
-// replacing the former variadic maxScan ...int that silently honored only its first
-// argument. The faces still accept it variadically (opts ...ActiveKeyScanOptions) so
-// the common unbounded call omits it entirely; at most ONE options value is honored
-// (the first).
-type ActiveKeyScanOptions struct {
-	// MaxScan optionally bounds how many keys are examined in document order. nil
-	// (the zero value) scans EVERY key — unbounded. A non-nil bound caps the scan at
-	// max(0, *MaxScan) keys: 0 or negative scans none. When a non-nil positive bound
-	// is exhausted without selecting a key AND the directory holds MORE keys than the
-	// bound, the exhaustion is LOGGED (a valid key beyond the cap is unreachable), so a
-	// bounded miss is never silently indistinguishable from a genuine "no active key".
-	MaxScan *int
-	// Logger receives the explicit-bound exhaustion warning (nil → slog.Default()).
-	// Consulted ONLY on the bounded-exhaustion path; the unbounded default never logs.
-	Logger *slog.Logger
-}
-
-// ActiveEd25519Key selects an identity's window-active Ed25519 signing key from a WBA
-// directory BY DOCUMENT ORDER, complementing WBAKeyResolver (which matches a KNOWN
-// thumbprint). It iterates directory.GetKeys() in document order and returns the
-// FIRST key that passes ALL of: window-active ([not_before, not_after) half-open
-// covers now, both bounds RFC 3339-parseable — a missing/unparseable bound makes the
-// key inactive); kty=="OKP" && crv=="Ed25519" (matched CASE-INSENSITIVELY — a
-// deliberate lenient SDK convention: RFC 7517/8037 specify the exact-case "OKP" /
-// "Ed25519", but all three SDKs accept any case IDENTICALLY so a case-varying
-// directory resolves the SAME key everywhere); and a present x that base64url-decodes
-// to exactly 32 bytes. Any key failing any check is skipped and iteration continues.
-//
-// SELECTION IS NOT NORMATIVE: the result is the first window-active key in document
-// order, which is this SDK's deterministic tie-break — NOT "the current key". The
-// protocol permits several simultaneously-active keys during overlap rotation and
-// defines no "first", so callers must not read a normative meaning into the choice.
-//
-// By default the WHOLE directory is scanned; pass ActiveKeyScanOptions.MaxScan to
-// bound it. It returns (nil, ErrUnknownKey) when NO well-formed candidate key exists
-// in the scanned range (empty / nil / all-malformed / bound scans none), or
-// (nil, ErrKeyExpired) when a well-formed candidate existed but none was selectable
-// (all out of window / all revoked). Byte-parity with the Python active_ed25519_key /
-// TS activeEd25519Key oracles.
-//
-// REVOCATION: this selector screens ONLY validity windows and key well-formedness —
-// it does NOT consult any revocation channel. A key that was emergency-revoked but
-// is still window-active in a (possibly CDN-cached) directory WILL be selected. A
-// caller on a VERIFICATION path MUST NOT trust the result until it has screened the
-// selected key's RFC 7638 thumbprint against the revocation list of the directory it
-// came from (WBAKeyResolver.Revoked with that directory, or a snapshot of that
-// list); otherwise adopting this selector defeats emergency revocation. Prefer ActiveEd25519KeyScreened, which folds that
-// screen into selection. This bare form is for non-verification callers only.
-func ActiveEd25519Key(
-	directory *forav1.WBAFile,
-	now time.Time,
-	opts ...ActiveKeyScanOptions,
-) (ed25519.PublicKey, error) {
-	pub, _, err := selectActiveEd25519Key(directory, now, nil, opts...)
-	return pub, err
-}
-
-// ActiveEd25519KeyWithExpiry runs the IDENTICAL document-order selection as
-// ActiveEd25519Key but ALSO returns the selected key's not_after (its
-// [not_before, not_after) upper bound). A downstream caller — e.g. an offer-key
-// cache — clamps its cache TTL to min(now+ttl, not_after) with the returned
-// time.Time so a cached key never outlives its validity window; the plain
-// ActiveEd25519Key drops it. The not_after is guaranteed parseable because
-// selection required it (wbaKeyActiveAt rejects a key whose window bounds do not
-// parse). It returns the same (ErrUnknownKey / ErrKeyExpired) not-found sentinels
-// ActiveEd25519Key surfaces when no key qualifies. Byte-parity with the Python
-// active_ed25519_key_with_expiry / TS activeEd25519KeyWithExpiry oracles.
-//
-// REVOCATION: like ActiveEd25519Key, this bare form does NOT consult revocation —
-// it can return a window-active-but-revoked key. A VERIFICATION path MUST screen
-// the result against the revoked-thumbprint set, or use the revocation-aware
-// ActiveEd25519KeyWithExpiryScreened instead.
-func ActiveEd25519KeyWithExpiry(
-	directory *forav1.WBAFile,
-	now time.Time,
-	opts ...ActiveKeyScanOptions,
-) (ed25519.PublicKey, time.Time, error) {
-	return selectActiveEd25519Key(directory, now, nil, opts...)
-}
-
-// ActiveEd25519KeyScreened is ActiveEd25519Key made REVOCATION-AWARE: it runs the
-// same document-order window + well-formedness selection but ALSO skips any key
-// whose RFC 7638 thumbprint `revoked` reports true, so a window-active-but-revoked
-// key is never returned. It is the selector a VERIFICATION path adopts — folding
-// the revoked-set screen the bare ActiveEd25519Key leaves to the caller into
-// selection itself, so an emergency-revoked key still listed in a CDN-cached
-// directory is passed over for the next active, non-revoked key. `revoked` is
-// REQUIRED: a nil predicate screens nothing (equivalent to the bare selector and
-// unsafe on a verification path). Pass one over the revocation list of the
-// directory being selected from — e.g. func(tp string) bool { return
-// wba.Revoked(tp, directory) } — or, for a caller with no revocation channel, an
-// explicit func(string) bool { return false } to make the waiver visible. The
-// thumbprint is computed with helpers.Thumbprint (RFC 7638) — the SAME primitive
-// WBAKeyResolver.Resolve keys on. Returns (nil, ErrUnknownKey) when no well-formed
-// candidate existed, else (nil, ErrKeyExpired) when every candidate was out of window
-// or revoked.
-func ActiveEd25519KeyScreened(
-	directory *forav1.WBAFile,
-	now time.Time,
-	revoked func(thumbprint string) bool,
-	opts ...ActiveKeyScanOptions,
-) (ed25519.PublicKey, error) {
-	pub, _, err := selectActiveEd25519Key(directory, now, revoked, opts...)
-	return pub, err
-}
-
-// ActiveEd25519KeyWithExpiryScreened is ActiveEd25519KeyWithExpiry made
-// REVOCATION-AWARE (see ActiveEd25519KeyScreened): the same document-order
-// selection, plus a skip of any key whose RFC 7638 thumbprint `revoked` reports
-// true, returned with the selected key's not_after for cache-TTL clamping. This is
-// the selector CachedOfferKeyResolver composes so a cached offer-signing key is
-// both window-active AND not revoked. `revoked` is REQUIRED (see the screened plain
-// face). Returns the same (ErrUnknownKey / ErrKeyExpired) not-found sentinels when no
-// examined, non-revoked key qualifies.
-func ActiveEd25519KeyWithExpiryScreened(
-	directory *forav1.WBAFile,
-	now time.Time,
-	revoked func(thumbprint string) bool,
-	opts ...ActiveKeyScanOptions,
-) (ed25519.PublicKey, time.Time, error) {
-	return selectActiveEd25519Key(directory, now, revoked, opts...)
-}
-
-// selectActiveEd25519Key is the shared selector behind all four active-key faces:
-// the FIRST window-active, well-formed OKP/Ed25519, non-revoked key in document
-// order (UNBOUNDED by default; ActiveKeyScanOptions.MaxScan caps it), returned with
-// its not_after. It parses not_after with the SAME time.Parse(RFC3339) wbaKeyActiveAt
-// used, so the faces never disagree on the selected key. `revoked` nil disables
-// revocation screening (the bare faces); non-nil skips any key whose RFC 7638
-// thumbprint it reports true (the screened faces).
-//
-// A nil directory yields ErrUnknownKey, never a panic. Well-formedness (kty/crv/x)
-// is checked BEFORE the window so the not-found sentinel can distinguish "no
-// candidate" (ErrUnknownKey) from "a candidate existed but none was selectable"
-// (ErrKeyExpired) — mirroring WBAKeyResolver.Resolve's ErrUnknownKey/ErrKeyExpired
-// split. Reordering the two checks does NOT change WHICH key is selected (a selected
-// key must pass both regardless of order), so byte-parity with py/ts holds.
-func selectActiveEd25519Key(
-	directory *forav1.WBAFile,
-	now time.Time,
-	revoked func(thumbprint string) bool,
-	opts ...ActiveKeyScanOptions,
-) (ed25519.PublicKey, time.Time, error) {
-	var opt ActiveKeyScanOptions
-	if len(opts) > 0 {
-		opt = opts[0]
-	}
-	if directory == nil {
-		return nil, time.Time{}, fmt.Errorf("%w: no active key in directory", helpers.ErrUnknownKey)
-	}
-	keys := directory.GetKeys()
-	scan := len(keys) // unbounded default: scan every key
-	bounded := opt.MaxScan != nil
-	if bounded {
-		scan = *opt.MaxScan
-		if scan < 0 {
-			scan = 0 // negative bound scans none (clamp), matching py max(0,n) / ts Math.max(0,n)
-		}
-		if scan > len(keys) {
-			scan = len(keys)
-		}
-	}
-	sawCandidate := false
-	for _, k := range keys[:scan] {
-		pub, err := wbaPublicKey(k)
-		if err != nil {
-			continue // malformed / wrong key type — not a candidate
-		}
-		sawCandidate = true // a well-formed OKP/Ed25519 key, in or out of window
-		if !wbaKeyActiveAt(k, now) {
-			continue // a candidate, but outside its validity window
-		}
-		// Revocation screen (verification-path callers): skip a window-active key
-		// whose thumbprint is revoked, so an emergency-revoked key still listed in a
-		// CDN-cached directory is never selected. Thumbprint via helpers.Thumbprint
-		// (RFC 7638) — the SAME keying WBAKeyResolver.Resolve uses. A key whose
-		// thumbprint cannot be computed cannot be proven un-revoked, so it is skipped.
-		if revoked != nil {
-			tp, err := helpers.Thumbprint(pub)
-			if err != nil {
-				continue
-			}
-			if revoked(tp) {
-				continue
-			}
-		}
-		// not_after is guaranteed parseable: wbaKeyActiveAt above rejects any key
-		// whose window bounds do not parse, so the selected key always has one.
-		notAfter, err := time.Parse(time.RFC3339, k.GetNotAfter())
-		if err != nil { // unreachable: wbaKeyActiveAt required a parseable bound
-			continue
-		}
-		return pub, notAfter, nil
-	}
-	// Bounded-scan exhaustion signal: a positive explicit bound was exhausted while
-	// the directory held MORE keys than the bound, so a valid key beyond the cap is
-	// unreachable. Log it rather than let a bounded miss masquerade as a genuine "no
-	// active key" — the DoS-by-padding footgun the unbounded default now avoids. The
-	// unbounded default never reaches here with keys left unexamined.
-	if bounded && *opt.MaxScan > 0 && *opt.MaxScan < len(keys) {
-		activeKeyScanLogger(opt).Warn(
-			"active-key scan hit explicit max_scan bound without selecting a key; a valid key beyond the cap is unreachable",
-			"max_scan", *opt.MaxScan, "total_keys", len(keys))
-	}
-	if sawCandidate {
-		// A well-formed key existed but none was selectable (all out of window / all
-		// revoked): the "expired" sentinel, matching Resolve's out-of-window verdict.
-		return nil, time.Time{}, fmt.Errorf("%w: no active key in directory", ErrKeyExpired)
-	}
-	// No well-formed candidate at all (empty / nil / all-malformed / bound scanned
-	// none): the "unknown" sentinel, matching Resolve's no-such-key verdict.
-	return nil, time.Time{}, fmt.Errorf("%w: no active key in directory", helpers.ErrUnknownKey)
-}
-
-// activeKeyScanLogger resolves the logger for the bounded-exhaustion warning,
-// defaulting to slog.Default() when the caller injected none.
-func activeKeyScanLogger(opt ActiveKeyScanOptions) *slog.Logger {
-	if opt.Logger != nil {
-		return opt.Logger
-	}
-	return slog.Default()
-}
-
-// wbaKeyActiveAt reports whether now falls inside k's [not_before, not_after)
-// half-open validity window. A missing or unparseable bound makes the key
-// inactive — validity must be explicit.
-func wbaKeyActiveAt(k *forav1.JsonWebKey, now time.Time) bool {
-	notBefore, err := time.Parse(time.RFC3339, k.GetNotBefore())
-	if err != nil {
-		return false
-	}
-	notAfter, err := time.Parse(time.RFC3339, k.GetNotAfter())
-	if err != nil {
-		return false
-	}
-	return !now.Before(notBefore) && now.Before(notAfter)
-}
-
-// wbaHostAnchored reports whether candidate is anchored to anchor — the same host
-// and port, or a subdomain of that host on that port.
-//
-// The predicate itself is helpers.HostAnchored, which is the ONE place the rule is
-// written; this wrapper exists for the two things that are local to WBA. It answers
-// bool rather than (bool, error), because a directory that names an unparseable
-// revocation_url is simply not anchored and its caller logs a skip. And it requires
-// an ABSOLUTE reference: helpers.HostOf reads a schemeless value as https, which is
-// right for an exchange domain but wrong here, where the scheme is the other half
-// of the check and one branch below returns before reaching it.
-func wbaHostAnchored(anchor, candidate string) bool {
-	u, err := url.Parse(candidate)
-	if err != nil || u.Host == "" {
-		return false
-	}
-	anchored, err := helpers.HostAnchored(anchor, candidate)
-	return err == nil && anchored
-}
-
-// wbaRevocationAnchored reports whether a directory's advertised revocation_url
-// may be polled: same host (or a subdomain) AND the same scheme the directory
-// itself was fetched over.
-//
-// The scheme half is not redundant with the host half. The value is chosen by the
-// directory being polled, so a directory served over https may name a plaintext
-// revocation_url on its OWN host — which satisfies any host-only anchoring. The
-// poll then runs in the clear on every cadence, and an on-path answer carrying an
-// empty list with a newer as_of wipes every revocation, because the monotonic
-// guard is designed to accept a newer snapshot. Requiring the scheme to match
-// means a directory cannot downgrade its own revocation channel.
-//
-// The guarded transport refuses that fetch too, so this is defence in depth
-// rather than the only barrier — but a caller may inject an unguarded client, and
-// a refusal decided here reads as a policy verdict in the log instead of a dial
-// error. An empty base (a directory cached before this was threaded through)
-// falls back to the host check alone rather than refusing every poll.
-func wbaRevocationAnchored(base, anchorHost, candidate string) bool {
-	if !wbaHostAnchored(anchorHost, candidate) {
-		return false
-	}
-	if base == "" {
-		return true
-	}
-	b, err := url.Parse(base)
-	if err != nil {
-		return false
-	}
-	c, err := url.Parse(candidate)
-	if err != nil {
-		return false
-	}
-	return strings.EqualFold(b.Scheme, c.Scheme)
 }

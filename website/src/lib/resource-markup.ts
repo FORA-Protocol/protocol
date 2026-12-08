@@ -17,3 +17,18 @@ export function statusTag(status: StatusKey): string {
 export function cite(...n: number[]): string {
 	return `<span class="cite">[${n.map((i) => `<a href="#src-${i}">${i}</a>`).join(", ")}]</span>`;
 }
+
+/** A link as an HTML string, for copy that goes through `set:html`. */
+export function link(href: string, text: string): string {
+	return `<a href="${href}">${text}</a>`;
+}
+
+/** Turns each [N] or [N, M] marker in the copy into a citation link, as `cite` does. */
+export function cites(copy: string): string {
+	return copy.replace(/\[(\d+(?:, \d+)*)\]/g, (_, numbers: string) => cite(...numbers.split(", ").map(Number)));
+}
+
+/** A source entry for a page's numbered SourceList, checked on `checked` (ISO date). */
+export function sourceChecked(checked: string) {
+	return (title: string, publisher: string, href: string) => ({ title, publisher, href, checked });
+}

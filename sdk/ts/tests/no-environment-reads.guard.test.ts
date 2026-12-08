@@ -15,8 +15,9 @@
 // template literal.
 
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { type Exemption, exemptionOf, here, SOURCE, scan, sourcesUnder } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 const root = here("../");
 const READERS: ReadonlySet<string> = new Set(["env", "homedir", "tmpdir"]);
@@ -26,7 +27,7 @@ const READERS: ReadonlySet<string> = new Set(["env", "homedir", "tmpdir"]);
 const EXEMPTIONS: readonly Exemption[] = [
 	{
 		pattern: /^tests\//,
-		reason: "the suite applies the SDK, and stubs the retired variables on purpose to prove nothing reads them",
+		reason: "the suite applies the SDK and reads the run's own configuration, which is not the SDK's code",
 	},
 	{ pattern: /(?:^|\/)node_modules\//, reason: "installed third-party packages, not this SDK's code" },
 ];
@@ -56,7 +57,7 @@ function environmentReaders(source: string, fileName = "guarded.ts"): string[] {
 }
 
 describe("no SDK library file reads the environment", () => {
-	it("holds for every source file outside the exemptions", () => {
+	test("holds for every source file outside the exemptions", () => {
 		const { offenders, unused, files } = scan(root, EXEMPTIONS, environmentReaders);
 		// The positive control of the walk: it reaches the files a level down, under src/.
 		expect(files, "the walk did not reach the files under src/").toBeGreaterThanOrEqual(sourcesUnder("src").length);
@@ -64,7 +65,7 @@ describe("no SDK library file reads the environment", () => {
 		expect(unused, "an exemption matches no file; remove it").toEqual([]);
 	});
 
-	it("reads every TypeScript and JavaScript extension", () => {
+	test("reads every TypeScript and JavaScript extension", () => {
 		for (const ext of ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"]) {
 			expect(SOURCE.test(`file.${ext}`), ext).toBe(true);
 			expect(environmentReaders("const x = process.env;", `file.${ext}`), ext).toEqual(["1:19 env"]);
@@ -72,7 +73,7 @@ describe("no SDK library file reads the environment", () => {
 		expect(SOURCE.test("file.json")).toBe(false);
 	});
 
-	it.each([
+	test.each([
 		["const x = process.env.X;", ["1:19 env"]],
 		['const x = process["env"];', ["1:19 env"]],
 		["const x = globalThis.process.env;", ["1:30 env"]],
@@ -99,7 +100,7 @@ describe("no SDK library file reads the environment", () => {
 		expect(environmentReaders(source)).toEqual(found);
 	});
 
-	it.each([
+	test.each([
 		"// process.env is not read\nconst x = 1;",
 		"/* Deno.env */ const x = 1;",
 		'const s = "process.env";',
@@ -110,7 +111,7 @@ describe("no SDK library file reads the environment", () => {
 		expect(environmentReaders(source)).toEqual([]);
 	});
 
-	it("covers exactly the exempted paths", () => {
+	test("covers exactly the exempted paths", () => {
 		expect(exemptionOf(EXEMPTIONS, "tests/client.test.ts")).toBeDefined();
 		expect(exemptionOf(EXEMPTIONS, "node_modules/undici/index.js")).toBeDefined();
 		expect(exemptionOf(EXEMPTIONS, "resolvers/http.ts")).toBeUndefined();

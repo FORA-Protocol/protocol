@@ -25,7 +25,6 @@ import (
 	"bufio"
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"go/types"
 	"io/fs"
@@ -109,16 +108,9 @@ func checked(fset *token.FileSet, files []*ast.File) map[*ast.Ident]types.Object
 		return nil
 	}
 	info := &types.Info{Uses: map[*ast.Ident]types.Object{}}
-	conf := types.Config{Importer: noImports{}, Error: func(error) {}}
+	conf := types.Config{Importer: guardscan.StubImporter{}, Error: func(error) {}}
 	_, _ = conf.Check(files[0].Name.Name, fset, files, info)
 	return info.Uses
-}
-
-// noImports resolves no import, so the guard needs no build of the SDK's dependencies.
-type noImports struct{}
-
-func (noImports) Import(p string) (*types.Package, error) {
-	return nil, fmt.Errorf("the guard resolves no import (%s)", p)
 }
 
 // elementWriters is the builtins that write the elements of their first argument.
@@ -244,14 +236,9 @@ func parseDir(t *testing.T, fset *token.FileSet, fsys fs.FS, dir string, names [
 	t.Helper()
 	var files pkgFiles
 	for _, name := range names {
-		rel := path.Join(dir, name)
-		src, err := fs.ReadFile(fsys, rel)
+		f, err := guardscan.Parse(fset, fsys, path.Join(dir, name))
 		if err != nil {
-			t.Fatalf("read %s: %v", rel, err)
-		}
-		f, err := parser.ParseFile(fset, rel, src, parser.SkipObjectResolution)
-		if err != nil {
-			t.Fatalf("parse %s: %v", rel, err)
+			t.Fatal(err)
 		}
 		switch {
 		case !isTest(name):

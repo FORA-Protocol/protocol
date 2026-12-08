@@ -9,24 +9,27 @@
 //
 // This test bundles the edge entry as a Fastly Compute build resolves it and drives it in
 // such a context: every reader, a key directory signed in the same context through the
-// identity helpers and read through createWBAOfferDirectoryFetch and createWBAKeyResolver,
+// identity helpers and read through createCachedOfferKeyResolver and createWBAKeyResolver,
 // every bound of the read, and its deadline. Each refusal is counted only once its
 // transport answered and, where a reader answers absent rather than refusing, after a
 // control read in the same context succeeded.
 
 import vm from "node:vm";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-
+import { beforeAll, describe } from "vitest";
 import { DOCUMENT_READ_TIMEOUT_MS, MAX_DOC_BYTES } from "../resolvers/fetch.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { bundleProbe, FASTLY_CONDITIONS, fastlyGlobals, sandbox } from "./harness/edge-sandbox.ts";
-import { fetchRouting, type ResponseFetch, stalledBody } from "./harness/loopback.ts";
+import { deadlineTransports, fakeTimers } from "./harness/doubles.ts";
+import { bundleProbe, FASTLY_CONDITIONS, fastlyGlobals, PROBE_DOCUMENTS, sandbox } from "./harness/edge-sandbox.ts";
+import type { ResponseFetch } from "./harness/loopback.ts";
+import { stalledBody } from "./harness/origin.ts";
 import { here } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
+import { viewAs } from "./harness/view.ts";
 
-const PROBE = `
+const PROBE = `${PROBE_DOCUMENTS}
 import {
+	createCachedOfferKeyResolver,
 	createWBAKeyResolver,
-	createWBAOfferDirectoryFetch,
 	readLicenseDocument,
 	readManifest,
 	readRevocationList,
@@ -35,10 +38,6 @@ import {
 	WBA_DIRECTORY_PATH,
 } from ${JSON.stringify(here("../resolvers/edge.ts"))};
 import { directoryDocument, generateKey, signDirectoryResponse } from ${JSON.stringify(here("../core/identity.ts"))};
-import { WellKnownManifestVersion } from ${JSON.stringify(here("../src/wire.ts"))};
-
-const REVOCATIONS = '{"as_of":"2026-05-01T12:00:00Z","revoked":[]}';
-const LICENSE = "Licensed for retrieval-augmented answers.\\n";
 
 // A fetch answering from route, recording the members of every init it was handed.
 function recording(route) {
@@ -67,8 +66,7 @@ async function signedDirectory() {
 		"pub.example",
 		new TextEncoder().encode(body),
 		[{ privKey: keyPair.privateKey, keyid: thumbprint }],
-		now - 60,
-		now + 3600,
+		{ created: now - 60, expires: now + 3600 },
 	);
 	const headers = {
 		"content-type": WBA_DIRECTORY_MEDIA_TYPE,
@@ -83,32 +81,21 @@ async function signedDirectory() {
 	};
 }
 
-async function sha256(text) {
-	const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-	return "sha256:" + Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 globalThis.readers = async () => {
 	const directory = await signedDirectory();
 	const keys = recording(directory.answer);
-	const file = await createWBAOfferDirectoryFetch({ fetch: keys.fetch })("pub.example");
+	const offerKey = await createCachedOfferKeyResolver({ fetch: keys.fetch }).resolve("pub.example");
 	const key = await createWBAKeyResolver({ fetch: keys.fetch }).resolve(directory.thumbprint, "https://pub.example");
-	const manifest = JSON.stringify({
-		ver: WellKnownManifestVersion,
-		role: "ROLE_PUBLISHER",
-		domain: "pub.example",
-		exchanges: [{ domain: "x.example", endpoint: "https://x.example", relationship: "PROVIDER_RELATIONSHIP_DIRECT" }],
-	});
 	const documents = recording((url) =>
 		url.endsWith("/terms.txt")
 			? new Response(LICENSE)
 			: url.endsWith("/revoked.json")
 				? new Response(REVOCATIONS)
-				: new Response(manifest, { headers: { "content-type": "application/json" } }),
+				: new Response(MANIFEST, { headers: { "content-type": "application/json" } }),
 	);
 	return {
 		directory: await outcome(() => readWBADirectory("pub.example", { fetch: keys.fetch })),
-		offerDirectoryKeys: file?.keys?.length ?? "absent",
+		offerKeyBytes: offerKey?.byteLength ?? "absent",
 		resolvedKeyBytes: key?.byteLength ?? "absent",
 		manifest: await outcome(() => readManifest("pub.example", { fetch: documents.fetch })),
 		revocations: await outcome(() => readRevocationList("https://pub.example/revoked.json", { fetch: documents.fetch })),
@@ -141,9 +128,9 @@ globalThis.bounds = async () => {
 		downgradeCalls: downgrade.inits.length,
 		keyDirectoryRedirect: await outcome(() => readWBADirectory("pub.example", { fetch: keyDirectory.fetch })),
 		keyDirectoryRedirectCalls: keyDirectory.inits.length,
-		offerDirectoryControl: await outcome(() => createWBAOfferDirectoryFetch({ fetch: control.fetch })("pub.example")),
-		offerDirectoryRedirect: await outcome(() => createWBAOfferDirectoryFetch({ fetch: offerDirectory.fetch })("pub.example")),
-		offerDirectoryRedirectCalls: offerDirectory.inits.length,
+		offerKeyControl: await outcome(() => createCachedOfferKeyResolver({ fetch: control.fetch }).resolve("pub.example")),
+		offerKeyRedirect: await outcome(() => createCachedOfferKeyResolver({ fetch: offerDirectory.fetch }).resolve("pub.example")),
+		offerKeyRedirectCalls: offerDirectory.inits.length,
 		redirectsAtCap: await outcome(() => readRevocationList("https://pub.example/${MAX_REDIRECTS}", { fetch: atCap.fetch })),
 		redirectsPastCap: await outcome(() => readRevocationList("https://pub.example/${MAX_REDIRECTS + 1}", { fetch: pastCap.fetch })),
 		redirectsPastCapCalls: pastCap.inits.length,
@@ -161,34 +148,32 @@ interface FastlyProbe {
 	readThrough(fetch: ResponseFetch): Promise<string>;
 }
 
+let bundle = "";
+
+beforeAll(async () => {
+	bundle = await bundleProbe(PROBE, FASTLY_CONDITIONS);
+}, 60_000);
+
+// A fresh context per test, made at the call: one made after fakeTimers() runs on
+// the fake timers.
+function fastly(): FastlyProbe {
+	const context = sandbox(fastlyGlobals());
+	vm.runInContext(bundle, context);
+	return viewAs<FastlyProbe>(context);
+}
+
 describe("the edge entry where only Fastly Compute's globals exist", () => {
-	let bundle = "";
-	beforeAll(async () => {
-		bundle = await bundleProbe(PROBE, FASTLY_CONDITIONS);
-	}, 60_000);
-	afterEach(() => {
-		vi.useRealTimers();
-	});
-
-	// A fresh context per test, made at the call: one made after vi.useFakeTimers() runs on
-	// the fake timers.
-	function fastly(): FastlyProbe {
-		const context = sandbox(fastlyGlobals());
-		vm.runInContext(bundle, context);
-		return context as unknown as FastlyProbe;
-	}
-
-	it("has no AbortController and no AbortSignal, as Fastly Compute has neither", () => {
+	test("has no AbortController and no AbortSignal, as Fastly Compute has neither", () => {
 		const context = sandbox(fastlyGlobals());
 		expect(vm.runInContext("[typeof AbortController, typeof AbortSignal, typeof ReadableStream].join()", context)).toBe(
 			"undefined,undefined,function",
 		);
 	});
 
-	it("reads every document, a signed key directory included, and hands the transport no signal", async () => {
+	test("reads every document, a signed key directory included, and hands the transport no signal", async () => {
 		expect(await fastly().readers()).toEqual({
 			directory: "ok",
-			offerDirectoryKeys: 1,
+			offerKeyBytes: 32,
 			resolvedKeyBytes: 32,
 			manifest: "ok",
 			revocations: "ok",
@@ -197,7 +182,7 @@ describe("the edge entry where only Fastly Compute's globals exist", () => {
 		});
 	});
 
-	it("keeps the cap, the redirect rules and a key directory's no-redirect rule", async () => {
+	test("keeps the cap, the redirect rules and a key directory's no-redirect rule", async () => {
 		expect(await fastly().bounds()).toEqual({
 			overCap: expect.stringMatching(/^DirectoryUnavailable: a document over the /),
 			overCapCalls: 1,
@@ -207,43 +192,34 @@ describe("the edge entry where only Fastly Compute's globals exist", () => {
 				/^RedirectRefused: a key directory is never fetched through a redirect/,
 			),
 			keyDirectoryRedirectCalls: 1,
-			offerDirectoryControl: "ok",
-			offerDirectoryRedirect: "absent",
-			offerDirectoryRedirectCalls: 1,
+			offerKeyControl: "ok",
+			offerKeyRedirect: expect.stringMatching(/^RedirectRefused: a key directory is never fetched through a redirect/),
+			offerKeyRedirectCalls: 1,
 			redirectsAtCap: "ok",
 			redirectsPastCap: expect.stringMatching(/^DirectoryUnavailable: more than /),
 			redirectsPastCapCalls: MAX_REDIRECTS + 1,
 		});
 	});
+});
 
-	it("ends a read at its deadline with no AbortController, and stops what it was reading", async () => {
+describe("the edge entry where only Fastly Compute's globals exist (part 2)", () => {
+	test("ends a read at its deadline with no AbortController, and stops what it was reading", async () => {
 		// Only the timers are faked: the context keeps the real Date, performance and
 		// queueMicrotask, as Fastly's runtime would.
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const timers = fakeTimers(["setTimeout", "clearTimeout"]);
 		const context = fastly();
 		const stalled = stalledBody();
 		const cutOff = stalledBody(new Uint8Array(10));
 		const late = stalledBody();
-		let answerLate: ((resp: Response) => void) | undefined;
-		const transports = [
-			fetchRouting(() => new Promise<Response>(() => undefined)),
-			fetchRouting(async () => new Response(stalled.stream)),
-			fetchRouting(async () => new Response(cutOff.stream)),
-			fetchRouting(
-				() =>
-					new Promise<Response>((resolve) => {
-						answerLate = resolve;
-					}),
-			),
-		];
+		const { all: transports, late: lateAnswer } = deadlineTransports(stalled, cutOff);
 		const reads = Promise.all(transports.map((t) => context.readThrough(t.fetch)));
-		await vi.advanceTimersByTimeAsync(DOCUMENT_READ_TIMEOUT_MS);
+		await timers.advance(DOCUMENT_READ_TIMEOUT_MS);
 		const deadline = `DirectoryUnavailable: no complete answer for https://pub.example/revoked.json within ${DOCUMENT_READ_TIMEOUT_MS} ms`;
 		expect(await reads).toEqual([deadline, deadline, deadline, deadline]);
 		expect(transports.map((t) => t.seen.length)).toEqual([1, 1, 1, 1]);
 
-		answerLate?.(new Response(late.stream));
-		await vi.advanceTimersByTimeAsync(0);
+		lateAnswer.answer(late.stream);
+		await timers.advance(0);
 		expect([stalled, cutOff, late].map((body) => body.cancelled())).toEqual([true, true, true]);
 	});
 });

@@ -12,6 +12,7 @@ from __future__ import annotations
 import urllib.parse
 from typing import TYPE_CHECKING
 
+from fora_sdk._hostref import DEFAULT_PORTS
 from fora_sdk.b64 import b64url_decode_strict
 from fora_sdk.directory_signature import verify_directory_response
 from fora_sdk.thumbprint import thumbprint
@@ -57,8 +58,7 @@ def request_authority(url: str) -> str:
         raise ValueError(f"cannot derive the authority of {url!r}") from exc
     if ":" in host:
         host = f"[{host}]"
-    default = {"https": 443, "http": 80}.get(parts.scheme)
-    if port is None or port == default:
+    if port is None or str(port) == DEFAULT_PORTS.get(parts.scheme):
         return host
     return f"{host}:{port}"
 

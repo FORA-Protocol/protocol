@@ -10,7 +10,7 @@ package resolvers_test
 // with their expected `revoked()` verdict. One directory lists no key and its list
 // names the other's key, so the corpus pins that a list answers only for its own
 // directory. The verdicts are produced by
-// RUNNING the real Go resolver against a real httptest origin — Go is the oracle,
+// RUNNING the real Go resolver against a peer — Go is the oracle,
 // never a hand-authored table.
 //
 // DETERMINISM: every key is derived from a FIXED seed and every instant is a FIXED
@@ -27,9 +27,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
-
-	"google.golang.org/protobuf/encoding/protojson"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -67,19 +66,33 @@ type revMembershipCase struct {
 	Directory       string `json:"directory"`
 	Form            string `json:"form"`
 	ExpectedRevoked bool   `json:"expected_revoked"`
+	// Outcome is always "accepted": the membership query answers a predicate and refuses nothing.
+	Outcome string `json:"outcome"`
 }
 
 // revMembershipVector is the whole served-doc + cases corpus.
-type revMembershipVector struct {
-	Note        string                   `json:"note"`
-	AsOf        string                   `json:"as_of"`
+// revMembershipSetup is the state the cases are asked against: the directories the resolver
+// is primed with. It is data for the cases, not cases, so it sits under one key and is not
+// a list of rows of its own.
+type revMembershipSetup struct {
 	Directories []revMembershipDirectory `json:"directories"`
-	Cases       []revMembershipCase      `json:"cases"`
+}
+
+type revMembershipVector struct {
+	Note  string              `json:"note"`
+	AsOf  string              `json:"as_of"`
+	Setup revMembershipSetup  `json:"setup"`
+	Cases []revMembershipCase `json:"cases"`
 }
 
 // revMembershipAnchor is the fixed instant the emitter clocks the resolver at —
 // well inside the emitted validity windows.
 var revMembershipAnchor = time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+
+// revMembershipNote is the corpus's note.
+const revMembershipNote = "revoked(thumbprint, directory) reports membership in that directory's own revocation " +
+	"list, independent of WBA directory membership; no directory's list answers for another's keys; verdicts " +
+	"produced by the sdk/go oracle"
 
 // buildRevocationMembershipVector constructs the served docs, runs the real Go
 // resolver as the oracle, and returns the vector with oracle-produced verdicts.
@@ -99,33 +112,15 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 	unknownPriv, _ := newSigningKey("unknown.v1", windowStart, windowEnd)
 	tpUnknown := mustThumbprint(t, unknownPriv.Public().(ed25519.PublicKey))
 
-	originA := newWBAOrigin(nil)
-	defer originA.close()
+	originA := newWBAOrigin(t)
 	originA.setWBA(marshalWBAWithRevocation(presentJWK, originA.revocationURL()))
 	originA.setRevocation(marshalRevocation(revMembershipAnchor, tpAbsentRevoked))
 
-	originB := newWBAOrigin(nil)
-	defer originB.close()
+	originB := newWBAOrigin(t, harness.Named("exchange"))
 	originB.setWBA(marshalKeylessWBAWithRevocation(originB.revocationURL()))
 	originB.setRevocation(marshalRevocation(revMembershipAnchor, tpPresent))
 
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: originA.Client(),
-		Now:  func() time.Time { return revMembershipAnchor },
-	})
-	// B first, so A's key is resolved against A after B's list naming it has loaded.
-	if _, err := r.Resolve(
-		helpers.WithSignatureAgent(context.Background(), originB.url),
-		tpUnknown,
-	); !errors.Is(
-		err,
-		resolvers.ErrUnknownKey,
-	) {
-		t.Fatalf("prime B: want ErrUnknownKey from a keyless directory, got %v", err)
-	}
-	if _, err := r.Resolve(helpers.WithSignatureAgent(context.Background(), originA.url), tpPresent); err != nil {
-		t.Fatalf("prime A: A's key must resolve although B's list names it: %v", err)
-	}
+	r := primedMembershipResolver(t, originA, originB, tpPresent, tpUnknown)
 
 	dirs := map[string]string{"A": originA.url, "B": originB.url, "": ""}
 	ask := func(label, tp, dir, form string) revMembershipCase {
@@ -139,6 +134,7 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 			Directory:       dir,
 			Form:            form,
 			ExpectedRevoked: r.Revoked(tp, ref),
+			Outcome:         vectorio.Accepted,
 		}
 	}
 	cases := []revMembershipCase{
@@ -154,9 +150,9 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 	assertRevMembershipSemantics(t, cases)
 
 	return revMembershipVector{
-		Note: "revoked(thumbprint, directory) reports membership in that directory's own revocation list, independent of WBA directory membership; no directory's list answers for another's keys; verdicts produced by the sdk/go oracle",
-		AsOf: revMembershipAnchor.UTC().Format(time.RFC3339),
-		Directories: []revMembershipDirectory{
+		Note: revMembershipNote,
+		AsOf: harness.Instant(revMembershipAnchor),
+		Setup: revMembershipSetup{Directories: []revMembershipDirectory{
 			{
 				Directory:       "B",
 				DirectoryKeys:   []revMembershipJWK{},
@@ -173,16 +169,35 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 				PrimeThumbprint: tpPresent,
 				PrimeResolves:   true,
 			},
-		},
+		}},
 		Cases: cases,
 	}
+}
+
+// primedMembershipResolver is the oracle with both directories' revocation lists loaded.
+// B goes first, so A's key is resolved against A after B's list naming it has loaded.
+func primedMembershipResolver(
+	t *testing.T, originA, originB *wbaOrigin, tpPresent, tpUnknown string,
+) *resolvers.WBAKeyResolver {
+	t.Helper()
+	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
+		RootCAs: originA.Trust,
+		Now:     func() time.Time { return revMembershipAnchor },
+	})
+	ctxB := helpers.WithSignatureAgent(context.Background(), originB.url)
+	if _, err := r.Resolve(ctxB, tpUnknown); !errors.Is(err, resolvers.ErrUnknownKey) {
+		t.Fatalf("prime B: want ErrUnknownKey from a keyless directory, got %v", err)
+	}
+	if _, err := r.Resolve(helpers.WithSignatureAgent(context.Background(), originA.url), tpPresent); err != nil {
+		t.Fatalf("prime A: A's key must resolve although B's list names it: %v", err)
+	}
+	return r
 }
 
 // marshalKeylessWBAWithRevocation serializes a WBAFile that lists no key and
 // names revURL as its revocation list.
 func marshalKeylessWBAWithRevocation(revURL string) []byte {
-	raw, _ := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(&forav1.WBAFile{RevocationUrl: &revURL})
-	return raw
+	return harness.ProtoJSON(&forav1.WBAFile{RevocationUrl: &revURL})
 }
 
 func assertRevMembershipSemantics(t *testing.T, cases []revMembershipCase) {
@@ -207,10 +222,10 @@ func assertRevMembershipSemantics(t *testing.T, cases []revMembershipCase) {
 	}
 }
 
-// TestGenerateRevocationMembershipVector emits the revocation-membership golden vector. It
+// TestPeerGenerateRevocationMembershipVector emits the revocation-membership golden vector. It
 // asserts the committed file is byte-identical to a fresh emit; a mismatch leaves a .got
 // file beside the corpus (vectorio.Check).
-func TestGenerateRevocationMembershipVector(t *testing.T) {
+func TestPeerGenerateRevocationMembershipVector(t *testing.T) {
 	t.Parallel()
 	vec := buildRevocationMembershipVector(t)
 	path := filepath.Join("testdata", "revocation-membership-vectors.json")

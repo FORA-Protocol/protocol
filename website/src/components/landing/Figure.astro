@@ -48,43 +48,45 @@ const { src, alt, title, caption, width = 1024, height = 1024 } = Astro.props;
 </figure>
 
 <script>
-// One overlay for the page, created on first use.
-let overlay: HTMLDivElement | null = null;
-let overlayImg: HTMLImageElement | null = null;
+// One overlay for the page, created on first use, with the image it shows.
+let overlay: { box: HTMLDivElement; image: HTMLImageElement } | null = null;
 let opener: HTMLElement | null = null;
 
 function close() {
 	if (!overlay) return;
-	overlay.classList.remove("active");
+	overlay.box.classList.remove("active");
 	document.body.style.overflow = "";
 	opener?.focus();
 }
 
+function createOverlay() {
+	const box = document.createElement("div");
+	box.className = "image-zoom-overlay";
+	box.setAttribute("role", "dialog");
+	box.setAttribute("aria-modal", "true");
+	box.tabIndex = -1;
+	const image = document.createElement("img");
+	box.appendChild(image);
+	document.body.appendChild(box);
+	box.addEventListener("click", close);
+	return { box, image };
+}
+
 function open(img: HTMLImageElement) {
-	if (!overlay) {
-		overlay = document.createElement("div");
-		overlay.className = "image-zoom-overlay";
-		overlay.setAttribute("role", "dialog");
-		overlay.setAttribute("aria-modal", "true");
-		overlay.tabIndex = -1;
-		overlayImg = document.createElement("img");
-		overlay.appendChild(overlayImg);
-		document.body.appendChild(overlay);
-		overlay.addEventListener("click", close);
-	}
+	overlay ??= createOverlay();
 	opener = img;
-	overlayImg!.src = img.currentSrc || img.src;
-	overlayImg!.alt = img.alt;
-	overlay.setAttribute("aria-label", img.alt);
-	overlay.classList.add("active");
+	overlay.image.src = img.currentSrc || img.src;
+	overlay.image.alt = img.alt;
+	overlay.box.setAttribute("aria-label", img.alt);
+	overlay.box.classList.add("active");
 	document.body.style.overflow = "hidden";
-	overlay.focus();
+	overlay.box.focus();
 }
 
 document.addEventListener("keydown", (e) => {
 	if (e.key === "Escape") close();
 });
-document.querySelectorAll<HTMLImageElement>("[data-lightbox] img").forEach((img) => {
+for (const img of document.querySelectorAll<HTMLImageElement>("[data-lightbox] img")) {
 	img.addEventListener("click", (e) => {
 		e.preventDefault();
 		open(img);
@@ -95,7 +97,7 @@ document.querySelectorAll<HTMLImageElement>("[data-lightbox] img").forEach((img)
 			open(img);
 		}
 	});
-});
+}
 </script>
 
 <style is:global>

@@ -1,0 +1,192 @@
+---
+// The explorer on /protocol/: a picker of familiar licenses, each mapped clause by
+// clause to one LicenseTerm, with tabs for the same license in RSL and CoMP.
+import { GROUPS, LICENSES } from "../data/licensing-core-licenses";
+import { STANDARDS } from "../data/licensing-core-views";
+import { checkViews } from "../lib/licensing-core-render";
+import LicensePanel from "./LicensePanel.astro";
+
+checkViews(LICENSES);
+---
+
+<div class="explorer" data-explorer>
+	<div class="explorer-head">
+		<h3>Try it on a license you know</h3>
+		<p
+			>Pick a license. Each clause becomes a field of one FORA term, or stays in the license document the term
+			identifies. The RSL 1.0 and IAB CoMP 1.0 tabs show how each standard expresses the same clauses, and where it
+			can't. Both standards were written for crawlers and AI systems, so the photo, music and manufacturing licenses
+			fall outside what they set out to cover.</p
+		>
+	</div>
+	<div class="lic-picker" role="group" aria-label="License">
+		{GROUPS.map((g) => (
+        <div class="lic-group">
+          <span class="lic-group-name">{g}</span>
+          <div class="lic-chips">
+            {LICENSES.filter((l) => l.group === g).map((l) => (
+              <button type="button" class="lic-chip" data-lic-tab={l.id} aria-pressed={l.id === LICENSES[0]?.id ? 'true' : 'false'}>{l.name}</button>
+            ))}
+          </div>
+        </div>
+      ))}
+	</div>
+
+	<div class="view-tabs" role="tablist" aria-label="Show the license as">
+		<button type="button" role="tab" class="view-tab" data-view-tab="fora" aria-selected="true">FORA term</button>
+		{STANDARDS.map((st) => (
+        <button type="button" role="tab" class="view-tab" data-view-tab={st.id} aria-selected="false">{st.name}</button>
+      ))}
+	</div>
+
+	{LICENSES.map((l) => <LicensePanel l={l} />)}
+	<p class="explorer-foot"
+		>Digests are shortened. <a href="/protocol/licensing-terms/">The licensing terms specification &rarr;</a></p
+	>
+</div>
+
+<style>
+.explorer {
+	max-width: 1100px;
+	margin: 5rem auto 0;
+}
+.explorer-head {
+	text-align: center;
+	max-width: 640px;
+	margin: 0 auto 2rem;
+}
+.explorer-head h3 {
+	font-size: clamp(1.375rem, 2.4vw, 1.75rem);
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	color: var(--black);
+	margin-bottom: 0.5rem;
+}
+.explorer-head p {
+	color: #444456;
+	line-height: 1.6;
+}
+
+.lic-picker {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+	gap: 1rem 1.5rem;
+	margin-bottom: 2rem;
+}
+.lic-group-name {
+	display: block;
+	font-family: var(--mono);
+	font-size: 0.6875rem;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: #6b6b80;
+	margin-bottom: 0.5rem;
+}
+.lic-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.375rem;
+}
+.lic-chip {
+	font: 500 0.875rem var(--sans);
+	color: #2a2a3a;
+	background: #fff;
+	border: 1px solid #dcdce6;
+	border-radius: 999px;
+	padding: 0.45rem 0.9rem;
+	cursor: pointer;
+	transition:
+		border-color 0.15s,
+		background 0.15s,
+		color 0.15s;
+}
+.lic-chip:hover {
+	border-color: var(--accent-dark);
+}
+.lic-chip[aria-pressed="true"] {
+	background: var(--accent-dark);
+	border-color: var(--accent-dark);
+	color: #fff;
+}
+.lic-chip:focus-visible {
+	outline: 2px solid var(--accent-dark);
+	outline-offset: 2px;
+}
+
+.view-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0.25rem;
+	width: fit-content;
+	max-width: 100%;
+	margin: 0 auto 1.5rem;
+	padding: 0.25rem;
+	border: 1px solid #dcdce6;
+	border-radius: 999px;
+	background: #fff;
+}
+.view-tab {
+	font: 600 0.875rem var(--sans);
+	color: #44445a;
+	background: transparent;
+	border: 0;
+	border-radius: 999px;
+	padding: 0.5rem 1.1rem;
+	cursor: pointer;
+}
+.view-tab:hover {
+	color: var(--accent-dark);
+}
+.view-tab[aria-selected="true"] {
+	background: var(--black);
+	color: #fff;
+}
+.view-tab:focus-visible {
+	outline: 2px solid var(--accent-dark);
+	outline-offset: 2px;
+}
+.explorer:not(.js) .view-tabs {
+	display: none;
+}
+
+.explorer-foot {
+	margin-top: 1.5rem;
+	text-align: center;
+	font-size: 0.875rem;
+	color: #6b6b80;
+	line-height: 1.6;
+}
+.explorer-foot code {
+	font-family: var(--mono);
+	font-size: 0.8125rem;
+}
+.explorer-foot a {
+	color: var(--accent-dark);
+	font-weight: 600;
+	text-decoration: none;
+}
+.explorer-foot a:hover {
+	text-decoration: underline;
+}
+</style>
+
+<script>
+for (const root of document.querySelectorAll<HTMLElement>("[data-explorer]")) {
+	root.classList.add("js");
+	const tabs = [...root.querySelectorAll<HTMLButtonElement>("[data-lic-tab]")];
+	const views = [...root.querySelectorAll<HTMLButtonElement>("[data-view-tab]")];
+	const show = (id: string) => {
+		for (const p of root.querySelectorAll<HTMLElement>("[data-lic]")) p.hidden = p.dataset.lic !== id;
+		for (const b of tabs) b.setAttribute("aria-pressed", String(b.dataset.licTab === id));
+	};
+	const view = (id: string) => {
+		for (const v of root.querySelectorAll<HTMLElement>("[data-view]")) v.hidden = v.dataset.view !== id;
+		for (const b of views) b.setAttribute("aria-selected", String(b.dataset.viewTab === id));
+	};
+	for (const b of tabs) b.addEventListener("click", () => show(b.dataset.licTab ?? ""));
+	for (const b of views) b.addEventListener("click", () => view(b.dataset.viewTab ?? ""));
+	show(tabs[0]?.dataset.licTab ?? "");
+	view("fora");
+}
+</script>

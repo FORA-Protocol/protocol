@@ -10,11 +10,12 @@ import { checkHttpsOrigin } from "../core/wba.ts";
 import { ACCEPTANCE_SIGNATURE_ALGORITHM, signOfferAcceptance, signRequestAcceptance } from "../src/acceptance.ts";
 import { checkAudience } from "../src/hosts.ts";
 import { generateIdempotencyKey } from "../src/idempotency.ts";
+import { isRecord } from "../src/loose-object.ts";
 import { RefusalError } from "../src/refusal.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { ForaCallError, malformed } from "./errors.ts";
 import type { CallOptions, Resolved } from "./options.ts";
-import { isRecord, stringField } from "./stamp.ts";
+import { stringField } from "./stamp.ts";
 
 /** refused is a purchase's local refusal: malformed, nothing sent, the reason named by its
  * token from the conformance vocabulary (the Go oracle's tokens). */
@@ -62,15 +63,13 @@ function admitConfiguration(
 
 /**
  * admitOffers runs every check on the offers of a purchase: the list is not empty, each
- * item carries an offer, the verb's own rule, and each offer carries a signature; the
- * checks that read an offer's fields run after the check that each item carries one. It
- * returns the offers' wire forms.
+ * item carries an offer, and the verb's own rule; the checks that read an offer's fields
+ * run after the check that each item carries one. It returns the offers' wire forms.
  *
  * An item carries an offer when it is a VerifiedOffer the core minted and its offer is an
- * object; anything else (the null an "off" sort or an unsafe() escape mints from no offer,
- * a value that is not an offer, or an item that is not a minted VerifiedOffer, such as a
- * spread, a structured clone or a prototype-keeping clone of one) carries none, the
- * counterpart of the Go oracle's zero VerifiedOffer.
+ * object; anything else (a value that is not an offer, or an item that is not a minted
+ * VerifiedOffer, such as a spread, a structured clone or a prototype-keeping clone of
+ * one) carries none, the counterpart of the Go oracle's zero VerifiedOffer.
  */
 function admitOffers(op: string, offers: readonly VerifiedOffer[], rules: PurchaseRules): Record<string, unknown>[] {
 	if (offers.length === 0) {
@@ -85,21 +84,12 @@ function admitOffers(op: string, offers: readonly VerifiedOffer[], rules: Purcha
 			throw refused(
 				op,
 				"no_offer",
-				`item ${i} carries no offer; a VerifiedOffer comes from Verifier.sort or RejectedOffer.unsafe, ` +
-					"and one minted from no offer carries none",
+				`item ${i} carries no offer; a VerifiedOffer comes from Verifier.sort, and one minted from no offer carries none`,
 			);
 		}
 		return wire;
 	});
 	rules.admit(op, wires);
-	wires.forEach((wire, i) => {
-		// An acceptance floating free of a concrete offer is meaningless, and an unsigned
-		// offer is reachable here: verification "off" and RejectedOffer.unsafe() both mint
-		// a VerifiedOffer without a signature check.
-		if (typeof wire.signature !== "string" || wire.signature === "") {
-			throw refused(op, "unsigned_offer", `cannot accept an unsigned offer (item ${i})`);
-		}
-	});
 	return wires;
 }
 

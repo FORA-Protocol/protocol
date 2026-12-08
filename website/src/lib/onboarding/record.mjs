@@ -5,9 +5,15 @@
 // copy writes one that drifts. The offer is not JSON here at all -- see
 // offer-outline.mjs. Pure: no DOM, no fetch.
 
-/** Escape for HTML text content. */
+/** @type {Record<string, string>} */
+const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+
+/**
+ * Escape for HTML text content.
+ * @param {unknown} text
+ */
 export function escapeHtml(text) {
-	return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+	return String(text).replace(/[&<>"]/g, (c) => ESCAPES[c] ?? c);
 }
 
 /**
@@ -17,12 +23,13 @@ export function escapeHtml(text) {
  * Escaping first would turn every quote into an entity, after which no key or
  * string value can match and only digits and punctuation come out coloured --
  * including the digit inside a quoted "1", which then reads as a number.
+ * @param {unknown} json
  */
 export function highlightJson(json) {
 	const pattern = /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?)|([{}[\],:])|([\s\S])/g;
 	let out = "";
-	let match;
-	while ((match = pattern.exec(String(json))) !== null) {
+	const source = String(json);
+	for (const match of source.matchAll(pattern)) {
 		const [, str, colon, num, brace, other] = match;
 		if (str !== undefined) {
 			out += `<span class="${colon ? "k" : "s"}">${escapeHtml(str)}</span>`;

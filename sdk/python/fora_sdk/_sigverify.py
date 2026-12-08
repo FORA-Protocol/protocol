@@ -19,6 +19,7 @@ reason. The faces turn either into a verdict and never let it reach their caller
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -52,12 +53,24 @@ from .wire import WBATag
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from .http_request import HttpRequest
+
 #: Resolve the raw Ed25519 public key a keyid names in the key directory at an https
 #: origin: ``(directory, keyid) -> key``, or None when unknown.
 Resolve = Callable[[str, str], bytes | None]
 
-#: How far a created timestamp may lead the verifier's clock (Go defaultMaxFutureSkew).
+#: How far a created timestamp may lead the verifier's clock (Go maxFutureSkew).
 MAX_FUTURE_SKEW_SEC = 300
+
+#: The longest declared window (expires - created) a verifier accepts, for a request
+#: signature and for a delivery proof (Go ``MaxAcceptedSignatureLifetime``): 24 hours. The
+#: signer's own limit is shorter, but another Web Bot Auth signer may choose a longer
+#: window and the draft allows up to 24 hours. A caller can only tighten it. A directory
+#: response signature has its own, longer windows and is not held to it.
+MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC = 24 * 60 * 60
+
+#: The hop budget of a verifier that sets none (Go ``DefaultMaxSignatures``).
+DEFAULT_MAX_SIGNATURES = 8
 
 #: The components a FORA RPC signature must cover beyond the Web Bot Auth base. The
 #: signature's own Signature-Agent member is checked by signature_directory, and the
@@ -68,24 +81,29 @@ _ENTITLEMENT = "x-entitlement-token"
 _ED25519_PUBLIC_KEY_BYTES = 32
 
 
-@dataclass(frozen=True)
-class Request:
-    """The request being verified: the request line, the exact body, the headers."""
-
-    method: str
-    url: str
-    body: bytes
-    headers: Mapping[str, str]
+def tighten(value: float | None, ceiling: int) -> int:
+    """``value`` when it lies in (0, ``ceiling``], and ``ceiling`` for 0, a negative value,
+    ``None``, NaN, infinity or a value above it: a limit a caller can only tighten."""
+    if value is None or not math.isfinite(value) or value <= 0 or value > ceiling:
+        return ceiling
+    return int(value)
 
 
 @dataclass(frozen=True)
 class Checks:
     """How a signature is checked: where its key comes from, the verifier's clock (unix
-    seconds), and the longest declared lifetime accepted (0 means unbounded)."""
+    seconds), and the longest declared lifetime a caller asks for, tightened to
+    :data:`MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC` (0 asks for the ceiling).
+
+    The limits are bound when the class is defined, so rebinding the module's names later
+    reaches no verification that is built after it."""
 
     resolve: Resolve
     now: int
     max_signature_age: int = 0
+    max_future_skew: int = MAX_FUTURE_SKEW_SEC
+    lifetime_ceiling: int = MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC
+    required: tuple[str, ...] = REQUIRED_COVERED
 
 
 @dataclass(frozen=True)
@@ -106,7 +124,7 @@ class VerifiedSignature:
 
 
 def verify_first(
-    req: Request, resolve: Resolve, *, now: int, max_signature_age: int = 0
+    req: HttpRequest, resolve: Resolve, *, now: int, max_signature_age: int = 0
 ) -> VerifiedSignature:
     """Verify the FIRST signature in header order: the whole request for one signer.
     The others still count toward the legacy-form rule."""
@@ -116,7 +134,7 @@ def verify_first(
 
 
 def verify_all(
-    req: Request,
+    req: HttpRequest,
     resolve: Resolve,
     *,
     now: int,
@@ -127,15 +145,16 @@ def verify_all(
     crypto, then the completeness of every coverage of an earlier signature, then each
     signature on its own; any one failing refuses the request."""
     all_params, sig_map = parse_all_signatures(req.headers)
-    if max_signatures > 0 and len(all_params) > max_signatures:
-        raise SignatureCheckError("hop_budget", f"got {len(all_params)} max {max_signatures}")
+    budget = max_signatures if max_signatures > 0 else DEFAULT_MAX_SIGNATURES
+    if len(all_params) > budget:
+        raise SignatureCheckError("hop_budget", f"got {len(all_params)} max {budget}")
     enforce_earlier_coverage(all_params)
     checks = Checks(resolve, now, max_signature_age)
     return [verify_signature(req, p, sig_map, len(all_params), checks) for p in all_params]
 
 
 def verify_signature(
-    req: Request, p: SigParams, sig_map: dict[str, bytes], sig_count: int, checks: Checks
+    req: HttpRequest, p: SigParams, sig_map: dict[str, bytes], sig_count: int, checks: Checks
 ) -> VerifiedSignature:
     """The full per-signature chain. ``sig_count`` is the number of signatures on the
     request: the legacy String form of Signature-Agent is accepted only when it is one."""
@@ -143,10 +162,10 @@ def verify_signature(
         raise SignatureCheckError("unsupported_alg", f"alg={p.alg!r}")
     if p.tag != WBATag:
         raise SignatureTagError(f"signature tag is not {WBATag!r}: {p.tag!r}")
-    _enforce_required_components(p)
+    _enforce_required_components(p, checks.required)
     directory = signature_directory(req.headers, p, sig_count)
     _enforce_entitlement_coverage(req.headers, p)
-    _enforce_window(p, checks.now, checks.max_signature_age)
+    _enforce_window(p, checks)
     _verify_content_digest(req, p)
     pub = _resolve(checks.resolve, directory, p.keyid)
     base = build_signature_base(req.method, req.url, req.headers, p)
@@ -179,9 +198,9 @@ def _resolve(resolve: Resolve, directory: str, keyid: str) -> bytes:
     return pub
 
 
-def _enforce_required_components(p: SigParams) -> None:
+def _enforce_required_components(p: SigParams, required: tuple[str, ...]) -> None:
     seen = {component_name(c).lower() for c in p.covered}
-    for need in REQUIRED_COVERED:
+    for need in required:
         if need not in seen:
             raise MissingComponentError(need)
 
@@ -196,22 +215,24 @@ def _enforce_entitlement_coverage(headers: Mapping[str, str], p: SigParams) -> N
         raise MissingComponentError(_ENTITLEMENT)
 
 
-def _enforce_window(p: SigParams, now: int, max_age: int) -> None:
+def _enforce_window(p: SigParams, checks: Checks) -> None:
+    now = checks.now
     if p.created == 0:
         raise SignatureCheckError("missing_created")
     if p.expires == 0:
         raise SignatureCheckError("missing_expires")
     if p.expires < now:
         raise SignatureCheckError("expired", f"expires={p.expires} now={now}")
-    if p.created > now + MAX_FUTURE_SKEW_SEC:
+    if p.created > now + checks.max_future_skew:
         raise SignatureCheckError("future_created", f"created={p.created} now={now}")
-    # A signer-chosen far-future expires is a wide replay window; 0 means unbounded,
-    # and a window equal to the bound passes.
-    if max_age > 0 and p.expires - p.created > max_age:
+    # A signer-chosen far-future expires is a wide replay window: the window is held to the
+    # ceiling whatever the caller asks, and a window equal to the bound passes.
+    limit = tighten(checks.max_signature_age, checks.lifetime_ceiling)
+    if p.expires - p.created > limit:
         raise SignatureCheckError("lifetime_too_long", f"window={p.expires - p.created}s")
 
 
-def _verify_content_digest(req: Request, p: SigParams) -> None:
+def _verify_content_digest(req: HttpRequest, p: SigParams) -> None:
     if not any(component_name(c).lower() == "content-digest" for c in p.covered):
         return
     raw = joined_header(req.headers, "content-digest")

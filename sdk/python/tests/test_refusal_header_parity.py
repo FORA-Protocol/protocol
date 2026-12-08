@@ -13,41 +13,44 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import (
-    FACE_IDS,
-    FACES,
-    Face,
-    Recorder,
-    discover_fails,
-    fetch_fails,
-)
-from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.answers import Answer
+from harness.clients import discover_query
+from harness.corpus import GO_CONNECT_TESTDATA, load_json, outcome_of
 
 from fora_sdk import parse_discovery_hint
+from fora_sdk.client import CallError
 
 if TYPE_CHECKING:
-    from fora_sdk.client import CallError
+    from harness.clients import ClientFactory
+    from harness.faces import Face
+    from harness.peers import Peer
 
 _ROWS: list[dict[str, Any]] = load_json(GO_CONNECT_TESTDATA / "refusal-header-vectors.json")[
     "refusals"
 ]
 
 
-def _failure(face: Face, row: dict[str, Any]) -> CallError:
+def _failure(face: Face, peer: Peer, client: ClientFactory, row: dict[str, Any]) -> CallError:
     # An answer of exactly the row's status, content type, body and field lines.
     fields = [("content-type", row["content_type"])] + [
         (name, value) for name, value in row["headers"]
     ]
-    answer = Recorder.raw(row["status"], row["body"].encode(), fields)
-    if row["leg"] == "rpc":
-        return discover_fails(face, answer, strict=row["strict"])
-    return fetch_fails(face, answer, strict=row["strict"])
+    peer.answer(Answer.bytes(row["body"].encode(), row["status"], fields))
+    sdk = client(peer, strict=row["strict"])
+    with pytest.raises(CallError) as caught:
+        if row["leg"] == "rpc":
+            face.run(sdk.discover(discover_query()))
+        else:
+            face.run(sdk.fetch(peer.url_for("/doc")))
+    return caught.value
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("row", _ROWS, ids=[r["name"] for r in _ROWS])
-def test_a_failure_carries_what_the_corpus_records(face: Face, row: dict[str, Any]) -> None:
-    failure = _failure(face, row)
+def test_a_failure_carries_what_the_corpus_records(
+    face: Face, peer: Peer, client: ClientFactory, row: dict[str, Any]
+) -> None:
+    failure = _failure(face, peer, client, row)
+    assert outcome_of(False, failure.reason_of()) == row["outcome"]
 
     if not row["carried"]:
         # The whole set, not only the row's names: a failure that carries nothing carries

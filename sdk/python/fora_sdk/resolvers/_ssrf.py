@@ -28,8 +28,6 @@ SCHEME_REFUSED = "scheme_refused"
 ADDRESS_REFUSED = "address_refused"
 #: The reason token of :func:`malformed_url` (``sdk/parity/reasons.json``).
 MALFORMED_URL = "malformed_url"
-#: The reason token of the deprecated port argument's refusal (``sdk/parity/reasons.json``).
-PORT_REFUSED = "port_refused"
 #: The reason token of :func:`redirect_refusal` (``sdk/parity/reasons.json``).
 REDIRECT_REFUSED = "redirect_refused"
 
@@ -49,17 +47,13 @@ class SchemeRefusedError(SsrfError, RefusalError):
 
     Two checks raise it. The https check, on the decision :func:`https_allowed`, refuses
     anything but https: on the guarded clients, for a request and for every redirect hop,
-    and, through :func:`require_https`, above a supplied client on the offer-derived legs
-    and the delivery fetch, as the cause of its ``CallError``. The redirect policy of the
-    clients that dial http and https (:mod:`fora_sdk.resolvers._redirects`) refuses a
-    request or a redirect target outside http and https, and a redirect that steps down
-    from https to http. Each reports the same token and the same message, which does not
-    name the SSRF guard.
-    An :class:`SsrfError` too, so a fetch handles it as it handles every guard refusal.
-    Port of the Go oracle's ``peerleg.SchemeRefusal``. A refused deprecated ``scheme``
-    argument reports the same token through a plain
-    :class:`~fora_sdk.refusal.RefusalError` instead
-    (:func:`~fora_sdk.resolvers._urls.refuse_scheme_option`), since no guard check runs.
+    on every document read, whatever client is supplied, and, through :func:`require_https`,
+    above a supplied client on the offer-derived legs and the delivery fetch, as the cause
+    of its ``CallError``. The redirect policy of the plain clients
+    (:mod:`fora_sdk.resolvers._redirects`) refuses a redirect target that is not https the
+    same way. Each reports the same token and the same message, which does not name the
+    SSRF guard. An :class:`SsrfError` too, so a fetch handles it as it handles every guard
+    refusal. Port of the Go oracle's ``peerleg.SchemeRefusal``.
     """
 
     def __init__(self, scheme: str) -> None:

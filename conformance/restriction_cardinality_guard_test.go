@@ -52,7 +52,7 @@ func restrictionsMaxItems(t *testing.T) uint64 {
 	t.Helper()
 	var (
 		found bool
-		cap_  uint64
+		limit uint64
 	)
 	EachMessage(func(md protoreflect.MessageDescriptor) {
 		if string(md.Name()) != restrictionsOwner {
@@ -66,18 +66,18 @@ func restrictionsMaxItems(t *testing.T) uint64 {
 		if err != nil || fr == nil || fr.GetRepeated() == nil {
 			return
 		}
-		cap_, found = fr.GetRepeated().GetMaxItems(), true
+		limit, found = fr.GetRepeated().GetMaxItems(), true
 	})
 	if !found {
 		t.Fatalf("%s.%s carries no repeated.max_items — either the field moved or its cap was "+
 			"dropped, and the size test in %s now guards nothing",
 			restrictionsOwner, restrictionsField, oneRestrictionPerKindID)
 	}
-	if cap_ == 0 {
+	if limit == 0 {
 		t.Fatalf("%s.%s reports a max_items of 0; this guard would compare against a bound that "+
 			"refuses every list", restrictionsOwner, restrictionsField)
 	}
-	return cap_
+	return limit
 }
 
 // oneRestrictionPerKindExpression reads the guarded rule's expression off the message.
@@ -106,7 +106,7 @@ func oneRestrictionPerKindExpression(t *testing.T) string {
 }
 
 func TestOneRestrictionPerKindSizeGuardMatchesTheListCap(t *testing.T) {
-	cap_ := restrictionsMaxItems(t)
+	limit := restrictionsMaxItems(t)
 	expr := oneRestrictionPerKindExpression(t)
 
 	m := sizeGuardThreshold.FindStringSubmatch(expr)
@@ -121,12 +121,12 @@ func TestOneRestrictionPerKindSizeGuardMatchesTheListCap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("size-test threshold %q in %q is not a number: %v", m[1], oneRestrictionPerKindID, err)
 	}
-	if got != cap_ {
+	if got != limit {
 		t.Errorf("the size test in %q allows %d but %s.%s caps at %d.\n"+
 			"These must be equal. Above the threshold the rule reports nothing, on the understanding "+
 			"that the cap refuses the list; a threshold BELOW the cap leaves lists in between "+
 			"unchecked for duplicate axes AND accepted, and a threshold ABOVE it spends the "+
 			"quadratic walk on lists the cap already refuses.",
-			oneRestrictionPerKindID, got, restrictionsOwner, restrictionsField, cap_)
+			oneRestrictionPerKindID, got, restrictionsOwner, restrictionsField, limit)
 	}
 }

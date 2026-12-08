@@ -47,6 +47,7 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -274,11 +275,7 @@ func TestDataSchemaCommentStatesTheRulesTheSDKEnforces(t *testing.T) {
 	// mutation run proved what that was worth: dropping an escape from all three SDKs
 	// left every gate green, and moving the byte cap to 17000 also passed, because the
 	// assertion rendered it as MaxBytes/1024 and integer division still said "16KB".
-	type phraseCheck struct {
-		rule   string
-		phrase string
-	}
-	fixed := []phraseCheck{
+	stated := []phraseCheck{
 		{"the size cap", byteCapPhrase(want.MaxBytes)},
 		{"the evaluation cap", strconv.Itoa(want.MaxEvaluations) + " evaluations"},
 		{"the reference-chain cap", strconv.Itoa(want.MaxRefHops) + " hops"},
@@ -316,14 +313,7 @@ func TestDataSchemaCommentStatesTheRulesTheSDKEnforces(t *testing.T) {
 	}
 	// The alphabet itself, character by character, so an escape dropped from the SDK
 	// is an escape the contract stops naming.
-	checks := make([]phraseCheck, 0, len(fixed)+len(want.PortableEsc))
-	checks = append(checks, fixed...)
-	for _, r := range want.PortableEsc {
-		checks = append(checks, phraseCheck{
-			rule:   "the admitted escape " + strconv.QuoteRune(r),
-			phrase: `\` + string(r),
-		})
-	}
+	checks := slices.Concat(stated, escapeChecks(want.PortableEsc))
 	// ... and the same comparison in the OTHER direction, which is the one that
 	// matters. Checking only that the contract names everything the SDK forbids is
 	// self-satisfying: regenerating the corpus after dropping an escape updates the
@@ -420,4 +410,23 @@ func TestRegistrationDataCommentStatesItsBounds(t *testing.T) {
 				c.rule, regSchemaVectors, strconv.Quote(c.phrase))
 		}
 	}
+}
+
+// phraseCheck is a clause the contract's data_schema comment must state, and the rule it states.
+type phraseCheck struct {
+	rule   string
+	phrase string
+}
+
+// escapeChecks is one check per escape the SDK admits, so an escape dropped from the SDK is
+// an escape the contract stops naming.
+func escapeChecks(escapes string) []phraseCheck {
+	checks := make([]phraseCheck, 0, len(escapes))
+	for _, r := range escapes {
+		checks = append(checks, phraseCheck{
+			rule:   "the admitted escape " + strconv.QuoteRune(r),
+			phrase: `\` + string(r),
+		})
+	}
+	return checks
 }

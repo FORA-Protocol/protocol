@@ -2,7 +2,7 @@ package resolvers
 
 // The read of a Web Bot Auth key directory and the check of which of the keys it lists
 // signed the response that served it. fetchWBAFile is the one directory read that
-// WBAKeyResolver and NewWBADirectoryFetcher share; ReadWBADirectory applies the same
+// WBAKeyResolver and CachedOfferKeyResolver share; ReadWBADirectory applies the same
 // check to the document it reads.
 
 import (
@@ -20,6 +20,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/urlref"
 )
 
 // fetchWBAFile GETs the key directory URL dir through client, with no redirect, and
@@ -31,8 +32,8 @@ import (
 // ErrRedirectRefused for any 3xx, ErrMediaTypeRefused for the wrong media type, and
 // helpers.ErrDirectoryResponseUnsigned for a response whose signatures cannot be
 // checked; a body that does not decode wraps it alone. It is the one read of a
-// directory WBAKeyResolver.fetchDirectory and the domain-keyed offer-key fetcher
-// (NewWBADirectoryFetcher) share, so the two never drift.
+// directory WBAKeyResolver.fetchDirectory and the domain-keyed offer-key resolver
+// (CachedOfferKeyResolver) share, so the two never drift.
 //
 // now is the clock the response signatures' windows are judged against.
 func fetchWBAFile(ctx context.Context, client *http.Client, dir string, now time.Time) (*forav1.WBAFile, error) {
@@ -92,15 +93,17 @@ func signedDirectoryKeys(f fetchedDocument, file *forav1.WBAFile, now time.Time)
 	out := proto.Clone(file).(*forav1.WBAFile)
 	out.Keys = out.Keys[:0]
 	for _, k := range file.GetKeys() {
-		pub, perr := wbaPublicKey(k)
-		if perr != nil {
-			continue
-		}
-		if tp, terr := helpers.Thumbprint(pub); terr == nil && verified[tp] {
+		if keyVerified(k, verified) {
 			out.Keys = append(out.Keys, k)
 		}
 	}
 	return out, nil
+}
+
+// keyVerified reports whether k is an Ed25519 key whose thumbprint is among the verified.
+func keyVerified(k *forav1.JsonWebKey, verified map[string]bool) bool {
+	tp, ok := wbaThumbprint(k)
+	return ok && verified[tp]
 }
 
 // requestAuthority is the RFC 9421 @authority of a fetch of rawURL: the host,
@@ -114,7 +117,7 @@ func requestAuthority(rawURL string) (string, error) {
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
 	}
-	if port == "" || (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+	if port == "" || urlref.DefaultPort(u.Scheme, port) {
 		return host, nil
 	}
 	return host + ":" + port, nil

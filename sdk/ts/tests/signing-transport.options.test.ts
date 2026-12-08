@@ -6,18 +6,19 @@
 // signing-transport.parity.test.ts.
 
 import { utf8Bytes } from "@fora-protocol/sdk-l1/base64url";
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { signRequest } from "../core/sign-request.ts";
 import { createSigningTransport, type OutboundInit, type SignerSource } from "../core/signing-transport.ts";
 import { WebBotAuthError } from "../core/wba.ts";
 // Use the EXPORTED header constant (do NOT string-literal "signature-agent").
 import { SignatureAgentHeader } from "../src/wire.ts";
-import { AGENT, agentSigner, EXCHANGE_URL, rejection } from "./harness/client.ts";
+import { EXCHANGE_URL, rejection } from "./harness/client.ts";
 import { b64urlToBytes, bytesEqual } from "./harness/keys.ts";
-import { type Captured, capturingSend, SIGNATURE_AGENT_EMITTED } from "./harness/requests.ts";
+import { type Captured, capturingSend, nonceOf, SIGNATURE_AGENT_EMITTED } from "./harness/requests.ts";
+import { expect, test } from "./harness/test.ts";
 
 // The option-behavior legs pin plumbing (window/append/predicate/directory), not
-// byte-parity, so they sign with a generated key as AGENT.
+// byte-parity, so they sign as the agent.
 
 const BODY = utf8Bytes('{"test":true}');
 const URL_ = `${EXCHANGE_URL}/fora.x/Y`;
@@ -34,10 +35,10 @@ async function postOnce(
 }
 
 describe("createSigningTransport window and nonce", () => {
-	it("WithWindow: injects the supplied created/expires into Signature-Input", async () => {
+	test("WithWindow: injects the supplied created/expires into Signature-Input", async ({ agent }) => {
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, {
-			...(await agentSigner()),
+			...agent.signing,
 			window: () => [1_700_000_000, 1_700_000_300] as [number, number],
 		});
 
@@ -49,43 +50,43 @@ describe("createSigningTransport window and nonce", () => {
 		expect(sigInput).toContain("expires=1700000300");
 	});
 
-	it("refuses a window longer than MAX_SIGNATURE_LIFETIME and sends nothing", async () => {
+	test("refuses a window longer than MAX_SIGNATURE_LIFETIME and sends nothing", async ({ agent }) => {
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, {
-			...(await agentSigner()),
+			...agent.signing,
 			window: () => [1_700_000_000, 1_700_000_600] as [number, number],
 		});
-		await expect(signing(URL_, { method: "POST", headers: {}, body: BODY })).rejects.toMatchObject({
-			reason: "signature_lifetime",
-		});
+		await expect(signing(URL_, { method: "POST", headers: {}, body: BODY })).rejects.toBeRefused("signature_lifetime");
 		expect(calls).toHaveLength(0);
 	});
 
-	it("each signature carries a fresh 64-byte nonce", async () => {
+	test("each signature carries a fresh 64-byte nonce", async ({ agent }) => {
 		const { send, calls } = capturingSend();
-		const signing = createSigningTransport(send, await agentSigner());
+		const signing = createSigningTransport(send, agent.signing);
 		await signing(URL_, { method: "POST", headers: {}, body: BODY });
 		const input = (calls[0] as Captured).init.headers?.["signature-input"] ?? "";
-		const nonce = /;nonce="([^"]*)"/.exec(input)?.[1] ?? "";
+		const nonce = nonceOf(input) ?? "";
 		expect(nonce).toHaveLength(86);
 		expect(b64urlToBytes(nonce)).toHaveLength(64);
 	});
 });
 
 describe("createSigningTransport append path", () => {
-	it("appendOnly on a FRESH request still produces a valid sig1", async () => {
+	test("appendOnly on a FRESH request still produces a valid sig1", async ({ agent }) => {
 		const { send, calls } = capturingSend();
-		const signing = createSigningTransport(send, { ...(await agentSigner()), appendOnly: true });
+		const signing = createSigningTransport(send, { ...agent.signing, appendOnly: true });
 
 		const sigInput = (await postOnce(signing, calls, URL_))["signature-input"] ?? "";
 		expect(sigInput).toContain("sig1=");
 		expect(sigInput).not.toContain("sig2=");
 	});
 
-	it("a request already carrying a Signature gets a second signature (sig2), never a replacement", async () => {
+	test("a request already carrying a Signature gets a second signature (sig2), never a replacement", async ({
+		agent,
+	}) => {
 		// Prior-detection branch (Go sign(): appendOnly || req has Signature) — even
 		// WITHOUT appendOnly, an incoming Signature selects the append path.
-		const upstream = await agentSigner();
+		const upstream = agent.signing;
 		const sig1 = await signRequest(upstream.privKey, {
 			method: "POST",
 			url: URL_,
@@ -99,7 +100,7 @@ describe("createSigningTransport append path", () => {
 
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, {
-			...(await agentSigner()),
+			...agent.signing,
 			signatureAgent: "https://broker.example.com",
 		}); // no appendOnly
 
@@ -119,17 +120,16 @@ describe("createSigningTransport append path", () => {
 		expect(h["signature-input"]).toContain("sig2=");
 		expect(h.signature).toContain("sig1=");
 		expect(h.signature).toContain("sig2=");
-		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${AGENT.directory}", sig2="https://broker.example.com"`);
+		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${agent.directoryUrl}", sig2="https://broker.example.com"`);
 		// Without coverPrevious the second signature covers only its own request and member.
 		expect(h["signature-input"]?.split("sig2=")[1]).not.toContain('"signature";key=');
 	});
 });
 
 describe("createSigningTransport coverPrevious", () => {
-	it("coverPrevious: an appended signature covers the earlier one completely", async () => {
-		const agent = await agentSigner();
+	test("coverPrevious: an appended signature covers the earlier one completely", async ({ agent }) => {
 		const first = capturingSend();
-		await createSigningTransport(first.send, agent)(URL_, {
+		await createSigningTransport(first.send, agent.signing)(URL_, {
 			method: "POST",
 			headers: {},
 			body: BODY,
@@ -138,7 +138,7 @@ describe("createSigningTransport coverPrevious", () => {
 
 		const { send, calls } = capturingSend();
 		const forwarder = createSigningTransport(send, {
-			...(await agentSigner()),
+			...agent.signing,
 			signatureAgent: "https://relay.example.com",
 			appendOnly: true,
 			coverPrevious: true,
@@ -153,10 +153,10 @@ describe("createSigningTransport coverPrevious", () => {
 });
 
 describe("createSigningTransport signatureAgent directory", () => {
-	it("signatureAgent: the directory becomes the signature's own covered member", async () => {
+	test("signatureAgent: the directory becomes the signature's own covered member", async ({ agent }) => {
 		const dir = "https://broker.example.com";
 		const { send, calls } = capturingSend();
-		const signing = createSigningTransport(send, { ...(await agentSigner()), signatureAgent: dir });
+		const signing = createSigningTransport(send, { ...agent.signing, signatureAgent: dir });
 
 		const h = await postOnce(signing, calls, URL_);
 		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${dir}"`);
@@ -164,9 +164,9 @@ describe("createSigningTransport signatureAgent directory", () => {
 		expect(h["signature-input"]).toContain('tag="web-bot-auth"');
 	});
 
-	it("signatureAgent: an incoming Signature-Agent with no signature is replaced, not kept", async () => {
+	test("signatureAgent: an incoming Signature-Agent with no signature is replaced, not kept", async ({ agent }) => {
 		const { send, calls } = capturingSend();
-		const signing = createSigningTransport(send, await agentSigner());
+		const signing = createSigningTransport(send, agent.signing);
 
 		await signing(URL_, {
 			method: "POST",
@@ -175,12 +175,14 @@ describe("createSigningTransport signatureAgent directory", () => {
 		});
 
 		const h = (calls[0] as Captured).init.headers ?? {};
-		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${AGENT.directory}"`);
+		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${agent.directoryUrl}"`);
 		expect(Object.keys(h).filter((k) => k.toLowerCase() === "signature-agent")).toHaveLength(1);
 	});
 
-	it("refuses to sign without a directory, or with one that is not an https origin, and sends nothing", async () => {
-		const { privKey, keyid } = await agentSigner();
+	test("refuses to sign without a directory, or with one that is not an https origin, and sends nothing", async ({
+		agent,
+	}) => {
+		const { privKey, keyid } = agent.signing;
 		for (const signatureAgent of [undefined, "http://agent.example.com", "https://agent.example.com/keys"]) {
 			const { send, calls } = capturingSend();
 			const signing = createSigningTransport(send, {
@@ -199,8 +201,10 @@ describe("createSigningTransport signatureAgent directory", () => {
 });
 
 describe("createSigningTransport signerSource", () => {
-	it("signerSource: signs as the source's identity, distinct signatures for identical requests in one second", async () => {
-		const { privKey, keyid } = await agentSigner();
+	test("signerSource: signs as the source's identity, distinct signatures for identical requests in one second", async ({
+		agent,
+	}) => {
+		const { privKey, keyid } = agent.signing;
 		const source: SignerSource = (req) => ({
 			privKey,
 			keyid,
@@ -224,7 +228,7 @@ describe("createSigningTransport signerSource", () => {
 		expect(a?.signature).not.toBe(b?.signature);
 	});
 
-	it("signerSource: an error or no signer sends nothing", async () => {
+	test("signerSource: an error or no signer sends nothing", async () => {
 		const sources: SignerSource[] = [
 			() => {
 				throw new Error("no identity for this caller");
@@ -241,10 +245,10 @@ describe("createSigningTransport signerSource", () => {
 });
 
 describe("createSigningTransport sign predicate", () => {
-	it("predicate returning FALSE: request passes through UNSIGNED (not an error)", async () => {
+	test("predicate returning FALSE: request passes through UNSIGNED (not an error)", async ({ agent }) => {
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, {
-			...(await agentSigner()),
+			...agent.signing,
 			predicate: () => false,
 		});
 
@@ -254,10 +258,10 @@ describe("createSigningTransport sign predicate", () => {
 		expect(bytesEqual((calls[0] as Captured).init.body, BODY)).toBe(true);
 	});
 
-	it("predicate returning TRUE: signs even a non-/fora path", async () => {
+	test("predicate returning TRUE: signs even a non-/fora path", async ({ agent }) => {
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, {
-			...(await agentSigner()),
+			...agent.signing,
 			predicate: () => true,
 		});
 
@@ -267,18 +271,18 @@ describe("createSigningTransport sign predicate", () => {
 });
 
 describe("createSigningTransport defaults", () => {
-	it("default (only the identity): signs any bodied request", async () => {
+	test("default (only the identity): signs any bodied request", async ({ agent }) => {
 		const { send, calls } = capturingSend();
-		const signing = createSigningTransport(send, await agentSigner());
+		const signing = createSigningTransport(send, agent.signing);
 
 		const h = await postOnce(signing, calls, URL_);
 		expect(h["signature-input"]).toBeDefined();
 		expect(h["content-digest"]).toBeDefined();
 	});
 
-	it("no-body request: passes through UNSIGNED (nothing to bind Content-Digest to)", async () => {
+	test("no-body request: passes through UNSIGNED (nothing to bind Content-Digest to)", async ({ agent }) => {
 		const { send, calls } = capturingSend();
-		const signing = createSigningTransport(send, await agentSigner());
+		const signing = createSigningTransport(send, agent.signing);
 
 		await signing(URL_, {
 			method: "GET",

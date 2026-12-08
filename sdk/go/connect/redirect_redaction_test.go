@@ -21,3 +21,13 @@ func TestARefusedRedirectNeverNamesItsTarget(t *testing.T) {
 	}}
 	onEachRPCFace(t, redirect, assertRedirectRedacted)
 }
+
+// TestTheOfferDerivedLegNeverNamesARedirectsTarget covers the leg whose host
+// another party chose.
+func TestTheOfferDerivedLegNeverNamesARedirectsTarget(t *testing.T) {
+	err := reportUsageToAnswering(t, refusal{
+		status: http.StatusFound, contentType: "text/plain",
+		lines: []fieldLine{{"Location", redirectTarget}},
+	}.answer())
+	assertRedirectRedacted(t, err)
+}

@@ -327,6 +327,15 @@ def wba01_param(value: object, corpus: str, row: str, face: str) -> Any:
     return pytest.param(value, id=row, marks=wba01_marks(corpus, row, face))
 
 
+def wba01_rows(
+    rows: Sequence[Mapping[str, Any]], corpus: str, face: str, *, section: str = ""
+) -> list[Any]:
+    """:func:`wba01_param` of each of ``rows``, named by its ``name`` under ``section/`` when
+    the corpus keeps its rows in sections."""
+    prefix = f"{section}/" if section else ""
+    return [wba01_param(row, corpus, f"{prefix}{row['name']}", face) for row in rows]
+
+
 def wba01_cases(
     registered: str, rows: Sequence[Mapping[str, Any]], corpus: str, face: str
 ) -> list[Any]:

@@ -18,12 +18,13 @@ tool's report:
   (`sdk/python/uv.lock#package.ruff`): the package, the packages only the gate's
   tools bring, and the entries that record the project's pin of it (lockfiles.py);
 - the reader of the gate's format, a tool file of every gate, as
-  `scripts/gates/formats.py#FORMAT`, `scripts/gates/golangci_formats.py#FORMAT` for
-  a Go lint or format gate's, or `scripts/gates/api_formats.py#FORMAT` for an API
-  gate's: the code of that module that reading the format runs, without comments
-  and docstrings, so a comment or another format's reader is not a change to it.
-  A reader's part in golangci_formats.py or api_formats.py holds only that module's
-  code: what it uses from formats.py is the ratchet's own code there.
+  `scripts/gates/golangci_formats.py#FORMAT` (or the python, ts or scan module the registry
+  formats.py lists), or `scripts/gates/api_formats.py#FORMAT` for an API gate's: the code
+  that reading the format runs, without comments and docstrings, so a comment or another
+  format's reader is not a change to it. That code takes in what the module uses of the
+  finding model in format_model.py, `measure` among it, so an edit to those is an edit to
+  the tool. An API reader's part holds only api_formats.py's code: `measure` and `Format`,
+  which it uses, are the ratchet's own code there.
 
 `tool_edits` tells a change's edits to the tool from its other edits. The rest of a
 file named only in part, outside its parts, is not the tool: the rest of a manifest
@@ -45,8 +46,10 @@ import shlex
 import tomllib
 from collections import defaultdict
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+import formats
 import lockfiles
 
 if TYPE_CHECKING:
@@ -57,16 +60,11 @@ BASELINE_PATH = re.compile(r"scripts/gates/baselines/[\w.-]+\.json")
 # The helper a gate script runs its tool through.
 RUNNER_PATH = re.compile(r"scripts/gates/[\w.-]+\.sh")
 # The modules that read the tools' output into findings, each with the table of its
-# readers by format: formats.py for the gates' tools, golangci_formats.py for
-# golangci-lint, api_formats.py for the API gates.
-FORMATS_FILE = "scripts/gates/formats.py"
-GOLANGCI_FORMATS_FILE = "scripts/gates/golangci_formats.py"
+# readers by format: the modules the registry (formats.py) lists for the gates' tools, and
+# api_formats.py for the API gates. The finding model they share is in format_model.py.
 API_FORMATS_FILE = "scripts/gates/api_formats.py"
-READER_TABLES = {
-    FORMATS_FILE: "FORMATS",
-    GOLANGCI_FORMATS_FILE: "GOLANGCI_FORMATS",
-    API_FORMATS_FILE: "API_FORMATS",
-}
+MODEL_FILE = "scripts/gates/format_model.py"
+READER_TABLES = {**formats.READER_TABLES, API_FORMATS_FILE: "API_FORMATS"}
 TOOL_FILE = "--tool-file"
 # A shell comment: a `#` at the start of a line or after a blank, to the line's end.
 COMMENT = re.compile(r"(?m)(?:^|(?<=[ \t]))#.*$")
@@ -163,8 +161,13 @@ def tool_edits(
     """
     named = _specs_by_path(specs)
     edited: list[str] = []
-    others = [p for p in changed if p not in named and not BASELINE_PATH.fullmatch(p)]
-    for path in sorted(changed.intersection(named)):
+    readers = named.keys() & formats.READER_TABLES.keys()
+    # The finding model is read with each reader module: an edit to it is read there.
+    model = {MODEL_FILE} if readers else set()
+    others = [
+        p for p in changed if p not in named and p not in model and not BASELINE_PATH.fullmatch(p)
+    ]
+    for path in sorted((changed | (readers if MODEL_FILE in changed else set())) & named.keys()):
         parts = named[path]
         try:
             (was, was_rest), (held, rest) = _held(path, parts, before), _held(path, parts, now)
@@ -236,17 +239,23 @@ def _held(
         if named:
             raise ValueError(f"{path} does not exist")
         return {"": None}, None
-    held, rest = _split(path, text, named) if named else ({}, None)
+    held: dict[str, str | None] = {}
+    rest: str | None = None
+    if named:
+        held, rest = _split(path, text, named, read)
     if "" in parts:
         return {**held, "": text}, None
     return held, rest
 
 
-def _split(path: str, text: str, parts: list[str]) -> tuple[dict[str, str | None], str]:
+def _split(
+    path: str, text: str, parts: list[str], read: Callable[[str], str | None]
+) -> tuple[dict[str, str | None], str]:
     """Return what each of `parts` holds in the file `path`, whose text is `text`, and the
-    rest of the file."""
+    rest of the file. `read` returns another file's text, as `_held`'s does."""
     if path in READER_TABLES:
-        return _readers(text, parts, READER_TABLES[path])
+        model = read(MODEL_FILE) if path in formats.READER_TABLES else None
+        return _readers(text, parts, READER_TABLES[path], model)
     if lockfiles.is_lockfile(path):
         found, rest = lockfiles.split(path, text, parts)
         held = {part: None if value is None else _canonical(value) for part, value in found.items()}
@@ -319,20 +328,29 @@ def _without(data: object, steps: list[str]) -> object:
     return items
 
 
-def _readers(text: str, fmts: list[str], table: str) -> tuple[dict[str, str | None], str]:
+def _readers(
+    text: str, fmts: list[str], table: str, model: str | None = None
+) -> tuple[dict[str, str | None], str]:
     """Return the code that reading each format of `fmts` runs, in the module source
     `text` whose readers are the table `table`, and the rest of the module.
 
     A format's reader is its entry in the table, the module's `measure` if it has one
-    (formats.py's reads every format's messages), and each top-level definition and
-    import they use, transitively, written out without comments and docstrings; None if
-    the table has no entry for the format. The rest is every other top-level statement,
-    the table without the readers' entries, also without comments and docstrings: a
-    comment changes no tool's report outside its own file, and an edited formats.py
-    keeps the exact entries of its own findings.
+    (the finding model's reads every format's messages), and each top-level definition
+    and import they use, transitively, written out without comments and docstrings; None
+    if the table has no entry for the format. The rest is every other top-level
+    statement, the table without the readers' entries, also without comments and
+    docstrings: a comment changes no tool's report outside its own file, and an edited
+    module keeps the exact entries of its own findings.
+
+    `model` is the source of the finding model (format_model.py), which a reader module
+    imports from: its definitions are read as the module's own, so the code of the model
+    that a reader uses is part of the reader and the rest of the model is part of the
+    rest. An API reader module has none.
     """
     try:
         tree = ast.parse(text)
+        if model is not None:
+            tree.body = [*ast.parse(model).body, *(n for n in tree.body if not _from_model(n))]
     except SyntaxError as exc:
         raise ValueError(f"it is not Python: {exc}") from exc
     defs = _definitions(tree)
@@ -352,6 +370,12 @@ def _readers(text: str, fmts: list[str], table: str) -> tuple[dict[str, str | No
         if node not in taken and not _is_text(node)
     ]
     return held, "\n".join(rest)
+
+
+def _from_model(node: ast.stmt) -> bool:
+    """Say whether `node` imports from the finding model, whose code a reader module is
+    read together with."""
+    return isinstance(node, ast.ImportFrom) and node.module == Path(MODEL_FILE).stem
 
 
 def _definitions(tree: ast.Module) -> dict[str, ast.stmt]:

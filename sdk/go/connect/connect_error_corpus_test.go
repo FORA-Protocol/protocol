@@ -17,7 +17,6 @@ package connect_test
 import (
 	"context"
 	"encoding/json"
-	"net/http/httptest"
 	"reflect"
 	"testing"
 
@@ -27,6 +26,7 @@ import (
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -59,46 +59,57 @@ func TestConnectErrorCorpusReplay(t *testing.T) {
 			// this column exists for: its envelope has a `message` of its own and the
 			// client must still report none.
 			callErr := clientFailureServing(t, v)
-			if got := callErr.PeerMessage; got != v.PeerMessage {
-				t.Errorf("peer message = %q, want %q", got, v.PeerMessage)
-			}
-			// The Connect code of the peer's answer, as its own field — every row,
-			// the derived ones included, because the code rides on the envelope and
-			// not on the detail.
-			if got := callErr.Code.String(); got != v.Code {
-				t.Errorf("code = %q, want %q", got, v.Code)
-			}
-			// The status of the answer rides beside the code, every row, as the Python
-			// and TypeScript replays assert it.
-			if callErr.Status != v.HTTPStatus {
-				t.Errorf("status = %d, want %d", callErr.Status, v.HTTPStatus)
-			}
+			assertAnswer(t, v, callErr)
 			assertStrictRead(t, v, callErr)
-			if !ok {
-				return
-			}
-			if got := detail.GetDomain(); got != v.Expect.Domain {
-				t.Errorf("domain = %q, want %q", got, v.Expect.Domain)
-			}
-			if got := detail.GetMessage(); got != v.Expect.Message {
-				t.Errorf("message = %q, want %q", got, v.Expect.Message)
-			}
-			for k, want := range v.Expect.Metadata {
-				if got := detail.GetMetadata()[k]; got != want {
-					t.Errorf("metadata[%q] = %q, want %q", k, got, want)
-				}
-			}
-			field, enum := reasonProjection(detail)
-			if field != v.Expect.ReasonFrom || enum != v.Expect.ReasonEnum {
-				t.Errorf("reason = (%q, %q), want (%q, %q)",
-					field, enum, v.Expect.ReasonFrom, v.Expect.ReasonEnum)
-			}
-			// The whole detail, not only the projection: a nested member lost on the way
-			// (field_errors, a metadata entry) fails here.
-			if got := protoJSONOf(detail); !reflect.DeepEqual(got, v.Expect.Detail) {
-				t.Errorf("detail = %v, want %v", got, v.Expect.Detail)
+			if ok {
+				assertDetail(t, v, detail)
 			}
 		})
+	}
+}
+
+// assertAnswer checks what the client's own failure holds of the peer's answer.
+func assertAnswer(t *testing.T, v connectErrorVector, callErr *foraconnect.CallError) {
+	t.Helper()
+	if got := callErr.PeerMessage; got != v.PeerMessage {
+		t.Errorf("peer message = %q, want %q", got, v.PeerMessage)
+	}
+	// The Connect code of the peer's answer, as its own field — every row,
+	// the derived ones included, because the code rides on the envelope and
+	// not on the detail.
+	if got := callErr.Code.String(); got != v.Code {
+		t.Errorf("code = %q, want %q", got, v.Code)
+	}
+	// The status of the answer rides beside the code, every row, as the Python
+	// and TypeScript replays assert it.
+	if callErr.Status != v.HTTPStatus {
+		t.Errorf("status = %d, want %d", callErr.Status, v.HTTPStatus)
+	}
+}
+
+// assertDetail checks the typed detail of a row that carries one.
+func assertDetail(t *testing.T, v connectErrorVector, detail *forav1.ErrorDetail) {
+	t.Helper()
+	if got := detail.GetDomain(); got != v.Expect.Domain {
+		t.Errorf("domain = %q, want %q", got, v.Expect.Domain)
+	}
+	if got := detail.GetMessage(); got != v.Expect.Message {
+		t.Errorf("message = %q, want %q", got, v.Expect.Message)
+	}
+	for k, want := range v.Expect.Metadata {
+		if got := detail.GetMetadata()[k]; got != want {
+			t.Errorf("metadata[%q] = %q, want %q", k, got, want)
+		}
+	}
+	field, enum := reasonProjection(detail)
+	if field != v.Expect.ReasonFrom || enum != v.Expect.ReasonEnum {
+		t.Errorf("reason = (%q, %q), want (%q, %q)",
+			field, enum, v.Expect.ReasonFrom, v.Expect.ReasonEnum)
+	}
+	// The whole detail, not only the projection: a nested member lost on the way
+	// (field_errors, a metadata entry) fails here.
+	if got := protoJSONOf(detail); !reflect.DeepEqual(got, v.Expect.Detail) {
+		t.Errorf("detail = %v, want %v", got, v.Expect.Detail)
 	}
 }
 
@@ -113,7 +124,7 @@ func reasonProjection(detail *forav1.ErrorDetail) (string, string) {
 
 // servingEnvelope is a server that answers every request with the vector's recorded
 // envelope verbatim, at its recorded status. It is closed when the test ends.
-func servingEnvelope(t *testing.T, v connectErrorVector) *httptest.Server {
+func servingEnvelope(t *testing.T, v connectErrorVector) *harness.Peer {
 	t.Helper()
 	body, err := json.Marshal(v.Envelope)
 	if err != nil {
@@ -130,7 +141,7 @@ func callServing(t *testing.T, v connectErrorVector) error {
 
 	// The JSON codec is pinned: the corpus records a JSON envelope, and a client left on
 	// the default binary codec would ask for application/proto and never reach it.
-	client := forav1connect.NewExchangeServiceClient(srv.Client(), srv.URL,
+	client := forav1connect.NewExchangeServiceClient(harness.OwnClient(t, srv.Target), srv.URL,
 		connectrpc.WithProtoJSON())
 	_, err := client.ExecuteTransaction(context.Background(),
 		connectrpc.NewRequest(&forav1.TransactionRequest{}))
@@ -138,7 +149,7 @@ func callServing(t *testing.T, v connectErrorVector) error {
 }
 
 // assertStrictRead replays the row through a client with strict decoding on. A row the
-// corpus marks strict_malformed is refused as CallMalformed, keeping the row's Connect
+// corpus marks malformed_when_strict is refused as CallMalformed, keeping the row's Connect
 // code and reporting no detail; any other row reads exactly as the lenient client read
 // it, kind, code and detail alike.
 func assertStrictRead(t *testing.T, v connectErrorVector, lenient *foraconnect.CallError) {
@@ -151,7 +162,7 @@ func assertStrictRead(t *testing.T, v connectErrorVector, lenient *foraconnect.C
 		t.Errorf("strict: status = %d, want %d", strict.Status, v.HTTPStatus)
 	}
 	detail, hasDetail := foraconnect.ErrorDetailFrom(strict)
-	if v.StrictMalformed {
+	if v.MalformedWhenStrict {
 		if strict.Kind != foraconnect.CallMalformed {
 			t.Errorf("strict: kind = %v, want malformed (%v)", strict.Kind, strict)
 		}
@@ -187,5 +198,5 @@ func clientFailureServing(t *testing.T, v connectErrorVector, opts ...foraconnec
 	t.Helper()
 	srv := servingEnvelope(t, v)
 
-	return callErrorFrom(t, discoverError(context.Background(), srv.URL, opts...))
+	return callErrorFrom(t, discoverError(context.Background(), srv, opts...))
 }

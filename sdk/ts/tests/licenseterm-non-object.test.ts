@@ -20,9 +20,11 @@
 // verdict, refused, with at least one violation.
 //
 // Mirrors sdk/python/tests/test_licenseterm_non_object.py.
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
+import type { Obj } from "../src/licenseterm.ts";
 import { RULE_RESTRICTION_CANONICAL_DISJOINT, validateLicenseTerm, validateResourceEntry } from "../src/licenseterm.ts";
+import { expect, test } from "./harness/test.ts";
+import { viewAs } from "./harness/view.ts";
 
 describe("validateResourceEntry on a value that is not an object", () => {
 	for (const [label, value] of [
@@ -31,16 +33,15 @@ describe("validateResourceEntry on a value that is not an object", () => {
 		["a number", 5],
 		["an array", []],
 	] as const) {
-		it(`refuses ${label} with a verdict rather than throwing`, () => {
-			// biome-ignore lint/suspicious/noExplicitAny: the point is the untyped caller
-			const verdict = validateResourceEntry(value as any);
+		test(`refuses ${label} with a verdict rather than throwing`, () => {
+			const verdict = validateResourceEntry(viewAs<Obj>(value));
 			expect(verdict.ok).toBe(false);
 			expect(verdict.violations.length).toBeGreaterThan(0);
 			expect(verdict.warnings).toEqual([]);
 		});
 	}
 
-	it("still reports a real entry as valid, so the guard has not swallowed the walk", () => {
+	test("still reports a real entry as valid, so the guard has not swallowed the walk", () => {
 		const verdict = validateResourceEntry({ domain: "e.co", path: "/a" });
 		expect(verdict.ok).toBe(true);
 	});
@@ -60,22 +61,23 @@ describe("canonical disjointness on ill-typed restriction tokens", () => {
 		restrictions: [{ kind: "RESTRICTION_KIND_FUNCTION", permitted, prohibited }],
 	});
 
-	it("does not read two ill-typed elements as a collision on the empty token", () => {
-		// biome-ignore lint/suspicious/noExplicitAny: the point is the untyped caller
-		const verdict = validateLicenseTerm(term(["ai-train", 5], ["search", null]) as any);
+	test("does not read two ill-typed elements as a collision on the empty token", () => {
+		const verdict = validateLicenseTerm(
+			viewAs<Parameters<typeof validateLicenseTerm>[0]>(term(["ai-train", 5], ["search", null])),
+		);
 		expect(verdict.violation).toBeNull();
 	});
 
-	it("still refuses a token genuinely named on both sides", () => {
-		// biome-ignore lint/suspicious/noExplicitAny: the point is the untyped caller
-		const verdict = validateLicenseTerm(term(["scrape", 5], ["crawl", null]) as any);
+	test("still refuses a token genuinely named on both sides", () => {
+		const verdict = validateLicenseTerm(
+			viewAs<Parameters<typeof validateLicenseTerm>[0]>(term(["scrape", 5], ["crawl", null])),
+		);
 		expect(verdict.violation?.rule).toBe(RULE_RESTRICTION_CANONICAL_DISJOINT);
 		expect(verdict.violation?.token).toBe("crawl");
 	});
 
-	it("keeps the empty token colliding, which is what the Go oracle answers", () => {
-		// biome-ignore lint/suspicious/noExplicitAny: the point is the untyped caller
-		const verdict = validateLicenseTerm(term([""], [""]) as any);
+	test("keeps the empty token colliding, which is what the Go oracle answers", () => {
+		const verdict = validateLicenseTerm(viewAs<Parameters<typeof validateLicenseTerm>[0]>(term([""], [""])));
 		expect(verdict.violation?.rule).toBe(RULE_RESTRICTION_CANONICAL_DISJOINT);
 		expect(verdict.violation?.token).toBe("");
 	});

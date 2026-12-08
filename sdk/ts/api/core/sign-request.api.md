@@ -11,7 +11,7 @@ export function acceptSignature(entitlement: boolean): string;
 export function appendSignature(privKey: CryptoKey, prev: PriorSignatures, opts: SignRequestOptions): Promise<SignedRequest>;
 
 // @public
-export function buildSignatureBase(covered: readonly CoveredComponent[], valueOf: (c: CoveredComponent) => string, rawInner: string): string;
+export function buildSignatureBase(covered: readonly CoveredComponent[], componentValue: (c: CoveredComponent) => string, rawInner: string): string;
 
 // @public
 export function checkHttpsOrigin(s: string): void;
@@ -115,7 +115,7 @@ export interface SignRequestOptions {
 }
 
 // @public
-export class WebBotAuthError extends Error {
+export class WebBotAuthError extends RefusalError {
     constructor(reason: WebBotAuthErrorReason, message: string);
     // (undocumented)
     readonly reason: WebBotAuthErrorReason;

@@ -12,7 +12,7 @@
 # renamed, and across a change of the gate's tool alone: the scanner and the comment
 # readers it runs (lexers.py, gocomments, ts-comments.mjs, and the pins of typescript
 # and @astrojs/compiler),
-# each passed with --tool-file below, or the reader in formats.py.
+# each passed with --tool-file below, or its format's reader (see formats.py).
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."

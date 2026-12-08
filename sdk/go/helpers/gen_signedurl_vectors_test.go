@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -40,10 +41,10 @@ func buildSignedURLVectors(t *testing.T) []signedURLVector {
 		staleNow = int64(1_700_000_400) // after expiry
 	)
 	exSeed := fixedSeed(0x11)
-	exPriv, exPub := vectorio.KeyFromSeed(exSeed)
+	exPriv, exPub := harness.KeyFromSeedBytes(exSeed).Pair()
 
 	// An agent key, so one vector is agent-bound (agent_id present).
-	_, agentPub := vectorio.KeyFromSeed(fixedSeed(0x22))
+	_, agentPub := harness.KeyFromSeedBytes(fixedSeed(0x22)).Pair()
 	agentTP, err := Thumbprint(agentPub)
 	if err != nil {
 		t.Fatal(err)

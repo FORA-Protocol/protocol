@@ -6,266 +6,266 @@
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"domain\":\"exchange.example\",\"endpoint\":\"https://exchange.example/rpc\"}",
-      "verdict": "ok"
+      "outcome": "accepted"
     },
     {
       "label": "manifest-media-type-parameter",
       "document": "manifest",
       "content_type": "application/json; charset=utf-8",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"domain\":\"exchange.example\",\"endpoint\":\"https://exchange.example/rpc\"}",
-      "verdict": "ok"
+      "outcome": "accepted"
     },
     {
       "label": "manifest-media-type-case",
       "document": "manifest",
       "content_type": "Application/JSON",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"domain\":\"exchange.example\",\"endpoint\":\"https://exchange.example/rpc\"}",
-      "verdict": "ok"
+      "outcome": "accepted"
     },
     {
       "label": "manifest-media-type-text",
       "document": "manifest",
       "content_type": "text/plain",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"domain\":\"exchange.example\",\"endpoint\":\"https://exchange.example/rpc\"}",
-      "verdict": "media_type"
+      "outcome": "refused:media_type_refused"
     },
     {
       "label": "manifest-media-type-absent",
       "document": "manifest",
       "content_type": "",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"domain\":\"exchange.example\",\"endpoint\":\"https://exchange.example/rpc\"}",
-      "verdict": "media_type"
+      "outcome": "refused:media_type_refused"
     },
     {
       "label": "manifest-media-type-jwk-set",
       "document": "manifest",
       "content_type": "application/jwk-set+json",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"domain\":\"exchange.example\",\"endpoint\":\"https://exchange.example/rpc\"}",
-      "verdict": "media_type"
+      "outcome": "refused:media_type_refused"
     },
     {
       "label": "manifest-not-json",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"1.0\",",
-      "verdict": "undecodable"
+      "outcome": "refused:document_unavailable"
     },
     {
       "label": "manifest-trailing-data",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"domain\":\"exchange.example\",\"endpoint\":\"https://exchange.example/rpc\"} {}",
-      "verdict": "undecodable"
+      "outcome": "refused:document_unavailable"
     },
     {
       "label": "manifest-null-member",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"endpoint\":null}",
-      "verdict": "ok"
+      "outcome": "accepted"
     },
     {
       "label": "manifest-null-inside-struct",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"ext\":{\"vendor\":null}}",
-      "verdict": "ok"
+      "outcome": "accepted"
     },
     {
       "label": "manifest-minor-version",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"1.7\",\"role\":\"ROLE_EXCHANGE\"}",
-      "verdict": "ok"
+      "outcome": "accepted"
     },
     {
       "label": "manifest-version-absent",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"role\":\"ROLE_EXCHANGE\"}",
-      "verdict": "version"
+      "outcome": "refused:unsupported_manifest_version"
     },
     {
       "label": "manifest-version-major",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"2.0\",\"role\":\"ROLE_EXCHANGE\"}",
-      "verdict": "version"
+      "outcome": "refused:unsupported_manifest_version"
     },
     {
       "label": "manifest-version-not-string",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":1.0,\"role\":\"ROLE_EXCHANGE\"}",
-      "verdict": "version"
+      "outcome": "refused:unsupported_manifest_version"
     },
     {
       "label": "manifest-version-before-strict",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"2.0\",\"role\":\"ROLE_EXCHANGE\",\"endpoints\":[]}",
-      "verdict": "version"
+      "outcome": "refused:unsupported_manifest_version"
     },
     {
       "label": "manifest-not-object",
       "document": "manifest",
       "content_type": "application/json",
       "body": "[]",
-      "verdict": "version"
+      "outcome": "refused:unsupported_manifest_version"
     },
     {
       "label": "manifest-unknown-member",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"endpoints\":[\"https://exchange.example/rpc\"]}",
-      "verdict": "strict"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "manifest-lower-camel-member",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"termsUri\":\"https://exchange.example/terms\"}",
-      "verdict": "strict"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "manifest-cross-field-rule",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"terms_digest\":\"sha256:0000000000000000000000000000000000000000000000000000000000000000\"}",
-      "verdict": "strict"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "manifest-int32-as-string",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"max_intermediary_hops\":\"3\"}",
-      "verdict": "strict"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "manifest-unknown-enum-name",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_NOTARY\"}",
-      "verdict": "strict"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "manifest-role-absent",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"1.0\"}",
-      "verdict": "strict"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "manifest-unknown-member-nested",
       "document": "manifest",
       "content_type": "application/json",
       "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_PUBLISHER\",\"exchanges\":[{\"domain\":\"exchange.example\",\"relationship\":\"PROVIDER_RELATIONSHIP_DIRECT\",\"weight\":1}]}",
-      "verdict": "strict"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "wba-ok",
       "document": "wba_directory",
       "content_type": "application/jwk-set+json",
       "body": "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"x\":\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\",\"not_before\":\"2026-05-01T00:00:00Z\",\"not_after\":\"2027-05-01T00:00:00Z\"}],\"revocation_url\":\"https://agent.example/.well-known/fora-key-revocations.json\"}",
-      "verdict": "media_type"
+      "outcome": "refused:media_type_refused"
     },
     {
       "label": "wba-empty",
       "document": "wba_directory",
       "content_type": "application/jwk-set+json",
       "body": "{}",
-      "verdict": "media_type"
+      "outcome": "refused:media_type_refused"
     },
     {
       "label": "wba-media-type-json",
       "document": "wba_directory",
       "content_type": "application/json",
       "body": "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"x\":\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\",\"not_before\":\"2026-05-01T00:00:00Z\",\"not_after\":\"2027-05-01T00:00:00Z\"}]}",
-      "verdict": "media_type"
+      "outcome": "refused:media_type_refused"
     },
     {
       "label": "wba-media-type-wba-draft",
       "document": "wba_directory",
       "content_type": "application/http-message-signatures-directory+json",
       "body": "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"x\":\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\",\"not_before\":\"2026-05-01T00:00:00Z\",\"not_after\":\"2027-05-01T00:00:00Z\"}]}",
-      "verdict": "ok"
+      "outcome": "accepted"
     },
     {
       "label": "wba-key-with-kid",
       "document": "wba_directory",
       "content_type": "application/http-message-signatures-directory+json",
       "body": "{\"keys\":[{\"kid\":\"k1\",\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\"}]}",
-      "verdict": "strict"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "wba-keys-not-array",
       "document": "wba_directory",
       "content_type": "application/http-message-signatures-directory+json",
       "body": "{\"keys\":{}}",
-      "verdict": "strict"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "wba-lower-camel-member",
       "document": "wba_directory",
       "content_type": "application/http-message-signatures-directory+json",
       "body": "{\"revocationUrl\":\"https://agent.example/revoked.json\"}",
-      "verdict": "strict"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "wba-not-json",
       "document": "wba_directory",
       "content_type": "application/http-message-signatures-directory+json",
       "body": "keys",
-      "verdict": "undecodable"
+      "outcome": "refused:document_unavailable"
     },
     {
       "label": "revocation-ok",
       "document": "revocation_list",
       "content_type": "application/json",
       "body": "{\"as_of\":\"2026-05-01T12:00:00Z\",\"revoked\":[\"NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs\"]}",
-      "verdict": "ok"
+      "outcome": "accepted"
     },
     {
       "label": "revocation-any-media-type",
       "document": "revocation_list",
       "content_type": "text/plain",
       "body": "{\"as_of\":\"2026-05-01T12:00:00Z\",\"revoked\":[]}",
-      "verdict": "ok"
+      "outcome": "accepted"
     },
     {
       "label": "revocation-media-type-absent",
       "document": "revocation_list",
       "content_type": "",
       "body": "{\"revoked\":[]}",
-      "verdict": "ok"
+      "outcome": "accepted"
     },
     {
       "label": "revocation-unknown-member",
       "document": "revocation_list",
       "content_type": "application/json",
       "body": "{\"as_of\":\"2026-05-01T12:00:00Z\",\"revoked\":[],\"next\":\"https://agent.example/revoked-2.json\"}",
-      "verdict": "strict"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "revocation-as-of-not-rfc3339",
       "document": "revocation_list",
       "content_type": "application/json",
       "body": "{\"as_of\":\"yesterday\",\"revoked\":[]}",
-      "verdict": "strict"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "revocation-revoked-not-strings",
       "document": "revocation_list",
       "content_type": "application/json",
       "body": "{\"revoked\":[1]}",
-      "verdict": "strict"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "revocation-not-json",
       "document": "revocation_list",
       "content_type": "application/json",
       "body": "revoked: []",
-      "verdict": "undecodable"
+      "outcome": "refused:document_unavailable"
     }
   ]
 }

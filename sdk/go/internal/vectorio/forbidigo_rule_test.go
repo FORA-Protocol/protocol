@@ -18,8 +18,9 @@ import (
 
 // The forbidigo rule in .golangci.yml refuses, in the Go SDK's tests and in every Go file
 // of vectorio, the identifiers through which a test could read a switch (ADR-002 rule
-// 7). Its entries hold only a pattern, so forbidigo names the pattern that matched in
-// every report.
+// 7) and the primitives a test takes from the harness instead (ADR-005). Its entries
+// hold a pattern, and a msg only where it names the harness concept to take, so forbidigo
+// names the pattern that matched in every report, or the identifier the msg starts with.
 // testdata/forbidigo-plants.json plants a module and lists the reads forbidigo reports on
 // it; what scripts/gates/test_forbidigo_rule.py checks with the pinned tool is stated in
 // its docstring. These tests read the rule with a YAML library and hold it to the
@@ -48,6 +49,10 @@ type plantsFile struct {
 	Files     map[string]string `json:"files"`
 	Findings  []plantRead       `json:"findings"`
 	Negatives []plantRead       `json:"negatives"`
+	// Exempt are the reads in the harness package's own tests, which the rule leaves out.
+	Exempt []plantRead `json:"exempt"`
+	// Depguard are the imports of the harness by production code that depguard reports.
+	Depguard []plantRead `json:"depguard"`
 }
 
 // plantRead is one read in the planted module and the pattern forbidigo names for it.
@@ -60,26 +65,38 @@ type plantRead struct {
 }
 
 var (
-	errKeys     = errors.New("want exactly the key pattern")
-	errShape    = errors.New(`want the pattern ^pkg\.Name$ or ^pkg\..+$`)
+	errKeys     = errors.New("want the key pattern, and the key msg at most")
+	errShape    = errors.New(`want the pattern ^pkg\.Name$, ^pkg\.Type\.Method$ or ^pkg\..+$`)
+	errMsg      = errors.New("want a msg that starts with the identifier the pattern names, then a colon")
 	errRepeat   = errors.New("want each pattern in one entry only")
 	entryShapes = []*regexp.Regexp{
 		regexp.MustCompile(`^\^[a-z][a-z0-9]*\\\.[A-Z][A-Za-z0-9]*\$$`),
+		regexp.MustCompile(`^\^[a-z][a-z0-9]*\\\.[A-Z][A-Za-z0-9]*\\\.[A-Z][A-Za-z0-9]*\$$`),
 		regexp.MustCompile(`^\^[a-z][a-z0-9]*\\\.\.\+\$$`),
 	}
 )
 
-// entryPattern returns a forbid entry's pattern. An entry holds only a pattern, which
-// names one identifier, ^pkg\.Name$, or every identifier of a package, ^pkg\..+$.
-// forbidigo matches the package's name, so pkg is a name, not an import path.
+// entryPattern returns a forbid entry's pattern. An entry holds a pattern, which names
+// one identifier, ^pkg\.Name$, one method, ^pkg\.Type\.Method$, or every identifier of a
+// package, ^pkg\..+$, and may hold a msg. forbidigo matches the package's name, so pkg is
+// a name, not an import path. A msg starts with the identifier its pattern names and a
+// colon, so that a report which carries the msg and not the pattern still names it.
 func entryPattern(entry map[string]string) (string, error) {
-	if keys := slices.Sorted(maps.Keys(entry)); !slices.Equal(keys, []string{"pattern"}) {
+	keys := slices.Sorted(maps.Keys(entry))
+	if !slices.Equal(keys, []string{"pattern"}) && !slices.Equal(keys, []string{"msg", "pattern"}) {
 		return "", fmt.Errorf("forbid entry has the keys %v: %w", keys, errKeys)
 	}
-	if !slices.ContainsFunc(entryShapes, func(re *regexp.Regexp) bool { return re.MatchString(entry["pattern"]) }) {
-		return "", fmt.Errorf("forbid pattern %s: %w", entry["pattern"], errShape)
+	pattern := entry["pattern"]
+	if !slices.ContainsFunc(entryShapes, func(re *regexp.Regexp) bool { return re.MatchString(pattern) }) {
+		return "", fmt.Errorf("forbid pattern %s: %w", pattern, errShape)
 	}
-	return entry["pattern"], nil
+	if msg, ok := entry["msg"]; ok {
+		ident := strings.NewReplacer(`\.`, ".", "^", "", "$", "").Replace(pattern)
+		if !strings.HasPrefix(msg, ident+": ") {
+			return "", fmt.Errorf("forbid msg %q for %s: %w", msg, pattern, errMsg)
+		}
+	}
+	return pattern, nil
 }
 
 // entryPatterns returns the patterns of the forbid entries, refusing an entry of another
@@ -101,7 +118,8 @@ func entryPatterns(forbid []map[string]string) ([]string, error) {
 	return out, errors.Join(errs...)
 }
 
-func forbidPatterns(t *testing.T) []string {
+// forbidEntries returns the forbid entries of .golangci.yml.
+func forbidEntries(t *testing.T) []map[string]string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".golangci.yml"))
 	if err != nil {
@@ -115,7 +133,12 @@ func forbidPatterns(t *testing.T) []string {
 	if len(forbid) == 0 {
 		t.Fatal(".golangci.yml has no forbidigo forbid entry")
 	}
-	out, err := entryPatterns(forbid)
+	return forbid
+}
+
+func forbidPatterns(t *testing.T) []string {
+	t.Helper()
+	out, err := entryPatterns(forbidEntries(t))
 	if err != nil {
 		t.Error(err)
 	}
@@ -150,9 +173,26 @@ func TestTheFindingsNameExactlyTheForbidEntries(t *testing.T) {
 			t.Errorf("a planted finding names %s, which is no forbid entry", p)
 		}
 	}
-	for _, n := range plants.Negatives {
+	for _, n := range slices.Concat(plants.Negatives, plants.Exempt) {
 		if !slices.Contains(entries, n.Pattern) {
 			t.Errorf("the negative in %s names %s, which is no forbid entry", n.Path, n.Pattern)
+		}
+	}
+}
+
+// TestEveryHarnessPrimitiveHasAnExemptRead holds the harness exemption to a plant for
+// each primitive: an entry that names the concept to take (it has a msg) is one the
+// harness package's own tests use, so a planted read of it in the harness's tests is
+// reported once the exemption is removed.
+func TestEveryHarnessPrimitiveHasAnExemptRead(t *testing.T) {
+	plants := loadPlants(t)
+	exempt := map[string]bool{}
+	for _, e := range plants.Exempt {
+		exempt[e.Pattern] = true
+	}
+	for _, entry := range forbidEntries(t) {
+		if _, ok := entry["msg"]; ok && !exempt[entry["pattern"]] {
+			t.Errorf("no planted read in the harness's tests is matched by the forbid entry %s", entry["pattern"])
 		}
 	}
 }
@@ -164,11 +204,12 @@ func TestEveryPlantedGoFileHoldsAFindingOrANegative(t *testing.T) {
 			continue
 		}
 		in := func(r plantRead) bool { return r.Path == path }
-		if !slices.ContainsFunc(plants.Findings, in) && !slices.ContainsFunc(plants.Negatives, in) {
-			t.Errorf("%s holds neither a finding nor a negative", path)
+		if !slices.ContainsFunc(slices.Concat(plants.Findings, plants.Negatives, plants.Exempt, plants.Depguard), in) &&
+			!strings.HasSuffix(path, "ok_test.go") && !strings.HasSuffix(path, "harness.go") {
+			t.Errorf("%s holds no finding, negative, exempt read or depguard import", path)
 		}
 	}
-	for _, r := range slices.Concat(plants.Findings, plants.Negatives) {
+	for _, r := range slices.Concat(plants.Findings, plants.Negatives, plants.Exempt, plants.Depguard) {
 		if _, ok := plants.Files[r.Path]; !ok {
 			t.Errorf("a read names %s, which the fixture does not plant", r.Path)
 		}
@@ -182,7 +223,7 @@ func TestNoPlantedReadIsReportedTwice(t *testing.T) {
 		line, column int
 	}
 	seen := map[read]string{}
-	for _, r := range slices.Concat(plants.Findings, plants.Negatives) {
+	for _, r := range slices.Concat(plants.Findings, plants.Negatives, plants.Exempt) {
 		at := read{r.Path, r.Line, r.Column}
 		switch p, ok := seen[at]; {
 		case ok && p == r.Pattern:
@@ -205,13 +246,26 @@ func TestAForbidEntryOfAnotherShapeIsRefused(t *testing.T) {
 		{map[string]string{"pattern": `^os\.Get.*$`}, errShape},
 		{map[string]string{"pattern": `os\.Getenv`}, errShape},
 		{map[string]string{"pattern": `^math/rand\.Intn$`}, errShape},
-		{map[string]string{"pattern": `^os\.Getenv$`, "msg": "m"}, errKeys},
+		{map[string]string{"pattern": `^os\.Getenv$`, "msg": "m"}, errMsg},
+		{map[string]string{"pattern": `^os\.Getenv$`, "msg": "net.Listen: take a peer"}, errMsg},
 		{map[string]string{"pattern": `^os\.Getenv$`, "pkg": "^os$"}, errKeys},
 		{map[string]string{"pkg": "^syscall$"}, errKeys},
 		{map[string]string{"Pattern": `^os\.Getenv$`}, errKeys},
 	} {
 		if p, err := entryPattern(c.entry); !errors.Is(err, c.want) {
 			t.Errorf("entryPattern(%v) = %q, %v; want the error %v", c.entry, p, err, c.want)
+		}
+	}
+}
+
+func TestAForbidEntryWithAMsgThatNamesItsIdentifierIsAccepted(t *testing.T) {
+	for _, entry := range []map[string]string{
+		{"pattern": `^httptest\.NewServer$`, "msg": "httptest.NewServer: take a peer"},
+		{"pattern": `^testing\.T\.Setenv$`, "msg": "testing.T.Setenv: set no environment"},
+		{"pattern": `^os\.Getenv$`},
+	} {
+		if p, err := entryPattern(entry); err != nil {
+			t.Errorf("entryPattern(%v) = %q, %v; want no error", entry, p, err)
 		}
 	}
 }

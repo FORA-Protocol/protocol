@@ -121,7 +121,7 @@ import type { z } from "zod";
 export const tp: Promise<string> = thumbprint(new Uint8Array(32));
 export const client: Client = createClient("https://exchange.example");
 export const registered: boolean = isRegistered("fetches");
-export const resolver = createWellKnownEndpointResolver({ fetch, ttlMs: 1000, scheme: "https" });
+export const resolver = createWellKnownEndpointResolver({ fetch, ttlMs: 1000 });
 
 // ---- type probes: inference must be real, not `any`, for generated AND cross-field schemas
 type IsAny<T> = 0 extends 1 & T ? true : false;

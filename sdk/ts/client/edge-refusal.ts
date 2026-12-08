@@ -4,10 +4,10 @@
 // one for it. The delivery fetch (content.ts) calls it for an answer outside 2xx that is not
 // a redirect.
 
+import { concat } from "../src/concat.ts";
 import { retrievalAuthFailureDetail } from "../src/errordetail.ts";
 import { MAX_BODY_DEPTH, rawNestingDepth } from "../src/jsondepth.ts";
 import { ForaCallError } from "./errors.ts";
-import { concat } from "./send.ts";
 
 /** How much of a refusal body is read before the edge's reason is parsed out of it. The
  * payload is a small JSON object; anything past this is not a refusal that can be

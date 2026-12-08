@@ -15,12 +15,14 @@ version: "2"
 # scripts/gates/gate-file-length.sh, the one file-length check for every
 # language, so revive's file-length rule is not enabled here.
 #
-# depguard is not enabled. The SDK's import boundaries are held by its guard
-# tests (sdk/go/helpers/io_leaf_guard_test.go and the connect-free guards of
-# helpers and core). forbidigo refuses, in the Go SDK's tests and in every Go
-# file of sdk/go/internal/vectorio, the identifiers its forbid entries name,
-# through which a test can read a switch (ADR-002 rule 7: nothing a test reads
-# chooses between comparing and writing). The comment on those entries names the
+# The SDK's import boundaries are held by its guard tests
+# (sdk/go/helpers/io_leaf_guard_test.go and the connect-free guards of helpers and
+# core); depguard keeps the test harness out of production code (ADR-005). forbidigo
+# refuses, in the Go SDK's tests and in every Go file of sdk/go/internal/vectorio, the
+# identifiers its forbid entries name: the ones through which a test can read a switch
+# (ADR-002 rule 7: nothing a test reads chooses between comparing and writing) and the
+# primitives a test must take from sdk/go/internal/harness instead (ADR-005: a peer, a
+# client, a key, a clock, an environment). The comment on those entries names the
 # tests that hold each one to a planted read. With analyze-types it resolves an
 # identifier to its package, so a renamed import or a function value is refused
 # too. A switch read in other files, or of another shape, is left to review.
@@ -46,10 +48,6 @@ run:
   # A cache-cold run compiles the whole dependency graph before a linter starts.
   timeout: 15m
   tests: true
-  # A test file behind the build tag peernet is linted like any other: the tag is
-  # given here, so the linters build it.
-  build-tags:
-    - peernet
 
 severity:
   default: error
@@ -90,6 +88,7 @@ linters:
 
     # Repository rules
     - forbidigo
+    - depguard
   settings:
     forbidigo:
       analyze-types: true
@@ -97,9 +96,11 @@ linters:
       exclude-godoc-examples: false
       # A test read of any of these could choose between comparing and writing
       # (ADR-002 rule 7), so none may appear in the files the exclusion rule below
-      # scopes the linter to. Each entry holds only its pattern, ^pkg\.Name$ for one
-      # identifier or ^pkg\..+$ for a whole package, and no two entries match one
-      # read; with no msg, forbidigo names the pattern that matched in every report.
+      # scopes the linter to. Each entry holds its pattern, ^pkg\.Name$ for one
+      # identifier, ^pkg\.Type\.Method$ for a method or ^pkg\..+$ for a whole package, and
+      # a msg only where it names the harness concept to take instead (ADR-005); no two
+      # entries match one read, and forbidigo names the pattern that matched in every
+      # report.
       # sdk/go/internal/vectorio/forbidigo_rule_test.go and
       # scripts/gates/test_forbidigo_rule.py hold every entry to a planted read the
       # pinned golangci-lint reports (testdata/forbidigo-plants.json there).
@@ -113,6 +114,59 @@ linters:
         - pattern: '^flag\..+$'
         - pattern: '^testing\.Short$'
         - pattern: '^testing\.Verbose$'
+        # The primitives of ADR-005: a test takes the concept from the harness
+        # (sdk/go/internal/harness) instead, and the message names it. The harness
+        # package's own tests are outside the rule (see the exclusions below).
+        - pattern: '^httptest\.NewServer$'
+          msg: "httptest.NewServer: take a peer, harness.NewPeer(t), and serve it with peer.Answer, peer.Route or harness.Serving"
+        - pattern: '^httptest\.NewTLSServer$'
+          msg: "httptest.NewTLSServer: take a peer, harness.NewPeer(t), and serve it with peer.Answer, peer.Route or harness.Serving"
+        - pattern: '^httptest\.NewUnstartedServer$'
+          msg: "httptest.NewUnstartedServer: take a peer, harness.NewPeer(t), and serve it with peer.Answer, peer.Route or harness.Serving"
+        - pattern: '^http\.Server$'
+          msg: "http.Server: take a peer, harness.NewPeer(t), and serve it with peer.Answer, peer.Route or harness.Serving"
+        - pattern: '^httptest\.Server$'
+          msg: "httptest.Server: take a peer, harness.NewPeer(t), and serve it with peer.Answer, peer.Route or harness.Serving"
+        - pattern: '^net\.Listen$'
+          msg: "net.Listen: take a peer, harness.NewPeer(t); a reserved address is harness.NewBlocked(t)"
+        - pattern: '^net\.ListenTCP$'
+          msg: "net.ListenTCP: take a peer, harness.NewPeer(t); a reserved address is harness.NewBlocked(t)"
+        - pattern: '^net\.ListenConfig$'
+          msg: "net.ListenConfig: take a peer, harness.NewPeer(t); a reserved address is harness.NewBlocked(t)"
+        - pattern: '^tls\.Listen$'
+          msg: "tls.Listen: take a peer, harness.NewPeer(t), which serves the run's leaf"
+        - pattern: '^tls\.NewListener$'
+          msg: "tls.NewListener: take a peer, harness.NewPeer(t), which serves the run's leaf"
+        - pattern: '^http\.Client$'
+          msg: "http.Client: take the SDK's client with the peer's trust, stack.NewClient(t, peer), or harness.OwnClient(t, peer.Target) to test the option to supply your own"
+        - pattern: '^http\.Transport$'
+          msg: "http.Transport: take the SDK's client with the peer's trust, stack.NewClient(t, peer), or harness.OwnClient(t, peer.Target) to test the option to supply your own"
+        - pattern: '^http\.DefaultClient$'
+          msg: "http.DefaultClient: take the SDK's client with the peer's trust, stack.NewClient(t, peer), or harness.OwnClient(t, peer.Target) to test the option to supply your own"
+        - pattern: '^http\.DefaultTransport$'
+          msg: "http.DefaultTransport: take the SDK's client with the peer's trust, stack.NewClient(t, peer), or harness.OwnClient(t, peer.Target) to test the option to supply your own"
+        - pattern: '^http\.RoundTripper$'
+          msg: "http.RoundTripper: take a peer that answers, harness.NewPeer(t) with peer.Answer, instead of a transport that answers in place of one"
+        - pattern: '^http\.Response$'
+          msg: "http.Response: take a peer that answers, harness.NewPeer(t) with peer.Answer, and pass what a helper needs, not the response"
+        - pattern: '^ed25519\.GenerateKey$'
+          msg: "ed25519.GenerateKey: take keys, harness.Key(t, name), or harness.KeyFromSeed(t, hex) for a corpus row that pins one"
+        - pattern: '^ed25519\.NewKeyFromSeed$'
+          msg: "ed25519.NewKeyFromSeed: take keys, harness.Key(t, name), or harness.KeyFromSeed(t, hex) for a corpus row that pins one"
+        - pattern: '^ecdsa\.GenerateKey$'
+          msg: "ecdsa.GenerateKey: take keys, harness.Key(t, name), or harness.KeyFromSeed(t, hex) for a corpus row that pins one"
+        - pattern: '^rsa\.GenerateKey$'
+          msg: "rsa.GenerateKey: take keys, harness.Key(t, name), or harness.KeyFromSeed(t, hex) for a corpus row that pins one"
+        - pattern: '^testing\.T\.Setenv$'
+          msg: "testing.T.Setenv: a test sets no environment; trust is the SDK's parameter and the peer suite sets the proxy variables"
+        - pattern: '^testing\.TB\.Setenv$'
+          msg: "testing.TB.Setenv: a test sets no environment; trust is the SDK's parameter and the peer suite sets the proxy variables"
+        - pattern: '^os\.Setenv$'
+          msg: "os.Setenv: a test sets no environment; trust is the SDK's parameter and the peer suite sets the proxy variables"
+        - pattern: '^time\.Now$'
+          msg: "time.Now: take a clock, harness.NewClock(t), or harness.Wall() for the test of a nil clock's default"
+        - pattern: '^time\.Sleep$'
+          msg: "time.Sleep: wait for the event the test needs, a channel or a harness fixture, not for a duration; a clock is harness.NewClock(t)"
     cyclop:
       max-complexity: 10
     funlen:
@@ -130,6 +184,29 @@ linters:
       under: 20
     nestif:
       min-complexity: 5
+    depguard:
+      rules:
+        harness-in-tests-only:
+          # Every file but a test file and the harness itself.
+          files:
+            - $all
+            - '!$test'
+            - '!**/sdk/go/internal/harness/**'
+          deny:
+            - pkg: github.com/FORA-Protocol/protocol/sdk/go/internal/harness
+              desc: the harness is test support; production code never imports it
+        core-builds-no-trust:
+          # sdk/go/core sets no TLS or trust of its own: a signing transport sends through
+          # the base it is given, or the shared pooled transport; TLS, trust and dialers
+          # belong to the I/O tier (AGENTS.md, SDK code).
+          files:
+            - '**/sdk/go/core/**'
+            - '!$test'
+          deny:
+            - pkg: crypto/tls
+              desc: sdk/go/core sets no TLS of its own; TLS and dialers belong to the I/O tier
+            - pkg: github.com/FORA-Protocol/protocol/sdk/go/internal/trust
+              desc: sdk/go/core sets no trust of its own; the trust transport belongs to the I/O tier
     gosec:
       excludes:
         - G104 # handled by errcheck
@@ -165,6 +242,12 @@ linters:
       # forbidigo (see the header) applies where the emitters and the test code
       # they share live: the Go SDK's tests and every Go file of vectorio.
       - path-except: '^sdk/go/(.+_test\.go|internal/vectorio/[^/]+\.go)$'
+        linters:
+          - forbidigo
+      # The harness is where the primitives the rule refuses are used, once: its own
+      # tests build servers, clients and keys to show that the fixtures built from
+      # them hold.
+      - path: '^sdk/go/internal/harness/'
         linters:
           - forbidigo
 

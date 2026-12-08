@@ -32,8 +32,8 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
-	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -48,7 +48,10 @@ type documentCheckVector struct {
 	Document    string `json:"document"`
 	ContentType string `json:"content_type"`
 	Body        string `json:"body"`
-	Verdict     string `json:"verdict"`
+	// Outcome is "accepted", or "refused:" and the reason token the reader reports:
+	// media_type_refused, document_unavailable (a body that does not decode),
+	// unsupported_manifest_version or strict_violation.
+	Outcome string `json:"outcome"`
 }
 
 type documentCheckCorpus struct {
@@ -60,8 +63,9 @@ type licenseDigestVector struct {
 	Label     string `json:"label"`
 	Body      string `json:"body"`
 	URIDigest string `json:"uri_digest"`
-	Verdict   string `json:"verdict"`
-	Digest    string `json:"digest"`
+	// Outcome is "accepted", or "refused:digest_mismatch".
+	Outcome string `json:"outcome"`
+	Digest  string `json:"digest"`
 }
 
 type licenseDigestCorpus struct {
@@ -70,10 +74,19 @@ type licenseDigestCorpus struct {
 }
 
 const (
-	manifestOK = `{"ver":"1.0","role":"ROLE_EXCHANGE","domain":"exchange.example","endpoint":"https://exchange.example/rpc"}`
-	jwkOK      = `{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo","not_before":"2026-05-01T00:00:00Z","not_after":"2027-05-01T00:00:00Z"}`
-	jwksType   = "application/jwk-set+json"
-	jsonType   = "application/json"
+	manifestOK = `{"ver":"1.0","role":"ROLE_EXCHANGE","domain":"exchange.example",` +
+		`"endpoint":"https://exchange.example/rpc"}`
+	jwkOK = `{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA",` +
+		`"x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo","not_before":"2026-05-01T00:00:00Z",` +
+		`"not_after":"2027-05-01T00:00:00Z"}`
+	// manifestCrossFieldBody is a manifest whose fields are individually valid and whose
+	// combination is not.
+	manifestCrossFieldBody = `{"ver":"1.0","role":"ROLE_EXCHANGE",` +
+		`"terms_digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}`
+	wbaOKBody = `{"keys":[` + jwkOK + `],` +
+		`"revocation_url":"https://agent.example/.well-known/fora-key-revocations.json"}`
+	jwksType = "application/jwk-set+json"
+	jsonType = "application/json"
 	// An AuthorizedExchange with every member its field rules require, and weight, a
 	// member it does not define.
 	exchangeWithWeight = `{"domain":"exchange.example","relationship":"PROVIDER_RELATIONSHIP_DIRECT","weight":1}`
@@ -82,6 +95,17 @@ const (
 // documentCheckInputs are the documents the corpus pins. Each is chosen to separate
 // one decision the readers make; the comment names it where the label does not.
 func documentCheckInputs() []documentCheckVector {
+	return slices.Concat(
+		manifestMediaInputs(),
+		manifestVersionInputs(),
+		manifestStrictInputs(),
+		wbaDirectoryInputs(),
+		revocationListInputs(),
+	)
+}
+
+// manifestMediaInputs are the manifest under each media type and body shape.
+func manifestMediaInputs() []documentCheckVector {
 	return []documentCheckVector{
 		{Label: "manifest-ok", Document: "manifest", ContentType: jsonType, Body: manifestOK},
 		{
@@ -108,6 +132,12 @@ func documentCheckInputs() []documentCheckVector {
 			ContentType: jsonType,
 			Body:        `{"ver":"1.0","role":"ROLE_EXCHANGE","ext":{"vendor":null}}`,
 		},
+	}
+}
+
+// manifestVersionInputs are the manifest's ver, which decides what the other members mean.
+func manifestVersionInputs() []documentCheckVector {
+	return []documentCheckVector{
 		{
 			Label:       "manifest-minor-version",
 			Document:    "manifest",
@@ -141,6 +171,12 @@ func documentCheckInputs() []documentCheckVector {
 			ContentType: jsonType,
 			Body:        `{"ver":"2.0","role":"ROLE_EXCHANGE","endpoints":[]}`,
 		},
+	}
+}
+
+// manifestStrictInputs are the manifest against the strict contract.
+func manifestStrictInputs() []documentCheckVector {
+	return []documentCheckVector{
 		{Label: "manifest-not-object", Document: "manifest", ContentType: jsonType, Body: `[]`},
 		{
 			Label:       "manifest-unknown-member",
@@ -158,7 +194,7 @@ func documentCheckInputs() []documentCheckVector {
 			Label:       "manifest-cross-field-rule",
 			Document:    "manifest",
 			ContentType: jsonType,
-			Body:        `{"ver":"1.0","role":"ROLE_EXCHANGE","terms_digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}`,
+			Body:        manifestCrossFieldBody,
 		},
 		{
 			Label:       "manifest-int32-as-string",
@@ -182,7 +218,12 @@ func documentCheckInputs() []documentCheckVector {
 			ContentType: jsonType,
 			Body:        `{"ver":"1.0","role":"ROLE_PUBLISHER","exchanges":[` + exchangeWithWeight + `]}`,
 		},
+	}
+}
 
+// wbaDirectoryInputs are the key directory.
+func wbaDirectoryInputs() []documentCheckVector {
+	return []documentCheckVector{
 		// wba-ok, wba-empty and wba-media-type-json are served under a type other than the
 		// one the protocol names for the directory, and their bodies pass every other check,
 		// so the media type is their one fault.
@@ -190,7 +231,7 @@ func documentCheckInputs() []documentCheckVector {
 			Label:       "wba-ok",
 			Document:    "wba_directory",
 			ContentType: jwksType,
-			Body:        `{"keys":[` + jwkOK + `],"revocation_url":"https://agent.example/.well-known/fora-key-revocations.json"}`,
+			Body:        wbaOKBody,
 		},
 		{Label: "wba-empty", Document: "wba_directory", ContentType: jwksType, Body: `{}`},
 		{
@@ -224,7 +265,12 @@ func documentCheckInputs() []documentCheckVector {
 			Body:        `{"revocationUrl":"https://agent.example/revoked.json"}`,
 		},
 		{Label: "wba-not-json", Document: "wba_directory", ContentType: WBADirectoryMediaType, Body: `keys`},
+	}
+}
 
+// revocationListInputs are the revocation list.
+func revocationListInputs() []documentCheckVector {
+	return []documentCheckVector{
 		{
 			Label:       "revocation-ok",
 			Document:    "revocation_list",
@@ -271,22 +317,14 @@ func documentCheckKind(name string) (docKind, proto.Message) {
 	}
 }
 
-// documentVerdict is the corpus's name for what acceptDocument answered.
-func documentVerdict(err error) string {
-	switch {
-	case err == nil:
-		return "ok"
-	case errors.Is(err, ErrMediaTypeRefused):
-		return "media_type"
-	case errors.Is(err, ErrDirectoryUnavailable):
-		return "undecodable"
-	case errors.Is(err, helpers.ErrManifestVersionRefused):
-		return "version"
-	case errors.Is(err, helpers.ErrStrictViolation):
-		return "strict"
-	default:
-		return "unclassified: " + err.Error()
+// documentOutcome is the corpus's outcome for what acceptDocument answered: "accepted", or
+// "refused:" and the reason token its refusal carries. A refusal with no token fails the
+// emitter rather than reading as an acceptance.
+func documentOutcome(err error) string {
+	if err != nil && helpers.RefusalReason(err) == "" {
+		panic("document-check: a refusal without a reason token: " + err.Error())
 	}
+	return vectorio.Outcome(helpers.RefusalReason(err))
 }
 
 func buildDocumentCheckCorpus() documentCheckCorpus {
@@ -300,10 +338,11 @@ func buildDocumentCheckCorpus() documentCheckCorpus {
 			mediaType: mediaTypeEssence(v.ContentType),
 		}
 		_, err := acceptDocument(kind, f, msg)
-		v.Verdict = documentVerdict(err)
+		v.Outcome = documentOutcome(err)
 	}
 	return documentCheckCorpus{
-		Note:    "The verdict each document reader reaches for the bytes and the Content-Type a party served, produced by the sdk/go acceptDocument oracle; py/ts replay and must match every vector",
+		Note: "The verdict each document reader reaches for the bytes and the Content-Type a party served, produced by " +
+			"the sdk/go acceptDocument oracle; py/ts replay and must match every vector",
 		Vectors: vectors,
 	}
 }
@@ -333,17 +372,14 @@ func buildLicenseDigestCorpus() licenseDigestCorpus {
 			v.URIDigest,
 			fetchedDocument{url: "https://publisher.example/terms", body: []byte(v.Body)},
 		)
-		switch {
-		case err == nil:
-			v.Verdict, v.Digest = "ok", doc.Digest
-		case errors.Is(err, ErrDigestMismatch):
-			v.Verdict = "mismatch"
-		default:
-			v.Verdict = "unclassified: " + err.Error()
+		v.Outcome = documentOutcome(err)
+		if err == nil {
+			v.Digest = doc.Digest
 		}
 	}
 	return licenseDigestCorpus{
-		Note:    "Whether the bytes at License.uri match License.uri_digest, produced by the sdk/go verifyLicenseDigest oracle; py/ts replay and must match every vector",
+		Note: "Whether the bytes at License.uri match License.uri_digest, produced by the sdk/go verifyLicenseDigest " +
+			"oracle; py/ts replay and must match every vector",
 		Vectors: vectors,
 	}
 }

@@ -224,7 +224,7 @@ mean writing the Ed25519 verifier as an EdgeWorker, which the platform's 4 ms bu
 - No execution time limit (billed per request + compute duration). Complex verification logic is fine.
 - Full WASM runtime means you can compile the same Rust/Go verification logic that runs in the Exchange.
 
-**With the TypeScript SDK**: Fastly's JavaScript runtime has no WebCrypto Ed25519 and no `AbortController`. Pass `verifyEd25519` to the SDK's verifiers and directory readers; its document reads need no `AbortController`, and still end at their 30-second deadline.
+**With the TypeScript SDK**: Fastly's JavaScript runtime has no WebCrypto Ed25519 and no `AbortController`. The SDK's verifiers and directory readers need nothing from you for the first: they use `crypto.subtle` where the runtime supports Ed25519 and otherwise the verifier bundled with the package, which they select once per process with no option. Its document reads need no `AbortController`, and still end at their 30-second deadline.
 
 **Recommended approach**: Single Compute service.
 

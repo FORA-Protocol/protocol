@@ -26,6 +26,7 @@ package helpers
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,7 +38,9 @@ import (
 type bareDomainVector struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
-	Valid bool   `json:"valid"`
+	Bare  bool   `json:"bare"`
+	// Outcome is always "accepted": IsBareDomain answers a predicate and refuses nothing.
+	Outcome string `json:"outcome"`
 }
 
 // audienceVector is one CheckAudience case: the recipient's own identity, the
@@ -47,11 +50,25 @@ type bareDomainVector struct {
 // than in the request — because a port that collapsed the two would otherwise
 // pass on the token alone.
 type audienceVector struct {
-	Name          string   `json:"name"`
-	Self          string   `json:"self"`
-	Claimed       []string `json:"claimed"`
-	Verdict       string   `json:"expected_verdict"`
-	IdentityError bool     `json:"identity_error"`
+	Name    string   `json:"name"`
+	Self    string   `json:"self"`
+	Claimed []string `json:"claimed"`
+	// Outcome states both halves of the answer: "accepted", or "refused:" and the verdict a
+	// request fault earns (empty, malformed, mismatch), or invalid_identity when the call
+	// reports a fault in the recipient's own configuration.
+	Outcome string `json:"outcome"`
+}
+
+// audienceOutcome is the corpus outcome of a CheckAudience answer: the identity fault's
+// reason token, else the verdict, which is its own reason token when it refuses.
+func audienceOutcome(verdict AudienceVerdict, err error) string {
+	if err != nil {
+		return vectorio.Outcome(RefusalReason(err))
+	}
+	if verdict == AudienceAccepted {
+		return vectorio.Accepted
+	}
+	return vectorio.Outcome(verdict.String())
 }
 
 // maxLenDomain is a value exactly MaxBareDomainLen long and otherwise valid, so
@@ -161,9 +178,20 @@ func buildBareDomainVectors(t *testing.T) []bareDomainVector {
 		if got != c.want {
 			t.Fatalf("bare-domain vector %s: oracle verdict=%v, intended=%v for %q", c.name, got, c.want, c.value)
 		}
-		out = append(out, bareDomainVector{Name: c.name, Value: c.value, Valid: got})
+		out = append(out, bareDomainVector{Name: c.name, Value: c.value, Bare: got, Outcome: vectorio.Accepted})
 	}
 	return out
+}
+
+// audienceSelf is the Exchange identity most audience cases are addressed to.
+const audienceSelf = "exchange.example"
+
+type audienceCase struct {
+	name        string
+	self        string
+	claimed     []string
+	want        string
+	wantIDError bool
 }
 
 // buildAudienceVectors enumerates what an addressed request can claim. The
@@ -173,89 +201,13 @@ func buildBareDomainVectors(t *testing.T) []bareDomainVector {
 // every item or only the first.
 func buildAudienceVectors(t *testing.T) []audienceVector {
 	t.Helper()
-	const self = "exchange.example"
-	cases := []struct {
-		name        string
-		self        string
-		claimed     []string
-		want        string
-		wantIDError bool
-	}{
-		// Accepted.
-		{"exact_match", self, []string{self}, "accepted", false},
-		{"case_folded_claim", self, []string{"Exchange.Example"}, "accepted", false},
-		{"case_folded_identity", "Exchange.Example", []string{self}, "accepted", false},
-		{"default_port_on_claim", self, []string{"exchange.example:443"}, "accepted", false},
-		{"default_port_on_identity", "exchange.example:443", []string{self}, "accepted", false},
-		{"default_port_on_both", "exchange.example:443", []string{"exchange.example:443"}, "accepted", false},
-		{"same_non_default_port", "exchange:8081", []string{"exchange:8081"}, "accepted", false},
-		{"many_all_match", self, []string{self, "Exchange.Example", "exchange.example:443"}, "accepted", false},
-		// Case folding CROSSED with a port that is not the folded one. Every other
-		// accepted case folds case on a bare name or folds :443 on a lowercase
-		// name, so an implementation that lowercased only inside its "no port or
-		// :443" branch would pass all of them and answer mismatch here.
-		{"case_folded_on_a_non_default_port", "exchange:8081", []string{"Exchange:8081"}, "accepted", false},
-		{
-			"case_folded_identity_on_a_non_default_port",
-			"Exchange.Example:8443",
-			[]string{"exchange.example:8443"},
-			"accepted",
-			false,
-		},
-
-		// Refused — names somebody else.
-		{"unrelated_host", self, []string{"other.example"}, "mismatch", false},
-		{"subdomain_is_not_this_exchange", self, []string{"eu.exchange.example"}, "mismatch", false},
-		{"parent_is_not_this_exchange", "eu.exchange.example", []string{self}, "mismatch", false},
-		{"label_boundary_not_a_prefix", self, []string{"evil-exchange.example"}, "mismatch", false},
-		{"suffix_without_boundary", "a.example", []string{"xa.example"}, "mismatch", false},
-		{"port_is_part_of_the_identity", "exchange:8081", []string{"exchange"}, "mismatch", false},
-		{"different_non_default_port", "exchange:8081", []string{"exchange:9000"}, "mismatch", false},
-		{"port_80_is_not_folded", self, []string{"exchange.example:80"}, "mismatch", false},
-		{"many_one_mismatch", self, []string{self, "other.example"}, "mismatch", false},
-		{"many_last_mismatch", self, []string{self, self, "other.example"}, "mismatch", false},
-		// The fault on the FIRST value, with a valid one after it, so a check that reads
-		// only the last value fails here. One fault per row, so no order is pinned.
-		{"many_first_mismatch", self, []string{"other.example", self}, "mismatch", false},
-
-		// Refused — claimed nobody.
-		{"no_values", self, nil, "empty", false},
-		{"empty_value", self, []string{""}, "empty", false},
-		{"many_one_empty", self, []string{self, ""}, "empty", false},
-		{"many_first_empty", self, []string{"", self}, "empty", false},
-
-		// Refused — the claim is not a domain.
-		{"claim_carries_a_scheme", self, []string{"https://exchange.example"}, "malformed", false},
-		{"claim_carries_a_path", self, []string{"exchange.example/v1"}, "malformed", false},
-		{"claim_carries_userinfo", self, []string{"agent@exchange.example"}, "malformed", false},
-		{"claim_has_a_root_dot", self, []string{"exchange.example."}, "malformed", false},
-		{"claim_has_a_bad_port", self, []string{"exchange.example:123456"}, "malformed", false},
-		// A padded 443 is refused for its SHAPE. Folding is defined only on a value
-		// of the bare-domain shape, and it turns ":443" into no port at all, so were
-		// the shape rule looser this would have had to be caught as a mismatch
-		// instead — the two rules have to be read together to see that neither lets
-		// it through.
-		{"claim_has_a_padded_port", self, []string{"exchange.example:0443"}, "malformed", false},
-		// A claim that becomes the identity if it is normalized. Normalizing and
-		// comparing are defined only on a value of the bare-domain shape, so both
-		// are refused for their shape and never compared. This is the only place in
-		// this corpus where normalizing a value of the wrong shape is visible as an
-		// ACCEPTANCE rather than as a differently-worded refusal.
-		{"claim_is_a_kelvin_homograph", "market.example", []string{"mar\u212Aet.example"}, "malformed", false},
-		{"claim_is_a_fullwidth_homograph", self, []string{"\uFF25xchange.example"}, "malformed", false},
-		{"many_one_malformed", self, []string{self, "https://other.example"}, "malformed", false},
-		{"many_first_malformed", self, []string{"https://other.example", self}, "malformed", false},
-		// Comparing is defined only on a value of the bare-domain shape, so a claim
-		// without it is malformed whatever host it names, and never a mismatch.
-		{"malformed_claim_naming_another_host", self, []string{"https://other.example"}, "malformed", false},
-
-		// The recipient's own configuration is unusable: no verdict, and a fault
-		// in this deployment rather than in the request.
-		{"identity_empty", "", []string{self}, "no_verdict", true},
-		{"identity_carries_a_scheme", "https://exchange.example", []string{self}, "no_verdict", true},
-		{"identity_carries_a_path", "exchange.example/v1", []string{self}, "no_verdict", true},
-		{"identity_has_a_root_dot", "exchange.example.", []string{self}, "no_verdict", true},
-	}
+	cases := slices.Concat(
+		acceptedAudienceCases(),
+		mismatchAudienceCases(),
+		emptyAudienceCases(),
+		malformedAudienceCases(),
+		unusableIdentityAudienceCases(),
+	)
 	out := make([]audienceVector, 0, len(cases))
 	for _, c := range cases {
 		verdict, err := CheckAudience(c.self, c.claimed...)
@@ -270,14 +222,120 @@ func buildAudienceVectors(t *testing.T) []audienceVector {
 			claimed = []string{}
 		}
 		out = append(out, audienceVector{
-			Name:          c.name,
-			Self:          c.self,
-			Claimed:       claimed,
-			Verdict:       verdict.String(),
-			IdentityError: err != nil,
+			Name:    c.name,
+			Self:    c.self,
+			Claimed: claimed,
+			Outcome: audienceOutcome(verdict, err),
 		})
 	}
 	return out
+}
+
+// acceptedAudienceCases are claims that name the recipient.
+func acceptedAudienceCases() []audienceCase {
+	return []audienceCase{
+		// Accepted.
+		{"exact_match", audienceSelf, []string{audienceSelf}, "accepted", false},
+		{"case_folded_claim", audienceSelf, []string{"Exchange.Example"}, "accepted", false},
+		{"case_folded_identity", "Exchange.Example", []string{audienceSelf}, "accepted", false},
+		{"default_port_on_claim", audienceSelf, []string{"exchange.example:443"}, "accepted", false},
+		{"default_port_on_identity", "exchange.example:443", []string{audienceSelf}, "accepted", false},
+		{"default_port_on_both", "exchange.example:443", []string{"exchange.example:443"}, "accepted", false},
+		{"same_non_default_port", "exchange:8081", []string{"exchange:8081"}, "accepted", false},
+		{
+			"many_all_match",
+			audienceSelf,
+			[]string{audienceSelf, "Exchange.Example", "exchange.example:443"},
+			"accepted",
+			false,
+		},
+		// Case folding CROSSED with a port that is not the folded one. Every other
+		// accepted case folds case on a bare name or folds :443 on a lowercase
+		// name, so an implementation that lowercased only inside its "no port or
+		// :443" branch would pass all of them and answer mismatch here.
+		{"case_folded_on_a_non_default_port", "exchange:8081", []string{"Exchange:8081"}, "accepted", false},
+		{
+			"case_folded_identity_on_a_non_default_port",
+			"Exchange.Example:8443",
+			[]string{"exchange.example:8443"},
+			"accepted",
+			false,
+		},
+	}
+}
+
+// mismatchAudienceCases are refused because they name somebody else.
+func mismatchAudienceCases() []audienceCase {
+	return []audienceCase{
+		// Refused — names somebody else.
+		{"unrelated_host", audienceSelf, []string{"other.example"}, "mismatch", false},
+		{"subdomain_is_not_this_exchange", audienceSelf, []string{"eu.exchange.example"}, "mismatch", false},
+		{"parent_is_not_this_exchange", "eu.exchange.example", []string{audienceSelf}, "mismatch", false},
+		{"label_boundary_not_a_prefix", audienceSelf, []string{"evil-exchange.example"}, "mismatch", false},
+		{"suffix_without_boundary", "a.example", []string{"xa.example"}, "mismatch", false},
+		{"port_is_part_of_the_identity", "exchange:8081", []string{"exchange"}, "mismatch", false},
+		{"different_non_default_port", "exchange:8081", []string{"exchange:9000"}, "mismatch", false},
+		{"port_80_is_not_folded", audienceSelf, []string{"exchange.example:80"}, "mismatch", false},
+		{"many_one_mismatch", audienceSelf, []string{audienceSelf, "other.example"}, "mismatch", false},
+		{"many_last_mismatch", audienceSelf, []string{audienceSelf, audienceSelf, "other.example"}, "mismatch", false},
+		// The fault on the FIRST value, with a valid one after it, so a check that reads
+		// only the last value fails here. One fault per row, so no order is pinned.
+		{"many_first_mismatch", audienceSelf, []string{"other.example", audienceSelf}, "mismatch", false},
+	}
+}
+
+// emptyAudienceCases are claims that name nobody.
+func emptyAudienceCases() []audienceCase {
+	return []audienceCase{
+		// Refused — claimed nobody.
+		{"no_values", audienceSelf, nil, "empty", false},
+		{"empty_value", audienceSelf, []string{""}, "empty", false},
+		{"many_one_empty", audienceSelf, []string{audienceSelf, ""}, "empty", false},
+		{"many_first_empty", audienceSelf, []string{"", audienceSelf}, "empty", false},
+	}
+}
+
+// malformedAudienceCases are claims that are no domain.
+func malformedAudienceCases() []audienceCase {
+	return []audienceCase{
+		// Refused — the claim is not a domain.
+		{"claim_carries_a_scheme", audienceSelf, []string{"https://exchange.example"}, "malformed", false},
+		{"claim_carries_a_path", audienceSelf, []string{"exchange.example/v1"}, "malformed", false},
+		{"claim_carries_userinfo", audienceSelf, []string{"agent@exchange.example"}, "malformed", false},
+		{"claim_has_a_root_dot", audienceSelf, []string{"exchange.example."}, "malformed", false},
+		{"claim_has_a_bad_port", audienceSelf, []string{"exchange.example:123456"}, "malformed", false},
+		// A padded 443 is refused for its SHAPE. Folding is defined only on a value
+		// of the bare-domain shape, and it turns ":443" into no port at all, so were
+		// the shape rule looser this would have had to be caught as a mismatch
+		// instead — the two rules have to be read together to see that neither lets
+		// it through.
+		{"claim_has_a_padded_port", audienceSelf, []string{"exchange.example:0443"}, "malformed", false},
+		// A claim that becomes the identity if it is normalized. Normalizing and
+		// comparing are defined only on a value of the bare-domain shape, so both
+		// are refused for their shape and never compared. This is the only place in
+		// this corpus where normalizing a value of the wrong shape is visible as an
+		// ACCEPTANCE rather than as a differently-worded refusal.
+		{"claim_is_a_kelvin_homograph", "market.example", []string{"mar\u212Aet.example"}, "malformed", false},
+		{"claim_is_a_fullwidth_homograph", audienceSelf, []string{"\uFF25xchange.example"}, "malformed", false},
+		{"many_one_malformed", audienceSelf, []string{audienceSelf, "https://other.example"}, "malformed", false},
+		{"many_first_malformed", audienceSelf, []string{"https://other.example", audienceSelf}, "malformed", false},
+		// Comparing is defined only on a value of the bare-domain shape, so a claim
+		// without it is malformed whatever host it names, and never a mismatch.
+		{"malformed_claim_naming_another_host", audienceSelf, []string{"https://other.example"}, "malformed", false},
+	}
+}
+
+// unusableIdentityAudienceCases are an unusable identity of the recipient: no verdict, a fault
+// in this deployment rather than in the request.
+func unusableIdentityAudienceCases() []audienceCase {
+	return []audienceCase{
+		// The recipient's own configuration is unusable: no verdict, and a fault
+		// in this deployment rather than in the request.
+		{"identity_empty", "", []string{audienceSelf}, "no_verdict", true},
+		{"identity_carries_a_scheme", "https://exchange.example", []string{audienceSelf}, "no_verdict", true},
+		{"identity_carries_a_path", "exchange.example/v1", []string{audienceSelf}, "no_verdict", true},
+		{"identity_has_a_root_dot", "exchange.example.", []string{audienceSelf}, "no_verdict", true},
+	}
 }
 
 // TestGenerateAudienceVectors emits the audience golden corpus (the bare-domain shape and

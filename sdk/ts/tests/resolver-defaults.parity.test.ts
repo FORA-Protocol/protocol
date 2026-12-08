@@ -3,30 +3,34 @@
 //
 // The Go oracle (sdk/go/resolvers/gen_resolver_default_vectors_test.go) emits every row
 // by driving its own face against a real listener, so the outcomes are Go's observed
-// behaviour, not a table written by hand. Each row carries the scheme and host it dials,
-// and the corpus carries the license digest, so this replay keeps no copy of either. It
-// drives the same face through the Node entry against the same harness:
+// behaviour, not a table written by hand. Each row carries the scheme it dials, and the
+// corpus carries the license digest, so this replay keeps no copy of either. It drives the
+// same face through the Node entry, against the harness's two targets:
 //
-//  - a loopback origin (the shared harness's startOrigin, through atOrigin) that counts
-//    the TCP connections it accepts, so a refusal before the dial is observable as zero
-//    connections; a row with an empty host dials it;
-//  - the row's own host for the targets that have no listener.
+//  - the `peer`, on a public address the guard passes, which counts the TCP connections it
+//    accepts, so a refusal before the dial is observable as zero connections. A row that
+//    expects a connection ("reached"), or a refusal of the scheme, runs against it;
+//  - the `blocked` target, a loopback listener the guard refuses, for a row whose outcome
+//    is a refusal of the address. The fixture fails the test if a connection arrives.
+//
+// The rows name their own host when they dial an address the guard refuses ("10.0.0.5:9",
+// "169.254.169.254:9"); no listener is there, and the address check refuses before any dial. The
+// key resolver's default is the plain transport for its configured origin, so its rows are
+// reached.
 //
 // A row's outcome is "accepted" when a connection reached the listener, or
-// refused:<token> with the token of the face's refusal (refusalOutcome), so a face refused for
-// another reason does not pass. The offer-directory fetch answers undefined for every
-// failure, so its refused row is replayed as nothing reached and nothing thrown (ADR-002
-// rule 4). Nothing in
-// the SDK is mocked: the transport under test is the face's own default, except in a
-// control row, which injects the harness's plain loopbackFetch.
+// refused:<token> with the token of the face's refusal (refusalOutcome), so a face refused
+// for another reason does not pass. The offer-directory face is the offer-key cache, which
+// reads the directory itself. Nothing in the SDK is mocked: the transport under test is the face's own
+// default, except in the control row, which injects the transport of `ownClient`, a client
+// a user supplies.
 //
 // The rule the rows pin is that a resolver's default follows its URL's provenance: a
 // fixed, operator-chosen address takes the plain transport, a host another party named
 // takes the guarded one. Changing a row obliges a check of the License.uri SSRF guards
 // in proto/fora/v1/fora.proto and Licensing Terms (/protocol/licensing-terms/), which say
 // what a consumer must apply before it fetches a URL another party named.
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/resolver-default-vectors.json";
 import type { FetchLike } from "../resolvers/fetch.ts";
 import {
@@ -37,8 +41,8 @@ import {
 } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { rejection } from "./harness/client.ts";
-import { refusalOutcome } from "./harness/corpus.ts";
-import { atOrigin, loopbackFetch } from "./harness/origin.ts";
+import { ACCEPTED, expectedOutcome, refusalOutcome, rows } from "./harness/corpus.ts";
+import { expect, test } from "./harness/test.ts";
 import { HOST_FACES } from "./harness/trust-legs.ts";
 
 interface ResolverDefaultVector {
@@ -46,9 +50,9 @@ interface ResolverDefaultVector {
 	face: string;
 	target: string;
 	scheme: string;
-	/** The address dialled; empty for the loopback listener. */
+	/** The address the Go oracle dialled, empty for its loopback listener. This replay dials its own targets. */
 	host: string;
-	/** "default" runs the face's own transport; "plain" injects the harness's plain one. */
+	/** "default" runs the face's own transport; "plain" injects the transport of a client the user supplies. */
 	transport: string;
 	outcome: string;
 }
@@ -56,41 +60,39 @@ interface ResolverDefaultVector {
 const CORPUS = vectorsFile as { license_digest: string; resolver_defaults: ResolverDefaultVector[] };
 const VECTORS = CORPUS.resolver_defaults;
 
-/** The faces that read a URL given whole, called on `base`, which is scheme://host, as a
- * caller injecting nothing. The faces that build their URL from a host are the harness's
- * HOST_FACES; they read over https and are not given the scheme, which is
- * deprecated-option-vectors.json's subject. */
-const URL_FACES: Record<string, (base: string) => Promise<unknown>> = {
-	wellknown_key_resolver: (base) => createWellKnownKeyResolver(`${base}/.well-known/fora.json`).resolve("ex.v1"),
-	revocation_list_reader: (base) => readRevocationList(`${base}/revocation`),
-	license_document_reader: (base) => readLicenseDocument({ uri: `${base}/license`, uri_digest: CORPUS.license_digest }),
-	wba_key_resolver: (base) => createWBAKeyResolver().resolve("ex.v1", base),
+/** The faces that read a URL given whole, called on `base`, which is scheme://host, with the
+ * `fetch` a row injects (undefined for the face's own default transport). The faces that
+ * build their URL from a host are the harness's HOST_FACES; they read over https. */
+const URL_FACES: Record<string, (base: string, fetch: FetchLike | undefined) => Promise<unknown>> = {
+	wellknown_key_resolver: (base, fetch) =>
+		createWellKnownKeyResolver(`${base}/.well-known/fora.json`, fetch === undefined ? {} : { fetch }).resolve("ex.v1"),
+	revocation_list_reader: (base, fetch) =>
+		readRevocationList(`${base}/revocation`, fetch === undefined ? {} : { fetch }),
+	license_document_reader: (base, fetch) =>
+		readLicenseDocument(
+			{ uri: `${base}/license`, uri_digest: CORPUS.license_digest },
+			fetch === undefined ? {} : { fetch },
+		),
+	wba_key_resolver: (base, fetch) => createWBAKeyResolver(fetch === undefined ? {} : { fetch }).resolve("ex.v1", base),
 };
 
 /** Run one face against `scheme://host` as a caller would: with its own default transport,
- * or with `fetch` injected. Only a host face takes an injected transport here. */
+ * or with `fetch` injected. */
 function exercise(face: string, scheme: string, host: string, fetch: FetchLike | undefined): Promise<unknown> {
 	const hostFace = HOST_FACES[face];
 	if (hostFace !== undefined) return hostFace(host, fetch === undefined ? {} : { fetch });
 	const urlFace = URL_FACES[face];
 	if (urlFace === undefined) throw new Error(`unknown face ${face}`);
-	if (fetch !== undefined) throw new Error(`${face} takes no injected transport in this replay`);
-	return urlFace(`${scheme}://${host}`);
+	return urlFace(`${scheme}://${host}`, fetch);
 }
 
-/** The row's face, run on `host`. */
-function exerciseRow(v: ResolverDefaultVector, host: string): Promise<unknown> {
-	return exercise(v.face, v.scheme, host, v.transport === "plain" ? loopbackFetch : undefined);
-}
-
-/** The rejection of the row's face on `host`. */
-function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
-	return rejection(exerciseRow(v, host));
-}
-
-/** The face that answers undefined for every failure, so its refusal cannot be read here
- * (ADR-002 rule 4). */
-const CONTAINS_FAILURES = "offer_directory_fetch";
+/** Whether the row's target is this run's loopback address: a default that refuses the address is
+ * sent to the `blocked` target, which must see no connection. */
+const dialsBlocked = (v: ResolverDefaultVector): boolean =>
+	v.transport === "default" &&
+	v.host === "" &&
+	v.target === "loopback_https" &&
+	v.outcome === "refused:address_refused";
 
 /** The outcome of a row that reached no listener: refused:<token> with the token of the
  * face's refusal, or, when there is none, a description that matches no outcome. */
@@ -98,37 +100,32 @@ function unreachedOutcome(err: unknown): string {
 	return refusalReason(err) === "" ? `not reached, refused with no token: ${String(err)}` : refusalOutcome(err);
 }
 
-/** Run the row, against a fresh loopback origin (atOrigin) when it names no host: whether a
- * connection reached the origin, and what the face rejected with. */
-async function runRow(v: ResolverDefaultVector): Promise<{ reached: boolean; err: unknown }> {
-	if (v.host !== "") return { reached: false, err: await run(v, v.host) };
-	const { outcome, connections } = await atOrigin((origin) => exerciseRow(v, origin.host));
-	return { reached: connections > 0, err: outcome.ok ? undefined : outcome.error };
+/** The outcome the row's run came to: "accepted" when a connection reached the listener, else
+ * the refusal. */
+function observedOutcome(reached: boolean, err: unknown): string {
+	return reached ? ACCEPTED : unreachedOutcome(err);
 }
 
 describe("resolver default transports match the Go oracle", () => {
-	it("replays a non-empty corpus", () => {
+	test("replays a non-empty corpus", () => {
 		expect(VECTORS.length).toBeGreaterThan(0);
 	});
 
-	for (const v of VECTORS) {
-		it(v.name, async () => {
-			const { reached, err } = await runRow(v);
-			if (v.face === CONTAINS_FAILURES && v.outcome !== "accepted") {
-				// The fetch answers undefined for every failure: with no connection made and
-				// nothing thrown, that is all its seam reports.
-				expect(reached, `${v.name}: a refused fetch reached the listener`).toBe(false);
-				expect(err, `${v.name}: the fetch threw`).toBeUndefined();
-				return;
-			}
-			const got = reached ? "accepted" : unreachedOutcome(err);
+	for (const { pointer, row: v } of rows<ResolverDefaultVector>("resolver-default")) {
+		test(pointer, async ({ peer, blocked, ownClient }) => {
+			const target = dialsBlocked(v) ? blocked : peer;
+			const host = v.host === "" ? target.host : v.host;
+			const fetch = v.transport === "plain" ? ownClient(peer).fetch : undefined;
+			const err = await rejection(exercise(v.face, v.scheme, host, fetch));
+			const want = expectedOutcome(pointer, v.outcome);
+			const got = observedOutcome(v.host === "" && target.connections > 0, err);
 
 			expect(
 				got,
-				`${v.name}: this SDK's default transport gave ${got}, the Go oracle ${v.outcome}. ` +
+				`${pointer}: this SDK's default transport gave ${got}, expected ${want} (the Go oracle ${v.outcome}). ` +
 					"If the change is intended, change the oracle and check it against the License.uri SSRF " +
 					"guards in proto/fora/v1/fora.proto.",
-			).toBe(v.outcome);
+			).toBe(want);
 		});
 	}
 });

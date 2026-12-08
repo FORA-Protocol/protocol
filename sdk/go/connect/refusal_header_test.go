@@ -19,12 +19,9 @@ import (
 
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-// unauthenticated is the 401 envelope refusal that names what the verifier requires.
-var unauthenticated = refusal{
-	http.StatusUnauthorized, "application/json", unauthenticatedEnvelope, []fieldLine{acceptSignatureLine},
-}
 
 func TestARefusalCarriesItsStatusAndHeaderFields(t *testing.T) {
 	t.Parallel()
@@ -69,19 +66,22 @@ func TestARefusalCarriesItsStatusAndHeaderFields(t *testing.T) {
 			if cerr.Status != c.status {
 				t.Errorf("Status = %d, want %d", cerr.Status, c.status)
 			}
-			for name, want := range c.want {
-				if got := fieldValue(cerr.Header, name); got != want {
-					t.Errorf("%s = %q, want %q", name, got, want)
-				}
-			}
-			// Lowercase reads the same field: http.Header canonicalizes on read.
-			for name, want := range c.want {
-				if got := fieldValue(cerr.Header, strings.ToLower(name)); got != want {
-					t.Errorf("lowercase %s = %q, want %q", name, got, want)
-				}
-			}
+			assertFields(t, cerr.Header, c.want)
 			assertFieldsNotRendered(t, cerr)
 		})
+	}
+}
+
+// assertFields fails unless header holds each wanted field, read by its name as
+// written and in lowercase: http.Header canonicalizes on read.
+func assertFields(t *testing.T, header http.Header, want map[string]string) {
+	t.Helper()
+	for name, value := range want {
+		for _, spelled := range []string{name, strings.ToLower(name)} {
+			if got := fieldValue(header, spelled); got != value {
+				t.Errorf("%s = %q, want %q", spelled, got, value)
+			}
+		}
 	}
 }
 
@@ -161,6 +161,14 @@ func TestEveryRPCFaceCarriesARefusalsHeaderFields(t *testing.T) {
 	onEachRPCFace(t, unauthenticated, wantSignatureAsked)
 }
 
+// TestTheOfferDerivedLegCarriesARefusalsHeaderFields covers the leg a usage report
+// takes: an Exchange the offer named, resolved from its own manifest, over the
+// guarded transport.
+func TestTheOfferDerivedLegCarriesARefusalsHeaderFields(t *testing.T) {
+	err := reportUsageToAnswering(t, unauthenticated.answer())
+	wantSignatureAsked(t, err)
+}
+
 // TestTheSDKsOwnServerRefusalIsReadable closes the loop with the server binding: an
 // unsigned call to a real verifying handler is answered 401, and the Accept-Signature
 // that handler writes reaches the caller on the CallError.
@@ -169,7 +177,58 @@ func TestTheSDKsOwnServerRefusalIsReadable(t *testing.T) {
 	sig := newSigningFixture(t)
 	srv := serveExchange(t, sig, &stubExchange{})
 
-	err := discoverError(context.Background(), srv.URL)
+	err := discoverError(context.Background(), srv)
 	wantCallError(t, err, foraconnect.CallRefused)
 	wantSignatureAsked(t, err)
+}
+
+// TestTheDeliveryFetchCarriesTheEdgesRefusalFields covers the content leg: a refused
+// proof is answered with the Accept-Signature that asks for the right one, a 403
+// carries the discovery headers helpers.ParseDiscoveryHint reads, and a redirect
+// carries nothing.
+func TestTheDeliveryFetchCarriesTheEdgesRefusalFields(t *testing.T) {
+	sig := newSigningFixture(t)
+	fetch := func(t *testing.T, srv *harness.Peer) *foraconnect.CallError {
+		t.Helper()
+		_, err := sig.fetchClient(srv).Fetch(context.Background(), srv.URL+"/doc?agent_id=tp")
+		return callErrorFrom(t, err)
+	}
+
+	t.Run("a refused proof is asked for again", func(t *testing.T) {
+		edge := refusalAnswer(t, http.StatusUnauthorized, "application/json",
+			`{"error":"unauthorized","reason":"pop_sig_invalid"}`,
+			fieldLine{helpers.AcceptSignatureHeader, helpers.PoPAcceptSignature})
+		cerr := fetch(t, edge)
+		if cerr.Status != http.StatusUnauthorized {
+			t.Errorf("Status = %d, want 401", cerr.Status)
+		}
+		if got := fieldValue(cerr.Header, helpers.AcceptSignatureHeader); got != helpers.PoPAcceptSignature {
+			t.Errorf("Accept-Signature = %q, want %q", got, helpers.PoPAcceptSignature)
+		}
+		assertFieldsNotRendered(t, cerr)
+	})
+
+	t.Run("a 403 names where the terms are", func(t *testing.T) {
+		const rules, exchange = "https://publisher.test/.well-known/fora.json", vectorio.ExchangeHost
+		edge := refusalAnswer(t, http.StatusForbidden, "application/json", `{"error":"forbidden"}`,
+			fieldLine{helpers.ContentRulesHeader, rules}, fieldLine{helpers.ExchangeHeader, exchange})
+		cerr := fetch(t, edge)
+		hint := helpers.ParseDiscoveryHint(cerr.Status, cerr.Header)
+		if hint.ContentRulesState != helpers.HintValid || hint.ContentRules != rules {
+			t.Errorf("content rules = %q (%v), want %q valid", hint.ContentRules, hint.ContentRulesState, rules)
+		}
+		if hint.ExchangeState != helpers.HintValid || hint.Exchange != exchange {
+			t.Errorf("exchange = %q (%v), want %q valid", hint.Exchange, hint.ExchangeState, exchange)
+		}
+	})
+
+	t.Run("a redirect carries nothing", func(t *testing.T) {
+		edge := refusalAnswer(t, http.StatusFound, "text/plain", "",
+			fieldLine{"Location", "https://elsewhere.test/doc?token=" + headerProbe},
+			fieldLine{"X-Fora-Probe", headerProbe})
+		cerr := fetch(t, edge)
+		if cerr.Header != nil {
+			t.Errorf("Header = %v, want nil", cerr.Header)
+		}
+	})
 }

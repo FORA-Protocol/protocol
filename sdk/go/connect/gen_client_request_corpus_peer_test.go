@@ -1,5 +1,3 @@
-//go:build peernet
-
 package connect_test
 
 // The test that emits the client-request corpus and fails when the committed file drifts

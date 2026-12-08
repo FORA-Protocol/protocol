@@ -1,6 +1,6 @@
 # Instructions for contributors and coding agents
 
-This file states how code is written in this repository. It applies to every
+This file states how to write code in this repository. It applies to every
 change, whoever or whatever writes it. `CLAUDE.md` imports this file, so agents
 that read either one get the same rules. The decisions behind these rules are in
 [`docs/architecture/`](docs/architecture/); the reasoning behind the wire format
@@ -12,142 +12,153 @@ Read the rules for the job your change does. Most changes touch more than one.
 
 [`README.md`](README.md#whats-in-this-repo) maps the trees. In short:
 
-- `proto/` is the wire format. Within `fora.v1` it is additive only, and
-  `buf breaking` holds that.
+- `proto/` is the wire format. Within `fora.v1` it only grows, and
+  `buf breaking` enforces that.
 - `gen/` holds the generated code: buf writes it from `proto/`, and
   `scripts/gen-sdk-types.sh` writes the Pydantic and Zod types and the JSON
   Schemas. Never edit a generated file by hand; regenerate it. The few
-  hand-written support files there say so in their first lines (for example
-  `gen/jsonschema/jsonschema.go` and `gen/python/wire/base.py`).
-- `sdk/go`, `sdk/python` and `sdk/ts` are the hand-written SDKs. Go is the
-  oracle: Python and TypeScript implement the behavior Go defines, and the
-  conformance corpora prove it.
+  hand-written support files there say so in their first lines, for example
+  `gen/jsonschema/jsonschema.go` and `gen/python/wire/base.py`.
+- `sdk/go`, `sdk/python`, and `sdk/ts` are the hand-written software development
+  kits (SDKs). Go is the reference implementation: Python and TypeScript
+  implement the behavior Go defines, and the conformance corpora prove it.
 - `sdk/parity/symbol-map.json` maps every public Go symbol to its Python and
-  TypeScript names, or records why one has none.
-  [`docs/sdk-parity-matrix.md`](docs/sdk-parity-matrix.md) is generated from it.
+  TypeScript names, or records why one has none. The generator writes
+  [`docs/sdk-parity-matrix.md`](docs/sdk-parity-matrix.md) from it.
 - `conformance/` checks the proto, its documentation and its examples.
-- `scripts/release/` builds, checks and publishes a release
+- `scripts/release/` builds, checks, and publishes a release
   ([`RELEASING.md`](RELEASING.md)).
 - `website/` is the documentation site.
 
 ## Gates
 
-Run `scripts/ci-local.sh` before you push. It runs everything CI runs. Pass
-`--base-ref REF` when the base of your pull request is not `origin/main`.
+Run `make ci` before you push. The root `Makefile` holds every check that
+continuous integration (CI) runs, and each workflow sets up its tools and calls a
+target of it. Add a check to a target, never to a workflow. Pass `BASE_REF=REF`
+when the base of your pull request is not `origin/main`.
 
 The quality gates live in `scripts/gates/`. Each gate is one file named
 `scripts/gates/gate-<name>.sh`, so `ls scripts/gates/gate-*.sh` lists them, and
 `scripts/gates/run.sh` runs them all. Each gate runs its tool through
-`scripts/gates/ratchet.py`:
+`scripts/gates/ratchet.py`. The gates follow these rules:
 
-- A finding that is not in the gate's baseline fails the build. New code is held
-  to zero findings.
-- The baseline holds the findings this repository inherited. It only shrinks: an
-  entry that no longer occurs also fails the build, and CI refuses a baseline
-  that gained an entry, or allows a worse size, than where your change left the
-  base branch (their merge base). In CI that base is a pull request's base
-  branch, the commit `main` pointed at before a push, or, for a release tag,
-  where the tagged commit left `main`. The one entry CI accepts beyond that is a
-  finding in a tree that `EXCLUDED` in `scripts/gates/scope.py` declared at the
-  merge base and no longer declares, because the gates did not read it there;
-  `EXCLUDED` itself only shrinks.
-- A finding is identified by its file, rule, message and the text of the line it
-  points at, not by its line number, so each function's finding is its own
-  entry. Editing that line makes it a new finding. A line that moves to another
-  file unedited, in a split or a move, keeps its entry: `record` carries it
-  there, and the baseline diff shows the move. Two kinds of finding are the
-  exceptions. An inline suppression's entry never moves to another file, and
-  follows its file only when git sees the file renamed. A clone the duplication
-  gate reports has no line: its entry holds a hash of the fragment jscpd
-  reports, which is the text of one of its two copies, picked by the order jscpd
-  reads the files in, through the token after it. A rename or a move that
-  changes that order, or an edit right after a copy, can change the hash; the
-  inherited clone is then new, no `record` carries its entry, and CI refuses a
-  baseline that gains one, so remove the copy.
+- A finding that is not in the gate's baseline fails the build. Hold new code to
+  zero findings.
+- The baseline holds the findings this repository inherited. It only shrinks. An
+  entry that no longer occurs also fails the build. CI refuses a baseline that
+  gained an entry, or that allows a worse size, since your change left the base
+  branch. CI compares with the baseline at their merge base. In CI, the base is
+  a pull request's base branch, the commit `main` pointed at before a push, or,
+  for a release tag, the point where the tagged commit left `main`. CI accepts
+  one more kind of entry: a finding in a tree that `EXCLUDED` in
+  `scripts/gates/scope.py` declared at the merge base and no longer declares,
+  because the gates did not read that tree at the merge base. `EXCLUDED` itself
+  only shrinks.
+- A finding is identified by its file, rule, message, and the text of the line
+  it points at, not by its line number, so each function's finding is its own
+  entry. Editing that line makes the finding a different entry. A line that
+  moves to another file unedited, in a split or a move, keeps its entry:
+  `record` carries the entry to the new file, and the baseline diff shows the
+  move. Two kinds of finding are exceptions:
+  - An inline suppression's entry never moves to another file. It follows its
+    file only when git sees the file renamed.
+  - The duplication gate reports a clone with no line. The clone's entry holds a
+    hash of the fragment jscpd reports, which is the text of one of the clone's
+    two copies, picked by the order jscpd reads the files in, through the token
+    after it. A rename or a move that changes that order, or an edit right after
+    a copy, can change the hash. The inherited clone is then a different
+    entry, `record` does not carry the old entry, and CI refuses a baseline that
+    gains one. Remove the copy.
 - A finding that measures something (a function's length or complexity, an
-  argument count, a file's length) is baselined at its size. It may shrink; the
-  build fails if it grows. A maintainability index is held the other way: it
-  may rise, and the build fails if it falls.
-- After you fix, shrink or move a baselined finding, run the gate's `record`
+  argument count, a file's length) is baselined at its size. The size may
+  shrink, and the build fails if it grows. A maintainability index works the
+  other way: it may rise, and the build fails if it falls.
+- After you fix, shrink, or move a baselined finding, run the gate's `record`
   command (`scripts/gates/gate-<name>.sh record`) to lower or carry its entry,
   and commit the baseline with the change. Until you do, the gate fails, so the
   baseline always matches the tree. After you rename or split a file, stage the
-  change and run `scripts/gates/gate-<name>.sh record --base-ref <base>`: it also
-  carries an entry about a whole file, such as its length, to where git sees the
-  file renamed or copied. It does not carry a clone whose hash the rename or the
-  split changed (see above).
-- Change a gate's tool, its version pin or its config in a change of its own
+  change and run `scripts/gates/gate-<name>.sh record --base-ref <base>`. That
+  command also carries an entry about a whole file, such as its length, to where
+  git sees the file renamed or copied. It does not carry a clone whose hash the
+  rename or the split changed (see the clone rule earlier in this list).
+- Change a gate's tool, its version pin, or its config in a change of its own
   that edits nothing else. A gate script passes each file that decides what its
   tool reports with `--tool-file`, and the helper it runs passes its toolchain's
-  pins the same way. A `FILE#PART` names part of a file: the key of a manifest
-  that pins a tool, or a tool's package in a lockfile, which stands for the
-  package, the packages only the gate's tools bring (a platform binary, a
-  dependency of the tool's own) and the entries that record its pin. A tool a
-  lockfile pins is named in the manifest beside it too. The rest of such a file
-  is not the tool: the code's own version and dependencies, including a
-  dependency the tool shares with the code. When one of the tool files changed
-  since the base and your change edits nothing else but baselines (no other
-  file, and nothing of a file named in part beyond the tool's part),
-  `record --base-ref <base>` re-keys the entries of each file at the sizes the
-  tool now measures; a change that also edits anything else re-keys nothing. So
-  an upgrade that moves a dependency the tool shares with the code waits until
-  that dependency has moved in a change of its own. A finding the new version
-  reports beyond those fails like any new one. A formatter that rewrites a line
-  makes the findings on that line new: run it in a change of its own and fix
+  pins the same way. A `FILE#PART` names part of a file. For a manifest that
+  pins a tool, the part is the tool's key. For a lockfile, the part is the
+  tool's package, which stands for the package, the packages only the gate's
+  tools bring (a platform binary, or a dependency of the tool's own), and the
+  entries that record its pin. A tool that a lockfile pins is named in the
+  manifest beside it too. The rest of such a file is not the tool: it is the
+  code's own version and dependencies, including a dependency the tool shares
+  with the code.
+- Suppose a tool file changed since the base, and your change edits nothing else
+  but baselines (no other file, and nothing of a file named in part beyond the
+  tool's part). Then `record --base-ref <base>` re-keys the entries of each
+  file at the sizes the tool measures after the change. A change that also edits
+  anything else re-keys nothing. So an upgrade that moves a dependency the tool
+  shares with the code waits until that dependency has moved in a change of its
+  own. A finding that the upgraded tool reports beyond those fails like any
+  other new finding. A formatter that rewrites a line makes the findings on that
+  line different entries, so run the formatter in a change of its own and fix
   them there.
 
 Every tracked source file is hand-written and gated, except the generated code.
-The generated code is declared in one place, `GENERATED` in
-`scripts/gates/scope.py`, and each entry there names the generator that writes
-it; a generated file also says so in its first lines (`Code generated ... DO NOT
-EDIT.`). The scope gate (`scripts/gates/gate-scope.sh`) fails when a hand-written
-file is not read by every gate of its language, or when a gate of a language
-reads generated code. The private-reference gate is not a gate of a language: it
-reads every tracked text file and path, generated code included, because a
-generated file can carry a reference from the proto comment it was made from. So
-a new generator adds its output to `GENERATED` in the same change, and
-a tool's config never leaves a hand-written file out. No hand-written path is
-excluded: `EXCLUDED` in `scope.py` is empty, and it only shrinks. The
-documentation site (`website/`) is gated like every other tree: its TypeScript,
-JavaScript and Python by the gates of their language, and its Astro components
-by biome (format and lint), by the checker `astro check` runs (types, in
-`scripts/gates/gate-astro-types.sh`), and by the three gates that read every
-source.
+`GENERATED` in `scripts/gates/scope.py` declares the generated code in one place,
+and each entry there names the generator that writes it. A generated file also
+says so in its first lines (`Code generated ... DO NOT EDIT.`). The scope gate
+(`scripts/gates/gate-scope.sh`) fails when a hand-written file is not read by
+every gate of its language, or when a gate of a language reads generated code.
+The private-reference gate is not a gate of a language. It reads every tracked
+text file and path, generated code included, because a generated file can carry
+a reference from the proto comment that it came from. So a generator's change
+adds the generator's output to `GENERATED`, and a tool's config never leaves a
+hand-written file out. No hand-written path is excluded: `EXCLUDED` in `scope.py`
+is empty, and it only shrinks. The documentation site (`website/`) is gated like
+every other tree. The gates of their language read its TypeScript, JavaScript,
+and Python. Biome (format and lint) reads its Astro components, and so does the
+checker that `astro check` runs (types, in `scripts/gates/gate-astro-types.sh`).
+The three gates that read every source read the site too. The root `Makefile`,
+and any other `Makefile` or `*.mk` file, is read by those three gates and linted
+by checkmake with its default rules (`scripts/gates/gate-make-lint.sh`).
 
-The size and complexity limits apply to every file, tests included, because a
-test is code that has to be read and kept:
+The size and complexity limits apply to every file, tests included, because
+people have to read and maintain a test as they do other code. The following
+table lists the limits:
 
 | Language | File | Function | Arguments | Complexity |
 |---|---|---|---|---|
 | Go | 500 lines | 80 lines, 50 statements | 5 | cyclomatic 10, cognitive 15, nested `if` 5 |
 | Python | 500 lines | 50 statements, 12 branches, 6 returns | 6 | cyclomatic 10 |
 | TypeScript, JavaScript, Astro | 400 lines | 60 lines | 5 | cognitive 15 |
+| Make | 400 lines | 5 recipe lines per target | none | none |
 
-A line is at most 120 characters in Go and 100 in Python; the TypeScript
-formatter wraps at 120. Cyclomatic complexity 10 is McCabe's limit, the one
-NIST SP 500-235 recommends; cognitive complexity 15 is the default of the tools
-that measure it. Ruff measures no cognitive complexity and biome no cyclomatic
-complexity, so each language has the measures its tools provide. When a
-limit trips, split the function or the file along its responsibilities; do not
-move code around only to get under the number. When a change must grow a file
-that sits at its file-length entry, split the file along its responsibilities
-first, in a commit of its own; never shorten, reword or restyle text, or change
-an import style, to make room. A type or an import spelled differently from its
-siblings to save a line (`SSLContext` where the sibling modules write
-`ssl.SSLContext`) is the same shortcut.
+A line is at most 120 characters in Go and 100 in Python. The TypeScript
+formatter wraps at 120. Cyclomatic complexity 10 is McCabe's limit, the one that
+NIST SP 500-235 recommends. Cognitive complexity 15 is the default of the tools
+that measure it. Ruff measures no cognitive complexity and biome measures no
+cyclomatic complexity, so each language has the measures its tools provide. When
+a limit is exceeded, split the function or the file along its responsibilities.
+Do not move code around only to get under the number. When a change must grow a
+file that is at its file-length entry, first split the file along its
+responsibilities, in a commit of its own. Never shorten, reword, or restyle
+text, or change an import style, to make room. Spelling a type or an import
+differently from its siblings to save a line is the same shortcut. For example,
+write `ssl.SSLContext` where the sibling modules write it, not `SSLContext`.
 
-The gates catch textual copies and limits. They cannot catch a copy that was
-rewritten instead of pasted: the same test in two languages, a short helper
-written again, data restated in another format. After CI passes, every change
-gets a review that looks for exactly those, so search for the existing helper
-before you write one.
+The gates catch textual copies and limit violations. They cannot catch a copy
+that someone rewrote instead of pasting: the same test in two languages, a short
+helper written again, or data restated in another format. After CI passes,
+every change gets a review that looks for exactly those, so search for the
+existing helper before you write one.
 
-Never suppress a finding inline. The inline-suppression gate fails on a new one,
-in every form the tools read; the ones this repository inherited are in its
-baseline. It reads a comment form only in a comment, as the language's own lexer
-finds it (Python's tokenize, Go's scanner, the TypeScript parser), so a marker in
-a string is not counted and one in a comment always is. The forms are
-(`scripts/gates/inline_suppressions.py` holds the exact patterns):
+Never suppress a finding inline. The inline-suppression gate fails on a new
+suppression, in every form the tools read. The baseline holds the suppressions
+this repository inherited. The gate reads a comment form only in a comment, as
+the language's own lexer finds it (Python's `tokenize`, Go's scanner, and the
+TypeScript parser), so a marker in a string is not counted and a marker in a
+comment always is. `scripts/gates/inline_suppressions.py` holds the exact
+patterns for the following forms:
 
 - Go: `//nolint`, `//lint:ignore` and `//lint:file-ignore`, `//revive:disable`
   in each of its forms, `//gocognit:ignore` and `//gocyclo:ignore`, and gosec's
@@ -157,8 +168,8 @@ a string is not counted and one in a comment always is. The forms are
   `# flake8: noqa`, ruff's `# ruff: ignore[...]`, `# ruff: file-ignore[...]`
   and `# ruff: disable[...]`, `# isort: skip` anywhere in a comment,
   `skip_file` and `off`, `# fmt: off`, `# fmt: skip` and `# yapf: disable`,
-  `# type: ignore`, a `# mypy:` inline-config line, and `no_type_check` on any
-  line of code that names it (the decorator under any name, and its import).
+  `# type: ignore`, `# ty: ignore`, a `# mypy:` inline-config line, and `no_type_check`
+  on any line of code that names it (the decorator under any name, and its import).
 - TypeScript and JavaScript: `biome-ignore`, `@ts-ignore`, `@ts-expect-error`,
   `@ts-nocheck` in any letter case and `eslint-disable`, in a line or a block
   comment or at the start of any line of one, and the double assertion through
@@ -168,126 +179,142 @@ a string is not counted and one in a comment always is. The forms are
   scripts, which the TypeScript parser reads; the template has no lexer, so there
   a form is counted wherever it appears, and a component that names one builds it
   from parts.
-- Every language the duplication gate reads, shell included: jscpd's
+- Make: no form of its own. checkmake reads no suppression comment, and the gate
+  gives it an empty config, so no `checkmake.ini` turns a rule off.
+- Every language the duplication gate reads, shell and Make included: jscpd's
   `jscpd:ignore-start` and `jscpd:ignore-end`, anywhere on a line, in a string
-  too, because jscpd also honors one that a comment quotes. A file that has to
-  name them builds them from parts.
+  too, because jscpd also honors one that a comment quotes. A file that names
+  them builds them from parts.
 
 If a rule is wrong for a case, add an exclusion to the tool's config with a
 comment that gives the reason, and say why in the pull request. "The tool is
 noisy" is not a reason. Exclusion lists only shrink.
 
-A gate whose tool is missing fails and prints the install command; it is never
-skipped. The one place the gates do not run is the proto-ci workflow, which sets
-`FORA_CI_SKIP_GATES=1` for `scripts/ci-local.sh` only because the gates workflow
-runs the same gates on the same commit.
+A gate whose tool is missing fails and prints the install command. It is never
+skipped.
 
 ## Make the wrong way not exist
 
 Prefer a design in which the wrong form cannot be written over a check that
-finds it afterwards. A check written by hand catches the forms its author
-listed. A form that cannot be written leaves no form to miss. Take the first of
-these that fits:
+finds the wrong form afterward. A hand-written check catches the forms its
+author listed. A form that cannot be written leaves no form to miss. Take the
+first of these options that fits:
 
 1. **Types and construction.** One place states a fact, everything else derives
    from it, and construction refuses a second statement.
 2. **A static refusal by an existing tool**, where types cannot express the
-   rule: a name ban per concern (`depguard` or `forbidigo` in Go, ruff TID251 in
-   Python, biome's `noRestrictedImports` or `noRestrictedGlobals` in
-   TypeScript), or a structural ban for a call or a composition that a name ban
-   cannot see (ast-grep). Where such a rule does not fit some paths, exclude
-   them for that rule in the tool's config, as [Gates](#gates) says. A new rule
-   also says in its config why it exists.
-3. **A check written by hand**, only when a change asks for one. It is a check,
-   not a refusal. A new check covers every form that the tool whose input it
-   reads accepts, taken from that tool's documentation at its pinned version. A
-   check that is a test is proven as [Test suites](#test-suites) says. A form
-   such a test does not catch yet is a known limit: record it next to the rule
-   the test enforces, in this file or in the rule's ADR, not in the test's
-   comment, because a test's comment states only what the test checks
+   rule. Use a name ban for each concern (`depguard` or `forbidigo` in Go, ruff
+   TID251 in Python, biome's `noRestrictedImports` or `noRestrictedGlobals` in
+   TypeScript). Use a structural ban (ast-grep) for a call or a composition that
+   a name ban cannot see. Where such a rule does not fit some paths, exclude
+   those paths for that rule in the tool's config, as [Gates](#gates) says. The
+   config of a rule you add also says why the rule exists.
+3. **A hand-written check**, only when a change asks for one. It is a check, not
+   a refusal. A check you add covers every form that the tool whose input it
+   reads accepts, taken from that tool's documentation at its pinned version.
+   Prove a check that is a test as [Test suites](#test-suites) says. Some forms
+   the test does not catch. Record each such form as a known limit next to the
+   rule that the test enforces, in this file or in the rule's ADR (architecture
+   decision record). Do not record it in the test's comment, because a test's
+   comment states only what the test checks
    ([ADR-003](docs/architecture/adr-003-sdk-test-suites.md), decision 7).
 
-When a review finding exists because the wrong way was the easy way, the fix
-removes the easy wrong way where that fits the change. When it does not fit, fix
-the instance and open an issue for the structural fix.
+When a review finding exists because the wrong way was the easy way, remove the
+easy wrong way in the fix, where that fits the change. When removal does not fit,
+fix the instance and open an issue for the structural fix.
 
-When you describe how a rule is enforced, name only what the tooling enforces
-today. Such a sentence is a claim, and [Every change](#every-change) applies to
-it as it does to a comment.
+When you describe how a rule is enforced, name only what the tooling enforces.
+Such a sentence is a claim, and [Every change](#every-change) applies to it as
+it does to a comment.
 
 ## Every change
 
 - **No test-only switch.** No environment variable, package variable, build-tag
-  branch, option or field may exist so that a test can relax a check, exported
+  branch, option, or field may exist so that a test can relax a check, exported
   or not. A parameter that production code never sets is such a switch even when
   it is an argument. A test that needs different behavior supplies its own
-  client, resolver, clock or key through the public API, never a client that
-  gets it past the SSRF guard (see [SDK code](#sdk-code)). This repository
-  inherited two such variables, `SKIP_SSRF` and `ALLOW_INSECURE`; both are
-  removed (see [SDK code](#sdk-code)). No change may add another.
-- **No duplication.** Before you write a helper, fixture or constant, search for
-  the one that exists. Shared test code lives in the language's test harness
-  (see [Test suites](#test-suites)). Data that several places need, such as a list of
-  corpora or a set of labels, is written once and read everywhere else. The
-  duplication gate catches textual copies; reviewers catch the rest.
-- **A comment is a claim.** A comment, docstring, changelog line or step name
+  client, resolver, clock, or key through the public API, never a client that
+  gets it past the SSRF guard (see [SDK code](#sdk-code)). No SDK reads
+  `SKIP_SSRF` or `ALLOW_INSECURE` (see [SDK code](#sdk-code)), and no Go emitter
+  reads `FORA_UPDATE_VECTORS` (see
+  [Conformance corpora](#conformance-corpora)). No change may add a variable
+  like them.
+- **No duplication.** Before you write a helper, fixture, or constant, search
+  for an existing one. Shared test code lives in the language's test harness
+  (see [Test suites](#test-suites)). Write data that several places need, such
+  as a list of corpora or a set of labels, once, and read it everywhere else.
+  The duplication gate catches textual copies, and reviewers catch the rest.
+- **A comment is a claim.** A comment, docstring, changelog line, or step name
   that states a checkable property must be true of the code. Check it before you
-  commit it, and re-check every such sentence your change makes false.
+  commit it, and re-check every such sentence that your change makes false.
 - **This repository is public.** Tracked files never name an issue-tracker key,
-  a private repository, a developer's local path or a customer. Describe the
+  a private repository, a developer's local path, or a customer. Describe the
   behavior or the reason instead. The one exception is the private-reference
-  gate's own pattern list, `scripts/gates/private_references.py`, and its tests:
-  a list that refuses the private repositories has to name them, as a
+  gate's own pattern list, `scripts/gates/private_references.py`, and its tests.
+  A list that refuses the private repositories has to name them, as a
   `.gitignore` names what it ignores, and the names are already in this
   repository's history. The private-reference gate
   (`scripts/gates/gate-private-references.sh`) fails on such a reference in any
-  tracked text file or path. The kinds it refuses are listed once, in the
-  docstring of `scripts/gates/private_references.py`. It has no exception list
-  and no inline form, and its baseline stays empty, so a reported line is
-  rewritten. A customer's name has no pattern, so review
+  tracked text file or path. The docstring of
+  `scripts/gates/private_references.py` lists the kinds the gate refuses, once.
+  The gate has no exception list and no inline form, and its baseline stays
+  empty, so rewrite a reported line. A customer's name has no pattern, so review
   catches it. Examples use a fictional cast on `.example` domains, never a real
-  company as an actor, and `scripts/check-doc-conformance.sh` refuses the hosts
-  and identifiers of the companies that cast replaced.
+  company as an actor. `scripts/check-doc-conformance.sh` refuses the hosts and
+  identifiers of the companies that the cast replaced.
 - **Commits** use the subject form `Area: sentence` (for example
   `Go SDK: refuse a Signature-Agent member with parameters`), one change per
   commit.
 
 ## SDK code
 
-- Keep the layers apart. The L1 trust core never dials and takes its clock
-  as an input; the L2 tier (resolvers, clients, server adapters) does the I/O
-  through a vetted client. The design history records both under "SDK
-  layering: a dial-free trust core, a vetted-client I/O tier" and "SSRF-guarded
-  fetch: two flags, a corpus-locked transport". The second section's two flags
-  are superseded by the rule below, as its own note says.
+- Keep the layers apart. The L1 trust core never opens a network connection
+  and takes its clock as an input. The L2 tier (resolvers, clients, and server
+  adapters) does the input and output (I/O) through a vetted client. The design
+  history records both under "SDK layering: a dial-free trust core, a vetted-client
+  I/O tier" and "SSRF-guarded fetch: two flags, a corpus-locked transport".
+  Server-side request forgery (SSRF) is an attack that makes a server fetch an
+  address the attacker chooses. The rule that follows supersedes the second
+  section's two flags, as that section's own note says.
 - **A caller may substitute its own networking.** An SDK has two layers: the
   types and primitives, which depend on no networking library, with the parts
   that dial nothing, such as crypto verification; and the network calls, where
   the SDK takes care of all protection, SSRF included. The SDK cannot foresee every
-  deployment, so every network leg in all three SDKs also keeps a public way to
+  deployment, so every network call in all three SDKs also keeps a public way to
   supply the caller's own client or transport, even one without the SDK's SSRF
   protection: in Go a reader's or resolver's client option, `WithHTTPClient`,
   `WithPeerTransport` and `ContentFetchOptions.Transport`; in Python `http=`; in
   TypeScript `fetch`, `send`, `guardedSend` and `contentDispatcher`. The guard
   and the trust parameter apply to the clients the SDK builds. A client the
-  caller supplies is used as given and is the caller's responsibility, and each
-  option's documentation says so. The checks the protocol requires stay above any
-  supplied client, because they are not SSRF protection: on the offer-derived RPC
-  legs and the delivery fetch a URL must be https, because those legs carry a
-  signature or a proof of possession, which never travels over plaintext,
-  whatever client dials it; a face that builds a URL from a host builds an https
-  one; and a key-directory read follows no redirect.
-- **Our tests never supply a client to get past the guard.** A test that needs
-  a live peer is a peer test (see [Test suites](#test-suites)). A test whose
-  subject is that a supplied client is used exactly as given may supply an
-  in-memory recorder that opens no socket. Suites written before this rule
-  still reach a loopback origin through a supplied client that trusts it (the
-  harness's `sdk/go/internal/tlsloopback`, `loopback_client` in
-  `sdk/python/tests/harness/loopback.py` and `httpsToLoopback` in
-  `sdk/ts/tests/harness/origin.ts`); no new test
-  may, and moving those tests to the peer suites is separate work.
+  caller supplies is used as given for the dial, so its address check and its
+  TLS trust are the caller's responsibility, and each option's documentation
+  says so. The checks the protocol requires stay above any supplied client,
+  because they are not SSRF protection:
+  - Every leg a client builds that carries a signature or a proof of possession
+    (the home Exchange, the Broker, a catalog, the operator plane and the
+    offer-derived RPC calls), and the delivery fetch, refuses a URL that is not
+    https, because a signature never travels over plaintext, whatever client
+    dials it. In Go and Python those legs also refuse to follow a redirect; in
+    TypeScript a supplied `send` or dispatcher must not follow one, and the
+    client fails a 3xx answer.
+  - Every document read requires https on the first URL and on every redirect,
+    follows at most five redirects and none that carries credentials, and a
+    key-directory read follows no redirect.
+  - A face that builds a URL from a host builds an https one.
+
+  In Go, a transport the SDK builds over a caller's base transport
+  (`WithGuardedBaseTransport`, `ContentFetchOptions.BaseTransport`,
+  `NewGuardedTransport`) also resets the TLS settings that would turn
+  verification off. The low-level signing transports carry no https check: they
+  are the documented way to send a message the SDK would refuse to build.
+  A test of that option builds its client with the `own_client` concept
+  (ADR-005 rule 2); no other test supplies a client.
 - Route every outbound fetch through the SSRF-guarded transport by default.
-  Never add a way to turn the guard off. The SDK
+  Never add a way to turn the guard off. In all three SDKs, the dial-time address
+  guard and the https-only scheme guard are always on, and no environment
+  variable relaxes either. No SDK has a guarded client or fetch factory that
+  reads the environment. Do not add a
+  flag that relaxes a guard, and do not write a test that needs one. The SDK
   library code names no environment reader, and a structural test per SDK fails
   if it starts to (`sdk/go/internal/envguard`,
   `sdk/python/tests/test_guards_no_environment_reads.py`,
@@ -336,74 +363,77 @@ it as it does to a comment.
   and `vi.mock` replaces the module before the module that imports it loads, so
   binding at construction would hold the replacement. In Python, as in
   TypeScript, the patch guard is the control.
-- Trust comes from one explicit parameter per SDK, applied to every leg the SDK
-  builds itself: Go's `RootCAs` fields and `connect.WithRootCAs`, Python's
-  `verify=` and TypeScript's `ca`. Without it each leg uses its default store:
-  Go's system pool and Node's default store, which may consult their runtime's
-  standard variables, and certifi in Python, which reads none. A trust value
-  that names no certificate is never read as the default store: Go and
-  TypeScript refuse an empty pool or list, and a Python context with no roots
-  refuses every peer at the handshake. The
-  SDK's code reads no environment variable for trust and takes no proxy from
-  the environment.
+- Trust comes from one explicit parameter per SDK. The SDK applies it to every
+  request path that the SDK builds itself: Go's `RootCAs` fields and
+  `connect.WithRootCAs`, Python's `verify=`, and TypeScript's `ca`. Without the
+  parameter, each request path uses its default store: Go's system pool and
+  Node's default store, which may consult their runtime's standard variables,
+  and certifi in Python, which reads none. A trust value that names no
+  certificate is never read as the default store. Go and TypeScript refuse an
+  empty pool or list, and a Python context with no roots refuses every peer at
+  the handshake. The SDK's code reads no environment variable for trust and
+  takes no proxy from the environment.
 - Report a refusal with a reason token, in all three languages, so a test and a
-  corpus replay can compare the reason: through the language's one refusal error
-  type when the function refuses with an error, or in the verdict's `reason` when
-  it returns a verdict (ADR-002 rule 4).
-- A public symbol added to Go is mapped in `sdk/parity/symbol-map.json` in the
-  same change, with its Python and TypeScript names or the reason it has none.
-- Within a major version an SDK's public API only grows. The API gates
-  (`scripts/gates/gate-api-*.sh`) compare it with the last release, the newest
-  `vX.Y.Z` tag merged into HEAD other than a tag on HEAD, and fail on what each
-  SDK's tool reports as incompatible: apidiff for the Go module, griffe for the
-  Python SDK, and the committed API reports for the TypeScript SDK. The one such
-  change they allow is a new value, within its major, of a protocol or manifest
-  version constant. To rename a symbol, keep the old name as a deprecated alias
-  that calls the new one. Only a major release removes it, and a major release
-  is not compared; list what it breaks under `### Breaking` in that SDK's
-  `CHANGELOG.md`. Export every hand-written type a public signature names from
-  an entry point: the TypeScript gate fails on one that no entry point exports,
-  because no report would hold its members.
+  corpus replay can compare the reason. When the function refuses with an error,
+  report the token through the language's one refusal error type. When the
+  function returns a verdict, report it in the verdict's `reason` (ADR-002
+  rule 4).
+- When you add a public symbol to Go, map it in `sdk/parity/symbol-map.json` in
+  the same change, with its Python and TypeScript names or the reason it has
+  none.
+- Within a major version, an SDK's public API only grows, except for a break
+  the SDK's `CHANGELOG.md` lists. The API gates
+  (`scripts/gates/gate-api-*.sh`) compare the API with the last release, which
+  is the newest `vX.Y.Z` tag merged into HEAD other than a tag on HEAD. They fail
+  on what each SDK's tool reports as incompatible: apidiff for the Go module,
+  griffe for the Python SDK, and the committed API reports for the TypeScript
+  SDK. They allow two such changes: a new value, within its major version, of
+  a protocol or manifest version constant, and a break that the unreleased
+  section of that SDK's `CHANGELOG.md` names under `### Breaking`, as the code
+  span the gate prints (`sdk/go/helpers.Name`, `fora_sdk.module.name`,
+  `./entry.Name`). To rename a symbol without a break, keep the old name as a
+  deprecated alias that calls the renamed symbol. The gates do not compare a
+  major release; list what it breaks there too. Export
+  every hand-written type that a public signature names from an entry point. The
+  TypeScript gate fails on a type that no entry point exports, because no report
+  would hold its members.
   [ADR-004](docs/architecture/adr-004-sdk-api-gates.md) records what each tool
   compares. A clone needs the release tags to run these gates
   (`git fetch --tags` from this repository's remote). The TypeScript SDK's API
-  reports under `sdk/ts/api` are committed; after a change to its API or its doc
-  comments, `python3 scripts/gates/api_diff.py ts --update` rewrites them. Until
-  a release carries them, the TypeScript gate needs `--base-ref`, which
-  `scripts/ci-local.sh` passes: it compares with the reports where the change
-  left that ref, or, when the commit is already on it, as on a release's run,
-  with the first reports committed there.
+  reports under `sdk/ts/api` are committed. After a change to the SDK's API or
+  its doc comments, run `python3 scripts/gates/api_diff.py ts --update` to
+  rewrite them. Until a release carries the reports, the TypeScript gate needs
+  `--base-ref`, which `make gates` passes. The gate compares with the
+  reports where the change left that ref. When the commit is already on that
+  ref, as in a release's run, the gate compares with the first reports committed
+  there.
 
 ## Conformance corpora
 
-A behavior that more than one SDK implements is pinned by a corpus: a JSON file
-of rows that Go renders, or that ADR-002 rule 7 names as written by hand, and
-that Python and TypeScript replay. The rules are in
+A corpus pins a behavior that more than one SDK implements. A corpus is a JSON
+file of rows. Go renders the rows, or ADR-002 rule 7 names them as written by
+hand, and Python and TypeScript replay them. The rules are in
 [ADR-002: Conformance corpora](docs/architecture/adr-002-conformance-corpora.md).
 In short:
 
-- Go renders corpora in two ways: `conformance/corpusgen` writes the validation
-  corpora under `conformance/corpus`, and every other rendered corpus has a Go
+- Go renders corpora in two ways. `conformance/corpusgen` writes the validation
+  corpora under `conformance/corpus`. Every other rendered corpus has a Go
   emitter (`gen_*_test.go`) that only compares: `go test` fails when the
   committed file differs from the rendering, and leaves the rendering beside the
-  corpus as `<corpus>.got` (gitignored). Never edit a rendered corpus by hand:
-  run `scripts/vectors.sh`, which runs corpusgen and the emitters, moves every
-  `.got` file over its corpus and runs the tests again, and commit the result.
-  `sdk/go/internal/vectorio` holds the comparison. forbidigo refuses, in the Go
-  SDK's tests and in every Go file of vectorio, the switch reads its forbid
-  entries in `.golangci.yml` name, and `scripts/check-tree-unchanged.sh` fails
-  the Go tests when they leave the tree changed.
-  An emitter that needs a live peer is a peer test (`gen_*_vectors_peer_test.go`,
-  see [Test suites](#test-suites)): its comparison runs in `scripts/peer-suites.sh go`,
-  which `scripts/vectors.sh` does not run, so its corpus is regenerated from the
-  `.got` file that run leaves.
+  corpus as `<corpus>.got` (gitignored). Never edit a rendered corpus by hand.
+  Instead, run `scripts/vectors.sh`, which runs corpusgen and the emitters,
+  moves every `.got` file over its corpus, and runs the tests again, and commit
+  the result. `sdk/go/internal/vectorio` holds the comparison. In the Go SDK's
+  tests and in every Go file of vectorio, forbidigo refuses the switch that the
+  forbid entries in `.golangci.yml` name. `scripts/check-tree-unchanged.sh`
+  fails the Go tests when they leave the tree changed.
 - List every corpus in the registry, `sdk/parity/corpora.json`, one entry per
-  case list. Every gate that enumerates corpora reads it; never list corpus
-  locations anywhere else.
+  case list. Every gate that enumerates corpora reads the registry. Never list
+  corpus locations anywhere else.
 - Record every row's outcome in its `outcome` column: `accepted`, or
   `refused:<token>` with a token from the vocabulary, `sdk/parity/reasons.json`.
-  Make the replay compare the token the SDK's public API reports, so a row
-  that is refused for a different reason fails. ADR-002 rule 4 names the one
+  Make the replay compare the token that the SDK's public API reports, so a row
+  that the SDK refuses for a different reason fails. ADR-002 rule 4 names the one
   face whose replay cannot, and what that replay asserts instead.
 - Name a row by its pointer, `<corpus>#<row>`, wherever you reference it.
 - Give every row one fault when its operation answers with one refusal. A row
@@ -411,14 +441,13 @@ In short:
   other's result, and its emitter says which and why.
 - Drive the replay through the SDK's public API, the same entry point a user
   calls.
-- When a port does not meet a row yet, list the row in that port's one
-  expected-failure file, with the outcome the port produces today. Make the
-  entry fail both when the row starts passing and when the port fails
-  differently.
+- When a port does not pass a row, list the row in that port's one
+  expected-failure file, with the outcome the port produces. Make the entry
+  fail both when the row starts passing and when the port fails differently.
 - The corpus-contract gate (`scripts/gates/gate-corpus-contract.sh`) checks the
   registry, the outcome format, the vocabulary, the pointers and the
-  expected-failure entries. ADR-002 records which rules it enforces and which
-  reviewers enforce.
+  expected-failure entries. ADR-002 records which rules the gate enforces and
+  which rules reviewers enforce.
 
 ## Test suites
 
@@ -431,79 +460,109 @@ short:
 - Every behavior that can fail has a negative test, and the negative test
   asserts the refusal reason, not only that something was refused.
 - Prove that a test passes for the right reason: break the code under test in
-  each way the test claims to catch, and watch it fail each time. Reverting the
-  fix once is not enough.
-- Put shared test code in the language's harness: `sdk/python/tests/harness/`,
-  `sdk/ts/tests/harness/`, or in Go a test-only package under `sdk/go/internal`
-  (`vectorio` for a helper the tests of more than one package share; `peernet`
-  and `trustlegs` for the peer and trust-leg harness; `loopback` for every server
-  those packages start; `recorder`, `tlsloopback` and `guardscan` for the
-  responsibilities the table below gives them). Within one Go package, a helper
-  that more than one of its test files uses lives in a `_test.go` file that
+  each way the test claims to catch, and watch the test fail each time.
+  Reverting the fix once is not enough.
+- Put shared test code in the language's test harness. In Python, the harness is
+  the package `sdk/python/tests/harness`. In TypeScript, it is the directory
+  `sdk/ts/tests/harness`. In Go, it is a package under `sdk/go/internal` that
+  only tests and other harness packages import, or a `_test.go` file that
   declares no test.
-- For each responsibility it names, the table below lists the harness file that
-  holds it. Look there before writing a helper, add a row when you give the
-  harness a new responsibility, and never write a second copy in a test file.
-  Search for the call a helper wraps, not only its name. Import the SDK's own
-  codecs, types and functions instead of copying them.
-- No module imports a test module. Biome's `noRestrictedImports` (`biome.jsonc`)
-  refuses one in TypeScript, and `sdk/python/tests/test_harness_boundary.py` in
-  Python. In Go,
-  `sdk/go/internal/harnessboundary` refuses a `_test.go` file that declares no
-  test and names something a `_test.go` file declaring a test declares. Review
-  enforces the rest: a test file that names a helper declared in another test
-  file, and an import of a harness package from outside the harness. Helpers
-  written before this rule may still sit in a test file and be used from
-  another; review moves one when its file next changes.
-- A test that needs a live peer is a peer test. `scripts/peer-suites.sh` runs
-  it in a container on a Docker network of public address space, so the peer
-  has an address the SSRF guard passes and the SDK reaches it through its
-  normal guarded path; the test trusts the run's test CA only through the
-  SDK's trust parameter. Select it explicitly (the Go build tag `peernet`, a
-  test name starting with `TestPeer` and a file named `*_peer_test.go`, the
-  pytest marker `peer`, a `*.peer.test.ts` file) and serve the peer with the
-  language's peer harness, the harness modules whose names start with `peer`.
-  Never route a dial around the guard's address check to reach a peer.
+  [ADR-005](docs/architecture/adr-005-test-vocabulary.md) names the concepts the
+  harness provides (peer, answer, keys, agent, client, clock, refusal, corpus
+  rows), the same in all three languages. In Go, the part of the harness that
+  builds on the SDK (clients, the Exchange and origin peers, `Refused`) is
+  `sdk/go/internal/harness/stack`. Search the harness before you write a helper,
+  add to the harness, and never write a second copy in a test file. Import the
+  SDK's own codecs instead of copying them. No module imports a test module.
+  Biome's `noRestrictedImports` (`biome.jsonc`) refuses such an import in
+  TypeScript, and `sdk/python/tests/test_harness_boundary.py` refuses it in
+  Python. The files of a Go package share one scope and never import each
+  other, so in Go the rule reads: a helper that more than one file of a package
+  uses lives in a `_test.go` file that declares no test, or in a harness
+  package. The tests in `sdk/go/internal/harnessboundary` enforce the Go rule
+  over the whole Go tree. They refuse a `_test.go` file that names something
+  declared by another `_test.go` file that declares a test, and an import of a
+  harness package from a file that is neither a `_test.go` file nor part of a
+  harness package. The list of harness packages is in that test; add a new one
+  to it.
+- The table that follows these rules lists, for each responsibility it names,
+  the harness file that holds the responsibility. Add a row when you give the
+  harness a new responsibility. Search for the call a helper wraps, not only
+  its name.
+- A test that sends a request is a peer test. `scripts/peer-suites.sh` runs the
+  test in a container on a Docker network of public address space. The peer has
+  an address that the SSRF guard passes, and the SDK reaches the peer through
+  its normal guarded path. The test trusts the run's test certificate authority
+  (CA) only through the SDK's trust parameter. No test injects a client or a
+  transport to reach a peer. Get the peer, keys, clocks, and answers from the
+  language's harness ([ADR-005](docs/architecture/adr-005-test-vocabulary.md)).
+  A fixture that needs a peer fails outside the container and says to run
+  `scripts/peer-suites.sh`. A test that sends nothing runs anywhere. Never
+  route a connection around the guard's address check to reach a peer.
+- A language's tests are not split into peer and non-peer: no marker, mode,
+  build tag, or list of fixtures tells them apart.
+  `scripts/peer-suites.sh <language>` runs the whole suite of `sdk/go/...`,
+  `sdk/python/tests`, or `sdk/ts` in the container. So no test that sends a
+  request runs on the host, none is skipped, and `make proto` leaves those
+  suites out of its host run. A fixture that needs the peer network fails
+  outside it with one sentence, written the same in each harness: `a test that
+  sends a request runs only on the peer network; run scripts/peer-suites.sh
+  <language>`. `sdk/parity/peer-network.json` holds the hosts of the peer
+  network, the cast, the reserved names, the fixture agent's keyid, and the
+  requester id. It holds each of them once, and the runner and each harness read
+  it.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
 - A check that asserts an absence (no connection, no failure) carries a
-  positive control that shows the step under it happened, and its break-check
+  positive control that shows the step under it happened. Its break-check
   breaks the runner as well as the code.
 
-| Responsibility | Python, under `sdk/python/tests/` | TypeScript, under `sdk/ts/tests/` | Go, under `sdk/go/internal/vectorio/` unless a package is named |
+The following table maps each harness responsibility to its files in the three
+languages.
+
+| Responsibility | Python, under `sdk/python/tests/harness/` | TypeScript, under `sdk/ts/tests/harness/` | Go, under `sdk/go/internal/` unless a path names another package |
 |---|---|---|---|
-| Corpus locations and reader, row pointers, outcomes | `harness/corpus.py` | `harness/corpus.ts` | `vectorio.go`, `corpusrows.go` |
-| A port's expected failures | `harness/corpus.py`; the Web Bot Auth -01 rows, `harness/wba01_pending.py` | `harness/corpus.ts`; the Web Bot Auth -01 rows, `harness/wba01-pending.ts` | |
-| The SSRF corpora's rows: the address rows, the redirect chains and the redirect cap, the schemes and the redirect-scheme hops | `harness/corpus.py` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `url_host`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `SCHEME_ROWS`, `REDIRECT_SCHEME_ROWS`) | `harness/corpus.ts` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `expectReservedRefusal`, `urlHost`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `REDIRECT_SCHEME_ROWS`, `SCHEME_ROWS`) | `resolvers/corpus_harness_test.go` (`reservedRows`, `reservedURL`) |
-| Acceptance-corpus rows as SDK inputs, and a request to accept | `harness/acceptance.py` | `harness/acceptance.ts` | `acceptancerows.go`, `fixtures.go` (`TransactionRequest`) |
-| Keys and bytes, and an Ed25519 check of raw bytes | `harness/origin.py` (`make_key`, `ed25519_verifies`); an Exchange's own offer key, `harness/client.py` (`exchange_offer_key`) | `harness/keys.ts`; the check is the SDK's own `ed25519Verify` | `fixtures.go` (`SeedKey`, `SeedBytes` and `KeyFromSeed`, `FreshSigner` and `KeyUnder`, `Thumbprint`, the RFC 8037 and RFC 9421 seeds, the authentication page's example requests) |
-| Key resolvers, replay store, header bag | `harness/replay.py` | `harness/requests.ts` | |
-| The identity and the key directory URL an accepted verdict names | `harness/replay.py` (`identity_of`, `key_directory_of`) | `harness/requests.ts` (`keyDirectoryOf`) | |
-| Test clocks: a fixed instant, an instant the test moves, the poller's clock | `harness/origin.py` (`MutableClock`, `DeterministicClock`) | `harness/requests.ts` (`fixedClock`) | |
-| A signed URL verified under one key, and a signed-URL row | `harness/replay.py` (`verify_signedurl_under`, `verify_signedurl_row`) | `harness/requests.ts` (`verifySignedUrlUnder`, `verifySignedUrlRow`) | |
-| Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |
-| Client faces, agent, config, signed offer, the test Exchange's host and URL | `harness/client.py` (`ASYNC_FACE`, `SYNC_FACE`; `Face.build` takes `verify=`; `Face.closing` runs a call and closes the client) | `harness/client.ts` | `fixtures.go` (the agent and its `Requester`, the Exchange's host and URL) |
-| What a client face is built over: an answerer's clients, or the loopback ones | `harness/client.py` (`Transports`, `Answerer`), `harness/loopback.py` (`LOOPBACK`) | | |
-| A client over a send that records, on its configured leg and its routed one | `harness/client.py` (`Face.client` over a `Recorder`) | `harness/client.ts` (`recordingFace` for any client face, `withoutRequester`, `recordingClient`, `signingClient`) | |
-| Sample requests and answers for the client verbs | `harness/verbs.py` | `harness/client.ts` (`samplePush`) | |
-| The failure a call ends in, and an error's cause chain | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`, `caused_by`) | `harness/client.ts` (`settle` and its `Settled`, `rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`, `causedBy`, `refusedByGuard`); a delivery fetch at a live edge, `harness/peernet.ts` (`fetchFails`) | `connect/testsupport_test.go` (`callErrorFrom`, `refusal.discover`), `connect/support_peer_test.go` (`refusal.fetch`, `edgeReason`) |
-| A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | the `recorder` package (`sdk/go/internal/recorder`: `Transport`) |
-| A server the harness starts: its address (loopback unless given), TLS, host, port, URL, connection count and stop, and a call run while counting its connections | `harness/loopback.py` (`serve`, `server_context`, `CountingServer` and its `counting`); `harness/origin.py` (`Origin.counting`, `with Origin()`) | `harness/loopback.ts` (`listenLoopback`, `listenOn`, `stopServer`, `countConnections`, `requestPath`); `harness/origin.ts` (`atOrigin`) | the `loopback` package (`sdk/go/internal/loopback`: `Start`, `Options`, `Serve`) for the harness packages' servers; a package's support files serve its own documents with `httptest` |
-| A client a suite written before the guard rule supplies to reach a loopback origin (see [SDK code](#sdk-code)) | `harness/loopback.py` (`loopback_client`, `loopback_async_client`, `close_loopback_clients`) | `harness/origin.ts` (`loopbackFetch`, `httpsToLoopback`) | the `tlsloopback` package (`sdk/go/internal/tlsloopback`: `Client`) |
-| A fixed answer to every request, recording each one, for a resolver's transport or on a server the harness starts | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`Answer`, `writeAnswer`, `fetchAnswering`, `listenAnswering`, `listenJson`) | the `recorder` package (`Reply`, `Func`) for a transport; `loopback.Answer` on a server the tests start; on a peer, `peernet.Replying` |
-| A response body that stalls after its first bytes | | `harness/loopback.ts` (`stalledBody`) | |
-| Served well-known documents and their keys | `harness/origin.py` | `harness/origin.ts` | |
-| Peer that verifies each request | `harness/signed_peer.py` | `harness/signed-peer.ts` | |
-| Peer harness: a live TLS peer on the peer network, its address check and the proxy canary | `harness/peernet.py` (a plaintext peer too: `serve(plaintext=True)`) | `harness/peernet.ts` (a plaintext peer too: `PeerOptions.plaintext`; each request received: `requests`, `paths` derived from it, `received` for the one request; a request's `url` is its target, the path and the query, as Go's `Request.URL`), `harness/peernet-proxy.ts` (the peer run's global setup), `harness/peer-material.ts` | the `peernet` package (`sdk/go/internal/peernet`; each request received, its body included: `Peer.Paths`, `Peer.Received`; a peer giving one fixed answer: `Replying`) |
-| Every leg the SDK builds that takes a trust parameter, driven in process and against the peer, and its contract (a leg, its target, its outcome) | `harness/trust_legs.py` (`Leg`, `Target`, `Outcome`, `drive`) | `harness/trust-legs.ts` (`Leg`, `Target`); the peer harness imports it | the `trustlegs` package (`sdk/go/internal/trustlegs`), with each package's `root_cas_legs_test.go` |
-| The guarded factories by name, each with the face its client is driven on, and one GET through a client each builds, sent the same way whichever factory built it | `harness/trust_legs.py` (`FACTORIES`, `GETS`) | | `resolvers/corpus_harness_test.go` (`guardedGet`) |
-| The resolver faces that read a host another party named, by the name the corpora give each | `harness/trust_legs.py` (`HOST_FACES`) | `harness/trust-legs.ts` (`HOST_FACES`, `FaceOptions`) | `resolvers/faces_test.go` (`hostFaces`, `faceOptions`) |
-| In-process Exchange | `harness/exchange.py` | | |
-| The proxy variables a client the suite itself builds must not inherit | `harness/ssrf_env.py` (`SSRF_ENV`, which a test sets on purpose); the loopback clients take none (`harness/loopback.py`, `trust_env=False`) | `harness/ssrf-env.ts` (`SSRF_ENV`, which a test sets on purpose); the loopback fetches take none (`harness/origin.ts`, an undici `Agent` as their dispatcher) | |
-| The system resolver's answer for a name, as a test chooses it | `harness/ssrf_env.py` (`answer_dns`, `NO_ADDRESS`, `NO_ANSWER`) | `harness/ssrf-env.ts` (`dnsModule`, `dnsAnswers`, `dnsAsked`, `resetDns`) | |
-| Edge runtime sandbox | | `harness/edge-sandbox.ts` | |
-| Paths in the repository and the SDK tree | `harness/paths.py` (`REPO_ROOT`, `PY_SDK`, `PY_TESTS`, `TS_SDK`, `TS_PACKAGE`, `SYMBOL_MAP`, `PARITY_MATRIX`) | `harness/paths.ts` (`here`, `REPO_ROOT`, `repoJson`, `sourceText`, `sourcesUnder`) | the `guardscan` package (`sdk/go/internal/guardscan`: `Root`) |
-| The walk the structural guards share: the files a guard reads, its exemption table, and the exemptions that match no file | `harness/paths.py` (`scan`) | `harness/paths.ts` (`scan`, `Exemption`, `exemptionOf`, `SOURCE`) | the `guardscan` package (`Walk`, `Table`, `Exemption`, `New`) |
+| Peers: the TLS peer, its trust, its counted connections, the `blocked` listener | `peers.py`, `blocked.py` (`Blocked`, `blocked_target`), `loopback.py` (`CountingServer`), `quiet_log.py` | `peers.ts` (`Blocked`), `loopback.ts` | `harness/peers.go`, `blocked.go`, `serverlog.go` |
+| The peer network's material, names and proxy contract | `peers.py` (`leaf_names`, `host_name`), `corpus.py` (`peer_network`), `proxy.py` | `peer-material.ts` (`RESERVED_NAMES`, `AGENT_IDENTITY`), `peernet-proxy.ts` | `harness/tls.go`, `network.go`, `proxy.go` |
+| Answers and the requests a peer records, and an answer whose body stalls after its first bytes | `answers.py` (`Answer.stall`) | `answers.ts`, `peers.ts` (`Request`); `origin.ts` (`stalledBody`) | `harness/answers.go` (`Stall`), `requests.go`, `requests_replay.go` |
+| Keys and bytes, and an Ed25519 check of raw bytes | `keys.py`; `origin.py` (`ed25519_verifies`) | `keys.ts` (`ed25519Verifies`, which uses WebCrypto and no SDK verifier) | `harness/keys.go`, `jwk.go` (`JWK`, `Instant`); `harness/stack/signers.go` (`Thumbprint`) |
+| The agent | `agent.py` | `agent.ts` | `harness/agent.go` |
+| Test clocks | `clocks.py` | `clocks.ts`; `requests.ts` (`fixedClock`) | `harness/clocks.go` |
+| The Exchange, signed offers, and the verbs' sample requests and answers | `exchange.py`, `verbs.py` | `exchange.ts` (`verbMembers`, `verbAnswer`), `client.ts` (`samplePush`), `discovery.ts` (`discoveryClient`, `offerDiscovery`) | `harness/stack/origin.go` (`NewExchange`), `queries.go` (`ValidQuery`, `ValidPush`, `Discovery`) |
+| The fixed Exchange host and URL, the RFC 8037 and RFC 9421 seeds, and the documentation's example requests | `exchange.py` (`EXCHANGE_HOST`, `EXCHANGE_URL`) | `client.ts` (`EXCHANGE_HOST`, `EXCHANGE_URL`) | `vectorio/fixtures.go` (`ExchangeHost`, `ExchangeURL`, `RFC8037SeedHex`, `RFC9421SeedHex`) |
+| Served well-known documents and their keys, and a document rendered as the protocol serves it | `origin.py` | `origin.ts` | `harness/stack/origin.go` (`NewOrigin`); `harness/protojson.go` (`ProtoJSON`) |
+| Clients, their roles and configs | `clients.py`, `faces.py` (`Face`; `Face.closing` runs a call and closes the client), `plugin.py` (`client`, `face`) | `clients.ts`, `client.ts` | `harness/stack/clients.go` |
+| A client the user supplies, and the guard's own transport | `plugin.py` (`own_client`, `guard_client`) | `clients.ts` (`ownClientFor`) | `harness/peers.go` (`OwnClient`, `OwnTransport`), `ownoptions.go`, `clientover.go`, `basetransport.go`, `globaltransport.go` |
+| The trust cases, one for each request path that the SDK builds (`trust_legs`, `trust-legs`, and `trustlegs` name this code) | `trust_legs.py` | `trust-legs.ts`, `peernet.ts` | `harness/trustlegs.go`, `roots.go`; `harness/stack/keepguard.go`, `guardrefusal.go` (`RequireGuardRefusal`) |
+| The guarded factories by name, each with the face its client is driven on, and one GET through a client each builds, sent the same way whichever factory built it | `trust_legs.py` (`FACTORIES`, `GETS`) | | `sdk/go/resolvers/corpus_harness_test.go` (`guardedGet`); `harness/fetch.go` (`Doer`, `Status`, `StatusOver`, `DialingBase`) |
+| The resolver faces that read a host another party named, by the name the corpora give each | `trust_legs.py` (`HOST_FACES`) | `trust-legs.ts` (`HOST_FACES`, `FaceOptions`) | `sdk/go/resolvers/faces_test.go` (`hostFaces`, `faceOptions`) |
+| Bytes a test sends that no SDK client would, and the reply read in full | | | `harness/send.go` (`Send`, `Sender`, `Reply`) |
+| Reason check, the failure a call ends in, and an error's cause chain | `refusals.py`; `origin.py` (`caused_by`) | `refusals.ts`, `corpus.ts` (`expectRecordedReason`), `client.ts` (`rejection`, `thrown`, `callError`); `origin.ts` (`causedBy`, `refusedByGuard`) | `harness/stack/refusal.go`; `vectorio/vectorio.go` (`RefusalOf`) |
+| Corpus locations and reader, row pointers, outcomes | `corpus.py` | `corpus.ts` | `vectorio/vectorio.go`, `corpusrows.go` |
+| A port's expected failures | `corpus.py`; the Web Bot Auth -01 rows, `wba01_pending.py` | `corpus.ts`; the Web Bot Auth -01 rows, `wba01-pending.ts` | |
+| The SSRF corpora's rows: the address rows, the redirect chains and the redirect cap, the schemes and the redirect-scheme hops | `corpus.py` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `url_host`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `SCHEME_ROWS`, `REDIRECT_SCHEME_ROWS`) | `corpus-ssrf.ts` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `expectReservedRefusal`, `urlHost`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `REDIRECT_SCHEME_ROWS`, `SCHEME_ROWS`) | `sdk/go/resolvers/corpus_harness_test.go` (`reservedRows`, `reservedURL`) |
+| The multisig-chain rows, and the Ed25519 corpora's verdicts that a runtime with no WebCrypto Ed25519 is compared on | | `corpus-multisig.ts` (`multisigChainVectors`, `multisigChainRow`), `corpus-verdicts.ts` (`Verdicts`, `allVerdicts`) | |
+| Acceptance-corpus rows as SDK inputs, and a request to accept | `acceptance.py` | `acceptance.ts` | `vectorio/acceptancerows.go`, `fixtures.go` (`TransactionRequest`) |
+| The signers of an acceptance that names an empty requester, which the SDK refuses to make | `acceptance.py` (`sign_any_requester`) | `acceptance.ts` (`acceptancePayloadAnyRequester`, `requestAcceptancePayloadAnyRequester`) | `harness/stack/anyrequester.go` (`SignOfferAcceptanceAnyRequester`, `SignRequestAcceptanceAnyRequester`) |
+| Key resolvers, replay store, signed-URL and signature replays, the identity and key directory an accepted verdict names | `replay.py` | `requests.ts` | `harness/replaystore.go` (`ReplayStore`, `NewReplayStore`, `ReplayAll`) |
+| A peer that verifies each request with the SDK's server-side verifier | `peers.py` (`verify_with`, `server_verdict`) | `peers.ts` (`verifyWith`); `signed-peer.ts` | |
+| The check, in an origin handler served behind the SDK's server face, that the face verified the caller | | | `harness/stack/verifiedcaller.go` (`RequireVerified`) |
+| A signer that names a key id and an algorithm and holds no key, for the algorithm refusals | | | `harness/stack/algorithmsigner.go` (`AlgorithmSigner`) |
+| Concurrent callers released together, for the single-flight tests | `bursts.py` | | |
+| Case data of the cross-field replay | | `crossfield-instances.ts` | |
+| Transport doubles for the document reads | | `doubles.ts` | |
+| Values that are no bound (zero, a negative number, NaN, an infinity), for the tests that a limit refuses them | | `bounds.ts` (`NOT_A_BOUND`) | |
+| What the SDK writes to the console | | `logs.ts` (`captureWarnings`) | |
+| A shape a test states that its input's type does not carry, and a value checked to be present | | `view.ts` (`viewAs`, `present`) | |
+| The proxy variables a client the suite itself builds must not inherit | `plugin.py` (`own_client`), whose plain clients take `trust_env=False` | `clients.ts` (`ownClientFor`), whose dispatcher is an undici `Agent` | `harness/peers.go` (`OwnClient`), which takes no proxy |
+| A name the run's DNS server answers (`scripts/peer-dns.py`), and how often it was asked | `dns.py` (`dns_name`, `times_asked`, `NO_ADDRESS`, `NO_ANSWER`) | `dns.ts` (`dnsName`, `timesAsked`, `NO_ADDRESS`, `NO_ANSWER`) | |
+| Edge runtime sandbox | | `edge-sandbox.ts` | |
+| The fixtures each test receives, and the refusal matcher | `plugin.py` | `test.ts` (`test`, `expect`, `Fixtures`) | the harness constructors, which take a `testing.TB` and register `t.Cleanup` |
+| A check that a harness check refuses what it claims to | | | `harness/failing.go` (`FailureOf`) |
+| The three SDKs' public API read against the symbol map | `api_surface.py` | | |
+| Paths in the repository and the SDK tree | `paths.py` (`REPO_ROOT`, `PY_SDK`, `PY_TESTS`, `TS_SDK`, `TS_PACKAGE`, `SYMBOL_MAP`, `PARITY_MATRIX`) | `paths.ts` (`here`, `REPO_ROOT`, `repoJson`, `sourceText`, `sourcesUnder`) | the `guardscan` package (`sdk/go/internal/guardscan`: `Root`, the `sdk/go` tree seen from a guard package); other tests name a repository path relative to their package |
+| The walk the structural guards share: the files a guard reads, its exemption table, and the exemptions that match no file | `paths.py` (`scan`) | `paths.ts` (`scan`, `Scan`, `SiteGuard`, `siteViolations`, `Exemption`, `exemptionOf`, `SOURCE`) | the `guardscan` package (`sdk/go/internal/guardscan`: `Walk`, `Table`, `Exemption`, `New`, `Site`, `Check`, `Violations`, `Parse`, `StubImporter`) |
+| The import closure of a package, for the guards that hold a tier to its imports | | | the `importclosure` package (`sdk/go/internal/importclosure`: `ModulePath`, `Walk`, `SourceFiles`, `ImportsUnder`) |
 
 ## Release scripts
 
@@ -511,19 +570,19 @@ short:
   publish and the dry run share one invocation. Never run a publishing script to
   see what it does.
 - Derive each ecosystem's version spelling (Go, npm, PyPI) in one place, and
-  read it from there everywhere; never strip or rewrite a tag by hand in one
+  read it from there everywhere. Never strip or rewrite a tag by hand in one
   step.
-- Every step a release takes, the irreversible ones especially, has a check that
-  runs before the irreversible step.
+- Every step in a release has a check that runs before the step, the
+  irreversible steps especially.
 
 ## Documentation
 
 - The site and the proto comments state the protocol as it is. A change to
   behavior updates the page and the proto comment that describe it, and the
-  changelog entry (`proto/CHANGELOG.md` and the site changelog). A change to an
-  SDK's public API is recorded there too, as one entry that names the SDKs it
-  touches, tagged with its scope, for example
-  `(SDK API additions; no wire change)`. What a major release breaks is also listed
-  in that SDK's `CHANGELOG.md` ([SDK code](#sdk-code)).
+  changelog entry (`proto/CHANGELOG.md` and the site changelog). Record a change
+  to an SDK's public API there too, as one entry that names the SDKs it touches
+  and carries a scope tag, for example `(SDK API additions; no wire change)`.
+  List what a major release breaks in that SDK's `CHANGELOG.md`
+  ([SDK code](#sdk-code)).
 - Cite an external specification by its published name and section, at the
   version this repository implements.

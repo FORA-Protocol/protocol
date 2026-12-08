@@ -13,7 +13,6 @@ directory-response-vectors.json.
 
 from __future__ import annotations
 
-import base64
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -34,7 +33,10 @@ from ._sigbase import (
     joined_header,
     parse_all_signatures,
     signature_input_inner,
+    signature_member,
 )
+from ._sigverify import MAX_FUTURE_SKEW_SEC
+from .refusal import TokenRefusalError
 from .thumbprint import thumbprint
 from .wba import SignatureLifetimeError
 from .wire import DirectoryResponseTag
@@ -44,19 +46,31 @@ if TYPE_CHECKING:
 
 #: The covered set of a directory response signature, in the order a FORA signer emits.
 _COVERED = (component("@authority", req=True), component("content-digest"))
-#: How far a response signature's created may lead the verifier's clock.
-_MAX_FUTURE_SKEW_SEC = 300
 
 
-class DirectoryResponseUnsignedError(ValueError):
+class DirectoryResponseUnsignedError(TokenRefusalError, ValueError):
     """A key directory response carrying no response signature at all: no
     Content-Digest, or no Signature-Input / Signature (Go
     ``ErrDirectoryResponseUnsigned``)."""
 
+    fixed_reason = "unsigned"
 
-class DirectoryResponseDigestError(ValueError):
+
+class DirectoryResponseDigestError(TokenRefusalError, ValueError):
     """A key directory response whose Content-Digest does not match its body, so no
     signature over it can be checked (Go ``ErrDigestMismatch``)."""
+
+    fixed_reason = "digest_mismatch"
+
+
+@dataclass(frozen=True)
+class DirectoryResponseWindow:
+    """The validity window of a directory response's signatures, as unix-seconds: their
+    created and expires parameters. The window is the caller's, since a directory response
+    is cached and may be signed for longer than a request."""
+
+    created: int
+    expires: int
 
 
 @dataclass(frozen=True)
@@ -96,8 +110,7 @@ def sign_directory_response(
     authority: str,
     body: bytes,
     signer_seeds: Sequence[bytes],
-    created: int,
-    expires: int,
+    window: DirectoryResponseWindow,
 ) -> DirectoryResponseSignature:
     """Sign a key directory response once per signer, labels ``sig1..sigN`` in order.
 
@@ -105,8 +118,7 @@ def sign_directory_response(
     client's request names it: lowercase, and without a port when it is the scheme's
     default. ``body`` is the exact response body. Each signer is a 32-byte Ed25519 seed;
     its keyid is the RFC 7638 thumbprint of its public key, which must be a key the body
-    lists. The window is the caller's and is not capped at the request-signature limit:
-    a directory response is cached and may be signed for longer than a request.
+    lists. ``window`` is not capped at the request-signature limit.
 
     Raises ``ValueError`` for an empty authority or no signer, and
     :class:`~fora_sdk.wba.SignatureLifetimeError` for a window that is not positive.
@@ -115,6 +127,7 @@ def sign_directory_response(
         raise ValueError("directory response needs the authority it is served under")
     if not signer_seeds:
         raise ValueError("directory response needs at least one signer")
+    created, expires = window.created, window.expires
     if created <= 0 or expires <= created:
         raise SignatureLifetimeError(
             f"directory response window must be positive: created={created} expires={expires}"
@@ -136,7 +149,7 @@ def sign_directory_response(
         inner = signature_input_inner(params)
         raw = priv.sign(_base_for(authority, digest, replace(params, raw_inner=inner)).encode())
         inputs.append(f"{params.label}={inner}")
-        sigs.append(f"{params.label}=:{base64.b64encode(raw).decode()}:")
+        sigs.append(signature_member(params.label, raw))
     return DirectoryResponseSignature(
         content_digest=digest, signature_input=", ".join(inputs), signature=", ".join(sigs)
     )
@@ -202,4 +215,4 @@ def _params_valid(p: SigParams, now: int) -> bool:
         return False
     if not p.created or not p.expires:
         return False
-    return p.created <= now + _MAX_FUTURE_SKEW_SEC and p.expires >= now
+    return p.created <= now + MAX_FUTURE_SKEW_SEC and p.expires >= now

@@ -14,7 +14,7 @@ from __future__ import annotations
 import secrets
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TypeAlias
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -22,8 +22,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fora_sdk._sigbase import joined_header
 from fora_sdk.b64 import b64url_nopad
 from fora_sdk.core import sign_offer_acceptance_jcs, sign_request_acceptance_jcs
-from fora_sdk.httpsig import SignedRequest, append_signature, sign_request
-from fora_sdk.pop import AgentBinding, sign_agent_binding
+from fora_sdk.http_request import HttpRequest
+from fora_sdk.httpsig import SignedRequest, SignOptions, append_signature, sign_request
+from fora_sdk.pop import AgentBinding, PoPOptions, sign_agent_binding
 from fora_sdk.thumbprint import thumbprint
 from fora_sdk.wba import MAX_SIGNATURE_LIFETIME
 from fora_sdk.window import Window, clock_window
@@ -47,23 +48,12 @@ def _new_nonce() -> str:
     return b64url_nopad(secrets.token_bytes(_NONCE_BYTES))
 
 
-@dataclass(frozen=True)
-class OutboundRequest:
-    """The request a :data:`SignerSource` is asked to name a signer for, before it is
-    signed: the request line, the exact body and the headers it already carries."""
-
-    method: str
-    url: str
-    body: bytes
-    headers: Mapping[str, str] = field(default_factory=dict)
-
-
 #: Resolves the signer for one request, for a service that signs as many identities —
 #: an identity service signing as the calling agent, a console signing as the calling
 #: publisher. Returns ``(signer_seed, keyid, signature_agent)``: the 32-byte Ed25519
 #: seed, the RFC 9421 keyid, and the signer's key-directory origin. The Python peer of
 #: Go ``core.SignerSource``. An exception it raises means nothing is signed or sent.
-SignerSource: TypeAlias = Callable[[OutboundRequest], tuple[bytes, str, str]]
+SignerSource: TypeAlias = Callable[[HttpRequest], tuple[bytes, str, str]]
 
 
 @dataclass(frozen=True)
@@ -74,6 +64,43 @@ class SignedOutbound:
     url: str
     body: bytes
     headers: dict[str, str]
+
+
+@dataclass(frozen=True)
+class SigningTransportOptions:
+    """How a :class:`SigningTransport` signs.
+
+    The signer is either fixed (``signer_seed``, ``keyid`` and ``signature_agent``) or
+    resolved per request by ``signer_source``, which overrides the fixed one; one of the
+    two is required. ``signature_agent`` is the signer's key-directory origin, such as
+    ``"https://agent.example"``, written as the Signature-Agent member every signature
+    covers. It is required unless ``signer_source`` supplies it per request: signing with
+    none raises :class:`~fora_sdk.wba.SignatureAgentRequiredError`, and a value that is
+    not an https origin :class:`~fora_sdk.wba.SignatureAgentNotOriginError`, before
+    anything is sent.
+
+    ``window`` supplies each signature's (created, expires); without one the transport
+    reads ``now`` and lets the signature live ``ttl_sec`` seconds.
+
+    ``append_only`` routes every request through ``append_signature`` (Go
+    ``WithAppendSigner``, TS ``appendOnly``): a fresh request gets ``sig1``, and a
+    request already carrying signatures gets one more, with its own label and member,
+    the earlier ones untouched. Without it, a request whose headers carry a Signature is
+    appended to and any other is signed fresh. ``cover_previous`` makes an appended
+    signature cover the last earlier one completely (Go ``WithCoverPrevious``), as WG-00
+    §5.2.2 permits a party forwarding a request unchanged; a party that changed the
+    request must not set it.
+    """
+
+    signer_seed: bytes | None = None
+    keyid: str = ""
+    signature_agent: str = ""
+    signer_source: SignerSource | None = None
+    now: Callable[[], float] | None = None
+    ttl_sec: int = _DEFAULT_TTL_SEC
+    window: Window | None = None
+    append_only: bool = False
+    cover_previous: bool = False
 
 
 class SigningTransport:
@@ -87,54 +114,21 @@ class SigningTransport:
     empty.
     """
 
-    def __init__(
-        self,
-        *,
-        signer_seed: bytes | None = None,
-        keyid: str = "",
-        now: Callable[[], float] | None = None,
-        ttl_sec: int = _DEFAULT_TTL_SEC,
-        signature_agent: str = "",
-        window: Window | None = None,
-        signer_source: SignerSource | None = None,
-        append_only: bool = False,
-        cover_previous: bool = False,
-    ) -> None:
-        """Build a signing transport.
-
-        ``signature_agent`` is the signer's key-directory origin, such as
-        ``"https://agent.example"``, written as the Signature-Agent member every
-        signature covers. It is required unless ``signer_source`` supplies it per
-        request: signing with none raises
-        :class:`~fora_sdk.wba.SignatureAgentRequiredError`, and a value that is not an
-        https origin :class:`~fora_sdk.wba.SignatureAgentNotOriginError`, before
-        anything is sent.
-
-        ``append_only`` routes every request through ``append_signature`` (Go
-        ``WithAppendSigner``, TS ``appendOnly``): a fresh request gets ``sig1``, and a
-        request already carrying signatures gets one more, with its own label and
-        member, the earlier ones untouched. Without it, a request whose headers carry a
-        Signature is appended to and any other is signed fresh. ``cover_previous``
-        makes an appended signature cover the last earlier one completely (Go
-        ``WithCoverPrevious``), as WG-00 §5.2.2 permits a party forwarding a request
-        unchanged; a party that changed the request must not set it.
-        """
-        if signer_seed is None and signer_source is None:
+    def __init__(self, options: SigningTransportOptions) -> None:
+        """Build a signing transport from ``options``."""
+        if options.signer_seed is None and options.signer_source is None:
             raise ValueError("signing transport needs a signer_seed or a signer_source")
-        self._signer_seed = signer_seed
-        self._keyid = keyid
-        self._now = now or time.time
-        self._ttl_sec = ttl_sec
-        self._signature_agent = signature_agent
-        self._source = signer_source
-        self._append_only = append_only
-        self._cover_previous = cover_previous
+        self._signer_seed = options.signer_seed
+        self._keyid = options.keyid
+        self._now = options.now or time.time
+        self._ttl_sec = options.ttl_sec
+        self._signature_agent = options.signature_agent
+        self._source = options.signer_source
+        self._append_only = options.append_only
+        self._cover_previous = options.cover_previous
         # Source (created, expires) from an injected Window, defaulting to a
         # clock_window over now/ttl_sec. clock_window int()-truncates to whole seconds.
-        self._window = window or clock_window(self._now, self._ttl_sec)
-        # Nonce source for each signature. Tests replace it to get deterministic bytes.
-        # sign_outbound refuses an empty nonce.
-        self._nonce: Callable[[], str] = _new_nonce
+        self._window = options.window or clock_window(self._now, self._ttl_sec)
 
     @property
     def signature_agent(self) -> str:
@@ -219,24 +213,17 @@ class SigningTransport:
         carries a fresh 64-byte nonce, as every request signature does.
         """
         created, expires = window()
-        nonce = self._fresh_nonce()
-        return sign_agent_binding(
+        nonce = _new_nonce()
+        options = PoPOptions(
             url=url,
-            signer_seed=self._fixed_seed(),
             created=created,
             expires=expires,
             signature_agent=self._signature_agent,
             nonce=nonce,
         )
+        return sign_agent_binding(signer_seed=self._fixed_seed(), options=options)
 
-    def _fresh_nonce(self) -> str:
-        nonce = self._nonce()
-        if not nonce:
-            # A missing nonce brings back the same-second collision: never sign without one.
-            raise ValueError("signing transport: nonce source returned an empty nonce")
-        return nonce
-
-    def _identity_for(self, request: OutboundRequest) -> tuple[bytes, str, str]:
+    def _identity_for(self, request: HttpRequest) -> tuple[bytes, str, str]:
         """The signer and directory for ``request``: the source's when one is configured,
         the transport's own otherwise."""
         if self._source is None:
@@ -277,41 +264,24 @@ class SigningTransport:
         """
         carried = dict(headers or {})
         seed, keyid, directory = self._identity_for(
-            OutboundRequest(method=method, url=url, body=body, headers=carried)
+            HttpRequest(method=method, url=url, body=body, headers=carried)
         )
         created, expires = (window or self._window)()
-        nonce = self._fresh_nonce()
-        signed: SignedRequest
-        if self._append_only or joined_header(carried, "signature"):
-            signed = append_signature(
-                method=method,
-                url=url,
-                body=body,
-                authorization=authorization,
-                signer_seed=seed,
-                keyid=keyid,
-                created=created,
-                expires=expires,
-                signature_agent=directory,
-                prev_signature_input=joined_header(carried, "signature-input") or "",
-                prev_signature=joined_header(carried, "signature") or "",
-                prev_signature_agent=joined_header(carried, "signature-agent") or "",
-                nonce=nonce,
-                cover_previous=self._cover_previous,
-            )
-        else:
-            signed = sign_request(
-                method=method,
-                url=url,
-                body=body,
-                authorization=authorization,
-                signer_seed=seed,
-                keyid=keyid,
-                created=created,
-                expires=expires,
-                signature_agent=directory,
-                nonce=nonce,
-            )
+        nonce = _new_nonce()
+        # The authorization argument is the one bound, whatever ``headers`` carries.
+        bound = {k: v for k, v in carried.items() if k.lower() != "authorization"}
+        bound["authorization"] = authorization
+        request = HttpRequest(method=method, url=url, body=body, headers=bound)
+        append = self._append_only or bool(joined_header(carried, "signature"))
+        options = SignOptions(
+            created=created,
+            expires=expires,
+            signature_agent=directory,
+            nonce=nonce,
+            cover_previous=self._cover_previous,
+        )
+        sign = append_signature if append else sign_request
+        signed: SignedRequest = sign(request, signer_seed=seed, keyid=keyid, options=options)
         # EVERY covered header, at exactly the value that entered the signature base —
         # empty values included. See docs/design-history.md, "A covered header the peer
         # never receives is not bound". Taken straight off ``signed``, never re-read from

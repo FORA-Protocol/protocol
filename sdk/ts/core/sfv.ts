@@ -10,6 +10,8 @@
 // undefined for input that is not a well-formed value, so a caller refuses a header
 // rather than reading half of it.
 
+import { decodeBase64Url, stdBase64 } from "../src/base64url.ts";
+
 /** One RFC 8941 bare item, tagged with its type so a String and a Token that spell the
  * same characters stay distinct (Signature-Agent refuses the second). */
 export type SfBareItem =
@@ -177,13 +179,9 @@ function parseBareItem(input: Input): SfBareItem | undefined {
 	return undefined;
 }
 
-function parseNumber(input: Input): SfBareItem | undefined {
-	let sign = 1;
-	if (input.peek() === "-") {
-		sign = -1;
-		input.pos += 1;
-	}
-	if (!isDigit(input.peek())) return undefined;
+// scanDigits reads the digits of a number from `input`, with its "." when it has one, and
+// answers undefined when they exceed RFC 8941's digit counts.
+function scanDigits(input: Input): { num: string; decimal: boolean } | undefined {
 	let num = "";
 	let decimal = false;
 	while (!input.done()) {
@@ -198,9 +196,21 @@ function parseNumber(input: Input): SfBareItem | undefined {
 			break;
 		}
 		input.pos += 1;
-		if (!decimal && num.length > 15) return undefined;
-		if (decimal && num.length > 16) return undefined;
+		if (num.length > (decimal ? 16 : 15)) return undefined;
 	}
+	return { num, decimal };
+}
+
+function parseNumber(input: Input): SfBareItem | undefined {
+	let sign = 1;
+	if (input.peek() === "-") {
+		sign = -1;
+		input.pos += 1;
+	}
+	if (!isDigit(input.peek())) return undefined;
+	const digits = scanDigits(input);
+	if (digits === undefined) return undefined;
+	const { num, decimal } = digits;
 	if (!decimal) return { type: "integer", value: sign * Number(num) };
 	if (num.endsWith(".") || num.length - num.indexOf(".") - 1 > 3) return undefined;
 	return { type: "decimal", value: sign * Number(num) };
@@ -245,15 +255,11 @@ function parseBytes(input: Input): SfBareItem | undefined {
 	if (input.done()) return undefined; // unterminated
 	const encoded = input.s.slice(start, input.pos);
 	input.pos += 1; // closing ":"
-	let bin: string;
-	try {
-		bin = atob(encoded);
-	} catch {
-		return undefined;
-	}
-	const value = new Uint8Array(bin.length);
-	for (let i = 0; i < bin.length; i += 1) value[i] = bin.charCodeAt(i);
-	return { type: "bytes", value };
+	// A byte sequence may leave its padding off but may not put it in the wrong place; the
+	// decoder below pads whatever is missing, so refuse a short, padded one first.
+	if (encoded.length % 4 !== 0 && encoded.includes("=")) return undefined;
+	const value = decodeBase64Url(encoded);
+	return value === undefined ? undefined : { type: "bytes", value };
 }
 
 function parseBoolean(input: Input): SfBareItem | undefined {
@@ -280,7 +286,7 @@ export function serializeBareItem(item: SfBareItem): string {
 		case "boolean":
 			return item.value ? "?1" : "?0";
 		case "bytes":
-			return `:${base64(item.value)}:`;
+			return `:${stdBase64(item.value)}:`;
 	}
 }
 
@@ -288,12 +294,6 @@ export function serializeBareItem(item: SfBareItem): string {
 function serializeDecimal(value: number): string {
 	const rounded = (Math.round(value * 1000) / 1000).toString();
 	return rounded.includes(".") ? rounded : `${rounded}.0`;
-}
-
-function base64(bytes: Uint8Array): string {
-	let bin = "";
-	for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i] as number);
-	return btoa(bin);
 }
 
 /** Serialize parameters: `;key` for a Boolean true, `;key=value` otherwise. */

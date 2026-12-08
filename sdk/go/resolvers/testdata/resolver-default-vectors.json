@@ -8,7 +8,16 @@
       "scheme": "http",
       "host": "",
       "transport": "default",
-      "outcome": "accepted"
+      "outcome": "refused:scheme_refused"
+    },
+    {
+      "name": "wellknown_key_resolver/plain_http/injected_plain",
+      "face": "wellknown_key_resolver",
+      "target": "plain_http",
+      "scheme": "http",
+      "host": "",
+      "transport": "plain",
+      "outcome": "refused:scheme_refused"
     },
     {
       "name": "wellknown_key_resolver/loopback_https",
@@ -155,6 +164,15 @@
       "outcome": "refused:scheme_refused"
     },
     {
+      "name": "revocation_list_reader/plain_http/injected_plain",
+      "face": "revocation_list_reader",
+      "target": "plain_http",
+      "scheme": "http",
+      "host": "",
+      "transport": "plain",
+      "outcome": "refused:scheme_refused"
+    },
+    {
       "name": "revocation_list_reader/loopback_https",
       "face": "revocation_list_reader",
       "target": "loopback_https",
@@ -191,6 +209,15 @@
       "outcome": "refused:scheme_refused"
     },
     {
+      "name": "license_document_reader/plain_http/injected_plain",
+      "face": "license_document_reader",
+      "target": "plain_http",
+      "scheme": "http",
+      "host": "",
+      "transport": "plain",
+      "outcome": "refused:scheme_refused"
+    },
+    {
       "name": "license_document_reader/loopback_https",
       "face": "license_document_reader",
       "target": "loopback_https",
@@ -198,6 +225,24 @@
       "host": "",
       "transport": "default",
       "outcome": "refused:address_refused"
+    },
+    {
+      "name": "wba_key_resolver/public_http",
+      "face": "wba_key_resolver",
+      "target": "public_http",
+      "scheme": "http",
+      "host": "93.184.216.34:9",
+      "transport": "default",
+      "outcome": "refused:scheme_refused"
+    },
+    {
+      "name": "wba_key_resolver/plain_http/injected_plain",
+      "face": "wba_key_resolver",
+      "target": "plain_http",
+      "scheme": "http",
+      "host": "",
+      "transport": "plain",
+      "outcome": "refused:scheme_refused"
     },
     {
       "name": "wba_key_resolver/private",

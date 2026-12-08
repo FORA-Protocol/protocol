@@ -3,6 +3,7 @@
   "refused": [
     {
       "name": "empty_requester_id",
+      "outcome": "refused:unnamed_requester",
       "empty": "requester_id",
       "items": [
         {
@@ -20,6 +21,7 @@
     },
     {
       "name": "empty_requester_domain",
+      "outcome": "refused:unnamed_requester",
       "empty": "requester_domain",
       "items": [
         {
@@ -39,6 +41,7 @@
   "vectors": [
     {
       "name": "mixed_exchange_order",
+      "outcome": "accepted",
       "items": [
         {
           "offer_sig": "sig-a",
@@ -63,6 +66,7 @@
     },
     {
       "name": "empty_idempotency_key",
+      "outcome": "accepted",
       "items": [
         {
           "offer_sig": "sig-y",

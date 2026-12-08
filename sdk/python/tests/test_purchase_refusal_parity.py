@@ -19,16 +19,6 @@ import re
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import (
-    FACE_IDS,
-    FACES,
-    REQUESTER,
-    Face,
-    Recorder,
-    agent_config,
-    agent_signer,
-    broker_config,
-)
 from harness.corpus import (
     GO_CONNECT_TESTDATA,
     cases,
@@ -37,13 +27,18 @@ from harness.corpus import (
     outcome_of,
     own_result_applies,
 )
+from harness.exchange import signed_offer, verified_offer
 
 from fora_sdk import RefusalError
 from fora_sdk.client.errors import CallError
-from fora_sdk.core import RejectedOffer, VerifiedOffer
 
 if TYPE_CHECKING:
-    from fora_sdk.client import ClientConfig
+    from harness.agent import Agent
+    from harness.clients import ClientFactory
+    from harness.faces import Face
+    from harness.peers import Peer
+
+    from fora_sdk.core import VerifiedOffer
 
 _VECTORS: list[dict[str, Any]] = load_json(GO_CONNECT_TESTDATA / "purchase-refusal-vectors.json")[
     "vectors"
@@ -52,54 +47,58 @@ _VECTORS: list[dict[str, Any]] = load_json(GO_CONNECT_TESTDATA / "purchase-refus
 _ITEM_NAMED = re.compile(r"\bitem (\d+)\b")
 
 
-def _row_config(row: dict[str, Any], *, broker: bool = False) -> ClientConfig:
+def _row_config(row: dict[str, Any], agent: Agent) -> dict[str, Any]:
     """The client configuration a row states. The Signature-Agent belongs to the signer
     here, so a row without a signer configures none: its only fault is the missing signer."""
-    signer = agent_signer(row["signature_agent"]) if row["signer"] else None
-    requester = None if row["requester"] is None else {**REQUESTER, **row["requester"]}
-    return (broker_config if broker else agent_config)(requester=requester, signer=signer)
+    signer = agent.signer(row["signature_agent"]) if row["signer"] else None
+    requester = None if row["requester"] is None else {**agent.requester, **row["requester"]}
+    return {"requester": requester, "signer": signer}
 
 
-def _offers(row: dict[str, Any]) -> list[VerifiedOffer]:
-    """Mint each item through the public escape; a null item is minted from no offer."""
-    return [RejectedOffer(offer=item, reason="replay").unsafe() for item in row["offers"]]
+def _offers(row: dict[str, Any]) -> list[VerifiedOffer | None]:
+    """Mint each item through a Verifier: the offer of its exchange, signed by a key the
+    Verifier resolves for that exchange. A null item is no offer at all, which the client
+    refuses as the Go client refuses a VerifiedOffer that carries none."""
+    return [
+        None
+        if item is None
+        else verified_offer(*signed_offer(item.get("exchange", ""), item["offer_id"]))
+        for item in row["offers"]
+    ]
 
 
-def _call(face: Face, row: dict[str, Any], recorder: Recorder) -> Any:
+def _call(row: dict[str, Any], agent: Agent, peer: Peer, client: ClientFactory) -> Any:
     offers = _offers(row)
-    if row["verb"] == "execute":
-        return face.client(_row_config(row), recorder).execute(offers[0])
-    if row["verb"] == "execute_batch":
-        return face.client(_row_config(row), recorder).execute(offers)
-    assert row["verb"] == "broker_execute", row["verb"]
-    return face.build("BrokerClient", _row_config(row, broker=True), recorder).execute(offers)
+    role = "broker" if row["verb"] == "broker_execute" else "agent"
+    assert row["verb"] in {"execute", "execute_batch", "broker_execute"}, row["verb"]
+    made = client(peer, role=role, **_row_config(row, agent))
+    return made.execute(offers[0] if row["verb"] == "execute" else offers)
 
 
 def _outcome_of_call(
-    face: Face, row: dict[str, Any], recorder: Recorder
+    face: Face, row: dict[str, Any], agent: Agent, peer: Peer, client: ClientFactory
 ) -> tuple[str, Exception | None]:
     """What the call ended in (accepted, or refused with the token its RefusalError carries,
     "refused:" when it raised anything else), and the error it raised."""
     try:
-        face.run(_call(face, row, recorder))
+        face.run(_call(row, agent, peer, client))
     except Exception as err:  # any failure is an outcome an expected-failure entry may record
         cause = err.cause if isinstance(err, CallError) else None
         return outcome_of(False, cause.reason if isinstance(cause, RefusalError) else None), err
     return outcome_of(True, None), None
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize(("pointer", "row"), cases("purchase-refusal", _VECTORS))
-def test_purchase_refusal_row(face: Face, pointer: str, row: dict[str, Any]) -> None:
-    recorder = Recorder({})
-
-    outcome, err = _outcome_of_call(face, row, recorder)
+def test_purchase_refusal_row(
+    face: Face, pointer: str, row: dict[str, Any], agent: Agent, peer: Peer, client: ClientFactory
+) -> None:
+    outcome, err = _outcome_of_call(face, row, agent, peer, client)
 
     assert outcome == expected_outcome(pointer, row["outcome"])
     if own_result_applies(pointer):
         assert isinstance(err, CallError) and isinstance(err.cause, RefusalError), err
         assert err.__cause__ is err.cause, "the traceback skips the refusal"
-        assert recorder.seen == [], "a server was contacted; the refusal must be local"
+        assert peer.requests == [], "a server was contacted; the refusal must be local"
         assert err.kind.value == row["kind"]
         named = _ITEM_NAMED.search(str(err.cause))
         assert (None if named is None else int(named.group(1))) == row["item"]

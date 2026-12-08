@@ -87,6 +87,8 @@ sample ruff-check.json 1 "$venv/ruff" check --no-fix --output-format json \
   scripts/zz_planted.py scripts/zz_broken.py
 sample ruff-format.json 1 "$venv/ruff" format --check --output-format json scripts/zz_unformatted.py
 sample mypy.jsonl 1 "$venv/mypy" --config-file mypy.ini --output json scripts/zz_planted.py
+sample ty-check.json 1 "$venv/ty" check --config-file ty.toml --output-format gitlab --no-progress \
+  scripts/zz_planted.py
 
 bin=sdk/ts/node_modules/.bin
 sample biome-report.json 1 "$bin/biome" check --reporter=json --max-diagnostics=none \

@@ -32,7 +32,7 @@ export const DirectoryResponseTag = "http-message-signatures-directory";
 export const ExchangeHeader = "X-FORA-Exchange";
 
 // @public
-export function manifestVersionRefusal(ver: unknown): string | undefined;
+export function manifestVersionRefusal(ver: unknown): RefusalError | undefined;
 
 // @public
 export const ProtocolVersion = "1.0";

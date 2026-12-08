@@ -12,6 +12,7 @@
 // Source of truth is the descriptor (see proto-schema.mjs); the slug is github-slugger
 // (Starlight's).
 
+/** @import {} from "mdast-util-directive" */
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import GithubSlugger from "github-slugger";
@@ -33,43 +34,21 @@ const RE_SVC_METHOD = /^[A-Z][A-Za-z0-9]+\.[A-Z][A-Za-z0-9]+$/;
 const RE_ENUM_VALUE = /^[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+$/;
 const RE_TYPE = /^[A-Z][A-Za-z0-9]+$/;
 
+/**
+ * @typedef {import("./proto-schema.mjs").Schema & {
+ *   pageOf: Map<string, string>,
+ *   ignore: Set<string>,
+ *   enumPrefixes: string[],
+ * }} State
+ */
+
+/** @type {State | undefined} */
 let state;
 function setup() {
 	if (state) return state;
-	const { enums, messages, services, symbols, vocab, vocabAliases } = loadSchema();
-	// A symbol is linkable iff some reference page carries a heading whose slug is the
-	// symbol's type name — pageOf maps that slug to the page owning it (no dead anchors, and
-	// no anchor on the WRONG page). Restricted to SYMBOL slugs: `## Services` is a heading on
-	// every proto page and is not a proto type, so it must not enter the map (nor collide).
-	const symSlugs = new Set(Object.values(symbols).map((s) => slug(s.type)));
-	const pageOf = new Map();
-	for (const file of readdirSync(refDir)
-		.filter((n) => /^proto-.*\.mdx$/.test(n))
-		.sort()) {
-		// Per PAGE: a GithubSlugger instance dedupes across calls, so one shared instance would
-		// slug a heading repeated on a later page to `services-1`. Starlight slugs within a page.
-		const sl = new GithubSlugger();
-		const url = `/reference/${file.replace(/\.mdx$/, "")}/`; // trailing slash: starlight-links-validator
-		let fence = false;
-		for (const ln of readFileSync(new URL(file, refDir), "utf8").split("\n")) {
-			if (ln.trimStart().startsWith("```")) {
-				fence = !fence;
-				continue;
-			}
-			if (fence) continue;
-			const m = /^#{1,6}\s+(.+?)\s*$/.exec(ln);
-			if (!m) continue;
-			const s = sl.slug(m[1]);
-			if (!symSlugs.has(s)) continue;
-			if (pageOf.has(s)) {
-				throw new Error(
-					`two proto reference pages document "${s}" (${pageOf.get(s)} and ${url}); ` +
-						`a symbol cannot have two anchors — rename one heading or split the symbol.`,
-				);
-			}
-			pageOf.set(s, url);
-		}
-	}
+	const schema = loadSchema();
+	const { enums, symbols } = schema;
+	const pageOf = discoverPages(symbols);
 	const ignore = new Set(JSON.parse(readFileSync(fileURLToPath(ignoreFile), "utf8")).ignore ?? []);
 	const stale = [...ignore].filter((k) => symbols[k]); // self-cleaning
 	if (stale.length) {
@@ -81,65 +60,147 @@ function setup() {
 	// carrying one of these prefixes is unambiguously a reference to that enum's
 	// value, so it must resolve (a renamed/removed value fails the build) — unlike a
 	// bare short form (PER_UNIT) or a non-proto ALL_CAPS token (RFC_9421).
-	const enumPrefixes = Object.keys(enums).map((n) => screamingSnake(n) + "_");
-	state = { enums, messages, services, symbols, vocab, vocabAliases, pageOf, ignore, enumPrefixes };
+	const enumPrefixes = Object.keys(enums).map((n) => `${screamingSnake(n)}_`);
+	state = { ...schema, pageOf, ignore, enumPrefixes };
 	return state;
 }
 
+// A symbol is linkable iff some reference page carries a heading whose slug is the
+// symbol's type name — pageOf maps that slug to the page owning it (no dead anchors, and
+// no anchor on the WRONG page). Restricted to SYMBOL slugs: `## Services` is a heading on
+// every proto page and is not a proto type, so it must not enter the map (nor collide).
+/** @param {import("./proto-schema.mjs").Schema["symbols"]} symbols */
+function discoverPages(symbols) {
+	const symSlugs = new Set(Object.values(symbols).map((s) => slug(s.type)));
+	/** @type {Map<string, string>} */
+	const pageOf = new Map();
+	for (const file of readdirSync(refDir)
+		.filter((n) => /^proto-.*\.mdx$/.test(n))
+		.sort()) {
+		const url = `/reference/${file.replace(/\.mdx$/, "")}/`; // trailing slash: starlight-links-validator
+		for (const s of headingSlugs(readFileSync(new URL(file, refDir), "utf8"))) {
+			if (!symSlugs.has(s)) continue;
+			const owner = pageOf.get(s);
+			if (owner !== undefined) {
+				throw new Error(
+					`two proto reference pages document "${s}" (${owner} and ${url}); ` +
+						`a symbol cannot have two anchors — rename one heading or split the symbol.`,
+				);
+			}
+			pageOf.set(s, url);
+		}
+	}
+	return pageOf;
+}
+
+// The slug of every heading outside a code fence in one page.
+/** @param {string} mdx */
+function headingSlugs(mdx) {
+	// Per PAGE: a GithubSlugger instance dedupes across calls, so one shared instance would
+	// slug a heading repeated on a later page to `services-1`. Starlight slugs within a page.
+	const sl = new GithubSlugger();
+	/** @type {string[]} */
+	const slugs = [];
+	let fence = false;
+	for (const ln of mdx.split("\n")) {
+		if (ln.trimStart().startsWith("```")) {
+			fence = !fence;
+			continue;
+		}
+		if (fence) continue;
+		const heading = /^#{1,6}\s+(.+?)\s*$/.exec(ln)?.[1];
+		if (heading !== undefined) slugs.push(sl.slug(heading));
+	}
+	return slugs;
+}
+
+/** @param {string} pascal */
 const screamingSnake = (pascal) => pascal.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toUpperCase();
+/** @param {string} s */
 const slug = (s) => new GithubSlugger().slug(s);
+/**
+ * @param {string} value
+ * @returns {import("mdast").Text}
+ */
 const text = (value) => ({ type: "text", value });
+/**
+ * @param {string} value
+ * @returns {import("mdast").InlineCode}
+ */
 const code = (value) => ({ type: "inlineCode", value });
 
 // Build the table by parsing a GFM markdown string — this yields exactly the mdast
 // shape a hand-written table produces (which Astro renders), and lets a backticked
 // symbol in a proto comment become inline code that the autolink pass then links.
+/** @param {string | null | undefined} s */
 const esc = (s) =>
 	(s || "")
 		.replace(/\|/g, "\\|")
 		.replace(/\s*\n\s*/g, " ")
 		.trim();
+
+/**
+ * @param {string} md
+ * @returns {import("mdast").RootContent[]}
+ */
+const tableNodes = (md) =>
+	fromMarkdown(md, { extensions: [gfmTable()], mdastExtensions: [gfmTableFromMarkdown()] }).children;
+
+/**
+ * @param {import("./proto-schema.mjs").Schema["enums"][string]} rows
+ * @param {{ numbers: boolean, label: string | null | undefined, full: boolean }} options
+ */
 function enumTableNodes(rows, { numbers, label, full }) {
+	/** @param {(typeof rows)[number]} r */
 	const nameOf = (r) => (full ? r.full : r.value); // full = fully-qualified DENIAL_REASON_X
-	let md;
 	if (numbers) {
-		md =
-			"| Value | Name | Description |\n| --- | --- | --- |\n" +
-			rows.map((r) => `| ${r.number} | \`${nameOf(r)}\` | ${esc(r.doc)} |`).join("\n");
-	} else {
-		// Drop only the *_UNSPECIFIED sentinel zero — an enum whose 0 is a real value
-		// (PricingMetering.ONLINE, CitationFormat.LINK) keeps it.
-		md =
-			`| ${label || "Value"} | Description |\n| --- | --- |\n` +
-			rows
-				.filter((r) => !(r.number === 0 && /_UNSPECIFIED$/.test(r.full)))
-				.map((r) => `| \`${nameOf(r)}\` | ${esc(r.doc)} |`)
-				.join("\n");
+		return tableNodes(
+			`| Value | Name | Description |\n| --- | --- | --- |\n${rows
+				.map((r) => `| ${r.number} | \`${nameOf(r)}\` | ${esc(r.doc)} |`)
+				.join("\n")}`,
+		);
 	}
-	return fromMarkdown(md, { extensions: [gfmTable()], mdastExtensions: [gfmTableFromMarkdown()] }).children;
+	// Drop only the *_UNSPECIFIED sentinel zero — an enum whose 0 is a real value
+	// (PricingMetering.ONLINE, CitationFormat.LINK) keeps it.
+	return tableNodes(
+		`| ${label || "Value"} | Description |\n| --- | --- |\n${rows
+			.filter((r) => !(r.number === 0 && /_UNSPECIFIED$/.test(r.full)))
+			.map((r) => `| \`${nameOf(r)}\` | ${esc(r.doc)} |`)
+			.join("\n")}`,
+	);
 }
 
 // Message field table — same mdast shape a hand-written table produces, so a
 // backticked symbol in a field comment still autolinks in the pass below.
+/** @param {import("./proto-schema.mjs").Schema["messages"][string]} rows */
 function messageTableNodes(rows) {
-	const md =
-		"| Field | Type | Number | Description |\n| --- | --- | --- | --- |\n" +
-		rows.map((r) => `| \`${r.field}\` | ${esc(r.type)} | ${r.number} | ${esc(r.doc)} |`).join("\n");
-	return fromMarkdown(md, { extensions: [gfmTable()], mdastExtensions: [gfmTableFromMarkdown()] }).children;
+	return tableNodes(
+		`| Field | Type | Number | Description |\n| --- | --- | --- | --- |\n${rows
+			.map((r) => `| \`${r.field}\` | ${esc(r.type)} | ${r.number} | ${esc(r.doc)} |`)
+			.join("\n")}`,
+	);
 }
 
 // Service RPC table — request/response are backticked so they autolink to their
 // message headings exactly as the hand-typed service tables did.
+/** @param {import("./proto-schema.mjs").Schema["services"][string]} rows */
 function serviceTableNodes(rows) {
-	const md =
-		"| RPC | Request | Response | Description |\n| --- | --- | --- | --- |\n" +
-		rows.map((r) => `| \`${r.rpc}\` | \`${r.request}\` | \`${r.response}\` | ${esc(r.doc)} |`).join("\n");
-	return fromMarkdown(md, { extensions: [gfmTable()], mdastExtensions: [gfmTableFromMarkdown()] }).children;
+	return tableNodes(
+		`| RPC | Request | Response | Description |\n| --- | --- | --- | --- |\n${rows
+			.map((r) => `| \`${r.rpc}\` | \`${r.request}\` | \`${r.response}\` | ${esc(r.doc)} |`)
+			.join("\n")}`,
+	);
 }
 
+/**
+ * @param {string[]} tokens
+ * @param {import("./proto-schema.mjs").Schema["vocabAliases"][string]} [aliases]
+ * @returns {import("mdast").Paragraph}
+ */
 function vocabParagraph(tokens, aliases = []) {
 	if (!tokens.length)
 		return { type: "paragraph", children: [{ type: "emphasis", children: [text("(no registered tokens)")] }] };
+	/** @type {import("mdast").PhrasingContent[]} */
 	const kids = [];
 	tokens.forEach((t, i) => {
 		if (i) kids.push(text(" "));
@@ -158,6 +219,7 @@ function vocabParagraph(tokens, aliases = []) {
 	return { type: "paragraph", children: kids };
 }
 
+/** @param {import("mdast").Nodes} node */
 function directiveText(node) {
 	let s = "";
 	visit(node, "text", (t) => {
@@ -166,85 +228,124 @@ function directiveText(node) {
 	return s.trim();
 }
 
+/**
+ * The nodes a proto directive stands for, or null when `node` is not one. Throws when
+ * the directive names something the descriptor does not have.
+ * @param {import("mdast-util-directive").Directives} node
+ * @param {State} schema
+ * @param {string} where
+ * @returns {import("mdast").RootContent[] | null}
+ */
+function expandDirective(node, schema, where) {
+	const attrs = node.attributes ?? {};
+	const name = attrs.name || directiveText(node);
+	switch (node.name) {
+		case "proto-enum": {
+			const rows = schema.enums[name];
+			if (!rows) throw new Error(`${where}: proto-enum references unknown enum "${name}"`);
+			return enumTableNodes(rows, { numbers: "numbers" in attrs, label: attrs.label, full: "full" in attrs });
+		}
+		case "proto-message": {
+			const rows = schema.messages[name];
+			if (!rows) throw new Error(`${where}: proto-message references unknown message "${name}"`);
+			return messageTableNodes(rows);
+		}
+		case "proto-service": {
+			const rows = schema.services[name];
+			if (!rows) throw new Error(`${where}: proto-service references unknown service "${name}"`);
+			return serviceTableNodes(rows);
+		}
+		case "proto-vocab": {
+			const axis = attrs.axis || directiveText(node);
+			const tokens = schema.vocab[axis];
+			if (!tokens) throw new Error(`${where}: proto-vocab references unknown axis "${axis}"`);
+			return [vocabParagraph(tokens, schema.vocabAliases[axis] ?? [])];
+		}
+		default:
+			return null;
+	}
+}
+
+// Whether an inline-code token is a proto reference that must resolve ("hard") or one
+// that is linked only when it does ("soft"), and whether it is an enum value carrying a
+// known enum prefix.
+/**
+ * @param {string} t
+ * @param {string[]} enumPrefixes
+ */
+function classify(t, enumPrefixes) {
+	// A token carrying a known enum prefix is unambiguously an enum-value
+	// reference — resolve-or-fail, so a renamed value fails anywhere (manual
+	// tables included). Bare short forms / unknown prefixes stay best-effort.
+	const prefixedEnumValue = RE_ENUM_VALUE.test(t) && enumPrefixes.some((p) => t.startsWith(p));
+	const hard = RE_MSG_FIELD.test(t) || RE_SVC_METHOD.test(t) || prefixedEnumValue;
+	const soft = RE_ENUM_VALUE.test(t) || RE_TYPE.test(t);
+	return { prefixedEnumValue, hard, soft };
+}
+
+// Whether an unresolved hard reference is drift: a known-enum-prefixed value that
+// resolves to nothing is renamed/removed; Message.field / Service.Method is drift only
+// when the type before the dot is a known proto symbol but the member is gone.
+/**
+ * @param {string} t
+ * @param {boolean} prefixedEnumValue
+ * @param {State["symbols"]} symbols
+ */
+function isDrift(t, prefixedEnumValue, symbols) {
+	if (prefixedEnumValue) return true;
+	const owner = symbols[t.slice(0, t.indexOf("."))];
+	return owner !== undefined && (owner.kind === "message" || owner.kind === "service" || owner.kind === "enum");
+}
+
+/**
+ * Link every proto reference in the tree to its reference page and return the ones that
+ * resolve to nothing although they should.
+ * @param {import("mdast").Root} tree
+ * @param {State} schema
+ */
+function autolink(tree, { symbols, pageOf, ignore, enumPrefixes }) {
+	/** @type {Set<string>} */
+	const unresolved = new Set();
+	visit(tree, "inlineCode", (node, index, parent) => {
+		if (!parent || index == null || parent.type === "link") return;
+		const t = node.value;
+		const { prefixedEnumValue, hard, soft } = classify(t, enumPrefixes);
+		if (!hard && !soft) return;
+		const sym = symbols[t];
+		if (!sym) {
+			if (hard && !ignore.has(t) && isDrift(t, prefixedEnumValue, symbols)) unresolved.add(t);
+			return;
+		}
+		const s = slug(sym.type);
+		const page = pageOf.get(s);
+		if (!page) return; // resolved but undocumented on any reference page → not linked
+		parent.children[index] = { type: "link", url: `${page}#${s}`, children: [node] };
+		return [SKIP, index + 1];
+	});
+	return unresolved;
+}
+
 export default function remarkProto() {
+	/**
+	 * @param {import("mdast").Root} tree
+	 * @param {import("vfile").VFile} file
+	 */
 	return (tree, file) => {
-		const { enums, messages, services, symbols, vocab, vocabAliases, pageOf, ignore, enumPrefixes } = setup();
+		const schema = setup();
 		const where = file?.path ?? "doc";
 
 		// 1. expand directives into tables / token lists
-		visit(
-			tree,
-			(n) => n.type === "leafDirective" || n.type === "containerDirective" || n.type === "textDirective",
-			(node, index, parent) => {
-				if (!parent || index == null) return;
-				const attrs = node.attributes ?? {};
-				if (node.name === "proto-enum") {
-					const name = attrs.name || directiveText(node);
-					if (!enums[name]) throw new Error(`${where}: proto-enum references unknown enum "${name}"`);
-					const nodes = enumTableNodes(enums[name], {
-						numbers: "numbers" in attrs,
-						label: attrs.label,
-						full: "full" in attrs,
-					});
-					parent.children.splice(index, 1, ...nodes);
-					return [SKIP, index + nodes.length];
-				}
-				if (node.name === "proto-message") {
-					const name = attrs.name || directiveText(node);
-					if (!messages[name]) throw new Error(`${where}: proto-message references unknown message "${name}"`);
-					const nodes = messageTableNodes(messages[name]);
-					parent.children.splice(index, 1, ...nodes);
-					return [SKIP, index + nodes.length];
-				}
-				if (node.name === "proto-service") {
-					const name = attrs.name || directiveText(node);
-					if (!services[name]) throw new Error(`${where}: proto-service references unknown service "${name}"`);
-					const nodes = serviceTableNodes(services[name]);
-					parent.children.splice(index, 1, ...nodes);
-					return [SKIP, index + nodes.length];
-				}
-				if (node.name === "proto-vocab") {
-					const axis = attrs.axis || directiveText(node);
-					if (!vocab[axis]) throw new Error(`${where}: proto-vocab references unknown axis "${axis}"`);
-					parent.children[index] = vocabParagraph(vocab[axis], vocabAliases[axis] ?? []);
-					return [SKIP, index + 1];
-				}
-			},
-		);
+		visit(tree, (node, index, parent) => {
+			if (node.type !== "leafDirective" && node.type !== "containerDirective" && node.type !== "textDirective") return;
+			if (!parent || index == null) return;
+			const nodes = expandDirective(node, schema, where);
+			if (!nodes) return;
+			parent.children.splice(index, 1, ...nodes);
+			return [SKIP, index + nodes.length];
+		});
 
 		// 2. autolink proto references across prose AND the generated cells
-		const unresolved = new Set();
-		visit(tree, "inlineCode", (node, index, parent) => {
-			if (!parent || index == null || parent.type === "link") return;
-			const t = node.value;
-			// A token carrying a known enum prefix is unambiguously an enum-value
-			// reference — resolve-or-fail, so a renamed value fails anywhere (manual
-			// tables included). Bare short forms / unknown prefixes stay best-effort.
-			const prefixedEnumValue = RE_ENUM_VALUE.test(t) && enumPrefixes.some((p) => t.startsWith(p));
-			const hard = RE_MSG_FIELD.test(t) || RE_SVC_METHOD.test(t) || prefixedEnumValue;
-			const soft = RE_ENUM_VALUE.test(t) || RE_TYPE.test(t);
-			if (!hard && !soft) return;
-			const sym = symbols[t];
-			if (!sym) {
-				if (hard && !ignore.has(t)) {
-					if (prefixedEnumValue) {
-						unresolved.add(t); // a known-enum-prefixed value that resolves to nothing = renamed/removed
-					} else {
-						// Message.field / Service.Method: drift only when the type before the
-						// dot is a known proto symbol but the member is gone.
-						const owner = symbols[t.slice(0, t.indexOf("."))];
-						if (owner && (owner.kind === "message" || owner.kind === "service" || owner.kind === "enum"))
-							unresolved.add(t);
-					}
-				}
-				return;
-			}
-			const s = slug(sym.type);
-			const page = pageOf.get(s);
-			if (!page) return; // resolved but undocumented on any reference page → not linked
-			parent.children[index] = { type: "link", url: `${page}#${s}`, children: [node] };
-			return [SKIP, index + 1];
-		});
+		const unresolved = autolink(tree, schema);
 		if (unresolved.size) {
 			throw new Error(
 				`${where}: unknown proto reference(s) — ${[...unresolved].sort().join(", ")}. ` +

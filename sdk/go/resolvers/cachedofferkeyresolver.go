@@ -5,17 +5,17 @@ import (
 	"crypto/ed25519"
 	"crypto/x509"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/lrucache"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // defaultOfferKeyTTL bounds how long a fetched offer-signing key is served from the
-// per-domain cache when no TTL is configured.
+// per-domain cache, and so how stale its revocation answer can be.
 const defaultOfferKeyTTL = 5 * time.Minute
 
 // maxCachedOfferKeys bounds the per-domain key cache. The key is a domain off
@@ -27,51 +27,48 @@ const defaultOfferKeyTTL = 5 * time.Minute
 // bound the endpoint cache and the per-origin client pool already carry.
 const maxCachedOfferKeys = 256
 
-// OfferDirectoryFetcher fetches a domain's WBA identity directory. It is the
-// injected IO seam of CachedOfferKeyResolver: the default (NewWBADirectoryFetcher)
-// GETs https://domain/.well-known/http-message-signatures-directory through an
-// SSRF-guarded client, but an application injects its own (wrapping its shared
-// well-known fetch) and a test injects a directory table with no network.
-type OfferDirectoryFetcher func(ctx context.Context, domain string) (*forav1.WBAFile, error)
-
-// CachedOfferKeyResolverConfig wires a CachedOfferKeyResolver.
+// CachedOfferKeyResolverConfig wires a CachedOfferKeyResolver. Its zero value is
+// production-correct.
 type CachedOfferKeyResolverConfig struct {
-	// Fetch resolves a domain to its WBA directory. REQUIRED —
-	// NewCachedOfferKeyResolver panics when it is nil.
-	Fetch OfferDirectoryFetcher
-	// TTL bounds the per-domain cache; <=0 uses defaultOfferKeyTTL. The stored
-	// entry's expiry is clamped to min(now+TTL, key.not_after) so a key is never
-	// served past its validity window.
+	// HTTP overrides the client used for the directory and revocation GETs. Nil
+	// builds NewGuardedClientWithRootCAs(RootCAs): the exchange domain is
+	// signature-covered but attacker-influenceable, so the guard costs nothing. A
+	// client the caller supplies is used as given and is the caller's
+	// responsibility (AGENTS.md, "SDK code"); every check of the documents runs all
+	// the same: the directory is read over https with no redirect, and the revocation
+	// list over https on every hop, with at most five redirects and none that carries
+	// credentials.
+	HTTP *http.Client
+	// RootCAs, when non-nil, is the only set of roots the default client verifies a
+	// certificate chain against, in place of the system pool.
+	RootCAs *x509.CertPool
+	// TTL tightens how long a key, and the revocation answer it was selected under,
+	// is reused. 0, a negative value and a value above 5 minutes all mean 5 minutes.
+	// The stored entry's expiry is clamped to min(now+TTL, key.not_after) so a key is
+	// never served past its validity window.
 	TTL time.Duration
-	// Now is the cache-freshness + selection clock; nil uses time.Now. Tests inject.
+	// Now is the clock for cache freshness, key selection and the directory's
+	// response signatures; nil uses time.Now.
 	Now func() time.Time
-	// Revoked screens a candidate offer-signing key by its RFC 7638 thumbprint and
-	// the exchange domain whose directory it came from: a revoked key is skipped
-	// during selection so the resolver never serves a window-active-but-revoked key
-	// on the verification path. It must answer from that exchange's own revocation
-	// list only — no party's list revokes another party's key. nil screens nothing;
-	// leaving it nil is a visible waiver of emergency revocation.
-	//
-	// WBAKeyResolver.Revoked has this shape and injects directly. It knows the
-	// list of a directory only once that resolver has fetched the directory, so a
-	// predicate built on it screens only exchanges whose directories it has
-	// resolved.
-	Revoked func(thumbprint, exchange string) bool
+	// Logger receives best-effort revocation-refresh diagnostics (nil →
+	// slog.Default()).
+	Logger *slog.Logger
 }
 
 // CachedOfferKeyResolver resolves an exchange DOMAIN to that exchange's active
-// Ed25519 offer-signing key, caching per domain with a TTL and folding revocation
-// screening into selection. It is the SDK home of the per-domain-cache + active-key
-// selection + not_after clamp that the Broker and an agent-side MCP adapter each
-// implemented for itself — so the clamp, the off-by-one-prone
-// min(now+ttl, not_after), lives and is fixed once. It implements helpers.KeyResolver
-// keyed by domain (Offer.exchange), the same shape core.Verifier resolves offer keys
-// through, so a Broker or MCP client Verifier can inject the SAME cache.
+// Ed25519 offer-signing key, caching per domain with a TTL. It reads the domain's
+// key directory itself — https, no redirect, the directory media type, and only the
+// keys that signed the response — and screens them against that exchange's own
+// revocation list, failing closed when an anchored list cannot be read. It is the
+// SDK home of the per-domain-cache + active-key selection + not_after clamp. It
+// implements helpers.KeyResolver keyed by domain (Offer.exchange), the same shape
+// core.Verifier resolves offer keys through. An application with static keys
+// implements that interface itself.
 type CachedOfferKeyResolver struct {
-	fetch   OfferDirectoryFetcher
-	ttl     time.Duration
-	now     func() time.Time
-	revoked func(thumbprint, exchange string) bool
+	http *http.Client
+	ttl  time.Duration
+	now  func() time.Time
+	book *revocationBook
 
 	// cache evicts least-recently-used at a fixed cap and carries its own lock, so
 	// this type holds no mutex. Concurrent misses for one domain still both fetch,
@@ -84,62 +81,72 @@ type offerKeyEntry struct {
 	exp time.Time
 }
 
-// NewCachedOfferKeyResolver builds a resolver with defaults applied. It panics when
-// cfg.Fetch is nil: a resolver with no directory source can never resolve anything,
-// so the misconfiguration is caught at construction, not on the first Resolve.
+// NewCachedOfferKeyResolver builds a resolver with defaults applied.
 func NewCachedOfferKeyResolver(cfg CachedOfferKeyResolverConfig) *CachedOfferKeyResolver {
-	if cfg.Fetch == nil {
-		panic("resolvers: CachedOfferKeyResolver requires a Fetch directory fetcher")
-	}
+	client := clientOr(cfg.HTTP, cfg.RootCAs)
 	ttl := cfg.TTL
-	if ttl <= 0 {
+	if ttl <= 0 || ttl > defaultOfferKeyTTL {
 		ttl = defaultOfferKeyTTL
 	}
-	now := cfg.Now
-	if now == nil {
-		now = time.Now
+	now := clock.Or(cfg.Now)
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.Default()
 	}
 	return &CachedOfferKeyResolver{
-		fetch:   cfg.Fetch,
-		ttl:     ttl,
-		now:     now,
-		revoked: cfg.Revoked,
-		cache:   lrucache.New[string, offerKeyEntry](maxCachedOfferKeys),
+		http:  client,
+		ttl:   ttl,
+		now:   now,
+		book:  newRevocationBook(client, now, logger, maxCachedOfferKeys),
+		cache: lrucache.New[string, offerKeyEntry](maxCachedOfferKeys),
 	}
 }
 
 // Resolve implements helpers.KeyResolver: domain -> the exchange's active
-// offer-signing key. A fresh cache entry short-circuits; a miss or TTL expiry
-// fetches the domain's WBA directory, selects the first window-active, non-revoked
-// key (ActiveEd25519KeyWithExpiryScreened), and caches it with an expiry clamped to
-// min(now+ttl, not_after). Any fetch or selection failure propagates so the Verifier
-// rejects the offer fail-closed.
+// offer-signing key. A fresh cache entry short-circuits; a miss or TTL expiry reads
+// the domain's WBA directory and revocation list, selects the first window-active,
+// non-revoked key, and caches it with an expiry clamped to min(now+ttl, not_after).
+// Any fetch or selection failure propagates so the Verifier rejects the offer
+// fail-closed. A directory that cannot be read wraps ErrDirectoryUnavailable, and
+// an anchored revocation list that was never read ErrRevocationUnevaluated. A
+// domain that is not a host wraps ErrDirectoryUnavailable with malformed_url.
 func (r *CachedOfferKeyResolver) Resolve(ctx context.Context, domain string) (ed25519.PublicKey, error) {
 	now := r.now()
 	if e, ok := r.cache.Get(domain); ok && now.Before(e.exp) {
 		return e.key, nil
 	}
-
-	dir, err := r.fetch(ctx, domain)
-	if err != nil {
-		return nil, err
-	}
-	var screen func(thumbprint string) bool
-	if r.revoked != nil {
-		// The selector screens by thumbprint alone; the domain names whose list
-		// answers, so the predicate never consults another party's list.
-		screen = func(thumbprint string) bool { return r.revoked(thumbprint, domain) }
-	}
-	key, notAfter, err := ActiveEd25519KeyWithExpiryScreened(dir, now, screen)
+	key, notAfter, err := r.read(ctx, domain, now)
 	if err != nil {
 		return nil, err
 	}
 	// Clamp so a key is never served past its validity window: with a plain now+ttl
 	// the window is only re-checked on a cache miss, so a key could keep verifying up
 	// to a full TTL beyond its not_after.
-	exp := clampOfferKeyExpiry(now, r.ttl, notAfter)
-	r.cache.Put(domain, offerKeyEntry{key: key, exp: exp})
+	r.cache.Put(domain, offerKeyEntry{key: key, exp: clampOfferKeyExpiry(now, r.ttl, notAfter)})
 	return key, nil
+}
+
+// read selects domain's offer-signing key from its directory, screened by its list.
+func (r *CachedOfferKeyResolver) read(
+	ctx context.Context, domain string, now time.Time,
+) (ed25519.PublicKey, time.Time, error) {
+	base, host, err := directoryBase(domain)
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("%w: %w", ErrDirectoryUnavailable, err)
+	}
+	dir, err := fetchWBAFile(ctx, r.http, wbadir.URL(base), now)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	r.book.refresh(ctx, base, host, dir)
+	if err := r.book.admit(base, host, dir); err != nil {
+		return nil, time.Time{}, err
+	}
+	// The selector screens by thumbprint alone; host names whose list answers, so
+	// no other party's list is consulted.
+	return ActiveEd25519KeyWithExpiryScreened(dir, now, func(thumbprint string) bool {
+		return r.book.isRevoked(host, thumbprint)
+	})
 }
 
 // clampOfferKeyExpiry bounds a cache entry's expiry to the key's validity window:
@@ -153,93 +160,4 @@ func clampOfferKeyExpiry(now time.Time, ttl time.Duration, notAfter time.Time) t
 		return notAfter
 	}
 	return exp
-}
-
-// NewWBADirectoryFetcher returns the default OfferDirectoryFetcher: it GETs
-// https://domain/.well-known/http-message-signatures-directory through client,
-// with no redirect, checks its media type and response signatures, and
-// protojson-decodes the WBAFile, keeping only the keys that signed the response.
-// client nil installs NewGuardedClientWithRootCAs with the RootCAs option, the
-// same SSRF-guarded default WBAKeyResolver uses — the exchange domain is
-// signature-covered but attacker-influenceable, so the guard costs nothing. The
-// domain is used as the offer names it, an optional port included. A client the caller
-// supplies is used as given and is the caller's responsibility (AGENTS.md, "SDK code").
-//
-// scheme and port are deprecated: scheme accepts only "" and "https", in any letter
-// case, and port only "" and "443". Any other value makes every fetch fail with
-// ErrDirectoryUnavailable before anything is dialed, wrapping a refusal whose token
-// (helpers.RefusalReason) is scheme_refused or port_refused. Both are removed in 2.0; pass
-// "" for each.
-//
-// Any failure wraps ErrDirectoryUnavailable. A domain that does not form a URL also
-// wraps the malformed_url refusal, a 404 ErrDocumentNotFound, a redirect
-// ErrRedirectRefused, the wrong media type ErrMediaTypeRefused, and a
-// response whose signatures cannot be checked helpers.ErrDirectoryResponseUnsigned
-// (with helpers.ErrDigestMismatch when its Content-Digest does not match). A body
-// that does not decode is ErrDirectoryUnavailable alone. A response no listed key
-// signed returns a file listing no key, and no error.
-//
-// opts is variadic so the common call omits it; at most ONE options value is honored
-// (the first). Its Now is the clock the response signatures are judged at, and its
-// RootCAs the roots the default client trusts.
-func NewWBADirectoryFetcher(
-	client *http.Client,
-	scheme, port string,
-	opts ...WBADirectoryFetcherOptions,
-) OfferDirectoryFetcher {
-	var o WBADirectoryFetcherOptions
-	if len(opts) > 0 {
-		o = opts[0]
-	}
-	if client == nil {
-		client = guardedClient(o.RootCAs)
-	}
-	refused := refuseDirectoryOptions(scheme, port)
-	now := time.Now
-	if o.Now != nil {
-		now = o.Now
-	}
-	return func(ctx context.Context, domain string) (*forav1.WBAFile, error) {
-		if refused != nil {
-			return nil, refused
-		}
-		return fetchWBAFile(ctx, client, wbadir.URL("https://"+domain), now())
-	}
-}
-
-// refuseDirectoryOptions is the refusal of NewWBADirectoryFetcher's deprecated scheme
-// and port arguments: a scheme other than https (the token scheme_refused), or a port
-// other than https's default (port_refused). The domain an offer names carries its
-// own port when it needs one.
-func refuseDirectoryOptions(scheme, port string) error {
-	if err := refuseSchemeOption(scheme); err != nil {
-		return fmt.Errorf("%w: WBA directory: %w", ErrDirectoryUnavailable, err)
-	}
-	if !isDefaultPort(port) {
-		return fmt.Errorf("%w: WBA directory: %w", ErrDirectoryUnavailable, &helpers.RefusalError{
-			Reason: reasonPortRefused,
-			Err:    fmt.Errorf("the port option %q is refused; the domain carries its own port", port),
-		})
-	}
-	return nil
-}
-
-// WBADirectoryFetcherOptions tunes NewWBADirectoryFetcher; omitting it is its zero
-// value.
-type WBADirectoryFetcherOptions struct {
-	// Now is the clock a directory's response signatures are judged against, read on
-	// every fetch; nil uses time.Now. Pass the clock CachedOfferKeyResolverConfig.Now
-	// selects keys with, so the two agree. Tests inject.
-	Now func() time.Time
-	// RootCAs, when non-nil, is the only set of roots the default client verifies a
-	// directory's certificate chain against, in place of the system pool. It applies
-	// only when the fetcher builds its client (client nil); an injected client is the
-	// caller's own and keeps its trust.
-	RootCAs *x509.CertPool
-}
-
-// isDefaultPort reports whether the deprecated port argument names https's default:
-// empty or "443". It is the only port the fetcher accepts.
-func isDefaultPort(port string) bool {
-	return port == "" || port == "443"
 }

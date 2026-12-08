@@ -1,0 +1,141 @@
+---
+// The frame every vendor page of the content-marketplaces series shares: the
+// document shell, the hero, the "At a glance" band, and, after the page's own
+// bands (the default slot), the About FORA band with the numbered sources and
+// the series navigation, then the closing call to action. A page passes its
+// copy as props and writes the bands between the glance and the About band.
+// The hero's two buttons and the closing buttons are lists of links, the first
+// of each list the primary button.
+import type { ComponentProps } from "astro/types";
+import { ABOUT_FORA } from "../../data/content-marketplaces";
+import { a } from "../../data/content-marketplaces-shared";
+import { resourceUpdated } from "../../data/resources";
+import LandingLayout from "../../layouts/LandingLayout.astro";
+import AudienceHero from "./AudienceHero.astro";
+import Band from "./Band.astro";
+import Callout from "./Callout.astro";
+import ClosingCta from "./ClosingCta.astro";
+import GlanceCard from "./GlanceCard.astro";
+import SeriesNav from "./SeriesNav.astro";
+import SourcesBlock from "./SourcesBlock.astro";
+
+interface Link {
+	href: string;
+	text: string;
+}
+interface Props {
+	/** The page's own path, which marks it in the series navigation and finds its date. */
+	href: string;
+	title: string;
+	description: string;
+	/** The vendor's name as the hero's badge ends and as the glance table's column. */
+	vendor: string;
+	heroTitle: string;
+	heroSub: string;
+	heroLinks: Link[];
+	glance: {
+		title: string;
+		lead?: string;
+		groups: ComponentProps<typeof GlanceCard>["groups"];
+		/** The column heading, when it differs from `vendor`. */
+		column?: string;
+	};
+	/** The numbered sources, shown in the About FORA band; a page that lists them elsewhere omits it. */
+	sources?: ComponentProps<typeof SourcesBlock>["groups"];
+	aboutTone?: "near" | "light";
+	closingTitle: string;
+	closingLinks: Link[];
+}
+const {
+	href,
+	title,
+	description,
+	vendor,
+	heroTitle,
+	heroSub,
+	heroLinks,
+	glance,
+	sources,
+	aboutTone,
+	closingTitle,
+	closingLinks,
+} = Astro.props;
+const updated = resourceUpdated(href);
+const buttonClass = (i: number) => `btn ${i === 0 ? "btn-primary" : "btn-ghost"}`;
+---
+
+<LandingLayout title={title} description={description}>
+	<AudienceHero
+		current="resources"
+		badge={`Resources · ${a('/resources/content-marketplaces/', 'Content marketplaces')} · ${vendor}`}
+		title={heroTitle}
+		sub={heroSub}
+		{...(updated ? { updated } : {})}
+	>
+		{heroLinks.map((l, i) => <a href={l.href} class={buttonClass(i)}>{l.text}</a>)}
+	</AudienceHero>
+
+	<Band
+		tone="near"
+		id="glance"
+		label="At a glance"
+		title={glance.title}
+		{...(glance.lead ? { lead: glance.lead } : {})}
+	>
+		<GlanceCard vendor={glance.column ?? vendor} groups={glance.groups} />
+	</Band>
+
+	<slot />
+
+	<Band id="about" {...(aboutTone ? { tone: aboutTone } : {})}>
+		<Callout kind="about" points={ABOUT_FORA} columns />
+		{sources && (
+			<SourcesBlock groups={sources} />
+		)}
+		<SeriesNav current={href} />
+	</Band>
+
+	<ClosingCta
+		title={closingTitle}
+		text="FORA is an open protocol and free, open-source software. Sell through any FORA marketplace, several of them, or your own: you set terms and a price per resource, and each Exchange signs your offers."
+	>
+		{closingLinks.map((l, i) => <a href={l.href} class={buttonClass(i)}>{l.text}</a>)}
+	</ClosingCta>
+</LandingLayout>
+
+<style is:global>
+/* Prose between the bands' components: running text, and the sub-headings that
+   carry a StatusTag. Global because the page writes the elements, in the slot. */
+.prose {
+	color: var(--lp-text);
+	line-height: 1.65;
+	max-width: 44rem;
+}
+.prose + .prose {
+	margin-top: 1rem;
+}
+* + .prose {
+	margin-top: 1.25rem;
+}
+.prose a {
+	color: var(--lp-link);
+}
+.prose b {
+	color: var(--lp-strong);
+	font-weight: 600;
+}
+.sub-h {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.75rem;
+	margin: 3rem 0 0;
+	color: var(--lp-heading);
+	font-size: 1.25rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+}
+.sub-h .status-tag {
+	top: 0;
+}
+</style>

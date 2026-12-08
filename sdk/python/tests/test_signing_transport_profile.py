@@ -12,54 +12,51 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from harness.client import AGENT, EXCHANGE_URL, agent_signer
-from harness.origin import make_key
-from harness.replay import RecordingResolver
+from harness.clocks import SIGNED_AT, SIGNED_UNTIL
+from harness.exchange import EXECUTE_BODY, EXECUTE_URL
+from harness.replay import NONCE_PARAM, MemoryReplayStore, RecordingResolver
 
+from fora_sdk import HttpRequest, SigningTransportOptions, SignOptions
 from fora_sdk.httpsig import sign_request
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
-from fora_sdk.signing_transport import OutboundRequest, SigningTransport
+from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.wba import SignatureAgentNotOriginError, SignatureLifetimeError
 from fora_sdk.window import monotonic_window
 
 if TYPE_CHECKING:
-    from harness.origin import TestKey
+    from harness.agent import Agent
+    from harness.keys import KeyPair, Keys
 
-_URL = f"{EXCHANGE_URL}/fora.v1.ExchangeService/ExecuteTransaction"
-_BODY = b'{"idempotency_key":"idem-1"}'
-_CREATED = 1_700_000_000
-_EXPIRES = _CREATED + 300
-#: The second signer, a Broker: its key, and the directory that publishes it.
-_BROKER = make_key(bytes(range(2, 34)), register=False)
+#: The directory that publishes the second signer's key, a Broker's.
 _BROKER_DIR = "https://broker.example"
 
 
-def _verify(headers: dict[str, str], *published: tuple[str, TestKey]) -> MultisigVerdict:
+def _verify(headers: dict[str, str], *published: tuple[str, KeyPair]) -> MultisigVerdict:
     """The peer's verdict, its keys each found only in the directory that publishes it."""
     return verify_multisig_request_server(
-        method="POST",
-        url=_URL,
-        body=_BODY,
-        headers=headers,
-        resolver=RecordingResolver({(d, key.tp): key.raw_pub for d, key in published}),
-        now=_CREATED + 10,
+        HttpRequest(method="POST", url=EXECUTE_URL, body=EXECUTE_BODY, headers=headers),
+        resolver=RecordingResolver({(d, key.thumbprint): key.public for d, key in published}),
+        replay_store=MemoryReplayStore(),
+        now=SIGNED_AT + 10,
     )
 
 
 def _transport(
-    key: TestKey = AGENT.key,
-    directory: str = AGENT.directory,
+    agent: Agent,
+    key: KeyPair | None = None,
+    directory: str | None = None,
     *,
     append_only: bool = False,
     cover_previous: bool = False,
 ) -> SigningTransport:
-    """A transport that signs with ``key`` under its thumbprint from ``directory``, in the
-    fixed window."""
-    return agent_signer(
+    """A transport that signs with ``key`` (the agent's by default) under its thumbprint
+    from ``directory`` (the agent's by default), in the fixed window."""
+    signer = key or agent.keys
+    return agent.signer(
         directory,
-        signer_seed=key.seed,
-        keyid=key.tp,
-        window=lambda: (_CREATED, _EXPIRES),
+        signer_seed=signer.seed,
+        keyid=signer.thumbprint,
+        window=lambda: (SIGNED_AT, SIGNED_UNTIL),
         append_only=append_only,
         cover_previous=cover_previous,
     )
@@ -67,7 +64,7 @@ def _transport(
 
 def _send(transport: SigningTransport, headers: dict[str, str] | None = None) -> dict[str, str]:
     signed = transport.sign_outbound(
-        method="POST", url=_URL, body=_BODY, authorization="", headers=headers
+        method="POST", url=EXECUTE_URL, body=EXECUTE_BODY, authorization="", headers=headers
     )
     return signed.headers
 
@@ -75,82 +72,95 @@ def _send(transport: SigningTransport, headers: dict[str, str] | None = None) ->
 # --- the per-request signer source ----------------------------------------------------
 
 
-def test_a_signer_source_names_the_signer_per_request() -> None:
-    asked: list[OutboundRequest] = []
+def test_a_signer_source_names_the_signer_per_request(agent: Agent) -> None:
+    asked: list[HttpRequest] = []
 
-    def source(request: OutboundRequest) -> tuple[bytes, str, str]:
+    def source(request: HttpRequest) -> tuple[bytes, str, str]:
         asked.append(request)
-        return AGENT.seed, AGENT.key.tp, AGENT.directory
+        return agent.keys.seed, agent.keys.thumbprint, agent.directory_url
 
-    transport = SigningTransport(signer_source=source, window=lambda: (_CREATED, _EXPIRES))
+    transport = SigningTransport(
+        SigningTransportOptions(signer_source=source, window=lambda: (SIGNED_AT, SIGNED_UNTIL))
+    )
     first, second = _send(transport), _send(transport)
 
     # Two identical requests in the same second: a fresh nonce each, distinct signatures,
     # both verifying in the source's directory.
     assert first["signature"] != second["signature"]
     for headers in (first, second):
-        verdict = _verify(headers, (AGENT.directory, AGENT.key))
+        verdict = _verify(headers, (agent.directory_url, agent.keys))
         assert verdict.valid is True, verdict.reason
-        assert verdict.directories == (AGENT.directory,)
-    assert [(r.method, r.url, r.body) for r in asked] == [("POST", _URL, _BODY)] * 2
+        assert verdict.directories == (agent.directory_url,)
+    assert [(r.method, r.url, r.body) for r in asked] == [("POST", EXECUTE_URL, EXECUTE_BODY)] * 2
 
 
 def test_a_failing_signer_source_signs_nothing() -> None:
-    def source(_request: OutboundRequest) -> tuple[bytes, str, str]:
+    def source(_request: HttpRequest) -> tuple[bytes, str, str]:
         raise LookupError("no identity for this caller")
 
-    transport = SigningTransport(signer_source=source)
+    transport = SigningTransport(SigningTransportOptions(signer_source=source))
     with pytest.raises(LookupError):
         _send(transport)
 
 
-def test_a_signer_source_naming_no_origin_signs_nothing() -> None:
-    transport = SigningTransport(signer_source=lambda _r: (AGENT.seed, "k", "agent.example"))
+def test_a_signer_source_naming_no_origin_signs_nothing(agent: Agent) -> None:
+    transport = SigningTransport(
+        SigningTransportOptions(signer_source=lambda _r: (agent.keys.seed, "k", "agent.example"))
+    )
     with pytest.raises(SignatureAgentNotOriginError):
         _send(transport)
 
 
-def test_a_transport_needs_a_key_or_a_source() -> None:
+def test_a_transport_needs_a_key_or_a_source(agent: Agent) -> None:
     with pytest.raises(ValueError, match="signer_seed or a signer_source"):
-        agent_signer(signer_seed=None)
+        agent.signer(signer_seed=None)
 
 
 # --- append mode and coverage of an earlier signature ----------------------------------
 
 
-def test_append_only_signs_a_fresh_request_as_sig1() -> None:
-    nonce = "AAECAwQF"
-    transport = _transport(append_only=True)
-    transport._nonce = lambda: nonce
-    headers = _send(transport)
-    keyid = AGENT.key.tp
+def test_append_only_signs_a_fresh_request_as_sig1(agent: Agent) -> None:
+    headers = _send(_transport(agent, append_only=True))
+    nonce = NONCE_PARAM.search(headers["signature-input"])
+    assert nonce is not None
+    keyid = agent.keys.thumbprint
     fresh = sign_request(
-        method="POST", url=_URL, body=_BODY, authorization="", signer_seed=AGENT.seed,
-        keyid=keyid, created=_CREATED, expires=_EXPIRES, signature_agent=AGENT.directory,
-        nonce=nonce,
-    )  # fmt: skip
+        HttpRequest(method="POST", url=EXECUTE_URL, body=EXECUTE_BODY),
+        signer_seed=agent.keys.seed,
+        keyid=keyid,
+        options=SignOptions(
+            created=SIGNED_AT,
+            expires=SIGNED_UNTIL,
+            signature_agent=agent.directory_url,
+            nonce=nonce.group(1),
+        ),
+    )
     assert headers["signature-input"] == fresh.signature_input
     assert headers["signature-agent"] == fresh.signature_agent
 
 
 @pytest.mark.parametrize("append_only", [False, True])
-def test_a_signed_request_gets_a_second_signature_beside_the_first(append_only: bool) -> None:
-    agent = _send(_transport())
-    relayed = _send(_transport(_BROKER, _BROKER_DIR, append_only=append_only), agent)
+def test_a_signed_request_gets_a_second_signature_beside_the_first(
+    append_only: bool, agent: Agent, keys: Keys
+) -> None:
+    broker = keys("broker")
+    first = _send(_transport(agent))
+    relayed = _send(_transport(agent, broker, _BROKER_DIR, append_only=append_only), first)
 
-    assert relayed["signature-input"].startswith(agent["signature-input"] + ", sig2=(")
-    assert relayed["signature"].startswith(agent["signature"] + ", sig2=:")
-    assert relayed["signature-agent"] == f'sig1="{AGENT.directory}", sig2="{_BROKER_DIR}"'
+    assert relayed["signature-input"].startswith(first["signature-input"] + ", sig2=(")
+    assert relayed["signature"].startswith(first["signature"] + ", sig2=:")
+    assert relayed["signature-agent"] == f'sig1="{agent.directory_url}", sig2="{_BROKER_DIR}"'
     # Independent: the second signature covers only its own request and member.
     assert '"signature";key="sig1"' not in relayed["signature-input"]
-    verdict = _verify(relayed, (AGENT.directory, AGENT.key), (_BROKER_DIR, _BROKER))
+    verdict = _verify(relayed, (agent.directory_url, agent.keys), (_BROKER_DIR, broker))
     assert verdict.valid is True, verdict.reason
-    assert verdict.directories == (AGENT.directory, _BROKER_DIR)
+    assert verdict.directories == (agent.directory_url, _BROKER_DIR)
 
 
-def test_cover_previous_covers_the_earlier_signature_completely() -> None:
-    agent = _send(_transport())
-    forwarded = _send(_transport(_BROKER, _BROKER_DIR, cover_previous=True), agent)
+def test_cover_previous_covers_the_earlier_signature_completely(agent: Agent, keys: Keys) -> None:
+    broker = keys("broker")
+    first = _send(_transport(agent))
+    forwarded = _send(_transport(agent, broker, _BROKER_DIR, cover_previous=True), first)
 
     sig2 = forwarded["signature-input"].split(", sig2=")[1]
     for component in (
@@ -159,27 +169,27 @@ def test_cover_previous_covers_the_earlier_signature_completely() -> None:
         '"signature-input";key="sig1"',
     ):
         assert component in sig2
-    verdict = _verify(forwarded, (AGENT.directory, AGENT.key), (_BROKER_DIR, _BROKER))
+    verdict = _verify(forwarded, (agent.directory_url, agent.keys), (_BROKER_DIR, broker))
     assert verdict.valid is True, verdict.reason
 
     # Covered, so the earlier signature can no longer be swapped out from under it.
     tampered = dict(forwarded)
     tampered["signature"] = forwarded["signature"].replace(
-        agent["signature"], _send(_transport())["signature"]
+        first["signature"], _send(_transport(agent))["signature"]
     )
-    verdict = _verify(tampered, (AGENT.directory, AGENT.key), (_BROKER_DIR, _BROKER))
+    verdict = _verify(tampered, (agent.directory_url, agent.keys), (_BROKER_DIR, broker))
     assert verdict.valid is False
 
 
 # --- the window -------------------------------------------------------------------------
 
 
-def test_a_window_longer_than_five_minutes_signs_nothing() -> None:
-    transport = agent_signer(keyid=AGENT.key.tp, now=lambda: float(_CREATED), ttl_sec=600)
+def test_a_window_longer_than_five_minutes_signs_nothing(agent: Agent) -> None:
+    transport = agent.signer(keyid=agent.keys.thumbprint, now=lambda: float(SIGNED_AT), ttl_sec=600)
     with pytest.raises(SignatureLifetimeError):
         _send(transport)
 
 
 def test_the_monotonic_window_signs_at_the_clock_time() -> None:
-    window = monotonic_window(lambda: float(_CREATED), 300)
-    assert [window() for _ in range(3)] == [(_CREATED, _EXPIRES)] * 3
+    window = monotonic_window(lambda: float(SIGNED_AT), 300)
+    assert [window() for _ in range(3)] == [(SIGNED_AT, SIGNED_UNTIL)] * 3

@@ -51,11 +51,12 @@ import is what remains of that step.
 from __future__ import annotations
 
 import pathlib
+from typing import Any
 
 import pytest
 import rfc8785
-from harness.client import EXCHANGE_HOST
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json
+from harness.exchange import EXCHANGE_HOST
 
 # RED: fora_sdk.wire_canon does not exist yet (TDD red).
 # The implement step adds sdk/python/fora_sdk/wire_canon.py with from_wire_offer.
@@ -191,7 +192,7 @@ def test_wire_canonical_vector_matrix_present() -> None:
 @pytest.mark.parametrize(
     "vector", _WIRE_CANONICAL_VECTORS, ids=[v["name"] for v in _WIRE_CANONICAL_VECTORS]
 )
-def test_from_wire_offer_matches_go_vector(vector: dict[str, object]) -> None:
+def test_from_wire_offer_matches_go_vector(vector: dict[str, Any]) -> None:
     """from_wire_offer(wire_json) JCS-equals the Go canonical_json byte-for-byte.
 
     Unlike the live-captured fixture pair in (a), these vectors are emitted by the
@@ -206,3 +207,4 @@ def test_from_wire_offer_matches_go_vector(vector: dict[str, object]) -> None:
     got = rfc8785.dumps(stripped).decode()
     want = rfc8785.dumps(vector["canonical_json"]).decode()
     assert got == want, f"{vector['name']}: canonical mismatch:\nGOT:  {got}\nWANT: {want}"
+    assert vector["outcome"] == ACCEPTED

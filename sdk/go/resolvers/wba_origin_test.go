@@ -9,17 +9,15 @@ package resolvers_test
 import (
 	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"sync/atomic"
+	"testing"
 	"time"
 
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -28,25 +26,18 @@ const wbaRevocationPath = "/.well-known/fora-key-revocations.json"
 
 // marshalWBA serializes a WBAFile (carrying keys) as canonical protojson.
 func marshalWBA(keys ...*forav1.JsonWebKey) []byte {
-	return marshalProtoJSON(&forav1.WBAFile{Keys: keys})
+	return harness.ProtoJSON(&forav1.WBAFile{Keys: keys})
 }
 
 // marshalWBAWithRevocation serializes a WBAFile carrying keys and a
 // revocation_url pointing at revURL.
 func marshalWBAWithRevocation(jwk *forav1.JsonWebKey, revURL string) []byte {
-	return marshalProtoJSON(&forav1.WBAFile{Keys: []*forav1.JsonWebKey{jwk}, RevocationUrl: &revURL})
+	return harness.ProtoJSON(&forav1.WBAFile{Keys: []*forav1.JsonWebKey{jwk}, RevocationUrl: &revURL})
 }
 
 // marshalRevocation serializes a KeyRevocationList as canonical protojson.
 func marshalRevocation(asOf time.Time, revoked ...string) []byte {
-	return marshalProtoJSON(&forav1.KeyRevocationList{AsOf: timestamppb.New(asOf.UTC()), Revoked: revoked})
-}
-
-// marshalProtoJSON serializes m as protojson with the proto field names, the shape a
-// directory and a revocation list are served in.
-func marshalProtoJSON(m proto.Message) []byte {
-	raw, _ := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(m)
-	return raw
+	return harness.ProtoJSON(&forav1.KeyRevocationList{AsOf: timestamppb.New(asOf.UTC()), Revoked: revoked})
 }
 
 // fetchGate counts the fetches a test origin serves, so a test can assert how many
@@ -78,11 +69,10 @@ func (g *fetchGate) resetHits() { g.hits.Store(0) }
 // ran.
 func (g *fetchGate) count() int32 { return g.hits.Load() }
 
-// wbaOrigin is a minimal httptest server serving a WBA directory and
-// revocation list at their conventional paths. Its fetchGate counts and gates the
-// directory fetches.
+// wbaOrigin is a minimal peer serving a WBA directory and revocation list at their
+// conventional paths. Its fetchGate counts and gates the directory fetches.
 type wbaOrigin struct {
-	*httptest.Server
+	*harness.Peer
 	fetchGate
 	url       string
 	wbaDoc    atomic.Pointer[[]byte]
@@ -90,17 +80,14 @@ type wbaOrigin struct {
 	revDoc    atomic.Pointer[[]byte]
 }
 
-func newWBAOrigin(_ []byte) *wbaOrigin {
-	o := &wbaOrigin{}
-	mux := http.NewServeMux()
-	mux.HandleFunc(resolvers.WBADirectoryPath, o.serveWBA)
-	mux.HandleFunc(wbaRevocationPath, o.serveRevocation)
-	o.Server = httptest.NewTLSServer(mux)
+func newWBAOrigin(t *testing.T, opts ...harness.Option) *wbaOrigin {
+	t.Helper()
+	o := &wbaOrigin{Peer: harness.NewPeer(t, opts...)}
+	o.Handle(resolvers.WBADirectoryPath, http.HandlerFunc(o.serveWBA))
+	o.Handle(wbaRevocationPath, http.HandlerFunc(o.serveRevocation))
 	o.url = o.URL
 	return o
 }
-
-func (o *wbaOrigin) close() { o.Close() }
 
 func (o *wbaOrigin) setWBA(b []byte) { o.wbaDoc.Store(&b) }
 
@@ -136,44 +123,43 @@ func (o *wbaOrigin) serveRevocation(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write(*p)
 }
 
-// jwksHandler answers every request with keys as a JWK Set, each key under its kid.
-func jwksHandler(keys map[string]ed25519.PublicKey) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		// RFC 7517 member names are lowercase (kty/crv/x/kid). The json tags are
-		// required: go-jose parses JWK members case-sensitively, so a tag-less
-		// struct (capitalized "Kty"/"Crv"/"X") produces a non-RFC document that a
-		// spec-conformant parser rejects. The prior hand-rolled decoder accepted it
-		// via Go's case-insensitive struct-tag matching — a leniency bug, not a
-		// contract; a real well-known endpoint emits lowercase members.
-		type jwk struct {
-			Kid string `json:"kid"`
-			Kty string `json:"kty"`
-			Crv string `json:"crv"`
-			X   string `json:"x"`
-		}
-		doc := struct {
-			Keys []jwk `json:"keys"`
-		}{}
-		for kid, pub := range keys {
-			doc.Keys = append(doc.Keys, jwk{kid, "OKP", "Ed25519", base64.RawURLEncoding.EncodeToString(pub)})
-		}
-		_ = json.NewEncoder(w).Encode(doc)
-	})
+// jwksAnswer is the key set of keys as a well-known endpoint serves it. RFC 7517
+// member names are lowercase (kty/crv/x/kid). The json tags are required: go-jose
+// parses JWK members case-sensitively, so a tag-less struct (capitalized
+// "Kty"/"Crv"/"X") produces a non-RFC document that a spec-conformant parser
+// rejects. The prior hand-rolled decoder accepted it via Go's case-insensitive
+// struct-tag matching — a leniency bug, not a contract; a real well-known endpoint
+// emits lowercase members.
+func jwksAnswer(keys map[string]ed25519.PublicKey) harness.Answer {
+	type jwk struct {
+		Kid string `json:"kid"`
+		Kty string `json:"kty"`
+		Crv string `json:"crv"`
+		X   string `json:"x"`
+	}
+	doc := struct {
+		Keys []jwk `json:"keys"`
+	}{}
+	for kid, pub := range keys {
+		doc.Keys = append(doc.Keys, jwk{kid, "OKP", "Ed25519", base64.RawURLEncoding.EncodeToString(pub)})
+	}
+	return harness.JSON(doc)
 }
 
-// jwksOrigin is a plaintext httptest server answering every request with a JWK Set
-// (jwksHandler). Its fetchGate counts and gates every fetch.
+// jwksOrigin is a peer answering every request with a JWK Set (jwksAnswer). Its
+// fetchGate counts and gates every fetch.
 type jwksOrigin struct {
-	*httptest.Server
+	*harness.Peer
 	fetchGate
 }
 
-func newJWKSOrigin(keys map[string]ed25519.PublicKey) *jwksOrigin {
-	o := &jwksOrigin{}
-	jwks := jwksHandler(keys)
-	o.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func newJWKSOrigin(t *testing.T, keys map[string]ed25519.PublicKey) *jwksOrigin {
+	t.Helper()
+	o := &jwksOrigin{Peer: harness.NewPeer(t)}
+	answer := jwksAnswer(keys)
+	o.AnswerFunc(func(harness.Request) harness.Answer {
 		o.enter()
-		jwks.ServeHTTP(w, r)
-	}))
+		return answer
+	})
 	return o
 }

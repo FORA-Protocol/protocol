@@ -1,0 +1,122 @@
+import { fora } from "./content-marketplaces-shared";
+
+// Every external source the page links.
+const CF = "https://developers.cloudflare.com";
+const PPC = `${CF}/ai-crawl-control/features/pay-per-crawl`;
+export const C = {
+	whatIs: `${PPC}/what-is-pay-per-crawl/`,
+	payouts: `${PPC}/use-pay-per-crawl-as-site-owner/manage-payouts/`,
+	monitor: `${PPC}/use-pay-per-crawl-as-site-owner/monitor-activity/`,
+	payPerUse: "https://blog.cloudflare.com/pay-per-use/",
+	getStarted: `${CF}/ai-crawl-control/get-started/`,
+	enable: `${PPC}/use-pay-per-crawl-as-site-owner/enable-in-account-settings/`,
+	onboard: `${CF}/fundamentals/manage-domains/add-site/`,
+	cname: `${CF}/dns/zone-setups/partial-setup/`,
+	proxy: `${CF}/dns/proxy-status/`,
+	waf: `${CF}/ai-crawl-control/configuration/ai-crawl-control-with-waf/`,
+	bots: `${CF}/ai-crawl-control/configuration/ai-crawl-control-with-bots/`,
+	advanced: `${PPC}/use-pay-per-crawl-as-site-owner/advanced-configuration/`,
+	selectCrawlers: `${PPC}/use-pay-per-crawl-as-site-owner/select-crawlers-to-charge/`,
+	verifiedBots: `${CF}/bots/concepts/bot/verified-bots/`,
+	logpush: `${CF}/logs/logpush/`,
+	faq: `${PPC}/faq/`,
+	setPrice: `${PPC}/use-pay-per-crawl-as-site-owner/set-a-pay-per-crawl-price/`,
+	crawlPages: `${PPC}/use-pay-per-crawl-as-ai-owner/crawl-pages/`,
+	smarter: "https://blog.cloudflare.com/making-ai-search-smarter/",
+	discover: `${PPC}/use-pay-per-crawl-as-ai-owner/discover-payable-content/`,
+	cache: `${CF}/cache/concepts/default-cache-behavior/`,
+	manage: `${CF}/ai-crawl-control/features/manage-ai-crawlers/`,
+	redirects: `${CF}/ai-crawl-control/reference/redirects-for-ai-training/`,
+	webBotAuth: `${CF}/bots/reference/bot-verification/web-bot-auth/`,
+	logpushPricing: `${CF}/logs/logpush/pricing/`,
+	errors: `${PPC}/use-pay-per-crawl-as-ai-owner/error-codes/`,
+	launch: "https://blog.cloudflare.com/introducing-pay-per-crawl/",
+	press:
+		"https://www.cloudflare.com/press-releases/2026/cloudflare-allows-the-agentic-internet-to-flourish-with-a-simple-philosophy-your-content-your-rules/",
+	x402: "https://blog.cloudflare.com/x402/",
+	robots: `${CF}/bots/additional-configurations/managed-robots-txt/`,
+	transform: `${CF}/ai-crawl-control/configuration/ai-crawl-control-with-transform-rules/`,
+	markdown: `${CF}/fundamentals/reference/markdown-for-agents/`,
+	pressGazette: "https://pressgazette.co.uk/platforms/cloudflare-says-bot-blocking-is-fueling-publisher-ai-deals/",
+	draft01: "https://www.ietf.org/archive/id/draft-ietf-webbotauth-httpsig-protocol-01.txt",
+};
+
+// The SourceList, numbered as the copy numbers it: an entry's position,
+// counted across the groups, is the N in cite(N).
+const cf = (title: string, href: string, checked = "2026-11-15") => ({
+	title,
+	publisher: "Cloudflare",
+	href,
+	checked,
+});
+export const SOURCES = [
+	{
+		name: "Cloudflare",
+		items: [
+			cf("What is Pay Per Crawl?", C.whatIs),
+			cf("Manage payouts", C.payouts),
+			cf("Monitor activity", C.monitor),
+			cf("Pay Per Use", C.payPerUse, "2026-11-14"),
+			cf("Get started with AI Crawl Control", C.getStarted),
+			cf("Enable in account settings", C.enable),
+			cf("Onboard a domain", C.onboard),
+			cf("CNAME setup", C.cname),
+			cf("Proxy status", C.proxy),
+			cf("AI Crawl Control with WAF", C.waf),
+			cf("AI Crawl Control with Bots", C.bots),
+			cf("Advanced configuration", C.advanced),
+			cf("Select crawlers to charge", C.selectCrawlers),
+			cf("Verified bots", C.verifiedBots),
+			cf("Logpush", C.logpush),
+			cf("Pay Per Crawl FAQ", C.faq),
+			cf("Set a pay per crawl price", C.setPrice),
+			cf("Crawl pages", C.crawlPages),
+			cf("Making AI search smarter", C.smarter, "2026-11-14"),
+			cf("Discover payable content", C.discover),
+			cf("Default cache behavior", C.cache),
+			cf("Manage AI crawlers", C.manage),
+			cf("Redirects for AI Training", C.redirects),
+			cf("Web Bot Auth", C.webBotAuth),
+			cf("Logpush pricing", C.logpushPricing),
+			cf("Error codes", C.errors),
+			cf("Introducing pay per crawl", C.launch, "2026-11-14"),
+			cf(
+				"Cloudflare allows the agentic internet to flourish with a simple philosophy: your content, your rules",
+				C.press,
+				"2026-11-14",
+			),
+			cf("x402", C.x402, "2026-11-14"),
+			cf("Managed robots.txt", C.robots),
+			cf("AI Crawl Control with Transform Rules", C.transform),
+			cf("Markdown for Agents", C.markdown),
+		],
+	},
+	{
+		name: "FORA",
+		items: [
+			fora("Publisher onboarding", "/getting-started/publisher-onboarding/"),
+			fora("What is FORA?", "/getting-started/what-is-fora/"),
+			fora("Bot detection", "/components/edge-function/bot-detection/"),
+			fora("Licensing terms", "/protocol/licensing-terms/"),
+			fora("The Broker", "/components/broker/overview/"),
+			fora("Authentication", "/protocol/authentication/"),
+		],
+	},
+	{
+		name: "Press, filings and others",
+		items: [
+			{
+				title: "Cloudflare says bot blocking is fueling publisher AI deals",
+				publisher: "Press Gazette",
+				href: C.pressGazette,
+				checked: "2026-11-14",
+			},
+			{
+				title: "HTTP Message Signatures for automated traffic (draft-ietf-webbotauth-httpsig-protocol-01)",
+				publisher: "IETF",
+				href: C.draft01,
+				checked: "2026-11-14",
+			},
+		],
+	},
+];

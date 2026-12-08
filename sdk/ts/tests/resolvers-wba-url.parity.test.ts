@@ -16,15 +16,16 @@
 // TDD-red: wbaDirectoryURL is not exported from the resolvers barrel yet, and
 // sdk/go/resolvers/testdata/wba-url-vectors.json is not emitted yet — so both the
 // import and the corpus import fail until the builder + corpus land.
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
 // RED: corpus not emitted yet (Go emitter lands it in the implement step).
 import corpus from "../../go/resolvers/testdata/wba-url-vectors.json";
 // RED: wbaDirectoryURL is not exported from the resolvers barrel yet.
 import { wbaDirectoryURL } from "../resolvers/index.ts";
-import { missingLabels } from "./harness/corpus.ts";
+import { ACCEPTED, missingLabels } from "./harness/corpus.ts";
+import { expect, test } from "./harness/test.ts";
 
 interface WbaUrlVector {
+	outcome: string;
 	label: string;
 	scheme: string;
 	host: string;
@@ -42,17 +43,18 @@ const c = corpus as WbaUrlCorpus;
 const REQUIRED_LABELS = ["https-default", "explicit-http", "host-with-port", "ipv6-passthrough"];
 
 describe("sdk/ts wbaDirectoryURL matches the sdk/go WBADirectoryURL oracle", () => {
-	it("has a non-empty vector corpus", () => {
+	test("has a non-empty vector corpus", () => {
 		expect(c.vectors.length).toBeGreaterThan(0);
 	});
 
-	it("covers the required behaviors", () => {
+	test("covers the required behaviors", () => {
 		expect(missingLabels(c.vectors, REQUIRED_LABELS)).toEqual([]);
 	});
 
 	for (const v of c.vectors) {
-		it(v.label, () => {
+		test(v.label, () => {
 			expect(wbaDirectoryURL(v.scheme, v.host)).toBe(v.expected_url);
+			expect(v.outcome).toBe(ACCEPTED);
 		});
 	}
 });

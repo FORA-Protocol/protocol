@@ -20,12 +20,11 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.client import call_fails
-from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.corpus import GO_CONNECT_TESTDATA, load_json, outcome_of, row_refusal
 from wire.models import ResourceResponse
 
-from fora_sdk.client._call import decode
-from fora_sdk.client.errors import CallErrorKind
+from fora_sdk.client._answer import decode
+from fora_sdk.client.errors import CallError, CallErrorKind
 
 _VECTORS: list[dict[str, Any]] = load_json(GO_CONNECT_TESTDATA / "transport-failure-vectors.json")[
     "transport_failures"
@@ -41,18 +40,18 @@ def test_transport_failure_vector_set_covers_both_sides() -> None:
 
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
 def test_an_answer_that_did_not_come_from_the_service(vector: dict[str, Any]) -> None:
-    caught = call_fails(
-        lambda: decode("discover", vector["status"], vector["body"], ResourceResponse)
-    )
-    failure = caught
+    with pytest.raises(CallError) as caught:
+        decode("discover", vector["status"], vector["body"], ResourceResponse)
+    failure = caught.value
 
     assert failure.kind is CallErrorKind[vector["kind"].upper()], (
         f"{vector['name']}: classed {failure.kind.name}, oracle says {vector['kind']}"
     )
-    assert failure.reason == vector["reason"]
+    assert outcome_of(False, failure.reason_of()) == vector["outcome"]
+    assert failure.reason == row_refusal(vector)
     # A non-envelope answer still carries a Connect code: the one its status implies,
     # which is what connect-go derives for the same bytes.
-    assert failure.code == vector["reason"]
+    assert failure.code == row_refusal(vector)
     # The label and the consequence are pinned together: comparing only the string would
     # still pass if the two classes swapped meanings.
     assert (failure.kind is CallErrorKind.UNREACHABLE) is vector["retryable"]
@@ -65,5 +64,6 @@ def test_an_answer_that_did_not_come_from_the_service(vector: dict[str, Any]) ->
 # unreachable there rather than decided.
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
 def test_a_refused_redirect_is_unreachable_not_refused(status: int) -> None:
-    caught = call_fails(lambda: decode("discover", status, "", ResourceResponse))
-    assert caught.kind is CallErrorKind.UNREACHABLE
+    with pytest.raises(CallError) as caught:
+        decode("discover", status, "", ResourceResponse)
+    assert caught.value.kind is CallErrorKind.UNREACHABLE

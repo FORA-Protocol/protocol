@@ -17,17 +17,20 @@
 // party's manifest, and both of the client's readers of a peer's own bytes — the response
 // reader and the delivery edge's refusal reader.
 
+import { maxRegistrationSchemaDepth } from "./regschema-limits.ts";
+
 /**
  * How deep a document this SDK did not write may nest.
  *
- * The same 32 the error-detail reader uses and the protocol sets for a stranger's JSON in
- * AccountRegistration.data_schema, so one number covers how deep any such document may be.
- * The deepest instance in the whole conformance corpus is 5.
+ * The registration-schema bound itself: the 32 the protocol sets for a stranger's JSON in
+ * AccountRegistration.data_schema, so one number covers how deep any such document may be,
+ * and the error-detail reader holds it too. The deepest instance in the whole conformance
+ * corpus is 5.
  *
  * It lives beside the scan rather than at either call site, because a bound stated twice is
  * a bound two readers can disagree about.
  */
-export const MAX_BODY_DEPTH = 32;
+export const MAX_BODY_DEPTH = maxRegistrationSchemaDepth;
 
 /**
  * rawNestingDepth returns the deepest JSON container nesting in `source`, counted
@@ -45,27 +48,39 @@ export const MAX_BODY_DEPTH = 32;
  * the client's readers already hold decoded text.
  */
 export function rawNestingDepth(source: Uint8Array | string): number {
-	const text = typeof source === "string";
-	const length = source.length;
 	let depth = 0;
 	let deepest = 0;
 	let inString = false;
 	let escaped = false;
-	for (let i = 0; i < length; i++) {
-		const code = text ? (source as string).charCodeAt(i) : ((source as Uint8Array)[i] as number);
+	for (const code of codeUnits(source)) {
 		if (inString) {
-			if (escaped) escaped = false;
-			else if (code === 0x5c)
-				escaped = true; // backslash
-			else if (code === 0x22) inString = false; // quote
-			continue;
-		}
-		if (code === 0x22) inString = true;
-		else if (code === 0x7b || code === 0x5b) {
+			({ inString, escaped } = stringStep(code, escaped));
+		} else if (code === 0x22) {
+			inString = true; // quote
+		} else if (code === 0x7b || code === 0x5b) {
 			// { [
 			depth++;
 			if (depth > deepest) deepest = depth;
-		} else if (code === 0x7d || code === 0x5d) depth--; // } ]
+		} else if (code === 0x7d || code === 0x5d) {
+			depth--; // } ]
+		}
 	}
 	return deepest;
+}
+
+// codeUnits yields the UTF-16 code units of a string, or the bytes of a byte array.
+function* codeUnits(source: Uint8Array | string): Generator<number> {
+	if (typeof source !== "string") {
+		yield* source;
+		return;
+	}
+	for (let i = 0; i < source.length; i++) yield source.charCodeAt(i);
+}
+
+// stringStep advances the state of a scan inside a string literal by one code unit: a backslash
+// escapes the next one, and an unescaped quote ends the string.
+function stringStep(code: number, escaped: boolean): { inString: boolean; escaped: boolean } {
+	if (escaped) return { inString: true, escaped: false };
+	if (code === 0x5c) return { inString: true, escaped: true }; // backslash
+	return { inString: code !== 0x22, escaped: false }; // quote
 }

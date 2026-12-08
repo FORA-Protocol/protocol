@@ -12,7 +12,7 @@
 // always marshals a double as a JSON number, so no string-encoded double can appear in a
 // case. This is the Zod half of gen/python/tests/test_numeric_wire_forms.py.
 import { describe, expect, it } from "vitest";
-import * as schemas from "../wire/schemas.ts";
+import { generatedSchema } from "./generated_schema.ts";
 
 type Case = [field: string, value: unknown, accepted: boolean];
 
@@ -44,12 +44,11 @@ describe("numeric bounds apply to the proto-JSON wire string form", () => {
 	// Request and Response now share one ReportingPolicy payload, so the bound lives once on
 	// that schema — exercise it directly.
 	for (const message of ["ReportingPolicy"]) {
-		const schema = (schemas as Record<string, { safeParse: (v: unknown) => { success: boolean } }>)[`${message}Schema`];
-		it(`${message} has a generated schema`, () => expect(schema).toBeDefined());
+		it(`${message} has a generated schema`, () => expect(() => generatedSchema(message)).not.toThrow());
 
 		for (const [field, value, accepted] of CASES) {
 			it(`${message}.${field} = ${JSON.stringify(value)} -> ${accepted ? "accept" : "reject"}`, () => {
-				expect(schema.safeParse({ tenant_id: "x", [field]: value }).success).toBe(accepted);
+				expect(generatedSchema(message).safeParse({ tenant_id: "x", [field]: value }).success).toBe(accepted);
 			});
 		}
 	}

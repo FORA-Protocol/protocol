@@ -1,0 +1,305 @@
+export const HUB_SOURCES_B = [
+	{
+		name: "Agent-payment rails",
+		items: [
+			{
+				title: "KYAPay Token (draft-skyfire-oauth-kyapay-token)",
+				publisher: "IETF Datatracker",
+				href: "https://datatracker.ietf.org/doc/draft-skyfire-oauth-kyapay-token/",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Payments and settlement",
+				publisher: "Skyfire docs",
+				href: "https://docs.skyfire.xyz/docs/payments-settlement",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Service directory (public API)",
+				publisher: "Skyfire",
+				href: "https://api.skyfire.xyz/api/v1/directory/services",
+				checked: "2026-11-14",
+			},
+			{
+				title: 'The "Payment" HTTP Authentication Scheme (draft-httpauth-payment)',
+				publisher: "IETF Datatracker",
+				href: "https://datatracker.ietf.org/doc/draft-httpauth-payment/",
+				checked: "2026-11-15",
+			},
+			{
+				title: "x402 overview",
+				publisher: "Coinbase Developer Platform",
+				href: "https://docs.cdp.coinbase.com/x402/welcome",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Deploy at the edge",
+				publisher: "Supertab Connect docs",
+				href: "https://connect-docs.supertab.co/guides/deploy-cdn",
+				checked: "2026-11-14",
+			},
+		],
+	},
+	{
+		name: "Retrieval marketplaces",
+		items: [
+			{
+				title: "Dappier data_model_id list: publisher search models and prices",
+				publisher: "Dappier",
+				href: "https://agents.dappier.com/zcj/cv3gcduzbjkm/guides/publisher-data-models.md",
+				checked: "2026-11-15",
+			},
+			{ title: "Use cases", publisher: "Cashmere", href: "https://cashmere.io/use-cases", checked: "2026-11-14" },
+			{
+				title: "Cashmere.io wants better AI licensing deals for publishers",
+				publisher: "Publishers Weekly",
+				href: "https://www.publishersweekly.com/pw/by-topic/digital/content-and-e-books/article/99705-the-stealthy-startup-promising-better-ai-publishing-licensing-deals.html",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Creating and configuring collections",
+				publisher: "Cashmere support",
+				href: "https://cashmere.io/support/creating-and-configuring-collections",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Full-stack AI distribution",
+				publisher: "Valyu",
+				href: "https://www.valyu.ai/rev-share-partner-programme",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Wiley Health & Life Sciences",
+				publisher: "Valyu docs",
+				href: "https://docs.valyu.ai/guides/wiley-hls",
+				checked: "2026-11-14",
+			},
+			{
+				title: "AskNews partners with top publishers to serve booming news analytics market",
+				publisher: "AskNews",
+				href: "https://asknews.app/en/blog-articles/asknews-partners-with-top-publishers-to-serve-booming-news-analytics-market",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Publishers quietly cut 'six-figure' deals via Snowflake's AI licensing platform",
+				publisher: "Digiday",
+				href: "https://digiday.com/media/publishers-quietly-cut-six-figure-deals-via-snowflakes-ai-licensing-platform/",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Cortex Knowledge Extensions",
+				publisher: "Snowflake documentation",
+				href: "https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-knowledge-extensions/cke-overview",
+				checked: "2026-11-15",
+			},
+			{
+				title: "Dow Jones Factiva surpasses 8,000 licensed sources for GenAI use",
+				publisher: "Dow Jones",
+				href: "https://www.dowjones.com/press-room/dow-jones-factiva-surpasses-8000-licensed-sources-for-genai-use/",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Dow Jones Investor Briefing, March 16, 2026 (News Corp Form 8-K, Exhibit 99.1)",
+				publisher: "U.S. SEC, EDGAR",
+				href: "https://www.sec.gov/Archives/edgar/data/1564708/000156470826000057/dowjones2026investorbrie.htm",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Discover services (Bazaar)",
+				publisher: "Coinbase Developer Platform",
+				href: "https://docs.cdp.coinbase.com/x402/bazaar",
+				checked: "2026-11-15",
+			},
+			{
+				title: "For publishers",
+				publisher: "xpay documentation",
+				href: "https://xpay.sh/docs/publishers",
+				checked: "2026-11-15",
+			},
+			{
+				title: "Model Context Protocol specification, revision 2026-07-28",
+				publisher: "Model Context Protocol",
+				href: "https://modelcontextprotocol.io/specification/2026-07-28",
+				checked: "2026-11-15",
+			},
+		],
+	},
+	{
+		name: "Answer engines",
+		items: [
+			{
+				title: "Gist Ads discontinued",
+				publisher: "ProRata.ai",
+				href: "https://gist.ai/gist-ads-discontinued",
+				checked: "2026-11-14",
+			},
+			{
+				title: "ProRata Online Master Services Agreement (MSA)",
+				publisher: "ProRata.ai",
+				href: "https://gist.ai/support/ga/wpnewpartner",
+				checked: "2026-11-15",
+			},
+			{
+				title: "Gist Answers for WordPress: user guide",
+				publisher: "ProRata.ai",
+				href: "https://gist.ai/support/ga/wpuserguide",
+				checked: "2026-11-14",
+			},
+			{
+				title: "How Perplexity's new revenue model works, according to its head of publisher partnerships",
+				publisher: "Digiday",
+				href: "https://digiday.com/media/how-perplexity-new-revenue-model-works-according-to-its-head-of-publisher-partnerships/",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Introducing Comet Plus",
+				publisher: "Perplexity",
+				href: "https://www.perplexity.ai/hub/blog/introducing-comet-plus",
+				checked: "2026-11-15",
+			},
+			{
+				title: "Perplexity Crawlers",
+				publisher: "Perplexity docs",
+				href: "https://docs.perplexity.ai/docs/resources/perplexity-crawlers",
+				checked: "2026-11-15",
+			},
+			{ title: "Index by Parallel", publisher: "Parallel", href: "https://index.parallel.ai/", checked: "2026-11-14" },
+			{
+				title: "Parallel Web Systems bots",
+				publisher: "Parallel",
+				href: "https://parallel.ai/parallel-web-systems-bots",
+				checked: "2026-11-14",
+			},
+		],
+	},
+	{
+		name: "Training data",
+		items: [
+			{
+				title: "AI rights and the future of publishing with Created by Humans founder Trip Adler",
+				publisher: "Written Word Media",
+				href: "https://www.writtenwordmedia.com/ai-rights-and-the-future-of-publishing-with-created-by-humans-founder-trip-adler/",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Author Overview",
+				publisher: "Created by Humans help center",
+				href: "https://support.createdbyhumans.ai/hc/en-us/articles/30891024362523-Author-Overview",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Video",
+				publisher: "Protege",
+				href: "https://withprotege.ai/data-provider/video",
+				checked: "2026-11-14",
+			},
+			{
+				title: "How AI content licensing deals work: structures, terms, and what gets negotiated",
+				publisher: "Troveo",
+				href: "https://www.troveo.ai/resources/ai-data-licensing-deals",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Turn your video library into recurring revenue",
+				publisher: "Troveo",
+				href: "https://www.troveo.ai/content-owners",
+				checked: "2026-11-14",
+			},
+			{ title: "llms.txt", publisher: "Wirestock", href: "https://wirestock.io/llms.txt", checked: "2026-11-14" },
+		],
+	},
+	{
+		name: "Court settlements",
+		items: [
+			{
+				title: "Order granting final approval of class action settlement (Dkt. 680), Bartz v. Anthropic",
+				publisher: "U.S. District Court, Northern District of California",
+				href: "https://assets-us-01.kc-usercontent.com:443/1eeb16db-4934-006e-40a6-38fa91285ebb/36cce252-a32c-4cbb-a624-31dd8ac9574c/2026-07-20%20Order%20Granting%20Final%20_dckt%20680_0_.pdf",
+				checked: "2026-11-15",
+			},
+			{
+				title: "Bartz v. Anthropic settlement website",
+				publisher: "Settlement administrator",
+				href: "https://www.anthropiccopyrightsettlement.com/",
+				checked: "2026-11-15",
+			},
+		],
+	},
+	{
+		name: "Changed, closed or announced",
+		items: [
+			{
+				title: "AI visibility measurement for publishers and brands",
+				publisher: "ScalePost",
+				href: "https://www.scalepost.ai/",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Human Native is joining Cloudflare",
+				publisher: "Cloudflare blog",
+				href: "https://blog.cloudflare.com/human-native-joins-cloudflare/",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Human Native is joining Cloudflare",
+				publisher: "Human Native",
+				href: "https://www.humannative.ai/",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Human Native Ltd (15609120): persons with significant control",
+				publisher: "Companies House",
+				href: "https://find-and-update.company-information.service.gov.uk/company/15609120/persons-with-significant-control",
+				checked: "2026-11-14",
+			},
+			{ title: "Next Net home page", publisher: "Next Net", href: "https://www.nextnet.ai", checked: "2026-11-15" },
+			{
+				title: "Amazon may launch a marketplace where media sites can sell their content to AI companies",
+				publisher: "TechCrunch",
+				href: "https://techcrunch.com/2026/02/10/amazon-may-launch-a-marketplace-where-media-sites-can-sell-their-content-to-ai-companies/",
+				checked: "2026-11-13",
+			},
+		],
+	},
+	{
+		name: "Training and content signals",
+		items: [
+			{
+				title: "HTTP Message Signatures for automated traffic Architecture (draft-meunier-web-bot-auth-architecture)",
+				publisher: "IETF, individual Internet-Draft",
+				href: "https://datatracker.ietf.org/doc/draft-meunier-web-bot-auth-architecture/",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Giving users choice with Cloudflare's new Content Signals Policy",
+				publisher: "Cloudflare blog",
+				href: "https://blog.cloudflare.com/content-signals-policy/",
+				checked: "2026-11-14",
+			},
+			{
+				title: "robots.txt controls",
+				publisher: "Anthropic",
+				where: "Anthropic help center, article 8896518 (no link)",
+				checked: "2026-11-15",
+			},
+			{
+				title: "Helping websites express AI training preferences",
+				publisher: "OpenAI",
+				href: "https://openai.com/index/helping-websites-express-ai-training-preferences/",
+				checked: "2026-11-14",
+			},
+			{
+				title: "Google's common crawlers",
+				publisher: "Google for Developers",
+				href: "https://developers.google.com/crawling/docs/crawlers-fetchers/google-common-crawlers",
+				checked: "2026-11-15",
+			},
+			{
+				title: "Your content, your choice: clearer preferences for training and grounding",
+				publisher: "Microsoft, Bing blog",
+				href: "https://blogs.bing.com/search/2026/10/your-content-your-choice-clearer-preferences-for-training-and-grounding/",
+				checked: "2026-11-15",
+			},
+		],
+	},
+];

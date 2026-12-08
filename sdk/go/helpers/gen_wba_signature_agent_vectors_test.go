@@ -38,6 +38,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
@@ -248,7 +249,7 @@ func buildWBASignerVectors(t *testing.T) []vectorio.WBASignerRow {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, signerPub := vectorio.KeyFromSeed(fixedSeed(0x77))
+	_, signerPub := harness.KeyFromSeedBytes(fixedSeed(0x77)).Pair()
 	cases := []struct{ name, configured, refusal string }{
 		{"origin_completed", negAgent, ""},
 		{"well_known_url_as_given", wbaWellKnown, ""},

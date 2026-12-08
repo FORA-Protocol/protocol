@@ -11,9 +11,7 @@ import (
 )
 
 // ErrExchangeNotPermitted signals that the deployment's Allow overlay excluded
-// this domain, or that the reader was built with a deprecated Scheme option naming a
-// scheme other than https (it then wraps the scheme refusal, token scheme_refused).
-// It is raised BEFORE anything is dialled, so it says nothing about whether the
+// this domain. It is raised BEFORE anything is dialled, so it says nothing about whether the
 // Exchange exists or answers — only that this deployment declined to ask. Distinct
 // from a transport failure because the remedy is a configuration change here, not a
 // retry.
@@ -127,9 +125,8 @@ type RegistrationRequirements struct {
 // of the served bytes) is a property of a deployment's threat model rather than
 // of the protocol. An application that wants it wraps this reader.
 type WellKnownRequirementsReader struct {
-	http          *http.Client
-	schemeRefused error // the refusal of a deprecated Scheme option, or nil
-	allow         func(domain string) bool
+	http  *http.Client
+	allow func(domain string) bool
 }
 
 // NewWellKnownRequirementsReader returns a reader over WellKnownOptions. Zero-value
@@ -140,17 +137,16 @@ type WellKnownRequirementsReader struct {
 // to transact with, and that domain routinely arrives at runtime rather than from
 // configuration — so this is the same threat shape as the endpoint resolver's
 // fetch and takes the same guarded default, NOT http.DefaultClient. A client
-// supplied through opts.HTTP is used as given and is the caller's responsibility.
+// supplied through opts.HTTP is used as given and is the caller's responsibility; the
+// manifest read still requires https on the first URL and every redirect, follows at
+// most five redirects and none that carries credentials.
 //
 // opts.TTL and opts.Now are accepted and ignored: this reader caches nothing, so
 // it has no freshness to compute. They are not errors, so one WellKnownOptions
 // value can build every face in this package.
 func NewWellKnownRequirementsReader(opts WellKnownOptions) *WellKnownRequirementsReader {
-	client := opts.HTTP
-	if client == nil {
-		client = guardedClient(opts.RootCAs)
-	}
-	return &WellKnownRequirementsReader{http: client, schemeRefused: refuseSchemeOption(opts.Scheme), allow: opts.Allow}
+	client := clientOr(opts.HTTP, opts.RootCAs)
+	return &WellKnownRequirementsReader{http: client, allow: opts.Allow}
 }
 
 // ResolveRegistrationRequirements fetches exchange's manifest and reports what it
@@ -187,10 +183,6 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 			"resolvers: registration requirements: %w: %q is not a bare domain",
 			helpers.ErrInvalidHost, exchange)
 	}
-	if r.schemeRefused != nil {
-		return RegistrationRequirements{}, fmt.Errorf(
-			"%w: registration requirements: %w", ErrExchangeNotPermitted, r.schemeRefused)
-	}
 	if r.allow != nil && !r.allow(exchange) {
 		return RegistrationRequirements{}, fmt.Errorf("%w: %q", ErrExchangeNotPermitted, exchange)
 	}
@@ -217,7 +209,7 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 	// the operator, and ErrManifestVersionRefused stays unreachable through errors.Is
 	// on this seam, which is what stops a caller classifying against the wrong contract.
 	if verr := helpers.CheckWellKnownManifestVersion(manifestVer(doc.Ver)); verr != nil {
-		return RegistrationRequirements{}, fmt.Errorf("%w: %v", ErrManifestUnusable, verr)
+		return RegistrationRequirements{}, fmt.Errorf("%w: %s", ErrManifestUnusable, verr.Error())
 	}
 	if !doc.describesExchange() {
 		return RegistrationRequirements{}, fmt.Errorf("%w: host=%q", ErrManifestNotExchange, exchange)

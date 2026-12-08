@@ -15,7 +15,7 @@ comment and each literal it finds, in its lexer's own unit:
   script element, and the TypeScript parser reads each of them. The rest of the
   component, the template and its styles, comes back as unread: no reader here reads
   it, and inline_suppressions.py decides what to match there.
-- Shell: nothing; the gate reads only jscpd's markers there, on the raw lines.
+- Shell and Make: nothing; the gate reads only jscpd's markers there, on the raw lines.
 
 `lex` turns each reader's spans into a Lexed, in one place: the text of each comment,
 one entry per line with its 1-based line number, the unread text the same way, and
@@ -121,7 +121,7 @@ def derive(text: str, spans: Spans) -> Lexed:
 
     def numbered(found: list[Span]) -> list[tuple[int, str]]:
         """Return the text of `found`, one entry per line, each with its line number."""
-        out = []
+        out: list[tuple[int, str]] = []
         for start, end in sorted(found):
             first = bisect.bisect_right(starts, start)
             out += [(first + i, part) for i, part in enumerate(text[start:end].split("\n"))]
@@ -171,8 +171,8 @@ def scripts(sources: list[Source]) -> dict[str, Spans]:
     return {s.path: convert(found[s.path], offsets(s.text, "utf-16-le")) for s in sources}
 
 
-def shell(sources: list[Source]) -> dict[str, Spans]:
-    """Return no spans for each shell script: no tool reads a suppression there."""
+def no_spans(sources: list[Source]) -> dict[str, Spans]:
+    """Return no spans for each shell or Make file: no tool reads a suppression there."""
     return {source.path: Spans([], [], []) for source in sources}
 
 
@@ -182,7 +182,8 @@ READERS: dict[str, Callable[[list[Source]], dict[str, Spans]]] = {
     "typescript": scripts,
     "javascript": scripts,
     "astro": scripts,
-    "shell": shell,
+    "shell": no_spans,
+    "make": no_spans,
 }
 
 

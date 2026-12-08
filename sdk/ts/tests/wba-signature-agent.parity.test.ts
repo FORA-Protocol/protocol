@@ -15,7 +15,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import multisigVectors from "../../go/helpers/testdata/multisig-chain-vectors.json";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.json";
@@ -24,7 +24,9 @@ import { parseSignatureHeaders } from "../core/multisig-parse.ts";
 import { createSigningTransport } from "../core/signing-transport.ts";
 import { verifyRequestServer } from "../core/verify-request.ts";
 import { signatureDirectory, WebBotAuthError } from "../core/wba.ts";
-import { agentSigner } from "./harness/client.ts";
+import { utf8Bytes } from "../src/base64url.ts";
+import type { Agent } from "./harness/agent.ts";
+import type { NewClock } from "./harness/clocks.ts";
 import { rowRefusal } from "./harness/corpus.ts";
 import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import {
@@ -35,6 +37,7 @@ import {
 	memoryReplayStore,
 	type VerifyRequestRow,
 } from "./harness/requests.ts";
+import { expect, test } from "./harness/test.ts";
 import {
 	type Observe,
 	PENDING_WBA_01,
@@ -73,7 +76,7 @@ function refusalKind(token: string): string {
 	return token.replace(/^signature_agent_/, "");
 }
 
-async function replayVerifier(v: VerifierRow, observe: Observe): Promise<void> {
+async function replayVerifier(v: VerifierRow, observe: Observe, clock: NewClock): Promise<void> {
 	const keyid = v.resolver_keyid || v.keyid;
 	const pub = b64urlToBytes(v.resolver_pubkey_b64url);
 	const origin = v.expected_signature_agent ?? "";
@@ -85,7 +88,7 @@ async function replayVerifier(v: VerifierRow, observe: Observe): Promise<void> {
 		headers: headersFor(v),
 		resolve: resolver,
 		replayStore: memoryReplayStore(),
-		now: () => v.now,
+		now: clock(v.now * 1000).unix,
 	});
 	observe(verifyOutcome(verdict.valid, verdict.reason, verdict.acceptSignature));
 	const refusal = rowRefusal(v.outcome);
@@ -100,7 +103,7 @@ async function replayVerifier(v: VerifierRow, observe: Observe): Promise<void> {
 	expect(verdict.valid).toBe(false);
 	// Every refusal in this corpus is a single-signature one, which the server face
 	// reports under the reason "signature"; the typed token comes from the directory rule.
-	expect(verdict.reason).toBe("signature");
+	expect(verdict).toBeRefused("signature");
 	expect(verdict.acceptSignature).toBe(v.expected_accept_signature);
 	expect(resolver.calls).toEqual([]);
 	// The typed refusal, through the directory rule the verifier applies.
@@ -120,8 +123,9 @@ async function replayVerifier(v: VerifierRow, observe: Observe): Promise<void> {
 const SIGNER_URL = "https://broker.example/fora.v1.BrokerService/Fetch";
 const SIGNER_WINDOW: [number, number] = [1_700_000_000, 1_700_000_060];
 
-async function replaySigner(v: SignerRow, observe: Observe): Promise<void> {
-	const { privKey, pub, keyid } = await agentSigner();
+async function replaySigner(v: SignerRow, observe: Observe, agent: Agent, clock: NewClock): Promise<void> {
+	const { privKey, keyid } = agent.signer;
+	const pub = agent.keys.pub;
 	const { send, calls } = capturingSend();
 	const transport = createSigningTransport(send, {
 		privKey,
@@ -129,7 +133,7 @@ async function replaySigner(v: SignerRow, observe: Observe): Promise<void> {
 		signatureAgent: v.configured,
 		window: () => SIGNER_WINDOW,
 	});
-	const body = new TextEncoder().encode("{}") as Uint8Array<ArrayBuffer>;
+	const body = utf8Bytes("{}");
 	const refusal = rowRefusal(v.outcome);
 	let thrown: unknown;
 	try {
@@ -141,7 +145,7 @@ async function replaySigner(v: SignerRow, observe: Observe): Promise<void> {
 	observe(thrown === undefined ? signOutcome(headers["signature-agent"]) : raisedOutcome(thrown));
 	if (refusal !== "") {
 		expect(thrown).toBeInstanceOf(WebBotAuthError);
-		expect((thrown as WebBotAuthError).reason).toBe(refusal);
+		expect(thrown).toBeRefused(refusal);
 		expect(calls).toHaveLength(0);
 		return;
 	}
@@ -162,18 +166,19 @@ async function replaySigner(v: SignerRow, observe: Observe): Promise<void> {
 			"signature-agent": headers["signature-agent"] ?? "",
 		},
 		resolve: { resolve: (k) => (k === keyid ? pub : undefined) },
-		now: () => SIGNER_WINDOW[0] + 10,
+		replayStore: memoryReplayStore(),
+		now: clock((SIGNER_WINDOW[0] + 10) * 1000).unix,
 	});
 	expect(verdict.valid, verdict.reason).toBe(true);
 	expect(keyDirectoryOf(verdict)).toBe(v.expected_key_directory);
 }
 
 describe("sdk/ts Signature-Agent reader and signer against the WG-01 Go oracle", () => {
-	it("the corpus pins draft -01", () => {
+	test("the corpus pins draft -01", () => {
 		expect(doc.draft).toBe("draft-ietf-webbotauth-httpsig-protocol-01");
 	});
 
-	it("every pending entry names a corpus row and a face", () => {
+	test("every pending entry names a corpus row and a face", () => {
 		const names = (vs: Array<{ name: string }>) => vs.map((v) => v.name);
 		const rowsOf: Record<string, Set<string>> = {
 			[CORPUS]: new Set([...doc.vectors.map((v) => `vectors/${v.name}`), ...doc.signer.map((s) => `signer/${s.name}`)]),
@@ -194,7 +199,7 @@ describe("sdk/ts Signature-Agent reader and signer against the WG-01 Go oracle",
 	// registered runs in the file that owns its (corpus, face) pair; this one checks that
 	// every pair in the list has exactly one owner. An owner names its pair with string
 	// literals, which is what this check reads.
-	it("every (corpus, face) pair in the pending list is owned by exactly one test file", () => {
+	test("every (corpus, face) pair in the pending list is owned by exactly one test file", () => {
 		const dir = fileURLToPath(new URL(".", import.meta.url));
 		const owners = new Map<string, string[]>();
 		for (const file of readdirSync(dir).filter((f) => f.endsWith(".test.ts"))) {
@@ -208,10 +213,18 @@ describe("sdk/ts Signature-Agent reader and signer against the WG-01 Go oracle",
 	});
 
 	for (const v of doc.vectors) {
-		wba01It(CORPUS, `vectors/${v.name}`, "verify")(`vectors/${v.name}`, (observe) => replayVerifier(v, observe));
+		wba01It(
+			CORPUS,
+			`vectors/${v.name}`,
+			"verify",
+		)(`vectors/${v.name}`, (observe, { clock }) => replayVerifier(v, observe, clock));
 	}
 	for (const s of doc.signer) {
-		wba01It(CORPUS, `signer/${s.name}`, "sign")(`signer/${s.name}`, (observe) => replaySigner(s, observe));
+		wba01It(
+			CORPUS,
+			`signer/${s.name}`,
+			"sign",
+		)(`signer/${s.name}`, (observe, { agent, clock }) => replaySigner(s, observe, agent, clock));
 	}
 	wba01Owns("wba-signature-agent-vectors", "verify");
 	wba01Owns("wba-signature-agent-vectors", "sign");

@@ -1,8 +1,9 @@
 package connect
 
 import (
-	"net/http"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 // The per-origin client pool, tested from inside the package.
@@ -13,7 +14,7 @@ import (
 // plumbing on every call.
 
 func TestExchangePool_ReusesTheClientForAKnownOrigin(t *testing.T) {
-	pool := newExchangePool(&http.Client{})
+	pool := newExchangePool(harness.OwnClient(t, harness.Target{}))
 	first := pool.clientFor("https://ex.test")
 	second := pool.clientFor("https://ex.test")
 	if first != second {
@@ -27,7 +28,7 @@ func TestExchangePool_ReusesTheClientForAKnownOrigin(t *testing.T) {
 // The bound is the security property: which Exchanges appear is driven by
 // incoming offers, so the key space is open-ended and caller-influenced.
 func TestExchangePool_IsBoundedAtTheCap(t *testing.T) {
-	pool := newExchangePool(&http.Client{})
+	pool := newExchangePool(harness.OwnClient(t, harness.Target{}))
 	for i := range maxPooledExchanges + 10 {
 		pool.clientFor(string(rune('a'+i%26)) + string(rune('0'+i/26)))
 	}

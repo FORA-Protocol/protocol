@@ -14,10 +14,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
@@ -36,6 +38,7 @@ type popSpec struct {
 	member    string
 	covered   []CoveredComponent // nil means the shipped signer
 	tag       string
+	lifetime  int64             // the proof's window, expires − created; 0 means the emitter's
 	alg       sigAlg            // the alg of a proof signed by hand
 	presented ed25519.PublicKey // nil means the signing key's public half
 	unsigned  bool              // no Signature-Input, Signature or Signature-Agent at all
@@ -128,7 +131,7 @@ func buildPopVectors(t *testing.T) []popVector {
 		nonce     = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw"
 	)
 	agentSeed := fixedSeed(0x33)
-	_, agentPub := vectorio.KeyFromSeed(agentSeed)
+	_, agentPub := harness.KeyFromSeedBytes(agentSeed).Pair()
 	agentTP, err := Thumbprint(agentPub)
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +143,11 @@ func buildPopVectors(t *testing.T) []popVector {
 	member := signatureAgentComponent(popLabel)
 	wbaCovered := []CoveredComponent{{Name: "@method"}, {Name: "@target-uri"}, member}
 	base := popSpec{url: url, seed: agentSeed, keyID: agentTP, directory: directory, nonce: nonce, now: freshNow}
-	specs := append(popProfileSpecs(base, wbaCovered, staleNow), wba01PopSpecs(base, wbaCovered)...)
+	specs := slices.Concat(
+		popProfileSpecs(base, wbaCovered, staleNow),
+		wba01PopSpecs(base, wbaCovered),
+		popLimitSpecs(base, wbaCovered, created),
+	)
 	out := make([]popVector, 0, len(specs))
 	for _, sp := range specs {
 		out = append(out, emitPopVector(t, sp, created, expires))
@@ -237,11 +244,38 @@ func popProfileSpecs(base popSpec, wbaCovered []CoveredComponent, staleNow int64
 	}
 }
 
+// popLimitSpecs are the proofs that pin the limits on a proof's freshness, however the
+// verifier is configured: a window of MaxAcceptedSignatureLifetime is accepted and one a
+// second longer is refused, and a created that leads the verifier's clock by
+// maxFutureSkew is accepted and one that leads by a second more is refused. Each is the
+// same hand-signed proof with one value moved; they are signed by hand because the
+// shipped signer refuses a window over its own limit.
+func popLimitSpecs(base popSpec, covered []CoveredComponent, created int64) []popSpec {
+	day := int64(MaxAcceptedSignatureLifetime / time.Second)
+	skew := int64(maxFutureSkew / time.Second)
+	mk := func(name string, valid bool, edit func(*popSpec)) popSpec {
+		sp := base
+		sp.name, sp.valid = name, valid
+		sp.covered, sp.tag = covered, WBATag
+		edit(&sp)
+		return sp
+	}
+	return []popSpec{
+		mk("window_at_ceiling", true, func(sp *popSpec) { sp.lifetime = day }),
+		mk("window_over_ceiling", false, func(sp *popSpec) { sp.lifetime = day + 1 }),
+		mk("created_ahead_at_skew", true, func(sp *popSpec) { sp.now = created - skew }),
+		mk("created_ahead_over_skew", false, func(sp *popSpec) { sp.now = created - skew - 1 }),
+	}
+}
+
 // emitPopVector signs sp (through the shipped signer, or by hand when it names a
 // covered set) and records the vector.
 func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 	t.Helper()
-	priv, _ := vectorio.KeyFromSeed(sp.seed)
+	priv, _ := harness.KeyFromSeedBytes(sp.seed).Pair()
+	if sp.lifetime != 0 {
+		expires = created + sp.lifetime
+	}
 	presented := sp.presented
 	if presented == nil {
 		presented = priv.Public().(ed25519.PublicKey)
@@ -293,18 +327,6 @@ func popOracle(t *testing.T, v popVector) (outcome, accept, keyDirectory string)
 		t.Fatalf("%s: not a PoPError: %v", vectorio.PopPointer(v.Name), err)
 	}
 	return corpusOutcome(t, vectorio.PopPointer(v.Name), err), perr.AcceptSignature, ""
-}
-
-// corpusOutcome is the corpus outcome of err, what the oracle answered for the row at
-// pointer: "accepted" for nil, else "refused:" and the RefusalReason token. A refusal
-// that carries no token fails t, because no row can state it.
-func corpusOutcome(t *testing.T, pointer string, err error) string {
-	t.Helper()
-	reason := RefusalReason(err)
-	if err != nil && reason == "" {
-		t.Fatalf("%s: refused without a reason token: %v", pointer, err)
-	}
-	return vectorio.Outcome(reason)
 }
 
 // wba01PopSpecs are the WG-01 Signature-Agent cases of a delivery proof, each

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.corpus import GO_RESOLVERS_TESTDATA, load_json, row_refusal
-from wire.models import WBAFile
+from harness.origin import wba_file
 
 from fora_sdk.b64 import b64url_decode_strict
 from fora_sdk.resolvers import (
@@ -37,10 +37,6 @@ if TYPE_CHECKING:
 
 _CORPUS = load_json(GO_RESOLVERS_TESTDATA / "active-ed25519-key-vectors.json")
 _NOW = datetime.fromisoformat(_CORPUS["now"])
-
-
-def _directory(keys: list[dict[str, Any]]) -> WBAFile:
-    return WBAFile.model_validate({"keys": keys})
 
 
 def _scan_kwargs(vec: dict[str, Any]) -> dict[str, int]:
@@ -64,7 +60,7 @@ def test_active_key_corpus_nonempty() -> None:
     ids=[v["label"] for v in _CORPUS["vectors"]],
 )
 def test_active_key_matches_go_oracle(vec: dict[str, Any]) -> None:
-    directory = _directory(vec["keys"])
+    directory = wba_file(vec["keys"])
     kwargs = _scan_kwargs(vec)
     revoked = _revoked_predicate(vec)
 
@@ -79,11 +75,8 @@ def test_active_key_matches_go_oracle(vec: dict[str, Any]) -> None:
         assert result == active_ed25519_key(directory, _NOW, **kwargs)
         assert with_expiry == active_ed25519_key_with_expiry(directory, _NOW, **kwargs)
 
-    # The rows added for WG-01 also state their decision as ``outcome``, "accepted" for a
-    # selected key; the list's older rows move to that column with the whole list.
-    if "outcome" in vec:
-        assert row_refusal(vec) == ""
-        assert result is not None
+    # A selection answers which key, and none at all is an answer: every row is accepted.
+    assert row_refusal(vec) == ""
     if vec["expected_index"] == -1:
         assert result is None
         assert with_expiry is None

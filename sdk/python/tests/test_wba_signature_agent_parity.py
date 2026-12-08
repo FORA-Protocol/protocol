@@ -18,12 +18,12 @@ from __future__ import annotations
 
 import importlib
 import pathlib
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness import wba01_pending
+from harness.agent import AGENT_KEY_ID
 from harness.corpus import GO_TESTDATA, load_json, row_refusal
-from harness.origin import make_key
 from harness.replay import (
     MemoryReplayStore,
     identity_of,
@@ -38,13 +38,16 @@ from harness.wba01_pending import (
     raised_outcome,
     sign_outcome,
     verify_outcome,
-    wba01_param,
+    wba01_rows,
 )
 
-from fora_sdk import wba
+from fora_sdk import HttpRequest, SigningTransportOptions, wba
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import verify_request, verify_request_server
 from fora_sdk.signing_transport import SigningTransport
+
+if TYPE_CHECKING:
+    from harness.keys import Keys
 
 _CORPUS = "wba-signature-agent-vectors"
 
@@ -58,10 +61,6 @@ def _error_class(token: str) -> str:
     ``signature_agent_required`` as ``SignatureAgentRequiredError``. The corpus records
     the names the SDKs use, so no table maps them."""
     return "".join(word.capitalize() for word in token.split("_")) + "Error"
-
-
-def _params(kind: str, face: str, rows: list[dict[str, Any]]) -> list[object]:
-    return [wba01_param(row, _CORPUS, f"{kind}/{row['name']}", face) for row in rows]
 
 
 def _joined_signature_agent(row: dict[str, Any]) -> str:
@@ -105,16 +104,18 @@ def test_the_corpus_pins_draft_01() -> None:
     assert _DOC["draft"] == "draft-ietf-webbotauth-httpsig-protocol-01"
 
 
-@pytest.mark.parametrize("row", _params("vectors", "verify", _VECTORS))
+@pytest.mark.parametrize("row", wba01_rows(_VECTORS, _CORPUS, "verify", section="vectors"))
 def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
     keyid = vector_keyid(row)
     pub = b64url_decode(str(row["resolver_pubkey_b64url"]))
     resolver = vector_resolver(row)
     verdict = verify_request_server(
-        method=str(row["method"]),
-        url=str(row["url"]),
-        body=bytes.fromhex(str(row["body_hex"])),
-        headers=vector_headers(row),
+        HttpRequest(
+            method=str(row["method"]),
+            url=str(row["url"]),
+            body=bytes.fromhex(str(row["body_hex"])),
+            headers=vector_headers(row),
+        ),
         resolver=resolver,
         replay_store=MemoryReplayStore(),
         now=int(row["now"]),
@@ -136,16 +137,20 @@ def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
     assert resolver.calls == []
     # The typed refusal, through the primitive face.
     typed = verify_request(
-        method=str(row["method"]),
-        url=str(row["url"]),
-        body=bytes.fromhex(str(row["body_hex"])),
-        signature_input=str(row["signature_input"]),
-        signature=str(row["signature"]),
-        content_digest=str(row["content_digest"]),
-        authorization=str(row["authorization"]),
+        HttpRequest(
+            method=str(row["method"]),
+            url=str(row["url"]),
+            body=bytes.fromhex(str(row["body_hex"])),
+            headers={
+                "signature-input": str(row["signature_input"]),
+                "signature": str(row["signature"]),
+                "content-digest": str(row["content_digest"]),
+                "authorization": str(row["authorization"]),
+                "signature-agent": _joined_signature_agent(row),
+            },
+        ),
         pubkey=pub,
         now=int(row["now"]),
-        signature_agent=_joined_signature_agent(row),
     )
     assert typed.valid is False
     assert typed.reason == refusal
@@ -155,13 +160,15 @@ _SIGNER_SEED = bytes(range(1, 33))
 _SIGNER_URL = "https://broker.example/fora.v1.BrokerService/Fetch"
 
 
-@pytest.mark.parametrize("row", _params("signer", "sign", _SIGNER))
-def test_signer_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
+@pytest.mark.parametrize("row", wba01_rows(_SIGNER, _CORPUS, "sign", section="signer"))
+def test_signer_row(row: dict[str, Any], wba01: Wba01Observer, keys: Keys) -> None:
     transport = SigningTransport(
-        signer_seed=_SIGNER_SEED,
-        keyid="agent.v1",
-        now=lambda: 1_700_000_000.0,
-        signature_agent=str(row["configured"]),
+        SigningTransportOptions(
+            signer_seed=_SIGNER_SEED,
+            keyid=AGENT_KEY_ID,
+            now=lambda: 1_700_000_000.0,
+            signature_agent=str(row["configured"]),
+        )
     )
     refusal = row_refusal(row)
     try:
@@ -177,18 +184,22 @@ def test_signer_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
     wba01.observe(sign_outcome(signed.headers["signature-agent"]))
     assert refusal == "", f"signed what the oracle refuses as {refusal}"
     assert signed.headers["signature-agent"] == row["signature_agent"]
-    pub = make_key(_SIGNER_SEED, register=False).raw_pub
+    pub = keys.from_seed(_SIGNER_SEED.hex()).public
     verdict = verify_request(
-        method="POST",
-        url=_SIGNER_URL,
-        body=b"{}",
-        signature_input=signed.headers["signature-input"],
-        signature=signed.headers["signature"],
-        content_digest=signed.headers["content-digest"],
-        authorization="",
+        HttpRequest(
+            method="POST",
+            url=_SIGNER_URL,
+            body=b"{}",
+            headers={
+                "signature-input": signed.headers["signature-input"],
+                "signature": signed.headers["signature"],
+                "content-digest": signed.headers["content-digest"],
+                "authorization": "",
+                "signature-agent": signed.headers["signature-agent"],
+            },
+        ),
         pubkey=pub,
         now=1_700_000_010,
-        signature_agent=signed.headers["signature-agent"],
     )
     assert verdict.valid is True, verdict.reason
     assert key_directory_of(verdict) == row["expected_key_directory"]

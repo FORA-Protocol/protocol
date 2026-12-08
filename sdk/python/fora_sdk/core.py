@@ -16,8 +16,8 @@ It carries three things:
 
     so the core reproduces the exact signed bytes without a protobuf binary codec;
 
-  * the VerifiedOffer guard (a frozen dataclass the API mints only here; see its
-    docstring) + the .unsafe() escape on a RejectedOffer;
+  * the VerifiedOffer guard (a frozen dataclass the API mints only here, from a Verifier;
+    see its docstring);
 
   * re-exported from fora_sdk._acceptance_jcs, the JCS acceptance canonicalizer +
     sign/verify, re-pinned off the old L1 proto-binary form onto the SAME
@@ -30,10 +30,9 @@ library and ``cryptography``.
 from __future__ import annotations
 
 import copy
-import enum
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import rfc8785
 
@@ -55,7 +54,9 @@ from ._acceptance_jcs import (
     verify_request_acceptance_jcs,
 )
 from ._hex import hex_bytes
+from ._wirevalue import as_str
 from .money import check_metered_estimate, check_offer_terms_unpriced
+from .refusal import refusal_reason
 
 #: The public names: the module's own, and the acceptance signing it re-exports from
 #: fora_sdk._acceptance_jcs.
@@ -63,7 +64,6 @@ __all__ = [
     "ACCEPTANCE_SIGNATURE_ALGORITHM",
     "OFFER_SIGNATURE_ALGORITHM",
     "DiscoveryResult",
-    "Mode",
     "OfferGroupResult",
     "OfferKeyResolver",
     "RejectedOffer",
@@ -86,24 +86,11 @@ __all__ = [
 OFFER_SIGNATURE_ALGORITHM = "EdDSA"
 
 
-class Mode(enum.Enum):
-    """Offer-verification strictness.
-
-    STRICT (the default) is fail-closed: an offer that does not verify against the
-    exchange's offer-signing key lands in ``rejected`` and cannot reach execute. OFF
-    is the single, loud, named opt-out — it surfaces every offer as verified WITHOUT
-    checking a signature.
-    """
-
-    STRICT = "strict"
-    OFF = "off"
-
-
 class OfferKeyResolver:
     """Resolve an exchange identity to its raw 32-byte Ed25519 offer-signing key.
 
     Injected — the core owns no key state. ``resolve`` returns None when no key is
-    known for the exchange (→ fail-closed reject under STRICT). This is the offer
+    known for the exchange (→ fail-closed reject). This is the offer
     face of the same resolver seam the request-signature face resolves through.
     """
 
@@ -122,16 +109,15 @@ class StaticOfferKeyResolver(OfferKeyResolver):
 
 
 # _VERIFIED_TOKEN is the module-private construction token, the Python analogue of the Go
-# unexported-field guard. It is passed only by this module's mint (_mint_verified and
-# RejectedOffer.unsafe) and is cleared from every VerifiedOffer once checked, so neither
+# unexported-field guard. It is passed only by this module's mint (_mint_verified, which
+# only a Verifier calls) and is cleared from every VerifiedOffer once checked, so neither
 # dataclasses.replace nor a reused token can build one.
 _VERIFIED_TOKEN = object()
 
 
 @dataclass(frozen=True)
 class VerifiedOffer:
-    """An offer that passed the core's fail-closed verification — or was surfaced
-    under mode OFF / RejectedOffer.unsafe().
+    """An offer that passed the core's fail-closed verification.
 
     Construction requires the module-private ``_token``; ``__post_init__`` refuses any
     other value and then clears it, so the API mints one only here: a direct call, a reused
@@ -148,8 +134,7 @@ class VerifiedOffer:
     def __post_init__(self) -> None:
         if self._token is not _VERIFIED_TOKEN:
             raise TypeError(
-                "VerifiedOffer cannot be constructed directly; it is minted only by "
-                "the core Verifier or RejectedOffer.unsafe()",
+                "VerifiedOffer cannot be constructed directly; it is minted only by the Verifier",
             )
         object.__setattr__(self, "_token", None)
         object.__setattr__(self, "offer", copy.deepcopy(object.__getattribute__(self, "offer")))
@@ -159,20 +144,27 @@ class VerifiedOffer:
         return copy.deepcopy(value) if name == "offer" else value
 
 
+class _Refusal(NamedTuple):
+    """Why an offer failed: the message and, when the vocabulary names it, the reason token."""
+
+    reason: str
+    token: str = ""
+
+
 @dataclass(frozen=True)
 class RejectedOffer:
     """An offer the Verifier could NOT accept: the wrapped offer + the reason.
 
-    VISIBLE (the app learns which offers failed and why) but not directly
-    executable. Acting on it requires the explicit ``.unsafe()`` escape.
+    VISIBLE (the app learns which offers failed and why) but never executable: a
+    VerifiedOffer comes only from a Verifier, so the way to act on a rejected offer is to
+    fix the key resolver, or to discard the offer.
     """
 
     offer: Any
     reason: str
-
-    def unsafe(self) -> VerifiedOffer:
-        """The single, audit-visible escape hatch: mint an executable VerifiedOffer."""
-        return VerifiedOffer(self.offer, _VERIFIED_TOKEN)
+    #: The shared reason token (``sdk/parity/reasons.json``) of the refusal, or ``""`` when
+    #: the refusal is not one the vocabulary names.
+    token: str = ""
 
 
 @dataclass(frozen=True)
@@ -321,19 +313,16 @@ class Verifier:
     def __init__(
         self,
         *,
-        mode: Mode,
         resolver: OfferKeyResolver,
         now: Callable[[], int],
     ) -> None:
-        self._mode = mode
         self._resolver = resolver
         self._now = now
 
     def sort(self, offers: Sequence[Any]) -> Result:
-        """Split offers into verified and rejected per the configured mode.
+        """Split offers into verified and rejected.
 
-        Under OFF every offer is surfaced verified with no check. Under STRICT each
-        offer is verified against its resolved exchange key and its expiry — a
+        Each offer is verified against its resolved exchange key and its expiry — a
         failure of either lands it in ``rejected`` with the reason.
         """
         verified: list[VerifiedOffer] = []
@@ -343,14 +332,11 @@ class Verifier:
             # caller's own offer can change during the check without changing what was
             # verified.
             held = copy.deepcopy(offer)
-            if self._mode is Mode.OFF:
-                verified.append(_mint_verified(held))
-                continue
-            reason = self._check(held)
-            if reason is None:
+            refusal = self._check(held)
+            if refusal is None:
                 verified.append(_mint_verified(held))
             else:
-                rejected.append(RejectedOffer(offer, reason))
+                rejected.append(RejectedOffer(offer, refusal.reason, refusal.token))
         return Result(verified=verified, rejected=rejected)
 
     def sort_groups(self, groups: Sequence[Any]) -> list[OfferGroupResult]:
@@ -381,11 +367,15 @@ class Verifier:
             )
         return out
 
-    def _check(self, offer: Any) -> str | None:
+    def _check(self, offer: Any) -> _Refusal | None:
         if not isinstance(offer, dict):
-            return "offer is not an object"
-        exchange = offer.get("exchange")
-        exchange_str = exchange if isinstance(exchange, str) else ""
+            return _Refusal("offer is not an object")
+        if (refusal := self._signature_refusal(offer)) is not None:
+            return refusal
+        return self._terms_refusal(offer)
+
+    def _signature_refusal(self, offer: dict[str, Any]) -> _Refusal | None:
+        exchange_str = as_str(offer.get("exchange"))
         # A resolver that RAISES rejects this offer and nothing else. The shipped
         # resolvers raise on a network failure, and on a Broker fan-out the exchange comes
         # off a relayed offer — so one Exchange whose key endpoint hangs would otherwise
@@ -395,37 +385,39 @@ class Verifier:
         try:
             pub = self._resolver.resolve(exchange_str)
         except Exception as exc:  # an injected resolver may raise anything
-            return f"no offer-signing key for exchange {exchange_str!r}: {exc}"
+            return _Refusal(f"no offer-signing key for exchange {exchange_str!r}: {exc}")
         if pub is None:
-            return f"no offer-signing key for exchange {exchange_str!r}"
+            return _Refusal(f"no offer-signing key for exchange {exchange_str!r}")
 
         sig_hex = offer.get("signature")
         if not isinstance(sig_hex, str):
-            return "offer signature is missing"
+            return _Refusal("offer signature is missing")
         sig = hex_bytes(sig_hex)
         if sig is None:
-            return "offer signature is not valid hex"
+            return _Refusal("offer signature is not valid hex", "bad_signature_hex")
 
         payload = canonical_offer_payload(offer)
         try:
             Ed25519PublicKey.from_public_bytes(pub).verify(sig, payload)
         except (InvalidSignature, ValueError):
-            return "offer signature invalid"
+            return _Refusal("offer signature invalid", "offer_signature_invalid")
+        return None
 
+    def _terms_refusal(self, offer: dict[str, Any]) -> _Refusal | None:
         if self._expired(offer):
-            return "offer expires_at is in the past"
+            return _Refusal("offer expires_at is in the past", "offer_expired")
         # An offer states its price once, in Offer.pricing; a term carrying a second
         # copy could disagree with it (fora.proto Offer).
         try:
             check_offer_terms_unpriced(offer)
         except ValueError as exc:
-            return str(exc)
+            return _Refusal(str(exc), refusal_reason(exc))
         # A metered offer may state no estimate, but one it states is positive: a zero
         # estimate would fix a ceiling of nothing (fora.proto Offer).
         try:
             check_metered_estimate(offer)
         except ValueError as exc:
-            return str(exc)
+            return _Refusal(str(exc), refusal_reason(exc))
         return None
 
     def _expired(self, offer: dict[str, Any]) -> bool:

@@ -26,7 +26,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from formats import row
+from scan_formats import row
 from scope import REPO_ROOT, tracked
 
 REGISTRY = "sdk/parity/corpora.json"
@@ -149,7 +149,7 @@ def outcome_token(outcome: object) -> str | None:
     m = OUTCOME.match(outcome)
     if m is None:
         return None
-    return m.group("token") or ""
+    return str(m.group("token") or "")
 
 
 def split_pointer(pointer: object) -> tuple[str, str] | None:

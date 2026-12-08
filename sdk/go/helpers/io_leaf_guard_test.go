@@ -63,30 +63,6 @@ func importsDialingSurface(source string) bool {
 	return false
 }
 
-// helpersClosure returns the module root, the module path, and the directory of every
-// package of this module that sdk/go/helpers is built from, helpers included, keyed by
-// import path. Both purity guards of this package scan it.
-func helpersClosure(t *testing.T) (root, module string, closure map[string]string) {
-	t.Helper()
-	root = filepath.Join("..", "..", "..")
-	module, err := importclosure.ModulePath(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	closure, err = importclosure.Walk(root, module, module+"/sdk/go/helpers")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Pinned, so a closure that stopped reaching them fails here instead of scanning
-	// less: helpers itself, the canonical renderer it calls, and the wire types it reads.
-	for _, pkg := range []string{"sdk/go/helpers", "sdk/go/internal/canonicalsign", "gen/go/fora/v1"} {
-		if _, ok := closure[module+"/"+pkg]; !ok {
-			t.Fatalf("the closure of sdk/go/helpers no longer reaches %s, so the purity guards would not scan it", pkg)
-		}
-	}
-	return root, module, closure
-}
-
 // pureHelperSources returns the module root and every non-test Go file of a package
 // helpers is built from, except the generated ones.
 func pureHelperSources(t *testing.T) (string, []string) {
@@ -120,7 +96,8 @@ func TestHelpersIoLeafGuard_NoDialingSurface(t *testing.T) {
 		if importsDialingSurface(string(b)) {
 			name, _ := filepath.Rel(root, file)
 			t.Errorf(
-				"pure L1 file %s names a DIALING/socket surface — the trust core must open no sockets; move any fetch into sdk/go/resolvers behind the SSRF guard",
+				"pure L1 file %s names a DIALING/socket surface — the trust core must open no sockets; move any fetch into "+
+					"sdk/go/resolvers behind the SSRF guard",
 				name,
 			)
 		}

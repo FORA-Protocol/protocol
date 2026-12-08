@@ -4,8 +4,9 @@
 // through an accessor that counts its reads and throws after a few, so a read that loops
 // round the cycle fails the test instead of blocking the worker.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { RefusalError, refusalReason } from "../src/refusal.ts";
+import { expect, test } from "./harness/test.ts";
 
 /** `first`, once `first` and `second` are each the other's cause. Reading `first`'s cause
  * more than `limit` times throws. */
@@ -24,11 +25,11 @@ function cycle(first: Error, second: Error, limit = 3): Error {
 }
 
 describe("refusalReason on a cause chain that cycles", () => {
-	it("reads a cycle with no refusal in it as no token", () => {
+	test("reads a cycle with no refusal in it as no token", () => {
 		expect(refusalReason(cycle(new Error("a"), new Error("b")))).toBe("");
 	});
 
-	it("reads a cycle with a refusal in it as the refusal's token", () => {
+	test("reads a cycle with a refusal in it as the refusal's token", () => {
 		const refusal = new RefusalError("scheme_refused", "refused");
 		expect(refusalReason(cycle(new Error("a"), refusal))).toBe("scheme_refused");
 	});

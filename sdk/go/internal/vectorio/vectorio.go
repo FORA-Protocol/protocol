@@ -77,7 +77,7 @@ func Check(path string, v any) error {
 	if err != nil {
 		return fmt.Errorf("render %s: %w", path, err)
 	}
-	got, err := os.ReadFile(path) //nolint:gosec // a path this package's callers own
+	got, err := os.ReadFile(filepath.Clean(path))
 	if err == nil && string(got) == string(want) {
 		return removeGot(path)
 	}

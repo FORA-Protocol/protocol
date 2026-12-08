@@ -11,10 +11,20 @@
 import fs from "node:fs";
 import { jsonSchemaToZod } from "json-schema-to-zod";
 
-const [, , inFile, outFile] = process.argv;
+const [, , inArg, outArg] = process.argv;
+if (!inArg || !outArg) {
+	console.error("usage: node gen_zod.mjs <combined.json> <out.ts>");
+	process.exit(2);
+}
+const inFile = inArg;
+const outFile = outArg;
 const defs = JSON.parse(fs.readFileSync(inFile, "utf8")).$defs;
 
-/** @param {string[]} stack */
+/**
+ * @param {any} node
+ * @param {string[]} stack
+ * @returns {any}
+ */
 function inline(node, stack) {
 	if (Array.isArray(node)) return node.map((n) => inline(n, stack));
 	if (node && typeof node === "object") {

@@ -1,12 +1,11 @@
-//go:build peernet
-
 package resolvers_test
 
 // The content leg against a live edge on the peer network: the fetcher reaches the edge
-// through its own guarded transport, trusting the run's test CA through RootCAs. The
-// edge verifies the proof the way a real one does, rebuilding the signature base from the
-// raw request line and the Signature-Input as received, so these tests assert the wire
-// contract rather than the SDK agreeing with itself.
+// through its own guarded transport, trusting the run's test CA through RootCAs. The edge
+// verifies the proof the way a real one does, rebuilding the signature base from the raw
+// request line and the Signature-Input as received, so these tests assert the wire
+// contract rather than the SDK agreeing with itself. The tests that send nothing are in
+// contentfetch_test.go.
 
 import (
 	"context"
@@ -15,12 +14,10 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -79,7 +76,11 @@ func verifyProofLikeTheEdge(t *testing.T, r *http.Request) {
 }
 
 func betweenQuotes(s, key string) string {
-	rest, ok := strings.CutPrefix(s[strings.Index(s, key):], key+`"`)
+	at := strings.Index(s, key)
+	if at < 0 {
+		return ""
+	}
+	rest, ok := strings.CutPrefix(s[at:], key+`"`)
 	if !ok {
 		return ""
 	}
@@ -90,22 +91,36 @@ func betweenQuotes(s, key string) string {
 	return rest[:end]
 }
 
-// edgeFetcher builds a fetcher from opts that trusts the run's test CA, so it reaches
-// edge, and every other peer of the run, through its own guarded transport.
-func edgeFetcher(edge *peernet.Peer, opts resolvers.ContentFetchOptions) *resolvers.ContentFetcher {
-	opts.RootCAs = edge.RootCAs
+// fetcherFor builds a content fetcher that trusts the peer's test CA through the SDK's trust
+// parameter, and reaches the peer through the guarded client the SDK builds.
+func fetcherFor(p *harness.Peer, opts resolvers.ContentFetchOptions) *resolvers.ContentFetcher {
+	opts.RootCAs = p.Trust
 	return resolvers.NewContentFetcher(opts)
+}
+
+// fetchRefused fetches /doc from srv and returns the FetchError it must end in, a
+// FetchRefused one.
+func fetchRefused(t *testing.T, srv *harness.Peer) *resolvers.FetchError {
+	t.Helper()
+	_, err := fetcherFor(srv, resolvers.ContentFetchOptions{}).
+		Fetch(context.Background(), srv.URL+"/doc", newPopSigner(t))
+	var ferr *resolvers.FetchError
+	if !errors.As(err, &ferr) || ferr.Failure != resolvers.FetchRefused {
+		t.Fatalf("error = %v, want a FetchRefused FetchError", err)
+	}
+	return ferr
 }
 
 func TestPeerContentFetcher_PresentsAVerifiableProof(t *testing.T) {
 	signer := newPopSigner(t)
-	srv := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
+	srv := harness.NewPeer(t)
+	srv.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		verifyProofLikeTheEdge(t, r)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte("<html>licensed</html>"))
-	})
+	}))
 
-	got, err := edgeFetcher(srv, resolvers.ContentFetchOptions{}).
+	got, err := fetcherFor(srv, resolvers.ContentFetchOptions{}).
 		Fetch(context.Background(), srv.URL+"/doc?agent_id=tp", signer)
 	if err != nil {
 		t.Fatalf("fetch: %v", err)
@@ -130,9 +145,17 @@ func TestPeerContentFetcher_MIMEFallback(t *testing.T) {
 	for header, want := range tests {
 		t.Run("content-type "+header, func(t *testing.T) {
 			signer := newPopSigner(t)
-			srv := peernet.Replying(t, loopback.Answer{Status: http.StatusOK, ContentType: header, Body: "bytes"})
+			answer := harness.Bytes([]byte("bytes"))
+			if header != "" {
+				answer = answer.WithHeader("Content-Type", header)
+			} else {
+				// An absent Content-Type is the case under test, so the answer
+				// carries none and the server sniffs none.
+				answer = answer.WithoutContentType()
+			}
+			srv := harness.AnsweringPeer(t, answer)
 
-			got, err := edgeFetcher(srv, resolvers.ContentFetchOptions{}).
+			got, err := fetcherFor(srv, resolvers.ContentFetchOptions{}).
 				Fetch(context.Background(), srv.URL+"/doc", signer)
 			if err != nil {
 				t.Fatalf("fetch: %v", err)
@@ -148,17 +171,11 @@ func TestPeerContentFetcher_MIMEFallback(t *testing.T) {
 // is never contacted: following one would hand a fresh proof of possession of the
 // agent's key to whatever host the first hop named.
 func TestPeerContentFetcher_RefusesRedirectsAndNeverContactsTheTarget(t *testing.T) {
-	var targetHits atomic.Int64
-	target := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
-		targetHits.Add(1)
-		_, _ = w.Write([]byte("attacker content"))
-	})
+	target := harness.AnsweringPeer(t, harness.Bytes([]byte("attacker content")))
+	origin := harness.NewPeer(t, harness.Named("exchange"))
+	origin.Answer(harness.Redirect(target.URL + "/stolen"))
 
-	origin := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL+"/stolen", http.StatusFound)
-	})
-
-	_, err := edgeFetcher(origin, resolvers.ContentFetchOptions{}).
+	_, err := fetcherFor(origin, resolvers.ContentFetchOptions{}).
 		Fetch(context.Background(), origin.URL+"/doc", newPopSigner(t))
 	if err == nil {
 		t.Fatal("expected the redirect to be refused")
@@ -167,7 +184,7 @@ func TestPeerContentFetcher_RefusesRedirectsAndNeverContactsTheTarget(t *testing
 	if !errors.As(err, &ferr) || ferr.Failure != resolvers.FetchUnreachable {
 		t.Errorf("error = %v, want a FetchUnreachable FetchError", err)
 	}
-	if n := targetHits.Load(); n != 0 {
+	if n := len(target.Requests()); n != 0 {
 		t.Errorf("redirect target was contacted %d times; it must never be reached", n)
 	}
 }
@@ -175,11 +192,9 @@ func TestPeerContentFetcher_RefusesRedirectsAndNeverContactsTheTarget(t *testing
 // An oversized body is DETECTED, not truncated: content that looks whole but is
 // not is worse than a refusal, because it has been paid for.
 func TestPeerContentFetcher_OversizedBodyIsDetectedNotTruncated(t *testing.T) {
-	srv := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write(make([]byte, 64))
-	})
+	srv := harness.AnsweringPeer(t, harness.Bytes(make([]byte, 64)))
 
-	_, err := edgeFetcher(srv, resolvers.ContentFetchOptions{MaxBytes: 16}).
+	_, err := fetcherFor(srv, resolvers.ContentFetchOptions{MaxBytes: 16}).
 		Fetch(context.Background(), srv.URL+"/doc", newPopSigner(t))
 	var ferr *resolvers.FetchError
 	if !errors.As(err, &ferr) || ferr.Failure != resolvers.FetchTooLarge {
@@ -189,11 +204,9 @@ func TestPeerContentFetcher_OversizedBodyIsDetectedNotTruncated(t *testing.T) {
 
 // A body exactly at the cap is served, so the boundary is inclusive.
 func TestPeerContentFetcher_BodyAtTheCapIsServed(t *testing.T) {
-	srv := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write(make([]byte, 16))
-	})
+	srv := harness.AnsweringPeer(t, harness.Bytes(make([]byte, 16)))
 
-	got, err := edgeFetcher(srv, resolvers.ContentFetchOptions{MaxBytes: 16}).
+	got, err := fetcherFor(srv, resolvers.ContentFetchOptions{MaxBytes: 16}).
 		Fetch(context.Background(), srv.URL+"/doc", newPopSigner(t))
 	if err != nil {
 		t.Fatalf("a body exactly at the cap must be served: %v", err)
@@ -201,20 +214,6 @@ func TestPeerContentFetcher_BodyAtTheCapIsServed(t *testing.T) {
 	if len(got.Body) != 16 {
 		t.Errorf("body length = %d, want 16", len(got.Body))
 	}
-}
-
-// refusedFetch fetches from an edge answering with h and returns the FetchRefused
-// error the fetch must end in.
-func refusedFetch(t *testing.T, h http.HandlerFunc) *resolvers.FetchError {
-	t.Helper()
-	srv := peernet.Answering(t, h)
-	_, err := edgeFetcher(srv, resolvers.ContentFetchOptions{}).
-		Fetch(context.Background(), srv.URL+"/doc", newPopSigner(t))
-	var ferr *resolvers.FetchError
-	if !errors.As(err, &ferr) || ferr.Failure != resolvers.FetchRefused {
-		t.Fatalf("error = %v, want a FetchRefused FetchError", err)
-	}
-	return ferr
 }
 
 func TestPeerContentFetcher_EdgeRefusal(t *testing.T) {
@@ -230,10 +229,9 @@ func TestPeerContentFetcher_EdgeRefusal(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			ferr := refusedFetch(t, func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(http.StatusForbidden)
-				_, _ = w.Write([]byte(tc.body))
-			})
+			srv := harness.AnsweringPeer(t, harness.Bytes([]byte(tc.body)).WithStatus(http.StatusForbidden))
+
+			ferr := fetchRefused(t, srv)
 			if ferr.Status != http.StatusForbidden {
 				t.Errorf("Status = %d, want 403", ferr.Status)
 			}
@@ -266,10 +264,10 @@ func TestPeerContentFetcher_ARefusalCarriesItsHeaderFields(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			ferr := refusedFetch(t, func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set(helpers.AcceptSignatureHeader, helpers.PoPAcceptSignature)
-				w.WriteHeader(tc.status)
-			})
+			srv := harness.AnsweringPeer(t, harness.Bytes(nil).WithStatus(tc.status).
+				WithHeader(helpers.AcceptSignatureHeader, helpers.PoPAcceptSignature))
+
+			ferr := fetchRefused(t, srv)
 			if ferr.Status != tc.status {
 				t.Errorf("Status = %d, want %d", ferr.Status, tc.status)
 			}
@@ -300,12 +298,11 @@ func assertCarriedAcceptSignature(t *testing.T, ferr *resolvers.FetchError, carr
 // No credential may reach a log or an error string: the signed URL carries sig,
 // kid, exp and agent_id in its query.
 func TestPeerContentFetcher_ErrorsCarryNoCredential(t *testing.T) {
-	target := peernet.Serve(t, peernet.NotFound)
-	origin := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL+"/stolen?sig=REDIRECTSECRET", http.StatusFound)
-	})
+	target := harness.NewPeer(t)
+	origin := harness.NewPeer(t, harness.Named("exchange"))
+	origin.Answer(harness.Redirect(target.URL + "/stolen?sig=REDIRECTSECRET"))
 
-	_, err := edgeFetcher(origin, resolvers.ContentFetchOptions{}).
+	_, err := fetcherFor(origin, resolvers.ContentFetchOptions{}).
 		Fetch(context.Background(), origin.URL+"/doc?sig=ORIGINSECRET&agent_id=tp", newPopSigner(t))
 	if err == nil {
 		t.Fatal("expected a refusal")
@@ -326,15 +323,20 @@ func TestPeerContentFetcher_ErrorsCarryNoCredential(t *testing.T) {
 // delivery leg is where those refusals are diagnosed.
 func TestPeerContentFetcher_StampsTheCorrelationHeader(t *testing.T) {
 	signer := newPopSigner(t)
-	srv := peernet.Replying(t, loopback.Answer{Body: "ok"})
+	var got string
+	srv := harness.NewPeer(t)
+	srv.AnswerFunc(func(r harness.Request) harness.Answer {
+		got, _ = r.Header(helpers.RequestIDHeader)
+		return harness.Bytes([]byte("ok"))
+	})
 
-	f := edgeFetcher(srv, resolvers.ContentFetchOptions{
+	f := fetcherFor(srv, resolvers.ContentFetchOptions{
 		RequestID: func() string { return "req-abc123" },
 	})
 	if _, err := f.Fetch(context.Background(), srv.URL+"/doc?agent_id=tp", signer); err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
-	if got := srv.Received(t).Header.Get(helpers.RequestIDHeader); got != "req-abc123" {
+	if got != "req-abc123" {
 		t.Errorf("%s = %q, want the injected mint's value", helpers.RequestIDHeader, got)
 	}
 }
@@ -344,13 +346,18 @@ func TestPeerContentFetcher_StampsTheCorrelationHeader(t *testing.T) {
 // built without a mint must not conjure an id the caller cannot correlate against.
 func TestPeerContentFetcher_SendsNoCorrelationHeaderWithoutAMint(t *testing.T) {
 	signer := newPopSigner(t)
-	srv := peernet.Replying(t, loopback.Answer{Body: "ok"})
+	present := true
+	srv := harness.NewPeer(t)
+	srv.AnswerFunc(func(r harness.Request) harness.Answer {
+		_, present = r.Header(helpers.RequestIDHeader)
+		return harness.Bytes([]byte("ok"))
+	})
 
-	f := edgeFetcher(srv, resolvers.ContentFetchOptions{})
+	f := fetcherFor(srv, resolvers.ContentFetchOptions{})
 	if _, err := f.Fetch(context.Background(), srv.URL+"/doc?agent_id=tp", signer); err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
-	if _, present := srv.Received(t).Header[http.CanonicalHeaderKey(helpers.RequestIDHeader)]; present {
+	if present {
 		t.Errorf("%s was sent with no mint configured", helpers.RequestIDHeader)
 	}
 }

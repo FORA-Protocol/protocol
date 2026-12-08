@@ -30,29 +30,17 @@ export class SsrfBlockedError extends Error {
 	}
 }
 
-/** The scheme allowlist the SSRF guard enforces: deny-by-default, only http and
- * https may be dialed (mirrors the Go oracle's allowedScheme). Blocks
- * file/data/gopher/dict/ftp/ldap and every other exotic scheme that would let a
- * caller-supplied URL reach the local filesystem or unintended protocols. The
- * comparison is case-insensitive (HTTPS ≡ https). */
-export function allowedScheme(scheme: string): boolean {
-	const s = scheme.toLowerCase();
-	return s === "http" || s === "https";
-}
-
-/** The scheme decision of every guarded fetch: https, and nothing else (a scheme
- * denylist is unwinnable: http, ftp, telnet, gopher, file, data, …). Case-insensitive.
- * Nothing relaxes it, the environment included; a transport the caller supplies is used
- * as given and is the caller's responsibility. */
+/** The scheme decision of every read and every dial this SDK makes: https, and nothing else
+ * (a scheme denylist is unwinnable: http, ftp, telnet, gopher, file, data, …).
+ * Case-insensitive. Nothing relaxes it, the environment included; a transport the caller
+ * supplies carries the request, and the https check runs above it. */
 export function schemeGuardAllows(scheme: string): boolean {
 	return scheme.toLowerCase() === "https";
 }
 
-// The reason tokens of the refusals the guard's two checks, the URL parse, the redirect
-// step and the deprecated scheme and port options (scheme-option.ts) report
-// (sdk/parity/reasons.json); refusalReason reads them from an error's cause chain.
+// The reason tokens of the refusals the guard's two checks, the URL parse and the redirect
+// step report (sdk/parity/reasons.json); refusalReason reads them from an error's cause chain.
 export const SCHEME_REFUSED = "scheme_refused";
-export const PORT_REFUSED = "port_refused";
 const ADDRESS_REFUSED = "address_refused";
 const MALFORMED_URL = "malformed_url";
 const REDIRECT_REFUSED = "redirect_refused";
@@ -66,11 +54,10 @@ export function guardRefusal(reason: string, message: string): SsrfBlockedError 
 }
 
 /** The one refusal of a scheme a check does not allow (`scheme` without its colon). The
- * https check throws it on the guarded fetch, for a request and for every redirect hop, and
- * in requireScheme above a supplied send or dispatcher. The http/https allowlist of the
- * plain transport and the document read throws it for a request or redirect target outside
- * http and https, and the redirect step for a step down from https to http. Each reports
- * the token scheme_refused through the RefusalError in its cause chain. Its message is the same
+ * https check throws it on every fetch the SDK builds and on the document read, for a request
+ * and for every redirect hop, in requireScheme above a supplied send or dispatcher, and in
+ * the redirect step for a hop that leaves https. Each reports the token scheme_refused
+ * through the RefusalError in its cause chain. Its message is the same
  * wherever it is thrown, and does not name the SSRF guard. Mirrors Go's
  * peerleg.SchemeRefusal. */
 export function schemeRefusal(scheme: string): SsrfBlockedError {
@@ -261,6 +248,35 @@ function parseV4(ip: string): Uint8Array | undefined {
 	return out;
 }
 
+// writeGroup writes the bytes of one IPv6 group at `pos` and answers the position after it, or
+// answers undefined when the group is malformed or does not fit. A trailing IPv4 (e.g.
+// ::ffff:1.2.3.4 or 64:ff9b::a.b.c.d) is allowed in the last group only.
+function writeGroup(out: Uint8Array, grp: string, pos: number, isLast: boolean): number | undefined {
+	if (grp.includes(".")) {
+		if (!isLast) return undefined;
+		const v4 = parseV4(grp);
+		if (!v4 || pos + 4 > 16) return undefined;
+		out.set(v4, pos);
+		return pos + 4;
+	}
+	if (!/^[0-9a-fA-F]{1,4}$/.test(grp) || pos + 2 > 16) return undefined;
+	const val = parseInt(grp, 16);
+	out[pos] = (val >> 8) & 0xff;
+	out[pos + 1] = val & 0xff;
+	return pos + 2;
+}
+
+// writeGroups writes `groups` into `out` from `start`; false when one of them is refused.
+function writeGroups(out: Uint8Array, groups: string[], start: number): boolean {
+	let pos = start;
+	for (const [g, grp] of groups.entries()) {
+		const next = writeGroup(out, grp, pos, g === groups.length - 1);
+		if (next === undefined) return false;
+		pos = next;
+	}
+	return true;
+}
+
 function parseV6(ip: string): Uint8Array | undefined {
 	// Strip a zone id (fe80::1%eth0) — irrelevant to the prefix check.
 	const zone = ip.indexOf("%");
@@ -276,44 +292,20 @@ function parseV6(ip: string): Uint8Array | undefined {
 	const out = new Uint8Array(16);
 	let idx = 0;
 
-	const writeGroups = (groups: string[], start: number): boolean => {
-		let pos = start;
-		for (let g = 0; g < groups.length; g++) {
-			const grp = groups[g] as string;
-			// A trailing IPv4 in the last group (e.g. ::ffff:1.2.3.4 or 64:ff9b::a.b.c.d).
-			if (grp.includes(".")) {
-				if (g !== groups.length - 1) return false;
-				const v4 = parseV4(grp);
-				if (!v4) return false;
-				if (pos + 4 > 16) return false;
-				out.set(v4, pos);
-				pos += 4;
-				continue;
-			}
-			if (!/^[0-9a-fA-F]{1,4}$/.test(grp)) return false;
-			if (pos + 2 > 16) return false;
-			const val = parseInt(grp, 16);
-			out[pos] = (val >> 8) & 0xff;
-			out[pos + 1] = val & 0xff;
-			pos += 2;
-		}
-		return true;
-	};
-
 	// Count the bytes each side occupies (an embedded v4 counts as 4, not 2).
 	const byteLen = (groups: string[]): number => groups.reduce((n, g) => n + (g.includes(".") ? 4 : 2), 0);
 
 	if (halves.length === 1) {
 		// No "::" — must be a full address.
 		if (byteLen(head) !== 16) return undefined;
-		return writeGroups(head, 0) ? out : undefined;
+		return writeGroups(out, head, 0) ? out : undefined;
 	}
 
 	const headBytes = byteLen(head);
 	const tailBytes = byteLen(tail);
 	if (headBytes + tailBytes > 16) return undefined;
-	if (!writeGroups(head, 0)) return undefined;
+	if (!writeGroups(out, head, 0)) return undefined;
 	idx = 16 - tailBytes;
-	if (!writeGroups(tail, idx)) return undefined;
+	if (!writeGroups(out, tail, idx)) return undefined;
 	return out;
 }

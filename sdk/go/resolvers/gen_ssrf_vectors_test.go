@@ -104,11 +104,11 @@ func buildSSRFAddressVectors(t *testing.T) []ssrfAddressVector {
 	return out
 }
 
-// ssrfSchemeVector is one case of the http/https scheme allowlist (allowedScheme), in
+// ssrfSchemeVector is one case of the https-only scheme allowlist (peerleg.Allows), in
 // the one corpus format: "accepted", or "refused:scheme_refused". The allowlist decides
-// which redirect targets SSRFCheckRedirect follows, which directory references and
-// document URLs are fetchable at all, and, in TypeScript, the plain transport; the
-// guarded clients narrow it to https alone.
+// which redirect targets SSRFCheckRedirect follows and which directory references and
+// document URLs are fetchable at all; every client the SDK builds, and every document
+// read through a client the caller supplies, applies it.
 type ssrfSchemeVector struct {
 	Name   string `json:"name"`
 	Scheme string `json:"scheme"`
@@ -120,17 +120,17 @@ type ssrfSchemeVector struct {
 }
 
 // buildSSRFSchemeVectors is the shared scheme-allowlist corpus. A denylist is
-// unwinnable (ftp/ftps/telnet/gopher/file/data/dict/ldap/…), so the policy is an
-// allowlist. Each row's outcome is the allowlist's verdict on that scheme alone, which a
-// request URL meets. The emitter reads it from the public SSRFCheckRedirect with no
-// earlier hop, so no step down from https applies (the redirect-scheme corpus records the
-// hops), and self-checks it against allowedScheme.
+// unwinnable (http/ftp/ftps/telnet/gopher/file/data/dict/ldap/…), so the policy is an
+// allowlist of https alone. Each row's outcome is the allowlist's verdict on that scheme
+// alone, which a request URL meets. The emitter reads it from the public SSRFCheckRedirect
+// with no earlier hop (the redirect-scheme corpus records the hops), and self-checks it
+// against peerleg.Allows.
 func buildSSRFSchemeVectors(t *testing.T) []ssrfSchemeVector {
 	cases := []struct {
 		name, scheme string
 		allowed      bool
 	}{
-		{"http", "http", true},
+		{"http", "http", false},
 		{"https", "https", true},
 		{"https_upper", "HTTPS", true}, // case-insensitive (RFC 3986)
 		{"ftp", "ftp", false},
@@ -146,8 +146,8 @@ func buildSSRFSchemeVectors(t *testing.T) []ssrfSchemeVector {
 	}
 	out := make([]ssrfSchemeVector, 0, len(cases))
 	for _, c := range cases {
-		if got := allowedScheme(c.scheme); got != c.allowed {
-			t.Fatalf("ssrf scheme drift: %s (%s) allowedScheme=%v want %v", c.name, c.scheme, got, c.allowed)
+		if got := peerleg.Allows(c.scheme); got != c.allowed {
+			t.Fatalf("ssrf scheme drift: %s (%s) Allows=%v want %v", c.name, c.scheme, got, c.allowed)
 		}
 		port := c.scheme != "file"
 		authority := "peer.example"
@@ -226,8 +226,8 @@ func buildSSRFRedirectVectors(t *testing.T) []ssrfRedirectVector {
 }
 
 // ssrfRedirectSchemeVector is one redirect hop, from a URL of scheme from to a target of
-// scheme to, and the outcome of following it on a client that dials http and https: the
-// allowlist, and the step down from https to plaintext http, which every client refuses.
+// scheme to, and the outcome of following it: the https-only allowlist applies to the
+// target and to the request the hop leaves, so a hop from plaintext is refused too.
 type ssrfRedirectSchemeVector struct {
 	Name    string `json:"name"`
 	From    string `json:"from"`
@@ -243,8 +243,8 @@ func buildSSRFRedirectSchemeVectors(t *testing.T) []ssrfRedirectSchemeVector {
 		refused        bool
 	}{
 		{"https_to_https", "https", "https", false},
-		{"http_to_http", "http", "http", false},
-		{"http_to_https", "http", "https", false},
+		{"http_to_http", "http", "http", true},   // plaintext on both ends
+		{"http_to_https", "http", "https", true}, // a hop that leaves plaintext
 		{"https_to_http", "https", "http", true}, // the step down
 		{"https_to_ws", "https", "ws", true},
 		{"http_to_ftp", "http", "ftp", true},
@@ -268,9 +268,10 @@ func buildSSRFRedirectSchemeVectors(t *testing.T) []ssrfRedirectSchemeVector {
 // reserved (so a rebinding / round-robin DNS answer cannot land a later connect on
 // the reserved member). The Go emitter self-checks anyAddrBlocked; TS/Python replay it.
 type ssrfHostSetVector struct {
-	Name    string   `json:"name"`
-	Addrs   []string `json:"addrs"`
-	Blocked bool     `json:"blocked"`
+	Name  string   `json:"name"`
+	Addrs []string `json:"addrs"`
+	// Outcome is "accepted" when every address is public, else "refused:address_refused".
+	Outcome string `json:"outcome"`
 }
 
 // buildSSRFHostSetVectors is the shared multi-address corpus. The interesting
@@ -305,7 +306,10 @@ func buildSSRFHostSetVectors(t *testing.T) []ssrfHostSetVector {
 		if got := anyAddrBlocked(addrs); got != c.blocked {
 			t.Fatalf("ssrf hostset drift: %s anyAddrBlocked=%v want %v", c.name, got, c.blocked)
 		}
-		out = append(out, ssrfHostSetVector{Name: c.name, Addrs: c.addrs, Blocked: c.blocked})
+		out = append(
+			out,
+			ssrfHostSetVector{Name: c.name, Addrs: c.addrs, Outcome: refusedUnless(!c.blocked, reasonAddressRefused)},
+		)
 	}
 	return out
 }

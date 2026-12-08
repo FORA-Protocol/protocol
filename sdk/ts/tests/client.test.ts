@@ -1,251 +1,30 @@
 // The FORA client's verbs (TypeScript side) — mirror of the sdk/go connect suite.
 //
-// Driven through an INJECTED send rather than a socket: what is under test is the
-// protocol behaviour — the URL, the envelope, the routing, the verification and the
-// failure taxonomy — not undici. The default dialing seam is exercised where its own
-// obligations live (redirects refused, the body bound), which is a different file's job.
+// Driven against a peer on the peer network: what is under test is the protocol behaviour —
+// the URL, the envelope, the routing, the verification and the failure taxonomy. The default
+// dialing seam is exercised where its own obligations live (redirects refused, the body
+// bound), which is a different file's job.
 
-import { describe, expect, it } from "vitest";
-import { createBrokerClient, createClient, NOT_CANONICAL_WIRE_NAMING, type UnaryRequest } from "../client/index.ts";
+import { describe } from "vitest";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
+import { AGENT_KEY_HEADER, verifyAgentBinding } from "../src/pop.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import {
-	agentOptions,
-	agentSigner,
-	BROKER_URL,
-	bodyOf,
-	callError,
-	discoverFails,
-	EXCHANGE_HOST,
-	EXCHANGE_URL,
-	HOME_URL,
-	offerAt,
-	REQUESTER,
-	recordingClient,
-	recordingFace,
-	signedOffer,
-	signingClient,
-	unverifiedOffer,
-	VERB_ANSWER,
-	withoutRequester,
-} from "./harness/client.ts";
-
-/** A client of EXCHANGE_URL, sending as REQUESTER, whose every call is answered with a
- * discovery of EXCHANGE_HOST carrying `members`; each offer's key resolves to `publicKey`
- * when one is given. */
-function discoveryClient(members: Record<string, unknown>, publicKey?: Uint8Array<ArrayBuffer>) {
-	const keys = publicKey === undefined ? {} : { resolveOfferKey: async () => publicKey };
-	return recordingClient({ ...VERB_ANSWER, ...members }, 200, keys).client;
-}
-
-describe("discover", () => {
-	it("addresses the Connect unary path and stamps the envelope it owns", async () => {
-		const { client, seen } = recordingClient(VERB_ANSWER, 200, {}, `${EXCHANGE_URL}/`);
-
-		await client.discover({ exchange: EXCHANGE_HOST, uris: ["https://site.test/a"] });
-
-		expect(seen[0]?.url).toBe(`${EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources`);
-		expect(seen[0]?.headers["content-type"]).toBe("application/json");
-		expect(seen[0]?.headers["Connect-Protocol-Version"]).toBe("1");
-		const body = bodyOf(seen[0] as UnaryRequest);
-		expect(body.ver).toBe("1.0");
-		expect(body.requester).toEqual(REQUESTER);
-		// The recipient is the caller's to state. A value the transport filled in from
-		// the address it was already dialling would restate the dial target, not check it.
-		expect(body.exchange).toBe(EXCHANGE_HOST);
-	});
-
-	it("leaves a value the caller set alone, and does not mutate the caller's message", async () => {
-		const { client, seen } = recordingClient(VERB_ANSWER);
-		const mine = {
-			id: "someone-else",
-			domain: "other.test",
-			type: "REQUESTER_TYPE_AGENT",
-		};
-		const query: Record<string, unknown> = {
-			ver: "9.9",
-			exchange: EXCHANGE_HOST,
-			requester: mine,
-		};
-
-		await client.discover(query);
-
-		const body = bodyOf(seen[0] as UnaryRequest);
-		expect(body.ver).toBe("9.9");
-		expect(body.requester).toEqual(mine);
-		expect(query).toEqual({
-			ver: "9.9",
-			exchange: EXCHANGE_HOST,
-			requester: mine,
-		});
-	});
-
-	// The rate-limit standing had NO test in this language, which is how the two ports
-	// drifted apart on it unnoticed. Every member but one is what the schema decoded — the
-	// same two normalizations Go's decode performs, so all three agree — and reset_at is
-	// the exception, because it is the one the Python parse cannot return unchanged and so
-	// the one both ports take from the wire.
-	it("reports the decoded rate limit, and the peer's own spelling of reset_at", async () => {
-		const { client } = recordingClient({
-			...VERB_ANSWER,
-			rate_limit: {
-				// proto3 JSON lets an int32 travel as a string, so this needs no hostile peer.
-				limit: "300",
-				remaining: 299,
-				reset_at: "2099-01-01T00:00:00.123Z",
-				vendor_extra: "x",
-			},
-		});
-
-		const result = await client.discover({ exchange: EXCHANGE_HOST });
-
-		expect(result.rateLimit).toBeDefined();
-		expect(result.rateLimit?.limit, "a string-spelled int32 reached the caller").toBe(300);
-		expect(result.rateLimit?.remaining).toBe(299);
-		expect(result.rateLimit, "an undeclared member reached the caller").not.toHaveProperty("vendor_extra");
-		// Not ".123000Z", and not re-rendered to any other equivalent spelling.
-		expect(result.rateLimit?.reset_at).toBe("2099-01-01T00:00:00.123Z");
-	});
-
-	it("reports no rate limit when the responder sent none", async () => {
-		const { client } = recordingClient(VERB_ANSWER);
-
-		expect((await client.discover({ exchange: EXCHANGE_HOST })).rateLimit).toBeUndefined();
-	});
-
-	it("keeps every requested URI's group and its typed reason", async () => {
-		const { offer, publicKey } = await signedOffer();
-		const client = discoveryClient(
-			{
-				offer_groups: [
-					{ uri: "https://site.test/a", offers: [offer] },
-					{
-						uri: "https://site.test/b",
-						absence_reason: "OFFER_ABSENCE_REASON_TEMPORARILY_UNAVAILABLE",
-					},
-				],
-			},
-			publicKey,
-		);
-
-		const result = await client.discover({ exchange: EXCHANGE_HOST });
-
-		expect(result.groups).toHaveLength(2);
-		expect(result.groups[0]?.result.verified).toHaveLength(1);
-		expect(result.groups[1]?.absenceReason).toBe("OFFER_ABSENCE_REASON_TEMPORARILY_UNAVAILABLE");
-		expect(result.exchange).toBe(EXCHANGE_HOST);
-	});
-
-	it("reads the grouped and flat lists as alternatives, never both", async () => {
-		const { offer, publicKey } = await signedOffer();
-		const client = discoveryClient(
-			{
-				offer_groups: [{ uri: "https://site.test/a", offers: [offer] }],
-				offers: [offer], // the same offer, mirrored
-			},
-			publicKey,
-		);
-
-		const result = await client.discover({ exchange: EXCHANGE_HOST });
-
-		expect(result.groups).toHaveLength(1);
-		expect(result.groups[0]?.result.verified).toHaveLength(1);
-	});
-
-	it("attributes a flat-only answer only when the query named exactly one URI", async () => {
-		const { offer, publicKey } = await signedOffer();
-		const make = () => discoveryClient({ offers: [offer] }, publicKey);
-
-		const single = await make().discover({
-			exchange: EXCHANGE_HOST,
-			uris: ["https://site.test/a"],
-		});
-		expect(single.groups[0]?.uri).toBe("https://site.test/a");
-
-		const multi = await make().discover({
-			exchange: EXCHANGE_HOST,
-			uris: ["https://site.test/a", "https://site.test/b"],
-		});
-		// The SDK does not invent an attribution the wire never made.
-		expect(multi.groups[0]?.uri).toBe("");
-	});
-
-	it("verifies fail-closed: an offer whose key does not resolve is rejected, not dropped", async () => {
-		const { offer } = await signedOffer();
-		const client = discoveryClient({ offer_groups: [{ uri: "https://site.test/a", offers: [offer] }] });
-
-		const result = await client.discover({ exchange: EXCHANGE_HOST });
-
-		expect(result.groups[0]?.result.verified).toEqual([]);
-		expect(result.groups[0]?.result.rejected).toHaveLength(1);
-	});
-});
-
-describe("reading an answer", () => {
-	it("refuses a lowerCamelCase body rather than parsing away every multiword field", async () => {
-		// What a stock connect-go server serves: no snake_case codec registered. The
-		// generated schema would strip offerGroups and answer an empty, successful result.
-		const err = await discoverFails({
-			...VERB_ANSWER,
-			offerGroups: [{ uri: "https://site.test/a", offers: [] }],
-		});
-
-		expect(err.kind).toBe("malformed");
-		expect(err.reasonOf()).toBe(NOT_CANONICAL_WIRE_NAMING);
-	});
-
-	it("turns a Connect error envelope into the typed failure, reason included", async () => {
-		const err = await discoverFails(
-			{
-				code: "permission_denied",
-				message: "balance too low",
-				details: [
-					{
-						type: "fora.v1.ErrorDetail",
-						value: "Cg9iYWxhbmNlIHRvbyBsb3cSF2ZvcmEudjEuRXhjaGFuZ2VTZXJ2aWNlUgIIAg",
-						debug: {
-							domain: "fora.v1.ExchangeService",
-							message: "balance too low",
-							transactionDenial: { reason: "DENIAL_REASON_INSUFFICIENT_BALANCE" },
-						},
-					},
-				],
-			},
-			403,
-		);
-
-		expect(err.kind).toBe("refused");
-		expect(err.status).toBe(403);
-		expect(err.reasonOf()).toBe("permission_denied");
-		expect(err.detail?.transaction_denial?.reason).toBe("DENIAL_REASON_INSUFFICIENT_BALANCE");
-	});
-
-	it("classifies a peer that never reached a verdict as unreachable", async () => {
-		const err = await discoverFails({ code: "unavailable", message: "draining" }, 503);
-
-		expect(err.kind).toBe("unreachable");
-	});
-
-	it("reports a redirect as an answer rather than taking the hop", async () => {
-		const err = await discoverFails({ code: "unknown" }, 302);
-
-		// Unreachable, not refused: this client did not follow the hop, so the call never
-		// reached a server that could decline it — and a redirect body carries nothing to
-		// read as a verdict, even when it happens to look like a Connect envelope.
-		expect(err.kind).toBe("unreachable");
-		expect(err.status).toBe(302);
-	});
-});
+import { Answer } from "./harness/answers.ts";
+import { clientAnswering } from "./harness/clients.ts";
+import { verbMembers } from "./harness/exchange.ts";
+import { nonceOf } from "./harness/requests.ts";
+import { expect, test } from "./harness/test.ts";
 
 describe("execute", () => {
-	it("sends the reflected offer and an acceptance that verifies", async () => {
-		const { offer, verified: accepted } = await offerAt();
-		const { agent, client, seen } = await signingClient({ ver: ProtocolVersion });
+	test("sends the reflected offer and an acceptance that verifies", async ({ exchange, agent, client }) => {
+		const { offer, verified: accepted } = await exchange.offer();
+		const c = clientAnswering({ peer: exchange, client }, { ver: ProtocolVersion });
 
-		await client.execute(accepted, { idempotencyKey: "idem-1" });
+		await c.execute(accepted, { idempotencyKey: "idem-1" });
 
-		const body = bodyOf(seen[0] as UnaryRequest);
-		expect(seen[0]?.url).toBe(`${EXCHANGE_URL}/fora.v1.ExchangeService/ExecuteTransaction`);
+		const seen = exchange.only();
+		const body = seen.json();
+		expect(seen.path).toBe("/fora.v1.ExchangeService/ExecuteTransaction");
 		expect(body.idempotency_key).toBe("idem-1");
 		const items = body.items as Array<Record<string, unknown>>;
 		expect(items[0]?.offer).toEqual(offer);
@@ -256,12 +35,12 @@ describe("execute", () => {
 			verifyOfferAcceptance(
 				{
 					offerSig: offer.signature as string,
-					requesterId: REQUESTER.id,
-					requesterDomain: REQUESTER.domain,
+					requesterId: agent.requester.id,
+					requesterDomain: agent.requester.domain,
 					idempotencyKey: "idem-1",
 				},
 				acceptance.signature as string,
-				agent.keyPair.publicKey,
+				agent.keys.public,
 			),
 		).resolves.toBe(true);
 		// The request-level acceptance travels beside the per-item one. The wire
@@ -269,53 +48,37 @@ describe("execute", () => {
 		// verify the way a receiving Exchange would check it.
 		const requestAcceptance = body.agent_request_acceptance as Record<string, unknown>;
 		expect(requestAcceptance.payload).toEqual({
-			items: [{ offer_sig: offer.signature, exchange: EXCHANGE_HOST }],
-			requester_id: REQUESTER.id,
-			requester_domain: REQUESTER.domain,
+			items: [{ offer_sig: offer.signature, exchange: exchange.host }],
+			requester_id: agent.requester.id,
+			requester_domain: agent.requester.domain,
 			idempotency_key: "idem-1",
 		});
 		expect(requestAcceptance.signature_algorithm).toBe("EdDSA");
 		await expect(
 			verifyRequestAcceptance(
 				{
-					items: [{ offerSig: offer.signature as string, exchange: EXCHANGE_HOST }],
-					requesterId: REQUESTER.id,
-					requesterDomain: REQUESTER.domain,
+					items: [{ offerSig: offer.signature as string, exchange: exchange.host }],
+					requesterId: agent.requester.id,
+					requesterDomain: agent.requester.domain,
 					idempotencyKey: "idem-1",
 				},
 				requestAcceptance.signature as string,
-				agent.keyPair.publicKey,
+				agent.keys.public,
 			),
 		).resolves.toBe(true);
 	});
+});
 
-	it("omits the request acceptance when the offer names no exchange", async () => {
-		// An offer with no exchange cannot appear in a request-acceptance item
-		// (the item requires a recipient), so the client sends the request
-		// without the field. A wire-valid offer always names its exchange, so
-		// this path is reachable only through verification "off" — surfaced the
-		// same way the unsigned-offer test does, with request validation off
-		// for the same reason.
-		const { offer } = await signedOffer("offer-1", "");
-		const surfaced = await unverifiedOffer(offer);
-		const { client, seen } = await signingClient({ ver: ProtocolVersion }, 200, { validation: "off" });
+describe("execute: acceptances and keys", () => {
+	test("mints a fresh idempotency key when none is pinned", async ({ exchange, client }) => {
+		const { verified: accepted } = await exchange.offer();
+		const c = clientAnswering({ peer: exchange, client }, { ver: ProtocolVersion });
 
-		await client.execute(surfaced, {
-			idempotencyKey: "idem-1",
-		});
+		await c.execute(accepted);
+		await c.execute(accepted);
 
-		expect(bodyOf(seen[0] as UnaryRequest)).not.toHaveProperty("agent_request_acceptance");
-	});
-
-	it("mints a fresh idempotency key when none is pinned", async () => {
-		const { verified: accepted } = await offerAt();
-		const { client, seen } = await signingClient({ ver: ProtocolVersion });
-
-		await client.execute(accepted);
-		await client.execute(accepted);
-
-		const first = bodyOf(seen[0] as UnaryRequest).idempotency_key;
-		const second = bodyOf(seen[1] as UnaryRequest).idempotency_key;
+		const first = exchange.requests[0]?.json().idempotency_key;
+		const second = exchange.requests[1]?.json().idempotency_key;
 		expect(first).toBeTypeOf("string");
 		// A fresh key per call: reusing one would read to the server as a replay of the
 		// same purchase, which is a decision only the caller may make.
@@ -323,106 +86,19 @@ describe("execute", () => {
 	});
 });
 
-describe("the offer-derived leg", () => {
-	const resolver = {
-		resolveEndpoint: async (host: string) => `https://api.${host}`,
-	};
-	/** A recordingClient of HOME_URL answering `answer`, whose verbs route through `resolveEndpoint`. */
-	const homeClient = (answer: unknown, resolveEndpoint = resolver.resolveEndpoint) =>
-		recordingClient(answer, 200, { endpointResolver: { resolveEndpoint } }, HOME_URL);
-
-	it("routes a usage report to the Exchange the report itself names", async () => {
-		const { client, routed } = homeClient({ ver: ProtocolVersion, report_id: "r-1" });
-
-		await client.reportUsage({ exchange: "issuer.test", transaction_id: "t-1" });
-
-		// Never the configured home Exchange: the destination came off the signed message.
-		expect(routed[0]?.url).toBe("https://api.issuer.test/fora.v1.ExchangeService/ReportUsage");
-		const body = bodyOf(routed[0] as UnaryRequest);
-		expect(body.ver).toBe("1.0");
-		expect(body.idempotency_key).toBeTypeOf("string");
-	});
-
-	it("keeps an idempotency key the caller already put on the message", async () => {
-		const { client, routed } = homeClient({ ver: ProtocolVersion });
-
-		await client.reportUsage({ exchange: "issuer.test", idempotency_key: "mine" });
-
-		// Discarding it would turn each of the caller's retries into a fresh report, which
-		// is the double-counting the field exists to prevent.
-		expect(bodyOf(routed[0] as UnaryRequest).idempotency_key).toBe("mine");
-	});
-
-	it("routes a dispute the same way", async () => {
-		const { client, routed } = homeClient({ ver: ProtocolVersion, dispute_id: "d-1" });
-
-		await client.dispute({
-			exchange: "issuer.test",
-			transaction_id: "t-1",
-			report_id: "r-1",
-			reason: "DISPUTE_REASON_DELIVERY_FAILED",
-		});
-
-		expect(routed[0]?.url).toBe("https://api.issuer.test/fora.v1.ExchangeService/DisputeTransaction");
-	});
-
-	it("refuses to resolve anything but a bare domain, before anything is sent", async () => {
-		const { client, routed } = homeClient({});
-
-		for (const exchange of ["", "issuer.test/path", "https://issuer.test"]) {
-			const err = await callError(client.reportUsage({ exchange }));
-			expect(err.kind).toBe("not_sent");
-		}
-		expect(routed).toHaveLength(0);
-	});
-
-	it("tells a resolver's verdict from its transport failure", async () => {
-		const verdictClient = homeClient({}, async () => {
-			const { NoEndpoint } = await import("../resolvers/errors.ts");
-			throw new NoEndpoint("issuer.test advertises no endpoint");
-		}).client;
-		await expect(verdictClient.reportUsage({ exchange: "issuer.test" })).rejects.toMatchObject({ kind: "not_sent" });
-
-		const flakyClient = homeClient({}, async () => {
-			throw new Error("dial tcp: connection refused");
-		}).client;
-		// A momentary outage must not read as "we declined to send this, do not retry" —
-		// that would permanently drop a usage report.
-		await expect(flakyClient.reportUsage({ exchange: "issuer.test" })).rejects.toMatchObject({ kind: "unreachable" });
-	});
-
-	it("does not send when the manifest's version is refused", async () => {
-		// A manifest whose version the reader refuses is a VERDICT: the manifest was
-		// fetched and parsed, and nothing about a retry changes the version served.
-		// Mirrors the Go taxonomy test for the same refusal.
-		const { ManifestVersionRefused } = await import("../resolvers/errors.ts");
-		const { client, routed } = homeClient({}, async () => {
-			throw new ManifestVersionRefused('ver "2.0" has major 2, accept major 1');
-		});
-		const err = await callError(client.reportUsage({ exchange: "issuer.test" }));
-		expect(err.kind).toBe("not_sent");
-		// The route flattens the resolver's error into the cause message; the
-		// refusal's wording must survive so an operator can tell it from an outage.
-		expect((err.cause as Error).message).toContain("accept major 1");
-		expect(routed).toHaveLength(0);
-	});
-});
-
 describe("the broker face", () => {
-	it("refuses locally when no requester is configured", async () => {
-		const { client } = recordingFace(withoutRequester(createBrokerClient), BROKER_URL);
-		await expect(client.resolve({})).rejects.toMatchObject({ kind: "malformed" });
+	test("refuses locally when no requester is configured", async ({ peers, client }) => {
+		const broker = client(await peers("broker"), { role: "broker", requester: undefined });
+		await expect(broker.resolve({})).rejects.toMatchObject({ kind: "malformed" });
 	});
 
-	it("carries the whole-call absence reason as an answer, not a failure", async () => {
-		const { client, seen } = recordingFace(createBrokerClient, BROKER_URL, {
-			ver: ProtocolVersion,
-			absence_reason: "OFFER_ABSENCE_REASON_NOT_IN_CATALOG",
-		});
+	test("carries the whole-call absence reason as an answer, not a failure", async ({ peers, client }) => {
+		const broker = await peers("broker");
+		broker.answer(Answer.json({ ver: ProtocolVersion, absence_reason: "OFFER_ABSENCE_REASON_NOT_IN_CATALOG" }));
 
-		const result = await client.resolve({ uris: ["https://site.test/a"] });
+		const result = await client(broker, { role: "broker" }).resolve({ uris: ["https://site.test/a"] });
 
-		expect(seen[0]?.url).toBe(`${BROKER_URL}/fora.v1.BrokerService/Resolve`);
+		expect(broker.only().path).toBe("/fora.v1.BrokerService/Resolve");
 		expect(result.absenceReason).toBe("OFFER_ABSENCE_REASON_NOT_IN_CATALOG");
 		expect(result.groups).toEqual([]);
 		// A DiscoveryResponse names no single Exchange; each offer carries its own.
@@ -431,28 +107,20 @@ describe("the broker face", () => {
 });
 
 describe("outbound validation", () => {
-	it("refuses a request the server could only reject, before signing or sending it", async () => {
-		const { client, seen } = recordingClient(VERB_ANSWER);
+	test("refuses a request the server could only reject, before signing or sending it", async ({ peer, client }) => {
+		const c = clientAnswering({ peer, client }, verbMembers(peer.host));
 
 		// ResourceQuery.exchange is required: the contract makes every addressed request
 		// name its recipient, so a query without one has exactly one possible answer.
-		await expect(client.discover({})).rejects.toMatchObject({ kind: "malformed" });
-		expect(seen).toHaveLength(0);
-	});
-
-	it("sends it anyway when the caller turns validation off", async () => {
-		const { client, seen } = recordingClient(VERB_ANSWER, 200, { validation: "off" });
-
-		await client.discover({});
-
-		expect(seen).toHaveLength(1);
+		await expect(c.discover({})).rejects.toMatchObject({ kind: "malformed" });
+		expect(peer.requests).toHaveLength(0);
 	});
 });
 
 describe("fetch", () => {
-	it("refuses without the signer the delivery URL is bound to", async () => {
-		const client = createClient(EXCHANGE_URL, { requester: REQUESTER });
-		await expect(client.fetch("https://edge.test/x")).rejects.toMatchObject({
+	test("refuses without the signer the delivery URL is bound to", async ({ peer, client }) => {
+		const c = client(peer, { signer: undefined });
+		await expect(c.fetch(peer.urlFor("/x"))).rejects.toMatchObject({
 			kind: "not_signable",
 		});
 	});
@@ -462,12 +130,39 @@ describe("fetch", () => {
 		["the public half it has to present", "agentPublicKey"],
 	] as const;
 	for (const [missing, option] of withouts) {
-		it(`refuses a bound fetch without ${missing}`, async () => {
-			const { [option]: _, ...signing } = agentOptions(await agentSigner());
-			const client = createClient(EXCHANGE_URL, { requester: REQUESTER, ...signing });
-			await expect(client.fetch("https://edge.test/x")).rejects.toMatchObject({
+		test(`refuses a bound fetch without ${missing}`, async ({ peer, client }) => {
+			const c = client(peer, { [option]: undefined });
+			await expect(c.fetch(peer.urlFor("/x"))).rejects.toMatchObject({
 				kind: "not_signable",
 			});
 		});
 	}
+
+	// The protocol carries ONE agent identity: agent_identity_hash is the thumbprint of
+	// the request-signing key and the delivery URL is bound to it, so a proof minted under
+	// any other key presents an identity the URL was not issued to and the edge refuses
+	// it. This drives a real fetch and reads the key the client actually presented.
+	test("proves possession of the SIGNER's key, not a second one", async ({ peer, agent, client }) => {
+		peer.answer(Answer.bytes("body", 200, { "content-type": "text/plain" }));
+
+		await client(peer).fetch(peer.urlFor("/x"));
+
+		const req = peer.only();
+		const presented = req.header(AGENT_KEY_HEADER);
+		const proof = new Headers(req.headers.map(([name, value]): [string, string] => [name, value]));
+		expect(presented, "no proof header reached the edge").toBeDefined();
+		expect(presented).toBe(Buffer.from(agent.keys.pub).toString("base64url"));
+
+		// The proof is a Web Bot Auth signature: it names the agent's directory, carries a
+		// 64-byte nonce, and verifies for the agent the URL is bound to.
+		expect(proof.get("signature-agent")).toBe(`sig1="${agent.directoryUrl}"`);
+		expect(nonceOf(proof.get("signature-input") ?? "")).toHaveLength(86);
+		const verdict = await verifyAgentBinding({
+			url: req.url,
+			method: "GET",
+			headers: proof,
+			agentId: agent.keys.thumbprint,
+		});
+		expect(verdict).toMatchObject({ ok: true, signatureAgent: agent.directoryUrl });
+	});
 });

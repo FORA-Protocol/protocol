@@ -15,7 +15,7 @@ Ed25519 test-vector public key.
 from __future__ import annotations
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json
 
 from fora_sdk.b64 import b64url_decode
 
@@ -39,3 +39,4 @@ def test_thumbprint_matches_go_oracle(vector: dict[str, str]) -> None:
     assert len(pub) == 32
     got = thumbprint(pub)
     assert got == vector["thumbprint"]
+    assert vector["outcome"] == ACCEPTED

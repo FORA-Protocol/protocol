@@ -15,8 +15,8 @@
           }
         ]
       },
-      "ok": true,
-      "structural": false,
+      "outcome": "accepted",
+      "structural_violation": false,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -36,8 +36,8 @@
           }
         ]
       },
-      "ok": true,
-      "structural": false,
+      "outcome": "accepted",
+      "structural_violation": false,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -65,8 +65,8 @@
           }
         ]
       },
-      "ok": true,
-      "structural": false,
+      "outcome": "accepted",
+      "structural_violation": false,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -97,8 +97,8 @@
           }
         ]
       },
-      "ok": true,
-      "structural": false,
+      "outcome": "accepted",
+      "structural_violation": false,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -134,8 +134,8 @@
           }
         ]
       },
-      "ok": true,
-      "structural": false,
+      "outcome": "accepted",
+      "structural_violation": false,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": [
@@ -162,8 +162,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": true,
+      "outcome": "refused:rule_violation",
+      "structural_violation": true,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -182,8 +182,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": true,
+      "outcome": "refused:rule_violation",
+      "structural_violation": true,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -203,8 +203,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": true,
+      "outcome": "refused:rule_violation",
+      "structural_violation": true,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -232,8 +232,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": true,
+      "outcome": "refused:rule_violation",
+      "structural_violation": true,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -261,8 +261,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [
         "pricing.per_unit.requires_unit"
       ],
@@ -280,8 +280,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [
         "resource_entry.terms.pricing_required"
       ],
@@ -314,8 +314,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [
         "restriction.permitted_prohibited_disjoint"
       ],
@@ -358,8 +358,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [
         "license_term.one_restriction_per_kind"
       ],
@@ -437,8 +437,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": true,
+      "outcome": "refused:rule_violation",
+      "structural_violation": true,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -458,8 +458,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [
         "license_term.reference_only.requires_uri"
       ],
@@ -487,8 +487,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [
         "obligation.share_alike.requires_scope_license"
       ],
@@ -517,8 +517,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [
         "obligation.reporting.requires_reporting_kind"
       ],
@@ -549,8 +549,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [
         "obligation.reporting.no_endpoint"
       ],
@@ -579,8 +579,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [
         "license_term.reporting.metering_none"
       ],
@@ -614,8 +614,8 @@
           }
         ]
       },
-      "ok": true,
-      "structural": false,
+      "outcome": "accepted",
+      "structural_violation": false,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -636,8 +636,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [
         "pricing.free.zero_rate"
       ],
@@ -661,8 +661,8 @@
           }
         ]
       },
-      "ok": true,
-      "structural": false,
+      "outcome": "accepted",
+      "structural_violation": false,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -686,8 +686,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [
         "license.digest_required_with_uri"
       ],
@@ -719,8 +719,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [
         "license.digest_required_with_uri"
       ],
@@ -966,8 +966,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": true,
+      "outcome": "refused:rule_violation",
+      "structural_violation": true,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -989,8 +989,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [],
       "term_rules": [
         {
@@ -1031,8 +1031,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [],
       "term_rules": [
         {
@@ -1082,8 +1082,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [],
       "term_rules": [
         {
@@ -1119,8 +1119,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": true,
+      "outcome": "refused:rule_violation",
+      "structural_violation": true,
       "cross_field_rules": [],
       "term_rules": [
         {
@@ -1158,8 +1158,8 @@
           }
         ]
       },
-      "ok": false,
-      "structural": false,
+      "outcome": "refused:rule_violation",
+      "structural_violation": false,
       "cross_field_rules": [],
       "term_rules": [
         {
@@ -1177,8 +1177,8 @@
         "domain": "publisher.example",
         "path": "/premium/article-42.html"
       },
-      "ok": true,
-      "structural": false,
+      "outcome": "accepted",
+      "structural_violation": false,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -1206,8 +1206,8 @@
           }
         ]
       },
-      "ok": true,
-      "structural": false,
+      "outcome": "accepted",
+      "structural_violation": false,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -1249,8 +1249,8 @@
           }
         ]
       },
-      "ok": true,
-      "structural": false,
+      "outcome": "accepted",
+      "structural_violation": false,
       "cross_field_rules": [],
       "term_rules": [],
       "warnings": []
@@ -1261,127 +1261,148 @@
       "name": "function_alias_tdm",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "tdm",
-      "canonical": "text-and-data-mining"
+      "canonical": "text-and-data-mining",
+      "outcome": "accepted"
     },
     {
       "name": "function_alias_mixed_case_padded",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "  Generative-AI ",
-      "canonical": "ai-input"
+      "canonical": "ai-input",
+      "outcome": "accepted"
     },
     {
       "name": "function_registered_upper",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "AI-INPUT",
-      "canonical": "ai-input"
+      "canonical": "ai-input",
+      "outcome": "accepted"
     },
     {
       "name": "function_unknown_lowercased",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "Flibbertigibbet",
-      "canonical": "flibbertigibbet"
+      "canonical": "flibbertigibbet",
+      "outcome": "accepted"
     },
     {
       "name": "function_alias_derivative",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "Derivative",
-      "canonical": "modify"
+      "canonical": "modify",
+      "outcome": "accepted"
     },
     {
       "name": "user_type_alias_business",
       "kind": "RESTRICTION_KIND_USER_TYPE",
       "token": "Business",
-      "canonical": "commercial_entity"
+      "canonical": "commercial_entity",
+      "outcome": "accepted"
     },
     {
       "name": "user_type_registered_untouched",
       "kind": "RESTRICTION_KIND_USER_TYPE",
       "token": "commercial_entity",
-      "canonical": "commercial_entity"
+      "canonical": "commercial_entity",
+      "outcome": "accepted"
     },
     {
       "name": "geography_lower_to_upper",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "us",
-      "canonical": "US"
+      "canonical": "US",
+      "outcome": "accepted"
     },
     {
       "name": "geography_padded",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": " de ",
-      "canonical": "DE"
+      "canonical": "DE",
+      "outcome": "accepted"
     },
     {
       "name": "geography_wildcard",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "*",
-      "canonical": "*"
+      "canonical": "*",
+      "outcome": "accepted"
     },
     {
       "name": "geography_special_eea",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "eea",
-      "canonical": "EEA"
+      "canonical": "EEA",
+      "outcome": "accepted"
     },
     {
       "name": "other_untouched",
       "kind": "RESTRICTION_KIND_OTHER",
       "token": "  Custom-Token ",
-      "canonical": "  Custom-Token "
+      "canonical": "  Custom-Token ",
+      "outcome": "accepted"
     },
     {
       "name": "unspecified_kind_untouched",
       "kind": "RESTRICTION_KIND_UNSPECIFIED",
       "token": "AI-Train",
-      "canonical": "AI-Train"
+      "canonical": "AI-Train",
+      "outcome": "accepted"
     },
     {
       "name": "kelvin_sign_not_folded",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "KEEP",
-      "canonical": "Keep"
+      "canonical": "Keep",
+      "outcome": "accepted"
     },
     {
       "name": "dotted_capital_i_not_folded",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "İnput",
-      "canonical": "İnput"
+      "canonical": "İnput",
+      "outcome": "accepted"
     },
     {
       "name": "eszett_not_folded",
       "kind": "RESTRICTION_KIND_USER_TYPE",
       "token": "STRAßE",
-      "canonical": "straße"
+      "canonical": "straße",
+      "outcome": "accepted"
     },
     {
       "name": "nbsp_not_trimmed",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": " tdm ",
-      "canonical": " tdm "
+      "canonical": " tdm ",
+      "outcome": "accepted"
     },
     {
       "name": "ideographic_space_not_trimmed",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "　us　",
-      "canonical": "　US　"
+      "canonical": "　US　",
+      "outcome": "accepted"
     },
     {
       "name": "rfc8259_whitespace_trimmed",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "\t\ntdm\r ",
-      "canonical": "text-and-data-mining"
+      "canonical": "text-and-data-mining",
+      "outcome": "accepted"
     },
     {
       "name": "namespaced_lowercased_not_aliased",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "Thistlecomb:Custom-Use",
-      "canonical": "thistlecomb:custom-use"
+      "canonical": "thistlecomb:custom-use",
+      "outcome": "accepted"
     },
     {
       "name": "empty",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "",
-      "canonical": ""
+      "canonical": "",
+      "outcome": "accepted"
     }
   ],
   "known": [
@@ -1389,109 +1410,127 @@
       "name": "function_registered",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "ai-train",
-      "known": true
+      "known": true,
+      "outcome": "accepted"
     },
     {
       "name": "function_registered_second",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "ai-input",
-      "known": true
+      "known": true,
+      "outcome": "accepted"
     },
     {
       "name": "function_unknown",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "ai-foo",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "function_alias_is_not_registered",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "tdm",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "function_uppercase_not_registered",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "AI-TRAIN",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "geography_iso_alpha2",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "US",
-      "known": true
+      "known": true,
+      "outcome": "accepted"
     },
     {
       "name": "geography_iso_alpha2_any_two_letters",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "ZZ",
-      "known": true
+      "known": true,
+      "outcome": "accepted"
     },
     {
       "name": "geography_special_wildcard",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "*",
-      "known": true
+      "known": true,
+      "outcome": "accepted"
     },
     {
       "name": "geography_special_eea",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "EEA",
-      "known": true
+      "known": true,
+      "outcome": "accepted"
     },
     {
       "name": "geography_lowercase",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "us",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "geography_three_letters",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "USA",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "geography_non_ascii_two_letters",
       "kind": "RESTRICTION_KIND_GEOGRAPHY",
       "token": "ÉE",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "user_type_registered",
       "kind": "RESTRICTION_KIND_USER_TYPE",
       "token": "commercial_entity",
-      "known": true
+      "known": true,
+      "outcome": "accepted"
     },
     {
       "name": "user_type_unknown",
       "kind": "RESTRICTION_KIND_USER_TYPE",
       "token": "robots",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "user_type_alias_is_not_registered",
       "kind": "RESTRICTION_KIND_USER_TYPE",
       "token": "business",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "other_never_known",
       "kind": "RESTRICTION_KIND_OTHER",
       "token": "ai-train",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "unspecified_never_known",
       "kind": "RESTRICTION_KIND_UNSPECIFIED",
       "token": "ai-train",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     },
     {
       "name": "empty_not_known",
       "kind": "RESTRICTION_KIND_FUNCTION",
       "token": "",
-      "known": false
+      "known": false,
+      "outcome": "accepted"
     }
   ],
   "normalize": [
@@ -1530,7 +1569,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "function_prohibited_aliases",
@@ -1569,7 +1609,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "function_mixed_case_padding",
@@ -1604,7 +1645,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "user_type_aliases",
@@ -1641,7 +1683,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "geography_upper",
@@ -1680,7 +1723,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "other_untouched",
@@ -1715,7 +1759,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "function_unknown_lowercased",
@@ -1750,7 +1795,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "three_axes_at_once",
@@ -1839,7 +1885,8 @@
           "Subscription:Premium"
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "restriction_without_tokens",
@@ -1866,7 +1913,8 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "non_ascii_untouched",
@@ -1901,12 +1949,14 @@
           }
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "empty_term",
       "term": {},
-      "normalized": {}
+      "normalized": {},
+      "outcome": "accepted"
     }
   ],
   "note": "Go-emitted oracle for the ingest-tier license-term checks. fold: CanonicalRestrictionToken; normalize: NormalizeLicenseTerm (idempotent); known: KnownRestrictionToken; validate: ValidateLicenseTerm over canonical terms; entry: ValidateResourceEntry (wire tier over the raw entry, then the ingest tier over a canonicalised copy). Messages are the exact strings the Exchange puts in PushResourcesResponse.warnings. Regenerate with scripts/vectors.sh.",
@@ -1934,7 +1984,8 @@
         ],
         "semantics": "TERM_SEMANTICS_REFERENCE_ONLY"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": []
     },
     {
@@ -1952,7 +2003,8 @@
         },
         "semantics": "TERM_SEMANTICS_REFERENCE_ONLY"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": []
     },
     {
@@ -1966,7 +2018,8 @@
         },
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "pricing.unit.registered",
         "path": "pricing.unit",
         "token": "frobnications",
@@ -1985,7 +2038,8 @@
         },
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": []
     },
     {
@@ -1999,7 +2053,8 @@
         },
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": []
     },
     {
@@ -2011,7 +2066,8 @@
         },
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": []
     },
     {
@@ -2025,7 +2081,8 @@
         },
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "pricing.unit.registered",
         "path": "pricing.unit",
         "token": "TOKENS",
@@ -2049,7 +2106,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "quota.metric.registered",
         "path": "quotas[0].metric",
         "token": "frobnications",
@@ -2078,7 +2136,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "quota.metric.registered",
         "path": "quotas[1].metric",
         "token": "frobnications",
@@ -2102,7 +2161,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": []
     },
     {
@@ -2121,7 +2181,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": []
     },
     {
@@ -2150,7 +2211,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": []
     },
     {
@@ -2171,7 +2233,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": [
         {
           "rule": "restriction.token.registered",
@@ -2198,7 +2261,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": [
         {
           "rule": "restriction.token.registered",
@@ -2225,7 +2289,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": []
     },
     {
@@ -2245,7 +2310,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": []
     },
     {
@@ -2265,7 +2331,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": [
         {
           "rule": "restriction.token.registered",
@@ -2323,7 +2390,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": [
         {
           "rule": "restriction.token.registered",
@@ -2378,7 +2446,8 @@
         },
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": [
         {
           "rule": "obligation.other.requires_detail",
@@ -2404,7 +2473,8 @@
         },
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": []
     },
     {
@@ -2422,7 +2492,8 @@
         },
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": []
     },
     {
@@ -2441,7 +2512,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": [
         {
           "rule": "restriction.token.registered",
@@ -2454,7 +2526,8 @@
     {
       "name": "empty_term_accepted",
       "term": {},
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": []
     },
     {
@@ -2477,7 +2550,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "modify",
@@ -2505,7 +2579,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "crawl",
@@ -2533,7 +2608,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "US",
@@ -2561,7 +2637,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "custom-use",
@@ -2589,7 +2666,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "crawl",
@@ -2617,7 +2695,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": null,
+      "outcome": "accepted",
+      "finding": null,
       "warnings": []
     },
     {
@@ -2642,7 +2721,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[1]",
         "token": "text-and-data-mining",
@@ -2679,7 +2759,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[1].permitted[0]",
         "token": "individual",
@@ -2707,7 +2788,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "modify",
@@ -2735,7 +2817,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "reproduce",
@@ -2763,7 +2846,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "modify",
@@ -2791,7 +2875,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "ai-input",
@@ -2819,7 +2904,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "crawl",
@@ -2847,7 +2933,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "text-and-data-mining",
@@ -2875,7 +2962,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "ai-train",
@@ -2903,7 +2991,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "commercial_entity",
@@ -2931,7 +3020,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "commercial_entity",
@@ -2959,7 +3049,8 @@
         ],
         "semantics": "TERM_SEMANTICS_ENUMERATED"
       },
-      "violation": {
+      "outcome": "refused:rule_violation",
+      "finding": {
         "rule": "restriction.canonical_disjoint",
         "path": "restrictions[0].permitted[0]",
         "token": "individual",

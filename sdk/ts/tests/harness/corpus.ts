@@ -8,12 +8,8 @@ import { refusalReason } from "@fora-protocol/sdk-l1/refusal";
 import { expect } from "vitest";
 import refusalHeaderFile from "../../../go/connect/testdata/refusal-header-vectors.json";
 import synthesizedDetailFile from "../../../go/connect/testdata/synthesized-detail-vectors.json";
-import addressVectorsFile from "../../../go/resolvers/testdata/ssrf-address-vectors.json";
-import redirectSchemeVectorsFile from "../../../go/resolvers/testdata/ssrf-redirect-scheme-vectors.json";
-import redirectVectorsFile from "../../../go/resolvers/testdata/ssrf-redirect-vectors.json";
-import schemeVectorsFile from "../../../go/resolvers/testdata/ssrf-scheme-vectors.json";
 import registry from "../../../parity/corpora.json";
-import type { Answer } from "./loopback.ts";
+import { Answer } from "./answers.ts";
 import { repoJson } from "./paths.ts";
 
 /** The outcome of a call that did not refuse. */
@@ -31,6 +27,17 @@ export function outcomeOf(accepted: boolean, reason?: string): string {
 export function refusalOutcome(err: unknown): string {
 	const token = refusalReason(err);
 	return outcomeOf(token === "", token);
+}
+
+/** The corpus outcome of `run`: "accepted" when it returns, else "refused:<token>" with the token
+ * of what it threw. */
+export function runOutcome(run: () => unknown): string {
+	try {
+		run();
+		return ACCEPTED;
+	} catch (err) {
+		return refusalOutcome(err);
+	}
 }
 
 /** rowRefusal is the refusal token a corpus row's outcome records: "" for "accepted",
@@ -76,6 +83,12 @@ function pointerOf(corpus: CorpusId, name: string): string {
 	return `${corpus}#${name}`;
 }
 
+/** Every row of `corpus`, read through the registry, as the cases `test.for(rows("id"))` runs:
+ * each row with its pointer, <corpus>#<row>, which a test titles itself with ("$pointer"). */
+export function rows<R extends object = Record<string, unknown>>(corpus: CorpusId): Case<R>[] {
+	return [...registeredRows(corpus)].map(([name, row]) => ({ pointer: pointerOf(corpus, name), row: row as R }));
+}
+
 /** One case per row of `corpus`: the row and its pointer, read through the registry's
  * row key, so a test's title and its lookup key are one value. Each row must be a row
  * of the corpus the registry names, so rows imported from another file throw here
@@ -94,7 +107,7 @@ export function cases<R extends object>(corpus: CorpusId, rows: readonly R[]): C
 
 /** `rows`, each checked to be a row of the corpus the registry names for `corpus`, as cases
  * checks it. */
-function registryRows<R extends object>(corpus: CorpusId, rows: readonly R[]): R[] {
+export function registryRows<R extends object>(corpus: CorpusId, rows: readonly R[]): R[] {
 	return cases(corpus, rows).map(({ row }) => row);
 }
 
@@ -155,6 +168,7 @@ export function missingLabels(rows: readonly { label: string }[], required: read
 
 /** A row of error-detail-vectors.json. */
 export type ErrorDetailVector = {
+	outcome: string;
 	name: string;
 	domain: string;
 	message: string;
@@ -183,98 +197,8 @@ export function expectRecordedReason(detail: ErrorDetail, row: { reason_field: s
 	expect(got?.value).toBe(row.reason_enum);
 }
 
-/** A row of the shared address corpus (ssrf-address-vectors.json, which the Go oracle
- * emits): a resolved address and the guard's outcome for it. */
-export interface AddressRow {
-	name: string;
-	addr: string;
-	/** The outcome the row records. */
-	outcome: string;
-}
-
-/** A refused row of the shared address corpus. */
-export interface ReservedRow extends AddressRow {
-	/** The outcome this port's expected-failure file lists for the row, or undefined when
-	 * the port meets the row. */
-	expected: string | undefined;
-}
-
-/** Every row of the shared address corpus, with its pointer. */
-const addressCases: readonly Case<AddressRow>[] = cases("ssrf-address", addressVectorsFile.vectors);
-
-/** Every accepted row of the shared address corpus, with its pointer: a public address a
- * guarded fetch would dial, so it is replayed at the classifier. */
-export const ACCEPTED_ROWS: readonly Case<AddressRow>[] = addressCases.filter(({ row }) => row.outcome === ACCEPTED);
-
-/** Every refused row of the shared address corpus. */
-export const RESERVED_ROWS: readonly ReservedRow[] = addressCases
-	.filter(({ row }) => row.outcome !== ACCEPTED)
-	.map(({ pointer, row }) => ({
-		...row,
-		expected: ownResultApplies(pointer) ? undefined : expectedOutcome(pointer, row.outcome),
-	}));
-
-/** Assert that `outcome` refused the reserved `row` with the outcome its row records, or
- * the one the expected-failure file lists for it, by the token it carries. The file lists
- * the zoned literals, which the WHATWG URL parser refuses, so a URL or a redirect's
- * Location that carries one is refused as malformed and the address check never sees the
- * zone. */
-export function expectReservedRefusal(row: ReservedRow, outcome: unknown): void {
-	expect(refusalOutcome(outcome), row.name).toBe(row.expected ?? row.outcome);
-}
-
-/** A row of the shared redirect-depth corpus (ssrf-redirect-vectors.json, which the Go
- * oracle emits): a chain of `hops` redirects, and the guarded client's outcome for it. */
-export interface RedirectChain {
-	name: string;
-	hops: number;
-	outcome: string;
-}
-
-/** Every row of the shared redirect-depth corpus. */
-export const REDIRECT_CHAINS: readonly RedirectChain[] = registryRows("ssrf-redirect", redirectVectorsFile.vectors);
-
-/** The longest chain the redirect-depth corpus follows: the redirect cap. */
-export const REDIRECT_CAP = Math.max(...REDIRECT_CHAINS.filter((v) => v.outcome === ACCEPTED).map((v) => v.hops));
-
-/** A row of the shared scheme corpus (ssrf-scheme-vectors.json, which the Go oracle emits):
- * a scheme, whether a URL of it names a port, and the outcome of a request to such a URL on a
- * client that dials http and https. */
-export interface SchemeRow {
-	name: string;
-	scheme: string;
-	port: boolean;
-	outcome: string;
-}
-
-/** Every row of the shared scheme corpus. */
-export const SCHEME_ROWS: readonly SchemeRow[] = registryRows("ssrf-scheme", schemeVectorsFile.vectors);
-
-/** A row of the shared redirect-scheme corpus (ssrf-redirect-scheme-vectors.json, which the
- * Go oracle emits): one redirect hop, from a URL of scheme `from` to a target of scheme `to`,
- * and the outcome of following it on a client that dials http and https. */
-export interface RedirectSchemeRow {
-	name: string;
-	from: string;
-	to: string;
-	outcome: string;
-}
-
-/** Every row of the shared redirect-scheme corpus. */
-export const REDIRECT_SCHEME_ROWS: readonly RedirectSchemeRow[] = registryRows(
-	"ssrf-redirect-scheme",
-	redirectSchemeVectorsFile.vectors,
-);
-
-/** `addr` as the host of a URL: an IPv6 literal is bracketed, and a zone in it is written
- * the RFC 6874 way, its "%" escaped as "%25". */
-export function urlHost(addr: string): string {
-	return addr.includes(":") ? `[${addr.replaceAll("%", "%25")}]` : addr;
-}
-
-/** A row of the refusal-header corpus (refusal-header-vectors.json), which the RPC rows'
- * replay (refusal-header.parity.test.ts) and the delivery rows' replay against a live edge
- * (refusal-header.parity.peer.test.ts) both read. */
+/** A row of the refusal-header corpus (refusal-header-vectors.json), which
+ * refusal-header.parity.test.ts replays on both legs. */
 export interface RefusalHeaderRow {
 	name: string;
 	leg: string;
@@ -285,6 +209,8 @@ export interface RefusalHeaderRow {
 	/** Each field line as [name, value], in order. */
 	headers: string[][];
 	carried: Record<string, string>;
+	/** refused:<what ForaCallError.reasonOf() reports>. */
+	outcome: string;
 	/** The failure's kind, or "" where the row records none. */
 	kind: string;
 	hint: { content_rules: string; content_rules_state: string; exchange: string; exchange_state: string };
@@ -296,11 +222,10 @@ const refusalHeaderCorpus: { refusals: RefusalHeaderRow[] } = refusalHeaderFile;
 export const refusalHeaderRows = registryRows("refusal-header", refusalHeaderCorpus.refusals);
 
 /** The row's own answer: its status, its body, and its content type and then its field
- * lines, a repeated name as one array, so it goes out as separate field lines. */
+ * lines in order, a repeated name going out as separate field lines. */
 export function refusalHeaderAnswer(row: RefusalHeaderRow): Answer {
-	const lines: Record<string, string[]> = {};
-	for (const [name = "", value = ""] of row.headers) lines[name] = [...(lines[name] ?? []), value];
-	return { status: row.status, body: row.body, headers: { "content-type": row.content_type, ...lines } };
+	const lines = row.headers.map(([name = "", value = ""]) => [name, value] as const);
+	return Answer.bytes(row.body, row.status, [["content-type", row.content_type], ...lines]);
 }
 
 /** Fails unless `err` carries what the row records: the fields, the status beside them,
@@ -319,6 +244,7 @@ export function expectRecordedFields(err: ForaCallError, row: RefusalHeaderRow):
 		}
 	}
 	if (row.kind !== "") expect(err.kind).toBe(row.kind);
+	expect(outcomeOf(false, err.reasonOf())).toBe(row.outcome);
 	const hint = parseDiscoveryHint(err.status ?? 0, err.headers);
 	expect({
 		content_rules: hint.contentRules ?? "",
@@ -334,6 +260,8 @@ export interface PrecheckVector {
 	name: string;
 	schema: string;
 	data: Record<string, unknown>;
+	/** refused:<what ForaCallError.reasonOf() reports>. */
+	outcome: string;
 	domain: string;
 	message: string;
 	reason_field: string;
@@ -346,6 +274,8 @@ export interface PrecheckVector {
 export interface EdgeRefusalVector {
 	name: string;
 	reason_token: string;
+	/** refused:<what ForaCallError.reasonOf() reports>. */
+	outcome: string;
 	domain: string;
 	message: string;
 	reason_field: string;
@@ -362,14 +292,15 @@ export const precheckVectors = registryRows(
 	synthesizedDetailCorpus.registration_precheck,
 );
 
-/** The content leg's rows, replayed against a live edge (synthesized-detail.parity.peer.test.ts). */
+/** The content leg's rows, replayed against a live edge (synthesized-detail.parity.test.ts). */
 export const edgeVectors = registryRows("synthesized-detail.edge_refusal", synthesizedDetailCorpus.edge_refusal);
 
 /** Assert the detail on `err` matches what the oracle recorded for `v`. */
 export function expectsRecordedDetail(
 	err: ForaCallError,
-	v: Pick<EdgeRefusalVector, "domain" | "message" | "reason_field" | "reason_enum" | "peer_message">,
+	v: Pick<EdgeRefusalVector, "outcome" | "domain" | "message" | "reason_field" | "reason_enum" | "peer_message">,
 ): void {
+	expect(outcomeOf(false, err.reasonOf())).toBe(v.outcome);
 	expect(err.detail).toBeDefined();
 	const detail = err.detail as NonNullable<typeof err.detail>;
 	expect(detail.domain ?? "").toBe(v.domain);

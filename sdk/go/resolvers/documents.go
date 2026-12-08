@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"hash"
-	"io"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -52,19 +51,31 @@ const ManifestMediaType = "application/json"
 // application/jwk-set+json included, is refused.
 const WBADirectoryMediaType = "application/http-message-signatures-directory+json"
 
+// documentUnavailable reports err, a document that answered with a status the read has no
+// narrower verdict for or that is not JSON, with the reason token document_unavailable.
+func documentUnavailable(err error) error {
+	return &helpers.RefusalError{Reason: "document_unavailable", Err: err}
+}
+
 // ErrMediaTypeRefused is returned when a document is served under a media type
 // other than the one the protocol names for it. A verdict on what the party
 // publishes, never worth retrying. The public readers check the manifest's and the
 // key directory's label; the resolvers check the key directory's. Peer of Python
 // MediaTypeRefusedError and TypeScript MediaTypeRefused.
-var ErrMediaTypeRefused = errors.New("resolvers: document served under a media type the protocol does not name for it")
+var ErrMediaTypeRefused error = &helpers.RefusalError{
+	Reason: "media_type_refused",
+	Err:    errors.New("resolvers: document served under a media type the protocol does not name for it"),
+}
 
 // ErrDigestMismatch is returned by ReadLicenseDocument when the bytes served at
 // License.uri do not hash to License.uri_digest. The digest is covered by the
 // offer signature, so a mismatch means the document changed after the offer was
 // signed, or the server answering is not the one the offer named. Peer of Python
 // DigestMismatchError and TypeScript DigestMismatch.
-var ErrDigestMismatch = errors.New("resolvers: license document does not match its uri_digest")
+var ErrDigestMismatch error = &helpers.RefusalError{
+	Reason: "digest_mismatch",
+	Err:    errors.New("resolvers: license document does not match its uri_digest"),
+}
 
 // ErrDocumentNotFound is returned, wrapped with ErrDirectoryUnavailable, when the
 // server answers a document read with 404 Not Found: it serves no document at that
@@ -73,7 +84,9 @@ var ErrDigestMismatch = errors.New("resolvers: license document does not match i
 // answered and no more: a document a party has yet to publish answers the same
 // way, so whether the absence is final is the caller's decision. Peer of Python
 // DocumentNotFoundError and TypeScript DocumentNotFound.
-var ErrDocumentNotFound = errors.New("resolvers: document not found")
+var ErrDocumentNotFound error = &helpers.RefusalError{
+	Reason: "document_not_found", Err: errors.New("resolvers: document not found"),
+}
 
 // ErrRedirectRefused is returned, wrapped with ErrDirectoryUnavailable, when a key
 // directory answers with a redirect: any 3xx status. A directory answers 200
@@ -84,7 +97,10 @@ var ErrDocumentNotFound = errors.New("resolvers: document not found")
 // list read follows them, and a hop it will not follow is ErrDirectoryUnavailable
 // alone, as is a Location the HTTP client cannot parse. Peer of Python
 // RedirectRefusedError and TypeScript RedirectRefused.
-var ErrRedirectRefused = errors.New("resolvers: a key directory is never fetched through a redirect")
+var ErrRedirectRefused error = &helpers.RefusalError{
+	Reason: "redirect_refused",
+	Err:    errors.New("resolvers: a key directory is never fetched through a redirect"),
+}
 
 // maxDocumentFetch bounds one document read whatever client was injected: a
 // ReadOptions.Client may carry no timeout at all. The manifest resolvers' ceiling.
@@ -137,11 +153,7 @@ func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Docume
 	if bare, err := helpers.IsBareHost(domain); err != nil || !bare {
 		return nil, fmt.Errorf("resolvers: read manifest: %w: %q is not a bare host", helpers.ErrInvalidHost, domain)
 	}
-	url, err := opts.builtURL("read manifest", domain, helpers.WellKnownPath)
-	if err != nil {
-		return nil, err
-	}
-	f, err := fetchDocument(ctx, opts.client(), url)
+	f, err := fetchDocument(ctx, opts.client(), "https://"+domain+helpers.WellKnownPath)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +177,7 @@ func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Docume
 // Content-Digest does not match the body).
 //
 // It checks what a party publishes, so every listed key must have signed. A
-// verifier reads a directory through WBAKeyResolver or NewWBADirectoryFetcher
+// verifier reads a directory through WBAKeyResolver or CachedOfferKeyResolver
 // instead, which use only the keys whose response signature verifies, as
 // WBAFile.keys requires.
 func ReadWBADirectory(ctx context.Context, urlOrDomain string, opts ReadOptions) (*Document[*forav1.WBAFile], error) {
@@ -175,11 +187,7 @@ func ReadWBADirectory(ctx context.Context, urlOrDomain string, opts ReadOptions)
 			return nil, fmt.Errorf("resolvers: read WBA directory: %w: %q is neither a URL nor a bare host",
 				helpers.ErrInvalidHost, urlOrDomain)
 		}
-		built, err := opts.builtURL("read WBA directory", urlOrDomain, WBADirectoryPath)
-		if err != nil {
-			return nil, err
-		}
-		url = built
+		url = "https://" + urlOrDomain + WBADirectoryPath
 	}
 	f, err := fetchDocumentNoRedirect(ctx, opts.client(), url)
 	if err != nil {
@@ -292,7 +300,7 @@ func acceptDocument[M proto.Message](kind docKind, f fetchedDocument, msg M) (*D
 		return nil, fmt.Errorf("%w: %s was served with %s, not %q", ErrMediaTypeRefused, f.url, served, kind.mediaType)
 	}
 	if !utf8.Valid(f.body) || !json.Valid(f.body) {
-		return nil, fmt.Errorf("%w: decode %s: not JSON", ErrDirectoryUnavailable, f.url)
+		return nil, documentUnavailable(fmt.Errorf("%w: decode %s: not JSON", ErrDirectoryUnavailable, f.url))
 	}
 	if kind.versionGate {
 		var probe struct {
@@ -307,7 +315,7 @@ func acceptDocument[M proto.Message](kind docKind, f fetchedDocument, msg M) (*D
 		return nil, fmt.Errorf("resolvers: %w", err)
 	}
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(f.body, msg); err != nil {
-		return nil, fmt.Errorf("resolvers: %w: %s: %v", helpers.ErrStrictViolation, kind.message, err)
+		return nil, fmt.Errorf("resolvers: %w: %s: %s", helpers.ErrStrictViolation, kind.message, err.Error())
 	}
 	return &Document[M]{Message: msg, MediaType: f.mediaType, URL: f.url, Body: f.body}, nil
 }
@@ -336,87 +344,4 @@ func verifyLicenseDigest(uriDigest string, f fetchedDocument) (*LicenseDocument,
 			ErrDigestMismatch, f.url, method, actual, uriDigest)
 	}
 	return &LicenseDocument{Body: f.body, Digest: method + ":" + actual, MediaType: f.mediaType, URL: f.url}, nil
-}
-
-// fetchedDocument is one document as it was served.
-type fetchedDocument struct {
-	url       string
-	body      []byte
-	mediaType string // the Content-Type essence, lowercased; "" when absent
-	header    http.Header
-}
-
-// fetchDocumentNoRedirect is the read of a key directory, which answers 200
-// itself: its address is the origin its signer committed to, and a redirect would
-// hand key lookup to another one. It reads over a copy of client that takes every
-// redirect back as the answer, whatever policy the injected client carries, and
-// refuses any 3xx as ErrRedirectRefused. The client's own redirect hook would see
-// only a 301, 302, 303, 307 or 308 carrying a Location, and would carry that
-// Location into the error.
-func fetchDocumentNoRedirect(ctx context.Context, client *http.Client, url string) (fetchedDocument, error) {
-	noRedirect := *client
-	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return getDocument(ctx, &noRedirect, url, true)
-}
-
-// fetchDocument GETs url through client and returns the body and its media type
-// on 200. Every failure wraps ErrDirectoryUnavailable: a transport failure, a
-// non-200 status, and a body past maxWellKnownDocBytes, which is refused rather
-// than truncated. A truncated document that happens to decode is worse than a
-// refusal, and a truncated license document would be reported as a digest
-// mismatch it is not. A 404 also wraps ErrDocumentNotFound, and a URL that does not
-// form a request the malformed_url refusal (helpers.RefusalReason).
-//
-// It is the one GET every document read shares: the public readers, the three
-// well-known faces through fetchWellKnownDoc, and the WBA directory and revocation
-// reads of WBAKeyResolver and NewWBADirectoryFetcher.
-func fetchDocument(ctx context.Context, client *http.Client, url string) (fetchedDocument, error) {
-	return getDocument(ctx, client, url, false)
-}
-
-// getDocument is fetchDocument, and fetchDocumentNoRedirect when refuseRedirect is
-// set. The status is classified here, once, so the error names the read and its
-// status and never a Location the server chose.
-func getDocument(ctx context.Context, client *http.Client, url string, refuseRedirect bool) (fetchedDocument, error) {
-	ctx, cancel := context.WithTimeout(ctx, maxDocumentFetch)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return fetchedDocument{}, fmt.Errorf("%w: request: %w", ErrDirectoryUnavailable, malformedURL(err))
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return fetchedDocument{}, fmt.Errorf("%w: fetch: %w", ErrDirectoryUnavailable, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	switch status := resp.StatusCode; {
-	case status == http.StatusOK:
-	case refuseRedirect && status >= 300 && status < 400:
-		return fetchedDocument{}, fmt.Errorf("%w: %w: status %d", ErrDirectoryUnavailable, ErrRedirectRefused, status)
-	case status == http.StatusNotFound:
-		return fetchedDocument{}, fmt.Errorf("%w: %w: status %d", ErrDirectoryUnavailable, ErrDocumentNotFound, status)
-	default:
-		return fetchedDocument{}, fmt.Errorf("%w: status %d", ErrDirectoryUnavailable, status)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxWellKnownDocBytes+1))
-	if err != nil {
-		return fetchedDocument{}, fmt.Errorf("%w: read: %w", ErrDirectoryUnavailable, err)
-	}
-	if len(body) > maxWellKnownDocBytes {
-		return fetchedDocument{}, fmt.Errorf(
-			"%w: document exceeds the %d byte cap",
-			ErrDirectoryUnavailable,
-			maxWellKnownDocBytes,
-		)
-	}
-	return fetchedDocument{
-		url: url, body: body, mediaType: mediaTypeEssence(resp.Header.Get("Content-Type")), header: resp.Header,
-	}, nil
-}
-
-// mediaTypeEssence is the type/subtype of a Content-Type value, lowercased, with
-// its parameters dropped. "" when the header is absent.
-func mediaTypeEssence(header string) string {
-	essence, _, _ := strings.Cut(header, ";")
-	return strings.ToLower(strings.TrimSpace(essence))
 }

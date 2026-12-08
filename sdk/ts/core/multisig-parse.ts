@@ -110,18 +110,25 @@ export function parseSignatureHeaders(
 	const out: ParsedSignature[] = [];
 	for (const [label, member] of inputs) {
 		if (member.kind !== "inner-list") return malformed();
-		const covered: CoveredComponent[] = [];
-		for (const item of member.items) {
-			const c = coveredFromItem(item);
-			if (c === undefined) return malformed();
-			covered.push(c);
-		}
+		const covered = coveredFromItems(member.items);
+		if (covered === undefined) return malformed();
 		const params = signatureParams(member.params);
 		const sig = sigs.get(label);
 		if (params === undefined || sig?.kind !== "item" || sig.value.type !== "bytes") return malformed();
 		out.push({ label, covered, ...params, rawInner: raw[label] ?? "", signature: sig.value.value });
 	}
 	return { ok: true, value: out };
+}
+
+// coveredFromItems converts every item of an inner list, or answers undefined when one is malformed.
+function coveredFromItems(items: readonly SfItem[]): CoveredComponent[] | undefined {
+	const covered: CoveredComponent[] = [];
+	for (const item of items) {
+		const c = coveredFromItem(item);
+		if (c === undefined) return undefined;
+		covered.push(c);
+	}
+	return covered;
 }
 
 // coveredFromItem converts one inner-list item (a covered-component identifier such as

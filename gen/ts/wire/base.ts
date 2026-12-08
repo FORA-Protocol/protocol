@@ -27,8 +27,9 @@ import { snakeFromJsonName } from "./names.ts";
  * value. An effect would break the first and silently stop matching in the second, which
  * is the worse failure: a guard that passes because it no longer looks at anything.
  */
-export function wire<T extends z.ZodTypeAny>(schema: T): T {
-	return schema instanceof z.ZodObject ? (schema.strip() as unknown as T) : schema;
+export function wire<T extends z.ZodTypeAny>(schema: T): T;
+export function wire(schema: z.ZodTypeAny): z.ZodTypeAny {
+	return schema instanceof z.ZodObject ? schema.strip() : schema;
 }
 
 /** Rule id for the refusal below, so a caller can name it without matching on a message
@@ -114,7 +115,7 @@ export function parseWire<T>(
 	return { success: true, data: parsed.data as T };
 }
 
-const hasOwn = (o: object, k: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(o, k);
+const hasOwn = (o: object, k: PropertyKey): boolean => Object.getOwnPropertyDescriptor(o, k) !== undefined;
 
 /**
  * underWirePolicy returns `value` with the wire policy applied, refusing a non-canonical
@@ -137,22 +138,24 @@ export function underWirePolicy(schema: unknown, value: unknown, path: string): 
 	if (!(core instanceof z.ZodObject)) return value;
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
 
-	const shape = core.shape as Record<string, z.ZodTypeAny>;
+	return underWirePolicyOfObject(core.shape as Record<string, z.ZodTypeAny>, value as Record<string, unknown>, path);
+}
+
+/** The members of one message, each under the wire policy of the field that declares it. */
+function underWirePolicyOfObject(
+	shape: Record<string, z.ZodTypeAny>,
+	value: Record<string, unknown>,
+	path: string,
+): Record<string, unknown> {
 	const out: Record<string, unknown> = {};
-	for (const [key, member] of Object.entries(value as Record<string, unknown>)) {
+	for (const [key, member] of Object.entries(value)) {
 		// own-property check, not `shape[key] !== undefined`: a key like "__proto__" or
 		// "constructor" resolves to an inherited member of Object.prototype, which would
 		// read as a declared field and hand the walk something that is not a schema.
-		// hasOwnProperty.call, not Object.hasOwn: this file ships as source and compiles
-		// under the consumer's lib; Object.hasOwn needs lib ES2022.
+		// An own-property descriptor lookup, not Object.hasOwn: this file ships as source and
+		// compiles under the consumer's lib; Object.hasOwn needs lib ES2022.
 		if (!hasOwn(shape, key)) {
-			const name = snakeFromJsonName(key);
-			if (name !== key && hasOwn(shape, name)) throw new WireNamingError(key, path);
-			// defineProperty, not assignment: a key named "__proto__" would replace this
-			// object's prototype and create no member, so the value would never be walked
-			// and the schema would then read declared keys back through the prototype
-			// chain — accepting nested camelCase the depth check is here to refuse.
-			keep(out, key, member); // unknown to this pin; the schema strips it
+			keepUnknown(out, shape, key, member, path);
 			continue;
 		}
 		const field = shape[key];
@@ -164,6 +167,24 @@ export function underWirePolicy(schema: unknown, value: unknown, path: string): 
 		keep(out, key, underWirePolicy(field, member, join(path, key)));
 	}
 	return out;
+}
+
+/** An unknown key is refused when it is the camelCase alias of a declared field, and kept
+ * (for the schema to strip) otherwise. */
+function keepUnknown(
+	out: Record<string, unknown>,
+	shape: Record<string, z.ZodTypeAny>,
+	key: string,
+	member: unknown,
+	path: string,
+): void {
+	const name = snakeFromJsonName(key);
+	if (name !== key && hasOwn(shape, name)) throw new WireNamingError(key, path);
+	// defineProperty, not assignment: a key named "__proto__" would replace this
+	// object's prototype and create no member, so the value would never be walked
+	// and the schema would then read declared keys back through the prototype
+	// chain — accepting nested camelCase the depth check is here to refuse.
+	keep(out, key, member); // unknown to this pin; the schema strips it
 }
 
 /** keep writes a member, including one whose name is an inherited property of every
@@ -221,7 +242,9 @@ function unwrapped(schema: z.ZodTypeAny): z.ZodTypeAny {
 /** Which kind of Zod 3 effect a schema carries. Only reached when `innerType` is present,
  * which in Zod 3 is ZodEffects and nothing else. */
 function effectType(s: z.ZodTypeAny): string {
-	return (s as unknown as { _def: { effect: { type: string } } })._def.effect.type;
+	// Zod 4 types `_def` with no effect member, so it is read as unknown first.
+	const { _def } = s as { _def: unknown };
+	return (_def as { effect: { type: string } }).effect.type;
 }
 
 /**

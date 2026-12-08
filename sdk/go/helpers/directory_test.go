@@ -10,34 +10,25 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-// seedSigner is a signer over the key the hex seed seedHex derives, under the key's
-// RFC 7638 thumbprint, and the key's public half.
-func seedSigner(t *testing.T, seedHex string) (helpers.Signer, ed25519.PublicKey) {
-	t.Helper()
-	_, pub := vectorio.SeedKey(t, seedHex)
-	tp, err := helpers.Thumbprint(pub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return signerFor(t, seedHex, tp)
-}
 
 // TestSignDirectoryResponse_reproducesTheDocumentedExample signs the page's
 // directory response and requires its exact headers, then verifies it.
 func TestSignDirectoryResponse_reproducesTheDocumentedExample(t *testing.T) {
 	signer, pub := seedSigner(t, vectorio.RFC8037SeedHex)
 	got, err := helpers.SignDirectoryResponse(context.Background(), vectorio.DocAgentHost,
-		[]byte(vectorio.DocDirectoryBody), []helpers.Signer{signer}, 1790812200, 1790815800)
+		[]byte(vectorio.DocDirectoryBody), []helpers.Signer{signer},
+		helpers.DirectoryResponseWindow{Created: 1790812200, Expires: 1790815800})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := helpers.DirectoryResponseSignature{
-		ContentDigest:  "sha-256=:790zBSpytdqSLeC++/y/q72IapdMYR4jZR2Fh6mUBLs=:",
-		SignatureInput: `sig1=("@authority";req "content-digest");created=1790812200;expires=1790815800;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";tag="http-message-signatures-directory"`,
-		Signature:      "sig1=:SNFe3M2pICeaejohTpUXWW670ZQlOzSTUfCY7noxMcupP/auNzVakY8LR4mqzKfJAXOFL2IX6X3uURyGdMbEAg==:",
+		ContentDigest: "sha-256=:790zBSpytdqSLeC++/y/q72IapdMYR4jZR2Fh6mUBLs=:",
+		SignatureInput: `sig1=("@authority";req "content-digest");created=1790812200;expires=1790815800;` +
+			`keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";tag="http-message-signatures-directory"`,
+		Signature: "sig1=:SNFe3M2pICeaejohTpUXWW670ZQlOzSTUfCY7noxMcupP/auNzVakY8LR4mqzKfJAXOFL2IX6X3uURyGdMbEAg==:",
 	}
 	if got != want {
 		t.Fatalf("directory response\n got %+v\nwant %+v", got, want)
@@ -65,8 +56,7 @@ func TestVerifyDirectoryResponse_judgesEachSignature(t *testing.T) {
 			authority,
 			body,
 			[]helpers.Signer{signer},
-			created,
-			expires,
+			helpers.DirectoryResponseWindow{Created: created, Expires: expires},
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -114,16 +104,15 @@ func TestVerifyDirectoryResponse_judgesEachSignature(t *testing.T) {
 // response signed by only one verifies only that one.
 func TestVerifyDirectoryResponse_eachKeySignsForItself(t *testing.T) {
 	a, aPub := seedSigner(t, vectorio.RFC8037SeedHex)
-	_, bPriv, _ := ed25519.GenerateKey(nil)
+	bPriv, _ := harness.Key(t, "helpers/TestVerifyDirectoryResponse_eachKeySignsForItself/1").Pair()
 	bPub := bPriv.Public().(ed25519.PublicKey)
 	body := []byte(`{"keys":[]}`)
 	d, err := helpers.SignDirectoryResponse(
 		context.Background(),
-		vectorio.AgentHost,
+		harness.AgentHost,
 		body,
 		[]helpers.Signer{a},
-		1790812200,
-		1790815800,
+		helpers.DirectoryResponseWindow{Created: 1790812200, Expires: 1790815800},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +120,7 @@ func TestVerifyDirectoryResponse_eachKeySignsForItself(t *testing.T) {
 	h := http.Header{}
 	d.Apply(h)
 	verified, err := helpers.VerifyDirectoryResponse(
-		vectorio.AgentHost,
+		harness.AgentHost,
 		h,
 		body,
 		[]ed25519.PublicKey{aPub, bPub},

@@ -1,7 +1,7 @@
 // A VerifiedOffer cannot be built with a composite literal that sets its offer:
 // the wrapped `offer` field is unexported, so an app cannot inject its own
-// *forav1.Offer. Only the SDK verify path (core.Verifier.Sort) or the explicit
-// RejectedOffer.Unsafe escape can mint one carrying an offer. An empty
+// *forav1.Offer. Only the SDK verify path (core.Verifier.Sort) can mint one
+// carrying an offer. An empty
 // core.VerifiedOffer{} literal is legal Go but carries a nil offer, which the
 // purchase verbs refuse before sending (purchase-refusal-vectors.json records it).
 //

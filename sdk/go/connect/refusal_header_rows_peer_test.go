@@ -1,11 +1,9 @@
-//go:build peernet
-
 package connect_test
 
 // The refusal-header corpus's location, its row type, and how a row is served and read:
 // the emitter records what refusalHeaderOutcome and refusalHeaderKind read off
-// refusalHeaderFailure, and the replay checks the committed row against the same. They share them, so they sit in
-// a file that declares no test (ADR-003 rule 5).
+// refusalHeaderFailure, and the replay checks the committed row against the same. They
+// share them, so they sit in a file that declares no test (ADR-003 rule 5).
 
 import (
 	"net/http"
@@ -36,6 +34,8 @@ type refusalHeaderVector struct {
 	// carries for it, a repeated field joined with ", ". Empty when the failure carries
 	// no fields at all, which a replay checks of the WHOLE set, not only the row's names.
 	Carried map[string]string `json:"carried"`
+	// Outcome is "refused:" and what the client reports for the failure (CallError.ReasonOf).
+	Outcome string `json:"outcome"`
 	// Kind is the failure's class, and empty for a 2xx answer.
 	Kind string `json:"kind"`
 	// Hint is helpers.ParseDiscoveryHint over the failure's own status and fields: what a
@@ -57,18 +57,17 @@ func refusalHeaderFailure(t *testing.T, v refusalHeaderVector) *foraconnect.Call
 	for _, h := range v.Headers {
 		lines = append(lines, fieldLine{h[0], h[1]})
 	}
-	answer := refusal{status: v.Status, contentType: v.ContentType, body: v.Body, lines: lines}
+	srv := refusalAnswer(t, v.Status, v.ContentType, v.Body, lines...)
 	switch v.Leg {
 	case "rpc":
-		// The RPC leg dials the configured origin as given, so its origin is an
-		// in-process server.
 		var opts []foraconnect.ClientOption
 		if v.Strict {
 			opts = append(opts, foraconnect.WithStrictDecoding())
 		}
-		return callErrorFrom(t, answer.discover(t, opts...))
+		return callErrorFrom(t, discoverError(t.Context(), srv, opts...))
 	case "content":
-		return answer.fetch(t, newSigningFixture(t))
+		_, err := newSigningFixture(t).fetchClient(srv).Fetch(t.Context(), srv.URL+"/doc?agent_id=tp")
+		return callErrorFrom(t, err)
 	}
 	t.Fatalf("%s: unknown leg %q", v.Name, v.Leg)
 	return nil

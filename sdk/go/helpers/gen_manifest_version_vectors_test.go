@@ -23,18 +23,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// manifestVersionVector is one CheckWellKnownManifestVersion case: the ver the
-// manifest carried (meaningless when Present is false), whether the member was
-// present at all, and whether the rule accepts the document. Accepted carries no
-// reason string on purpose — the three languages phrase their errors in their own
-// vocabularies.
-type manifestVersionVector struct {
-	Name     string `json:"name"`
-	Ver      string `json:"ver"`
-	Present  bool   `json:"present"`
-	Accepted bool   `json:"accepted"`
-}
-
 func buildManifestVersionVectors(t *testing.T) []manifestVersionVector {
 	t.Helper()
 	rows := []struct {
@@ -66,7 +54,15 @@ func buildManifestVersionVectors(t *testing.T) []manifestVersionVector {
 			t.Fatalf("%s: CheckWellKnownManifestVersion(%q) accepted=%v, table says %v; fix the table or the rule",
 				r.name, r.ver, got, r.want)
 		}
-		out = append(out, manifestVersionVector{Name: r.name, Ver: r.ver, Present: r.present, Accepted: got})
+		out = append(
+			out,
+			manifestVersionVector{
+				Name:    r.name,
+				Ver:     r.ver,
+				Present: r.present,
+				Outcome: corpusOutcome(t, "manifest-version#"+r.name, CheckWellKnownManifestVersion(r.ver)),
+			},
+		)
 	}
 	return out
 }

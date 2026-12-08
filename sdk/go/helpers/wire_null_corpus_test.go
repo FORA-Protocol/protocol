@@ -41,14 +41,14 @@ func TestWireNullCorpusReplay(t *testing.T) {
 				t.Fatalf("no message wired for %q", v.Message)
 			}
 			err := protojson.Unmarshal(v.WireJSON, m)
-			if (err == nil) != v.Accepted {
-				t.Fatalf("accepted=%v, want %v: %s (err=%v)", err == nil, v.Accepted, v.Note, err)
+			if err != nil || v.Outcome != vectorio.Accepted {
+				t.Fatalf("outcome %s, want %s: %s (err=%v)", v.Outcome, vectorio.Accepted, v.Note, err)
 			}
 		})
 	}
 }
 
-// TestWireNullCorpusReadsTheDefault pins the half a boolean verdict cannot carry: a null on
+// TestWireNullCorpusReadsTheDefault pins the half an outcome cannot carry: a null on
 // a defaulted field is not merely ACCEPTED, it reads as that default. Without this the
 // corpus would be satisfied by a parser that accepted the null and left the field holding
 // anything at all, which is the divergence the other two languages are being held to.

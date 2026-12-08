@@ -1,31 +1,12 @@
 package vectorio
 
 import (
-	"crypto/ed25519"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 )
-
-// The agent the SDK tests sign as: the host that names it as a requester, the
-// directory that publishes its key, the keyid it signs under when the test does not
-// sign under a thumbprint, and its requester id.
-const (
-	AgentHost        = "agent.test"
-	AgentDirectory   = "https://" + AgentHost
-	AgentKeyID       = "agent.v1"
-	AgentRequesterID = "agent-1"
-)
-
-// Requester is the test agent as a requester: its requester id, its host and the agent
-// type. Each call returns a new message, so a test may change a field of its own.
-func Requester() *forav1.Requester {
-	return &forav1.Requester{Id: AgentRequesterID, Domain: AgentHost, Type: forav1.RequesterType_REQUESTER_TYPE_AGENT}
-}
 
 // The Exchange the SDK tests address: its host and its origin.
 const (
@@ -98,85 +79,6 @@ var (
 		Body: docQuery + `,"deadline":"0.4s"}`,
 	}
 )
-
-// SeedKey is the Ed25519 key pair the hex-encoded seed seedHex derives. It fails tb
-// when seedHex is not hex.
-func SeedKey(tb testing.TB, seedHex string) (ed25519.PrivateKey, ed25519.PublicKey) {
-	tb.Helper()
-	seed, err := decodeSeed(seedHex)
-	if err != nil {
-		tb.Fatal(err)
-	}
-	return KeyFromSeed(seed)
-}
-
-// SeedBytes is the seed the hex constant seedHex encodes, for a caller with no
-// testing.TB. It panics when seedHex is not hex.
-func SeedBytes(seedHex string) []byte {
-	seed, err := decodeSeed(seedHex)
-	if err != nil {
-		panic(err)
-	}
-	return seed
-}
-
-func decodeSeed(seedHex string) ([]byte, error) {
-	seed, err := hex.DecodeString(seedHex)
-	if err != nil {
-		return nil, fmt.Errorf("decode seed %q: %w", seedHex, err)
-	}
-	return seed, nil
-}
-
-// KeyFromSeed is the Ed25519 key pair seed derives.
-func KeyFromSeed(seed []byte) (ed25519.PrivateKey, ed25519.PublicKey) {
-	priv := ed25519.NewKeyFromSeed(seed)
-	return priv, priv.Public().(ed25519.PublicKey)
-}
-
-// FreshSigner is a fresh Ed25519 key, from generate, signing under the RFC 7638
-// thumbprint generate gives as its keyid: the signer newSigner builds over it, that
-// keyid, the private key and its public key. The caller passes helpers.GenerateKey
-// and helpers.NewEd25519Signer; vectorio cannot import helpers, whose tests import
-// vectorio. It fails tb when either returns an error.
-func FreshSigner[S any](
-	tb testing.TB,
-	generate func() (ed25519.PrivateKey, string, error),
-	newSigner func(string, ed25519.PrivateKey) (S, error),
-) (S, string, ed25519.PrivateKey, ed25519.PublicKey) {
-	tb.Helper()
-	priv, keyID, err := generate()
-	if err != nil {
-		tb.Fatalf("generate key: %v", err)
-	}
-	signer, err := newSigner(keyID, priv)
-	if err != nil {
-		tb.Fatalf("new signer: %v", err)
-	}
-	return signer, keyID, priv, priv.Public().(ed25519.PublicKey)
-}
-
-// Thumbprint is the RFC 7638 thumbprint of pub, as thumbprint computes it: the keyid a
-// signature under pub names. The caller passes helpers.Thumbprint; vectorio cannot
-// import helpers, whose tests import vectorio. It fails tb when thumbprint returns an
-// error.
-func Thumbprint(tb testing.TB, thumbprint func(ed25519.PublicKey) (string, error), pub ed25519.PublicKey) string {
-	tb.Helper()
-	tp, err := thumbprint(pub)
-	if err != nil {
-		tb.Fatalf("thumbprint: %v", err)
-	}
-	return tp
-}
-
-// KeyUnder is a generate for FreshSigner that names the fresh key keyID instead of
-// its thumbprint.
-func KeyUnder(keyID string) func() (ed25519.PrivateKey, string, error) {
-	return func() (ed25519.PrivateKey, string, error) {
-		_, priv, err := ed25519.GenerateKey(nil)
-		return priv, keyID, err
-	}
-}
 
 // TransactionRequest is the request the acceptance tests of more than one package
 // build: requester r, idempotency key key, and one item per offer, in order. A nil

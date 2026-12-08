@@ -5,9 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -38,20 +40,30 @@ func TestVerifyAgentBinding_ReplaysSharedVectors(t *testing.T) {
 				t.Fatalf("outcome = %q, want %q (err=%v)", outcome, v.Outcome, err)
 			}
 			if err == nil {
-				if got.SignatureAgent != "https://agent.example" || got.KeyID != v.AgentID ||
-					got.KeyDirectory != v.ExpectedKeyDirectory {
-					t.Errorf("verified = %+v, want key directory %q", got, v.ExpectedKeyDirectory)
-				}
+				requireVerifiedBinding(t, got, v)
 				return
 			}
-			var perr *helpers.PoPError
-			if !errors.As(err, &perr) {
-				t.Fatalf("err = %v, want a PoPError", err)
-			}
-			if perr.AcceptSignature != v.ExpectedAcceptSignature {
-				t.Errorf("Accept-Signature = %q, want %q", perr.AcceptSignature, v.ExpectedAcceptSignature)
-			}
+			requireAcceptSignature(t, err, v.ExpectedAcceptSignature)
 		})
+	}
+}
+
+func requireVerifiedBinding(t *testing.T, got *helpers.VerifiedAgentBinding, v popVector) {
+	t.Helper()
+	if got.SignatureAgent != "https://agent.example" || got.KeyID != v.AgentID ||
+		got.KeyDirectory != v.ExpectedKeyDirectory {
+		t.Errorf("verified = %+v, want key directory %q", got, v.ExpectedKeyDirectory)
+	}
+}
+
+func requireAcceptSignature(t *testing.T, err error, want string) {
+	t.Helper()
+	var perr *helpers.PoPError
+	if !errors.As(err, &perr) {
+		t.Fatalf("err = %v, want a PoPError", err)
+	}
+	if perr.AcceptSignature != want {
+		t.Errorf("Accept-Signature = %q, want %q", perr.AcceptSignature, want)
 	}
 }
 
@@ -98,41 +110,43 @@ func TestVerifyAgentBinding_namesTheMemberRuleThatRefused(t *testing.T) {
 // percent-encoded URL with any method, verifies it, and refuses it against another
 // URL, another method and another agent.
 func TestVerifyAgentBinding_RoundTripsTheSignerAndBindsTheURL(t *testing.T) {
-	v := validPopVector(t)
-	signer, pub := signerFor(t, v.SignerSeedHex, v.AgentID)
-	url := "https://cdn.example/a%2Fb/doc?agent_id=" + v.AgentID
-	created := time.Now().Unix()
-	b, err := helpers.SignAgentBinding(context.Background(), signer, pub, helpers.PoPOptions{
-		URL: url, Created: created, Expires: created + 60, Method: http.MethodHead,
-		SignatureAgent: "https://agent.example", Nonce: v.Nonce,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := http.Header{}
-	b.Apply(h)
-	if _, err := helpers.VerifyAgentBinding(
-		http.MethodHead,
-		url,
-		h,
-		v.AgentID,
-		helpers.PoPVerifyOptions{},
-	); err != nil {
-		t.Fatalf("the signer's own proof: %v", err)
-	}
-	for name, tc := range map[string]struct{ method, url, agent string }{
-		"another URL":    {http.MethodHead, url + "&x=1", v.AgentID},
-		"another method": {http.MethodGet, url, v.AgentID},
-		"another agent":  {http.MethodHead, url, "someone-else"},
-	} {
-		if _, err := helpers.VerifyAgentBinding(
-			tc.method,
-			tc.url,
-			h,
-			tc.agent,
-			helpers.PoPVerifyOptions{},
-		); err == nil {
-			t.Errorf("%s: a proof verified that should not", name)
+	synctest.Test(t, func(t *testing.T) {
+		v := validPopVector(t)
+		signer, pub := signerFor(t, v.SignerSeedHex, v.AgentID)
+		url := "https://cdn.example/a%2Fb/doc?agent_id=" + v.AgentID
+		created := harness.Wall().Unix()
+		b, err := helpers.SignAgentBinding(context.Background(), signer, pub, helpers.PoPOptions{
+			URL: url, Created: created, Expires: created + 60, Method: http.MethodHead,
+			SignatureAgent: "https://agent.example", Nonce: v.Nonce,
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
+		h := http.Header{}
+		b.Apply(h)
+		if _, err := helpers.VerifyAgentBinding(
+			http.MethodHead,
+			url,
+			h,
+			v.AgentID,
+			helpers.PoPVerifyOptions{},
+		); err != nil {
+			t.Fatalf("the signer's own proof: %v", err)
+		}
+		for name, tc := range map[string]struct{ method, url, agent string }{
+			"another URL":    {http.MethodHead, url + "&x=1", v.AgentID},
+			"another method": {http.MethodGet, url, v.AgentID},
+			"another agent":  {http.MethodHead, url, "someone-else"},
+		} {
+			if _, err := helpers.VerifyAgentBinding(
+				tc.method,
+				tc.url,
+				h,
+				tc.agent,
+				helpers.PoPVerifyOptions{},
+			); err == nil {
+				t.Errorf("%s: a proof verified that should not", name)
+			}
+		}
+	})
 }

@@ -10,13 +10,13 @@
       "name": "http_to_http",
       "from": "http",
       "to": "http",
-      "outcome": "accepted"
+      "outcome": "refused:scheme_refused"
     },
     {
       "name": "http_to_https",
       "from": "http",
       "to": "https",
-      "outcome": "accepted"
+      "outcome": "refused:scheme_refused"
     },
     {
       "name": "https_to_http",

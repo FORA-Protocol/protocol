@@ -14,16 +14,32 @@ import { STANDARDS } from "../src/data/standards.mjs";
 // prefix isn't split (e.g. "C2PA" in "FORA-C2PA" must not link), while still allowing
 // a trailing hyphen so a compound head links (e.g. "biscuit" in "biscuit-v3"). The
 // trailing alnum rejection keeps "JWK" out of "JWKS" and "JWT" out of "JWTs".
+/** @param {string} w */
 const boundary = (w) => new RegExp(`(?<![A-Za-z0-9-])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9])`);
 const ENTRIES = STANDARDS.map((e) => ({ id: e.id, url: e.url, aliases: e.aliases.map(boundary) }));
 
+/**
+ * @param {string} value
+ * @returns {import("mdast").Text}
+ */
 const textNode = (value) => ({ type: "text", value });
+/**
+ * @param {string} url
+ * @param {string} value
+ * @returns {import("mdast").Link}
+ */
 const linkNode = (url, value) => ({ type: "link", url, children: [textNode(value)] });
 
 // earliest unlinked standard match in text (leftmost position wins — this is what
 // resolves "Trace Context" vs "W3C Trace Context"; the word boundary keeps "JWK" out
 // of "JWKS"). Returns { start, end, id, url, label } or null.
+/**
+ * @param {string} text
+ * @param {Set<string>} linked
+ * @returns {{ start: number, end: number, id: string, url: string, label: string } | null}
+ */
 function earliest(text, linked) {
+	/** @type {{ start: number, end: number, id: string, url: string, label: string } | null} */
 	let best = null;
 	for (const e of ENTRIES) {
 		if (linked.has(e.id)) continue;
@@ -37,10 +53,16 @@ function earliest(text, linked) {
 	return best;
 }
 
+/**
+ * @param {string} text
+ * @param {Set<string>} linked
+ * @returns {(import("mdast").Text | import("mdast").Link)[] | null}
+ */
 function linkify(text, linked) {
 	const best = earliest(text, linked);
 	if (!best) return null;
 	linked.add(best.id);
+	/** @type {(import("mdast").Text | import("mdast").Link)[]} */
 	const out = [];
 	if (best.start > 0) out.push(textNode(text.slice(0, best.start)));
 	out.push(linkNode(best.url, best.label));
@@ -52,7 +74,9 @@ function linkify(text, linked) {
 }
 
 export default function remarkStandards() {
+	/** @param {import("mdast").Root} tree */
 	return (tree) => {
+		/** @type {Set<string>} */
 		const linked = new Set();
 
 		// Seed: if a standard is already linked to its canonical source on the page,
@@ -67,14 +91,13 @@ export default function remarkStandards() {
 		// Link the first unlinked mention of each standard in prose.
 		visitParents(tree, "text", (node, ancestors) => {
 			if (ancestors.some((a) => a.type === "link" || a.type === "heading")) return;
-			const parent = ancestors[ancestors.length - 1];
+			const parent = /** @type {import("mdast").Parent | undefined} */ (ancestors[ancestors.length - 1]);
 			const idx = parent?.children?.indexOf(node);
-			if (idx == null || idx < 0) return;
+			if (parent == null || idx == null || idx < 0) return;
 			const replacement = linkify(node.value, linked);
-			if (replacement) {
-				parent.children.splice(idx, 1, ...replacement);
-				return [SKIP, idx + replacement.length];
-			}
+			if (!replacement) return;
+			parent.children.splice(idx, 1, ...replacement);
+			return [SKIP, idx + replacement.length];
 		});
 	};
 }

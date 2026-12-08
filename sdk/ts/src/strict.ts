@@ -24,31 +24,24 @@
 // and a peer rendering unpopulated fields emits one for every unset message field.
 // Nothing inside a google.protobuf.Struct is touched, because there a null is data.
 
-import Ajv2020Module, { type ValidateFunction } from "ajv/dist/2020.js";
+// Ajv is CommonJS, and its class is a named export (`exports.Ajv2020`) as well as the module's
+// default: the named form is the one Node's ESM loader and a bundler's interop both read, and
+// the one src/regschema.ts imports, so no namespace read is needed here.
+import { Ajv2020, type ValidateFunction } from "ajv/dist/2020.js";
 
 import { STRICT_MESSAGES } from "../../../gen/ts/strict/index.ts";
-import { StrictViolation, violationOf } from "./strict-core.ts";
+import { crossFieldViolationOf, StrictViolation, violationOf } from "./strict-core.ts";
 
 export { StrictViolation } from "./strict-core.ts";
-
-// Ajv is CommonJS. Node hands an ESM importer its module.exports, which is the class; a
-// bundler may hand over the namespace, whose `default` is. Read whichever arrived, typed
-// by the one method used, so the declaration holds under either module resolution.
-interface AjvEngine {
-	compile(schema: object): ValidateFunction;
-}
-type AjvConstructor = new (options: { strict: boolean; validateFormats: boolean; addUsedSchema: boolean }) => AjvEngine;
-const Ajv2020 = ((Ajv2020Module as unknown as { default?: unknown }).default ??
-	Ajv2020Module) as unknown as AjvConstructor;
 
 // One engine for the process, built on the first caller-given schema. The options are
 // the ones gen/ts/strict is compiled with: strict, `format` an annotation (asserting
 // `duration` would need ajv-formats), and addUsedSchema false, so a schema is never
 // registered under its $id and a caller's copy of a schema the SDK also bundles compiles
 // beside it instead of colliding with it.
-let engine: AjvEngine | undefined;
+let engine: Ajv2020 | undefined;
 
-function ajv(): AjvEngine {
+function ajv(): Ajv2020 {
 	engine ??= new Ajv2020({ strict: true, validateFormats: false, addUsedSchema: false });
 	return engine;
 }
@@ -83,6 +76,19 @@ export function strictViolation(raw: unknown, message: string, given?: object): 
 	const strict = STRICT_MESSAGES[message];
 	if (strict === undefined) throw new Error(`no strict schema for ${message}`);
 	return violationOf(raw, message, strict.schema, strict.validate);
+}
+
+/**
+ * crossFieldViolation says which cross-field rule `raw`, a `message` the SDK bundles the strict
+ * schema of, breaks, and where, or undefined: the rules of the proto on the message and on
+ * every nested message that carries any. It is the part of the strict check that a request or an
+ * answer is always held to; the rest of the strict check, which refuses a field the contract
+ * does not describe, is the caller's choice (`strict`).
+ */
+export function crossFieldViolation(raw: unknown, message: string): string | undefined {
+	const strict = STRICT_MESSAGES[message];
+	if (strict === undefined) throw new Error(`no strict schema for ${message}`);
+	return crossFieldViolationOf(raw, message, strict.schema);
 }
 
 // A schema a caller passed is compiled once per object, never cached under a name a

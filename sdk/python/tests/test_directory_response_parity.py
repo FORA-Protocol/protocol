@@ -15,24 +15,24 @@ with.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, cases, load_json, row_named
-from harness.origin import make_key
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, refusal_outcome, row_named
 from harness.replay import vector_headers
 
 import fora_sdk
 from fora_sdk._sigbase import parse_all_signatures
 from fora_sdk.b64 import b64url_decode_strict
 from fora_sdk.directory_signature import (
-    DirectoryResponseDigestError,
-    DirectoryResponseUnsignedError,
     _base_for,
     sign_directory_response,
     verify_directory_response,
 )
 from fora_sdk.wba import SignatureLifetimeError
+
+if TYPE_CHECKING:
+    from harness.keys import Keys
 
 _VECTORS = load_json(GO_TESTDATA / "directory-response-vectors.json")["vectors"]
 
@@ -47,11 +47,6 @@ _RESIGNABLE = [
     "created_in_the_future",
     "key_not_listed",
 ]
-
-_ERRORS: dict[str, type[Exception]] = {
-    "digest_mismatch": DirectoryResponseDigestError,
-    "unsigned": DirectoryResponseUnsignedError,
-}
 
 
 def test_the_corpus_covers_every_case() -> None:
@@ -75,40 +70,37 @@ def test_the_corpus_covers_every_case() -> None:
     )
 
 
-@pytest.mark.parametrize(("pointer", "v"), cases("directory-response", _VECTORS))
-def test_verify_directory_response_matches_the_oracle(pointer: str, v: dict[str, Any]) -> None:
-    if "expected_base" in v:
-        first = parse_all_signatures(vector_headers(v))[0][0]
-        assert _base_for(v["authority"], v["content_digest"], first) == v["expected_base"]
-    keys = [b64url_decode_strict(k) for k in v["keys"]]
+@pytest.mark.corpus("directory-response")
+def test_verify_directory_response_matches_the_oracle(pointer: str, row: dict[str, Any]) -> None:
+    if "expected_base" in row:
+        first = parse_all_signatures(vector_headers(row))[0][0]
+        assert _base_for(row["authority"], row["content_digest"], first) == row["expected_base"]
+    keys = [b64url_decode_strict(k) for k in row["keys"]]
 
     def verify() -> set[str]:
         return verify_directory_response(
-            v["authority"], vector_headers(v), v["body"].encode(), keys, v["now"]
+            row["authority"], vector_headers(row), row["body"].encode(), keys, row["now"]
         )
 
-    if v["expected_error"]:
-        with pytest.raises(_ERRORS[v["expected_error"]]):
+    if row["outcome"] != ACCEPTED:
+        with pytest.raises(ValueError) as caught:
             verify()
+        assert refusal_outcome(caught.value) == row["outcome"], pointer
         return
-    assert sorted(verify()) == v["expected_verified"], pointer
+    assert sorted(verify()) == row["verified_keys"], pointer
 
 
-@pytest.mark.parametrize(
-    ("pointer", "v"),
-    cases("directory-response", [row_named(_VECTORS, name) for name in _RESIGNABLE]),
-)
-def test_sign_directory_response_reproduces_the_oracle(pointer: str, v: dict[str, Any]) -> None:
+@pytest.mark.corpus("directory-response", where=lambda row: row["name"] in _RESIGNABLE)
+def test_sign_directory_response_reproduces_the_oracle(pointer: str, row: dict[str, Any]) -> None:
     signed = sign_directory_response(
-        v["authority"],
-        v["body"].encode(),
-        [bytes.fromhex(seed) for seed in v["signer_seeds_hex"]],
-        v["created"],
-        v["expires"],
+        row["authority"],
+        row["body"].encode(),
+        [bytes.fromhex(seed) for seed in row["signer_seeds_hex"]],
+        fora_sdk.DirectoryResponseWindow(row["created"], row["expires"]),
     )
-    assert signed.content_digest == v["content_digest"]
-    assert signed.signature_input == v["signature_input"]
-    assert signed.signature == v["signature"], pointer
+    assert signed.content_digest == row["content_digest"]
+    assert signed.signature_input == row["signature_input"]
+    assert signed.signature == row["signature"], pointer
 
 
 def test_a_response_signed_for_one_authority_does_not_verify_under_another() -> None:
@@ -122,7 +114,7 @@ def test_a_response_signed_for_one_authority_does_not_verify_under_another() -> 
     )
 
 
-def test_a_publisher_signs_the_directory_it_builds() -> None:
+def test_a_publisher_signs_the_directory_it_builds(keys: Keys) -> None:
     # The identity helpers' usage: build the directory with directory_document, sign the
     # exact body with every listed key, serve the three headers with it.
     first, first_id = fora_sdk.generate_key()
@@ -132,11 +124,13 @@ def test_a_publisher_signs_the_directory_it_builds() -> None:
     ).encode()
     seeds = [first.private_bytes_raw(), second.private_bytes_raw()]
 
-    signed = fora_sdk.sign_directory_response("agent.example", body, seeds, 100, 200)
+    signed = fora_sdk.sign_directory_response(
+        "agent.example", body, seeds, fora_sdk.DirectoryResponseWindow(100, 200)
+    )
 
-    keys = [make_key(seed, register=False).raw_pub for seed in seeds]
+    listed = [keys.from_seed(seed.hex()).public for seed in seeds]
     verified = fora_sdk.verify_directory_response(
-        "agent.example", signed.headers(), body, keys, 150
+        "agent.example", signed.headers(), body, listed, 150
     )
     assert verified == {first_id, second_id}
 
@@ -154,12 +148,15 @@ def test_a_publisher_signs_the_directory_it_builds() -> None:
 def test_sign_directory_response_refuses_what_it_cannot_sign(
     authority: str, seeds: list[bytes], created: int, expires: int, error: type[Exception]
 ) -> None:
+    window = fora_sdk.DirectoryResponseWindow(created, expires)
     with pytest.raises(error):
-        sign_directory_response(authority, b"{}", seeds, created, expires)
+        sign_directory_response(authority, b"{}", seeds, window)
 
 
-def test_a_signature_by_a_key_the_body_does_not_list_verifies_nothing() -> None:
-    lister, stranger = make_key(register=False), make_key(register=False)
-    signed = sign_directory_response("agent.example", b"{}", [stranger.seed], 1, 9)
-    listed = [lister.raw_pub]
+def test_a_signature_by_a_key_the_body_does_not_list_verifies_nothing(keys: Keys) -> None:
+    lister, stranger = keys("lister"), keys("stranger")
+    signed = sign_directory_response(
+        "agent.example", b"{}", [stranger.seed], fora_sdk.DirectoryResponseWindow(1, 9)
+    )
+    listed = [lister.public]
     assert verify_directory_response("agent.example", signed.headers(), b"{}", listed, 5) == set()

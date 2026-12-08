@@ -52,7 +52,8 @@ def _python_snippets() -> list[tuple[int, str]]:
     start = 0
     for number, line in enumerate(lines, 1):
         if line.startswith(_FENCE) and not inside:
-            inside, lang, body, start = True, line.strip(), [], number
+            inside, lang, start = True, line.strip(), number
+            body = []
             continue
         if line.startswith(_FENCE) and inside:
             inside = False
@@ -92,8 +93,8 @@ def test_every_call_would_bind_against_the_real_signature(
     nothing here and are skipped rather than guessed at.
 
     ``bind`` rather than ``bind_partial``, because these snippets show WHOLE calls. A
-    partial bind would accept ``sign_request(method=..., url=..., body=...)`` and miss
-    that the reader is three required arguments short of a call that runs.
+    partial bind would accept ``sign_request(request)`` and miss that the reader is three
+    required arguments short of a call that runs.
     """
     line, source = line_and_source
     problems: list[str] = []

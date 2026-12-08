@@ -22,7 +22,7 @@ import ipaddress
 from typing import TYPE_CHECKING
 
 from . import sfv
-from ._hostref import _redact_userinfo
+from ._hostref import HTTPS_PORT, MAX_PORT, MIN_PORT, _redact_userinfo
 from ._sigbase import (
     MissingSignatureError,
     MissingSignatureInputError,
@@ -33,6 +33,7 @@ from ._sigbase import (
     plain,
     render_component,
 )
+from .refusal import TokenRefusalError
 from .wire import WBATag
 
 if TYPE_CHECKING:
@@ -49,8 +50,6 @@ MAX_SIGNATURE_LIFETIME = 300
 _DIRECTORY_TYPE = "directory"
 _SIGNATURE_AGENT = "signature-agent"
 _ENTITLEMENT = "x-entitlement-token"
-_MAX_PORT = 65535
-_DEFAULT_PORT = 443
 _ASCII_LOW = 0x21
 _ASCII_HIGH = 0x80
 
@@ -89,9 +88,11 @@ class SignatureLabelError(SignatureProfileError):
     signature or a Signature-Agent member on the request (Go ``ErrSignatureLabel``)."""
 
 
-class SignatureLifetimeError(SignatureProfileError):
+class SignatureLifetimeError(TokenRefusalError, SignatureProfileError):
     """A signing window that is not positive or is longer than
     :data:`MAX_SIGNATURE_LIFETIME` (Go ``ErrSignatureLifetime``)."""
+
+    fixed_reason = "signature_lifetime"
 
 
 class InvalidNonceError(SignatureProfileError):
@@ -133,18 +134,18 @@ def check_https_origin(s: str) -> None:
     if any(ord(c) >= _ASCII_HIGH or ord(c) < _ASCII_LOW or "A" <= c <= "Z" for c in rest):
         raise SignatureAgentNotOriginError(f"{shown!r} is not a lowercase ASCII origin")
     host, port, has_port = _split_host_port(rest)
-    if host is None:
-        raise SignatureAgentNotOriginError(f"{shown!r} is not a host[:port]")
-    if ":" in host:
-        if not _is_ip(host):
-            raise SignatureAgentNotOriginError(f"{shown!r} is not a host[:port]")
-    elif not _is_origin_host_name(host):
+    if host is None or not (_is_ip(host) if ":" in host else _is_origin_host_name(host)):
         raise SignatureAgentNotOriginError(f"{shown!r} is not a host[:port]")
     if has_port:
-        if not port.isdigit() or port[0] == "0" or not 0 < int(port) <= _MAX_PORT:
-            raise SignatureAgentNotOriginError(f"{shown!r} carries an invalid port")
-        if int(port) == _DEFAULT_PORT:
-            raise SignatureAgentNotOriginError(f"{shown!r} spells out the default port")
+        _check_origin_port(shown, port)
+
+
+def _check_origin_port(shown: str, port: str) -> None:
+    """Refuse a port that is not a canonical number, or that spells out the default."""
+    if not port.isdigit() or port[0] == "0" or not MIN_PORT <= int(port) <= MAX_PORT:
+        raise SignatureAgentNotOriginError(f"{shown!r} carries an invalid port")
+    if int(port) == HTTPS_PORT:
+        raise SignatureAgentNotOriginError(f"{shown!r} spells out the default port")
 
 
 def _split_host_port(rest: str) -> tuple[str | None, str, bool]:

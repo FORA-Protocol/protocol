@@ -12,11 +12,10 @@
 //     are replayed here at blockedAddress, which fails if a prefix refuses a public
 //     address.
 //   sdk/go/resolvers/testdata/ssrf-scheme-vectors.json   {vectors:[{name,scheme,port,outcome}]}
-//     deny-by-default http/https allowlist (allowedScheme), replayed here at allowedScheme;
-//     the guarded fetch narrows it to https alone. It is also replayed at the request URL of
-//     createWellKnownKeyResolver's default client, at a live peer; the same allowlist at a
-//     redirect hop, with the step down from https to plaintext http, is the redirect-scheme
-//     corpus, replayed through live redirects. Both replays are in
+//     the scheme rule, https alone (schemeGuardAllows), replayed here at that predicate. It is
+//     also replayed at the request URL of createWellKnownKeyResolver's default client, at a live
+//     peer; the same rule at a redirect hop, with the step down from https to plaintext http, is
+//     the redirect-scheme corpus, replayed through live redirects. Both replays are in
 //     resolvers-guarded-redirects.peer.test.ts.
 //   sdk/go/resolvers/testdata/ssrf-redirect-vectors.json and ssrf-hostset-vectors.json
 //     the redirect-depth cap and the any-reserved rule over a host's addresses. The redirect
@@ -25,62 +24,61 @@
 //
 // The corpora are read-only; do NOT edit them here.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import hostsetVectorsFile from "../../go/resolvers/testdata/ssrf-hostset-vectors.json";
-import { allowedScheme, blockedAddress, redirectChainRefused } from "../resolvers/ssrf.ts";
-import { ACCEPTED, ACCEPTED_ROWS, cases, REDIRECT_CHAINS, SCHEME_ROWS } from "./harness/corpus.ts";
+import { blockedAddress, redirectChainRefused, schemeGuardAllows } from "../resolvers/ssrf.ts";
+import { ACCEPTED, cases, expectedOutcome } from "./harness/corpus.ts";
+import { ACCEPTED_ROWS, REDIRECT_CHAINS, SCHEME_ROWS } from "./harness/corpus-ssrf.ts";
+import { expect, test } from "./harness/test.ts";
 
-type HostsetVector = { name: string; addrs: string[]; blocked: boolean };
-type HostsetVectorsFile = { vectors: HostsetVector[] };
-
-const hostsetVectors = (hostsetVectorsFile as HostsetVectorsFile).vectors;
+const hostsetVectors = hostsetVectorsFile.vectors;
 
 describe("blockedAddress passes every address the sdk/go ssrf-address-vectors oracle accepts", () => {
-	it("the corpus has an accepted row (guard against vacuous parity)", () => {
+	test("the corpus has an accepted row (guard against vacuous parity)", () => {
 		expect(ACCEPTED_ROWS.length).toBeGreaterThan(0);
 	});
 
 	for (const { pointer, row } of ACCEPTED_ROWS) {
-		it(`${pointer} (${row.addr}) is accepted`, () => {
+		test(`${pointer} (${row.addr}) is accepted`, () => {
 			expect(blockedAddress(row.addr)).toBe(false);
 		});
 	}
 });
 
-describe("allowedScheme matches the sdk/go ssrf-scheme-vectors oracle", () => {
-	it("scheme vector set is non-empty (guard against vacuous parity)", () => {
+describe("schemeGuardAllows matches the sdk/go ssrf-scheme-vectors oracle", () => {
+	test("scheme vector set is non-empty (guard against vacuous parity)", () => {
 		expect(SCHEME_ROWS.length).toBeGreaterThan(0);
 	});
 
 	for (const { pointer, row } of cases("ssrf-scheme", SCHEME_ROWS)) {
-		it(`${pointer} (${row.scheme}) is ${row.outcome}`, () => {
-			expect(allowedScheme(row.scheme)).toBe(row.outcome === ACCEPTED);
+		test(`${pointer} (${row.scheme}) is ${row.outcome}`, () => {
+			expect(schemeGuardAllows(row.scheme)).toBe(expectedOutcome(pointer, row.outcome) === ACCEPTED);
 		});
 	}
 });
 
 describe("redirectChainRefused matches the sdk/go ssrf-redirect-vectors oracle", () => {
-	it("redirect vector set is non-empty (guard against vacuous parity)", () => {
+	test("redirect vector set is non-empty (guard against vacuous parity)", () => {
 		expect(REDIRECT_CHAINS.length).toBeGreaterThan(0);
 	});
 
 	for (const { pointer, row } of cases("ssrf-redirect", REDIRECT_CHAINS)) {
-		it(`${pointer} (hops=${row.hops}) is ${row.outcome}`, () => {
+		test(`${pointer} (hops=${row.hops}) is ${row.outcome}`, () => {
 			expect(redirectChainRefused(row.hops)).toBe(row.outcome !== ACCEPTED);
 		});
 	}
 });
 
 describe("the multi-address any-reserved rule matches the sdk/go ssrf-hostset-vectors oracle", () => {
-	it("host-set vector set is non-empty (guard against vacuous parity)", () => {
+	test("host-set vector set is non-empty (guard against vacuous parity)", () => {
 		expect(hostsetVectors.length).toBeGreaterThan(0);
 	});
 
 	for (const v of hostsetVectors) {
-		it(`${v.name} (${v.addrs.join(",")}) blocked === ${v.blocked}`, () => {
+		test(`${v.name} (${v.addrs.join(",")}) ${v.outcome}`, () => {
 			// Fail closed if ANY resolved address is reserved — the whole-set verdict the
 			// guarded connector applies before pinning.
-			expect(v.addrs.some((a) => blockedAddress(a))).toBe(v.blocked);
+			expect(v.addrs.some((a) => blockedAddress(a))).toBe(v.outcome !== ACCEPTED);
 		});
 	}
 });

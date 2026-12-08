@@ -92,7 +92,7 @@ import sys
 from typing import NamedTuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from formats import row
+from scan_formats import row
 from scope import REPO_ROOT, lines, tracked
 
 # Not preceded by a path, a host or a hyphen, so `github.com/org/repo/blob/main/src/...`,
@@ -245,7 +245,7 @@ def index_entry(url: str) -> tuple[str, str] | None:
     if link.ref is None or not RELEASE_TAG.fullmatch(link.ref):
         return None
     m = ADR_FILE.fullmatch("/".join(link.below))
-    return (link.ref, m[1]) if m else None
+    return (link.ref, str(m[1])) if m else None
 
 
 def trimmed(url: str) -> str:
@@ -408,7 +408,7 @@ def references(text: str, tree: Tree) -> list[tuple[str, int]]:
     Lines are counted at each newline, as the ratchet counts them.
     """
     numbered = lines(text)
-    found = []
+    found: list[tuple[str, int]] = []
     for number, line in enumerate(numbered, start=1):
         following = numbered[number] if number < len(numbered) else ""
         kinds = dict.fromkeys(kinds_in(line, tree) + split_kinds(line, following))

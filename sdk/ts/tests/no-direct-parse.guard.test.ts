@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { sourcesUnder, sourceText } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 // Structural guard for the wire-policy seam.
 //
@@ -45,7 +46,7 @@ function parsesAroundTheSeam(source: string): boolean {
 }
 
 describe("wire-policy seam structural guard", () => {
-	it("no module parses a generated schema around the seam", () => {
+	test("no module parses a generated schema around the seam", () => {
 		const offenders: string[] = [];
 		for (const dir of SCANNED_DIRS) {
 			for (const rel of sourcesUnder(dir)) {
@@ -58,7 +59,7 @@ describe("wire-policy seam structural guard", () => {
 
 	// Guard the guard. An allowlist that outlives its offender stops describing the
 	// tree, and one whose entries carry no reason is just a way to make the gate green.
-	it("every allowed site still parses, and says why it may", () => {
+	test("every allowed site still parses, and says why it may", () => {
 		for (const [rel, reason] of Object.entries(ALLOWED)) {
 			expect(
 				parsesAroundTheSeam(sourceText(rel)),
@@ -68,26 +69,26 @@ describe("wire-policy seam structural guard", () => {
 		}
 	});
 
-	it("the scan reaches a real file set", () => {
+	test("the scan reaches a real file set", () => {
 		const scanned = SCANNED_DIRS.flatMap(sourcesUnder);
 		expect(scanned.length).toBeGreaterThan(20);
 		expect(scanned).toContain("src/licenseterm.ts");
 	});
 
 	// --- meta-tests: exercise the detector against synthetic source ------------
-	it("[meta positive] catches a bare parse of a generated schema", () => {
+	test("[meta positive] catches a bare parse of a generated schema", () => {
 		expect(parsesAroundTheSeam("const p = ResourceEntrySchema.safeParse(entry);")).toBe(true);
 	});
 
-	it("[meta positive] catches one split across lines", () => {
+	test("[meta positive] catches one split across lines", () => {
 		expect(parsesAroundTheSeam("const p = OfferSchema.safeParse(\n\traw,\n);")).toBe(true);
 	});
 
-	it("[meta negative] allows a parse routed through the seam", () => {
+	test("[meta negative] allows a parse routed through the seam", () => {
 		expect(parsesAroundTheSeam('const p = S.safeParse(underWirePolicy(S, entry, ""));')).toBe(false);
 	});
 
-	it("[meta negative] does not fire on a schema-shaped parameter type", () => {
+	test("[meta negative] does not fire on a schema-shaped parameter type", () => {
 		expect(parsesAroundTheSeam("schema: { safeParse: (v: unknown) => { success: boolean } },")).toBe(false);
 	});
 });

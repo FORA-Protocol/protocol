@@ -10,13 +10,12 @@ no I/O can be used on their own.
 | **L1** | **`fora_sdk`** (top level) | stateless, **IO-free** protocol mechanics — RFC 9421/7638 crypto, offer and acceptance signatures, signed URLs, validation. Includes `fora_sdk.core` (transport-neutral: `Verifier`, `VerifiedOffer`, `DiscoveryResult`), `fora_sdk.window` (`Window`) and `fora_sdk.server_verify` (the server side of RFC 9421). Byte-parity-guarded against the `sdk/go` oracle |
 | L2 · I/O | **`fora_sdk.resolvers`** | the only tier that dials the network: Web Bot Auth directories, well-known JWKS and `fora.json`, plus the SSRF-guarded HTTP client. Which faces take that client by default is decided by URL provenance, below — every face whose host another party chose takes it, and only `WellKnownKeyResolver`, whose JWKS URL the operator fixes, defaults to a plain client |
 | L2 · transport | `fora_sdk.client` (the async Connect-unary JSON client: the agent verbs **`discover` · `execute` · `report_usage` · `dispute` · `fetch`**, the account-setup verbs **`register` · `get_account_status`**, the broker verbs **`resolve` · `execute`** and the publisher verbs **`push_resources` · `remove_resources` · `refresh_catalog`**) · `fora_sdk.sync` (the same faces, blocking) | state is injected, never owned |
-| test support | `fora_sdk.testing` | acceptance signers that admit an empty requester, for a test proving a verifier refuses one. Not re-exported from `fora_sdk`, and imported by no module of it |
 
 ```sh
 pip install fora-protocol-sdk
 ```
 
-Python 3.11 or later. The package ships `py.typed`, so mypy reads its annotations.
+Python 3.11 or later. The package ships `py.typed`, so mypy, ty and other type checkers read its annotations.
 
 `httpx` and `httpcore` are installed with every consumer, including one that uses only
 the IO-free mechanics: keeping them non-optional is what makes their version ceilings,
@@ -40,20 +39,15 @@ The rest of this document explains the pieces it composes.
 
 <!-- fora:agent-example — executed verbatim by sdk/python/tests/test_readme_agent_example.py -->
 ```python
-import asyncio
 import os
 import sys
 import time
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier
-from fora_sdk.resolvers import (
-    CachedOfferKeyResolver,
-    WellKnownEndpointResolver,
-    create_wba_offer_directory_fetch,
-)
-from fora_sdk.signing_transport import SigningTransport
+from fora_sdk.core import Verifier
+from fora_sdk.resolvers import CachedOfferKeyResolver, WellKnownEndpointResolver
+from fora_sdk.signing_transport import SigningTransport, SigningTransportOptions
 from fora_sdk.sync import Client, ClientConfig
 from fora_sdk.thumbprint import thumbprint
 from vocab.functiontokens import AI_INPUT
@@ -81,7 +75,9 @@ def buy_and_fetch(*, exchange: str, uri: str, seed: bytes) -> bytes:
     #    before anything is sent.
     public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
     signer = SigningTransport(
-        signer_seed=seed, keyid=thumbprint(public), signature_agent=AGENT_DIRECTORY
+        SigningTransportOptions(
+            signer_seed=seed, keyid=thumbprint(public), signature_agent=AGENT_DIRECTORY
+        )
     )
 
     # 2. Where this Exchange serves its API, read from its own /.well-known/fora.json
@@ -91,28 +87,13 @@ def buy_and_fetch(*, exchange: str, uri: str, seed: bytes) -> bytes:
     endpoints = WellKnownEndpointResolver()
 
     # 3. Offer-signing keys, from the Exchange's Web Bot Auth directory — the only place
-    #    they are published. Fetched and TTL-cached with each entry's expiry clamped to
-    #    the key's own not_after, then frozen into the map the (synchronous) Verifier
-    #    resolves against. STRICT plus a map that resolves nothing rejects every offer:
-    #    that is the fail-closed posture, not a bug.
-    #
-    #    `revoked` is NOT passed, and that is a choice worth making deliberately. It
-    #    screens a candidate key by thumbprint and exchange against that exchange's own
-    #    revocation list, so leaving it out waives emergency revocation. It is
-    #    defensible here because this function fetches the directory and spends the
-    #    keys inside one call. A client that holds its key map for hours must pass a
-    #    predicate `revoked(thumbprint, exchange)` that answers from that exchange's own
-    #    list (`WBAKeyResolver.revoked` has this shape, and knows a directory's list once
-    #    it has fetched that directory), and must re-run the prefetch rather than freeze
-    #    one map for its lifetime — a frozen map keeps serving a key after its TTL and
-    #    its not_after have both passed.
-    directory = CachedOfferKeyResolver(fetch=create_wba_offer_directory_fetch())
-    keys = asyncio.run(directory.prefetch([exchange]))
-    verifier = Verifier(
-        mode=Mode.STRICT,
-        resolver=StaticOfferKeyResolver(keys),
-        now=lambda: int(time.time()),
-    )
+    #    they are published. The resolver reads each Exchange's directory itself, over the
+    #    SSRF-guarded client, with no redirect and only the keys that signed it, screens
+    #    them against that Exchange's own revocation list, and TTL-caches each entry with
+    #    its expiry clamped to the key's own not_after and to five minutes. An Exchange
+    #    whose directory or revocation list cannot be read resolves no key, and the
+    #    Verifier rejects its offers: that is the fail-closed posture, not a bug.
+    verifier = Verifier(resolver=CachedOfferKeyResolver(), now=lambda: int(time.time()))
 
     config = ClientConfig(
         base_url=endpoints.resolve_endpoint(exchange),
@@ -179,7 +160,7 @@ Stateless, **no network I/O**, no secret custody, no state. It implements the
 mechanics the Go SDK defines, held to them by the shared corpora.
 
 ```python
-from fora_sdk import thumbprint, sign_request, verify_request
+from fora_sdk import HttpRequest, SignOptions, thumbprint, sign_request, verify_request
 ```
 
 **RFC 9421 request signing and verification, under the Web Bot Auth profile.**
@@ -192,18 +173,37 @@ checks a received one against a key you hold, and
 ```python
 now = int(time.time())
 signed = sign_request(
-    method="POST", url=url, body=body,
-    authorization="",                    # covered, and sent even when empty
-    signer_seed=seed, keyid=keyid,
-    created=now, expires=now + 300,      # the window, minted by the caller; 300 s at most
-    signature_agent=agent_directory,     # your key directory's https origin; required
-    nonce=nonce,                         # fresh per signature; SigningTransport mints one
+    HttpRequest(method="POST", url=url, body=body),  # authorization is read from headers=
+    signer_seed=seed, keyid=keyid,                   # no header binds the empty string
+    options=SignOptions(
+        created=now, expires=now + 300,      # the window, minted by the caller; 300 s at most
+        signature_agent=agent_directory,     # your key directory's https origin; required
+        nonce=nonce,                         # fresh per signature; SigningTransport mints one
+    ),
 )
 verdict = verify_request_server(
-    method="POST", url=url, body=body, headers=headers,
+    HttpRequest(method="POST", url=url, body=body, headers=headers),
     resolver=resolver, replay_store=replay_store, now=now,
 )
 ```
+
+Both server faces require a `replay_store` (an object with `seen_nonce(nonce)` and
+`seen_or_add(nonce, ttl_seconds)`); a call without one raises `TypeError`, because a verifier
+that keeps no store accepts a signature it has already accepted. The SDK owns no replay
+state, and a stateless edge supplies an in-memory store. The nonce is the keyid and the
+signature bytes, and the store is told to keep it until the signature expires (`expires`
+minus `now`, plus the one second the expiry is inclusive, at least one second), so a signature
+that lives for hours is not forgotten after five minutes. A request is refused with reason
+`replay` when the store holds the nonce of any of its signatures, and none is recorded when
+another signature is refused first. `verify_request` and `verify_agent_binding` are the
+pure primitives and check no replay.
+
+No option relaxes a limit, and each can only be tightened: a signature's lifetime
+(`expires` minus `created`) is at most 24 hours, `max_signature_age` tightens it, and a
+delivery proof's window is held to the same 24 hours (`pop_lifetime`); a request carries at
+most `max_signatures` signatures, or 8 when none is given, refused with `hop_budget` before
+any signature is checked; and a signature may lead the verifier's clock by at most 300
+seconds.
 
 One signature labelled `sig1` by an agent whose directory is `https://agent.example`
 carries:
@@ -217,7 +217,7 @@ Signature: sig1=:<standard base64>:
 Signature-Agent is a structured-field Dictionary, so a party that forwards a request adds
 its own signature with `append_signature`: the next free label (`sig2`), its own member in
 the same dictionary, and the earlier signatures left untouched. The appended signature
-covers only its own request and member, unless `cover_previous=True`: then it also covers
+covers only its own request and member, unless `SignOptions(cover_previous=True)`: then it also covers
 the last earlier signature completely, which only a party forwarding the request unchanged
 may do. A verifier resolves each signature's keyid in the directory that signature's own
 member names, passing that origin to `KeyResolver.resolve(keyid, directory)`, and reports
@@ -317,21 +317,30 @@ verifies.
 The network-fetching tier. Everything that dials a host a third party can influence lives
 here, so the pre-auth-reachable network surface never enters the pure core. Every face
 whose host another party chose dials through one SSRF-guarded HTTP client by default.
-The only face that defaults to a plain client is `WellKnownKeyResolver`, because its JWKS
-URL is fixed and chosen by the operator. Any face takes `http=` to replace its default,
-and so do the clients of `fora_sdk.client` and `fora_sdk.sync`, whose `http=` carries the
-home leg, the offer-derived legs and the delivery fetch. A client you pass is used as
-given and is your responsibility; the protocol [changelog entry on the SSRF guard](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md) states that rule.
+The only face that defaults to a client with no address guard is `WellKnownKeyResolver`,
+because its JWKS URL is fixed and chosen by the operator: it dials that URL's own host and
+port plain, over https alone, and dials a redirect to any other host or port through the
+guard. Any face takes `http=` to replace its default, and so do the clients of
+`fora_sdk.client` and `fora_sdk.sync`, whose `http=` carries the home leg, the offer-derived
+legs and the delivery fetch. On a client you pass, the address check and TLS trust are your
+responsibility; every check of a document is still the SDK's: a read requires https on its
+URL and on every redirect hop, follows at most five hops and none that carries credentials,
+and caps the body at 1 MiB, whatever your client would do. The protocol [changelog entry on the SSRF guard](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md) states that rule.
 
 - **Key resolvers** — `WellKnownKeyResolver` (well-known JWKS, TTL-cached) and
   `WBAKeyResolver` (Web Bot Auth directory, revocation- and expiry-aware, with a
-  background poller). A key directory is fetched with no redirect, must be served as
+  background poller, configured by `WBAKeyResolverOptions`). A key directory is fetched with no redirect, must be served as
   `application/http-message-signatures-directory+json`, and only the keys that signed its
   response (`verify_directory_response`) are handed out. A directory that answers 404
   raises `DocumentNotFoundError`, and one that answers with any 3xx `RedirectRefusedError`,
   both subclasses of `DirectoryUnavailableError`. A Signature-Agent member is always
   an https origin and its directory is always fetched over https; a local sandbox serves
-  the directory over TLS and injects an `http=` client that trusts it.
+  the directory over TLS and injects an `http=` client that trusts it. A directory that
+  names a `revocation_url` on its own host fails closed until that list has been read:
+  `RevocationUnevaluatedError`, with the reason `revocation_unevaluated`, and no option
+  turns it off. A `revocation_url` on another host names no channel and is neither polled
+  nor waited for. `WBAKeyResolver.revoked` stays as an extra refusal for a key you hold from
+  another source.
 - **Endpoint resolver** — `WellKnownEndpointResolver` discovers an Exchange's own service
   endpoint from `/.well-known/fora.json`, host-keyed and cached. Its exits are worth
   knowing apart, because the difference decides whether a caller should retry:
@@ -341,10 +350,16 @@ given and is your responsibility; the protocol [changelog entry on the SSRF guar
   three are verdicts and therefore final; anything else is a transport failure and worth
   retrying.
 - **Offer keys** — `CachedOfferKeyResolver` caches an Exchange's offer-signing key with an
-  expiry clamped to the key's own `not_after`, and `create_wba_offer_directory_fetch` is
-  the fetch it runs on. Give both the same `now=` clock, so the directory's response
-  signatures and the key selection are judged at one time. `active_ed25519_key_screened`
-  and its siblings are the underlying window-and-revocation selection.
+  expiry clamped to the key's own `not_after`, and reads the Exchange's directory and
+  revocation list itself: https, no redirect, only the keys that signed the response, and
+  none that the Exchange's own list revokes. `ttl_seconds` can only shorten the five-minute
+  default. It is an `OfferKeyResolver`, so a `Verifier` can use it as it is: a directory
+  that cannot be read, or a list that was named and not read, rejects that Exchange's
+  offers. `prefetch` leaves such an Exchange out of its map, and `resolve` raises the
+  reason. There is no way to hand it a directory or a revocation answer: for static keys use
+  `StaticOfferKeyResolver`. The directory's response signatures and the key selection are
+  judged at its `now=` clock. `active_ed25519_key_screened` and its siblings are the
+  underlying window-and-revocation selection.
 - **Registration requirements** — `WellKnownRequirementsReader` reads what one Exchange
   asks of a registration from the same manifest, and holds no document cache: the contract
   requires the terms digest to come from a freshly fetched document.
@@ -364,9 +379,10 @@ directory named by a `Signature-Agent` header, an Exchange domain read off an of
 takes the guarded client, because the party choosing the address is not the party running
 the process.
 
-**Redirects: the guarded client follows, a signed leg refuses.** Following a bounded chain
+**Redirects: a document read follows, a signed leg refuses.** Following a bounded chain
 is right for a public well-known document, where the address is re-pinned and the scheme
-re-vetted at every hop — the manifest and a revocation list follow up to five. A key
+re-vetted at every hop — the manifest and a revocation list follow up to five. The read
+follows them itself, one send a hop, whatever redirect policy its client has. A key
 directory is the exception: its address is the origin its signer committed to, so every
 directory fetch refuses a redirect. It is wrong for anything carrying a credential, so the content
 fetch and the RPC legs install their own refusal: following a redirect either replays a
@@ -377,9 +393,10 @@ The guard has no switch: nothing, the environment included, drops the dial-time 
 check or permits plaintext http. The transport caps redirect depth, bounds well-known bodies at 1 MiB, and fails
 closed if **any** resolved address of a host is reserved.
 
-The names and options this SDK deprecates in 1.x, for removal in 2.0, are listed in the
-protocol [changelog](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md),
-in the entry on the SSRF guard.
+A URL a reader builds is always https. To read an Exchange or a directory on a port, pass
+its domain with the port (`exchange.example:8443`); there is no `scheme=` or `port=`. A
+private or plaintext deployment terminates TLS in front of the listener, or routes the https
+URL in the transport of its own client.
 
 **TLS trust: one parameter for every leg.** Every client the SDK builds trusts httpx's
 default roots, certifi's bundle, unless it is given `verify=`, an `ssl.SSLContext` whose
@@ -393,15 +410,16 @@ own: httpcore sets the ALPN protocols on the context at each connection, so a co
 another client also uses would have them overwritten. The guarded factories (`guarded_client`, `guarded_async_client`,
 `ssrf_guard`, `async_ssrf_guard`), the four document readers, `WellKnownKeyResolver`,
 `WellKnownEndpointResolver`, `WellKnownRequirementsReader` and
-`create_wba_offer_directory_fetch` take it. `WBAKeyResolver` takes no `verify`; pass it
-`http=guarded_client(verify=context)`, the SDK's own guarded client with those roots. The
+`CachedOfferKeyResolver` take it. `WBAKeyResolver` takes no `verify`; pass it
+`WBAKeyResolverOptions(http=guarded_client(verify=context))`, the SDK's own guarded client with
+those roots. The
 clients of `fora_sdk.client` and `fora_sdk.sync` take `verify=` too and apply it to every
 leg they build: the home leg, the guarded leg (the offer-derived calls and the delivery
 fetch) and the default registration-requirements reader. The
 SDK reads no environment variable for a client it builds: `SSL_CERT_FILE`, `SSL_CERT_DIR`
 and the proxy variables are ignored, and the guarded factories refuse a `proxy=` or
 `mounts=` argument, so no proxy is ever used. A client passed as `http=`
-is used as given, `verify=` included, and is the caller's responsibility (see AGENTS.md, "SDK code").
+is used as given, `verify=` included: its address check and TLS trust are the caller's responsibility (see AGENTS.md, "SDK code").
 
 ---
 
@@ -412,8 +430,8 @@ client refuses to guess:
 
 - **`signer`** — a `SigningTransport` over the agent's own key. The SDK holds one agent
   key: the one the request is signed with. Its `signature_agent` (the key directory's
-  https origin) is required, and every signature carries a fresh 64-byte nonce. Used on
-  its own, the transport also takes a `signer_source` (a `SignerSource`, which names the
+  https origin) is required, and every signature carries a fresh 64-byte nonce. It takes a
+  `SigningTransportOptions`. Used on its own, the transport also takes a `signer_source` (a `SignerSource`, which names the
   seed, keyid and directory per request, for a service signing as many identities),
   `append_only=True` (every request goes through `append_signature`, so a request already
   signed gets one more signature beside the earlier ones) and `cover_previous=True` (an
@@ -431,18 +449,29 @@ The rest are bounds and seams with working defaults:
 | Field | Default | What it bounds |
 |---|---|---|
 | `call_timeout_sec` | `30.0` | one RPC, end to end |
-| `max_rpc_read_bytes` | `1048576` (1 MiB) | an RPC response body |
+| `max_rpc_read_bytes` | `1048576` (1 MiB) | an RPC response body; it may only be lowered |
 | `content_timeout_sec` | `30.0` | the delivery fetch as a whole; its remainder is carried across the legs of one `fetch` |
 | `max_content_bytes` | `8388608` (8 MiB) | one fetched body, buffered whole |
 | `proof_window` | 30 s | validity of the proof of possession a bound fetch presents |
 | `sign_window` | the signer's own window (300 s, the longest the profile allows) | validity of an outbound request signature. It is not needed for uniqueness: every request signature carries a fresh RFC 9421 nonce, so two identical requests inside one second still sign to different bytes |
 | `request_id` | `None`, meaning **no header is sent** | mints the `X-Request-ID` correlation value |
-| `validation` | `"strict"` | whether an outbound message is checked against its generated model before it is sent. Orthogonal to offer verification, which is about what comes back |
 | `registration_requirements` | a reader built on the guarded client, once per client | where `register` reads an Exchange's terms revision and registration schema. It holds no document cache on purpose: the contract requires the terms digest to come from a freshly fetched manifest |
 | `strict` | `False` | refuse an answer carrying an unknown field, or breaking a field-level or cross-field rule, and an error envelope or `ErrorDetail` the contract does not define. See [Testing a FORA service](#testing-a-fora-service) |
-| `strict_requests` | `False` | refuse a plain dict, and a request carrying an unknown field or breaking a cross-field rule, before it is signed. Independent of `validation`. See [Testing a FORA service](#testing-a-fora-service) |
-| `before_sign` | `None` | a hook that receives each request just before it is signed. See [Testing a FORA service](#testing-a-fora-service) |
+| `strict_requests` | `False` | refuse a plain dict, and a request carrying an unknown field, before it is signed. See [Testing a FORA service](#testing-a-fora-service) |
 
+A bound cannot be configured away. A timeout or a size that is `None`, not finite, not an
+integer (for a size) or not above zero raises `TypeError` or `ValueError` when the
+`ClientConfig` is built, and again when a client is built from it; `max_rpc_read_bytes` above
+its default raises `ValueError`.
+
+Every client checks the messages it sends and the answers it reads: a request is checked
+against its generated model and the proto's cross-field rules before it is signed, an answer
+before it is returned, and a message that fails is `CallError(MALFORMED)`. There is no setting
+that turns this off. Every leg that signs, the home Exchange, the Broker, a catalog and the
+operator plane included, is https alone, on a client the SDK builds and on one you pass as
+`http=`: a plaintext address is `CallError(UNREACHABLE)` with the reason `scheme_refused`,
+before anything is dialled. The address stays yours, so a private origin is still allowed, but
+it is served over TLS.
 **Build a client once and reuse it.** `ClientConfig`, the resolvers and the `Verifier`
 are all designed to be shared: the endpoint resolver caches each Exchange's manifest
 behind its own locks, the offer-key resolver caches keys with a TTL, and the client owns
@@ -523,15 +552,11 @@ the same way; buy those through the Broker.
 The client is also a test harness. These capabilities let a conformance or e2e suite drive
 a service through the SDK and check every answer through it:
 
-- **`ClientConfig.before_sign`** receives each request as an `httpx.Request` after the SDK
-  built and checked it, just before it is signed. The request it returns is signed and
-  sent, and the answer decoded as usual, so a deliberately broken message still goes
-  through the SDK's own signer and decoder. A hook may not change the method or URL, or
-  set a header the signer writes.
-- **`RawBody(body)`** passed to any verb in place of its request sends `body` exactly as
-  given: no `ver`, `idempotency_key` or `requester` is filled in and nothing about the
-  message is refused locally. It is still signed and its answer still decoded. A routed
-  verb still reads its destination from the body's `exchange`.
+- **A deliberately broken message** goes through the L1 signing transport rather than a verb,
+  which always checks what it sends: build the body, sign it with
+  `SigningTransport.sign_outbound(method="POST", url=..., body=body, authorization="")`,
+  send it with your own HTTP client, and read the answer with `check_strict`. To add an
+  unsigned header, add it in your own HTTP client's transport, below the signer.
 - **`ClientConfig(strict=True)`** refuses an answer carrying an unknown field at any
   depth, or breaking a field-level or cross-field rule, using the published strict JSON
   Schema of the response message (`wire.schemas`) and the SDK's cross-field rules. An
@@ -542,13 +567,12 @@ a service through the SDK and check every answer through it:
   `CallError(MALFORMED)` keeping `code`, `status` and `headers`: the peer's Connect code,
   HTTP status and header fields.
 - **`ClientConfig(strict_requests=True)`** refuses a request the contract does not
-  describe, before it is signed. A verb then takes only its generated request model or a
-  `RawBody`: a plain dict, or a model of another message, is `CallError(MALFORMED)`
+  describe, before it is signed. A verb then takes only its generated request model: a plain
+  dict, or a model of another message, is `CallError(MALFORMED)`
   naming the model to pass, raised before anything is resolved, read or sent. The message
   as stamped, with `ver`, the configured `requester` and a purchase's reflected offers in
   it, must pass the published strict JSON Schema of the request message and the
-  cross-field rules, and an unknown member is named by its path. It applies whatever
-  `validation` says, and a `RawBody` is still sent exactly as given. A keyword argument a
+  cross-field rules, and an unknown member is named by its path. A keyword argument a
   model does not declare is dropped by the model itself, so run a type checker over the
   harness: it reports one.
 - **`CallError.headers`** holds the header fields of a refusal, an answer of status 400 or
@@ -563,19 +587,17 @@ a service through the SDK and check every answer through it:
   `directory_document(keys)` for the directory to serve, and
   `signing_transport_for(key, directory)`. Serve the directory as
   `application/http-message-signatures-directory+json` with the three headers
-  `sign_directory_response(authority, body, seeds, created, expires)` returns, signed by
-  every key it lists for the authority it is served under; a verifier hands out no key
+  `sign_directory_response(authority, body, seeds, window)` returns, with `window` a
+  `DirectoryResponseWindow(created, expires)`, signed by every key it lists for the authority it is served under; a verifier hands out no key
   that did not sign.
-- **`fora_sdk.testing`** signs an acceptance that names an empty requester, which the
-  `fora_sdk.core` signers refuse to produce, as fora.proto requires of a signer:
-  `jcs_acceptance_payload_any_requester`, `sign_offer_acceptance_any_requester`,
-  `jcs_request_acceptance_payload_any_requester` and
-  `sign_request_acceptance_any_requester`. Each skips only that refusal, so the acceptance
-  is valid in every respect but the requester, and a verifier's refusal of it is
-  attributable to that alone. Test support only: import it from a test or a harness.
+- **No test signer ships.** The acceptance signers in `fora_sdk.core` refuse to name an empty
+  requester, as fora.proto requires of a signer, and the package carries no signer that
+  skips that refusal. To test that a verifier refuses such an acceptance, verify the
+  canonical bytes and signature that the `refused` lists of the `acceptance` and
+  `request-acceptance` conformance corpora record.
 - **Document readers** in `fora_sdk.resolvers` read what a party publishes and check it:
   `read_manifest(domain)`, `read_wba_directory(url_or_domain)`,
-  `read_revocation_list(url)` and `read_license_document(license)`. Each fetches through
+  `read_revocation_list(url)` and `read_license_document(license_)`. Each fetches through
   the guarded client, refuses the wrong media type (`MediaTypeRefusedError`) and a body
   the strict contract refuses (`StrictViolationError`), and returns a `Document` with the
   parsed model, the URL, the bytes and the media type. The license reader verifies the
@@ -587,7 +609,7 @@ a service through the SDK and check every answer through it:
   (`DirectoryResponseUnsignedError`), judged at `now=` (unix seconds) or the wall clock.
 - **`check_strict(message_name, payload)`** applies the same strict check to any decoded
   message, raising `StrictViolationError`. A delivery-fetch proof is signed with the
-  public `sign_agent_binding` (or `SigningTransport.sign_agent_binding`).
+  public `sign_agent_binding(signer_seed=..., options=PoPOptions(...))` (or `SigningTransport.sign_agent_binding`).
 - **`parse_discovery_hint(status, headers)`** reads the `X-Content-Rules` and
   `X-FORA-Exchange` headers of an edge's 403 into a `DiscoveryHint`: each value with a
   state of `"absent"`, `"valid"` or `"malformed"`. Any other status reads as absent.
@@ -601,10 +623,10 @@ a service through the SDK and check every answer through it:
 The SDK reads no environment variable, and no setting turns the address guard off or
 permits plaintext. A local Exchange is reached the way any private peer is: serve it over
 TLS, and pass every face a client that trusts that certificate and dials the address you
-choose, as `http=` to the resolvers and the document readers and to `Client`. The
-offer-derived RPC legs and the delivery fetch check that a URL is https above any client
-you pass (see the same changelog entry), so the URLs stay https even when the client you
-inject dials a loopback listener.
+choose, as `http=` to the resolvers and the document readers and to `Client`. Every leg that
+signs, and the delivery fetch, checks that a URL is https above any client you pass (see the
+same changelog entry), so the URLs stay https even when the client you inject dials a
+loopback listener.
 
 ---
 

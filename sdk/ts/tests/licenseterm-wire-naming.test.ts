@@ -12,10 +12,10 @@
 // the wire_form entries), so only this half needs saying by hand.
 //
 // Mirrors sdk/python/tests/test_licenseterm_wire_naming.py.
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
 import { JSON_NAME_ALIAS_ERROR } from "../../../gen/ts/wire/base.ts";
 import { validateResourceEntry } from "../src/licenseterm.ts";
+import { expect, test } from "./harness/test.ts";
 
 const SNAKE = {
 	content_id: "a-42",
@@ -24,7 +24,7 @@ const SNAKE = {
 } as const;
 
 describe("the entry pre-check refuses a lowerCamelCase spelling", () => {
-	it("refuses the alias and names the rule", () => {
+	test("refuses the alias and names the rule", () => {
 		const verdict = validateResourceEntry({
 			contentId: "a-42",
 			domain: "publisher.example",
@@ -40,7 +40,7 @@ describe("the entry pre-check refuses a lowerCamelCase spelling", () => {
 		expect(violation?.message).toContain("contentId");
 	});
 
-	it("refuses one nested inside a term, not only at the root", () => {
+	test("refuses one nested inside a term, not only at the root", () => {
 		const verdict = validateResourceEntry({
 			...SNAKE,
 			terms: [
@@ -56,7 +56,7 @@ describe("the entry pre-check refuses a lowerCamelCase spelling", () => {
 		expect(verdict.violations.map((v) => v.rule)).toContain(`field.${JSON_NAME_ALIAS_ERROR}`);
 	});
 
-	it("accepts the snake_case spelling of the same entry", () => {
+	test("accepts the snake_case spelling of the same entry", () => {
 		expect(validateResourceEntry({ ...SNAKE }).ok).toBe(true);
 	});
 
@@ -64,7 +64,7 @@ describe("the entry pre-check refuses a lowerCamelCase spelling", () => {
 	// a field from a newer protocol version is dropped, never refused. Without this the
 	// rule above would read as "reject anything unrecognised", which is a different and
 	// much worse policy.
-	it("still ignores a key that is not an alias of a declared field", () => {
+	test("still ignores a key that is not an alias of a declared field", () => {
 		expect(validateResourceEntry({ ...SNAKE, from_a_later_version: 1 }).ok).toBe(true);
 	});
 });

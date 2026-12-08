@@ -7,8 +7,9 @@
 // Signature-Input/Signature, enforces the profile and the FORA RPC covered set,
 // resolves the keyid in the key directory the signature's own Signature-Agent member
 // names through an INJECTED resolver (the SDK owns no keys), runs the two-phase replay
-// check over an INJECTED store (the SDK owns no replay state), reads time through an
-// INJECTED clock (the SDK owns no wall clock), and returns a VERDICT — never throws.
+// check over an INJECTED store the caller must supply (the SDK owns no replay state), reads time through an
+// INJECTED clock (the SDK owns no wall clock), and returns a VERDICT — never throws for a request,
+// whatever it carries; a call that passes no replay store is a programmer error and throws a TypeError.
 //
 // The first signature in header order is the one judged; a request carrying several is
 // the multisig sibling's (core/verify-multisig-request.ts). The reject reasons are the
@@ -17,20 +18,22 @@
 // unresolvable key, a tampered covered field, a missing component, a refused form) and
 // "replay".
 
-import { stdBase64, utf8Bytes } from "../src/base64url.ts";
-import { WBATag } from "../src/wire.ts";
-import { algAccepted, type ParsedSignature, parseSignatureHeaders } from "./multisig-parse.ts";
-import { buildSignatureBase, ComponentUnavailable, contentDigest, requestComponentValue } from "./sign-request.ts";
-import {
-	acceptSignatureFor,
-	type Checked,
-	ENTITLEMENT_COVERED,
-	REQUIRED_RPC_COMPONENTS,
-	type Refusal,
-	signatureDirectory,
-} from "./wba.ts";
+import { type ParsedSignature, parseSignatureHeaders } from "./multisig-parse.ts";
+import { checkReplay, type ReplayStore, requireReplayStore } from "./replay.ts";
+import { type RequestKeyResolver, readHeader, verifiableRequest, verifyParsedSignature } from "./verify-signature.ts";
+import { acceptSignatureFor, type Refusal } from "./wba.ts";
 
 export type { ParsedSignature } from "./multisig-parse.ts";
+export type { ReplayStore } from "./replay.ts";
+export {
+	type RequestKeyResolver,
+	readHeader,
+	type SignatureChecks,
+	type VerifiableRequest,
+	type VerifiedSignature,
+	verifiableRequest,
+	verifyParsedSignature,
+} from "./verify-signature.ts";
 export {
 	acceptSignature,
 	type Checked,
@@ -46,32 +49,6 @@ export {
  * and profile failures) and "replay".
  */
 export type RejectReason = "signature" | "replay";
-
-/**
- * The injected verifying-key resolver (reference-implementation ADR-020 §4). Distinct from
- * core/verifier.ts::OfferKeyResolver, which is EXCHANGE-keyed for offer verify: a
- * request-verify resolver is keyed by the Signature-Input keyid and the https origin of
- * the key directory the signature's own covered Signature-Agent member names, so each
- * signature is resolved in its own signer's directory. Returns the raw 32-byte Ed25519
- * public key, or undefined when that directory publishes no such key.
- */
-export interface RequestKeyResolver {
-	resolve(
-		keyid: string,
-		directory: string,
-	): Uint8Array<ArrayBuffer> | undefined | Promise<Uint8Array<ArrayBuffer> | undefined>;
-}
-
-/**
- * The injected replay-nonce store (mirrors Go core.ReplayStore). The SDK ships NO
- * default — replay state lives entirely in the injected implementation.
- * `seenNonce` is the read-only first phase; `seenOrAdd` is the commit phase
- * (resolves true if the nonce was already present).
- */
-export interface ReplayStore {
-	seenNonce(nonce: string): Promise<boolean>;
-	seenOrAdd(nonce: string): Promise<boolean>;
-}
 
 /**
  * The request headers a server-verify reads.
@@ -113,17 +90,20 @@ export interface VerifyRequestServerInput {
 	body: Uint8Array<ArrayBuffer>;
 	headers: VerifyRequestHeaders;
 	resolve: RequestKeyResolver;
-	/** Omit to disable replay detection (verify-only), matching Go WithReplayStore-absent. */
-	replayStore?: ReplayStore;
+	/** The nonce store the replay check runs over. REQUIRED: a face that kept no replay state
+	 * would accept a signature it already accepted. The SDK owns no store; a stateless edge
+	 * supplies an in-memory one per instance, or a shared one. */
+	replayStore: ReplayStore;
 	/** Injected clock returning unix seconds — verify reads time ONLY through this. */
 	now: () => number;
 	/**
-	 * The per-signature lifetime clamp in SECONDS (mirrors Go
-	 * VerifyOptions.MaxSignatureAge). When > 0, a signature whose declared window
-	 * (expires − created) EXCEEDS this is rejected as "signature"; the bound is
-	 * inclusive (a window exactly equal to it is accepted). 0/undefined = unbounded.
+	 * The per-signature lifetime bound in SECONDS (mirrors Go VerifyOptions.MaxSignatureAge).
+	 * A signature whose declared window (expires − created) EXCEEDS it is rejected as
+	 * "signature"; the bound is inclusive (a window exactly equal to it is accepted). It can
+	 * only tighten the ceiling of 24 hours, which absent, zero, negative, non-finite and
+	 * larger values all mean.
 	 */
-	maxSignatureAge?: number;
+	maxSignatureAge?: number | undefined;
 }
 
 /** The returned verdict: valid with what the signature proved, or invalid with the
@@ -160,153 +140,6 @@ export interface VerifyVerdict {
 	acceptSignature?: string;
 }
 
-// A created timestamp may not lead the verifier clock by more than this
-// (mirrors Go helpers.defaultMaxFutureSkew = 300s).
-const MAX_FUTURE_SKEW_SEC = 300;
-
-/**
- * Read the request's value for `name`, or undefined when it carries no such field.
- *
- * The port of the oracle's covered-component read (`http.Header.Values` plus the
- * RFC 9421 join), and it makes two distinctions a plain property lookup erases.
- *
- * ABSENT is not EMPTY. undefined means the request carried no field line under this
- * name at all; "" means it carried one whose value is empty. The base is rebuilt
- * from the request that ARRIVED, so a covered name with nothing under it cannot be
- * reconstructed, while an empty one reconstructs to the empty value the signer
- * bound — which is the whole reason an empty covered header is put on the wire.
- *
- * Repeated spellings JOIN, they do not shadow. Header names are case-insensitive on
- * the wire and a JavaScript object's keys are not, so a caller's `Authorization` and
- * a signer's `authorization` are two field lines under ONE covered name. The oracle
- * joins them with ", " before rebuilding the base, so the covered value changes and
- * the signature no longer reproduces. Returning the first match instead would hand
- * back the signed value and accept whatever was slipped in beside it — the token
- * injection the covered set exists to prevent.
- *
- * Exported for the multisig sibling, which reads the same request the same way.
- * See docs/design-history.md, "A covered header the peer never receives is not bound".
- */
-export function readHeader(headers: Record<string, string | undefined>, name: string): string | undefined {
-	const lower = name.toLowerCase();
-	const values: string[] = [];
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === lower && value !== undefined) values.push(value);
-	}
-	if (values.length === 0) return undefined;
-	return values.join(", ").trim();
-}
-
-/** The request a signature is verified against: its request line, its exact body, and
- * a header lookup that joins repeated field lines (see readHeader). */
-export interface VerifiableRequest {
-	method: string;
-	url: string;
-	body: Uint8Array<ArrayBuffer>;
-	header(name: string): string | undefined;
-}
-
-/** verifiableRequest adapts the request material a verify face receives. */
-export function verifiableRequest(
-	method: string,
-	url: string,
-	body: Uint8Array<ArrayBuffer>,
-	headers: Record<string, string | undefined>,
-): VerifiableRequest {
-	return { method, url, body, header: (name) => readHeader(headers, name) };
-}
-
-// The replay nonce mirrors connectserver.replayNonce: keyid + NUL +
-// STANDARD-base64(signature bytes), so neither part can forge the boundary and
-// the value is independent of incidental wire whitespace.
-function replayNonce(keyid: string, sigBytes: Uint8Array<ArrayBuffer>): string {
-	return `${keyid}\u0000${stdBase64(sigBytes)}`;
-}
-
-export async function ed25519Verify(
-	pub: Uint8Array<ArrayBuffer>,
-	sig: Uint8Array<ArrayBuffer>,
-	message: Uint8Array<ArrayBuffer>,
-): Promise<boolean> {
-	try {
-		const key = await crypto.subtle.importKey("raw", pub, { name: "Ed25519" }, false, ["verify"]);
-		return await crypto.subtle.verify("Ed25519", key, sig, message);
-	} catch {
-		return false;
-	}
-}
-
-/** What one verified signature proved. */
-export interface VerifiedSignature {
-	keyid: string;
-	/** The https origin of the key directory the signature's member names. */
-	directory: string;
-}
-
-const refuse = (refusal: Refusal): { ok: false; refusal: Refusal } => ({ ok: false, refusal });
-const SIGNATURE: Refusal = { kind: "signature" };
-
-/**
- * verifyParsedSignature runs the full per-signature check shared by the single-sig and
- * multisig faces (mirrors Go verifySingleSignature, MINUS replay): alg (when present,
- * ed25519), the Web Bot Auth tag, the FORA RPC components, the signature's own
- * Signature-Agent member, entitlement coverage, the created/expires window,
- * content-digest, then the key the member's directory publishes and the Ed25519 check
- * over the rebuilt base. `sigCount` is the
- * number of signatures on the request: the legacy String form of Signature-Agent is
- * accepted only when it is one. `maxSignatureAge` (seconds, mirrors Go
- * VerifyOptions.MaxSignatureAge) clamps the declared lifetime: when > 0 a window
- * EXCEEDING it is refused; 0/undefined = unbounded. NO replay — the caller owns that.
- */
-export async function verifyParsedSignature(
-	req: VerifiableRequest,
-	sig: ParsedSignature,
-	sigCount: number,
-	resolve: RequestKeyResolver,
-	nowSec: number,
-	maxSignatureAge?: number,
-): Promise<Checked<VerifiedSignature>> {
-	if (!algAccepted(sig)) return refuse({ kind: "unsupported_alg" });
-	if (sig.tag !== WBATag) return refuse({ kind: "tag" });
-	const names = new Set(sig.covered.map((c) => c.name.toLowerCase()));
-	for (const need of REQUIRED_RPC_COMPONENTS) {
-		if (!names.has(need)) return refuse({ kind: "missing_component", component: need });
-	}
-	const directory = signatureDirectory(req.header("signature-agent"), sig, sigCount);
-	if (!directory.ok) return directory;
-	// Every field line under the name, joined: a reader taking the first line alone is
-	// shadowed by an empty line put ahead of a real token, and the coverage rule never runs.
-	const entitlement = req.header(ENTITLEMENT_COVERED);
-	if (entitlement !== undefined && entitlement !== "" && !names.has(ENTITLEMENT_COVERED)) {
-		return refuse({ kind: "missing_component", component: ENTITLEMENT_COVERED });
-	}
-	if (!sig.created || !sig.expires) return refuse(SIGNATURE);
-	if (sig.expires < nowSec || sig.created > nowSec + MAX_FUTURE_SKEW_SEC) return refuse(SIGNATURE);
-	if (maxSignatureAge !== undefined && maxSignatureAge > 0 && sig.expires - sig.created > maxSignatureAge) {
-		return refuse(SIGNATURE);
-	}
-	if (names.has("content-digest")) {
-		const digest = req.header("content-digest");
-		if (digest === undefined || digest.trim() !== (await contentDigest(req.body))) return refuse(SIGNATURE);
-	}
-	let pub: Uint8Array<ArrayBuffer> | undefined;
-	try {
-		pub = await resolve.resolve(sig.keyid, directory.value);
-	} catch {
-		return refuse(SIGNATURE);
-	}
-	if (pub === undefined || pub.length !== 32) return refuse(SIGNATURE);
-	let base: string;
-	try {
-		base = buildSignatureBase(sig.covered, requestComponentValue(req), sig.rawInner);
-	} catch (err) {
-		if (err instanceof ComponentUnavailable) return refuse(SIGNATURE);
-		throw err;
-	}
-	if (!(await ed25519Verify(pub, sig.signature, utf8Bytes(base)))) return refuse(SIGNATURE);
-	return { ok: true, value: { keyid: sig.keyid, directory: directory.value } };
-}
-
 /** finerRefusal is the part of a refusal the public verdict reports beside reason
  * "signature": the unsupported alg, or the missing component and its name. */
 function finerRefusal(refusal: Refusal): Pick<VerifyVerdict, "refusal" | "missingComponent"> {
@@ -338,10 +171,11 @@ function rejected(refusal: Refusal): VerifyVerdict {
  * authenticity/freshness/key/covered-set/form failure collapses to "signature" (the Go
  * default branch), with an unsupported alg or a missing component named in `refusal`
  * and `missingComponent`; a replayed signature is "replay". Keys resolve ONLY through
- * `resolve`; replay state lives ONLY in `replayStore` when supplied; time is read ONLY
- * through `now`.
+ * `resolve`; replay state lives ONLY in `replayStore`, which every call supplies and which is
+ * told to keep the nonce until the signature expires; time is read ONLY through `now`.
  */
 export async function verifyRequestServer(input: VerifyRequestServerInput): Promise<VerifyVerdict> {
+	requireReplayStore(input.replayStore);
 	const parsed = parseSignatureHeaders(
 		readHeader(input.headers, "signature-input"),
 		readHeader(input.headers, "signature"),
@@ -350,23 +184,17 @@ export async function verifyRequestServer(input: VerifyRequestServerInput): Prom
 	const sig = parsed.value[0] as ParsedSignature;
 	const req = verifiableRequest(input.method, input.url, input.body, input.headers);
 	const nowSec = Math.floor(input.now());
-	const verified = await verifyParsedSignature(
-		req,
-		sig,
-		parsed.value.length,
-		input.resolve,
+	const verified = await verifyParsedSignature(req, sig, parsed.value.length, {
+		resolve: input.resolve,
 		nowSec,
-		input.maxSignatureAge,
-	);
+		maxSignatureAge: input.maxSignatureAge,
+	});
 	if (!verified.ok) return rejected(verified.refusal);
 
-	if (input.replayStore) {
-		// Two-phase (read-only Seen, then SeenOrAdd) mirrors connectserver.verify so a
-		// part-way rejection never burns the nonce (single-sig: one signature).
-		const nonce = replayNonce(sig.keyid, sig.signature);
-		if (await input.replayStore.seenNonce(nonce)) return { valid: false, reason: "replay" };
-		if (await input.replayStore.seenOrAdd(nonce)) return { valid: false, reason: "replay" };
-	}
+	// Two-phase (read-only Seen, then SeenOrAdd) mirrors connectserver.verify so a
+	// part-way rejection never burns the nonce (single-sig: one signature).
+	const entry = { keyid: sig.keyid, signature: sig.signature, expires: sig.expires ?? 0 };
+	if (await checkReplay(input.replayStore, [entry], nowSec)) return { valid: false, reason: "replay" };
 
 	return { valid: true, keyid: verified.value.keyid, signatureAgent: verified.value.directory };
 }

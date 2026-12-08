@@ -1,5 +1,3 @@
-//go:build peernet
-
 package resolvers_test
 
 // The guarded client's own redirect and status policy, against a live peer on the peer
@@ -11,11 +9,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -43,21 +40,6 @@ func loadRedirectCorpus(t *testing.T) []redirectVector {
 	return doc.Vectors
 }
 
-// redirectChain is a peer on which /n redirects to /(n-1), and /0 is the terminal 200.
-func redirectChain(t *testing.T) *peernet.Peer {
-	t.Helper()
-	return peernet.Serve(t, func(p *peernet.Peer) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			n, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/"))
-			if n <= 0 {
-				w.WriteHeader(http.StatusOK)
-				return
-			}
-			http.Redirect(w, r, p.URL+"/"+strconv.Itoa(n-1), http.StatusFound)
-		})
-	})
-}
-
 // TestPeerGuardedClientFollowsTheSharedRedirectCorpus drives every row of the shared
 // redirect-depth corpus (ssrf-redirect-vectors.json) through a real chain of redirects:
 // a chain the row accepts ends in a 200, and one it refuses is refused with the row's
@@ -66,10 +48,9 @@ func redirectChain(t *testing.T) *peernet.Peer {
 // applies it, so no future change silently inherits net/http's larger default.
 func TestPeerGuardedClientFollowsTheSharedRedirectCorpus(t *testing.T) {
 	for _, v := range loadRedirectCorpus(t) {
-		t.Run(v.Name, func(t *testing.T) {
-			peer := redirectChain(t)
-			status, err := resolvers.GetStatusForTest(t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs),
-				peer.URL+"/"+strconv.Itoa(v.Hops))
+		t.Run(vectorio.Pointer("ssrf-redirect", v.Name), func(t *testing.T) {
+			peer, chain := resolvers.RedirectChainForTest(t, harness.Bytes(nil))
+			status, err := harness.Status(t, resolvers.NewGuardedClientWithRootCAs(peer.Trust), chain(v.Hops))
 			if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
 				t.Fatalf("a chain of %d redirects answered %d, %v (%s); want %s", v.Hops, status, err, got, v.Outcome)
 			}
@@ -103,25 +84,17 @@ func redirectCap(t *testing.T) int {
 func TestPeerGuardedClientRefusesARedirectHopItDoesNotTake(t *testing.T) {
 	for _, c := range []struct {
 		name, want string
-		location   func(*peernet.Peer) string
+		location   func(*harness.Peer) string
 	}{
-		{"credentials", "refused:redirect_refused", func(p *peernet.Peer) string {
+		{"credentials", "refused:redirect_refused", func(p *harness.Peer) string {
 			return "https://user:secret@" + p.Host + "/0"
 		}},
-		{"unparseable", "refused:malformed_url", func(*peernet.Peer) string { return "https://[::1/" }},
+		{"unparseable", "refused:malformed_url", func(*harness.Peer) string { return "https://[::1/" }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			peer := peernet.Serve(t, func(p *peernet.Peer) http.Handler {
-				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					if r.URL.Path != "/start" {
-						w.WriteHeader(http.StatusOK)
-						return
-					}
-					w.Header().Set("Location", c.location(p))
-					w.WriteHeader(http.StatusFound)
-				})
-			})
-			_, err := resolvers.GetStatusForTest(t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs), peer.URL+"/start")
+			peer := harness.AnsweringPeer(t, harness.Bytes(nil))
+			peer.Route("/start", harness.Redirect(c.location(peer)))
+			_, err := harness.Status(t, resolvers.NewGuardedClientWithRootCAs(peer.Trust), peer.URL+"/start")
 			if got := vectorio.Outcome(helpers.RefusalReason(err)); got != c.want {
 				t.Fatalf("the redirect was answered %v (%s), want %s", err, got, c.want)
 			}
@@ -136,9 +109,9 @@ func TestPeerGuardedClientRefusesARedirectHopItDoesNotTake(t *testing.T) {
 // target, so the guarded client answers it rather than refusing it, as the Python and
 // TypeScript guarded clients do.
 func TestPeerGuardedClientAnswersARedirectWithNoLocation(t *testing.T) {
-	peer := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusFound) })
-	client := resolvers.NewGuardedClientWithRootCAs(peer.RootCAs)
-	status, err := resolvers.GetStatusForTest(t, client, peer.URL+"/start")
+	peer := harness.AnsweringPeer(t, harness.Bytes(nil).WithStatus(http.StatusFound))
+	client := resolvers.NewGuardedClientWithRootCAs(peer.Trust)
+	status, err := harness.Status(t, client, peer.URL+"/start")
 	if err != nil || status != http.StatusFound {
 		t.Fatalf("a 302 with no Location answered %d, %v; want the 302", status, err)
 	}
@@ -156,15 +129,14 @@ func TestPeerGuardedClientRefusesARedirectIntoEachReservedAddress(t *testing.T) 
 	for i, row := range rows {
 		targets["/to/"+strconv.Itoa(i)] = resolvers.ReservedURLForTest(row.Addr, "443") + "latest/"
 	}
-	peer := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, targets[r.URL.Path], http.StatusFound)
-	})
-	client := resolvers.NewGuardedClientWithRootCAs(peer.RootCAs)
+	peer := harness.NewPeer(t)
+	peer.AnswerFunc(func(r harness.Request) harness.Answer { return harness.Redirect(targets[r.Path]) })
+	client := resolvers.NewGuardedClientWithRootCAs(peer.Trust)
 	want := make([]string, 0, len(rows))
 	for i, row := range rows {
 		path := "/to/" + strconv.Itoa(i)
 		want = append(want, path)
-		_, err := resolvers.GetStatusForTest(t, client, peer.URL+path)
+		_, err := harness.Status(t, client, peer.URL+path)
 		if got := vectorio.Outcome(helpers.RefusalReason(err)); got != row.Outcome {
 			t.Errorf("a redirect into %s (%s) was answered %v (%s), want %s",
 				row.Addr, targets[path], err, got, row.Outcome)
@@ -184,9 +156,9 @@ func TestPeerGuardedClientRefusesARedirectIntoEachReservedAddress(t *testing.T) 
 // rather than guarding custom wiring (the non-2xx crash that motivated this suite was
 // Python's hand-built opener).
 func TestPeerGuardedClientSurfacesNon2xx(t *testing.T) {
-	peer := peernet.Serve(t, peernet.NotFound)
+	peer := harness.NewPeer(t)
 
-	status, err := resolvers.GetStatusForTest(t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs), peer.URL)
+	status, err := harness.Status(t, resolvers.NewGuardedClientWithRootCAs(peer.Trust), peer.URL)
 	if err != nil {
 		t.Fatalf("non-2xx surfaced as a transport error, want a 404 response: %v", err)
 	}
@@ -203,8 +175,8 @@ func TestPeerGuardedClientSurfacesNon2xx(t *testing.T) {
 // resolvers-guarded-redirects.peer.test.ts). The redirect target is never contacted.
 func TestPeerGuardedClientRefusesRedirectScheme(t *testing.T) {
 	for _, target := range []string{"ftp://ftp.internal.example/secret", "http://plain.internal.example/secret"} {
-		peer := peernet.Answering(t, http.RedirectHandler(target, http.StatusFound).ServeHTTP)
-		_, err := resolvers.GetStatusForTest(t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs), peer.URL)
+		peer := harness.AnsweringPeer(t, harness.Redirect(target))
+		_, err := harness.Status(t, resolvers.NewGuardedClientWithRootCAs(peer.Trust), peer.URL)
 		if err == nil {
 			t.Fatalf("guarded client followed a redirect to %s — CheckRedirect did not fire", target)
 		}

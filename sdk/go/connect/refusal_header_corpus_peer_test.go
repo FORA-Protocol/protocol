@@ -1,5 +1,3 @@
-//go:build peernet
-
 package connect_test
 
 // Go replay of the refusal-header corpus (refusal-header-vectors.json).

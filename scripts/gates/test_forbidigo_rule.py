@@ -35,6 +35,24 @@ PLANTS = json.loads(
     (REPO_ROOT / "sdk/go/internal/vectorio/testdata/forbidigo-plants.json").read_text()
 )
 REPORT = re.compile(r"use of `([^`]+)` forbidden by pattern `([^`]+)`")
+# An entry with a msg is reported with the msg and not the pattern; the msg starts with
+# the identifier the pattern names.
+MSG_REPORT = re.compile(r'use of `([^`]+)` forbidden because "([A-Za-z0-9.]+): ')
+DEPGUARD_REPORT = re.compile(r"import '([^']+)' is not allowed from list '([^']+)'")
+HARNESS_EXCLUSION = (
+    "      - path: '^sdk/go/internal/harness/'\n        linters:\n          - forbidigo\n"
+)
+
+
+def pattern_of(message: str) -> tuple[str, str]:
+    """Return the identifier a forbidigo report names and the forbid pattern that matched."""
+    if m := REPORT.search(message):
+        return str(m.group(1)), str(m.group(2))
+    if m := MSG_REPORT.search(message):
+        return str(m.group(1)), "^" + str(m.group(2)).replace(".", "\\.") + "$"
+    return message, ""
+
+
 VERIFY = ["golangci-lint", "config", "verify", "--config"]
 
 
@@ -87,9 +105,8 @@ class ForbidigoRuleTest(ProcessTestCase):
         for r, issue in zip(reports, issues, strict=True):
             if r.rule != "forbidigo":
                 continue
-            m = REPORT.search(r.message)
             column = issue["Pos"]["Column"]
-            got.append((r.path, r.line, column, *(m.groups() if m else (r.message, ""))))
+            got.append((r.path, r.line, column, *pattern_of(r.message)))
         self.assertEqual(sorted(got), expected(want), proc.stdout + proc.stderr)
 
     def test_config_verify_accepts_the_config_and_refuses_a_capitalized_key(self) -> None:
@@ -103,6 +120,31 @@ class ForbidigoRuleTest(ProcessTestCase):
 
     def test_forbidigo_reports_every_planted_read_with_its_pattern_and_nothing_else(self) -> None:
         self.assert_reports(CONFIG, PLANTS["findings"])
+
+    def test_with_the_exemption_removed_its_reads_are_reported_too(self) -> None:
+        """The harness's own tests are left out by an exclusion; without it their planted
+        reads are reported."""
+        self.assertIn(HARNESS_EXCLUSION, CONFIG)
+        without = CONFIG.replace(HARNESS_EXCLUSION, "")
+        self.assert_reports(without, PLANTS["findings"] + PLANTS["exempt"])
+
+    def test_depguard_reports_exactly_the_production_imports_of_the_harness(self) -> None:
+        repo = self.pinned_repo()
+        repo.write(".golangci.yml", CONFIG, stage=False)
+        for path, src in PLANTS["files"].items():
+            repo.write(path, src, stage=False)
+        proc = repo.run_command(
+            ["golangci-lint", "run", "--output.json.path=stdout", "--show-stats=false", "./..."],
+            env={"GOLANGCI_LINT_CACHE": str(self.tempdir())},
+        )
+        self.assert_exit(proc, 1)
+        got = sorted(
+            (i["Pos"]["Filename"], i["Pos"]["Line"], i["Pos"]["Column"])
+            for i in json.loads(proc.stdout)["Issues"]
+            if i["FromLinter"] == "depguard" and DEPGUARD_REPORT.search(i["Text"])
+        )
+        want = sorted((r["path"], r["line"], r["column"]) for r in PLANTS["depguard"])
+        self.assertEqual(got, want, proc.stdout + proc.stderr)
 
     def test_with_the_exclusion_inverted_exactly_the_negatives_are_reported(self) -> None:
         inverted = replace_once(CONFIG, "- path-except: '^sdk/go/", "- path: '^sdk/go/")

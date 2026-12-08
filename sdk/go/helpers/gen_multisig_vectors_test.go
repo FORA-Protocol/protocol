@@ -22,9 +22,12 @@ package helpers
 import (
 	"context"
 	"encoding/hex"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
@@ -59,35 +62,27 @@ type multisigHop struct {
 // multisigChainVector is one multi-signature case: the full wire request (every
 // label in Signature-Input, Signature and Signature-Agent), the signers, and the
 // outcome the REAL Go oracle reaches — the verified keyids and directories in
-// header order for a positive, or the reject reason token for a negative
-// (hop_budget / broken_chain / signature).
+// header order for a positive, or, for a negative, the reject reason token
+// (hop_budget / broken_chain / signature) in its outcome.
 type multisigChainVector struct {
 	Name string `json:"name"`
 	vectorWire
 	Created int64         `json:"created"`
 	Expires int64         `json:"expires"`
 	Hops    []multisigHop `json:"hops"`
-	// MaxSignatures is the hop budget the verifier is pinned to (0 = unbounded).
+	// MaxSignatures is the hop budget the verifier is pinned to (0 = the default budget).
 	MaxSignatures int `json:"max_signatures"`
-	// ExpectedVerified is the verdict; ExpectedKeyIDs and ExpectedDirectories are
-	// the verified signatures' keyids and directories in header order (present
-	// only when verified); ExpectedReason is the RejectReason token for a
-	// negative ("" for a positive).
-	ExpectedVerified    bool     `json:"expected_verified"`
+	// ExpectedKeyIDs and ExpectedDirectories are the verified signatures' keyids and
+	// directories in header order (present only when verified).
 	ExpectedKeyIDs      []string `json:"expected_keyids"`
 	ExpectedDirectories []string `json:"expected_directories"`
-	ExpectedReason      string   `json:"expected_reason"`
 	// ExpectedAcceptSignature is the Accept-Signature value the refusal carries
 	// ("" for none). A refusal of a Signature-Agent form carries one, a tampered
 	// or misdirected signature does not, so a replay that asserts it cannot pass
 	// a tamper row on a Signature-Agent refusal.
 	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
-	// Outcome is "accepted", or "refused:<token>" with the reject reason. Only the
-	// rows added for WG-01 carry it (statesOutcome): they were added after the
-	// corpus contract, which holds a row added to a list to the outcome format, and
-	// the list's older rows move to it with the whole list.
-	Outcome       string `json:"outcome,omitempty"`
-	statesOutcome bool
+	// Outcome is "accepted", or "refused:<token>" with the RejectReason token.
+	Outcome string `json:"outcome"`
 }
 
 // hopSpec names a signer: its seed byte, its directory, its nonce and whether it
@@ -114,7 +109,7 @@ func (h hopSpec) record(t *testing.T) multisigHop {
 // msRequest is a fresh request carrying the given Authorization field lines.
 func msRequest(t *testing.T, authorizationLines []string) *http.Request {
 	t.Helper()
-	req, err := http.NewRequest(msMethod, msURL, nil)
+	req, err := http.NewRequestWithContext(t.Context(), msMethod, msURL, nil)
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
@@ -156,31 +151,38 @@ func signHopsOn(t *testing.T, req *http.Request, body []byte, hops []hopSpec) []
 	return out
 }
 
-// signHopByHand appends a signature labelled label made by h over exactly
-// covered, adding memberHeader (when non-empty) to Signature-Agent first. It
-// builds the signatures the appender refuses to make.
-func signHopByHand(
-	t *testing.T,
-	req *http.Request,
-	h hopSpec,
-	label string,
-	covered []CoveredComponent,
-	memberHeader string,
-) multisigHop {
+// handHop is one signature made by hand: signer signs it under label over exactly
+// covered, with memberHeader (when non-empty) added to Signature-Agent first.
+type handHop struct {
+	signer       hopSpec
+	label        string
+	covered      []CoveredComponent
+	memberHeader string
+	// lifetime is the signature's window, expires − created; 0 means the corpus's own.
+	lifetime int64
+}
+
+// signHopByHand appends the signature hop describes. It builds the signatures the
+// appender refuses to make.
+func signHopByHand(t *testing.T, req *http.Request, hop handHop) multisigHop {
 	t.Helper()
+	h := hop.signer
 	signer, err := NewEd25519SignerFromSeed(h.keyID(t), fixedSeed(h.seedByte))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if memberHeader != "" {
-		addSignatureAgentMember(req.Header, memberHeader)
+	if hop.memberHeader != "" {
+		addSignatureAgentMember(req.Header, hop.memberHeader)
 	}
 	p := sigParams{
-		Label: label, Covered: covered, KeyID: h.keyID(t), Alg: AlgEd25519,
+		Label: hop.label, Covered: hop.covered, KeyID: h.keyID(t), Alg: AlgEd25519,
 		Created: msCreated, Expires: msExpires, Nonce: h.nonce, Tag: WBATag,
 	}
+	if hop.lifetime != 0 {
+		p.Expires = msCreated + hop.lifetime
+	}
 	if err := signWithParams(context.Background(), req, p, signer, sigWriteAppend); err != nil {
-		t.Fatalf("sign %s by hand: %v", label, err)
+		t.Fatalf("sign %s by hand: %v", hop.label, err)
 	}
 	return h.record(t)
 }
@@ -194,144 +196,186 @@ func mkMultisigVector(name string, req *http.Request, hops []multisigHop, body [
 	}
 }
 
+// msFixture is the body and the three signers the multi-signature cases use.
+type msFixture struct {
+	t                    *testing.T
+	body                 []byte
+	agent, broker, relay hopSpec
+}
+
+// covering returns h covering the signature before it.
+func covering(h hopSpec) hopSpec {
+	h.cover = true
+	return h
+}
+
+// signed signs a fresh request with hops and records it under a budget of maxSig.
+func (m msFixture) signed(name string, maxSig int, hops ...hopSpec) multisigChainVector {
+	m.t.Helper()
+	req := msRequest(m.t, []string{msAuth})
+	recs := signHopsOn(m.t, req, m.body, hops)
+	return mkMultisigVector(name, req, recs, m.body, maxSig)
+}
+
 // buildMultisigChainVectors emits the multi-signature corpus. Every outcome is
 // DERIVED from the REAL VerifyMultisigRequestResolved via multisigOracleOutcome —
 // never hand-authored.
 func buildMultisigChainVectors(t *testing.T) []multisigChainVector {
 	t.Helper()
-	body := []byte(`{"idempotency_key":"idem-1"}`)
-	agent := hopSpec{seedByte: 0x90, directory: "https://agent.example"}
-	broker := hopSpec{seedByte: 0x91, directory: "https://broker.example"}
-	relay := hopSpec{seedByte: 0x92, directory: "https://relay.example:8443"}
-	covering := func(h hopSpec) hopSpec { h.cover = true; return h }
-	signed := func(name string, maxSig int, hops ...hopSpec) multisigChainVector {
-		req := msRequest(t, []string{msAuth})
-		recs := signHopsOn(t, req, body, hops)
-		return mkMultisigVector(name, req, recs, body, maxSig)
+	m := msFixture{
+		t:      t,
+		body:   []byte(`{"idempotency_key":"idem-1"}`),
+		agent:  hopSpec{seedByte: 0x90, directory: "https://agent.example"},
+		broker: hopSpec{seedByte: 0x91, directory: "https://broker.example"},
+		relay:  hopSpec{seedByte: 0x92, directory: "https://relay.example:8443"},
 	}
+	// The order here is the corpus order.
+	out := slices.Concat(
+		m.acceptedChains(),
+		m.budgetAndCoverageRefusals(),
+		[]multisigChainVector{
+			// Coverage of sig1's Signature member without its Signature-Input member.
+			m.partialCoverage("broken_coverage_without_signature_input",
+				signatureAgentComponent("sig1"), chainComponent("signature", "sig1")),
+			// Coverage of sig1 that omits a component sig1 lists (sig1's own member).
+			m.partialCoverage("broken_coverage_missing_component",
+				chainComponent("signature", "sig1"), chainComponent("signature-input", "sig1")),
+			m.legacyFormOnTwoSignatures(),
+		},
+		// The refused chains whose check sits past the member rule, in both member forms.
+		memberFormNegatives(t, m.body, m.agent, m.broker, originMembers),
+		memberFormNegatives(t, m.body, m.agent, m.broker, keyDirectoryMembers),
+		m.absentHeaderRefusals(),
+		m.headerSpellingChains(),
+		m.limitChains(),
+	)
+	for i := range out {
+		recordOracleOutcome(t, &out[i])
+	}
+	return out
+}
 
-	var out []multisigChainVector
+// acceptedChains are the chains the verifier accepts.
+func (m msFixture) acceptedChains() []multisigChainVector {
+	m.t.Helper()
+	out := make([]multisigChainVector, 0, 5)
 	// Two signatures that do not cover each other, each resolved in its own
 	// directory: the shape FORA's own legs never produce but WG-01 permits (§5.2.2).
-	out = append(out, signed("positive_independent_two", 0, agent, broker))
+	out = append(out, m.signed("positive_independent_two", 0, m.agent, m.broker))
 	// A forwarder covering the signature before it, completely.
-	out = append(out, signed("positive_covering_two", 0, agent, covering(broker)))
-	out = append(out, signed("positive_covering_three", 0, agent, covering(broker), covering(relay)))
+	out = append(out, m.signed("positive_covering_two", 0, m.agent, covering(m.broker)))
+	out = append(out, m.signed("positive_covering_three", 0, m.agent, covering(m.broker), covering(m.relay)))
 	// The same with the 64-byte nonces the transports emit.
-	agentN, brokerN := agent, covering(broker)
+	agentN, brokerN := m.agent, covering(m.broker)
 	agentN.nonce, brokerN.nonce = nonce64A, nonce64B
-	out = append(out, signed("positive_covering_two_nonce", 0, agentN, brokerN))
+	out = append(out, m.signed("positive_covering_two_nonce", 0, agentN, brokerN))
 	// A covering pair over bare-origin members, which every FORA verifier completes
 	// to the well-known URL and a WG-00 reader verifies too, so a port that has not
 	// moved to WG-01 still exercises the per-signature checks over an accepted chain.
-	originPair := signed("positive_covering_two_origin_form", 0, agent.inOriginForm(), covering(broker).inOriginForm())
-	originPair.statesOutcome = true
+	originPair := m.signed(
+		"positive_covering_two_origin_form",
+		0,
+		m.agent.inOriginForm(),
+		covering(m.broker).inOriginForm(),
+	)
 	out = append(out, originPair)
+	return out
+}
 
+// budgetAndCoverageRefusals are over-budget chains and covered signatures moved or removed.
+func (m msFixture) budgetAndCoverageRefusals() []multisigChainVector {
+	m.t.Helper()
+	out := make([]multisigChainVector, 0, 4)
 	// Three valid signatures under a budget of two: refused before any crypto,
 	// whether or not they cover each other.
-	out = append(out, signed("hop_budget_three_independent_over_two", 2, agent, broker, relay))
-	out = append(out, signed("hop_budget_three_covering_over_two", 2, agent, covering(broker), covering(relay)))
+	out = append(out, m.signed("hop_budget_three_independent_over_two", 2, m.agent, m.broker, m.relay))
+	out = append(out, m.signed("hop_budget_three_covering_over_two", 2, m.agent, covering(m.broker), covering(m.relay)))
 
 	// A covering pair with its order swapped: sig2 now covers a signature that
 	// appears after it.
-	reordered := signed("broken_coverage_reordered", 0, agent, covering(broker))
+	reordered := m.signed("broken_coverage_reordered", 0, m.agent, covering(m.broker))
 	reordered.SignatureInput = msSwapTwoMembers(reordered.SignatureInput)
 	reordered.Signature = msSwapTwoMembers(reordered.Signature)
 	out = append(out, reordered)
 
 	// The covered signature stripped: sig2 covers a label that is not on the request.
-	stripped := signed("broken_coverage_stripped", 0, agent, covering(broker))
+	stripped := m.signed("broken_coverage_stripped", 0, m.agent, covering(m.broker))
 	stripped.SignatureInput = msDropMember(stripped.SignatureInput, "sig1")
 	stripped.Signature = msDropMember(stripped.Signature, "sig1")
 	out = append(out, stripped)
+	return out
+}
 
-	// Coverage of sig1's Signature member without its Signature-Input member.
-	{
-		req := msRequest(t, []string{msAuth})
-		recs := signHopsOn(t, req, body, []hopSpec{agent})
-		covered := append(coveredFor(req, "sig2"), signatureAgentComponent("sig1"), chainComponent("signature", "sig1"))
-		recs = append(
-			recs,
-			signHopByHand(t, req, broker, "sig2", covered, signatureAgentMember("sig2", broker.directory)),
-		)
-		out = append(out, mkMultisigVector("broken_coverage_without_signature_input", req, recs, body, 0))
+// partialCoverage is a second signature covering only the components of sig1 given,
+// beside its own.
+func (m msFixture) partialCoverage(name string, ofFirst ...CoveredComponent) multisigChainVector {
+	m.t.Helper()
+	req := msRequest(m.t, []string{msAuth})
+	recs := signHopsOn(m.t, req, m.body, []hopSpec{m.agent})
+	recs = append(recs, signHopByHand(m.t, req, handHop{
+		signer: m.broker, label: "sig2", covered: append(coveredFor(req, "sig2"), ofFirst...),
+		memberHeader: signatureAgentMember("sig2", m.broker.directory),
+	}))
+	return mkMultisigVector(name, req, recs, m.body, 0)
+}
+
+// The legacy String form cannot name two directories: refused on a request
+// carrying two signatures. The one fault is the form: the broker key that makes
+// sig2 is published in the directory the String names, the agent's, so each
+// signature's key is found wherever the String is read as naming it.
+func (m msFixture) legacyFormOnTwoSignatures() multisigChainVector {
+	m.t.Helper()
+	req := msRequest(m.t, []string{msAuth})
+	req.Header.Set("Content-Digest", ContentDigest(m.body))
+	req.Header.Set(SignatureAgentHeader, `"`+m.agent.directory+`"`)
+	legacy := append(plainComponents(requiredCoveredComponents...), CoveredComponent{Name: signatureAgentLower})
+	brokerInAgentDirectory := hopSpec{seedByte: m.broker.seedByte, directory: m.agent.directory}
+	recs := []multisigHop{
+		signHopByHand(m.t, req, handHop{signer: m.agent, label: "sig1", covered: legacy}),
+		signHopByHand(m.t, req, handHop{signer: brokerInAgentDirectory, label: "sig2", covered: legacy}),
 	}
-	// Coverage of sig1 that omits a component sig1 lists (sig1's own member).
-	{
-		req := msRequest(t, []string{msAuth})
-		recs := signHopsOn(t, req, body, []hopSpec{agent})
-		covered := append(
-			coveredFor(req, "sig2"),
-			chainComponent("signature", "sig1"),
-			chainComponent("signature-input", "sig1"),
-		)
-		recs = append(
-			recs,
-			signHopByHand(t, req, broker, "sig2", covered, signatureAgentMember("sig2", broker.directory)),
-		)
-		out = append(out, mkMultisigVector("broken_coverage_missing_component", req, recs, body, 0))
-	}
+	return mkMultisigVector("legacy_form_on_two_signatures", req, recs, m.body, 0)
+}
 
-	// The legacy String form cannot name two directories: refused on a request
-	// carrying two signatures. The one fault is the form: the broker key that makes
-	// sig2 is published in the directory the String names, the agent's, so each
-	// signature's key is found wherever the String is read as naming it.
-	{
-		req := msRequest(t, []string{msAuth})
-		req.Header.Set("Content-Digest", ContentDigest(body))
-		req.Header.Set(SignatureAgentHeader, `"`+agent.directory+`"`)
-		legacy := append(plainComponents(requiredCoveredComponents...), CoveredComponent{Name: signatureAgentLower})
-		brokerInAgentDirectory := hopSpec{seedByte: broker.seedByte, directory: agent.directory}
-		recs := []multisigHop{signHopByHand(t, req, agent, "sig1", legacy, "")}
-		recs = append(recs, signHopByHand(t, req, brokerInAgentDirectory, "sig2", legacy, ""))
-		out = append(out, mkMultisigVector("legacy_form_on_two_signatures", req, recs, body, 0))
-	}
-
-	// The refused chains whose check sits past the member rule, in both member forms.
-	out = append(out, memberFormNegatives(t, body, agent, broker, originMembers)...)
-	out = append(out, memberFormNegatives(t, body, agent, broker, keyDirectoryMembers)...)
-
+// absentHeaderRefusals are requests signed over an empty Authorization that miss a header.
+func (m msFixture) absentHeaderRefusals() []multisigChainVector {
+	m.t.Helper()
 	// Signed over an EMPTY Authorization, then missing a covered header: refused. Bound
 	// EMPTY so that only a port telling absent from empty refuses.
 	emptySigned := func(name string, maxSig int, hops ...hopSpec) multisigChainVector {
-		req := msRequest(t, []string{""})
-		recs := signHopsOn(t, req, body, hops)
-		return mkMultisigVector(name, req, recs, body, maxSig)
+		req := msRequest(m.t, []string{""})
+		recs := signHopsOn(m.t, req, m.body, hops)
+		return mkMultisigVector(name, req, recs, m.body, maxSig)
 	}
 	// A dependency row, which ADR-002 rule 9 allows: the signatures are counted before
 	// any is verified, because the budget exists to bound that work, so a request over
 	// it is hop_budget even though the header every signature covers is missing.
-	absentOver := emptySigned("absent_authorization_over_budget", 2, agent, covering(broker), covering(relay))
+	absentOver := emptySigned("absent_authorization_over_budget", 2, m.agent, covering(m.broker), covering(m.relay))
 	absentOver.OmitHeaders = []string{"Authorization"}
 	// A covering pair, in order, whose Signature-Agent header is missing: the one
 	// fault is the absent header both signatures cover, so neither names a key
 	// directory. Signed in the origin form, which the Python and TypeScript signers
 	// still write, so their re-signed headers match the row.
-	absentAgent := signed("absent_signature_agent_two", 0, agent.inOriginForm(), covering(broker).inOriginForm())
+	absentAgent := m.signed("absent_signature_agent_two", 0, m.agent.inOriginForm(), covering(m.broker).inOriginForm())
 	absentAgent.OmitHeaders = []string{SignatureAgentHeader}
-	absentAgent.statesOutcome = true
-	out = append(out, absentOver, absentAgent)
+	return []multisigChainVector{absentOver, absentAgent}
+}
 
+// headerSpellingChains are headers spelled or split another way.
+func (m msFixture) headerSpellingChains() []multisigChainVector {
+	m.t.Helper()
 	// The same request reached through conventionally spelled header names: a pure
 	// case change, which the oracle still verifies.
-	canon := signed("canonical_case_two", 0, agent, covering(broker))
+	canon := m.signed("canonical_case_two", 0, m.agent, covering(m.broker))
 	canon.OmitHeaders = []string{"Authorization", SignatureAgentHeader}
 	canon.ExtraHeaders = map[string]string{"Authorization": msAuth, SignatureAgentHeader: canon.SignatureAgent}
 	// Signed over TWO Authorization field lines: the covered value is the join, so
 	// only a reader that joins reconstructs the base.
-	{
-		req := msRequest(t, []string{"Bearer first-line", "Bearer second-line"})
-		recs := signHopsOn(t, req, body, []hopSpec{agent, covering(broker)})
-		v := mkMultisigVector("duplicate_bound_two", req, recs, body, 0)
-		v.ExtraHeaders = map[string]string{"Authorization": "Bearer second-line"}
-		out = append(out, canon, v)
-	}
-
-	for i := range out {
-		recordOracleOutcome(t, &out[i])
-	}
-	return out
+	req := msRequest(m.t, []string{"Bearer first-line", "Bearer second-line"})
+	recs := signHopsOn(m.t, req, m.body, []hopSpec{m.agent, covering(m.broker)})
+	v := mkMultisigVector("duplicate_bound_two", req, recs, m.body, 0)
+	v.ExtraHeaders = map[string]string{"Authorization": "Bearer second-line"}
+	return []multisigChainVector{canon, v}
 }
 
 func chainComponent(name, label string) CoveredComponent {
@@ -357,4 +401,45 @@ func msSwapTwoMembers(raw string) string {
 		return raw
 	}
 	return parts[1] + ", " + parts[0]
+}
+
+// limitChains are the chains that pin the limits no option relaxes: a signature's
+// lifetime may not pass MaxAcceptedSignatureLifetime, and a verifier given no hop budget
+// accepts DefaultMaxSignatures signatures and refuses one more. The lifetime chains are
+// signed by hand, because the shipped signer refuses a window over its own limit.
+func (m msFixture) limitChains() []multisigChainVector {
+	m.t.Helper()
+	day := int64(MaxAcceptedSignatureLifetime / time.Second)
+	out := make([]multisigChainVector, 0, 4)
+	out = append(out,
+		m.longChain("lifetime_at_ceiling", day),
+		m.longChain("lifetime_over_ceiling", day+1),
+	)
+	hops := make([]hopSpec, DefaultMaxSignatures+1)
+	for i := range hops {
+		hops[i] = hopSpec{seedByte: byte(0xA0 + i), directory: fmt.Sprintf("https://hop%d.example", i)}.inOriginForm()
+	}
+	out = append(out,
+		m.signed("default_budget_eight", 0, hops[:DefaultMaxSignatures]...),
+		m.signed("default_budget_nine", 0, hops...),
+	)
+	return out
+}
+
+// longChain is two independent signatures, each with a window of lifetime seconds.
+func (m msFixture) longChain(name string, lifetime int64) multisigChainVector {
+	m.t.Helper()
+	req := msRequest(m.t, []string{msAuth})
+	req.Header.Set("Content-Digest", ContentDigest(m.body))
+	recs := make([]multisigHop, 0, 2)
+	for i, signer := range []hopSpec{m.agent, m.broker} {
+		label := fmt.Sprintf("sig%d", i+1)
+		recs = append(recs, signHopByHand(m.t, req, handHop{
+			signer: signer, label: label, covered: coveredFor(req, label),
+			memberHeader: signatureAgentMember(label, signer.directory), lifetime: lifetime,
+		}))
+	}
+	v := mkMultisigVector(name, req, recs, m.body, 0)
+	v.Expires = msCreated + lifetime
+	return v
 }

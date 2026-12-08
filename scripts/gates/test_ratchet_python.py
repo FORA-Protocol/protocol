@@ -1,7 +1,7 @@
-"""Tests for the ruff and mypy formats in formats.py, run through ratchet.py.
+"""Tests for the ruff, mypy and ty formats in python_formats.py, run through ratchet.py.
 
-The samples are the pinned ruff's and mypy's output with this repository's ruff.toml and
-mypy.ini, over the files in testdata/planted/scripts/, which hold one finding of
+The samples are the pinned ruff's, mypy's and ty's output with this repository's ruff.toml,
+mypy.ini and ty.toml, over the files in testdata/planted/scripts/, which hold one finding of
 each kind the gates meet, measured sizes and line references among them, and two
 findings of each limit whose message names no function. testdata/record.sh
 records them.
@@ -22,6 +22,7 @@ MANY_A = "def many_a(a: int, b: int, c: int, d: int, e: int, f: int, *, g: int) 
 MANY_B = "def many_b(a: int, b: int, c: int, d: int, e: int, f: int, *, g: int, h: int) -> int:"
 ARGS = "Too many arguments in function definition (N > 6)"
 UNTYPED = "Function is missing a type annotation"
+UNSOUND = "Unsound return statement: `Unknown` is not a subtype of `int`"
 
 
 class RuffTest(RepoTestCase):
@@ -71,7 +72,17 @@ class RuffTest(RepoTestCase):
             self.assertIn(e, got)
         long_lines = [e for e in got if e["rule"] == "E501"]
         self.assertEqual(sorted(e["sizes"] for e in long_lines), [[101], [102]])
-        self.assertEqual(len(got), 14)
+        annotations = [(e["rule"], e["source"]) for e in got if e["rule"].startswith("ANN")]
+        self.assertEqual(
+            sorted(annotations),
+            [
+                ("ANN001", "def untyped_a(x):"),
+                ("ANN001", "def untyped_b(y):"),
+                ("ANN201", "def untyped_a(x):"),
+                ("ANN201", "def untyped_b(y):"),
+            ],
+        )
+        self.assertEqual(len(got), 18)
 
     def test_the_smaller_of_two_same_message_findings_cannot_grow(self) -> None:
         self.record("ruff", self.repo.sample("ruff-check.json"))
@@ -260,6 +271,96 @@ class MypyTest(RepoTestCase):
             (json.dumps({**error, "code": None}) + "\n", 1, "a mypy error with no error code"),
         ]:
             proc = self.repo.run_output("check", "mypy", out, tool_exit=code)
+            self.assert_fails(proc, message)
+            self.assertNotIn("Traceback", proc.stderr)
+
+
+class TyTest(RepoTestCase):
+    """The `ty` format, reading `ty check --output-format gitlab`."""
+
+    def test_ty_errors_are_findings_and_a_revealed_type_is_not(self) -> None:
+        sample = self.repo.sample("ty-check.json")
+        self.assertIn('"severity": "info"', sample)
+        self.record("ty", sample)
+        self.assertEqual(
+            self.repo.entries(),
+            [
+                entry(
+                    PLANTED,
+                    "invalid-assignment",
+                    'Object of type `Literal["text"]` is not assignable to `int`',
+                    source='value: int = "text"',
+                ),
+                entry(
+                    PLANTED,
+                    "unresolved-reference",
+                    "Name `undefined_name` used when not defined",
+                    source="return value + undefined_name",
+                ),
+                entry(PLANTED, "unsound-return", UNSOUND, source="return value + undefined_name"),
+                entry(PLANTED, "unsound-return", UNSOUND, source="return xs[0]"),
+            ],
+        )
+
+    def test_a_warning_is_a_finding(self) -> None:
+        # Recorded as an error, read again as a warning: the entry still occurs only if
+        # the warning is a finding, and ty leaves its exit code at 0 for one.
+        sample = self.repo.sample("ty-check.json")
+        self.record("ty", sample)
+        rows = json.loads(sample)
+        for r in rows:
+            if r["severity"] == "major":
+                r["severity"] = "minor"
+        self.assert_passes(self.repo.run_output("check", "ty", json.dumps(rows), tool_exit=0))
+
+    def test_a_finding_that_moved_is_still_the_baselined_finding(self) -> None:
+        sample = self.repo.sample("ty-check.json")
+        self.record("ty", sample)
+        planted = self.repo.root / PLANTED
+        planted.write_text("\n" * 7 + planted.read_text())
+        rows = json.loads(sample)
+        for r in rows:
+            r["location"]["positions"]["begin"]["line"] += 7
+        self.assert_passes(self.repo.run_output("check", "ty", json.dumps(rows)))
+
+    def test_a_return_moved_to_a_new_function_is_a_new_finding(self) -> None:
+        # The first function's return is rewritten and a new function returns the
+        # same unsound value: the count of unsound-return findings in the file stays
+        # 2, but the finding on the old line is gone and the new one is not baselined.
+        sample = self.repo.sample("ty-check.json")
+        self.record("ty", sample)
+        planted = self.repo.root / PLANTED
+        old = "    return xs[0]\n\n\ndef first(xs: list["
+        text = planted.read_text().replace(old, old.replace("xs[0]", "0"))
+        planted.write_text(text + "\n\ndef third(xs: list) -> int:\n    return xs[1]\n")
+        rows = json.loads(sample)
+        moved = next(r for r in rows if r["location"]["positions"]["begin"]["line"] == 11)
+        moved["location"]["positions"]["begin"]["line"] = len(text.splitlines()) + 4
+        proc = self.repo.run_output("check", "ty", json.dumps(rows))
+        self.assert_fails(
+            proc,
+            "findings not in the baseline",
+            f"{UNSOUND} (at: return xs[1])",
+            "baseline entries that no longer occur",
+            f"{UNSOUND} (at: return xs[0])",
+        )
+
+    def test_ty_with_no_errors_passes(self) -> None:
+        self.assert_passes(self.repo.run_output("check", "ty", "[]", tool_exit=0))
+
+    def test_a_ty_run_that_did_not_finish_fails(self) -> None:
+        sample = self.repo.sample("ty-check.json")
+        rows = json.loads(sample)
+        info = next(r for r in rows if r["severity"] == "info")
+        error = rows[0]
+        for out, code, message in [
+            (sample, 2, "failed with exit code 2"),
+            (json.dumps([info]), 1, "exited 1, which means it reported something"),
+            ("error: invalid configuration\n", 1, "not ty JSON output"),
+            ('{"check_name": "x"}', 1, "ty prints a JSON array"),
+            (json.dumps([{**error, "check_name": None}]), 1, "a ty diagnostic with no rule"),
+        ]:
+            proc = self.repo.run_output("check", "ty", out, tool_exit=code)
             self.assert_fails(proc, message)
             self.assertNotIn("Traceback", proc.stderr)
 

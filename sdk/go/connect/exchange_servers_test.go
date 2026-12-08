@@ -1,14 +1,12 @@
 package connect_test
 
-// The test Exchanges the connect_test package's files share: servers that answer as
-// an Exchange behind the SDK's server verify face. They sit in a file that declares
-// no test (ADR-003 rule 5).
+// The test Exchanges the connect_test package's files share: peers that answer as an
+// Exchange, behind the SDK's server verify face or with its own well-known manifest.
+// They sit in a file that declares no test (ADR-003 rule 5).
 
 import (
 	"context"
-	"errors"
 	"net/http"
-	"net/http/httptest"
 	"sync"
 	"testing"
 
@@ -20,6 +18,8 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -37,11 +37,9 @@ type groupExchange struct {
 func (g *groupExchange) DiscoverResources(
 	_ context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
-	return connectrpc.NewResponse(&forav1.ResourceResponse{
-		Exchange:    vectorio.ExchangeHost,
-		Offers:      g.flat,
-		OfferGroups: g.groups,
-	}), nil
+	answer := stack.Discovery(g.flat...)
+	answer.Msg.OfferGroups = g.groups
+	return answer, nil
 }
 
 func (g *groupExchange) ReportUsage(
@@ -69,21 +67,17 @@ func verifyingExchange(
 	sig signingFixture, svc forav1connect.ExchangeServiceHandler, opts ...foraserver.ServerOption,
 ) http.Handler {
 	path, h := foraserver.NewExchangeServiceHandler(svc, append([]foraserver.ServerOption{
-		foraserver.WithKeyResolver(sig.resolver),
+		foraserver.WithKeyResolver(sig.resolver), foraserver.WithReplayStore(harness.NewReplayStore()),
 	}, opts...)...)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	return mux
+	return harness.Mount(path, h)
 }
 
-// serveExchange serves verifyingExchange on loopback, closed when the test ends.
+// serveExchange serves verifyingExchange as a peer.
 func serveExchange(
 	t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler, opts ...foraserver.ServerOption,
-) *httptest.Server {
+) *harness.Peer {
 	t.Helper()
-	srv := httptest.NewServer(verifyingExchange(sig, svc, opts...))
-	t.Cleanup(srv.Close)
-	return srv
+	return harness.NewPeer(t, harness.Serving(verifyingExchange(sig, svc, opts...)))
 }
 
 type recordingExecute struct {
@@ -96,6 +90,31 @@ func (r *recordingExecute) ExecuteTransaction(
 ) (*connectrpc.Response[forav1.TransactionResponse], error) {
 	r.req = req.Msg
 	return connectrpc.NewResponse(&forav1.TransactionResponse{Ver: helpers.ProtocolVersion}), nil
+}
+
+// selfAdvertisingExchange stands up ONE host serving both the Exchange's RPC endpoint and
+// its own /.well-known/fora.json, as a real Exchange does and the same-host check
+// requires. The manifest advertises the host's own origin, so the endpoint is anchored
+// to the domain it was resolved from. The domain a report routes on is its Host, and
+// ManifestHits counts the well-known fetches.
+func selfAdvertisingExchange(
+	t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler,
+) *stack.Exchange {
+	t.Helper()
+	return selfAdvertisingExchangeWith(t, sig, svc, nil)
+}
+
+// selfAdvertisingExchangeWith is the same host with extra manifest members, for the
+// account verbs, which read terms_digest and the published data_schema out of the very
+// document that advertises the endpoint.
+func selfAdvertisingExchangeWith(
+	t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler,
+	extra func() map[string]any,
+) *stack.Exchange {
+	t.Helper()
+	ex := stack.NewExchange(t, harness.Serving(verifyingExchange(sig, svc)))
+	ex.ManifestMembers(extra)
+	return ex
 }
 
 // stubExchange is a minimal ExchangeService that echoes a fixed offer set from
@@ -127,22 +146,13 @@ func (s *stubExchange) lastExecute() *forav1.TransactionRequest {
 	return s.gotExecute
 }
 
-// requireVerified mirrors the platform handlers' auth guard: no verified
-// signature in context → typed Unauthenticated, before any side effect.
-func requireVerified(ctx context.Context) error {
-	if helpers.FromContext(ctx) == nil {
-		return connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
-	}
-	return nil
-}
-
 func (s *stubExchange) DiscoverResources(
 	ctx context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
-	if err := requireVerified(ctx); err != nil {
+	if _, err := stack.RequireVerified(ctx); err != nil {
 		return nil, err
 	}
-	return connectrpc.NewResponse(&forav1.ResourceResponse{Offers: s.offers}), nil
+	return connectrpc.NewResponse(&forav1.ResourceResponse{Exchange: vectorio.ExchangeHost, Offers: s.offers}), nil
 }
 
 func (s *stubExchange) ExecuteTransaction(
@@ -151,7 +161,7 @@ func (s *stubExchange) ExecuteTransaction(
 	s.mu.Lock()
 	s.gotExecute = req.Msg
 	s.mu.Unlock()
-	if err := requireVerified(ctx); err != nil {
+	if _, err := stack.RequireVerified(ctx); err != nil {
 		return nil, err
 	}
 	return connectrpc.NewResponse(&forav1.TransactionResponse{Ver: helpers.ProtocolVersion}), nil
@@ -166,7 +176,7 @@ func newVerifyingServer(
 	sig signingFixture,
 	replay core.ReplayStore,
 	offers []*forav1.Offer,
-) *httptest.Server {
+) *harness.Peer {
 	t.Helper()
 	srv, _ := newVerifyingServerStub(t, sig, replay, offers)
 	return srv
@@ -180,7 +190,7 @@ func newVerifyingServerStub(
 	sig signingFixture,
 	replay core.ReplayStore,
 	offers []*forav1.Offer,
-) (*httptest.Server, *stubExchange) {
+) (*harness.Peer, *stubExchange) {
 	t.Helper()
 	origin := &stubExchange{offers: offers}
 	return serveExchange(t, sig, origin, foraserver.WithReplayStore(replay)), origin

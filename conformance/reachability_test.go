@@ -19,6 +19,7 @@
 package conformance
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -32,10 +33,15 @@ import (
 // already reachable from an RPC body — so an entry that becomes RPC-reachable is
 // flagged as stale instead of silently masking an orphan beneath it.
 var outOfBandRoots = map[string]string{
-	"WellKnownManifest":      "served at /.well-known/fora.json by every participant (capabilities, role; identity keys moved to WBAFile)",
-	"WBAFile":                "served at /.well-known/http-message-signatures-directory — the pure WBA JWK Set (identity keys + revocation_url)",
-	"KeyRevocationList":      "served key-revocation document (thumbprint list), fetched out of band from WBAFile.revocation_url",
-	"AgentAcceptancePayload": "canonical signing structure for AgentAcceptance; never sent on the wire — it fixes the field set the signer and verifier canonicalize (RFC 8785 JCS over canonical proto-JSON) to derive byte-identical signed bytes",
+	"WellKnownManifest": "served at /.well-known/fora.json by every participant (capabilities, role; identity keys " +
+		"moved to WBAFile)",
+	"WBAFile": "served at /.well-known/http-message-signatures-directory — the pure WBA JWK Set " +
+		"(identity keys + revocation_url)",
+	"KeyRevocationList": "served key-revocation document (thumbprint list), fetched out of band from " +
+		"WBAFile.revocation_url",
+	"AgentAcceptancePayload": "canonical signing structure for AgentAcceptance; never sent on the wire — it fixes the " +
+		"field set the signer and verifier canonicalize (RFC 8785 JCS over canonical proto-JSON) to derive byte-identical " +
+		"signed bytes",
 }
 
 // refFields visits the message/enum each of md's fields references (following the
@@ -89,26 +95,22 @@ func reachFrom(
 // allDefinedTypes walks the contract files and returns every message (excluding
 // synthetic map-entry messages) and every enum they define, indexed by full
 // name, plus a name→descriptor index of TOP-LEVEL messages for root lookup.
-func allDefinedTypes() (msgs map[protoreflect.FullName]protoreflect.MessageDescriptor, enums map[protoreflect.FullName]protoreflect.EnumDescriptor, topByName map[string]protoreflect.MessageDescriptor) {
+func allDefinedTypes() (
+	msgs map[protoreflect.FullName]protoreflect.MessageDescriptor,
+	enums map[protoreflect.FullName]protoreflect.EnumDescriptor,
+	topByName map[string]protoreflect.MessageDescriptor,
+) {
 	msgs = map[protoreflect.FullName]protoreflect.MessageDescriptor{}
 	enums = map[protoreflect.FullName]protoreflect.EnumDescriptor{}
 	topByName = map[string]protoreflect.MessageDescriptor{}
-	var walk func(protoreflect.MessageDescriptors)
-	walk = func(ms protoreflect.MessageDescriptors) {
-		for i := 0; i < ms.Len(); i++ {
-			md := ms.Get(i)
-			if !md.IsMapEntry() {
-				msgs[md.FullName()] = md
-			}
-			es := md.Enums()
-			for j := 0; j < es.Len(); j++ {
-				enums[es.Get(j).FullName()] = es.Get(j)
-			}
-			walk(md.Messages())
+	EachMessage(func(md protoreflect.MessageDescriptor) {
+		msgs[md.FullName()] = md
+		es := md.Enums()
+		for j := 0; j < es.Len(); j++ {
+			enums[es.Get(j).FullName()] = es.Get(j)
 		}
-	}
+	})
 	for _, f := range ContractFiles() {
-		walk(f.Messages())
 		for i := 0; i < f.Messages().Len(); i++ {
 			md := f.Messages().Get(i)
 			topByName[string(md.Name())] = md
@@ -150,9 +152,35 @@ func TestEveryTypeIsReachable(t *testing.T) {
 		t.Fatal("no RPC root messages found — service iteration drifted; INV-4 would be vacuous.")
 	}
 
-	// Resolve the out-of-band roots, proving each names a real top-level message.
-	var seeds []protoreflect.MessageDescriptor
-	seeds = append(seeds, rpcRoots...)
+	seeds := slices.Concat(rpcRoots, resolveOutOfBandRoots(t, topByName))
+	checkRedundantRoots(t, topByName, rpcRoots)
+
+	reachMsg, reachEnum := reachFrom(seeds)
+	orphanM := orphanNames(msgs, reachMsg)
+	orphanE := orphanNames(enums, reachEnum)
+
+	t.Logf("reachable: %d/%d messages, %d/%d enums (from %d RPC roots + %d out-of-band roots)",
+		len(reachMsg), len(msgs), len(reachEnum), len(enums), len(rpcRoots), len(outOfBandRoots))
+
+	for _, n := range orphanM {
+		t.Errorf("message %s is an orphan: no RPC body, served document, or error reason references it. "+
+			"Wire it into a delivery channel, or delete it, or (if it is itself a served/out-of-band root) add it to "+
+			"outOfBandRoots with a reason.", n)
+	}
+	for _, n := range orphanE {
+		t.Errorf("enum %s is an orphan: no field on any reachable message uses it. "+
+			"Attach it to a delivered message, or delete it.", n)
+	}
+}
+
+// resolveOutOfBandRoots resolves the out-of-band roots, proving each names a real top-level
+// message and says why it is a root.
+func resolveOutOfBandRoots(
+	t *testing.T,
+	topByName map[string]protoreflect.MessageDescriptor,
+) []protoreflect.MessageDescriptor {
+	t.Helper()
+	var roots []protoreflect.MessageDescriptor
 	for name := range outOfBandRoots {
 		if strings.TrimSpace(outOfBandRoots[name]) == "" {
 			t.Errorf("outOfBandRoots[%q] has an empty reason; every root must say why.", name)
@@ -162,11 +190,19 @@ func TestEveryTypeIsReachable(t *testing.T) {
 			t.Errorf("outOfBandRoots[%q] is stale: no top-level message by that name exists — remove or fix it.", name)
 			continue
 		}
-		seeds = append(seeds, md)
+		roots = append(roots, md)
 	}
+	return roots
+}
 
-	// Self-cleaning: an out-of-band root that is ALSO reachable from RPC bodies
-	// alone is an unnecessary exemption that could mask an orphan beneath it.
+// checkRedundantRoots is the self-cleaning check: an out-of-band root that is ALSO reachable from
+// RPC bodies alone is an unnecessary exemption that could mask an orphan beneath it.
+func checkRedundantRoots(
+	t *testing.T,
+	topByName map[string]protoreflect.MessageDescriptor,
+	rpcRoots []protoreflect.MessageDescriptor,
+) {
+	t.Helper()
 	rpcMsg, _ := reachFrom(rpcRoots)
 	for name := range outOfBandRoots {
 		if md, ok := topByName[name]; ok && rpcMsg[md.FullName()] {
@@ -176,32 +212,19 @@ func TestEveryTypeIsReachable(t *testing.T) {
 			)
 		}
 	}
+}
 
-	reachMsg, reachEnum := reachFrom(seeds)
-
-	var orphanM, orphanE []string
-	for fn, md := range msgs {
-		if !reachMsg[fn] {
-			orphanM = append(orphanM, string(md.Name()))
+// orphanNames are the sorted names of the defined types that the walk did not reach.
+func orphanNames[D interface{ Name() protoreflect.Name }](
+	defined map[protoreflect.FullName]D,
+	reached map[protoreflect.FullName]bool,
+) []string {
+	var orphans []string
+	for fn, d := range defined {
+		if !reached[fn] {
+			orphans = append(orphans, string(d.Name()))
 		}
 	}
-	for fn, ed := range enums {
-		if !reachEnum[fn] {
-			orphanE = append(orphanE, string(ed.Name()))
-		}
-	}
-	sort.Strings(orphanM)
-	sort.Strings(orphanE)
-
-	t.Logf("reachable: %d/%d messages, %d/%d enums (from %d RPC roots + %d out-of-band roots)",
-		len(reachMsg), len(msgs), len(reachEnum), len(enums), len(rpcRoots), len(outOfBandRoots))
-
-	for _, n := range orphanM {
-		t.Errorf("message %s is an orphan: no RPC body, served document, or error reason references it. "+
-			"Wire it into a delivery channel, or delete it, or (if it is itself a served/out-of-band root) add it to outOfBandRoots with a reason.", n)
-	}
-	for _, n := range orphanE {
-		t.Errorf("enum %s is an orphan: no field on any reachable message uses it. "+
-			"Attach it to a delivered message, or delete it.", n)
-	}
+	sort.Strings(orphans)
+	return orphans
 }

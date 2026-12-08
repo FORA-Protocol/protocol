@@ -10,55 +10,37 @@ budget is the production one.
 
 from __future__ import annotations
 
-import threading
 import time
 from typing import TYPE_CHECKING
 
-import httpx
 import pytest
-from harness import peernet
-from harness.client import caused_by
+from harness.answers import Answer
+from harness.origin import caused_by
 
 from fora_sdk.resolvers import read_revocation_list
 from fora_sdk.resolvers._fetch import _TOTAL_FETCH_DEADLINE_S
 from fora_sdk.resolvers.errors import DirectoryUnavailableError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-pytestmark = pytest.mark.peer
+    from harness.peers import Peer
 
 #: How long after the budget the read may return: the worker that holds the stalled read is
 #: abandoned at the budget, so the caller returns at once.
 _SLACK_S = 5.0
 
 
-def test_a_body_that_never_ends_is_cut_at_the_read_budget() -> None:
-    stop = threading.Event()
+def test_a_body_that_never_ends_is_cut_at_the_read_budget(peer: Peer) -> None:
+    # The peer sends its headers and then one space a second, so no single read times out
+    # (a silent stall is cut by httpx's own 10 s read timeout, before the budget): only the
+    # budget for the whole GET can cut a body that never ends. The trickle ends on its own
+    # well past the budget, so a read the budget fails to cut fails the test, not hangs it.
+    peer.answer(Answer.trickle(headers={"content-type": "application/json"}))
 
-    class Trickle(httpx.SyncByteStream):
-        """One space a second. The trickle ends on its own well past the budget, so a read
-        the budget fails to cut returns its body and the test fails instead of hanging."""
+    start = time.monotonic()
+    with pytest.raises(DirectoryUnavailableError) as raised:
+        read_revocation_list(f"{peer.url}/revocation.json", verify=peer.trust)
+    elapsed = time.monotonic() - start
 
-        def __iter__(self) -> Iterator[bytes]:
-            end = time.monotonic() + _TOTAL_FETCH_DEADLINE_S + 2 * _SLACK_S
-            while not stop.wait(1.0) and time.monotonic() < end:
-                yield b" "
-
-    def trickle(_request: httpx.Request, _peer: peernet.Peer) -> httpx.Response:
-        # A body given as a stream carries no length, so the peer sends it as the stream
-        # yields it and ends it by closing the connection.
-        return httpx.Response(200, headers={"Content-Type": "application/json"}, stream=Trickle())
-
-    with peernet.serve(trickle) as peer:
-        start = time.monotonic()
-        try:
-            with pytest.raises(DirectoryUnavailableError) as raised:
-                read_revocation_list(f"{peer.url}/revocation.json", verify=peer.trust())
-            elapsed = time.monotonic() - start
-        finally:
-            stop.set()
-
-        assert peer.paths() == ["/revocation.json"]
+    assert [r.path for r in peer.requests] == ["/revocation.json"]
     assert caused_by(raised.value, TimeoutError) is not None, repr(raised.value)
     assert _TOTAL_FETCH_DEADLINE_S <= elapsed < _TOTAL_FETCH_DEADLINE_S + _SLACK_S, elapsed

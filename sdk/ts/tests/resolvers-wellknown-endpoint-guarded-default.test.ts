@@ -3,42 +3,22 @@
 // plain http is pinned across the three languages by resolver-default-vectors.json
 // (resolver-defaults.parity.test.ts). The cases here are the ones that corpus does not
 // express: a host NAME that resolves to a reserved address, IPv4 and IPv6, rather than an
-// IP literal; an injected transport used exactly as given; and the guarded transport built
-// once per resolver rather than per resolve. Python pins the same three cases in
+// IP literal. The injected transport used exactly as given, and the guarded transport built
+// once per resolver rather than per resolve, are in
+// resolvers-wellknown-endpoint-default-transport.test.ts. Python pins the same three cases in
 // test_resolvers_wellknown_endpoint_guarded_default.py.
 //
-// Nothing in the SDK is mocked. The test replaces `lookup` from node:dns/promises, the
-// resolver the guard's connector calls, with the harness's (harness/ssrf-env.ts), so a few
-// names answer with reserved addresses and no listener is needed on them; it records every
-// name it is asked, so a test can show the refusal came from its answer and not from a name
-// that does not resolve. The test also wraps undici's Agent to count the dispatchers built.
-// Both are libraries the SDK depends on, not the SDK.
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { EXCHANGE_HOST, rejection } from "./harness/client.ts";
+// Nothing in the SDK is mocked. The run's hosts file maps each name to its reserved address
+// (RESERVED_NAMES in the harness), no peer listens there, and each case first shows that
+// the name resolves to that address, so the refusal is the guard's answer to a reserved
+// address and not to a name that does not resolve.
 
-const { agents } = vi.hoisted(() => ({ agents: { built: 0 } }));
-
-vi.mock("node:dns/promises", async (importOriginal) =>
-	(await import("./harness/ssrf-env.ts")).dnsModule(await importOriginal<typeof import("node:dns/promises")>()),
-);
-
-vi.mock("undici", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("undici")>();
-	class CountingAgent extends actual.Agent {
-		constructor(...args: ConstructorParameters<typeof actual.Agent>) {
-			super(...args);
-			agents.built += 1;
-		}
-	}
-	return { ...actual, Agent: CountingAgent };
-});
-
+import { describe } from "vitest";
 import { createWellKnownEndpointResolver, DirectoryUnavailable, SsrfBlockedError } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
-import { httpsToLoopback, manifestJson, startOrigin } from "./harness/origin.ts";
-import { dnsAnswers, dnsAsked, resetDns } from "./harness/ssrf-env.ts";
-
-beforeEach(resetDns);
+import { rejection } from "./harness/client.ts";
+import { RESERVED_NAMES, resolvesTo } from "./harness/peer-material.ts";
+import { expect, test } from "./harness/test.ts";
 
 /** The rejection a resolve ends in, asserted to be a guard refusal: a DirectoryUnavailable
  * (a failed read, the only retryable exit) caused by the guarded transport's
@@ -51,56 +31,14 @@ async function expectGuardRefusal(resolve: Promise<unknown>): Promise<SsrfBlocke
 }
 
 describe("createWellKnownEndpointResolver default transport", () => {
-	for (const [name, address] of [
-		["private IPv4 (10/8)", "10.0.0.5"],
-		["private IPv4 (192.168/16)", "192.168.1.10"],
-		["link-local IPv4 (cloud metadata)", "169.254.169.254"],
-		["unique-local IPv6", "fd00::1"],
-		["link-local IPv6", "fe80::1"],
-	] as const) {
-		it(`refuses an Exchange whose name resolves to a ${name} address`, async () => {
-			// The default https scheme, so only the address guard can refuse.
-			dnsAnswers.set(EXCHANGE_HOST, [address]);
+	for (const { label, host, address } of RESERVED_NAMES) {
+		test(`refuses an Exchange whose name resolves to a ${label} address`, async () => {
+			expect(await resolvesTo(host), `${host} must resolve to ${address} in the run's hosts file`).toContain(address);
 			const r = createWellKnownEndpointResolver();
-			const refusal = await expectGuardRefusal(r.resolveEndpoint(EXCHANGE_HOST));
+			const refusal = await expectGuardRefusal(r.resolveEndpoint(host));
 			expect(refusalReason(refusal)).toBe("address_refused");
 			// The generic refusal: it names the host, never the address it resolved to.
-			expect(refusal.message).toBe(`refusing to dial "${EXCHANGE_HOST}" (SSRF guard)`);
-			// The guard asked the fake, so the refusal is of its reserved answer; a name that
-			// did not resolve at all would be refused with the same message.
-			expect(dnsAsked).toContain(EXCHANGE_HOST);
+			expect(refusal.message).toBe(`refusing to dial "${host}" (SSRF guard)`);
 		});
 	}
-
-	it("uses an injected transport exactly as given, with no guard of its own", async () => {
-		// The guarded default would refuse this loopback origin: only the injected
-		// transport, used as given, can reach it. The manifest is read over https, which the
-		// harness's httpsToLoopback routes to the origin's plaintext listener.
-		const origin = await startOrigin();
-		origin.setManifest(manifestJson(`http://${origin.host}/fora.v1.ExchangeService`));
-		const asked: string[] = [];
-		try {
-			const r = createWellKnownEndpointResolver({
-				fetch: (url, init) => {
-					asked.push(url);
-					return httpsToLoopback(url, init);
-				},
-			});
-			expect(await r.resolveEndpoint(origin.host)).toBe(`http://${origin.host}/fora.v1.ExchangeService`);
-			expect(asked).toEqual([`https://${origin.host}/.well-known/fora.json`]);
-		} finally {
-			await origin.close();
-		}
-	});
-
-	it("builds its guarded transport once per resolver, not once per resolve", async () => {
-		// createGuardedFetch() constructs an undici Agent, so a default built per resolve
-		// would leave one dispatcher behind per call. A refusal is never cached, so each of
-		// the three resolves below goes back to the transport.
-		const before = agents.built;
-		const r = createWellKnownEndpointResolver();
-		expect(agents.built - before).toBe(1);
-		for (let i = 0; i < 3; i++) await expectGuardRefusal(r.resolveEndpoint("127.0.0.1:9"));
-		expect(agents.built - before).toBe(1);
-	});
 });

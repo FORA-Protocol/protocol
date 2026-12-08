@@ -4,8 +4,8 @@ well-typed one.
 Neither case here has a shared vector, and neither can get one from the Go oracle: the
 Go face takes a ``*forav1.ResourceEntry``, so "a string where an entry should be" is not
 a value it can construct, and ``Restriction.permitted`` is ``[]string``, so "a number
-where a token should be" is not either — let alone marshal into a corpus. The behaviour is a property of the two
-JSON ports, whose faces take whatever a caller parsed.
+where a token should be" is not either — let alone marshal into a corpus. The behaviour is a
+property of the two JSON ports, whose faces take whatever a caller parsed.
 
 It is reachable the ordinary way. The pre-check exists for feeds, a JSONL line is parsed
 before it is checked, and a malformed line parses to a string, a number, a list or None
@@ -75,8 +75,7 @@ def test_ill_typed_elements_are_not_a_collision_on_the_empty_token() -> None:
 def test_a_token_named_on_both_sides_is_still_refused() -> None:
     violation = validate_license_term(_term(["scrape", 5], ["crawl", None])).violation
     assert violation is not None
-    assert violation.rule == RULE_RESTRICTION_CANONICAL_DISJOINT
-    assert violation.token == "crawl"
+    assert (violation.rule, violation.token) == (RULE_RESTRICTION_CANONICAL_DISJOINT, "crawl")
 
 
 def test_the_empty_token_still_collides() -> None:

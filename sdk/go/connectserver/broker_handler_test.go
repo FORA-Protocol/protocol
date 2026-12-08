@@ -8,9 +8,6 @@ package connectserver_test
 import (
 	"context"
 	"crypto/ed25519"
-	"errors"
-	"net/http"
-	"net/http/httptest"
 	"sync"
 	"testing"
 
@@ -21,6 +18,9 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // ---------------------------------------------------------------------------
@@ -42,7 +42,7 @@ func (e *contextCapturingExchange) DiscoverResources(
 	e.mu.Lock()
 	e.sigs = captured
 	e.mu.Unlock()
-	return connectrpc.NewResponse(&forav1.ResourceResponse{}), nil
+	return connectrpc.NewResponse(&forav1.ResourceResponse{Exchange: vectorio.ExchangeHost}), nil
 }
 
 func (e *contextCapturingExchange) capturedSigs() []helpers.VerifiedRequest {
@@ -63,8 +63,8 @@ func (b *brokerEcho) Resolve(
 ) (*connectrpc.Response[forav1.DiscoveryResponse], error) {
 	// Like a real platform handler: no verified signature in context → typed
 	// Unauthenticated BEFORE any side effect (hits counts business effects only).
-	if helpers.FromContext(ctx) == nil {
-		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
+	if _, err := stack.RequireVerified(ctx); err != nil {
+		return nil, err
 	}
 	b.mu.Lock()
 	b.hits++
@@ -88,25 +88,14 @@ func (b *brokerEcho) hitCount() int {
 // handler. Specifically:
 //   - len(sigs) == 1 (single-sig request)
 //   - sigs[0].KeyID matches the signing key's ID
-//
-// RED reason (assertion): verifyMiddleware (connectserver/verify.go) calls
-// cfg.verify(r, body) which returns only an error, never the []VerifiedRequest
-// slice needed for r.WithContext(helpers.NewMultisigContext(...)). On HEAD,
-// helpers.AllSignaturesFromContext inside the handler returns nil, so
-// len(captured) == 0 and the assertion fails.
-//
-// After Gap 3 fix: cfg.verify returns ([]VerifiedRequest, error); verifyMiddleware
-// calls r.WithContext(helpers.NewMultisigContext(r.Context(), sigs)); the handler
-// sees a non-nil slice; the test PASSES.
 func TestServerVerify_ContextPopulated(t *testing.T) {
 	t.Parallel()
 
 	f := newServerFixture(t)
 
 	origin := &contextCapturingExchange{}
-	srv := serveHandler(t, origin, f.resolver, newCountingReplayStore())
-	if _, err := foraconnect.NewClient(srv.URL, f.clientOptions()...).Discover(
-		context.Background(), &forav1.ResourceQuery{}); err != nil {
+	srv := serveHandler(t, origin, f.resolver, harness.NewReplayStore())
+	if _, err := f.client(srv).Discover(context.Background(), stack.ValidQuery()); err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
 
@@ -128,45 +117,31 @@ func TestServerVerify_ContextPopulated(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // TestServerVerify_BrokerHandlerRejectsUnsigned pins that NewBrokerServiceHandler
-// exists in the SDK and enforces the same fail-closed verification as the
-// Exchange handler. An unsigned request to the Broker's Resolve RPC must be
-// rejected with CodeUnauthenticated, and the origin handler must NOT run.
-//
-// COMPILE-RED reason: foraserver.NewBrokerServiceHandler is undefined on HEAD.
-// The compile error is the TDD red for Gap 4.
-//
-// After Gap 4 fix: NewBrokerServiceHandler exists; this test compiles, runs, and
-// PASSES because the broker handler shares the same verifyMiddleware stack as the
-// Exchange handler.
+// enforces the same fail-closed verification as the Exchange handler: an unsigned
+// request to the Broker's Resolve RPC is rejected with CodeUnauthenticated, and the
+// origin handler does not run.
 func TestServerVerify_BrokerHandlerRejectsUnsigned(t *testing.T) {
 	t.Parallel()
 
-	pub, _, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("keygen: %v", err)
-	}
+	pub := harness.Key(t, "broker-handler").Public
 	const keyID = "agent.broker.v1"
 	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub})
 
 	origin := &brokerEcho{}
 
-	// COMPILE ERROR on HEAD: foraserver.NewBrokerServiceHandler undefined.
 	path, h := foraserver.NewBrokerServiceHandler(
 		origin,
 		foraserver.WithKeyResolver(resolver),
-		foraserver.WithReplayStore(alwaysReplayStore{}),
+		foraserver.WithReplayStore(harness.ReplayAll{}),
 	)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
+	srv := harness.NewPeer(t, harness.ServingAt(path, h))
 
-	// Send an UNSIGNED request directly via an unadorned HTTP client (no signing
-	// transport). The seam passes an unsigned request through (typed-fault
-	// contract); the ORIGIN rejects it with CodeUnauthenticated before acting, so
-	// its business side effects (hits) stay absent.
-	brokerClient := forav1connect.NewBrokerServiceClient(&http.Client{}, srv.URL)
-	_, err = brokerClient.Resolve(context.Background(), connectrpc.NewRequest(&forav1.DiscoveryRequest{}))
+	// Send an UNSIGNED request through a client that has no signer (so no signing
+	// transport). The verify seam refuses it with CodeUnauthenticated, so the origin
+	// never runs and its business side effects (hits) stay absent.
+	brokerClient := foraconnect.NewBrokerClient(srv.URL, foraconnect.WithRootCAs(srv.Trust),
+		foraconnect.WithRequester(harness.Requester()))
+	_, err := brokerClient.Resolve(context.Background(), &forav1.DiscoveryRequest{})
 	if err == nil {
 		t.Fatal("unsigned request must be rejected by broker server face")
 	}

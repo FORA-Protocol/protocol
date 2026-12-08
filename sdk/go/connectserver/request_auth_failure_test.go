@@ -27,13 +27,16 @@ import (
 	connectrpc "connectrpc.com/connect"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
-	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
+
+// agentURL is the key directory the signing clients of this file name.
+const agentURL = "https://agent.example"
 
 const (
 	reasonMissing = forav1.RequestAuthFailureReason_REQUEST_AUTH_FAILURE_REASON_SIGNATURE_MISSING
@@ -63,14 +66,36 @@ func requestAuthReasonOf(t *testing.T, err error) forav1.RequestAuthFailureReaso
 	return reason
 }
 
-// unparseableSignature sends every request with a signature header that does not
-// parse: the one refusal no SDK client produces.
-var unparseableSignature = recorder.Func(func(req *http.Request) (*http.Response, error) {
-	req = req.Clone(req.Context())
-	req.Header.Set("Signature-Input", "sig1=(((")
-	req.Header.Set("Signature", "sig1=:AAAA:")
-	return http.DefaultTransport.RoundTrip(req)
-})
+// withHeaders is the client option that sets fixed headers on every request, for the
+// one refusal no SDK client produces: a signature header that does not parse. It
+// sets them in an interceptor, so a client that signs nothing sends them as given.
+func withHeaders(headers map[string]string) foraconnect.ClientOption {
+	setHeaders := func(next connectrpc.UnaryFunc) connectrpc.UnaryFunc {
+		return func(ctx context.Context, req connectrpc.AnyRequest) (connectrpc.AnyResponse, error) {
+			for k, v := range headers {
+				req.Header().Set(k, v)
+			}
+			return next(ctx, req)
+		}
+	}
+	return foraconnect.WithInterceptors(connectrpc.UnaryInterceptorFunc(setHeaders))
+}
+
+// rejectingPeer is a peer whose every answer is foraserver.WriteReject of code and err.
+func rejectingPeer(t *testing.T, code connectrpc.Code, err error) *harness.Peer {
+	t.Helper()
+	return harness.NewPeer(t, harness.Serving(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		foraserver.WriteReject(w, code, err)
+	})))
+}
+
+// discoverAt calls Discover on a client of peer that trusts it, then opts.
+func discoverAt(peer *harness.Peer, opts ...foraconnect.ClientOption) error {
+	trust := foraconnect.WithRootCAs(peer.Trust)
+	client := foraconnect.NewClient(peer.URL, append([]foraconnect.ClientOption{trust}, opts...)...)
+	_, err := client.Discover(context.Background(), stack.ValidQuery())
+	return err
+}
 
 // TestRequestAuthFailure_EachReasonFromARealRefusal sends one request per reason
 // through the SDK server face and reads the reason back through the Go client. Two
@@ -79,77 +104,62 @@ var unparseableSignature = recorder.Func(func(req *http.Request) (*http.Response
 func TestRequestAuthFailure_EachReasonFromARealRefusal(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
-	stranger := newServerFixture(t) // a signer the fixture's resolver does not know
-	now := time.Now()
+	stranger := newStrangerFixture(t) // a signer the fixture's resolver does not know
+	// The server checks freshness against the wall clock, so the windows are set from it.
+	now := harness.Wall()
 	window := func(at time.Time) foraconnect.ClientOption {
 		return foraconnect.WithSignWindow(core.ClockWindow(func() time.Time { return at }, 5*time.Minute))
 	}
+	signed := []foraconnect.ClientOption{foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent(agentURL)}
 
 	cases := []struct {
 		name   string
 		replay core.ReplayStore
-		call   func(srvURL string) error
+		call   func(*harness.Peer) error
 		want   forav1.RequestAuthFailureReason
 	}{
 		{
 			name:   "unsigned request",
-			replay: newCountingReplayStore(),
-			call: func(u string) error {
-				_, err := foraconnect.NewClient(u).Discover(context.Background(), &forav1.ResourceQuery{})
-				return err
-			},
-			want: reasonMissing,
+			replay: harness.NewReplayStore(),
+			call:   func(p *harness.Peer) error { return discoverAt(p) },
+			want:   reasonMissing,
 		},
 		{
 			name:   "signature headers that do not parse",
-			replay: newCountingReplayStore(),
-			call: func(u string) error {
-				hc := &http.Client{Transport: unparseableSignature}
-				_, err := forav1connect.NewExchangeServiceClient(hc, u).
-					DiscoverResources(context.Background(), connectrpc.NewRequest(&forav1.ResourceQuery{}))
-				return err
+			replay: harness.NewReplayStore(),
+			call: func(p *harness.Peer) error {
+				return discoverAt(p, withHeaders(map[string]string{
+					"Signature-Input": "sig1=(((",
+					"Signature":       "sig1=:AAAA:",
+				}))
 			},
 			want: reasonMissing,
 		},
 		{
 			name:   "signed by a key the resolver does not know",
-			replay: newCountingReplayStore(),
-			call: func(u string) error {
-				_, err := foraconnect.NewClient(u, stranger.clientOptions()...).
-					Discover(context.Background(), &forav1.ResourceQuery{})
-				return err
+			replay: harness.NewReplayStore(),
+			call: func(p *harness.Peer) error {
+				return discoverAt(p, foraconnect.WithSigner(stranger.signer), foraconnect.WithSignatureAgent(agentURL))
 			},
 			want: reasonInvalid,
 		},
 		{
 			name:   "expired signature",
-			replay: newCountingReplayStore(),
-			call: func(u string) error {
-				_, err := foraconnect.NewClient(u, f.clientOptions(window(now.Add(-time.Hour)))...).
-					Discover(context.Background(), &forav1.ResourceQuery{})
-				return err
-			},
-			want: reasonStale,
+			replay: harness.NewReplayStore(),
+			call:   func(p *harness.Peer) error { return discoverAt(p, append(signed, window(now.Add(-time.Hour)))...) },
+			want:   reasonStale,
 		},
 		{
 			name:   "signature created in the future",
-			replay: newCountingReplayStore(),
-			call: func(u string) error {
-				_, err := foraconnect.NewClient(u, f.clientOptions(window(now.Add(time.Hour)))...).
-					Discover(context.Background(), &forav1.ResourceQuery{})
-				return err
-			},
-			want: reasonStale,
+			replay: harness.NewReplayStore(),
+			call:   func(p *harness.Peer) error { return discoverAt(p, append(signed, window(now.Add(time.Hour)))...) },
+			want:   reasonStale,
 		},
 		{
 			name:   "replayed signature",
-			replay: alwaysReplayStore{},
-			call: func(u string) error {
-				_, err := foraconnect.NewClient(u, f.clientOptions()...).
-					Discover(context.Background(), &forav1.ResourceQuery{})
-				return err
-			},
-			want: reasonStale,
+			replay: harness.ReplayAll{},
+			call:   func(p *harness.Peer) error { return discoverAt(p, signed...) },
+			want:   reasonStale,
 		},
 	}
 	for _, tc := range cases {
@@ -158,7 +168,7 @@ func TestRequestAuthFailure_EachReasonFromARealRefusal(t *testing.T) {
 			origin := &echoExchange{}
 			srv := serveHandler(t, origin, f.resolver, tc.replay)
 
-			if got := requestAuthReasonOf(t, tc.call(srv.URL)); got != tc.want {
+			if got := requestAuthReasonOf(t, tc.call(srv)); got != tc.want {
 				t.Errorf("reason = %v, want %v", got, tc.want)
 			}
 			if origin.hitCount() != 0 {
@@ -174,10 +184,9 @@ func TestRequestAuthFailure_EachReasonFromARealRefusal(t *testing.T) {
 func TestRequestAuthFailure_ASignedRequestCarriesNoRefusal(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
-	srv := f.serve(t, newCountingReplayStore())
+	srv := f.serve(t, harness.NewReplayStore())
 
-	_, err := foraconnect.NewClient(srv.URL, f.clientOptions()...).
-		Discover(context.Background(), &forav1.ResourceQuery{})
+	err := discoverAt(srv, foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent(agentURL))
 	if err != nil {
 		t.Fatalf("a correctly signed request was refused: %v", err)
 	}
@@ -219,13 +228,9 @@ func TestRequestAuthFailure_EverySentinelMapsToOneReason(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				foraserver.WriteReject(w, foraserver.RejectCode(tc.err), tc.err)
-			}))
-			t.Cleanup(srv.Close)
+			srv := rejectingPeer(t, foraserver.RejectCode(tc.err), tc.err)
 
-			_, err := forav1connect.NewExchangeServiceClient(srv.Client(), srv.URL).
-				DiscoverResources(context.Background(), connectrpc.NewRequest(&forav1.ResourceQuery{}))
+			err := discoverAt(srv)
 			if got := requestAuthReasonOf(t, err); got != tc.want {
 				t.Errorf("reason = %v, want %v", got, tc.want)
 			}
@@ -251,13 +256,9 @@ func TestRequestAuthFailure_OnlyAnUnauthenticatedRefusalCarriesTheReason(t *test
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				foraserver.WriteReject(w, tc.code, tc.err)
-			}))
-			t.Cleanup(srv.Close)
+			srv := rejectingPeer(t, tc.code, tc.err)
 
-			_, err := forav1connect.NewExchangeServiceClient(srv.Client(), srv.URL).
-				DiscoverResources(context.Background(), connectrpc.NewRequest(&forav1.ResourceQuery{}))
+			err := discoverAt(srv)
 			if err == nil {
 				t.Fatal("the call was not refused")
 			}
@@ -288,7 +289,12 @@ func TestRequestAuthFailure_EnvelopeIsWhatConnectGoWrites(t *testing.T) {
 	); err == nil {
 		t.Fatal("AttachDetail returned nil")
 	}
-	req := httptest.NewRequest(http.MethodPost, "/fora.v1.ExchangeService/DiscoverResources", strings.NewReader("{}"))
+	req := httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost,
+		"/fora.v1.ExchangeService/DiscoverResources",
+		strings.NewReader("{}"),
+	)
 	req.Header.Set("Content-Type", helpers.ContentTypeJSON)
 	req.Header.Set(helpers.ConnectProtocolVersionHeader, helpers.ConnectProtocolVersion)
 	theirs := httptest.NewRecorder()

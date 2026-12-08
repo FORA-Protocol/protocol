@@ -6,10 +6,10 @@
 // non-public predicate; the guarded default transport refuses to dial a blocked
 // target (loopback proven end-to-end below).
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { guardedFetchFor, SsrfBlockedError } from "../resolvers/http.ts";
 import { blockedAddress } from "../resolvers/ssrf.ts";
-import { listenJson } from "./harness/loopback.ts";
+import { expect, test } from "./harness/test.ts";
 
 // The FULL reserved set the Go oracle rejects (ssrfBlockedPrefixes) — one
 // representative address per prefix, INCLUDING the ranges an IsPrivate/
@@ -67,18 +67,18 @@ const ALLOWED: ReadonlyArray<[string, string]> = [
 
 describe("blockedAddress", () => {
 	for (const [label, ip] of BLOCKED) {
-		it(`blocks ${label} (${ip})`, () => {
+		test(`blocks ${label} (${ip})`, () => {
 			expect(blockedAddress(ip)).toBe(true);
 		});
 	}
 
 	for (const [label, ip] of ALLOWED) {
-		it(`allows ${label} (${ip})`, () => {
+		test(`allows ${label} (${ip})`, () => {
 			expect(blockedAddress(ip)).toBe(false);
 		});
 	}
 
-	it("fails closed on an unparseable input (never dials what it cannot classify)", () => {
+	test("fails closed on an unparseable input (never dials what it cannot classify)", () => {
 		expect(blockedAddress("not-an-ip")).toBe(true);
 		expect(blockedAddress("999.1.2.3")).toBe(true);
 		expect(blockedAddress("")).toBe(true);
@@ -86,17 +86,21 @@ describe("blockedAddress", () => {
 });
 
 describe("guardedFetchFor (default transport)", () => {
-	it("refuses to dial a loopback (127.0.0.1) origin with an SSRF error", async () => {
-		// A REAL loopback origin: the guard must refuse to CONNECT to it, proving the
+	test("refuses to dial a loopback (127.0.0.1) origin with an SSRF error", async ({ blocked, peer }) => {
+		// A REAL loopback listener: the guard must refuse to CONNECT to it, proving the
 		// default transport closes the pre-auth SSRF lever even against a live server.
-		const { host, stop } = await listenJson();
-		// https, so the scheme check passes the URL and the address check is what refuses it.
-		const url = `https://${host}/.well-known/x`;
-		try {
-			await expect(guardedFetchFor({})(url)).rejects.toBeInstanceOf(SsrfBlockedError);
-			await expect(guardedFetchFor({})(url)).rejects.toThrow(/SSRF/);
-		} finally {
-			await stop();
-		}
+		// The `blocked` fixture fails the test if the listener saw a connection. The URL is https,
+		// so the scheme check passes it and the address check is what refuses it.
+		const path = "/.well-known/x";
+		const url = `https://${blocked.host}${path}`;
+		await expect(guardedFetchFor({})(url)).rejects.toBeInstanceOf(SsrfBlockedError);
+		await expect(guardedFetchFor({})(url)).rejects.toThrow(/SSRF/);
+		// Positive control: the same transport dials a peer the guard passes.
+		expect((await guardedFetchFor({ ca: peer.trust })(peer.urlFor(path))).status).toBe(404);
+		expect(peer.requests).toHaveLength(1);
+	});
+
+	test("refuses an IPv6 loopback ([::1]) target", async () => {
+		await expect(guardedFetchFor({})("https://[::1]:443/x")).rejects.toBeInstanceOf(SsrfBlockedError);
 	});
 });

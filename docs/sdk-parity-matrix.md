@@ -8,11 +8,11 @@
        • Vector replay  — the corpora sdk/parity/corpora.json lists (enforced by
                           gate-corpus-contract.sh)
      Regenerate:  python3 scripts/gen-parity-matrix.py
-     Drift-gated in scripts/ci-local.sh. Narrative/rationale: docs/design-history.md. -->
+     Drift-gated by make proto. Narrative/rationale: docs/design-history.md. -->
 
-Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
+Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 203 symbols at cross-language parity · 29 documented divergences · 266 Go-idiomatic exclusions · 55 conformance corpora, each tri-replayed.
+**At a glance:** 197 symbols at cross-language parity · 28 documented divergences · 252 Go-idiomatic exclusions · 55 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -56,6 +56,7 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `DirectoryDocument` | `directory_document` | `directoryDocument` |
 | `DirectoryResponseSignature` | `DirectoryResponseSignature` | `DirectoryResponseSignature` |
 | `DirectoryResponseTag` | `DirectoryResponseTag` | `DirectoryResponseTag` |
+| `DirectoryResponseWindow` | `DirectoryResponseWindow` | `DirectoryResponseWindow` |
 | `DiscoveryHint` | `DiscoveryHint` | `DiscoveryHint` |
 | `DisputeFailureDetail` | `dispute_failure_detail` | `disputeFailureDetail` |
 | `DomainVerificationFailureDetail` | `domain_verification_failure_detail` | `domainVerificationFailureDetail` |
@@ -97,6 +98,7 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `ParseDiscoveryHint` | `parse_discovery_hint` | `parseDiscoveryHint` |
 | `ParseMoney` | `parse_money` | `parseMoney` |
 | `PoPAcceptSignature` | `POP_ACCEPT_SIGNATURE` | `POP_ACCEPT_SIGNATURE` |
+| `PoPOptions` | `PoPOptions` | `SignInboundOptions` |
 | `ProtocolVersion` | `ProtocolVersion` | `ProtocolVersion` |
 | `Reason` | `reason` | `reason` |
 | `ReconcileDiscoveryHint` | `reconcile_discovery_hint` | `reconcileDiscoveryHint` |
@@ -113,7 +115,7 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `RulePricingUnitRegistered` | `RULE_PRICING_UNIT_REGISTERED` | `RULE_PRICING_UNIT_REGISTERED` |
 | `RuleQuotaMetricRegistered` | `RULE_QUOTA_METRIC_REGISTERED` | `RULE_QUOTA_METRIC_REGISTERED` |
 | `RuleRestrictionCanonicalDisjoint` | `RULE_RESTRICTION_CANONICAL_DISJOINT` | `RULE_RESTRICTION_CANONICAL_DISJOINT` |
-| `RuleRestrictionTokenRegistered` | `RULE_RESTRICTION_TOKEN_REGISTERED` | `RULE_RESTRICTION_TOKEN_REGISTERED` |
+| `RuleRestrictionTokenRegistered` | `RULE_RESTRICTION_TOKENS_REGISTERED` | `RULE_RESTRICTION_TOKEN_REGISTERED` |
 | `RuleViolation` | `RuleViolation` | `RuleViolation` |
 | `RuleWarning` | `RuleWarning` | `RuleWarning` |
 | `SchemaVerdict` | `SchemaVerdict` | `SchemaVerdict` |
@@ -124,6 +126,7 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `SignDirectoryResponse` | `sign_directory_response` | `signDirectoryResponse` |
 | `SignOffer` | `sign_offer_jcs` | `signOffer` |
 | `SignOfferAcceptance` | `sign_offer_acceptance_jcs` | `signOfferAcceptance` |
+| `SignOptions` | `SignOptions` | `SignRequestOptions` |
 | `SignRequest` | `sign_request` | `signRequest` |
 | `SignRequestAcceptance` | `sign_request_acceptance_jcs` | `signRequestAcceptance` |
 | `SignURLEd25519` | `sign_ed25519_signed_url` | `signEd25519SignedUrl` |
@@ -179,8 +182,6 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `ManifestMediaType` | `MANIFEST_MEDIA_TYPE` | `MANIFEST_MEDIA_TYPE` |
 | `NewGuardedClient` | `guarded_client` | `createGuardedFetch` |
 | `NewGuardedClientWithRootCAs` | `guarded_client` | `createGuardedFetch` |
-| `NewWBADirectoryFetcher` | `create_wba_offer_directory_fetch` | `createWBAOfferDirectoryFetch` |
-| `OfferDirectoryFetcher` | `DirectoryFetch` | `OfferDirectoryFetch` |
 | `ReadLicenseDocument` | `read_license_document` | `readLicenseDocument` |
 | `ReadManifest` | `read_manifest` | `readManifest` |
 | `ReadRevocationList` | `read_revocation_list` | `readRevocationList` |
@@ -191,6 +192,7 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `WBADirectoryPath` | `WBA_DIRECTORY_PATH` | `WBA_DIRECTORY_PATH` |
 | `WBADirectoryURL` | `wba_directory_url` | `wbaDirectoryURL` |
 | `WBAKeyResolver` | `WBAKeyResolver` | `WBAKeyResolver` |
+| `WBAKeyResolverOptions` | `WBAKeyResolverOptions` | `WBAKeyResolverOptions` |
 | `WellKnownEndpointResolver` | `WellKnownEndpointResolver` | `WellKnownEndpointResolver` |
 | `WellKnownKeyResolver` | `WellKnownKeyResolver` | `WellKnownKeyResolver` |
 | `WellKnownRequirementsReader` | `WellKnownRequirementsReader` | `WellKnownRequirementsReader` |
@@ -201,7 +203,6 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 |---|---|---|
 | `ClockWindow` | `clock_window` | `clockWindow` |
 | `DiscoveryResult` | `DiscoveryResult` | `DiscoveryResult` |
-| `Mode` | `Mode` | `Mode` |
 | `MonotonicWindow` | `monotonic_window` | `monotonicWindow` |
 | `NewSigningTransport` | `SigningTransport` | `createSigningTransport` |
 | `OfferGroupResult` | `OfferGroupResult` | `OfferGroupResult` |
@@ -220,7 +221,6 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | Go | python | ts |
 |---|---|---|
 | `AdminClient` | `AdminClient` | `AdminClient` |
-| `BeforeSign` | `BeforeSign` | `BeforeSign` |
 | `BrokerClient` | `BrokerClient` | `BrokerClient` |
 | `CallError` | `CallError` | `ForaCallError` |
 | `CallErrorKind` | `CallErrorKind` | `CallErrorKind` |
@@ -231,8 +231,6 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `EndpointResolver` | `EndpointResolver` | `EndpointResolver` |
 | `ErrorDetailFrom` | `error_detail_from` | `errorDetailFrom` |
 | `RegistrationRequirementsReader` | `RegistrationRequirementsReader` | `RegistrationRequirementsReader` |
-| `Validation` | `Validation` | `Validation` |
-| `WithRawBody` | `RawBody` | `RawBody` |
 
 ### connectserver — server-verify handler binding
 
@@ -248,15 +246,6 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `Music` | `Music` | `Music` |
 | `ProfileID` | `PROFILE_ID` | `ProfileID` |
 | `Publisher` | `Publisher` | `Publisher` |
-
-### helperstest — test support: acceptance signers that admit an empty requester
-
-| Go | python | ts |
-|---|---|---|
-| `CanonicalAcceptanceBytesAnyRequester` | `jcs_acceptance_payload_any_requester` | `acceptancePayloadAnyRequester` |
-| `CanonicalRequestAcceptanceBytesAnyRequester` | `jcs_request_acceptance_payload_any_requester` | `requestAcceptancePayloadAnyRequester` |
-| `SignOfferAcceptanceAnyRequester` | `sign_offer_acceptance_any_requester` | `signOfferAcceptanceAnyRequester` |
-| `SignRequestAcceptanceAnyRequester` | `sign_request_acceptance_any_requester` | `signRequestAcceptanceAnyRequester` |
 
 ## Documented divergences & DECISIONs
 
@@ -298,7 +287,6 @@ Deliberate, reason-backed asymmetries. The allowlist is **shrink-only** — a ne
 | `resolvers.NewWellKnownEndpointResolver` | — | `createWellKnownEndpointResolver` | Go NewWellKnownEndpointResolver factory folds into the Python class constructor (WellKnownEndpointResolver(...)); idiomatic Python exposes the class, not a separate factory symbol. TS keeps the createWellKnownEndpointResolver factory. |
 | `resolvers.NewWellKnownKeyResolver` | — | `createWellKnownKeyResolver` | Go NewWellKnownKeyResolver factory folds into the Python class constructor (WellKnownKeyResolver(...)); idiomatic Python exposes the class, not a separate factory symbol. TS keeps the createWellKnownKeyResolver factory. |
 | `resolvers.NewWellKnownRequirementsReader` | — | `createWellKnownRequirementsReader` | Go NewWellKnownRequirementsReader factory folds into the Python class constructor (WellKnownRequirementsReader(...)); idiomatic Python exposes the class, not a separate factory symbol. TS keeps the createWellKnownRequirementsReader factory. |
-| `resolvers.WBAKeyResolverOptions` | — | `WBAKeyResolverOptions` | Go options struct / TS options object folds into Python constructor keyword arguments (WBAKeyResolver(...)); idiomatic Python has no separate options type. Its RootCAs has no keyword: the constructor is at its argument limit, so Python passes http=guarded_client(verify=...). |
 | `resolvers.WellKnownOptions` | — | `WellKnownOptions` | Go options struct (shared by the well-known key/endpoint resolvers) / TS options object folds into Python constructor keyword arguments (WellKnownKeyResolver(...) / WellKnownEndpointResolver(...)); idiomatic Python has no separate options type. |
 
 ### Go-idiomatic symbols with no cross-language face (by design)
@@ -318,11 +306,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `connect.ClientOption` | Go functional-option type for the client; py/ts pass options objects (TS ClientOptions / CallOptions, Python ClientConfig and keyword arguments). |
 | `connect.ExecuteOption` | Go type alias kept for continuity with the original execute-only option name; py/ts have one per-call options shape and no alias to mirror. |
 | `connect.NewValidateInterceptor` | Go protovalidate interceptor. The two JSON clients DO check an outbound request, against its generated model rather than through an interceptor — a field-level check, not protovalidate's cross-field CEL — so what has no counterpart is the interceptor, not the validation (see connect.Validation). |
-| `connect.ValidationOff` | Member of the mapped connect.Validation enum. Python and TypeScript spell it as a literal ("off" / "strict") rather than a named export. The defaults differ deliberately and that divergence is recorded in docs/design-history.md, not here. |
-| `connect.ValidationStrict` | Member of the mapped connect.Validation enum. Python and TypeScript spell it as a literal ("off" / "strict") rather than a named export. The defaults differ deliberately and that divergence is recorded in docs/design-history.md, not here. |
 | `connect.WithAgentKey` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
-| `connect.WithBeforeSign` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
-| `connect.WithClientOptions` | Go escape hatch for raw connectrpc.ClientOption values, mirroring connectserver.WithHandlerOptions; py/ts have no Connect option type to pass through. |
 | `connect.WithContentTimeout` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithEndpointResolver` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithGuardedBaseTransport` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
@@ -342,8 +326,6 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `connect.WithSignatureAgent` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithSigner` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithStrictDecoding` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
-| `connect.WithValidation` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
-| `connect.WithVerification` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connectserver.AsConnectError` | Go-only Connect error mapping; TS/Python emit reject-reason tokens only (matrix SERVER-role reject-mapping row). |
 | `connectserver.AttachDetail` | Go-only Connect ErrorDetail attach; TS/Python emit reject-reason tokens only (matrix SERVER-role reject-mapping row). |
 | `connectserver.AttachErrorDetail` | Go-only Connect ErrorDetail attach; TS/Python emit reject-reason tokens only (matrix SERVER-role reject-mapping row). |
@@ -358,9 +340,9 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `connectserver.ReasonReplay` | Member of the mapped connectserver.RejectReason enum. Python spells it RejectReason.<NAME> and TypeScript as a literal-union member; neither is a top-level export. |
 | `connectserver.ReasonSignature` | Member of the mapped connectserver.RejectReason enum. Python spells it RejectReason.<NAME> and TypeScript as a literal-union member; neither is a top-level export. |
 | `connectserver.RejectCode` | Go-only reject-to-connect.Code mapping; TS/Python emit reject-reason tokens only (matrix SERVER-role reject-mapping row). |
+| `connectserver.RequestKeyResolver` | Go functional-option type: the Go server face chooses a request's key source through an option; py/ts pass the key resolver to the verify call, so the application already chooses it per request. |
 | `connectserver.ServerOption` | Part of the Go-only Connect handler binding; see the connectserver-handler DECISION in docs/sdk-parity-matrix.md. |
 | `connectserver.WithEmitUnpopulated` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
-| `connectserver.WithHandlerOptions` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connectserver.WithInterceptors` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connectserver.WithKeyResolver` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connectserver.WithMaxRequestBytes` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
@@ -368,21 +350,16 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `connectserver.WithMaxSignatures` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connectserver.WithOnReject` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connectserver.WithReplayStore` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
-| `connectserver.WithReplayTTL` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connectserver.WithRequestIDFunc` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
-| `connectserver.WithValidation` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
-| `connectserver.WithVerifyGate` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
-| `connectserver.WithoutReplayStore` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
+| `connectserver.WithRequestKeyResolver` | Go functional-option builder; py/ts pass options via kwargs/options objects, and their verify calls take the key resolver per request. |
 | `connectserver.WriteReject` | Go-only Connect-over-HTTP reject responder; TS/Python emit reject-reason tokens and write no response of their own (matrix SERVER-role reject-mapping row). |
 | `core.DefaultRequestID` | Go default request-id minter; py/ts mint request-ids inline. |
 | `core.ErrOfferExpired` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
-| `core.Off` | Member of the mapped core.Mode enum. Python spells it Mode.STRICT / Mode.OFF and TypeScript as the literal "strict" / "off". |
 | `core.RequestIDFunc` | Go request-id function type; py/ts pass a callable inline. |
 | `core.RequestIDMiddleware` | Go-only request-id middleware (matrix SERVER-role request-id row: TS/Py absent). |
 | `core.SigningOption` | Go functional-option type for the signing transport; py/ts pass options objects. |
-| `core.Strict` | Member of the mapped core.Mode enum. Python spells it Mode.STRICT / Mode.OFF and TypeScript as the literal "strict" / "off". |
 | `core.WithAppendSigner` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
-| `core.WithClock` | Go functional-option builder for the clock the default window reads. Python passes the same clock as SigningTransport(now=...); the TypeScript default window reads Date.now and takes no clock option. |
+| `core.WithClock` | Go functional-option builder for the clock the default window reads. Python passes the same clock as SigningTransportOptions(now=...); the TypeScript default window reads Date.now and takes no clock option. |
 | `core.WithCoverPrevious` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `core.WithSignPredicate` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `core.WithSignatureAgent` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
@@ -403,6 +380,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.CheckStrictMessage` | Go check of an already-decoded proto.Message, which is how the Go client holds a binary answer and every ErrorDetail; py/ts hold only proto-JSON, so check_strict/checkStrict over the decoded JSON is the whole of their check and there is no message object to pass. |
 | `helpers.ComponentParam` | Go value type for an RFC 9421 covered-component parameter; TypeScript exports a type of that name, and Python models components inline. |
 | `helpers.CoveredComponent` | Go value type for an RFC 9421 covered component; TypeScript exports a type of that name, and Python models components inline. |
+| `helpers.DefaultMaxSignatures` | The hop budget a verifier applies when none is given, 8. Python and TypeScript apply the same value inside their verifiers and do not export it; the multisig-chain corpus pins it. |
 | `helpers.DelegationAdvisoryShadowsClaim` | Member of the DelegationFailure token set of the Go-only delegation verifier (see the delegation verifier DECISION); delegation-chains.json pins the tokens. |
 | `helpers.DelegationAudienceMismatch` | Member of the DelegationFailure token set of the Go-only delegation verifier (see the delegation verifier DECISION); delegation-chains.json pins the tokens. |
 | `helpers.DelegationAudienceWidened` | Member of the DelegationFailure token set of the Go-only delegation verifier (see the delegation verifier DECISION); delegation-chains.json pins the tokens. |
@@ -480,11 +458,10 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.HintNoExchange` | Member of the mapped helpers.HintAgreement vocabulary. Python and TypeScript spell it as a literal rather than a named export, and the shared discovery-hint corpus pins the token every language must answer. |
 | `helpers.HintUnlisted` | Member of the mapped helpers.HintAgreement vocabulary. Python and TypeScript spell it as a literal rather than a named export, and the shared discovery-hint corpus pins the token every language must answer. |
 | `helpers.HintValid` | Member of the mapped helpers.HintState vocabulary. Python and TypeScript spell it as a literal rather than a named export, and the shared discovery-hint corpus pins the token every language must answer. |
+| `helpers.MaxAcceptedSignatureLifetime` | The 24-hour ceiling a verifier holds on a signature's lifetime. Python and TypeScript apply the same value inside their verifiers and do not export it; the verify-request-neg, multisig-chain and pop corpora pin it. |
 | `helpers.MissingComponentError` | Go typed error behind errors.Is(ErrMissingRequiredComponent); py/ts report the refusal as a reason token and carry the Accept-Signature value on the verdict. |
-| `helpers.NewContext` | Go context.Context accessor; py/ts thread verified-request state explicitly. |
 | `helpers.NewEd25519Signer` | Go Ed25519 Signer constructor; py/ts inject a sign function rather than constructing a named signer. |
 | `helpers.NewEd25519SignerFromSeed` | Go Ed25519 Signer-from-seed constructor; py/ts inject a sign function rather than constructing a named signer. |
-| `helpers.NewMultisigContext` | Go context.Context accessor; py/ts thread multisig state explicitly. |
 | `helpers.PoPBadAgentKey` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPBadCoveredComponents` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPBadSignatureAgent` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
@@ -494,12 +471,12 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.PoPFailure` | Go string type for the shared delivery-proof refusal tokens; py returns the token as a str on PopResult.reason and TS types it as the PopFailure literal union, so the tokens, pinned by pop-vectors.json, carry the parity claim. |
 | `helpers.PoPFutureCreated` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPKeyIDMismatch` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
+| `helpers.PoPLifetime` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPMalformedSignature` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPMissingAgentKey` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPMissingCreated` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPMissingExpires` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPMissingSignature` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
-| `helpers.PoPOptions` | Go options struct for the delivery-proof signer; Python takes the same values as keyword arguments and TS as an options object. |
 | `helpers.PoPSignatureInvalid` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPThumbprintMismatch` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPUnsupportedAlg` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
@@ -530,7 +507,6 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.SchemaWrongDialect` | Member of the mapped helpers.SchemaVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
 | `helpers.SharedValidator` | Go protovalidate validator singleton; TS/Python ship no protovalidate face. |
 | `helpers.SignOfferAcceptanceWith` | Go Signer-custody variant of SignOfferAcceptance so the SDK never holds the key; py/ts pass key material directly to their single acceptance signer. |
-| `helpers.SignOptions` | Go options struct for SignRequest; py/ts pass options via kwargs/options objects. |
 | `helpers.SignRequestAcceptanceWith` | Go Signer-custody variant of SignRequestAcceptance; Python custody is a SigningTransport method and TypeScript passes its CryptoKey directly. |
 | `helpers.SignatureAgentFromContext` | Go context.Context accessor; py/ts thread signature-agent state explicitly. |
 | `helpers.SignedURL` | Go signed-URL result value type; py/ts return language-native result objects. |
@@ -566,13 +542,11 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `resolvers.FetchUnknown` | Member of the resolvers.FetchFailure enum, which is itself a documented Go-only divergence — the ports fold the same classes into CallErrorKind. The shared content-fetch corpus pins the class every language must answer. |
 | `resolvers.FetchUnreachable` | Member of the resolvers.FetchFailure enum, which is itself a documented Go-only divergence — the ports fold the same classes into CallErrorKind. The shared content-fetch corpus pins the class every language must answer. |
 | `resolvers.NewContentFetcher` | Go constructor for the content-download leg; py/ts fold construction into their client, so there is no fetcher to build separately. |
-| `resolvers.NewGuardedClientFromEnv` | Deprecated Go alias of the mapped resolvers.NewGuardedClient, kept through 1.x and removed in 2.0. It reads nothing from the environment; py/ts carry their own deprecated alias or none. |
 | `resolvers.NewGuardedTransport` | Go constructor composing the SSRF dial guard and the https-only scheme check in one transport over a caller's base transport; py/ts keep the dial guard separate (ssrf_guard / ssrfGuard, the counterparts of SSRFGuard) and add the scheme check in their guarded client. |
 | `resolvers.NewGuardedTransportWithRootCAs` | NewGuardedTransport with a root pool: it composes the SSRF dial guard, the https-only scheme check and the pool in one transport; py/ts keep the dial guard separate (ssrf_guard / ssrfGuard, the counterparts of SSRFGuard only), take the roots through verify= / ca, and add the scheme check in their guarded client. |
 | `resolvers.ProofSigner` | Go interface seam that keeps key custody out of the dialing tier; py/ts inject a signing callable instead of a named interface. |
-| `resolvers.ReadOptions` | Go options struct for the document readers; Python takes the same values as keyword arguments (http=, scheme=, now=, verify=) and TS as an options object (ReadDocumentOptions). |
+| `resolvers.ReadOptions` | Go options struct for the document readers; Python takes the same values as keyword arguments (http=, now=, verify=) and TS as an options object (ReadDocumentOptions). |
 | `resolvers.SSRFCheckRedirect` | Go redirect-policy hook; py/ts apply the same checks inside the clients they build (Python's guarded_client, guarded_async_client and the well-known key resolver's client; TypeScript's createGuardedFetch and the document reads) and expose none as a separate hook. |
-| `resolvers.WBADirectoryFetcherOptions` | Go options struct for NewWBADirectoryFetcher's optional trailing argument; Python takes the same values as keyword arguments (now=, verify=) and TS as a member of WBAOfferDirectoryFetchOptions. |
 
 ## Cross-language conformance-vector replay
 
@@ -620,13 +594,13 @@ Go renders each corpus the registry `sdk/parity/corpora.json` lists, except the 
 | `sdk/go/helpers/testdata/wire-null-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/active-ed25519-key-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/content-fetch-vectors.json` | ✅ | ✅ | ✅ |
-| `sdk/go/resolvers/testdata/deprecated-option-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/document-check-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/document-fetch-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/endpoint-vet-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/license-digest-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/offer-key-clamp-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/resolver-default-vectors.json` | ✅ | ✅ | ✅ |
+| `sdk/go/resolvers/testdata/revocation-evaluation-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/revocation-membership-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/ssrf-address-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/ssrf-hostset-vectors.json` | ✅ | ✅ | ✅ |

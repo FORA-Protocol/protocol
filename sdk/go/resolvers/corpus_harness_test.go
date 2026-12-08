@@ -2,18 +2,18 @@ package resolvers
 
 // The corpus harness of this package: the refused rows of the shared address corpus, the
 // URL of a reserved address, and a guarded GET that must be refused, sent as every test
-// of this package sends a GET (GetStatusForTest). The internal emitters call them here, and the
-// external replays through export_test.go, so both test packages send exactly the same
+// of this package sends a GET (harness.Status). The internal emitters call them here, and
+// the external replays through export_test.go, so both test packages send exactly the same
 // thing. A row's outcome is written and read with vectorio's Outcome
 // and Accepted, and every emitter ends in vectorio.Require.
 
 import (
-	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -26,13 +26,11 @@ func reservedURL(addr, port string) string {
 	return "https://" + addr + ":" + port + "/"
 }
 
-// guardedGet sends GET url through client, bounded to two seconds, and returns the error
-// it fails with; a GET that is answered fails the test.
-func guardedGet(t *testing.T, client *http.Client, url string) error {
+// guardedGet sends GET url through client and returns the error it fails with; a GET that
+// is answered fails the test.
+func guardedGet(t *testing.T, client harness.Doer, url string) error {
 	t.Helper()
-	bounded := *client
-	bounded.Timeout = 2 * time.Second
-	status, err := GetStatusForTest(t, &bounded, url)
+	status, err := harness.Status(t, client, url)
 	if err == nil {
 		t.Fatalf("GET %s was answered %d; the guard must refuse it", url, status)
 	}
@@ -64,4 +62,18 @@ func reservedRows(t *testing.T) []reservedRow {
 		t.Fatal("the address corpus has no reserved row; the replay would assert nothing")
 	}
 	return out
+}
+
+// RefusalBeforeDial is the reason token of a refusal that stopped a request before it was
+// dialled, "" for a call that dialled, whatever it then failed with. The verdict a document
+// read reaches on what the peer answered (not found, unavailable, the wrong media type, a
+// digest that does not match) carries a token too, but only after a dial.
+func RefusalBeforeDial(err error) string {
+	switch reason := helpers.RefusalReason(err); reason {
+	case "document_not_found", "document_unavailable", "media_type_refused", "digest_mismatch",
+		"endpoint_refused", "unsupported_manifest_version", "strict_violation":
+		return ""
+	default:
+		return reason
+	}
 }

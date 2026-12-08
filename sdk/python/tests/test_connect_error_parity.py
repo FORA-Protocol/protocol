@@ -20,7 +20,7 @@ Every captured vector came from a real connect-go handler, so the reader is asse
 against what the wire does rather than against a description of it. Each row is also
 decoded through the client, which must report the row's Connect code on
 ``CallError.code``, and decoded again with strict decoding on, which must refuse exactly
-the rows marked ``strict_malformed`` and read every other row as the lenient client does.
+the rows marked ``malformed_when_strict`` and read every other row as the lenient client does.
 """
 
 from __future__ import annotations
@@ -29,12 +29,11 @@ import json
 from typing import Any
 
 import pytest
-from harness.client import call_fails
-from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.corpus import GO_CONNECT_TESTDATA, load_json, outcome_of
 from harness.replay import assert_recorded_reason
 from wire.models import ResourceResponse
 
-from fora_sdk.client._call import decode
+from fora_sdk.client._answer import decode
 from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.errordetail import error_detail_from, reason
 from fora_sdk.wire import to_wire
@@ -70,15 +69,16 @@ def test_reader_extracts_go_projection_from_the_envelope(vector: dict[str, Any])
     # transport's synthesized text is not that — connect-go writes a status line where
     # this client writes nothing — so filling the field from the envelope would make its
     # value a property of the language rather than of the answer.
-    caught = call_fails(
-        lambda: decode(
-            "discover", vector["http_status"], json.dumps(vector["envelope"]), ResourceResponse
-        )
-    )
+    with pytest.raises(CallError) as refusal:
+        decode("discover", vector["http_status"], json.dumps(vector["envelope"]), ResourceResponse)
+    caught = refusal.value
     assert (caught.peer_message or "") == vector["peer_message"], vector["name"]
     # The Connect code the server classified the failure as, on its own field: the class a
     # caller branches on when it needs more than refused-or-unreachable.
     assert caught.code == vector["code"], vector["name"]
+    # The token the client reports for the refusal: the peer's own reason, or the Connect
+    # code the envelope names.
+    assert outcome_of(False, caught.reason_of()) == vector["outcome"], vector["name"]
     _assert_strict_read(vector, caught)
 
     if not expect["has_detail"]:
@@ -108,20 +108,19 @@ def test_reader_extracts_go_projection_from_the_envelope(vector: dict[str, Any])
 
 def _assert_strict_read(vector: dict[str, Any], lenient: CallError) -> None:
     """The row through a strict decode: refused as MALFORMED with the code kept and no
-    detail when the corpus marks it ``strict_malformed``, otherwise the lenient read."""
-    caught = call_fails(
-        lambda: decode(
+    detail when the corpus marks it ``malformed_when_strict``, otherwise the lenient read."""
+    with pytest.raises(CallError) as refusal:
+        decode(
             "discover",
             vector["http_status"],
             json.dumps(vector["envelope"]),
             ResourceResponse,
             strict=True,
         )
-    )
-    strict = caught
+    strict = refusal.value
     assert strict.code == vector["code"], vector["name"]
     assert strict.status == vector["http_status"], vector["name"]
-    if vector["strict_malformed"]:
+    if vector["malformed_when_strict"]:
         assert strict.kind is CallErrorKind.MALFORMED, (vector["name"], str(strict))
         assert strict.detail is None, vector["name"]
         assert strict.peer_message == "", vector["name"]

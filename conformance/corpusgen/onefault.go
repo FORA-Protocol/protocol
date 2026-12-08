@@ -71,26 +71,20 @@ func fieldBase(
 }
 
 // lengthEdges emits the too_short and too_long mutants of a string with rules r, each
-// label carrying prefix; set writes the value into the message (the field itself, or
-// one more list item).
-func lengthEdges(r *validate.StringRules, prefix string, set func(m protoreflect.Message, s string)) []edge {
+// label carrying prefix; act is the action that writes one value into the message (the
+// field itself, or one more list item).
+func lengthEdges(r *validate.StringRules, prefix string, act func(s string) func(protoreflect.Message)) []edge {
 	var es []edge
 	if n := r.GetMinLen(); n > 0 {
-		s := strings.Repeat("a", int(n)-1)
-		if s, ok := onlyLengthFault(s, r.GetPattern()); ok {
-			es = append(es, edge{
-				label: prefix + "too_short", want: "string.min_len",
-				apply: func(m protoreflect.Message) { set(m, s) },
-			})
+		short := strings.Repeat("a", ruleLength(n)-1)
+		if s, ok := onlyLengthFault(short, r.GetPattern()); ok {
+			es = append(es, edge{label: prefix + "too_short", want: "string.min_len", apply: act(s)})
 		}
 	}
 	if n := r.GetMaxLen(); n > 0 {
-		s := strings.Repeat("a", int(n)+1)
-		if s, ok := onlyLengthFault(s, r.GetPattern()); ok {
-			es = append(es, edge{
-				label: prefix + "too_long", want: "string.max_len",
-				apply: func(m protoreflect.Message) { set(m, s) },
-			})
+		long := strings.Repeat("a", ruleLength(n)+1)
+		if s, ok := onlyLengthFault(long, r.GetPattern()); ok {
+			es = append(es, edge{label: prefix + "too_long", want: "string.max_len", apply: act(s)})
 		}
 	}
 	return es
@@ -137,7 +131,7 @@ func onlyLengthFault(s, pattern string) (string, bool) {
 // is the first one with its index appended, so the mutant trips max_items without
 // also tripping repeated.unique. The contract's only unique list holds strings.
 func tooManyEdge(fd protoreflect.FieldDescriptor, r *validate.RepeatedRules, good protoreflect.Value) edge {
-	n := int(r.GetMaxItems()) + 1
+	n := ruleLength(r.GetMaxItems()) + 1
 	return edge{label: "too_many", want: "repeated.max_items", apply: func(m protoreflect.Message) {
 		l := m.Mutable(fd).List()
 		pad := good

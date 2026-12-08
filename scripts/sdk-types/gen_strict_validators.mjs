@@ -27,42 +27,60 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-const require = createRequire(path.join(process.cwd(), "package.json"));
-const Ajv2020 = require("ajv/dist/2020").default;
-const standaloneCode = require("ajv/dist/standalone").default;
-const ajvVersion = require("ajv/package.json").version;
+const requireFromCwd = createRequire(path.join(process.cwd(), "package.json"));
+const Ajv2020 = requireFromCwd("ajv/dist/2020").default;
+const standaloneCode = requireFromCwd("ajv/dist/standalone").default;
+const ajvVersion = requireFromCwd("ajv/package.json").version;
 
-// The messages the SDK checks by name: what a client verb decodes, the ErrorDetail an
-// error answer carries, and the four documents the readers fetch. This list is the one
-// copy; sdk/ts/src/strict.ts reads it through the generated index.
+// The messages the SDK checks by name: what a client verb sends and decodes, the ErrorDetail
+// an error answer carries, and the four documents the readers fetch. A request is checked
+// for its cross-field rules, which no per-field schema expresses (the client walks its strict
+// schema to find every nested message that carries any). This list is the one copy;
+// sdk/ts/src/strict.ts reads it through the generated index.
 const MESSAGES = [
+	"fora.admin.v1.SetReportingPolicyRequest",
 	"fora.admin.v1.SetReportingPolicyResponse",
+	"fora.admin.v1.SetTenantFeeRateRequest",
 	"fora.admin.v1.SetTenantFeeRateResponse",
 	"fora.v1.BrokerTransactionResponse",
+	"fora.v1.DiscoveryRequest",
 	"fora.v1.DiscoveryResponse",
+	"fora.v1.DisputeRequest",
 	"fora.v1.DisputeResponse",
 	"fora.v1.DomainVerificationChallenge",
+	"fora.v1.DomainVerificationConfirmation",
+	"fora.v1.DomainVerificationRequest",
 	"fora.v1.DomainVerificationResult",
 	"fora.v1.ErrorDetail",
+	"fora.v1.GetAccountStatusRequest",
 	"fora.v1.GetAccountStatusResponse",
 	"fora.v1.KeyRevocationList",
 	"fora.v1.License",
+	"fora.v1.PushResourcesRequest",
 	"fora.v1.PushResourcesResponse",
+	"fora.v1.RefreshCatalogRequest",
 	"fora.v1.RefreshCatalogResponse",
+	"fora.v1.RegisterRequest",
 	"fora.v1.RegisterResponse",
+	"fora.v1.RemoveResourcesRequest",
 	"fora.v1.RemoveResourcesResponse",
+	"fora.v1.ResourceQuery",
 	"fora.v1.ResourceResponse",
+	"fora.v1.TransactionRequest",
 	"fora.v1.TransactionResponse",
+	"fora.v1.UsageReport",
 	"fora.v1.UsageReportResponse",
 	"fora.v1.WBAFile",
 	"fora.v1.WellKnownManifest",
 ];
 
-const [, , schemaDir, outDir] = process.argv;
-if (!schemaDir || !outDir) {
+const [, , schemaArg, outArg] = process.argv;
+if (!schemaArg || !outArg) {
 	console.error("usage: node gen_strict_validators.mjs <gen/jsonschema dir> <out dir>");
 	process.exit(2);
 }
+const schemaDir = schemaArg;
+const outDir = outArg;
 
 const ANNOTATIONS = new Set(["description", "title", "$comment", "examples"]);
 // Keywords whose value maps a name to a schema: the names are data, the values schemas.
@@ -84,8 +102,13 @@ const SCHEMA_LIST = new Set(["anyOf", "allOf", "oneOf", "prefixItems"]);
 
 // withoutAnnotations returns `node` with the annotation keywords removed from every
 // schema in it. A property NAMED "description" is data and is kept.
+/**
+ * @param {unknown} node
+ * @returns {unknown}
+ */
 function withoutAnnotations(node) {
 	if (node === null || typeof node !== "object" || Array.isArray(node)) return node;
+	/** @type {Record<string, unknown>} */
 	const out = {};
 	for (const [k, v] of Object.entries(node)) {
 		if (ANNOTATIONS.has(k)) continue;
@@ -199,14 +222,14 @@ function indexModule() {
 		"",
 		'import type { StrictMessage } from "./types.ts";',
 	];
-	MESSAGES.forEach((m, i) => lines.push(`import { strict as m${i} } from "./${m}.ts";`));
+	for (const [i, m] of MESSAGES.entries()) lines.push(`import { strict as m${i} } from "./${m}.ts";`);
 	lines.push(
 		"",
 		"/** The precompiled strict check of every message the SDK checks by name. Importing this",
 		" * module carries all of them; a program that checks one message imports its module. */",
 		"export const STRICT_MESSAGES: Readonly<Record<string, StrictMessage>> = {",
 	);
-	MESSAGES.forEach((m, i) => lines.push(`\t"${m}": m${i},`));
+	for (const [i, m] of MESSAGES.entries()) lines.push(`\t"${m}": m${i},`);
 	lines.push("};", "");
 	return lines.join("\n");
 }

@@ -1,7 +1,11 @@
 import { algAccepted, type ParsedSignature, parseSignatureHeaders } from "../core/multisig-parse.ts";
 import { buildSignatureBase, ComponentUnavailable, requestComponentValue } from "../core/sign-request.ts";
+import { MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC, MAX_FUTURE_SKEW_SEC } from "../core/verify-signature.ts";
 import { keyed, plain, renderComponent, signatureDirectory } from "../core/wba.ts";
 import { decodeBase64Url, utf8Bytes } from "./base64url.ts";
+import { unixSeconds } from "./clock.ts";
+import { verifyEd25519 } from "./ed25519.ts";
+import { ED25519_PUBLIC_KEY_BYTES } from "./ed25519-key.ts";
 import { opaqueUrl } from "./opaque-url.ts";
 import { thumbprint } from "./thumbprint.ts";
 import { AgentKeyHeader, SignatureAgentHeader, WBATag } from "./wire.ts";
@@ -29,17 +33,14 @@ import { AgentKeyHeader, SignatureAgentHeader, WBATag } from "./wire.ts";
 // key from the directory the Signature-Agent member names, and accepts the same
 // signature.
 //
-// The Ed25519 verify primitive is INJECTABLE (input.verifyEd25519) so a runtime
-// without WebCrypto Ed25519 (Fastly Compute) can supply its own — the byte
-// contract is the signature base, not the primitive. The default primitive is
-// WebCrypto crypto.subtle. Byte-parity guard: the pop vectors are produced by the
+// The Ed25519 verify primitive is the SDK's own (ed25519.ts): crypto.subtle where the
+// runtime has Ed25519, a bundled verifier where it does not (Fastly Compute), and no
+// way for a caller to replace it. Byte-parity guard: the pop vectors are produced by the
 // sdk/go signer (helpers.SignAgentBinding), and their verdicts, refusal tokens and
 // Accept-Signature values by the sdk/go verifier (helpers.VerifyAgentBinding), which
 // verifyAgentBinding ports check for check.
 
 export const AGENT_KEY_HEADER = AgentKeyHeader.toLowerCase();
-
-const ED25519_PUBLIC_KEY_BYTES = 32;
 
 export type PopFailure =
 	| "missing_agent_key"
@@ -56,6 +57,7 @@ export type PopFailure =
 	| "pop_future_created"
 	| "pop_missing_exp"
 	| "pop_expired"
+	| "pop_lifetime"
 	| "pop_sig_invalid";
 
 export interface PopResult {
@@ -64,6 +66,10 @@ export interface PopResult {
 	/** The https origin of the agent's key directory the proof's Signature-Agent member
 	 * names, set when the proof verifies. */
 	signatureAgent?: string;
+	/** What a verifier that keeps a replay store records a verified proof under, set when
+	 * the proof verifies: its keyid, signature bytes and expires parameter (unix seconds).
+	 * verifyAgentBinding itself keeps no state. */
+	proof?: { keyid: string; signature: Uint8Array<ArrayBuffer>; expires: number };
 	/** The Accept-Signature value (RFC 9421 §5.1, WG-00 §5.3) a refusal is answered with:
 	 * POP_ACCEPT_SIGNATURE, set when the fetcher can fix the refusal by signing again as
 	 * the profile requires: no signature, a missing or wrong tag, a covered set missing a
@@ -80,19 +86,6 @@ export const POP_ACCEPT_SIGNATURE = `sig1=(${[plain("@method"), plain("@target-u
 	.map(renderComponent)
 	.join(" ")});created;expires;tag="${WBATag}"`;
 
-/**
- * Ed25519 verify primitive: (publicKey, signature, message) -> valid?. Injected
- * so non-WebCrypto runtimes can supply their own without changing the byte
- * contract. Defaults to WebCrypto. Byte params are `Uint8Array<ArrayBuffer>`
- * (never SharedArrayBuffer-backed) so the default can hand them to WebCrypto's
- * BufferSource without casts.
- */
-export type Ed25519Verify = (
-	publicKey: Uint8Array<ArrayBuffer>,
-	signature: Uint8Array<ArrayBuffer>,
-	message: Uint8Array<ArrayBuffer>,
-) => Promise<boolean>;
-
 export interface PopInput {
 	/** Full request URL exactly as the request line carried it — the value the agent
 	 * signed as `@target-uri`, used verbatim. */
@@ -104,11 +97,13 @@ export interface PopInput {
 	agentId: string;
 	/** Milliseconds since the epoch; defaults to Date.now. */
 	now?: () => number;
-	/** Optional Ed25519 verify primitive; defaults to WebCrypto crypto.subtle. */
-	verifyEd25519?: Ed25519Verify;
 }
 
-const okResult = (signatureAgent: string): PopResult => ({ ok: true, signatureAgent });
+const okResult = (signatureAgent: string, sig: ParsedSignature): PopResult => ({
+	ok: true,
+	signatureAgent,
+	proof: { keyid: sig.keyid, signature: sig.signature, expires: sig.expires ?? 0 },
+});
 const fail = (reason: PopFailure): PopResult => ({ ok: false, reason });
 const failAccept = (reason: PopFailure): PopResult => ({
 	ok: false,
@@ -157,9 +152,8 @@ export async function verifyAgentBinding(input: PopInput): Promise<PopResult> {
 
 	const base = proofBase(input, sig);
 	if (base === undefined) return failAccept("bad_covered_components");
-	const verify = input.verifyEd25519 ?? defaultVerifyEd25519;
-	const valid = await verify(presented.key, sig.signature, utf8Bytes(base));
-	return valid ? okResult(directory.value) : fail("pop_sig_invalid");
+	const valid = await verifyEd25519(presented.key, sig.signature, utf8Bytes(base));
+	return valid ? okResult(directory.value, sig) : fail("pop_sig_invalid");
 }
 
 // proofBase rebuilds the proof's signature base in its covered order, or undefined
@@ -222,24 +216,12 @@ function coversTheProfile(sig: ParsedSignature): boolean {
 	return covers("@method", true) && covers("@target-uri", true) && covers("signature-agent", false);
 }
 
-// MAX_FUTURE_SKEW_SEC: a proof's created timestamp may not lead the verifier
-// clock by more than this (mirrors the Go service-to-service verifier).
-const MAX_FUTURE_SKEW_SEC = 300;
-
 function freshnessFailure(sig: ParsedSignature, now?: () => number): PopFailure | undefined {
-	const nowSec = Math.floor((now?.() ?? Date.now()) / 1000);
+	const nowSec = unixSeconds(now);
 	if (sig.created === undefined) return "pop_missing_created";
 	if (sig.created > nowSec + MAX_FUTURE_SKEW_SEC) return "pop_future_created";
 	if (sig.expires === undefined) return "pop_missing_exp";
 	if (nowSec >= sig.expires) return "pop_expired";
+	if (sig.expires - sig.created > MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC) return "pop_lifetime";
 	return undefined;
 }
-
-const defaultVerifyEd25519: Ed25519Verify = async (pubkey, sig, message) => {
-	try {
-		const key = await crypto.subtle.importKey("raw", pubkey, { name: "Ed25519" }, false, ["verify"]);
-		return await crypto.subtle.verify("Ed25519", key, sig, message);
-	} catch {
-		return false;
-	}
-};

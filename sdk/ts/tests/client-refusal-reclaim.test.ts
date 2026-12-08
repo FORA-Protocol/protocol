@@ -34,60 +34,90 @@
 // installed. Those idle connections carry no answer, so they cannot be stranded, and
 // waiting on the sockets that did carry one is both deterministic and the property.
 //
-// The last delivery case asserts what a caller actually feels instead: with the pool
-// bounded to one connection, a single unreleased socket means nothing afterwards can dial
-// at all.
-//
-// The delivery leg dials through the SSRF guard, so its cases run against a live edge, in
-// client-refusal-reclaim.peer.test.ts. The RPC leg's case is here: its configured leg
-// dials the loopback listener as given. The shared vantage point is harness/loopback.ts.
+// The last case asserts what a caller actually feels instead: a fetch after a refusal still
+// goes through, and the sockets that carried the refusal are closed.
 
-import { describe, expect, it } from "vitest";
-
-import { createUnarySend } from "../client/send.ts";
-import type { UnaryRequest } from "../client/transport.ts";
+import { gzipSync } from "node:zlib";
+import { describe } from "vitest";
+import { Answer, incompressible } from "./harness/answers.ts";
 import { callError } from "./harness/client.ts";
-import {
-	bigBodies,
-	listenLoopback,
-	REFUSALS,
-	RELEASE_DEADLINE_MS,
-	tracking,
-	WEDGED,
-	within,
-} from "./harness/loopback.ts";
+import type { Peer, Responder } from "./harness/peers.ts";
+import { expect, type Fixtures, test } from "./harness/test.ts";
+
+/** Incompressible, and past any read buffer: see the header. */
+const BIG = incompressible(2 << 20);
+const BIG_GZIP = new Uint8Array(gzipSync(BIG));
+
+/**
+ * How long the release may take before the test calls it stranded. A released socket
+ * closes within milliseconds; a stranded one never closes, because this server never
+ * hangs up. The bound turns that hang into a failure and does not pace a passing run.
+ */
+const RELEASE_DEADLINE_MS = 5000;
+
+/** A sentinel that beats a call which never settles, so a wedge fails rather than hangs. */
+const WEDGED = Symbol("wedged");
+async function within<T>(ms: number, call: Promise<T>): Promise<T | typeof WEDGED> {
+	return await Promise.race([call, new Promise<typeof WEDGED>((done) => setTimeout(() => done(WEDGED), ms))]);
+}
+
+const REFUSALS = 6;
+
+/** Every socket that carried a request under `prefix` closes within the deadline. */
+async function expectReleased(peer: Peer, message: string, prefix = "/"): Promise<void> {
+	expect(await within(RELEASE_DEADLINE_MS, peer.released(prefix)), message).not.toBe(WEDGED);
+}
+
+const REDIRECT: Responder = () => Answer.bytes(BIG, 302, { location: "https://elsewhere.test/x" });
+const GZIPPED: Responder = () => Answer.bytes(BIG_GZIP, 200, { "content-encoding": "gzip" });
+
+/** REFUSALS delivery fetches of `peer` are each refused, and each refused answer releases
+ * its socket. */
+async function refuseOnDelivery(peer: Peer, client: Fixtures["client"], answer: Responder, message: string) {
+	peer.answer(answer);
+	for (let i = 0; i < REFUSALS; i++) {
+		await callError(client(peer, { contentTimeoutMs: 5000 }).fetch(peer.urlFor(`/a${i}`)));
+	}
+	await expectReleased(peer, message);
+	expect(peer.carriedBy()).toBe(REFUSALS);
+}
+
+/** REFUSALS RPC requests to `peer`, through the send the leg builds itself, are each refused,
+ * and each refused answer releases its socket. */
+async function refuseOnRpc(peer: Peer, client: Fixtures["client"], answer: Responder, message: string) {
+	peer.answer(answer);
+	for (let i = 0; i < REFUSALS; i++) {
+		await callError(client(peer).discover({ exchange: peer.host }));
+	}
+	await expectReleased(peer, message);
+	expect(peer.carriedBy()).toBe(REFUSALS);
+}
 
 describe("a refusal above the read", () => {
-	// The RPC leg builds its own dispatcher and takes no seam for one, so this case cannot
-	// bound the pool the way the last delivery case does. The server-side close is the whole
-	// signal.
-	it("does not strand the socket behind a refused coding on the RPC leg", async () => {
-		const [listener, sockets] = tracking(() => ({
-			status: 200,
-			headers: { "content-encoding": "gzip" },
-			body: bigBodies().bigGzip,
-		}));
-		const { url: base, stop } = await listenLoopback(listener);
-		try {
-			const send = createUnarySend({ guarded: false });
-			for (let i = 0; i < REFUSALS; i++) {
-				const req: UnaryRequest = {
-					url: `${base}/fora.v1.ExchangeService/DiscoverResources`,
-					headers: { "content-type": "application/json" },
-					body: new TextEncoder().encode("{}"),
-					signal: new AbortController().signal,
-					maxBytes: 1 << 20,
-					op: "discover",
-				};
-				await callError(send(req));
-			}
-			expect(
-				await within(RELEASE_DEADLINE_MS, sockets.released()),
-				"a refused coding never released its socket",
-			).not.toBe(WEDGED);
-			expect(sockets.served()).toBe(REFUSALS);
-		} finally {
-			await stop();
-		}
+	test("does not strand the socket behind a refused redirect", async ({ peer, client }) => {
+		await refuseOnDelivery(peer, client, REDIRECT, "a refused redirect never released its socket");
+	}, 30000);
+
+	test("does not strand the socket behind a refused content coding", async ({ peer, client }) => {
+		await refuseOnDelivery(peer, client, GZIPPED, "a refused coding never released its socket");
+	}, 30000);
+
+	// The server-side close is the whole signal.
+	test("does not strand the socket behind a refused coding on the RPC leg", async ({ peer, client }) => {
+		await refuseOnRpc(peer, client, GZIPPED, "a refused coding never released its socket");
+	}, 30000);
+
+	// What a caller actually feels: after a refusal, an ordinary fetch still goes through.
+	test("leaves the connection pool usable, so an ordinary fetch still goes through", async ({ peer, client }) => {
+		peer.answer((req) =>
+			req.path.startsWith("/ok") ? Answer.bytes("hi", 200, { "content-type": "text/plain" }) : REDIRECT(req),
+		);
+		const fetching = client(peer, { contentTimeoutMs: 5000 });
+		await callError(fetching.fetch(peer.urlFor("/refuse")));
+
+		const answer = await within(6000, fetching.fetch(peer.urlFor("/ok")));
+		expect(answer, "the refusal wedged the pool: nothing after it can dial").not.toBe(WEDGED);
+		await expectReleased(peer, "the refused redirect never released its socket", "/refuse");
+		expect(peer.carriedBy("/refuse")).toBe(1);
 	}, 30000);
 });

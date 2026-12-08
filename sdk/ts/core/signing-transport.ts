@@ -25,8 +25,10 @@
 // earlier signers' members, which stay untouched (Go helpers.AppendSignature).
 
 import { encodeBase64Url } from "../src/base64url.ts";
+import { secondsClock } from "../src/clock.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
 import { appendSignature, type PriorSignatures, type SignRequestOptions, signRequest } from "./sign-request.ts";
+import { readHeader } from "./verify-signature.ts";
 import { MAX_SIGNATURE_LIFETIME } from "./wba.ts";
 import { clockWindow, type Window } from "./window.ts";
 
@@ -37,7 +39,7 @@ import { clockWindow, type Window } from "./window.ts";
 const DEFAULT_WINDOW_TTL_SEC = MAX_SIGNATURE_LIFETIME;
 
 function defaultWindow(): Window {
-	return clockWindow(() => Date.now() / 1000, DEFAULT_WINDOW_TTL_SEC);
+	return clockWindow(secondsClock(), DEFAULT_WINDOW_TTL_SEC);
 }
 
 // Entropy per signature nonce: 64 bytes, 86 base64url characters. 64 bytes is the
@@ -52,26 +54,13 @@ export function newNonce(): string {
 	return encodeBase64Url(crypto.getRandomValues(new Uint8Array(NONCE_BYTES)));
 }
 
-// Case-insensitive header lookup over a plain header record. Incoming requests may
-// spell header names in any case; the covered values (authorization, prior
-// Signature state, Signature-Agent) must be read regardless of casing. Repeated
-// spellings are joined, as the wire reads one field per name.
-function getHeader(headers: Record<string, string>, name: string): string | undefined {
-	const lower = name.toLowerCase();
-	const values: string[] = [];
-	for (const k of Object.keys(headers)) {
-		if (k.toLowerCase() === lower) values.push(headers[k] as string);
-	}
-	return values.length === 0 ? undefined : values.join(", ").trim();
-}
-
 /**
  * mergeSigned overlays the signed headers onto the caller's, REPLACING any the caller
  * spelled in a different case rather than letting both survive.
  *
  * A plain spread would not: header names are case-insensitive on the wire, JS object keys
  * are not, so a caller's `Authorization` and a signed `authorization` become two field
- * lines. getHeader above already reads case-insensitively; this is the write side
+ * lines. readHeader reads case-insensitively; this is the write side
  * agreeing with it. See docs/design-history.md, "A covered header the peer never receives
  * is not bound".
  */
@@ -111,10 +100,6 @@ export interface SignOutboundOptions {
 	coverPrevious?: boolean;
 	// Prior signature state carried by the incoming request.
 	prior?: PriorSignatures;
-	// Nonce source, called once per signature; defaults to 64 random bytes,
-	// base64url. Replace it only for deterministic output in tests. An empty nonce
-	// is refused: without one, identical requests in one second collide.
-	nonce?: () => string;
 }
 
 /** The RFC 9421 header set (plus the untouched body) a signed request carries. */
@@ -140,10 +125,10 @@ export interface SignedOutbound {
  */
 export async function signOutbound(o: SignOutboundOptions): Promise<SignedOutbound> {
 	const [created, expires] = (o.window ?? defaultWindow())();
-	const nonce = (o.nonce ?? newNonce)();
-	if (nonce === "") {
-		throw new Error("signing transport: nonce source returned an empty nonce");
-	}
+	// A fresh nonce per signature, from the platform CSPRNG. It is not a parameter: a
+	// constant nonce would defeat replay uniqueness, so a caller that needs signed bytes it
+	// chose signs through signRequest, whose nonce is its own input.
+	const nonce = newNonce();
 	const signOpts: SignRequestOptions = {
 		method: o.method,
 		url: o.url,
@@ -247,10 +232,6 @@ export interface SigningTransportOptions {
 	 * changed the request, such as a Broker re-packaging a purchase, must not set it. */
 	coverPrevious?: boolean;
 	predicate?: (req: OutboundRequest) => boolean;
-	// Nonce source for each signature (see SignOutboundOptions.nonce). Every signed
-	// request gets a fresh nonce by default, so identical requests in the same second
-	// are not refused as replays. Resending signed bytes unchanged is still a replay.
-	nonce?: () => string;
 }
 
 // identityFor returns the signer and directory for req: the source's when one is
@@ -295,10 +276,10 @@ export function createSigningTransport<R>(send: OutboundSend<R>, opts: SigningTr
 
 		const identity = await identityFor(opts, { url, method, headers, body });
 		const prior: PriorSignatures = {
-			signatureInput: getHeader(headers, "signature-input") ?? "",
-			signature: getHeader(headers, "signature") ?? "",
-			signatureAgent: getHeader(headers, SignatureAgentHeader) ?? "",
-			contentDigest: getHeader(headers, "content-digest") ?? "",
+			signatureInput: readHeader(headers, "signature-input") ?? "",
+			signature: readHeader(headers, "signature") ?? "",
+			signatureAgent: readHeader(headers, SignatureAgentHeader) ?? "",
+			contentDigest: readHeader(headers, "content-digest") ?? "",
 		};
 
 		const signed = await signOutbound({
@@ -307,13 +288,12 @@ export function createSigningTransport<R>(send: OutboundSend<R>, opts: SigningTr
 			method,
 			url,
 			body,
-			authorization: getHeader(headers, "authorization") ?? "",
+			authorization: readHeader(headers, "authorization") ?? "",
 			signatureAgent: identity.signatureAgent,
 			window,
 			appendOnly: opts.appendOnly ?? false,
 			coverPrevious: opts.coverPrevious ?? false,
 			prior,
-			...(opts.nonce !== undefined ? { nonce: opts.nonce } : {}),
 		});
 
 		// Forward the SAME body bytes (body integrity — buffer for the digest

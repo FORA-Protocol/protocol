@@ -19,10 +19,11 @@
 // explicit :443, spaced/percent path — verifies. This guard keeps them honest:
 // if either side reintroduces WHATWG normalization, the self-signed URL stops
 // verifying and this goes red.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
-import { ed25519Identity, importSigningKey } from "./harness/keys.ts";
 import { verifySignedUrlUnder } from "./harness/requests.ts";
+import { expect, test } from "./harness/test.ts";
+import { present } from "./harness/view.ts";
 
 // TRICKY URLs — mixed-case host, explicit :443, space and percent in the PATH.
 // These are exactly the inputs a `new URL()`-normalizing canonicalizer mangles.
@@ -38,8 +39,11 @@ const EXP_UNIX = 1_700_000_300;
 
 describe("sdk/ts signed-URL canonicalization is VERBATIM (no host/port/path normalization)", () => {
 	for (const source of TRICKY_SOURCE_URLS) {
-		it(`self-signed tricky URL verifies (verbatim contract): ${source}`, async () => {
-			const { privateKey: priv, publicKey: pub } = (await ed25519Identity(SEED_HEX)).keyPair;
+		test(`self-signed tricky URL verifies (verbatim contract): ${source}`, async ({ keys }) => {
+			const {
+				keyPair: { privateKey: priv },
+				pub,
+			} = await keys.fromSeed(SEED_HEX);
 
 			const signed = await signEd25519SignedUrl(source, { kid: "ex.v1", agentId: "", expUnix: EXP_UNIX }, priv);
 
@@ -48,15 +52,13 @@ describe("sdk/ts signed-URL canonicalization is VERBATIM (no host/port/path norm
 			expect((await verifySignedUrlUnder(signed, "ex.v1", pub, NOW_UNIX * 1000)).valid).toBe(true);
 		});
 
-		it(`signed URL preserves host case + explicit port + path bytes verbatim: ${source}`, async () => {
-			const priv = await importSigningKey(SEED_HEX);
+		test(`signed URL preserves host case + explicit port + path bytes verbatim: ${source}`, async ({ keys }) => {
+			const priv = (await keys.fromSeed(SEED_HEX)).private;
 			const signed = await signEd25519SignedUrl(source, { kid: "ex.v1", agentId: "", expUnix: EXP_UNIX }, priv);
 			// The emitted URL must still carry the ORIGINAL host casing and the explicit
 			// :443 — a WHATWG round-trip would have dropped both. Split off the query we
 			// deterministically appended; the scheme+host+path prefix must be verbatim.
-			// split() always yields >=1 element, so [0] is defined (narrow for
-			// noUncheckedIndexedAccess without changing what is asserted).
-			const prefix = source.split("?")[0]!;
+			const prefix = present(source.split("?")[0], "the part before the query");
 			expect(signed.startsWith(prefix)).toBe(true);
 		});
 	}

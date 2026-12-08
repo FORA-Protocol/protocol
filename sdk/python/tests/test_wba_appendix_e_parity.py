@@ -4,13 +4,13 @@ the JSON file its Appendix F.3 points to.
 
 For every request vector the Python face must rebuild ``expected_base`` byte for byte,
 through the same parser and base builder its verifiers use. An Ed25519 vector's
-signature must verify over that base under the injected key; an RSASSA-PSS vector's alg
-must be refused, since the SDK verifies Ed25519 only. ``verify_request``, the verifier
-the symbol map pairs with Go ``helpers.VerifyRequest``, must refuse every request vector,
-with the reason the corpus pins when it pins one, read from its verdict. An empty
-``expected_verify_request_refusal`` pins none: the vector fails more than one check (the
-vectors cover @authority and at most Signature-Agent), and the protocol orders none of
-them. The signed directory response (E.2.3) is a vector of
+signature must verify over that base under the injected key, the row's ``accepted``
+outcome; an RSASSA-PSS vector's alg must be refused, its ``refused:unsupported_alg``
+outcome, since the SDK verifies Ed25519 only. ``verify_request``, the verifier the symbol
+map pairs with Go ``helpers.VerifyRequest``, must refuse every request vector, and the
+corpus pins no reason for it: every vector fails it more than one way (the vectors cover
+@authority and at most Signature-Agent), and the protocol orders none of those checks.
+The signed directory response (E.2.3) is a vector of
 directory-response-vectors.json, replayed with its base by
 test_directory_response_parity.py.
 """
@@ -20,10 +20,11 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import GO_TESTDATA, load_json, row_refusal
 from harness.origin import ed25519_verifies
 from harness.replay import vector_headers
 
+from fora_sdk import HttpRequest
 from fora_sdk._sigbase import alg_accepted, build_signature_base, parse_all_signatures
 from fora_sdk.b64 import b64url_decode_strict
 from fora_sdk.httpsig import verify_request
@@ -58,31 +59,33 @@ def test_request_vector_base_and_signature(v: dict[str, Any]) -> None:
     p = all_params[0]
     base = build_signature_base(v["method"], v["url"], headers, p)
     assert base == v["expected_base"]
-    if v["expected_signature"] == "verified":
+    assert p.alg == v["alg"]
+    if row_refusal(v) == "":
         assert alg_accepted(p)
         assert ed25519_verifies(_pubkey(v), sig_map[p.label], base.encode())
     else:
-        assert v["expected_signature"] == "unsupported_alg"
+        assert row_refusal(v) == "unsupported_alg"
         assert not alg_accepted(p)
 
 
 @pytest.mark.parametrize("v", _REQUESTS, ids=[v["name"] for v in _REQUESTS])
 def test_request_vector_is_refused_by_the_fora_request_verifier(v: dict[str, Any]) -> None:
     verdict = verify_request(
-        method=v["method"],
-        url=v["url"],
-        body=b"",
-        signature_input=v["signature_input"],
-        signature=v["signature"],
-        content_digest="",
-        authorization="",
+        HttpRequest(
+            method=v["method"],
+            url=v["url"],
+            body=b"",
+            headers={
+                "signature-input": v["signature_input"],
+                "signature": v["signature"],
+                "content-digest": "",
+                "authorization": "",
+                "signature-agent": v.get("signature_agent", ""),
+            },
+        ),
         pubkey=_pubkey(v),
         now=v["now"],
-        signature_agent=v.get("signature_agent", ""),
     )
     assert not verdict.valid
-    if v["expected_verify_request_refusal"]:
-        assert verdict.reason == v["expected_verify_request_refusal"]
-        assert verdict.missing_component == v.get("expected_missing_component")
     # A missing component is answered with Accept-Signature; an unsupported alg is not.
     assert (verdict.accept_signature is not None) == (verdict.reason == "missing_component")

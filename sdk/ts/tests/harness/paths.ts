@@ -96,3 +96,30 @@ export function scan(
 	const unused = exemptions.filter(({ pattern }) => !used.has(pattern)).map(({ pattern }) => String(pattern));
 	return { offenders, unused, files: files.length };
 }
+
+/** A source file and what a structural guard holds it to: patterns that must be absent (the
+ * defect), and patterns that must be present (the fix). A string pattern is a substring and a
+ * regular expression is tested against the source. */
+export interface SiteGuard {
+	/** Path relative to sdk/ts, for example "src/verify.ts". */
+	readonly file: string;
+	readonly forbidden: readonly (string | RegExp)[];
+	readonly required: readonly (string | RegExp)[];
+}
+
+const found = (pattern: string | RegExp, source: string): boolean =>
+	typeof pattern === "string" ? source.includes(pattern) : pattern.test(source);
+
+/** One message per violation of `guard` in `source`: a forbidden pattern it holds, called
+ * `forbidden` in the message, and a required pattern it lacks, called `required`. Pure, so a
+ * guard's own tests run it over synthetic source. */
+export function siteViolations(
+	source: string,
+	guard: SiteGuard,
+	label: { forbidden: string; required: string },
+): string[] {
+	return [
+		...guard.forbidden.filter((p) => found(p, source)).map((p) => `${guard.file}: forbidden ${label.forbidden} ${p}`),
+		...guard.required.filter((p) => !found(p, source)).map((p) => `${guard.file}: missing ${label.required} ${p}`),
+	];
+}

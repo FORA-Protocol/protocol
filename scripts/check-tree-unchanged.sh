@@ -3,7 +3,7 @@
 # Run a command, and fail when it leaves the working tree different from how it
 # found it: a file that git does not ignore changed, created or removed.
 #
-# scripts/ci-local.sh runs the Go tests through it, with -count=1 so that no result
+# The Makefile runs the tests through it, with -count=1 so that no result
 # comes from the test cache, and a test that leaves a committed file changed, a
 # corpus included, fails the build whatever it writes through. A write the test
 # undoes before it ends leaves nothing to see, and neither does a write to a file

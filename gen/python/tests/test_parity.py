@@ -12,6 +12,7 @@ Run:  PYTHONPATH=gen/python pytest gen/python/tests
 
 import json
 import pathlib
+from typing import Any
 
 import pytest
 from wire import models
@@ -20,7 +21,7 @@ CORPUS = pathlib.Path(__file__).resolve().parents[3] / "conformance" / "corpus" 
 CASES = json.loads(CORPUS.read_text())
 
 
-def _accepts(message: str, instance) -> bool:
+def _accepts(message: str, instance: Any) -> bool:
     cls = getattr(models, message)
     try:
         cls.model_validate(instance)
@@ -30,7 +31,7 @@ def _accepts(message: str, instance) -> bool:
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
-def test_pydantic_matches_go_verdict(case):
+def test_pydantic_matches_go_verdict(case: dict[str, Any]) -> None:
     assert hasattr(models, case["message"]), f"no generated model wire.models.{case['message']}"
     accepted = _accepts(case["message"], case["json"])
     assert accepted == case["valid"], (

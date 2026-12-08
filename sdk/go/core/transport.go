@@ -1,18 +1,18 @@
 package core
 
 import (
-	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/httpbody"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/nonce"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/pooled"
 )
 
 // signWindow is the freshness TTL stamped on an outbound signature's
@@ -59,21 +59,6 @@ type signingTransport struct {
 	// predicate gates which requests are signed (WithSignPredicate). The
 	// default signs every bodied request — the pre-option compat contract.
 	predicate func(*http.Request) bool
-}
-
-// nonceBytes is the entropy per signature nonce: 64 bytes, 86 base64url
-// characters. 64 bytes is the length the Web Bot Auth test vectors use, and widely
-// deployed WBA verifiers refuse a nonce of any other length.
-const nonceBytes = 64
-
-// newNonce returns a fresh random nonce, base64url without padding. Since Go
-// 1.24 crypto/rand.Read never returns an error: on entropy failure it crashes
-// the process. That is the intended fail-closed behavior: a missing or
-// predictable nonce must never be sent.
-func newNonce() string {
-	b := make([]byte, nonceBytes)
-	_, _ = rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
 }
 
 // SigningOption customizes the signing transport built by NewSigningTransport.
@@ -168,15 +153,28 @@ func WithSignPredicate(fn func(*http.Request) bool) SigningOption {
 	return func(t *signingTransport) { t.predicate = fn }
 }
 
+// defaultBase is the one transport every signing transport built with a nil base
+// shares, so those callers share a connection pool instead of each holding their own
+// idle connections. It is pooled.Transport, never read from http.DefaultTransport,
+// so a change another package makes to that global does not reach it: Proxy is nil,
+// so no proxy is honoured, and TLSClientConfig is nil, so the runtime's system pool
+// and standard verification apply. It names no dialer and imports neither net nor
+// crypto/tls: core sets no dialer, TLS or trust of its own, and net/http dials this
+// transport with its zero dialer when a request goes out. A caller that needs a dial
+// timeout, a trust pool or the SSRF guard passes its own base; sdk/go/connect and
+// sdk/go/resolvers build theirs in the I/O tier.
+var defaultBase = sync.OnceValue(func() http.RoundTripper { return pooled.Transport() })
+
 // NewSigningTransport returns the client sign-face RoundTripper: it buffers each
 // outbound request body, stamps Content-Digest, binds Authorization, and writes
 // the Web Bot Auth Signature-Agent member and the RFC 9421 Signature-Input /
 // Signature headers via the injected Signer, then forwards to base. A request
 // already carrying a Signature header gets an additional signature
 // (helpers.AppendSignature) rather than having its signature replaced. base
-// defaults, when nil, to the SDK's own fresh transport: no proxy, the system pool,
-// and settings the SDK writes out rather than reads from http.DefaultTransport, so
-// a change another package makes to that global does not reach it. It is exported so
+// defaults, when nil, to one transport the SDK builds for all such callers: no proxy,
+// the system pool, and settings the SDK writes out rather than reads from
+// http.DefaultTransport, so a change another package makes to that global does not
+// reach it. It is exported so
 // an application can compose the SDK sign face onto its own *http.Client (e.g. to
 // wrap it in a tracing or metrics RoundTripper). Options tune transport behavior — the
 // directory (WithSignatureAgent, required unless a source supplies it), a
@@ -184,18 +182,14 @@ func WithSignPredicate(fn func(*http.Request) bool) SigningOption {
 // reads, append mode and coverage of an earlier signature, and the sign predicate.
 func NewSigningTransport(signer helpers.Signer, base http.RoundTripper, opts ...SigningOption) http.RoundTripper {
 	if base == nil {
-		base = trust.Transport(nil, nil)
+		base = defaultBase()
 	}
 	t := &signingTransport{base: base, signer: signer}
 	for _, opt := range opts {
 		opt(t)
 	}
 	if t.window == nil {
-		now := t.now
-		if now == nil {
-			now = time.Now
-		}
-		t.window = defaultWindow(now)
+		t.window = defaultWindow(clock.Or(t.now))
 	}
 	return t
 }
@@ -208,14 +202,11 @@ func (t *signingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if (t.signer == nil && t.source == nil) || req.Body == nil || (t.predicate != nil && !t.predicate(req)) {
 		return t.base.RoundTrip(req)
 	}
-	body, err := io.ReadAll(req.Body)
+	body, err := httpbody.Read(req.Body)
 	if err != nil {
 		return nil, err
 	}
-	_ = req.Body.Close()
-	req.Body = io.NopCloser(bytes.NewReader(body))
-	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil }
-	req.ContentLength = int64(len(body))
+	httpbody.Set(req, body)
 	if req.Host == "" && req.URL != nil {
 		req.Host = req.URL.Host
 	}
@@ -254,7 +245,7 @@ func (t *signingTransport) sign(ctx context.Context, req *http.Request, body []b
 	}
 	created, expires := t.window()
 	opts := helpers.SignOptions{
-		Created: created, Expires: expires, Nonce: newNonce(),
+		Created: created, Expires: expires, Nonce: nonce.New(),
 		SignatureAgent: dir, CoverPrevious: t.coverPrevious,
 	}
 	if t.appendOnly || req.Header.Get("Signature") != "" {

@@ -41,8 +41,12 @@ class StaticKeyResolver:
         """Seed the resolver with a copy of ``keys``."""
         self._keys: dict[str, bytes] = dict(keys or {})
 
-    def resolve(self, keyid: str | None, directory: str = "") -> bytes | None:  # noqa: ARG002 - one key set answers for every directory
-        """Return the public key for ``keyid``, or None when unknown/absent."""
+    def resolve(self, keyid: str | None, directory: str = "") -> bytes | None:
+        """Return the public key for ``keyid``, or None when unknown/absent.
+
+        ``directory`` is ignored: one key set answers for every directory.
+        """
+        del directory
         if keyid is None:
             return None
         return self._keys.get(keyid)

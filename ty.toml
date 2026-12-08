@@ -1,0 +1,47 @@
+# ty settings for every hand-written Python file the gates cover: the SDK package
+# (sdk/python/fora_sdk), its tests (sdk/python/tests), the hand-written modules and
+# tests of gen/python, the scripts under scripts/, and the documentation site's
+# brand-kit generators (website/brand/source).
+# scripts/gates/gate-python-ty.sh runs it over the files scripts/gates/scope.py
+# lists, so the generated modules of gen/python (wire/models.py, wire/unique.py,
+# wire/version.py and vocab/) are read for their types and never reported: ty reports
+# only the files it is given.
+#
+# ty is the second type checker of the gates, beside mypy (mypy.ini, held to --strict).
+# ty has no strict mode, so the annotation rules of ruff.toml and mypy hold that bar;
+# what each checker finds that the other does not is in
+# docs/architecture/adr-001-agent-instructions-and-quality-gates.md.
+
+[environment]
+# The environment the gates install (scripts/gates/python-tools.sh): the SDK's own
+# dependencies, its test extra and the gates group, so ty reads the types of what the
+# code imports.
+python = "sdk/python/.venv"
+python-version = "3.11"
+# The tests import the SDK and the generated types from the source trees, as the test
+# runs do (PYTHONPATH=gen/python:sdk/python). The test, tooling and brand-kit
+# directories are entries too, because their files import each other by bare name
+# (conftest, ratchet_harness, version, glyphs): pytest and unittest put the test's own
+# directory on sys.path, and Python puts a script's own directory there
+# (scripts/release/check-versions.py imports version, website/brand/source/generate.py
+# imports glyphs).
+extra-paths = [
+  "sdk/python",
+  "gen/python",
+  "sdk/python/tests",
+  "gen/python/tests",
+  "scripts/gates",
+  "scripts/release",
+  "website/brand/source",
+  "website/brand/stubs",
+]
+# website/brand/stubs holds stubs of the part of fontTools the brand-kit generators use,
+# which ships no types; mypy.ini lists the same directory.
+
+# Three rules are off by default and are on here: they report a value of type Any (or
+# Unknown) that leaves a function by return or yield or lands in a declared variable.
+# They are the nearest ty has to mypy's no-any-return, which stays mypy's to check.
+[rules]
+unsound-assignment = "error"
+unsound-return = "error"
+unsound-yield = "error"

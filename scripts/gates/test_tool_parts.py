@@ -124,7 +124,12 @@ NPM_MANIFEST = "sdk/ts/package.json"
 UV_LOCK = "sdk/python/uv.lock"
 PYPROJECT = "sdk/python/pyproject.toml"
 TS_GATES = ("gate-ts-format.sh", "gate-ts-lint.sh", "gate-ts-types.sh")
-PYTHON_GATES = ("gate-python-format.sh", "gate-python-lint.sh", "gate-python-types.sh")
+PYTHON_GATES = (
+    "gate-python-format.sh",
+    "gate-python-lint.sh",
+    "gate-python-types.sh",
+    "gate-python-ty.sh",
+)
 BEYOND = " beyond the tool's part"
 NEW = "9.9.9"
 
@@ -169,7 +174,11 @@ def npm_upgrade(change: Change, name: str, *, pin: bool = True) -> list[str]:
     `pin` its pin in package.json and in the lockfile's record. Return what it lists."""
     packages = loaded(NPM_LOCK)["packages"]
     entry = packages[f"node_modules/{name}"]
-    moved = [*entry.get("dependencies", {}), *entry.get("optionalDependencies", {}), name]
+    moved: list[str] = [
+        *entry.get("dependencies", {}),
+        *entry.get("optionalDependencies", {}),
+        name,
+    ]
     change.json(NPM_LOCK, lambda d: npm_move(d["packages"], moved))
     if pin:
         change.json(NPM_MANIFEST, lambda d: d["devDependencies"].update({name: NEW}))

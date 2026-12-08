@@ -19,37 +19,45 @@ language read a signature where two read garbage.
 from __future__ import annotations
 
 import base64
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import AGENT, EXCHANGE_HOST, REQUESTER, offer_verifier
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, outcome_of
+from harness.exchange import EXCHANGE_HOST, offer_verifier
 
 from fora_sdk._wire_names import snake_from_json_name
+from fora_sdk.core import sign_offer_acceptance_jcs, verify_offer_acceptance_jcs
+
+if TYPE_CHECKING:
+    from harness.agent import Agent
 
 _DOC = load_json(GO_TESTDATA / "wire-names-vectors.json")
 _SNAKE: list[dict[str, Any]] = _DOC["snake_from_json_name"]
 _HEX: list[dict[str, Any]] = _DOC["hex_decode"]
 
+#: What a rejected offer reports when the decode of its signature refused the value.
+_HEX_REFUSAL = "bad_signature_hex"
+
 
 def test_the_vector_sets_assert_both_outcomes() -> None:
     assert _SNAKE and _HEX
-    assert any(not v["ok"] for v in _HEX), "no refused hex vector"
-    assert any(v["ok"] for v in _HEX), "no accepted hex vector"
+    assert any(v["outcome"] != ACCEPTED for v in _HEX), "no refused hex vector"
+    assert any(v["outcome"] == ACCEPTED for v in _HEX), "no accepted hex vector"
 
 
 @pytest.mark.parametrize("vector", _SNAKE, ids=[v["name"] for v in _SNAKE])
 def test_snake_from_json_name(vector: dict[str, Any]) -> None:
     assert snake_from_json_name(vector["json_name"]) == vector["snake"]
+    assert vector["outcome"] == ACCEPTED
 
 
 @pytest.mark.parametrize("vector", _HEX, ids=[v["name"] for v in _HEX])
 def test_hex_decode(vector: dict[str, Any]) -> None:
-    """Driven through the Verifier, whose REJECTION REASON separates the two outcomes.
+    """Driven through the Verifier, whose REJECTION TOKEN separates the two outcomes.
 
-    ``"offer signature is not valid hex"`` means the decode refused the value; ``"offer
-    signature invalid"`` means it decoded and did not match. Both languages already word it
-    that way, so the corpus is asserted through a public face and nothing new is exported.
+    ``bad_signature_hex`` means the decode refused the value; any other token
+    (``offer_signature_invalid``) means it decoded and did not match, which is the row's
+    ``accepted``. The corpus is asserted through a public face and nothing new is exported.
 
     Asserting only that verification failed would assert nothing: it fails for every vector
     either way, which is how the TypeScript half of this replay stayed green while its
@@ -65,15 +73,14 @@ def test_hex_decode(vector: dict[str, Any]) -> None:
         ]
     )
     assert not result.verified
-    reason = result.rejected[0].reason
-    refused_the_decode = "not valid hex" in reason
-    assert refused_the_decode is (not vector["ok"]), (
-        f"{vector['name']}: oracle says decodes={vector['ok']}, "
-        f"this reader says decodes={not refused_the_decode} ({reason})"
+    rejection = result.rejected[0]
+    decoded = rejection.token != _HEX_REFUSAL
+    assert outcome_of(decoded, rejection.token) == vector["outcome"], (
+        f"{vector['name']}: {rejection.reason}"
     )
 
 
-def test_a_value_only_a_lenient_decoder_would_accept_does_not_verify() -> None:
+def test_a_value_only_a_lenient_decoder_would_accept_does_not_verify(agent: Agent) -> None:
     """The ACCEPTANCE decoder is a second copy of the rule, on a face answering a boolean.
 
     A refused decode and a signature that merely does not match both read ``False``, so no
@@ -86,16 +93,14 @@ def test_a_value_only_a_lenient_decoder_would_accept_does_not_verify() -> None:
     That is the mutation this test exists to fail.
     """
 
-    from fora_sdk.core import sign_offer_acceptance_jcs, verify_offer_acceptance_jcs
-
-    public = base64.b64encode(AGENT.key.raw_pub).decode()
+    public = base64.b64encode(agent.keys.public).decode()
     fields = {
         "offer_sig": "abcd",
-        "requester_id": REQUESTER["id"],
-        "requester_domain": REQUESTER["domain"],
+        "requester_id": agent.requester["id"],
+        "requester_domain": agent.requester["domain"],
         "idempotency_key": "idem-1",
     }
-    genuine, _algorithm = sign_offer_acceptance_jcs(seed=AGENT.seed, **fields)
+    genuine, _algorithm = sign_offer_acceptance_jcs(seed=agent.keys.seed, **fields)
 
     # The control: it verifies as issued.
     assert verify_offer_acceptance_jcs(**fields, signature_hex=genuine, pubkey_b64=public)

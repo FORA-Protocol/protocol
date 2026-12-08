@@ -1,54 +1,35 @@
 {
-  "note": "fetcher-level host+port corpus, produced by driving the sdk/go NewWBADirectoryFetcher through a recording transport; go/py/ts all replay it and must match every row. outcome is the fetcher's decision: accepted rows dial https://expected_host, the domain as the offer names it; the port argument is deprecated and accepts only https's default, so a row naming another port is refused:port_refused, and a domain that does not form a URL is refused:malformed_url; a refused row dials nothing and its expected_host is empty",
+  "note": "directory-read host corpus, produced by driving the sdk/go CachedOfferKeyResolver through a recording client; go/py/ts all replay it and must match every row. outcome is the read's decision: accepted rows dial https://expected_host, the domain as the offer names it, its own port included; a domain that does not form a URL is refused:malformed_url and one that names http is refused:scheme_refused; a refused row dials nothing and its expected_host is empty",
   "vectors": [
-    {
-      "label": "empty-port",
-      "domain": "exchange.example",
-      "port": "",
-      "expected_host": "exchange.example",
-      "outcome": "accepted"
-    },
-    {
-      "label": "default-port",
-      "domain": "exchange.example",
-      "port": "443",
-      "expected_host": "exchange.example",
-      "outcome": "accepted"
-    },
-    {
-      "label": "domain-with-port-default-port",
-      "domain": "exchange.example:8443",
-      "port": "443",
-      "expected_host": "exchange.example:8443",
-      "outcome": "accepted"
-    },
     {
       "label": "plain-domain",
       "domain": "exchange.example",
-      "port": "8443",
-      "expected_host": "",
-      "outcome": "refused:port_refused"
-    },
-    {
-      "label": "bracketed-ipv6",
-      "domain": "[::1]",
-      "port": "8443",
-      "expected_host": "",
-      "outcome": "refused:port_refused"
+      "expected_host": "exchange.example",
+      "outcome": "accepted"
     },
     {
       "label": "domain-with-port",
       "domain": "exchange.example:8443",
-      "port": "9000",
-      "expected_host": "",
-      "outcome": "refused:port_refused"
+      "expected_host": "exchange.example:8443",
+      "outcome": "accepted"
     },
     {
-      "label": "empty-port-bare-ipv6",
+      "label": "bracketed-ipv6",
+      "domain": "[::1]",
+      "expected_host": "[::1]",
+      "outcome": "accepted"
+    },
+    {
+      "label": "bare-ipv6",
       "domain": "::1",
-      "port": "",
       "expected_host": "",
       "outcome": "refused:malformed_url"
+    },
+    {
+      "label": "plaintext-origin",
+      "domain": "http://exchange.example",
+      "expected_host": "",
+      "outcome": "refused:scheme_refused"
     }
   ]
 }

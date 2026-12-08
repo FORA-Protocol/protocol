@@ -2,7 +2,7 @@
 //
 // The pure rule (manifestVersionRefusal) is replayed row by row against the Go
 // emitter's verdicts. Then the same rows are driven through the REAL endpoint
-// resolver against a stub manifest server, so the test proves the resolver
+// resolver against an origin peer serving the manifest, so the test proves the resolver
 // applies the rule before it reads the endpoint — a refused document's endpoint
 // is a perfectly usable one, so the refusal can only be the version gate.
 //
@@ -10,82 +10,86 @@
 // resolver reads `doc.ver` and gets undefined, which is the path the `absent`
 // row must exercise. Pinned to manifest-version-vectors.json.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/manifest-version-vectors.json";
-import type { FetchLike } from "../resolvers/http.ts";
 import { createWellKnownEndpointResolver, ManifestVersionRefused } from "../resolvers/index.ts";
-import { manifestVersionRefusal, WellKnownManifestVersion } from "../src/wire.ts";
-import { EXCHANGE_HOST, EXCHANGE_URL } from "./harness/client.ts";
-import { fetchRouting } from "./harness/loopback.ts";
-import { manifestFetch, manifestJson } from "./harness/origin.ts";
+import { manifestVersionRefusal, WellKnownManifestVersion, WellKnownPath } from "../src/wire.ts";
+import { Answer } from "./harness/answers.ts";
+import { rejection } from "./harness/client.ts";
+import { ACCEPTED, refusalOutcome } from "./harness/corpus.ts";
+import { MANIFEST_HEADERS, manifestJson, type Origin } from "./harness/origin.ts";
+import { expect, test } from "./harness/test.ts";
 
-type ManifestVersionVector = { name: string; ver: string; present: boolean; accepted: boolean };
-type ManifestVersionVectorsFile = { manifest_version: ManifestVersionVector[] };
+type ManifestVersionVector = (typeof vectorsFile.manifest_version)[number];
 
-const doc = vectorsFile as ManifestVersionVectorsFile;
-const vectors = doc.manifest_version;
-const accepted = vectors.filter((v) => v.accepted);
-const refused = vectors.filter((v) => !v.accepted);
+const vectors = vectorsFile.manifest_version;
+const accepted = vectors.filter((v) => v.outcome === ACCEPTED);
+const refused = vectors.filter((v) => v.outcome !== ACCEPTED);
 const absent = vectors.filter((v) => !v.present);
-
-const ENDPOINT = `${EXCHANGE_URL}/fora.v1.ExchangeService`;
 
 /** The value the resolver sees: the string when present, undefined when absent. */
 const verOf = (v: ManifestVersionVector): string | undefined => (v.present ? v.ver : undefined);
 
-/** The vector's manifest with a usable endpoint; an absent row omits `ver`. */
-const manifestFor = (v: ManifestVersionVector): FetchLike => manifestFetch(ENDPOINT, verOf(v) ?? null);
+/** The endpoint the origin's manifests advertise. */
+const endpointOf = (origin: Origin) => `${origin.url}/fora.v1.ExchangeService`;
 
-const resolverOver = (fetchFn: FetchLike) =>
-	createWellKnownEndpointResolver({ fetch: fetchFn, ttlMs: 3_600_000, scheme: "https" });
+/** Makes `origin` serve the vector's manifest with a usable endpoint; an absent row omits
+ * `ver`. */
+function serveManifestFor(origin: Origin, v: ManifestVersionVector): void {
+	origin.manifest(Answer.bytes(manifestJson(endpointOf(origin), verOf(v) ?? null), 200, MANIFEST_HEADERS));
+}
+
+const resolverOver = (origin: Origin) => createWellKnownEndpointResolver({ ca: origin.trust, ttlMs: 3_600_000 });
 
 describe("manifest-version corpus", () => {
-	it("every partition is non-empty", () => {
+	test("every partition is non-empty", () => {
 		expect(accepted.length).toBeGreaterThan(0);
 		expect(refused.length).toBeGreaterThan(0);
 		expect(absent.length).toBeGreaterThan(0);
 	});
 
-	it("the current constant is in the accepted partition", () => {
+	test("the current constant is in the accepted partition", () => {
 		expect(accepted.some((v) => v.present && v.ver === WellKnownManifestVersion)).toBe(true);
 	});
 
 	for (const v of vectors) {
-		it(`pure rule: ${v.name} → accepted=${v.accepted}`, () => {
+		test(`pure rule: ${v.name} → ${v.outcome}`, () => {
 			const refusal = manifestVersionRefusal(verOf(v));
-			expect(refusal === undefined, refusal).toBe(v.accepted);
+			expect(refusalOutcome(refusal), refusal?.message).toBe(v.outcome);
 		});
 	}
 
 	for (const v of accepted) {
-		it(`resolver accepts and reads the endpoint: ${v.name}`, async () => {
-			await expect(resolverOver(manifestFor(v)).resolveEndpoint(EXCHANGE_HOST)).resolves.toBe(ENDPOINT);
+		test(`resolver accepts and reads the endpoint: ${v.name}`, async ({ origin }) => {
+			serveManifestFor(origin, v);
+			await expect(resolverOver(origin).resolveEndpoint(origin.host)).resolves.toBe(endpointOf(origin));
 		});
 	}
 
 	for (const v of refused) {
-		it(`resolver refuses with the version verdict: ${v.name}`, async () => {
+		test(`resolver refuses with the version verdict: ${v.name}`, async ({ origin }) => {
+			serveManifestFor(origin, v);
 			// A refused document's endpoint is usable, so the refusal can only be the
 			// version gate — and ManifestVersionRefused is its own class, not a
 			// subclass of any other verdict, so the instance check is the whole assertion.
-			await expect(resolverOver(manifestFor(v)).resolveEndpoint(EXCHANGE_HOST)).rejects.toBeInstanceOf(
-				ManifestVersionRefused,
-			);
+			const err = await rejection(resolverOver(origin).resolveEndpoint(origin.host), ManifestVersionRefused);
+			expect(refusalOutcome(err)).toBe(v.outcome);
 		});
 	}
 
-	it("the version gate precedes the endpoint gate", async () => {
-		const r = resolverOver(manifestFetch(undefined, "2.0"));
-		await expect(r.resolveEndpoint(EXCHANGE_HOST)).rejects.toBeInstanceOf(ManifestVersionRefused);
+	test("the version gate precedes the endpoint gate", async ({ origin }) => {
+		origin.manifest(Answer.bytes(manifestJson(undefined, "2.0"), 200, MANIFEST_HEADERS));
+		const r = resolverOver(origin);
+		await expect(r.resolveEndpoint(origin.host)).rejects.toBeInstanceOf(ManifestVersionRefused);
 	});
 
-	it("a refusal is not cached", async () => {
+	test("a refusal is not cached", async ({ origin }) => {
 		let served = "2.0";
-		const { fetch, seen } = fetchRouting(() => new Response(manifestJson(ENDPOINT, served)));
-		const r = resolverOver(fetch);
-		await expect(r.resolveEndpoint(EXCHANGE_HOST)).rejects.toBeInstanceOf(ManifestVersionRefused);
+		origin.route(WellKnownPath, () => Answer.bytes(manifestJson(endpointOf(origin), served), 200, MANIFEST_HEADERS));
+		const r = resolverOver(origin);
+		await expect(r.resolveEndpoint(origin.host)).rejects.toBeInstanceOf(ManifestVersionRefused);
 		served = WellKnownManifestVersion;
-		await expect(r.resolveEndpoint(EXCHANGE_HOST)).resolves.toBe(ENDPOINT);
-		expect(seen).toHaveLength(2);
+		await expect(r.resolveEndpoint(origin.host)).resolves.toBe(endpointOf(origin));
+		expect(origin.requests).toHaveLength(2);
 	});
 });

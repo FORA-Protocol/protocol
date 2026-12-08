@@ -5,31 +5,51 @@ import (
 	"time"
 )
 
-// defaultMaxFutureSkew bounds how far a created timestamp may lead the verifier's
-// clock (replay defence). 300s matches the OAuth 2.0 reauth skew convention.
-const defaultMaxFutureSkew = 300 * time.Second
+// The limits a request verifier holds, whatever its options say. An option can only
+// tighten one.
+const (
+	// MaxAcceptedSignatureLifetime is the longest declared window (expires −
+	// created) a verifier accepts, for a request signature and for a delivery
+	// proof. The signer's own limit, MaxSignatureLifetime, is shorter: another Web
+	// Bot Auth signer may choose a longer window, and the draft allows up to 24
+	// hours. A directory response signature has its own, longer windows and is not
+	// held to this.
+	MaxAcceptedSignatureLifetime = 24 * time.Hour
+	// DefaultMaxSignatures is the hop budget of a verifier that sets none.
+	DefaultMaxSignatures = 8
+	// maxFutureSkew is how far a created timestamp may lead the verifier's clock at
+	// most (replay defence). 300s matches the OAuth 2.0 reauth skew convention.
+	maxFutureSkew = 300 * time.Second
+)
 
 // VerifyOptions tune VerifyRequest. The zero value is production-correct: Now
-// defaults to the wall clock and MaxFutureSkew to defaultMaxFutureSkew. Tests
-// inject Now for determinism.
+// defaults to the wall clock and every limit to its ceiling. Tests inject Now for
+// determinism.
 type VerifyOptions struct {
-	Now           time.Time
+	Now time.Time
+	// MaxFutureSkew tightens how far created may lead Now. 0, a negative value and
+	// a value above 300 seconds all mean 300 seconds.
 	MaxFutureSkew time.Duration
-	// MaxSignatures bounds the number of signatures accepted on a request — the
-	// hop budget. Every signature counts, whether or not it covers another. 0
-	// means unbounded; an Exchange sets it to the max_intermediary_hops it
-	// publishes. A request carrying more signatures is rejected with
-	// ErrTooManyHops before any signature is cryptographically verified. Ignored by
-	// single-sig VerifyRequest.
+	// MaxSignatures is the hop budget, the number of signatures accepted on a
+	// request. Every signature counts, whether or not it covers another. 0 or a
+	// negative value means DefaultMaxSignatures, never unbounded; an Exchange sets
+	// it to the max_intermediary_hops it publishes. A request carrying more
+	// signatures is rejected with ErrTooManyHops before any signature is
+	// cryptographically verified. Ignored by single-sig VerifyRequest.
 	MaxSignatures int
-	// MaxSignatureAge clamps a signature's declared lifetime (expires − created).
-	// MaxFutureSkew only bounds the future edge; without an upper bound on the
-	// window a signer can set expires = now + 10y and, if the replay store is
-	// absent or forgotten, keep replaying the same bytes for years. 0 (default)
-	// means unbounded — back-compatible; a server-terminal consumer sets it (the
-	// FORA target is minutes). A signature whose window exceeds it is rejected
-	// with ErrSignatureLifetimeTooLong before the Ed25519 check.
+	// MaxSignatureAge tightens a signature's declared lifetime (expires − created).
+	// 0, a negative value and a value above MaxAcceptedSignatureLifetime all mean
+	// that ceiling. A signature whose window exceeds the limit is rejected with
+	// ErrSignatureLifetimeTooLong before the Ed25519 check.
 	MaxSignatureAge time.Duration
+}
+
+// tighten is value when it lies in (0, ceiling], and ceiling otherwise.
+func tighten[N ~int | ~int64](value, ceiling N) N {
+	if value <= 0 || value > ceiling {
+		return ceiling
+	}
+	return value
 }
 
 // VerifiedRequest carries the proven signature metadata. PublicKey is the key

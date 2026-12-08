@@ -125,7 +125,7 @@ type Eight<T> = [T, T, T, T, T, T, T, T];
 
 /** One [vendor, FORA] pair per question, in the order of COMPARE_QUESTIONS. */
 export function compareRows(cells: Eight<[string, string]>) {
-	return COMPARE_QUESTIONS.map((q, i) => ({ q, cells: cells[i] }));
+	return cells.map((pair, i) => ({ q: COMPARE_QUESTIONS[i] as string, cells: pair }));
 }
 
 /** At a glance (GlanceCard): two groups, the same rows in the same order on every vendor page. */
