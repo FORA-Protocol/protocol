@@ -952,8 +952,8 @@ const (
 	DenialReason_DENIAL_REASON_SCOPE_INSUFFICIENT DenialReason = 11
 	// Entitlement family (profile 1.1) — a gated item that has no covering
 	// entitlement (see LicenseTerm.scopes) because an entitlement fails or none
-	// is packed or covers the term (see each value). A failed presentation is
-	// DELEGATION_INVALID instead. Only the items without a covering entitlement
+	// is packed or covers the term (see each value; for the presentation's own
+	// failures, see DENIAL_REASON_DELEGATION_INVALID). Only the items without a covering entitlement
 	// are denied, and the other items proceed. When several reasons apply, any
 	// one of them conforms.
 	DenialReason_DENIAL_REASON_ENTITLEMENT_MISSING     DenialReason = 12 // the presentation packs no entitlement
@@ -3862,8 +3862,7 @@ func (x *License) GetUriDigest() string {
 // matched to the request, never an enforcement verdict. When an Exchange does
 // drop offers this way it MAY signal it via OfferAbsenceReason.RESTRICTION_FILTERED
 // (with the axes in OfferGroup.restriction_filters). Term visibility is otherwise
-// gated only by resource_id/URI and by the verified entitlements in the
-// requester's delegation — see LicenseTerm.scopes.
+// gated only by resource_id/URI and LicenseTerm.scopes.
 //
 // Reading a restriction:
 //
@@ -4884,8 +4883,8 @@ func (x *Requester) GetExtCritical() []string {
 // of a request" in the file header), or names this Exchange when the agent
 // itself is the caller. Every `aud` a verifier reads, on the presentation and
 // on each link, is one string. A failed presentation or link makes the
-// Exchange ignore the delegation (outcome: the existence-hiding rule on
-// LicenseTerm.scopes, and DENIAL_REASON_DELEGATION_INVALID at execution).
+// Exchange ignore the delegation (see the existence-hiding rule on
+// LicenseTerm.scopes, and DENIAL_REASON_DELEGATION_INVALID).
 //
 // Size. The whole serialized delegation, `ext` included, is at most 32768
 // bytes, the token limit of profile 1.0 applied to the whole message. The
@@ -8740,7 +8739,8 @@ func (x *WellKnownManifest) GetExtCritical() []string {
 
 // WBAFile — Pure Web Bot Auth directory served at the WBA-canonical well-known
 // path (/.well-known/http-message-signatures-directory), over https, with
-// status 200 and no redirect, as application/http-message-signatures-directory+json.
+// status 200 (for redirects, see "Redirects" under Well-Known Discovery), as
+// application/http-message-signatures-directory+json.
 // The response is signed once per listed key under
 // tag="http-message-signatures-directory", covering "@authority";req and
 // content-digest. A JOSE JWK Set per RFC 7517 §5 plus a directory-level
@@ -9157,9 +9157,8 @@ type DiscoveryResponse struct {
 	// that OfferGroup.absence_reason does at the Exchange, so the same mitigation
 	// applies: where existence itself must stay hidden, the Broker MAY omit the
 	// reason (leave this unset) rather than reveal it.
-	// A hidden term never reaches this field as its own reason, and the Broker
-	// MUST NOT supply another reason for it (the existence-hiding rule, see
-	// LicenseTerm.scopes).
+	// The Broker MUST NOT supply a reason for a hidden term (the existence-hiding
+	// rule, see LicenseTerm.scopes).
 	AbsenceReason *OfferAbsenceReason `protobuf:"varint,16,opt,name=absence_reason,json=absenceReason,proto3,enum=fora.v1.OfferAbsenceReason,oneof" json:"absence_reason,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`

@@ -144,8 +144,8 @@ Profile 1.1 states how an agent proves that it holds a subscription, with the th
 | Token | `typ` | Signed by | What it says |
 |---|---|---|---|
 | Entitlement | `fora-entitlement+jwt` | An [authorized issuer](#who-may-issue-and-which-scopes-unlock-a-term) of the site | This agent holds these scopes until `exp` |
-| Presentation | `fora-presentation+jwt` | The agent, with any key in its WBA directory | The agent that the entitlements name presents them to this recipient, now |
-| Link | `fora-link+jwt` | A Broker, with a key in its WBA directory | This Broker passes the presentation to the next Broker |
+| Presentation | `fora-presentation+jwt` | The agent ([Agent](#what-the-exchange-checks)) | The agent that the entitlements name presents them to this recipient, now |
+| Link | `fora-link+jwt` | A Broker ([Links](#what-the-exchange-checks)) | This Broker passes the presentation to the next Broker |
 
 Every token is a JWT ([RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)) in compact serialization, signed with EdDSA over Ed25519. These rules apply to all three:
 
@@ -172,7 +172,7 @@ Every token is a JWT ([RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)) in com
 | `fora_quotas` | No | An allowance (see [Periods, quotas, and the end of the rights](#periods-quotas-and-the-end-of-the-rights)). |
 | `fora_period_start`, `fora_period_end` | No | A paid period: both claims or neither, and an entitlement with only one fails Format. The start is inclusive and the end exclusive, both with the 60-second leeway that applies to `exp`, and the entitlement counts only inside the period. |
 
-An entitlement has no `aud`, and a verifier does not read one it carries, so no audience check applies. Any Exchange that hosts a site that authorizes its issuer may verify it. Its `typ`, the issuer rule ([Who may issue, and which scopes unlock a term](#who-may-issue-and-which-scopes-unlock-a-term)) and its `sub` binding constrain it instead. The `sub` binding names no key: any key that the agent lists in its WBA directory can present the entitlement, so a key rotation needs no new entitlement.
+An entitlement has no `aud`, and a verifier does not read one it carries, so no audience check applies. Any Exchange that hosts a site that authorizes its issuer may verify it. Its `typ`, the issuer rule ([Who may issue, and which scopes unlock a term](#who-may-issue-and-which-scopes-unlock-a-term)) and its `sub` binding constrain it instead. The `sub` binding names no key, so any key the [Agent](#what-the-exchange-checks) check accepts can present the entitlement, and a key rotation needs no new entitlement.
 
 - A missing required claim, or a claim of the wrong type, fails [Format: entitlement](#what-the-exchange-checks).
 - The only `fora_*` claims an entitlement may carry are `fora_quotas`, `fora_period_start` and `fora_period_end`. Any other `fora_*` claim, or `status`, `act` or `may_act`, makes the entitlement fail Format.
@@ -286,7 +286,7 @@ The agent controls the window and the recipient. Inside the window, the named Br
 The following table lists what must hold before the Exchange uses an entitlement, and the outcome of each failure. Three cost rules hold throughout:
 
 - The [Size](#the-delegation) check comes before anything is parsed.
-- Decisions use [verified claims only](#the-three-tokens).
+- [Verified claims only](#the-three-tokens).
 - The Exchange fetches no key for an `iss` that the site does not authorize.
 
 | Check | What must hold | On failure |
@@ -1140,7 +1140,7 @@ Every participant serves its keys as a WG-01 key directory at the well-known URI
 |---|---|
 | Location | `https://<host>/.well-known/http-message-signatures-directory`, exactly the URL the participant's `Signature-Agent` member names. A FORA verifier reads a member that is the bare origin `https://<host>` as naming the same URL |
 | Transport | https only |
-| Status | `200`, served directly. A verifier does not follow a redirect and treats any other status as a discovery failure |
+| Status | `200`, served directly. A verifier treats any other status as a discovery failure, and a redirect as [Fetching directories, revocation lists and manifests](#fetching-directories-revocation-lists-and-manifests) states |
 | Media type | `Content-Type: application/http-message-signatures-directory+json` |
 | Body | A JWK Set (RFC 7517 §5): a `keys` array of Ed25519 keys (`kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA`), plus FORA's optional `revocation_url`. Keys carry no `kid`, and a verifier ignores one it finds; it computes each key's RFC 7638 thumbprint and matches it against the signature's `keyid` |
 | Signed response | Signed once per listed key, as WG-01 Appendix B.1 describes: the signature covers `"@authority";req` and `content-digest`, carries `created`, `expires`, `keyid` (the thumbprint) and `alg`, and has `tag="http-message-signatures-directory"`. The response carries the matching `Content-Digest` header |
