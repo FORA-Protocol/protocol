@@ -934,7 +934,11 @@ const (
 	// this reason, in the body, exactly as for the AgentRequestAcceptance: the item
 	// is denied and the whole request is not refused.
 	DenialReason_DENIAL_REASON_SIGNATURE_INVALID DenialReason = 8
-	DenialReason_DENIAL_REASON_QUOTA_EXCEEDED    DenialReason = 9 // a term's own quota is exhausted for this window (for fora_quotas allowances, see SubscriptionQuotaInfo)
+	// A term's own quota is exhausted for this window. A profile 1.1 Exchange
+	// accepts an entitlement's fora_quotas claim and does not count it, so an
+	// allowance never produces this reason; it returns no EntitlementQuotaInfo,
+	// the message a later profile adds with quota counting.
+	DenialReason_DENIAL_REASON_QUOTA_EXCEEDED DenialReason = 9
 	// On a gated item (profile 1.1): the request carries no delegation, its
 	// delegation carries no presentation, or the Exchange ignores the delegation
 	// because the presentation or a link fails a check (see Delegation).
@@ -2814,10 +2818,8 @@ func (x *RateLimitInfo) GetWindow() *durationpb.Duration {
 // SubscriptionQuotaInfo — Proactive quota signaling for subscription access.
 //
 // DEPRECATED in profile 1.1, and removed in 2.0: it belongs to the 1.0
-// subscription model, keyed by subscription_id. In 1.1 an entitlement states
-// its allowance in its fora_quotas claim; a 1.1 Exchange accepts the claim,
-// does not count it, and returns neither this message nor EntitlementQuotaInfo,
-// the message a later profile adds with quota counting.
+// subscription model, keyed by subscription_id. A 1.1 Exchange never returns it
+// (see DENIAL_REASON_QUOTA_EXCEEDED for an entitlement's allowance).
 //
 // Analogous to RateLimitInfo (which signals API request rate limits), this
 // signals subscription consumption quotas. Enables agents to throttle
@@ -4269,7 +4271,7 @@ type LicenseTerm struct {
 	//
 	// The issuer rule. An entitlement counts for a term only when its `iss` is an
 	// authorized issuer of the term's site: the term's publisher
-	// (CatalogEntry.Domain) or a host the publisher's /.well-known/fora.json lists
+	// (ResourceEntry.domain) or a host the publisher's /.well-known/fora.json lists
 	// in catalog_contributors, the parties allowed to push the entry. This is the
 	// push authorization check with `iss` in place of the push signer, under the
 	// one host comparison rule ("Request recipient" in the file header). A
@@ -4277,7 +4279,7 @@ type LicenseTerm struct {
 	// an invalid `iss` at that Exchange. The Exchange never compares `iss` with
 	// WellKnownManifest.entitlement_endpoint, never takes the list of issuers from
 	// the push body, and fetches no key for an `iss` the site does not authorize.
-	// PushResources and CatalogEntry are unchanged: this field is the only gate.
+	// PushResources and ResourceEntry are unchanged: this field is the only gate.
 	//
 	// The scope-matching rule, the protocol's one rule for comparing a granted
 	// scope with a required one: an entitlement's `scope` claim against these
@@ -4891,10 +4893,11 @@ func (x *Requester) GetExtCritical() []string {
 // presentation counts only where the last JWT of the chain (the presentation,
 // or the last link) names in `aud` the caller of the request (see "The caller
 // of a request" in the file header), or names this Exchange when the agent
-// itself is the caller. Every `aud` is one string. A failed presentation or
-// link makes the Exchange ignore the delegation: at discovery the gated terms
-// are hidden under the existence-hiding rule (see LicenseTerm.scopes), and at
-// execution the gated items are denied with DENIAL_REASON_DELEGATION_INVALID.
+// itself is the caller. Every `aud` a verifier reads, on the presentation and
+// on each link, is one string. A failed presentation or link makes the
+// Exchange ignore the delegation: at discovery the gated terms are hidden
+// under the existence-hiding rule (see LicenseTerm.scopes), and at execution
+// the gated items are denied with DENIAL_REASON_DELEGATION_INVALID.
 //
 // Size. The whole serialized delegation, `ext` included, is at most 32768
 // bytes, the token limit of profile 1.0 applied to the whole message. The
@@ -4958,8 +4961,10 @@ type Delegation struct {
 	// The agent's presentation: one fora-presentation+jwt in compact
 	// serialization, signed with a key that the agent's WBA directory (the one
 	// Requester.domain names) lists, and whose `iss` equals Requester.domain. It
-	// packs the agent's entitlements, each intact, in its `fora_ent` claim, and
-	// names one recipient in `aud` (the recipient rule in the message comment). A
+	// packs the agent's entitlements, each intact and none twice, in its
+	// `fora_ent` claim (the cap is WellKnownManifest.max_packed_entitlements),
+	// and names one recipient in `aud` (the recipient rule in the message
+	// comment). A
 	// Broker forwards it unchanged in each query and purchase it signs. Empty: no
 	// presentation, so the request gets public terms only.
 	Presentation string `protobuf:"bytes,12,opt,name=presentation,proto3" json:"presentation,omitempty"`
@@ -8487,9 +8492,8 @@ type WellKnownManifest struct {
 	// one presentation; 5 when absent. Every party configures its own cap. The
 	// Exchange publishes its cap here, agents read it, and agents and Brokers
 	// never pack above the recipient's cap. Which entitlements to pack is the
-	// agent's decision, up to that cap. A presentation that packs more, or packs
-	// one entitlement twice, fails Format, and the Exchange ignores the
-	// delegation.
+	// agent's decision, up to that cap. A presentation that packs more fails
+	// Format, and the Exchange ignores the delegation.
 	MaxPackedEntitlements *int32 `protobuf:"varint,33,opt,name=max_packed_entitlements,json=maxPackedEntitlements,proto3,oneof" json:"max_packed_entitlements,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`

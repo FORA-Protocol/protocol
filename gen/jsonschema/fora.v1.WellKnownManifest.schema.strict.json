@@ -196,7 +196,7 @@
       "type": "integer"
     },
     "max_packed_entitlements": {
-      "description": "Exchange-only (profile 1.1). The most entitlements this Exchange accepts in\n one presentation; 5 when absent. Every party configures its own cap. The\n Exchange publishes its cap here, agents read it, and agents and Brokers\n never pack above the recipient's cap. Which entitlements to pack is the\n agent's decision, up to that cap. A presentation that packs more, or packs\n one entitlement twice, fails Format, and the Exchange ignores the\n delegation.",
+      "description": "Exchange-only (profile 1.1). The most entitlements this Exchange accepts in\n one presentation; 5 when absent. Every party configures its own cap. The\n Exchange publishes its cap here, agents read it, and agents and Brokers\n never pack above the recipient's cap. Which entitlements to pack is the\n agent's decision, up to that cap. A presentation that packs more fails\n Format, and the Exchange ignores the delegation.",
       "exclusiveMaximum": 2147483648,
       "minimum": 1,
       "type": "integer"
