@@ -26,7 +26,7 @@ and sends it to the configured base URL; see
 
 Exchange operator overrides: the tenant fee rate and the tenant reporting policy. `SetOfferPrice` and `SetDeliveryWitnessMode` are planned extensions of this service and are tracked separately.
 
-::proto-service{name=AdminService}
+::proto-service{name=AdminService nodoc}
 
 ## Messages -- Tenant Fee Rate
 
@@ -34,19 +34,19 @@ Exchange operator overrides: the tenant fee rate and the tenant reporting policy
 
 The fee-rate payload shared by the `SetTenantFeeRate` request and response, so its rules are stated once. The fee is in basis points of gross -- `floor(gross * bps / 10000)`, so a value below `10000` keeps it strictly under 100%, and integer basis points avoid float drift when aggregating many charges. `0` is a legitimate explicit value ("no fee"), not an unset sentinel. Omitting `notes` clears any existing note.
 
-::proto-message{name=TenantFeeRate}
+::proto-message{name=TenantFeeRate nodoc}
 
 ### SetTenantFeeRateRequest
 
 A thin `{ver, rate}` envelope carrying the required `TenantFeeRate` to apply.
 
-::proto-message{name=SetTenantFeeRateRequest}
+::proto-message{name=SetTenantFeeRateRequest nodoc}
 
 ### SetTenantFeeRateResponse
 
 Echoes the `TenantFeeRate` as persisted.
 
-::proto-message{name=SetTenantFeeRateResponse}
+::proto-message{name=SetTenantFeeRateResponse nodoc}
 
 ## Messages -- Reporting Policy
 
@@ -54,16 +54,16 @@ Echoes the `TenantFeeRate` as persisted.
 
 The reporting-policy payload shared by the `SetReportingPolicy` request and response, so its rules are stated once: the report field names the usage-report validator requires, and the reporting window in seconds (capped at one year). `quantity_tolerance` is **deprecated and ignored**: a usage report is never refused for its quantity, so an Exchange MUST NOT refuse a report on this setting. The field and its `0`–`1` bounds stay only for wire compatibility. Omitted optional fields clear their value so the receiving Exchange's defaults apply. The wire constrains only the token shape of `required_fields`; which names are meaningful is defined by the receiving Exchange and may change without a contract change, and names are a set (repeats are rejected). The window applies to obligations minted after the call -- obligations already issued keep the window they were minted with.
 
-::proto-message{name=ReportingPolicy}
+::proto-message{name=ReportingPolicy nodoc}
 
 ### SetReportingPolicyRequest
 
 A thin `{ver, policy}` envelope carrying the required `ReportingPolicy` to apply.
 
-::proto-message{name=SetReportingPolicyRequest}
+::proto-message{name=SetReportingPolicyRequest nodoc}
 
 ### SetReportingPolicyResponse
 
 Echoes the `ReportingPolicy` as persisted.
 
-::proto-message{name=SetReportingPolicyResponse}
+::proto-message{name=SetReportingPolicyResponse nodoc}

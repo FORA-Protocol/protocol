@@ -5,6 +5,9 @@
 //                                                 descriptor (descriptions = proto comments)
 //   ::proto-enum{name=ObligationKind label=Kind} -> guide-style (name + description)
 //   ::proto-vocab{axis=function}               -> the registered token list for an axis
+// On a proto reference page, a message, enum or service directive also renders the
+// element's own leading comment above its table, and a section that restates that comment
+// in prose fails the build (proto-section.mjs; `nodoc` renders the table alone).
 // Then every `Message.field` / `Service.Method` / `ENUM_VALUE` / `Type` inline-code
 // reference (in prose and in the generated cells) is resolved against the descriptor:
 // resolved + documented on SOME reference/proto-*.mdx -> a link to that page's anchor; a
@@ -21,6 +24,7 @@ import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { SKIP, visit } from "unist-util-visit";
 import { loadSchema } from "./proto-schema.mjs";
+import { checkSections, commentNodes, plainText, rendersComment } from "./proto-section.mjs";
 
 // Reference pages are DISCOVERED, not listed: every reference/proto-*.mdx is a proto
 // package's page, and a new package's page registers itself. The descriptor already spans
@@ -219,15 +223,6 @@ function vocabParagraph(tokens, aliases = []) {
 	return { type: "paragraph", children: kids };
 }
 
-/** @param {import("mdast").Nodes} node */
-function directiveText(node) {
-	let s = "";
-	visit(node, "text", (t) => {
-		s += t.value;
-	});
-	return s.trim();
-}
-
 /**
  * The nodes a proto directive stands for, or null when `node` is not one. Throws when
  * the directive names something the descriptor does not have.
@@ -237,8 +232,22 @@ function directiveText(node) {
  * @returns {import("mdast").RootContent[] | null}
  */
 function expandDirective(node, schema, where) {
+	const nodes = directiveTable(node, schema, where);
+	if (!nodes || !rendersComment(node, where)) return nodes;
 	const attrs = node.attributes ?? {};
-	const name = attrs.name || directiveText(node);
+	return [...commentNodes(schema.docs[attrs.name || plainText(node)] ?? ""), ...nodes];
+}
+
+/**
+ * The table or token list a proto directive stands for, or null when `node` is not one.
+ * @param {import("mdast-util-directive").Directives} node
+ * @param {State} schema
+ * @param {string} where
+ * @returns {import("mdast").RootContent[] | null}
+ */
+function directiveTable(node, schema, where) {
+	const attrs = node.attributes ?? {};
+	const name = attrs.name || plainText(node);
 	switch (node.name) {
 		case "proto-enum": {
 			const rows = schema.enums[name];
@@ -256,7 +265,7 @@ function expandDirective(node, schema, where) {
 			return serviceTableNodes(rows);
 		}
 		case "proto-vocab": {
-			const axis = attrs.axis || directiveText(node);
+			const axis = attrs.axis || plainText(node);
 			const tokens = schema.vocab[axis];
 			if (!tokens) throw new Error(`${where}: proto-vocab references unknown axis "${axis}"`);
 			return [vocabParagraph(tokens, schema.vocabAliases[axis] ?? [])];
@@ -333,6 +342,9 @@ export default function remarkProto() {
 	return (tree, file) => {
 		const schema = setup();
 		const where = file?.path ?? "doc";
+
+		// 0. a reference-page section shows the proto comment, not a hand copy of it
+		checkSections(tree, where);
 
 		// 1. expand directives into tables / token lists
 		visit(tree, (node, index, parent) => {

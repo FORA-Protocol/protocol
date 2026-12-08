@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { visit } from "unist-util-visit";
-import { code, file, leafDirective, para } from "./remark-fixtures.mjs";
+import { code, file, leafDirective, para, t, texts } from "./remark-fixtures.mjs";
 import remarkProto from "./remark-proto.mjs";
 
 /** @param {import("mdast").Root} tree */
@@ -168,4 +168,83 @@ test("proto-vocab directive renders the axis tokens", () => {
 	);
 	const noAliases = run(directive("proto-vocab", { axis: "pricing-unit" }));
 	assert.ok(!has(noAliases, (n) => n.type === "emphasis"), "an axis without aliases renders no alias line");
+});
+
+// A section of a proto reference page shows the element's own proto comment, so the page
+// never carries a hand copy of it that can drift from the proto.
+const REFERENCE = "src/content/docs/reference/proto-fora.mdx";
+/**
+ * @param {string} path
+ * @param {import("mdast").Root} tree
+ */
+const runAt = (path, tree) => {
+	remarkProto()(tree, file(path));
+	return tree;
+};
+/** @param {...import("mdast").RootContent} children @returns {import("mdast").Root} */
+const page = (...children) => ({ type: "root", children });
+/** @param {string} value @returns {import("mdast").Heading} */
+const heading = (value) => ({ type: "heading", depth: 3, children: [t(value)] });
+/** @param {Record<string, string>} attributes @returns {import("mdast").RootContent} */
+const scopeLabel = (attributes = {}) => ({
+	type: "leafDirective",
+	name: "proto-message",
+	attributes: { name: "ScopeLabel", ...attributes },
+	children: [],
+});
+/** @param {import("mdast").Root} tree */
+const rendersScopeLabelComment = (tree) => texts(tree).some((v) => v.includes("Display only: it grants nothing."));
+
+test("a reference page renders the message's own comment above its table", () => {
+	const tree = runAt(REFERENCE, page(heading("ScopeLabel"), scopeLabel()));
+	assert.ok(rendersScopeLabelComment(tree), "the ScopeLabel comment should render");
+	const kinds = tree.children.map((n) => n.type);
+	assert.ok(kinds.indexOf("paragraph") < kinds.indexOf("table"), "the comment renders above the table");
+});
+
+test("the comment drops the proto file's banner lines", () => {
+	const tree = runAt(
+		REFERENCE,
+		page(heading("EntitlementService"), leafDirective("proto-service", { name: "EntitlementService" }).children[0]),
+	);
+	assert.ok(
+		texts(tree).some((v) => v.includes("issuance and subscription status")),
+		"the service comment renders",
+	);
+	assert.ok(!texts(tree).some((v) => /={3,}/.test(v)), "no banner line renders");
+});
+
+test("nodoc and a guide page render the table alone", () => {
+	assert.ok(!rendersScopeLabelComment(runAt(REFERENCE, page(heading("ScopeLabel"), scopeLabel({ nodoc: "" })))));
+	assert.ok(!rendersScopeLabelComment(runAt("src/content/docs/protocol/authentication.mdx", page(scopeLabel()))));
+});
+
+test("prose beside a directive that renders the comment fails the build", () => {
+	const restated = page(heading("ScopeLabel"), para(t("A display name for one scope.")).children[0], scopeLabel());
+	assert.throws(() => runAt(REFERENCE, restated), /restates the proto comment/);
+	const marked = page(
+		heading("ScopeLabel"),
+		para(t("A display name for one scope.")).children[0],
+		scopeLabel({ nodoc: "" }),
+	);
+	assert.doesNotThrow(() => runAt(REFERENCE, marked));
+});
+
+test("a See pointer beside a directive that renders the comment passes", () => {
+	/** @type {import("mdast").Paragraph} */
+	const pointer = {
+		type: "paragraph",
+		children: [
+			t("See "),
+			{ type: "link", url: "/protocol/authentication/#issuing-entitlements", children: [t("Issuing entitlements")] },
+			t("."),
+		],
+	};
+	assert.doesNotThrow(() => runAt(REFERENCE, page(heading("ScopeLabel"), pointer, scopeLabel())));
+	/** @type {import("mdast").Paragraph} */
+	const longer = { ...pointer, children: [...pointer.children, t(" It grants nothing.")] };
+	assert.throws(
+		() => runAt(REFERENCE, page(heading("ScopeLabel"), longer, scopeLabel())),
+		/restates the proto comment/,
+	);
 });

@@ -2,7 +2,7 @@
 // `buf build`) and exposes the schema the docs need: enum values + their proto
 // comments (the canonical table descriptions), message field tables and service
 // RPC tables (same — values + comments, so the reference page is GENERATED, not
-// hand-typed), the vocabulary axes (the (fora.v1.vocab)/(fora.v1.vocab_enum)
+// hand-typed), each message's, enum's and service's own leading comment, the vocabulary axes (the (fora.v1.vocab)/(fora.v1.vocab_enum)
 // custom options), and the set of resolvable symbols for autolinking.
 //
 // It reads the descriptor as *data* via @bufbuild/protobuf — it is NOT the generated
@@ -66,6 +66,7 @@ const SCALAR = {
  * @property {Record<string, EnumValueDoc[]>} enums enum name -> values (value is the short form, doc from the proto comment)
  * @property {Record<string, FieldDoc[]>} messages message name -> fields (type rendered like the .proto: optional/repeated/map<>)
  * @property {Record<string, RpcDoc[]>} services service name -> RPCs
+ * @property {Record<string, string>} docs message, enum or service name -> its own leading comment
  * @property {Record<string, Symbol>} symbols messages, Message.field (+ jsonName), enums, enum values (full+short), services, Service.Method
  * @property {Record<string, string[]>} vocab axis -> the tokens it accepts
  * @property {Record<string, Alias[]>} vocabAliases axis -> the accepted spellings an axis canonicalises at ingest
@@ -77,6 +78,7 @@ const SCALAR = {
  * @property {Schema["enums"]} enums
  * @property {Schema["messages"]} messages
  * @property {Schema["services"]} services
+ * @property {Schema["docs"]} docs
  * @property {Schema["symbols"]} symbols
  * @property {Record<string, string>} mapEntries map-entry FQN ("...Message.MetadataEntry") -> rendered "map<K, V>"
  */
@@ -103,10 +105,10 @@ export function loadSchema() {
 	if (cached) return cached;
 	const fds = fromBinary(FileDescriptorSetSchema, readFileSync(fileURLToPath(DESCRIPTOR)));
 	/** @type {Collected} */
-	const collected = { enums: {}, messages: {}, services: {}, symbols: {}, mapEntries: {} };
+	const collected = { enums: {}, messages: {}, services: {}, docs: {}, symbols: {}, mapEntries: {} };
 	for (const file of fds.file) collectFile(file, collected);
-	const { enums, messages, services, symbols } = collected;
-	cached = { enums, messages, services, symbols, ...loadVocab(fds) };
+	const { enums, messages, services, docs, symbols } = collected;
+	cached = { enums, messages, services, docs, symbols, ...loadVocab(fds) };
 	return cached;
 }
 
@@ -131,16 +133,22 @@ function renderType(f, mapEntries) {
 	return f.proto3Optional ? `optional ${baseType(f)}` : baseType(f);
 }
 
-// The leading (else trailing) comment of each element, keyed by its SourceCodeInfo path.
+// The leading (else trailing) comment of each element, keyed by its SourceCodeInfo path,
+// and the leading comment alone: an element's own description, which a trailing comment
+// on a declaration line is not.
 /** @param {FileProto} file */
 function commentsOf(file) {
 	/** @type {Map<string, string>} */
 	const commentAt = new Map();
+	/** @type {Map<string, string>} */
+	const leadingAt = new Map();
 	for (const loc of file.sourceCodeInfo?.location ?? []) {
+		const key = loc.path.join(",");
 		const c = (loc.leadingComments || loc.trailingComments || "").trim();
-		if (c) commentAt.set(loc.path.join(","), c);
+		if (c) commentAt.set(key, c);
+		if (loc.leadingComments.trim()) leadingAt.set(key, loc.leadingComments);
 	}
-	return commentAt;
+	return { commentAt, leadingAt };
 }
 
 /**
@@ -148,6 +156,7 @@ function commentsOf(file) {
  * @typedef {object} FileScope
  * @property {Collected} out
  * @property {Map<string, string>} commentAt
+ * @property {Map<string, string>} leadingAt
  */
 
 /**
@@ -157,7 +166,7 @@ function commentsOf(file) {
 function collectFile(file, out) {
 	const pkg = file.package ? `.${file.package}` : "";
 	/** @type {FileScope} */
-	const scope = { out, commentAt: commentsOf(file) };
+	const scope = { out, ...commentsOf(file) };
 	file.enumType.forEach((e, ei) => {
 		addEnum(scope, e, [F_ENUM, ei]);
 	});
@@ -174,8 +183,9 @@ function collectFile(file, out) {
  * @param {EnumProto} e
  * @param {number[]} pathPrefix
  */
-function addEnum({ out, commentAt }, e, pathPrefix) {
+function addEnum({ out, commentAt, leadingAt }, e, pathPrefix) {
 	out.symbols[e.name] = { kind: "enum", type: e.name };
+	out.docs[e.name] = leadingAt.get(pathPrefix.join(",")) ?? "";
 	out.enums[e.name] = e.value.map((v, vi) => {
 		out.symbols[v.name] = { kind: "enum_value", type: e.name };
 		const short = stripEnumPrefix(e.name, v.name);
@@ -196,8 +206,9 @@ function addEnum({ out, commentAt }, e, pathPrefix) {
  * @param {number[]} pathPrefix
  */
 function walkMessage(scope, m, fqn, pathPrefix) {
-	const { out, commentAt } = scope;
+	const { out, commentAt, leadingAt } = scope;
 	out.symbols[m.name] = { kind: "message", type: m.name };
+	out.docs[m.name] = leadingAt.get(pathPrefix.join(",")) ?? "";
 	// Register this message's nested map-entry types BEFORE rendering its fields,
 	// so a map field finds its entry's key/value render.
 	for (const n of m.nestedType) {
@@ -229,8 +240,9 @@ function walkMessage(scope, m, fqn, pathPrefix) {
  * @param {import("@bufbuild/protobuf/wkt").ServiceDescriptorProto} s
  * @param {number} si
  */
-function addService({ out, commentAt }, s, si) {
+function addService({ out, commentAt, leadingAt }, s, si) {
 	out.symbols[s.name] = { kind: "service", type: s.name };
+	out.docs[s.name] = leadingAt.get([F_SERVICE, si].join(",")) ?? "";
 	out.services[s.name] = s.method.map((m, mi) => {
 		out.symbols[`${s.name}.${m.name}`] = { kind: "method", type: s.name };
 		return {
