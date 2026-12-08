@@ -17,6 +17,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -116,7 +117,6 @@ func TestCachedOfferKeyResolver_ClampsExpiryToNotAfter(t *testing.T) {
 }
 
 func TestCachedOfferKeyResolver_SkipsRevokedKey(t *testing.T) {
-	t.Parallel()
 	// The first window-active key is on the exchange's own revocation list; the
 	// resolver must serve the next active, non-revoked key — the cache is on a
 	// verification path, so it MUST screen revocation (unlike the bare selector).
@@ -137,28 +137,29 @@ func TestCachedOfferKeyResolver_SkipsRevokedKey(t *testing.T) {
 	}
 }
 
-// The exchange's list names its own keys only: another exchange's list that names this
-// key revokes nothing here.
-func TestCachedOfferKeyResolver_AnotherExchangesListRevokesNothing(t *testing.T) {
-	t.Parallel()
+// The exchange's list sits on its own origin: a directory whose revocation_url names
+// another exchange's list is a discovery failure, refused as revocation_unevaluated, and
+// that list is never read.
+func TestCachedOfferKeyResolver_AnotherExchangesListFailsDiscovery(t *testing.T) {
 	pub, jwk := activeWindowJWK("rev-scope")
 	other := exchangeServing(t, []string{mustThumbprint(t, pub)})
-	origin := newWBAOrigin(t, harness.Named("exchange"))
+	origin := newWBAOrigin(t, harness.Named("exchange"), harness.OnPort443())
 	revURL := other.revocationURL()
 	origin.setWBA(harness.ProtoJSON(&forav1.WBAFile{Keys: []*forav1.JsonWebKey{jwk}, RevocationUrl: &revURL}))
 	now := wbaAnchor
-	got, err := offerKeyResolver(origin.Trust, 0, &now).Resolve(context.Background(), origin.Host)
-	if err != nil || !got.Equal(pub) {
-		t.Fatalf("a list on another host must revoke nothing: key %x, err %v", got, err)
+	_, err := offerKeyResolver(origin.Trust, 0, &now).Resolve(context.Background(), origin.Host)
+	_ = stack.Refused(t, err, "revocation_unevaluated")
+	if len(origin.Requests()) == 0 {
+		t.Fatal("the directory was never read")
+	}
+	if n := len(other.Requests()); n != 0 {
+		t.Fatalf("another exchange's list was read %d times, want never", n)
 	}
 }
 
 // An anchored revocation_url whose list cannot be read leaves revocation unevaluated, and
-// the resolver fails closed with the revocation_unevaluated token. A directory that
-// declares none, and one whose revocation_url names another host, have no channel to
-// evaluate.
+// the resolver fails closed with the revocation_unevaluated token.
 func TestCachedOfferKeyResolver_AnUnreadableAnchoredListFailsClosed(t *testing.T) {
-	t.Parallel()
 	pub, jwk := activeWindowJWK("rev-unreadable")
 	origin := exchangeServing(t, []string{}, jwk)
 	origin.revDoc.Store(nil) // the list answers 404
@@ -176,23 +177,6 @@ func TestCachedOfferKeyResolver_AnUnreadableAnchoredListFailsClosed(t *testing.T
 	got, err := offerKeyResolver(origin.Trust, 0, &later).Resolve(context.Background(), origin.Host)
 	if err != nil || !got.Equal(pub) {
 		t.Fatalf("with the list readable: key %x, err %v; want the key", got, err)
-	}
-}
-
-func TestCachedOfferKeyResolver_AnUnanchoredListIsNoChannel(t *testing.T) {
-	t.Parallel()
-	pub, jwk := activeWindowJWK("rev-unanchored")
-	elsewhere := newWBAOrigin(t, harness.Named("exchange"))
-	origin := newWBAOrigin(t)
-	revURL := elsewhere.revocationURL() // unreadable: nothing is served there
-	origin.setWBA(harness.ProtoJSON(&forav1.WBAFile{Keys: []*forav1.JsonWebKey{jwk}, RevocationUrl: &revURL}))
-	now := wbaAnchor
-	got, err := offerKeyResolver(origin.Trust, 0, &now).Resolve(context.Background(), origin.Host)
-	if err != nil || !got.Equal(pub) {
-		t.Fatalf("an unanchored revocation_url names no channel: key %x, err %v", got, err)
-	}
-	if n := len(elsewhere.Requests()); n != 0 {
-		t.Fatalf("the unanchored list was fetched %d times, want never", n)
 	}
 }
 

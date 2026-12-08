@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"math/big"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,8 +18,9 @@ import (
 
 // revocationBook holds the revocation snapshot of each key directory a resolver has
 // read, and is the one place a revocation_url is polled. WBAKeyResolver and
-// CachedOfferKeyResolver each own one, so both anchor, clamp and guard a list by one
-// rule, and a directory's list never answers for another directory's keys.
+// CachedOfferKeyResolver each own one, so both keep a list on its directory's origin,
+// clamp and guard it by one rule, and a directory's list never answers for another
+// directory's keys.
 type revocationBook struct {
 	http   *http.Client
 	now    func() time.Time
@@ -49,15 +52,18 @@ func (b *revocationBook) isRevoked(host, thumbprint string) bool {
 	return revoked
 }
 
-// unevaluated reports whether f, the directory read from base for host, declares a
-// revocation channel whose list was never fetched, so revocation was never evaluated.
+// unevaluated reports whether f, the directory read for host, declares a
+// revocation channel whose list was never read, so revocation was never evaluated.
 // That is distinct from an empty list, which says nothing is revoked. A
-// revocation_url that is not anchored to the directory names no channel: a list
-// named anywhere else revokes nothing.
-func (b *revocationBook) unevaluated(base, host string, f *forav1.WBAFile) bool {
+// revocation_url off the directory's origin names a channel no list can be read
+// from, so it is never evaluated either.
+func (b *revocationBook) unevaluated(host string, f *forav1.WBAFile) bool {
 	revURL := f.GetRevocationUrl()
-	if revURL == "" || !wbaRevocationAnchored(base, host, revURL) {
+	if revURL == "" {
 		return false
+	}
+	if revocationOnOrigin(host, revURL) != nil {
+		return true
 	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
@@ -65,17 +71,66 @@ func (b *revocationBook) unevaluated(base, host string, f *forav1.WBAFile) bool 
 	return !ok
 }
 
-// admit is the refusal of a key of directory f by revocation: ErrKeyRevoked for a
-// listed key, and ErrRevocationUnevaluated, with the refusal token, for an anchored
-// list that was never read.
-func (b *revocationBook) admit(base, host string, f *forav1.WBAFile) error {
-	if !b.unevaluated(base, host, f) {
+// admit is the refusal of a key of directory f by revocation: ErrRevocationUnevaluated,
+// with the refusal token, for a list that was never read or that sits off the
+// directory's origin. Profile 1.1 makes either a discovery failure of the directory:
+// a key counts only after its list has been read once.
+func (b *revocationBook) admit(host string, f *forav1.WBAFile) error {
+	if !b.unevaluated(host, f) {
 		return nil
 	}
 	return &helpers.RefusalError{
 		Reason: reasonRevocationUnevaluated,
 		Err:    fmt.Errorf("%w: host=%q", ErrRevocationUnevaluated, host),
 	}
+}
+
+// revocationOnOrigin checks a directory's revocation_url against the directory's
+// host under the profile 1.1 rule: "https://", then the directory's host, then a
+// path, and nothing else. Userinfo, a port (443 written out included), a query, a
+// fragment or another host makes it invalid. The hosts are compared as parsed hosts
+// (helpers.ParseHost), port included, never as string prefixes, so a directory served
+// on a port other than 443 names no valid revocation_url.
+func revocationOnOrigin(host, revURL string) error {
+	dir, err := helpers.ParseHost(host)
+	if err != nil {
+		return fmt.Errorf("the directory's host %q is not a bare host", host)
+	}
+	u, err := url.Parse(revURL)
+	if err != nil {
+		return fmt.Errorf("revocation_url %q does not parse", revURL)
+	}
+	if err := revocationURLShape(u, revURL); err != nil {
+		return err
+	}
+	if listed, err := helpers.ParseHost(u.Host); err != nil || listed != dir {
+		return fmt.Errorf("revocation_url %q is off the directory's origin %s", revURL, dir)
+	}
+	return nil
+}
+
+// revocationURLShape refuses a revocation_url u, raw as written, that is anything but
+// "https://", a host and a path: another scheme, userinfo, a port, a query, a fragment
+// or no path.
+func revocationURLShape(u *url.URL, raw string) error {
+	switch {
+	case u.Scheme != "https" || u.Opaque != "" || u.User != nil:
+		return fmt.Errorf("revocation_url %q is not an https URL without userinfo", raw)
+	case u.Port() != "" || strings.HasSuffix(u.Host, ":"):
+		return fmt.Errorf("revocation_url %q names a port", raw)
+	}
+	return revocationURLPath(u, raw)
+}
+
+// revocationURLPath refuses a revocation_url with a query, a fragment or no path.
+func revocationURLPath(u *url.URL, raw string) error {
+	switch {
+	case u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#"):
+		return fmt.Errorf("revocation_url %q carries a query or a fragment", raw)
+	case !strings.HasPrefix(u.EscapedPath(), "/") || u.EscapedPath() == "/":
+		return fmt.Errorf("revocation_url %q names no path", raw)
+	}
+	return nil
 }
 
 // Revoked reports whether keyID (an RFC 7638 thumbprint) is on the revocation
@@ -143,24 +198,17 @@ func sameDirectoryHost(a, b string) bool {
 // Best-effort: a fetch failure leaves the prior snapshot in place and is logged,
 // never propagated (a stale-but-present snapshot is safer than dropping revocations
 // on a transient blip); a list that was never read leaves none, and admit refuses.
-func (b *revocationBook) refresh(ctx context.Context, base, host string, f *forav1.WBAFile) {
+func (b *revocationBook) refresh(ctx context.Context, host string, f *forav1.WBAFile) {
 	revURL := f.GetRevocationUrl()
 	if revURL == "" {
 		return
 	}
-	// Anchor the revocation_url to the directory before polling it. A WBA
-	// directory that names a revocation_url on a different host would otherwise
-	// steer the poller at an arbitrary target every cadence — cross-host polling
-	// and SSRF amplification. The SCHEME is anchored for the same reason: the
-	// value is chosen by the directory, so a directory served over https naming a
-	// plaintext revocation_url on its own host would pass a host-only check and be
-	// polled in the clear, where an on-path answer carrying a newer as_of and an
-	// empty list wipes every revocation — the monotonic guard accepts it. Only a
-	// same-scheme, same-host-or-subdomain revocation_url is fetched; a mismatch is
-	// logged and skipped, leaving the prior snapshot.
-	if !wbaRevocationAnchored(base, host, revURL) {
-		b.logger.WarnContext(ctx, "revocation_url not anchored to directory; skipping poll",
-			"host", host, "base", base, "revocation_url", revURL)
+	// A list off the directory's origin is never polled: the directory is fetched
+	// from whichever origin a signature's Signature-Agent member names, before the
+	// signature is checked, so a list named anywhere else would let any party aim
+	// the poller wherever it liked.
+	if err := revocationOnOrigin(host, revURL); err != nil {
+		b.logger.WarnContext(ctx, "revocation_url refused; skipping poll", "host", host, "err", err)
 		return
 	}
 	list, err := fetchRevocationList(ctx, b.http, revURL)
@@ -220,14 +268,12 @@ func (b *revocationBook) makeRoom(host string) {
 func (r *WBAKeyResolver) refreshAllRevocations(ctx context.Context) {
 	r.dirMu.Lock()
 	entries := make(map[string]*forav1.WBAFile, len(r.dirCache))
-	bases := make(map[string]string, len(r.dirCache))
 	for host, e := range r.dirCache {
 		entries[host] = e.file
-		bases[host] = r.dirBase[host]
 	}
 	r.dirMu.Unlock()
 	for host, f := range entries {
-		r.book.refresh(ctx, bases[host], host, f)
+		r.book.refresh(ctx, host, f)
 	}
 }
 

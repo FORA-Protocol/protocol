@@ -22,7 +22,6 @@ import (
 // INDEPENDENT of directory membership — it is the fail-closed hook a composite
 // resolver uses to reject a static-bootstrap copy of a key its owner has revoked.
 func TestWBAKeyResolver_Revoked(t *testing.T) {
-	t.Parallel()
 	presentPriv, presentJWK := newSigningKey("present.v1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 	tpPresent := mustThumbprint(t, presentPriv.Public().(ed25519.PublicKey))
 	absentPriv, _ := newSigningKey("absent-revoked.v1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
@@ -30,7 +29,7 @@ func TestWBAKeyResolver_Revoked(t *testing.T) {
 	unknownPriv, _ := newSigningKey("unknown.v1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 	tpUnknown := mustThumbprint(t, unknownPriv.Public().(ed25519.PublicKey))
 
-	origin := newWBAOrigin(t)
+	origin := newWBAOrigin(t, harness.OnPort443())
 	// The directory lists only the present key; the revocation snapshot revokes
 	// the directory-ABSENT thumbprint.
 	origin.setWBA(marshalWBAWithRevocation(presentJWK, origin.revocationURL()))
@@ -77,7 +76,6 @@ func TestWBAKeyResolver_Revoked(t *testing.T) {
 // party's key. Once B's list has loaded, A's key must still resolve against A and
 // must not be reported revoked for A; it is a member of B's list only.
 func TestWBAKeyResolver_RevokedIsScopedToItsDirectory(t *testing.T) {
-	t.Parallel()
 	window := func(seed string) (ed25519.PrivateKey, *forav1.JsonWebKey) {
 		return newSigningKey(seed, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 	}
@@ -88,11 +86,11 @@ func TestWBAKeyResolver_RevokedIsScopedToItsDirectory(t *testing.T) {
 	unknownPriv, _ := window("unknown.v1")
 	tpUnknown := mustThumbprint(t, unknownPriv.Public().(ed25519.PublicKey))
 
-	originA := newWBAOrigin(t)
+	originA := newWBAOrigin(t, harness.OnPort443())
 	originA.setWBA(marshalWBAWithRevocation(aJWK, originA.revocationURL()))
 	originA.setRevocation(marshalRevocation(wbaAnchor, tpAbsent))
 
-	originB := newWBAOrigin(t, harness.Named("exchange"))
+	originB := newWBAOrigin(t, harness.Named("exchange"), harness.OnPort443())
 	revB := originB.revocationURL()
 	rawB := harness.ProtoJSON(&forav1.WBAFile{RevocationUrl: &revB})
 	originB.setWBA(rawB)

@@ -15,7 +15,8 @@ package resolvers
 // then the caller's (AGENTS.md, "SDK code"). The protocol's checks stay above it: every
 // leg that signs, and the content fetch, refuses a URL that is not https
 // (internal/peerleg), and every document read requires https on each hop and caps the
-// redirects, and a key-directory read follows none (documents_fetch.go).
+// redirects, and a key-directory or revocation-list read follows none
+// (documents_fetch.go).
 
 import (
 	"crypto/x509"

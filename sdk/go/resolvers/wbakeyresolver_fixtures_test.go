@@ -27,10 +27,10 @@ type wbaFixture struct {
 	origin *wbaOrigin
 }
 
-func newWBAFixture(t *testing.T, notBefore, notAfter time.Time) *wbaFixture {
+func newWBAFixture(t *testing.T, notBefore, notAfter time.Time, opts ...harness.Option) *wbaFixture {
 	t.Helper()
 	priv, jwk := newSigningKey("k1", notBefore, notAfter)
-	origin := newWBAOrigin(t)
+	origin := newWBAOrigin(t, opts...)
 	origin.setWBA(marshalWBA(jwk))
 	return &wbaFixture{
 		priv:   priv,
@@ -41,7 +41,8 @@ func newWBAFixture(t *testing.T, notBefore, notAfter time.Time) *wbaFixture {
 }
 
 // revoke makes the directory declare its revocation_url and publishes a
-// revocation snapshot of the given as_of naming revoked.
+// revocation snapshot of the given as_of naming revoked. The fixture's origin must
+// serve on port 443 (harness.OnPort443), where profile 1.1 keeps the list.
 func (f *wbaFixture) revoke(asOf time.Time, revoked ...string) {
 	f.origin.setWBA(marshalWBAWithRevocation(f.jwk, f.origin.revocationURL()))
 	f.origin.setRevocation(marshalRevocation(asOf, revoked...))
@@ -59,13 +60,14 @@ func (f *wbaFixture) revokedResolver(t *testing.T, now *time.Time) *resolvers.WB
 	return r
 }
 
-// revokeFromOtherHost points the directory's revocation_url at another host, whose
-// list revokes the key: a snapshot the resolver must not follow.
-func (f *wbaFixture) revokeFromOtherHost(t *testing.T) {
+// revokeFromOtherHost points the directory's revocation_url at another host on port
+// 443, whose list revokes the key: a list the resolver must not read, and returns it.
+func (f *wbaFixture) revokeFromOtherHost(t *testing.T) *wbaOrigin {
 	t.Helper()
-	other := newWBAOrigin(t, harness.Named("exchange"))
+	other := newWBAOrigin(t, harness.Named("exchange"), harness.OnPort443())
 	other.setRevocation(marshalRevocation(wbaAnchor, f.tp))
 	f.origin.setWBA(marshalWBAWithRevocation(f.jwk, other.revocationURL()))
+	return other
 }
 
 // ctx carries the origin as the Signature-Agent.

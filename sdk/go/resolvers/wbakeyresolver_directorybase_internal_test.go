@@ -261,58 +261,6 @@ func TestDirectoryBase_oneVerdictPerReference(t *testing.T) {
 	}
 }
 
-// TestRevocationAnchored_schemeMayNotDowngrade pins the scheme half of the
-// revocation anchoring. The revocation_url is chosen by the directory being
-// polled, so a directory served over https naming a plaintext revocation_url on
-// its OWN host satisfies any host-only check. The poll then runs in the clear
-// every cadence, and an on-path answer carrying an empty list with a newer as_of
-// wipes every revocation — the monotonic guard is built to accept a newer
-// snapshot, so it cannot be the thing that catches this.
-func TestRevocationAnchored_schemeMayNotDowngrade(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		base   string
-		host   string
-		revURL string
-		want   bool
-	}{
-		{"same scheme, same host", "https://a.example", "a.example", "https://a.example/rev", true},
-		{"same scheme, subdomain", "https://a.example", "a.example", "https://sub.a.example/rev", true},
-		{"downgrade to plaintext", "https://a.example", "a.example", "http://a.example/rev", false},
-		{"http directory keeps http", "http://a.example", "a.example", "http://a.example/rev", true},
-		{"cross-host still refused", "https://a.example", "a.example", "https://evil.example/rev", false},
-		{"look-alike host refused", "https://a.example", "a.example", "https://evil-a.example/rev", false},
-		// The port is compared, after folding a scheme's default into its
-		// omission — so writing :443 out is not a refusal, and naming another
-		// port is.
-		{"default port written out", "https://a.example", "a.example", "https://a.example:443/rev", true},
-		{"another port refused", "https://a.example", "a.example", "https://a.example:8443/rev", false},
-		{"ported directory keeps its port", "https://a.example:8443", "a.example:8443", "https://a.example:8443/rev", true},
-		// The anchor here is a bare authority, so which port counts as the default
-		// is decided by the revocation_url's scheme rather than by an assumed https.
-		// Without that, a plaintext directory that spells :80 in full stops anchoring
-		// its own revocation_url — and a poll that is skipped leaves a revoked key
-		// resolving, which is worse than the spelling it was refusing.
-		{"plaintext directory spelling :80", "http://a.example:80", "a.example:80", "http://a.example:80/rev", true},
-		{"plaintext directory, port spelled once", "http://a.example:80", "a.example:80", "http://a.example/rev", true},
-		// A revocation_url must be ABSOLUTE. The shared predicate reads a
-		// schemeless reference as https, which is right for an exchange domain and
-		// wrong here — the base-less branch below returns before the scheme is
-		// ever compared, so nothing else would catch it.
-		{"schemeless candidate refused", "", "a.example", "a.example/rev", false},
-		// A directory cached before the base was threaded through falls back to the
-		// host check rather than refusing every poll.
-		{"empty base falls back to host only", "", "a.example", "http://a.example/rev", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := wbaRevocationAnchored(tc.base, tc.host, tc.revURL); got != tc.want {
-				t.Errorf("wbaRevocationAnchored(%q, %q, %q) = %v; want %v",
-					tc.base, tc.host, tc.revURL, got, tc.want)
-			}
-		})
-	}
-}
-
 // TestRevokedMatchesTheDirectoryIdentity pins how Revoked finds the list it
 // answers from. The snapshot is stored under the host a fetch spelled, and a
 // caller may name the same directory another way — an offer's bare exchange

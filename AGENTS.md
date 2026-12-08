@@ -299,7 +299,7 @@ it does to a comment.
     client fails a 3xx answer.
   - Every document read requires https on the first URL and on every redirect,
     follows at most five redirects and none that carries credentials, and a
-    key-directory read follows no redirect.
+    key-directory or revocation-list read follows no redirect.
   - A face that builds a URL from a host builds an https one.
 
   In Go, a transport the SDK builds over a caller's base transport

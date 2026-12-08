@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"strings"
 	"time"
 
@@ -310,58 +309,4 @@ func wbaKeyActiveAt(k *forav1.JsonWebKey, now time.Time) bool {
 		return false
 	}
 	return !now.Before(notBefore) && now.Before(notAfter)
-}
-
-// wbaHostAnchored reports whether candidate is anchored to anchor — the same host
-// and port, or a subdomain of that host on that port.
-//
-// The predicate itself is helpers.HostAnchored, which is the ONE place the rule is
-// written; this wrapper exists for the two things that are local to WBA. It answers
-// bool rather than (bool, error), because a directory that names an unparseable
-// revocation_url is simply not anchored and its caller logs a skip. And it requires
-// an ABSOLUTE reference: helpers.HostOf reads a schemeless value as https, which is
-// right for an exchange domain but wrong here, where the scheme is the other half
-// of the check and one branch below returns before reaching it.
-func wbaHostAnchored(anchor, candidate string) bool {
-	u, err := url.Parse(candidate)
-	if err != nil || u.Host == "" {
-		return false
-	}
-	anchored, err := helpers.HostAnchored(anchor, candidate)
-	return err == nil && anchored
-}
-
-// wbaRevocationAnchored reports whether a directory's advertised revocation_url
-// may be polled: same host (or a subdomain) AND the same scheme the directory
-// itself was fetched over.
-//
-// The scheme half is not redundant with the host half. The value is chosen by the
-// directory being polled, so a directory served over https may name a plaintext
-// revocation_url on its OWN host — which satisfies any host-only anchoring. The
-// poll then runs in the clear on every cadence, and an on-path answer carrying an
-// empty list with a newer as_of wipes every revocation, because the monotonic
-// guard is designed to accept a newer snapshot. Requiring the scheme to match
-// means a directory cannot downgrade its own revocation channel.
-//
-// The guarded transport refuses that fetch too, so this is defence in depth
-// rather than the only barrier — but a caller may inject an unguarded client, and
-// a refusal decided here reads as a policy verdict in the log instead of a dial
-// error. An empty base (a directory cached before this was threaded through)
-// falls back to the host check alone rather than refusing every poll.
-func wbaRevocationAnchored(base, anchorHost, candidate string) bool {
-	if !wbaHostAnchored(anchorHost, candidate) {
-		return false
-	}
-	if base == "" {
-		return true
-	}
-	b, err := url.Parse(base)
-	if err != nil {
-		return false
-	}
-	c, err := url.Parse(candidate)
-	if err != nil {
-		return false
-	}
-	return strings.EqualFold(b.Scheme, c.Scheme)
 }

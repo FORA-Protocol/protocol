@@ -39,8 +39,9 @@ import (
 // fetched with no redirect (any 3xx is ErrRedirectRefused), must be served as
 // application/http-message-signatures-directory+json, and its response must be
 // signed by the keys it lists (helpers.VerifyDirectoryResponse). A key the
-// response carries no valid signature by is never handed out. A revocation list
-// and the manifest may follow up to five redirects. Every failed read is
+// response carries no valid signature by is never handed out. A revocation list is
+// fetched with no redirect too, and the manifest may follow up to five redirects.
+// Every failed read is
 // ErrDirectoryUnavailable, and a 404 on any of them is also ErrDocumentNotFound.
 
 // ManifestMediaType is the media type /.well-known/fora.json is served under.
@@ -93,8 +94,8 @@ var ErrDocumentNotFound error = &helpers.RefusalError{
 // itself, because its address is the origin its signer committed to and a redirect
 // would hand key lookup to another one. A verdict on what the party serves, like
 // ErrMediaTypeRefused; the error names the read and its status, never the Location.
-// Only a key directory read refuses a redirect outright: a manifest or revocation
-// list read follows them, and a hop it will not follow is ErrDirectoryUnavailable
+// A key directory read and a revocation list read refuse a redirect outright: a
+// manifest read follows them, and a hop it will not follow is ErrDirectoryUnavailable
 // alone, as is a Location the HTTP client cannot parse. Peer of Python
 // RedirectRefusedError and TypeScript RedirectRefused.
 var ErrRedirectRefused error = &helpers.RefusalError{
@@ -210,17 +211,17 @@ func ReadWBADirectory(ctx context.Context, urlOrDomain string, opts ReadOptions)
 
 // ReadRevocationList fetches and checks the key revocation list at url, a
 // directory's revocation_url. The protocol names no media type for this document,
-// so the label is reported and not checked. The body must pass helpers.CheckStrict
-// as a KeyRevocationList. Whether url is anchored to the directory's host is the
-// caller's question: WBAKeyResolver skips a list that is not. A failure wraps
-// ErrDirectoryUnavailable (a 404 also wraps ErrDocumentNotFound) or
-// helpers.ErrStrictViolation.
+// so the label is reported and not checked. The list is fetched with no redirect.
+// The body must pass helpers.CheckStrict as a KeyRevocationList. Whether url sits on
+// the directory's origin is the caller's question: WBAKeyResolver refuses a directory
+// whose list does not. A failure wraps ErrDirectoryUnavailable (a 404 also wraps
+// ErrDocumentNotFound, and any 3xx ErrRedirectRefused) or helpers.ErrStrictViolation.
 func ReadRevocationList(
 	ctx context.Context,
 	url string,
 	opts ReadOptions,
 ) (*Document[*forav1.KeyRevocationList], error) {
-	f, err := fetchDocument(ctx, opts.client(), url)
+	f, err := fetchDocumentNoRedirect(ctx, opts.client(), url)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +261,7 @@ func ReadLicenseDocument(ctx context.Context, license *forav1.License, opts Read
 // leniently. Any failure wraps ErrDirectoryUnavailable; WBAKeyResolver's revocation
 // refresh logs it and keeps the snapshot it holds.
 func fetchRevocationList(ctx context.Context, client *http.Client, url string) (*forav1.KeyRevocationList, error) {
-	f, err := fetchDocument(ctx, client, url)
+	f, err := fetchDocumentNoRedirect(ctx, client, url)
 	if err != nil {
 		return nil, err
 	}

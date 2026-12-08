@@ -112,11 +112,11 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 	unknownPriv, _ := newSigningKey("unknown.v1", windowStart, windowEnd)
 	tpUnknown := mustThumbprint(t, unknownPriv.Public().(ed25519.PublicKey))
 
-	originA := newWBAOrigin(t)
+	originA := newWBAOrigin(t, harness.OnPort443())
 	originA.setWBA(marshalWBAWithRevocation(presentJWK, originA.revocationURL()))
 	originA.setRevocation(marshalRevocation(revMembershipAnchor, tpAbsentRevoked))
 
-	originB := newWBAOrigin(t, harness.Named("exchange"))
+	originB := newWBAOrigin(t, harness.Named("exchange"), harness.OnPort443())
 	originB.setWBA(marshalKeylessWBAWithRevocation(originB.revocationURL()))
 	originB.setRevocation(marshalRevocation(revMembershipAnchor, tpPresent))
 
@@ -226,7 +226,6 @@ func assertRevMembershipSemantics(t *testing.T, cases []revMembershipCase) {
 // asserts the committed file is byte-identical to a fresh emit; a mismatch leaves a .got
 // file beside the corpus (vectorio.Check).
 func TestPeerGenerateRevocationMembershipVector(t *testing.T) {
-	t.Parallel()
 	vec := buildRevocationMembershipVector(t)
 	path := filepath.Join("testdata", "revocation-membership-vectors.json")
 

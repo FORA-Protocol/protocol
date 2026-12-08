@@ -50,8 +50,9 @@ var (
 	// matches both.
 	ErrDirectoryUnavailable = errors.New("resolvers: document unavailable")
 	// ErrRevocationUnevaluated signals that the key resolved, but its directory
-	// declares an anchored revocation_url whose snapshot has never been fetched
-	// (unreachable or unreadable) — so revocation was NEVER EVALUATED, which is
+	// declares a revocation_url whose list has never been read (unreachable,
+	// unreadable, or off the directory's origin) — so revocation was NEVER EVALUATED,
+	// which is
 	// distinct from "evaluated and not revoked". Every resolver fails closed on
 	// it. The refusal carries the token revocation_unevaluated
 	// (helpers.RefusalReason).
@@ -117,8 +118,8 @@ type WBAKeyResolverOptions struct {
 	// used as given and is the caller's responsibility (AGENTS.md, "SDK code"). A
 	// directory is always fetched over https from the origin the signature's
 	// Signature-Agent member names, with no redirect; there is no option that fetches
-	// it any other way. A revocation list is read over https on every hop, with at
-	// most five redirects and none that carries credentials.
+	// it any other way. A revocation list is read over https with no redirect, and
+	// only on the directory's origin.
 	HTTP *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies a
 	// directory's certificate chain against, in place of the system pool. It applies
@@ -168,7 +169,6 @@ type WBAKeyResolver struct {
 
 	dirMu    sync.Mutex
 	dirCache map[string]wbaDirEntry
-	dirBase  map[string]string // host → scheme://host base for poller re-fetch
 
 	// sf coalesces a concurrent burst of directory fetches for the same host into
 	// ONE in-flight GET (thundering-herd guard on the TTL-refresh AND unknown-
@@ -241,7 +241,6 @@ func newKeyDirectoryResolver(opts WBAKeyResolverOptions, read directoryRead) *WB
 		now:          now,
 		after:        after,
 		dirCache:     map[string]wbaDirEntry{},
-		dirBase:      map[string]string{},
 		lastSync:     map[string]time.Time{},
 		book:         newRevocationBook(client, now, logger, 0),
 		read:         read,
@@ -287,7 +286,7 @@ func (r *WBAKeyResolver) resolveIn(ctx context.Context, base, host, keyID string
 	if err != nil {
 		return nil, err
 	}
-	if err := r.usable(f, key, base, host, keyID); err != nil {
+	if err := r.usable(f, key, host, keyID); err != nil {
 		return nil, err
 	}
 	return key, nil
@@ -295,11 +294,11 @@ func (r *WBAKeyResolver) resolveIn(ctx context.Context, base, host, keyID string
 
 // usable refuses a key found in f that is revoked, whose revocation could not be
 // evaluated, or that is outside its validity window.
-func (r *WBAKeyResolver) usable(f *forav1.WBAFile, key *forav1.JsonWebKey, base, host, keyID string) error {
+func (r *WBAKeyResolver) usable(f *forav1.WBAFile, key *forav1.JsonWebKey, host, keyID string) error {
 	if r.book.isRevoked(host, keyID) {
 		return fmt.Errorf("%w: keyid=%q", ErrKeyRevoked, keyID)
 	}
-	if err := r.book.admit(base, host, f); err != nil {
+	if err := r.book.admit(host, f); err != nil {
 		return err
 	}
 	if !wbaKeyActiveAt(key, r.now()) {
@@ -394,9 +393,8 @@ func (r *WBAKeyResolver) syncRefresh(ctx context.Context, base, host string) (*f
 		}
 		r.dirMu.Lock()
 		r.dirCache[host] = wbaDirEntry{file: f, exp: r.now().Add(r.ttl)}
-		r.dirBase[host] = base
 		r.dirMu.Unlock()
-		r.book.refresh(ctx, base, host, f)
+		r.book.refresh(ctx, host, f)
 		return f, nil
 	})
 	if err != nil {

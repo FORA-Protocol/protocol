@@ -12,6 +12,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -292,32 +293,30 @@ func TestDocumentReadsReportA404AsNotFound(t *testing.T) {
 	}
 }
 
-// TestReadRevocationListFollowsARedirect: a revocation list may follow a redirect,
-// so a followed one that ends at a 404 is a missing document, never a refused
-// redirect, and a 3xx the read does not follow is unavailable and nothing more.
-func TestReadRevocationListFollowsARedirect(t *testing.T) {
+// TestReadRevocationListRefusesARedirect: profile 1.1 reads no revocation list through
+// a redirect. Every 3xx is refused as redirect_refused, and the list a redirect points
+// at is never requested.
+func TestReadRevocationListRefusesARedirect(t *testing.T) {
 	srv := harness.NewPeer(t)
 	srv.Route("/list", harness.Bytes([]byte(`{"as_of":"2026-05-01T12:00:00Z","revoked":[]}`)).
 		WithHeader("Content-Type", "application/json"))
 	srv.Route("/moved", harness.Redirect("/list"))
-	srv.Route("/moved-away", harness.Redirect("/gone"))
 	srv.Route("/no-location", harness.Bytes(nil).WithStatus(http.StatusFound))
 	srv.Route("/choices", harness.Bytes(nil).WithStatus(http.StatusMultipleChoices).WithHeader("Location", "/list"))
 	srv.Route("/not-modified", harness.Bytes(nil).WithStatus(http.StatusNotModified))
 	plain := reading(srv)
 	ctx := context.Background()
-	if _, err := resolvers.ReadRevocationList(ctx, srv.URL+"/moved", plain); err != nil {
-		t.Fatalf("a redirect to the list: %v", err)
+	if _, err := resolvers.ReadRevocationList(ctx, srv.URL+"/list", plain); err != nil {
+		t.Fatalf("the list itself: %v", err)
 	}
-	_, err := resolvers.ReadRevocationList(ctx, srv.URL+"/moved-away", plain)
-	if !errors.Is(err, resolvers.ErrDocumentNotFound) || errors.Is(err, resolvers.ErrRedirectRefused) {
-		t.Errorf("a redirect to a 404: err = %v, want ErrDocumentNotFound and not ErrRedirectRefused", err)
-	}
-	for _, path := range []string{"/no-location", "/choices", "/not-modified"} {
+	for _, path := range []string{"/moved", "/no-location", "/choices", "/not-modified"} {
 		_, err := resolvers.ReadRevocationList(ctx, srv.URL+path, plain)
-		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) ||
-			errors.Is(err, resolvers.ErrRedirectRefused) || errors.Is(err, resolvers.ErrDocumentNotFound) {
-			t.Errorf("%s: err = %v, want ErrDirectoryUnavailable alone", path, err)
+		_ = stack.Refused(t, err, "redirect_refused")
+		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
+			t.Errorf("%s: err = %v, want it to wrap ErrDirectoryUnavailable too", path, err)
 		}
+	}
+	if got := strings.Count(strings.Join(srv.Paths(), " "), "/list"); got != 1 {
+		t.Errorf("/list was requested %d times, want once: no redirect was followed", got)
 	}
 }

@@ -131,7 +131,11 @@ execution's and the receiving agent's checks, and `helpers.MayIssueFor` is the i
 a purchase grants, for `TransactionResultItem.license_ends_at`. Every
 token is read and signed through go-jose with one token profile, and each refusal carries a
 `helpers.CheckReason` token. `helpers.ApplyScopes` is deprecated: `Requester.scopes` grants nothing in 1.1, and no
-helper counts it. The Python and TypeScript SDKs follow with their entitlement helpers.
+helper counts it. The Go key resolvers (`resolvers.WBAKeyResolver`, `resolvers.CachedOfferKeyResolver`)
+apply the 1.1 revocation rules: a revocation list sits on its directory's origin, is read with no
+redirect, and must be read once before a key counts, so a `revocation_url` off the origin is
+refused as `revocation_unevaluated`; `resolvers.ReadRevocationList` follows no redirect either.
+The Python and TypeScript SDKs follow with their entitlement helpers.
 
 **The Go SDK offers no way to relax a check, and holds limits no option can raise (SDK API
 breaking changes and behavior; no wire change).** The Go SDK drops what let a caller, or a

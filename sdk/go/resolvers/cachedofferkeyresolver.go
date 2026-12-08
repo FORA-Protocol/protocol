@@ -35,9 +35,8 @@ type CachedOfferKeyResolverConfig struct {
 	// signature-covered but attacker-influenceable, so the guard costs nothing. A
 	// client the caller supplies is used as given and is the caller's
 	// responsibility (AGENTS.md, "SDK code"); every check of the documents runs all
-	// the same: the directory is read over https with no redirect, and the revocation
-	// list over https on every hop, with at most five redirects and none that carries
-	// credentials.
+	// the same: the directory and its revocation list are read over https with no
+	// redirect.
 	HTTP *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies a
 	// certificate chain against, in place of the system pool.
@@ -59,7 +58,8 @@ type CachedOfferKeyResolverConfig struct {
 // Ed25519 offer-signing key, caching per domain with a TTL. It reads the domain's
 // key directory itself — https, no redirect, the directory media type, and only the
 // keys that signed the response — and screens them against that exchange's own
-// revocation list, failing closed when an anchored list cannot be read. It is the
+// revocation list, failing closed when the list cannot be read or sits off the
+// directory's origin. It is the
 // SDK home of the per-domain-cache + active-key selection + not_after clamp. It
 // implements helpers.KeyResolver keyed by domain (Offer.exchange), the same shape
 // core.Verifier resolves offer keys through. An application with static keys
@@ -108,7 +108,8 @@ func NewCachedOfferKeyResolver(cfg CachedOfferKeyResolverConfig) *CachedOfferKey
 // non-revoked key, and caches it with an expiry clamped to min(now+ttl, not_after).
 // Any fetch or selection failure propagates so the Verifier rejects the offer
 // fail-closed. A directory that cannot be read wraps ErrDirectoryUnavailable, and
-// an anchored revocation list that was never read ErrRevocationUnevaluated. A
+// a revocation list that was never read, or that sits off the directory's origin,
+// ErrRevocationUnevaluated. A
 // domain that is not a host wraps ErrDirectoryUnavailable with malformed_url.
 func (r *CachedOfferKeyResolver) Resolve(ctx context.Context, domain string) (ed25519.PublicKey, error) {
 	now := r.now()
@@ -138,8 +139,8 @@ func (r *CachedOfferKeyResolver) read(
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	r.book.refresh(ctx, base, host, dir)
-	if err := r.book.admit(base, host, dir); err != nil {
+	r.book.refresh(ctx, host, dir)
+	if err := r.book.admit(host, dir); err != nil {
 		return nil, time.Time{}, err
 	}
 	// The selector screens by thumbprint alone; host names whose list answers, so

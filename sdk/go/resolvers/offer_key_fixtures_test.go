@@ -24,14 +24,17 @@ func offerKeyResolver(roots *x509.CertPool, ttl time.Duration, now *time.Time) *
 }
 
 // exchangeServing is an origin serving a directory of jwks, with the revocation list
-// the directory names when revoked is not nil.
+// the directory names when revoked is not nil. A directory with a list serves on port
+// 443, where profile 1.1 keeps the list, so a test that asks for one does not call
+// t.Parallel (harness.OnPort443).
 func exchangeServing(t *testing.T, revoked []string, jwks ...*forav1.JsonWebKey) *wbaOrigin {
 	t.Helper()
-	origin := newWBAOrigin(t)
 	if revoked == nil {
+		origin := newWBAOrigin(t)
 		origin.setWBA(marshalWBA(jwks...))
 		return origin
 	}
+	origin := newWBAOrigin(t, harness.OnPort443())
 	revURL := origin.revocationURL()
 	origin.setWBA(harness.ProtoJSON(&forav1.WBAFile{Keys: jwks, RevocationUrl: &revURL}))
 	origin.setRevocation(marshalRevocation(wbaAnchor, revoked...))
