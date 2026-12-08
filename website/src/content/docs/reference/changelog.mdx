@@ -16,8 +16,9 @@ a Broker appends when it hands the query to another Broker. The 1.0 delegation-c
 to 11) are deprecated: a 1.1 verifier ignores them, and 2.0 removes them. The whole serialized
 delegation is at most 32768 bytes, checked before parsing. Two rules are new in 1.1: the caller
 of a request with several signatures is the outermost signer, the one no other signature covers,
-and every comparison that decides whether two hosts name the same party uses the Request
-recipient rule. A Broker forwards the presentation unchanged in each query and purchase it
+and the links count against `max_intermediary_hops`, so a request over the link limit has its
+delegation ignored. Every comparison that decides whether two hosts name the same party uses the
+Request recipient rule. A Broker forwards the presentation unchanged in each query and purchase it
 signs. The authentication page's new "Subscription entitlements" section states the token types,
 header rules, the strict claim lists of the presentation and the link, the entitlement claims,
 the recipient rule and the Broker's duties; its 1.0 "Delegation" section is marked deprecated.
@@ -29,22 +30,24 @@ rules).** A new message, `EntitlementKeyDirectory`, is the body each issuer serv
 `application/jwk-set+json`, not signed, whose `JsonWebKey` keys carry `not_before`, `not_after`
 and a `kid` that is their RFC 7638 thumbprint, and which must name a `revocation_url`.
 `JsonWebKey` gains that optional `kid` (field 1); a WBA directory key carries none, and a
-verifier ignores one it finds. Four fetch rules are new in 1.1 and bind WBA directories too: a
+verifier ignores one it finds. Five fetch rules are new in 1.1 and bind WBA directories too: a
 revocation list sits on its directory's origin, where 1.0 also admitted a subdomain of its host;
-it is fetched with no redirect; a key counts only after its list has been read once; and a
-failed poll leaves the last list in force. A directory that names an invalid `revocation_url` is
+it is fetched with no redirect; a key counts only after its list has been read once; a failed
+poll leaves the last list in force; and a consumer re-checks a cached verification against the
+current list at every use. A directory that names an invalid `revocation_url` is
 a discovery failure. A verifier keeps every key directory for one hour, refetches it once for an
 unknown key ID (at most once every 5 seconds per host), and stops counting a removed key when
 the copy that held it expires. A publisher serves its `fora.json` with a freshness lifetime of
 at most one hour for every cache in front of it, or with `no-cache` or `no-store`, and the
 Exchange keeps its copy only while it is fresh, with its age computed in RFC 9111's conservative
 form, and never longer than one hour, reads an expired copy again before use, and keeps no last
-good list: a failed read refuses the push; at discovery and execution an entitlement whose `iss`
+good list: a failed read refuses the push, and a `404` erases the cached list for five minutes; at
+discovery and execution an entitlement whose `iss`
 is not the site's publisher is then a discovery failure for that site, and the publisher's own
 entitlements are unaffected. No read of `/.well-known/fora.json` follows a redirect, which
 replaces the five-redirect allowance. The authentication page gains an "Entitlement key
-directory" section and states these rules under Emergency Revocation, Fetching directories and
-Who may issue.
+directory" section and states these rules under Keeping and refetching key directories,
+Emergency Revocation, Fetching directories and Who may issue.
 
 **Profile 1.1: one verified entitlement that covers any one of a term's scopes unlocks it (rule
 change; one new field constraint).** The `LicenseTerm.scopes` comment states the change. In 1.0,
@@ -77,16 +80,16 @@ in one presentation, 5 when absent; agents and Brokers never pack above the reci
 served at the publisher's `entitlement_endpoint` on the issuer's origin, has two RPCs that the
 agent signs with its request signature, which is the identity. `IssueEntitlements` names no
 scopes and answers OK with an `IssuanceStatus`: `ISSUED` with the entitlements,
-`ENROLLMENT_REQUIRED` with an `Enrollment` (`enroll_uri`, `user_code`), or `PENDING`, with
-`renew_after` and optional `ScopeLabel` entries. `GetSubscriptionStatus` mints nothing and
-returns the agent's `Subscription` entries, each with an issuer `reference`, scopes, the current
-`EntitlementPeriod`, a `SubscriptionStatus` (`ACTIVE`, `PENDING`, `PAST_DUE`, `ENDING`,
-`ENDED`), and optional `renews_at`, `ends_at` and `manage_uri`. Both requests name their
-recipient in `issuer`, under the Request recipient rule. Refusals use the Connect codes
-`permission_denied`, `unavailable`, `unauthenticated` (with `request_auth_failure`, as on every
-signed RPC), `resource_exhausted` and `invalid_argument` (a mis-addressed request, a broken
-field rule or an unknown critical extension), except that an unknown agent gets an empty
-subscription list.
+`ENROLLMENT_REQUIRED` with an `Enrollment` (`enroll_uri`, `user_code`), or `PENDING`; the
+response also carries `renew_after` and optional `ScopeLabel` entries. `GetSubscriptionStatus`
+mints nothing and returns the agent's `Subscription` entries, each with an issuer `reference`,
+scopes, the current `EntitlementPeriod`, a `SubscriptionStatus` (`ACTIVE`, `PENDING`,
+`PAST_DUE`, `ENDING`, `ENDED`), and optional `renews_at`, `ends_at` and `manage_uri`. Both
+requests name their recipient in `issuer`, under the Request recipient rule. Refusals use the
+Connect codes `permission_denied`, `unavailable`, `unauthenticated` (with
+`request_auth_failure`, as on every signed RPC), `resource_exhausted` and `invalid_argument` (a
+mis-addressed request, a broken field rule or an unknown critical extension), except that an
+unknown agent gets an empty subscription list.
 
 **Profile 1.1: offers and results carry the covering entitlement's period and the end of the
 rights, and the 1.0 subscription fields are deprecated (additive wire change).** `Offer` gains
@@ -96,16 +99,18 @@ purchase, or forever, and a gated term that is not `PRICING_MODEL_FLAT`, bought 
 entitlement with a period, ends at that period's end when it comes first. A gated offer expires
 no later than its covering entitlement. `DenialReason` gains `DENIAL_REASON_ENTITLEMENT_INVALID`
 (21) and `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE` (22); the reused reasons 12 to 15 and
-`DELEGATION_INVALID` get their 1.1 meanings, and `SUBSCRIPTION_LAPSED` and
-`ENTITLEMENT_NOT_GRANTED` are deprecated. Also deprecated, for removal in 2.0:
-`Offer.subscription_id`, `TransactionResultItem.subscription_id` and `subscription_unit_value`,
-`SubscriptionQuotaInfo` with the three fields that carry it, and `RequestConstraints.max_hops`.
-A Go consumer that reads a deprecated field now gets the generated deprecation marker. The
-authentication page gains the Exchange's check table with the outcome of each failure, the
-period, quota and end-of-rights rules, the denial reasons at execution, and a list of the rules
-that change for existing readers and the rules new in profile 1.1.
+`DELEGATION_INVALID` get their 1.1 meanings; `QUOTA_EXCEEDED` now reports a term's own quota
+only, because a 1.1 Exchange accepts an entitlement's `fora_quotas` and does not count it; and
+`SUBSCRIPTION_LAPSED` and `ENTITLEMENT_NOT_GRANTED` are deprecated. Also deprecated, for removal
+in 2.0: `Offer.subscription_id`, `TransactionResultItem.subscription_id` and
+`subscription_unit_value`, `SubscriptionQuotaInfo` with the three fields that carry it, and
+`RequestConstraints.max_hops`. A Go consumer that reads a deprecated field now gets the
+generated deprecation marker. The authentication page gains the Exchange's check table with the
+outcome of each failure, the period, quota and end-of-rights rules, the denial reasons at
+execution, and a list of the rules that change for existing readers and the rules new in profile
+1.1.
 
-**Profile 1.1: the protocol and manifest versions move to 1.1.** The
+**Profile 1.1: the protocol and manifest versions move to 1.1 (version constants).** The
 `(fora.v1.protocol_version)` and `(fora.v1.well_known_manifest_version)` options are `"1.1"`, so
 every generated `ProtocolVersion` and `WellKnownManifestVersion`, and the SDK constants that
 re-export them, are `"1.1"`. Both numbers move because profile 1.1 adds manifest fields. A
