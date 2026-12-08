@@ -130,46 +130,13 @@ func buildJWKAlgVectors(t *testing.T) []activeKeyVector {
 	return out
 }
 
+// buildTimestampVectors pins the bounds that are not RFC 3339 timestamps, and the
+// edges of the half-open window.
 func buildTimestampVectors(t *testing.T) []activeKeyVector {
 	t.Helper()
-	naive := func(seed string) kb {
-		return withBounds(activeKB(seed), "2026-05-01T11:00:00", "2026-05-01T13:00:00", false)
-	}
-	dateOnly := func(seed string) kb {
-		return withBounds(activeKB(seed), "2026-05-01", "2026-05-02", false)
-	}
-	empty := func(seed string) kb { return withBounds(activeKB(seed), "", "", false) }
 	nbEqNow := withBounds(activeKB("nbnow"), rfc(wbaAnchor), rfc(wbaAnchor.Add(time.Hour)), true)
 	naEqNow := withBounds(activeKB("nanow"), rfc(wbaAnchor.Add(-time.Hour)), rfc(wbaAnchor), false)
-	return []activeKeyVector{
-		buildVector(
-			t,
-			"offset-less-bound-then-valid",
-			"an offset-less (naive) window is inactive; the next valid key wins",
-			nil,
-			[]kb{naive("naive"), activeKB("valid")},
-			1,
-		),
-		buildVector(t, "offset-less-bound-only-none", "the only key has offset-less bounds → none", nil,
-			[]kb{naive("naive")}, -1),
-		buildVector(
-			t,
-			"date-only-bound-then-valid",
-			"a date-only (no time) bound is unparseable → inactive; the next valid key wins",
-			nil,
-			[]kb{dateOnly("dateonly"), activeKB("valid")},
-			1,
-		),
-		buildVector(t, "date-only-bound-only-none", "the only key has date-only bounds → none", nil,
-			[]kb{dateOnly("dateonly")}, -1),
-		buildVector(
-			t,
-			"empty-bounds-then-valid",
-			"empty/missing window bounds are inactive; the next valid key wins",
-			nil,
-			[]kb{empty("empty"), activeKB("valid")},
-			1,
-		),
+	return append(buildUnusableBoundVectors(t), []activeKeyVector{
 		buildVector(
 			t,
 			"boundary-not-before-equals-now",
@@ -194,7 +161,51 @@ func buildTimestampVectors(t *testing.T) []activeKeyVector {
 			[]kb{naEqNow, activeKB("valid")},
 			1,
 		),
+	}...)
+}
+
+// buildUnusableBoundVectors gives each bound form that is not an RFC 3339 timestamp
+// one row per bound: the key carries that form in one bound and an RFC 3339 timestamp
+// in the other. "A key that lacks either bound, or whose bound is not an RFC 3339
+// timestamp, is never valid" makes each bound its own condition, so a row whose key
+// had both bounds unusable would pass a port that checks only one of them. Read
+// leniently, each form leaves now inside the key's window (an offset-less time read
+// as UTC, a date read as its midnight, an empty bound read as no limit), so the one
+// unusable bound is the row's one fault.
+//
+// The rows whose next key is selected state their outcome, accepted. The rows that
+// select nothing state none, because the selector reports no reason for that.
+func buildUnusableBoundVectors(t *testing.T) []activeKeyVector {
+	t.Helper()
+	forms := []struct {
+		label, what, notBefore, notAfter string
+		onlyKeyRow                       bool
+	}{
+		{"offset-less", "an offset-less (naive) time", "2026-05-01T11:00:00", "2026-05-01T13:00:00", true},
+		{"date-only", "a date with no time", "2026-05-01", "2026-05-02", true},
+		{"empty", "empty", "", "", false},
 	}
+	var out []activeKeyVector
+	for _, f := range forms {
+		bounds := []struct{ name, notBefore, notAfter string }{
+			{"not-before", f.notBefore, rfc(wbaAnchor.Add(time.Hour))},
+			{"not-after", rfc(wbaAnchor.Add(-time.Hour)), f.notAfter},
+		}
+		for _, b := range bounds {
+			label := f.label + "-" + b.name
+			key := withBounds(activeKB(label), b.notBefore, b.notAfter, false)
+			skipped := buildVector(t, label+"-then-valid",
+				fmt.Sprintf("a key whose %s is %s is inactive; the next valid key wins", b.name, f.what),
+				nil, []kb{key, activeKB("valid")}, 1)
+			skipped.Outcome = vectorio.Accepted
+			out = append(out, skipped)
+			if f.onlyKeyRow {
+				out = append(out, buildVector(t, label+"-only-none",
+					fmt.Sprintf("the only key's %s is %s → none", b.name, f.what), nil, []kb{key}, -1))
+			}
+		}
+	}
+	return out
 }
 
 // buildScanVectors exercises the document-order scan bound now that the default is

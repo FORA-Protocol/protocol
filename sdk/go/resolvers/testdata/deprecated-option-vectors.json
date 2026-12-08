@@ -386,23 +386,23 @@
       "outcome": "accepted"
     },
     {
-      "name": "wellknown_endpoint_resolver/scheme/http/disallowed",
+      "name": "wellknown_endpoint_resolver/scheme/http/allowed",
       "face": "wellknown_endpoint_resolver",
       "option": "scheme",
       "value": "http",
       "target": "exchange.example",
-      "allow": "none",
+      "allow": "exchange.example",
       "dials": "",
       "call_kind": "",
       "outcome": "refused:scheme_refused"
     },
     {
-      "name": "registration_requirements_reader/scheme/http/disallowed",
+      "name": "registration_requirements_reader/scheme/http/allowed",
       "face": "registration_requirements_reader",
       "option": "scheme",
       "value": "http",
       "target": "exchange.example",
-      "allow": "none",
+      "allow": "exchange.example",
       "dials": "",
       "call_kind": "",
       "outcome": "refused:scheme_refused"

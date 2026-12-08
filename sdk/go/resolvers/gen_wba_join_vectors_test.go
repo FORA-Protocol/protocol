@@ -19,10 +19,10 @@ package resolvers_test
 //
 // COVERAGE: (a) empty-port, (b) default-port ("443", https's default) and
 // (c) domain-with-port-default-port: the domain is dialled as it is, its own port
-// included; (d) plain-domain, (e) bare-ipv6, (f) bracketed-ipv6 and (g) domain-with-port:
-// a port other than the default is refused:port_refused, whatever the domain;
-// (h) empty-port-bare-ipv6: the bare literal ::1 does not form a URL, so the fetch is
-// refused:malformed_url.
+// included; (d) plain-domain, (e) bracketed-ipv6 and (f) domain-with-port: a port other
+// than the default is refused:port_refused, whatever the domain; (g) empty-port-bare-ipv6:
+// the bare literal ::1 does not form a URL, so the fetch is refused:malformed_url. Each
+// refused row carries one fault: a bare literal is never paired with a refused port.
 //
 // DETERMINISM: the inputs are fixed literals, so re-running reproduces byte-identical
 // output. `go test` asserts the committed file matches a fresh emit; a mismatch leaves a
@@ -90,7 +90,6 @@ func buildWBAJoinCorpus(t *testing.T) wbaJoinCorpus {
 		{"default-port", "exchange.example", "443", "accepted"},
 		{"domain-with-port-default-port", "exchange.example:8443", "443", "accepted"},
 		{"plain-domain", "exchange.example", "8443", "refused:port_refused"},
-		{"bare-ipv6", "::1", "8443", "refused:port_refused"},
 		{"bracketed-ipv6", "[::1]", "8443", "refused:port_refused"},
 		{"domain-with-port", "exchange.example:8443", "9000", "refused:port_refused"},
 		{"empty-port-bare-ipv6", "::1", "", "refused:malformed_url"},

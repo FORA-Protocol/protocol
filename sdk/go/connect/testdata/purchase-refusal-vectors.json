@@ -9,7 +9,7 @@
         "domain": "agent.test"
       },
       "signer": false,
-      "signature_agent": "",
+      "signature_agent": "https://agent.test",
       "offers": [
         {
           "offer_id": "offer-a",

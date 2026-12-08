@@ -20,10 +20,14 @@ package helpers
 //     signature verifies over expected_base, so the base the SDKs must rebuild is
 //     the one the signer signed;
 //   - the FORA request verifier (VerifyRequest, and the Python and TypeScript
-//     functions the symbol map pairs with it) refuses every request vector, the RSA
-//     ones for their algorithm and the Ed25519 ones for want of @method: the vectors
-//     cover @authority and at most Signature-Agent, the minimum the draft requires,
-//     and a FORA RPC signature must cover more.
+//     functions the symbol map pairs with it) refuses every request vector, and the
+//     corpus does not pin which check the refusal names. The vectors cover
+//     @authority and at most Signature-Agent, the minimum the draft requires, so
+//     each fails the FORA RPC profile more than one way: none covers @method,
+//     @target-uri, content-digest or authorization, an RSA one also names its alg,
+//     and an F.3 authority_only one also covers no Signature-Agent member. The
+//     protocol orders none of these checks, so expected_verify_request_refusal is
+//     empty and a replay asserts only that the vector is refused.
 //
 // E.2.3, the signed directory response, is a directory-response vector: it is
 // emitted into directory-response-vectors.json as e2_3_signed_directory_response,
@@ -110,12 +114,13 @@ type appendixERequestVector struct {
 	// ExpectedSignature is "verified" (Ed25519, over expected_base, under the
 	// injected key) or "unsupported_alg" (the SDKs do not implement the alg).
 	ExpectedSignature string `json:"expected_signature"`
-	// ExpectedVerifyRequestRefusal is the FORA request verifier's refusal:
-	// "unsupported_alg", or "missing_component" with the component named. Go reports
-	// it as ErrUnsupportedAlgorithm or a MissingComponentError, Python as
-	// verify_request's reason and missing_component, and TypeScript as
-	// verifyRequestServer's refusal and missingComponent (its reason is "signature"
-	// for both).
+	// ExpectedVerifyRequestRefusal is the FORA request verifier's refusal, which
+	// every request vector receives: "" when the vector fails more than one check and
+	// so pins no reason, else "unsupported_alg", or "missing_component" with the
+	// component named. Go reports it as ErrUnsupportedAlgorithm or a
+	// MissingComponentError, Python as verify_request's reason and
+	// missing_component, and TypeScript as verifyRequestServer's refusal and
+	// missingComponent (its reason is "signature" for both).
 	ExpectedVerifyRequestRefusal string `json:"expected_verify_request_refusal"`
 	ExpectedMissingComponent     string `json:"expected_missing_component,omitempty"`
 }
@@ -137,19 +142,19 @@ func appendixEdPub() string {
 }
 
 // withEd25519Outcome states what an Ed25519 request vector must reach: its
-// signature verifies under pub, and the FORA request verifier refuses it for want of
-// @method, since the vectors cover @authority and at most Signature-Agent.
+// signature verifies under pub. The FORA request verifier refuses it with no reason
+// pinned: it covers none of @method, @target-uri, content-digest and authorization.
 func (v appendixERequestVector) withEd25519Outcome(pub string) appendixERequestVector {
 	v.PubKeyB64URL = pub
-	v.ExpectedSignature, v.ExpectedVerifyRequestRefusal = appendixVerified, appendixMissingComponent
-	v.ExpectedMissingComponent = "@method"
+	v.ExpectedSignature = appendixVerified
 	return v
 }
 
-// withRSAOutcome states what an RSASSA-PSS request vector must reach: the SDKs and
-// the FORA request verifier both refuse it for its alg.
+// withRSAOutcome states what an RSASSA-PSS request vector must reach: the SDKs
+// refuse its signature for its alg. The FORA request verifier refuses it with no
+// reason pinned: it fails the alg and the covered components alike.
 func (v appendixERequestVector) withRSAOutcome() appendixERequestVector {
-	v.ExpectedSignature, v.ExpectedVerifyRequestRefusal = appendixUnsupportedAlg, appendixUnsupportedAlg
+	v.ExpectedSignature = appendixUnsupportedAlg
 	return v
 }
 
@@ -403,12 +408,18 @@ func checkAppendixESignature(
 	}
 }
 
-// checkAppendixERefusal holds VerifyRequest to v.ExpectedVerifyRequestRefusal.
+// checkAppendixERefusal holds VerifyRequest to refuse v, for
+// v.ExpectedVerifyRequestRefusal when the vector pins one. An empty one pins no
+// reason: the vector fails more than one check, and the protocol orders none.
 func checkAppendixERefusal(t *testing.T, v appendixERequestVector, req *http.Request, pub ed25519.PublicKey) {
 	t.Helper()
 	_, err := VerifyRequest(req, nil, pub, VerifyOptions{Now: time.Unix(v.Now, 0)})
 	var missing *MissingComponentError
 	switch v.ExpectedVerifyRequestRefusal {
+	case "":
+		if err != nil {
+			return
+		}
 	case appendixUnsupportedAlg:
 		if errors.Is(err, ErrUnsupportedAlgorithm) {
 			return
@@ -439,7 +450,9 @@ func TestGenerateWBAAppendixEVectors(t *testing.T) {
 			F3URL: appendixF3URL, F3SHA256: appendixF3SHA256,
 			Outcomes: "The draft states no verifier outcome. The expected_* fields are this corpus's: " +
 				"the base rebuilt byte for byte, an Ed25519 signature verified under the injected key, " +
-				"an RSASSA-PSS signature refused for its alg, and the FORA request verifier's refusal.",
+				"an RSASSA-PSS signature refused for its alg, and the FORA request verifier's refusal. " +
+				"Every request vector fails that verifier more than one way, and the protocol orders " +
+				"none of those checks, so expected_verify_request_refusal is empty: refused, reason not pinned.",
 			Unwrapped: "RFC 8792 line wrapping undone; the request vectors sign RFC 9421 Appendix B.2's " +
 				"test-request, of which only @authority is covered.",
 		},

@@ -40,10 +40,11 @@ _HOME = "https://home.example"
 
 def _options(vector: dict[str, Any], http: httpx.Client) -> dict[str, Any]:
     """The arguments the row sets: the recording client, its deprecated option, and its
-    allow overlay, where "none" rejects every host and an empty allow sets none."""
+    allow overlay, which accepts the one host a non-empty allow names; an empty allow sets
+    none."""
     options: dict[str, Any] = {"http": http, vector["option"]: vector["value"]}
-    if vector["allow"] == "none":
-        options["allow"] = lambda _host: False
+    if vector["allow"]:
+        options["allow"] = lambda host: host == vector["allow"]
     return options
 
 

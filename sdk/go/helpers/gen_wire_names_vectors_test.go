@@ -97,11 +97,12 @@ var hexCases = []struct{ name, value string }{
 	{"leading_sign_plus", "+f"},
 	{"leading_space", " a"},
 	{"trailing_space", "a "},
-	// Whitespace BETWEEN bytes, with an even count on either side of it. The earlier two
-	// cases were passing in Python for the wrong reason — stripping left an odd length —
-	// so neither of them saw the divergence they were meant to catch.
-	{"embedded_space", "00 ff"},
-	{"embedded_tab", "00\tff"},
+	// Whitespace BETWEEN bytes, with an even count on either side of it and an even
+	// length in all, so the whitespace is the one fault: a port that strips it before
+	// decoding is left with "00ff11", which decodes. Rows whose length stayed odd once
+	// the whitespace was stripped passed in Python for the wrong reason.
+	{"embedded_space", "00 ff 11"},
+	{"embedded_tab", "00\tff\t11"},
 	{"non_hex_letter", "zz"},
 	{"embedded_null", "0\x00"},
 }

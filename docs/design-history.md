@@ -205,6 +205,11 @@ independent, so the fields are too.
 
 ## The registration schema is a narrowed dialect, and the caps are on the wire
 
+> **Superseded in part.** The depth caps left the protocol. The 32-container bound on
+> `data_schema` and on `registration_data` protects the reader's own code, so it is
+> each SDK's safeguard rather than a rule of the contract; the SDKs keep it. The
+> other caps below still stand.
+
 A published `data_schema` is the only part of the manifest a consumer both reads
 out of a third party's document and then EXECUTES. A JSON Schema is a small
 program: it resolves references, it compiles regexes, and it recurses. Reading one
@@ -2117,8 +2122,8 @@ in place of the guard on those legs too (`connect.WithPeerTransport`,
 no switch" records.
 
 **The two JSON clients bound how deep an answer may nest; Go does not.** A response body
-is refused past 32 nested containers in TypeScript and Python — the number the protocol
-already sets for a stranger's JSON in `AccountRegistration.data_schema`, so one value
+is refused past 32 nested containers in TypeScript and Python — the number the SDKs
+already use for a stranger's JSON in `AccountRegistration.data_schema`, so one value
 covers how deep any document these SDKs did not write may be. Go's client inherits
 protojson's own limit, which is around ten thousand, and is left alone.
 

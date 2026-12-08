@@ -38,8 +38,7 @@ var requiredJoinLabels = []string{
 	"plain-domain",                  // a port other than 443 is refused
 	"default-port",                  // "443", https's default, is accepted and adds nothing
 	"domain-with-port-default-port", // so a domain carrying its own port keeps it
-	"bare-ipv6",                     // a port other than 443 is refused, for an IPv6 literal too
-	"bracketed-ipv6",                // and for a bracketed one
+	"bracketed-ipv6",                // a port other than 443 is refused, for an IPv6 literal too
 	"domain-with-port",              // and for a domain that carries its own port
 	"empty-port-bare-ipv6",          // a bare IPv6 literal does not form a URL
 }

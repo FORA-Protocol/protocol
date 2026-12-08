@@ -147,7 +147,7 @@ describe("sdk/ts multi-signature append+verify mirrors the Go oracle", () => {
 			"tampered_first_covered",
 			"repointed_second_member",
 			"absent_authorization_over_budget",
-			"absent_signature_agent_reordered",
+			"absent_signature_agent_two",
 			"duplicate_bound_two",
 			"canonical_case_two",
 		]) {

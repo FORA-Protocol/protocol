@@ -406,9 +406,9 @@ In short:
   that is refused for a different reason fails. ADR-002 rule 4 names the one
   face whose replay cannot, and what that replay asserts instead.
 - Name a row by its pointer, `<corpus>#<row>`, wherever you reference it.
-- Give a row one fault when its operation answers with one refusal. A row with
-  two pins only a dependency, where one check needs the other's result, and its
-  emitter says which and why.
+- Give every row one fault when its operation answers with one refusal. A row
+  with two pins only a dependency the protocol states, where one check needs the
+  other's result, and its emitter says which and why.
 - Drive the replay through the SDK's public API, the same entry point a user
   calls.
 - When a port does not meet a row yet, list the row in that port's one

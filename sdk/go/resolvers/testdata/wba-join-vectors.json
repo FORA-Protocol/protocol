@@ -30,13 +30,6 @@
       "outcome": "refused:port_refused"
     },
     {
-      "label": "bare-ipv6",
-      "domain": "::1",
-      "port": "8443",
-      "expected_host": "",
-      "outcome": "refused:port_refused"
-    },
-    {
       "label": "bracketed-ipv6",
       "domain": "[::1]",
       "port": "8443",

@@ -7,9 +7,10 @@
 // verify over that base under the injected key; an RSASSA-PSS vector's alg must be
 // refused, since the SDK verifies Ed25519 only. verifyRequestServer, the FORA request
 // verifier the symbol map pairs with Go helpers.VerifyRequest, must refuse every request
-// vector with the typed refusal the corpus pins: "unsupported_alg", or
-// "missing_component" naming @method, because the vectors cover @authority and at most
-// Signature-Agent. The signed directory response (E.2.3) is a vector of
+// vector, with the typed refusal the corpus pins when it pins one. An empty
+// expected_verify_request_refusal pins none: the vector fails more than one check (the
+// vectors cover @authority and at most Signature-Agent), and the protocol orders none
+// of them. The signed directory response (E.2.3) is a vector of
 // directory-response-vectors.json, replayed with its base by
 // directory-response.parity.test.ts.
 
@@ -35,7 +36,8 @@ type RequestVector = {
 	now: number;
 	expected_base: string;
 	expected_signature: "verified" | "unsupported_alg";
-	expected_verify_request_refusal: "unsupported_alg" | "missing_component";
+	// "" when the vector fails more than one check, so no refusal is pinned.
+	expected_verify_request_refusal: "" | "unsupported_alg" | "missing_component";
 	expected_missing_component?: string;
 };
 
@@ -61,7 +63,8 @@ describe("the Appendix E and directory-response corpora", () => {
 
 describe("request vectors replay against the Go oracle", () => {
 	for (const v of corpus.request_vectors) {
-		const title = `${v.name} (${v.section}): base, ${v.expected_signature}, refused ${v.expected_verify_request_refusal}`;
+		const refusal = v.expected_verify_request_refusal || "(reason not pinned)";
+		const title = `${v.name} (${v.section}): base, ${v.expected_signature}, refused ${refusal}`;
 		it(title, async () => {
 			const req = verifiableRequest(v.method, v.url, EMPTY, headersFor(v));
 			const sig = firstSignature(v);
@@ -88,8 +91,10 @@ describe("request vectors replay against the Go oracle", () => {
 			});
 			expect(verdict.valid).toBe(false);
 			expect(verdict.reason).toBe("signature");
-			expect(verdict.refusal).toBe(v.expected_verify_request_refusal);
-			expect(verdict.missingComponent).toBe(v.expected_missing_component);
+			if (v.expected_verify_request_refusal !== "") {
+				expect(verdict.refusal).toBe(v.expected_verify_request_refusal);
+				expect(verdict.missingComponent).toBe(v.expected_missing_component);
+			}
 			// A missing component is answered with Accept-Signature; an unsupported alg is not.
 			expect(verdict.acceptSignature !== undefined).toBe(verdict.refusal === "missing_component");
 		});

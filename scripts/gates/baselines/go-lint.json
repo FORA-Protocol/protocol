@@ -268,7 +268,7 @@
       "source": "func listEdges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
       "count": 1,
       "sizes": [
-        14
+        11
       ]
     },
     {
@@ -278,7 +278,7 @@
       "source": "func main() {",
       "count": 1,
       "sizes": [
-        14
+        13
       ]
     },
     {
@@ -335,7 +335,7 @@
       "source": "func writeCrossField(v protovalidate.Validator) {",
       "count": 1,
       "sizes": [
-        250
+        248
       ]
     },
     {
@@ -365,7 +365,7 @@
       "source": "func listEdges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
       "count": 1,
       "sizes": [
-        32
+        23
       ]
     },
     {
@@ -375,7 +375,7 @@
       "source": "func main() {",
       "count": 1,
       "sizes": [
-        35
+        31
       ]
     },
     {
@@ -405,7 +405,7 @@
       "source": "func listEdges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[string]proto.Message) []edge {",
       "count": 1,
       "sizes": [
-        14
+        11
       ]
     },
     {
@@ -415,7 +415,7 @@
       "source": "func main() {",
       "count": 1,
       "sizes": [
-        14
+        13
       ]
     },
     {
@@ -442,20 +442,6 @@
       "path": "conformance/corpusgen/main.go",
       "rule": "gosec",
       "message": "G115: integer overflow conversion uint64 -> int",
-      "source": "bad := strings.Repeat(\"a\", int(n)+1)",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gosec",
-      "message": "G115: integer overflow conversion uint64 -> int",
-      "source": "bad := strings.Repeat(\"a\", int(n)-1)",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gosec",
-      "message": "G115: integer overflow conversion uint64 -> int",
       "source": "fit := bytes.Repeat([]byte{'a'}, int(n))",
       "count": 1
     },
@@ -463,28 +449,7 @@
       "path": "conformance/corpusgen/main.go",
       "rule": "gosec",
       "message": "G115: integer overflow conversion uint64 -> int",
-      "source": "n := int(r.GetMaxItems()) + 1",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gosec",
-      "message": "G115: integer overflow conversion uint64 -> int",
       "source": "over := bytes.Repeat([]byte{'a'}, int(n)+1)",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gosec",
-      "message": "G115: integer overflow conversion uint64 -> int",
-      "source": "s := strings.Repeat(\"a\", int(n)+1)",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "gosec",
-      "message": "G115: integer overflow conversion uint64 -> int",
-      "source": "s := strings.Repeat(\"a\", int(n)-1)",
       "count": 1
     },
     {
@@ -529,7 +494,7 @@
       "source": "if item != nil {",
       "count": 1,
       "sizes": [
-        13
+        9
       ]
     },
     {
@@ -554,6 +519,27 @@
       "rule": "unconvert",
       "message": "unnecessary conversion",
       "source": "return protoreflect.ValueOfInt64(int64(gte(fr.GetInt64()))), nil",
+      "count": 1
+    },
+    {
+      "path": "conformance/corpusgen/onefault.go",
+      "rule": "gosec",
+      "message": "G115: integer overflow conversion uint64 -> int",
+      "source": "n := int(r.GetMaxItems()) + 1",
+      "count": 1
+    },
+    {
+      "path": "conformance/corpusgen/onefault.go",
+      "rule": "gosec",
+      "message": "G115: integer overflow conversion uint64 -> int",
+      "source": "s := strings.Repeat(\"a\", int(n)+1)",
+      "count": 1
+    },
+    {
+      "path": "conformance/corpusgen/onefault.go",
+      "rule": "gosec",
+      "message": "G115: integer overflow conversion uint64 -> int",
+      "source": "s := strings.Repeat(\"a\", int(n)-1)",
       "count": 1
     },
     {
@@ -1260,13 +1246,6 @@
       "sizes": [
         202
       ]
-    },
-    {
-      "path": "conformance/regschema_rule_test.go",
-      "rule": "prealloc",
-      "message": "Consider preallocating checks with capacity 20 + len(want.PortableEsc)",
-      "source": "checks := []struct {",
-      "count": 1
     },
     {
       "path": "conformance/requiredgen/main.go",
@@ -2841,7 +2820,7 @@
       "source": "func buildDiscoveryHintParseVectors(t *testing.T) []discoveryHintParseVector {",
       "count": 1,
       "sizes": [
-        215
+        210
       ]
     },
     {
@@ -2977,7 +2956,7 @@
       "source": "func buildRegDataVectors(t *testing.T) []regDataVector {",
       "count": 1,
       "sizes": [
-        103
+        94
       ]
     },
     {

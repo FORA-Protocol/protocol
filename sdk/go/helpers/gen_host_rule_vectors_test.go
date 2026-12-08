@@ -292,7 +292,6 @@ func buildIsBareHostVectors(t *testing.T) []isBareHostVector {
 		{"control_character", "exchange.example\n", false, true},
 		{"non_numeric_port", "exchange.example:abc", false, true},
 		{"double_colon_before_the_port", "exchange.example::443", false, true},
-		{"no_authority", "/v1", false, true},
 		{"space_in_the_host", "ex ample.example", false, true},
 		{"backslash_in_the_host", "a\\b.example", false, true},
 		{"percent_escape", "%41.example", false, true},
@@ -304,12 +303,10 @@ func buildIsBareHostVectors(t *testing.T) []isBareHostVector {
 		{"brackets_around_ipv4", "[127.0.0.1]", false, true},
 		{"brackets_around_nothing", "[]", false, true},
 		{"brackets_around_too_few_groups", "[1:2]", false, true},
-		{"separator_in_a_path_segment", "evil.example/x://exchange.example", false, true},
-		{"scheme_starting_with_a_digit", "1https://exchange.example/", false, true},
-		{"backslash_in_userinfo", "http://evil.example\\@exchange.example/rev", false, true},
-		{"malformed_escape_in_path", "https://exchange.example/p%zzth", false, true},
-		{"malformed_escape_in_fragment", "https://exchange.example/#%zz", false, true},
-		{"query_inside_a_fragment_is_still_a_fragment", "https://exchange.example/#a?b=%zz", false, true},
+		// Each error row above carries one fault: the value cannot be read, and
+		// nothing in it is more than a host. An unreadable value that also carries a
+		// scheme, userinfo, a path or a fragment would carry a second fault, the
+		// not-bare answer, so those unreadable references are left to host_of.
 	}
 	out := make([]isBareHostVector, 0, len(cases))
 	for _, c := range cases {
@@ -421,11 +418,12 @@ func buildHostAnchoredVectors(t *testing.T) []hostAnchoredVector {
 		{"ipv6_same_host_and_port", "[::1]:8443", "https://[::1]:8443/v1", true, false},
 		{"ipv6_default_port_folds", "[::1]", "https://[::1]:443/v1", true, false},
 		{"ipv6_v4_mapped_same_host", "[::ffff:127.0.0.1]", "https://[::ffff:127.0.0.1]/v1", true, false},
-		// A bracket payload that is not an IPv6 address is unreadable on either
-		// side, so it is an error rather than an unanchored answer.
-		{"ipv6_anchor_is_not_an_address", "[not-an-ip]", "https://[::1]/v1", false, true},
-		{"ipv6_candidate_is_not_an_address", "[::1]", "https://[not-an-ip]/v1", false, true},
-		{"ipv6_candidate_is_ipv4_bracketed", "[::1]", "https://[127.0.0.1]/v1", false, true},
+		// A bracket payload that is not an IPv6 address cannot be read, on either
+		// side. The other side names the same host without the brackets, so the
+		// bracket is the one fault: read past it, the pair is anchored.
+		{"ipv6_anchor_is_not_an_address", "[not-an-ip]", "https://not-an-ip/v1", false, true},
+		{"ipv6_candidate_is_not_an_address", "not-an-ip", "https://[not-an-ip]/v1", false, true},
+		{"ipv6_candidate_is_ipv4_bracketed", "127.0.0.1", "https://[127.0.0.1]/v1", false, true},
 
 		// Neither side can be unreadable.
 		{"empty_anchor", "", "https://exchange.example", false, true},
@@ -445,7 +443,10 @@ func buildHostAnchoredVectors(t *testing.T) []hostAnchoredVector {
 			false,
 			true,
 		},
-		{"candidate_separator_in_a_path_segment", "exchange.example", "evil.example/x://exchange.example", false, true},
+		// The one fault is the "://" in a path segment. Read as a schemeless value or
+		// past the separator, the host is exchange.example either way, so neither
+		// reading leaves the pair unanchored.
+		{"candidate_separator_in_a_path_segment", "exchange.example", "exchange.example/x://exchange.example", false, true},
 		{"candidate_scheme_starting_with_a_digit", "exchange.example", "1https://exchange.example/", false, true},
 		{"candidate_doubled_colon_after_the_scheme", "exchange.example", "http:://exchange.example/", false, true},
 		{"candidate_escape_in_query", "exchange.example", "https://exchange.example/v1?q=a%20b", true, false},

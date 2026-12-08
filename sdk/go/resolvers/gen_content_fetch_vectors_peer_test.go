@@ -61,7 +61,9 @@ func urlRefusalCases() []struct {
 		// A value no parser can read. The class is the whole message: redaction itself
 		// needs a parseable value, so nothing about it is safe to name.
 		{"unparseable_escape", "https://edge.test/%zz"},
-		{"unparseable_ipv6_bracket", "https://[::1/asset"},
+		// The literal inside the unclosed bracket is a public address, so the bracket is
+		// the one fault: closed, the URL names a host the address guard accepts.
+		{"unparseable_ipv6_bracket", "https://[2606:4700:4700::1111/asset"},
 		// Parseable, and unusable for a reason a parse does not see. Which side of the
 		// line each of these falls on is the whole reason this list is captured rather
 		// than described.

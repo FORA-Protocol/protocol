@@ -146,11 +146,11 @@
       "outcome": "refused:address_refused"
     },
     {
-      "name": "revocation_list_reader/plain_http",
+      "name": "revocation_list_reader/public_http",
       "face": "revocation_list_reader",
-      "target": "plain_http",
+      "target": "public_http",
       "scheme": "http",
-      "host": "",
+      "host": "93.184.216.34:9",
       "transport": "default",
       "outcome": "refused:scheme_refused"
     },
@@ -182,11 +182,11 @@
       "outcome": "refused:address_refused"
     },
     {
-      "name": "license_document_reader/plain_http",
+      "name": "license_document_reader/public_http",
       "face": "license_document_reader",
-      "target": "plain_http",
+      "target": "public_http",
       "scheme": "http",
-      "host": "",
+      "host": "93.184.216.34:9",
       "transport": "default",
       "outcome": "refused:scheme_refused"
     },

@@ -394,15 +394,59 @@
       "outcome": "accepted"
     },
     {
-      "label": "offset-less-bound-then-valid",
-      "note": "an offset-less (naive) window is inactive; the next valid key wins",
+      "label": "offset-less-not-before-then-valid",
+      "note": "a key whose not-before is an offset-less (naive) time is inactive; the next valid key wins",
       "max_scan": null,
       "keys": [
         {
           "kty": "OKP",
           "crv": "Ed25519",
-          "x": "bGh9DL1Lq5TF5xS74R9JC7f50QnL5FPwJ6qj3v1FirM",
+          "x": "x3ndzA0cQSu4ISMXdQc3gvGe9McU3co1sh3fj2DXAZo",
           "not_before": "2026-05-01T11:00:00",
+          "not_after": "2026-05-01T13:00:00Z"
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
+          "not_before": "2026-05-01T11:00:00Z",
+          "not_after": "2026-05-01T13:00:00Z"
+        }
+      ],
+      "revoked": [],
+      "expected_index": 1,
+      "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
+    },
+    {
+      "label": "offset-less-not-before-only-none",
+      "note": "the only key's not-before is an offset-less (naive) time → none",
+      "max_scan": null,
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "x3ndzA0cQSu4ISMXdQc3gvGe9McU3co1sh3fj2DXAZo",
+          "not_before": "2026-05-01T11:00:00",
+          "not_after": "2026-05-01T13:00:00Z"
+        }
+      ],
+      "revoked": [],
+      "expected_index": -1,
+      "expected_pub": "",
+      "expected_not_after": ""
+    },
+    {
+      "label": "offset-less-not-after-then-valid",
+      "note": "a key whose not-after is an offset-less (naive) time is inactive; the next valid key wins",
+      "max_scan": null,
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "CGd7XnEF9bzSSbRK48Uxnwfn1vtmzlJ8ZmWZeyrH0_8",
+          "not_before": "2026-05-01T11:00:00Z",
           "not_after": "2026-05-01T13:00:00"
         },
         {
@@ -416,18 +460,19 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
-      "label": "offset-less-bound-only-none",
-      "note": "the only key has offset-less bounds → none",
+      "label": "offset-less-not-after-only-none",
+      "note": "the only key's not-after is an offset-less (naive) time → none",
       "max_scan": null,
       "keys": [
         {
           "kty": "OKP",
           "crv": "Ed25519",
-          "x": "bGh9DL1Lq5TF5xS74R9JC7f50QnL5FPwJ6qj3v1FirM",
-          "not_before": "2026-05-01T11:00:00",
+          "x": "CGd7XnEF9bzSSbRK48Uxnwfn1vtmzlJ8ZmWZeyrH0_8",
+          "not_before": "2026-05-01T11:00:00Z",
           "not_after": "2026-05-01T13:00:00"
         }
       ],
@@ -437,15 +482,59 @@
       "expected_not_after": ""
     },
     {
-      "label": "date-only-bound-then-valid",
-      "note": "a date-only (no time) bound is unparseable → inactive; the next valid key wins",
+      "label": "date-only-not-before-then-valid",
+      "note": "a key whose not-before is a date with no time is inactive; the next valid key wins",
       "max_scan": null,
       "keys": [
         {
           "kty": "OKP",
           "crv": "Ed25519",
-          "x": "BX7xEgmautdwTbR74eGAyq5B4fREYZQYaBcn4115XhU",
+          "x": "DonhpQTB9O73sJijN5BbEEBjDF4xRWekMrhp_IU4QkU",
           "not_before": "2026-05-01",
+          "not_after": "2026-05-01T13:00:00Z"
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
+          "not_before": "2026-05-01T11:00:00Z",
+          "not_after": "2026-05-01T13:00:00Z"
+        }
+      ],
+      "revoked": [],
+      "expected_index": 1,
+      "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
+    },
+    {
+      "label": "date-only-not-before-only-none",
+      "note": "the only key's not-before is a date with no time → none",
+      "max_scan": null,
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "DonhpQTB9O73sJijN5BbEEBjDF4xRWekMrhp_IU4QkU",
+          "not_before": "2026-05-01",
+          "not_after": "2026-05-01T13:00:00Z"
+        }
+      ],
+      "revoked": [],
+      "expected_index": -1,
+      "expected_pub": "",
+      "expected_not_after": ""
+    },
+    {
+      "label": "date-only-not-after-then-valid",
+      "note": "a key whose not-after is a date with no time is inactive; the next valid key wins",
+      "max_scan": null,
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "WYCxkVbzSrdxeuwpy_JQ51Z2h-bbOf0q7GEYiyJ6JFA",
+          "not_before": "2026-05-01T11:00:00Z",
           "not_after": "2026-05-02"
         },
         {
@@ -459,18 +548,19 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
-      "label": "date-only-bound-only-none",
-      "note": "the only key has date-only bounds → none",
+      "label": "date-only-not-after-only-none",
+      "note": "the only key's not-after is a date with no time → none",
       "max_scan": null,
       "keys": [
         {
           "kty": "OKP",
           "crv": "Ed25519",
-          "x": "BX7xEgmautdwTbR74eGAyq5B4fREYZQYaBcn4115XhU",
-          "not_before": "2026-05-01",
+          "x": "WYCxkVbzSrdxeuwpy_JQ51Z2h-bbOf0q7GEYiyJ6JFA",
+          "not_before": "2026-05-01T11:00:00Z",
           "not_after": "2026-05-02"
         }
       ],
@@ -480,15 +570,41 @@
       "expected_not_after": ""
     },
     {
-      "label": "empty-bounds-then-valid",
-      "note": "empty/missing window bounds are inactive; the next valid key wins",
+      "label": "empty-not-before-then-valid",
+      "note": "a key whose not-before is empty is inactive; the next valid key wins",
       "max_scan": null,
       "keys": [
         {
           "kty": "OKP",
           "crv": "Ed25519",
-          "x": "3Wq9FJZoMvCFAHF0aPEXXstaqNIg7hwQyYT36X4NcY0",
+          "x": "rnThr6-IxBgR5AI-1SfEWHWv3PIYeXHtJrqgrIPL1fM",
           "not_before": "",
+          "not_after": "2026-05-01T13:00:00Z"
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
+          "not_before": "2026-05-01T11:00:00Z",
+          "not_after": "2026-05-01T13:00:00Z"
+        }
+      ],
+      "revoked": [],
+      "expected_index": 1,
+      "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
+    },
+    {
+      "label": "empty-not-after-then-valid",
+      "note": "a key whose not-after is empty is inactive; the next valid key wins",
+      "max_scan": null,
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "0pmX5DEXRRZypQ3Tzo8M2Svjgs4Jd1WwGP_gvl87wXg",
+          "not_before": "2026-05-01T11:00:00Z",
           "not_after": ""
         },
         {
@@ -502,7 +618,8 @@
       "revoked": [],
       "expected_index": 1,
       "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "boundary-not-before-equals-now",

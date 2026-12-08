@@ -74,6 +74,9 @@ const (
 	jwkOK      = `{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo","not_before":"2026-05-01T00:00:00Z","not_after":"2027-05-01T00:00:00Z"}`
 	jwksType   = "application/jwk-set+json"
 	jsonType   = "application/json"
+	// An AuthorizedExchange with every member its field rules require, and weight, a
+	// member it does not define.
+	exchangeWithWeight = `{"domain":"exchange.example","relationship":"PROVIDER_RELATIONSHIP_DIRECT","weight":1}`
 )
 
 // documentCheckInputs are the documents the corpus pins. Each is chosen to separate
@@ -170,16 +173,19 @@ func documentCheckInputs() []documentCheckVector {
 			Body:        `{"ver":"1.0","role":"ROLE_NOTARY"}`,
 		},
 		{Label: "manifest-role-absent", Document: "manifest", ContentType: jsonType, Body: `{"ver":"1.0"}`},
+		// The one fault is weight, a member AuthorizedExchange does not define, inside an
+		// exchanges entry. The entry carries the relationship its field rule requires, so
+		// only the nested unknown-member check refuses the document.
 		{
 			Label:       "manifest-unknown-member-nested",
 			Document:    "manifest",
 			ContentType: jsonType,
-			Body:        `{"ver":"1.0","role":"ROLE_PUBLISHER","exchanges":[{"domain":"exchange.example","weight":1}]}`,
+			Body:        `{"ver":"1.0","role":"ROLE_PUBLISHER","exchanges":[` + exchangeWithWeight + `]}`,
 		},
 
-		// Every WBA row but wba-media-type-wba-draft is served under a type other than the
-		// one the protocol names for the directory. A body is read only when it is served as
-		// its document, so each such row is media_type whatever its body holds.
+		// wba-ok, wba-empty and wba-media-type-json are served under a type other than the
+		// one the protocol names for the directory, and their bodies pass every other check,
+		// so the media type is their one fault.
 		{
 			Label:       "wba-ok",
 			Document:    "wba_directory",
@@ -199,20 +205,25 @@ func documentCheckInputs() []documentCheckVector {
 			ContentType: "application/http-message-signatures-directory+json",
 			Body:        `{"keys":[` + jwkOK + `]}`,
 		},
+		// The four rows below are served under the directory's own media type, so the body
+		// carries the one fault. wba-key-with-kid: the key carries kid, a member JsonWebKey
+		// does not define. wba-keys-not-array: keys is an object, not an array.
+		// wba-lower-camel-member: revocationUrl is the lowerCamel spelling the strict
+		// contract refuses. wba-not-json: the body is not JSON.
 		{
 			Label:       "wba-key-with-kid",
 			Document:    "wba_directory",
-			ContentType: jwksType,
+			ContentType: WBADirectoryMediaType,
 			Body:        `{"keys":[{"kid":"k1","kty":"OKP","crv":"Ed25519","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}]}`,
 		},
-		{Label: "wba-keys-not-array", Document: "wba_directory", ContentType: jwksType, Body: `{"keys":{}}`},
+		{Label: "wba-keys-not-array", Document: "wba_directory", ContentType: WBADirectoryMediaType, Body: `{"keys":{}}`},
 		{
 			Label:       "wba-lower-camel-member",
 			Document:    "wba_directory",
-			ContentType: jwksType,
+			ContentType: WBADirectoryMediaType,
 			Body:        `{"revocationUrl":"https://agent.example/revoked.json"}`,
 		},
-		{Label: "wba-not-json", Document: "wba_directory", ContentType: jwksType, Body: `keys`},
+		{Label: "wba-not-json", Document: "wba_directory", ContentType: WBADirectoryMediaType, Body: `keys`},
 
 		{
 			Label:       "revocation-ok",

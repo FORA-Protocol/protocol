@@ -4071,10 +4071,9 @@ message AccountRegistration {
   //   value happens to carry a "$ref" or "$schema" member states a value a payload
   //   may equal, not a reference to resolve or a dialect to honour. Both rules
   //   above therefore stop at those four keywords, and so does the pattern
-  //   alphabet. Their nesting still counts against the depth cap. Likewise the
-  //   child keys of `properties`, `patternProperties`, `$defs`, `definitions` and
-  //   `dependentSchemas` are NAMES rather than keywords, so a property called
-  //   "$ref" is a property.
+  //   alphabet. Likewise the child keys of `properties`, `patternProperties`,
+  //   `$defs`, `definitions` and `dependentSchemas` are NAMES rather than
+  //   keywords, so a property called "$ref" is a property.
   //
   //   Bounded size: 16KB, measured as the UTF-8 bytes of this member AS SERVED in
   //   fora.json.
@@ -4089,15 +4088,12 @@ message AccountRegistration {
   //   schema nobody published. A mark is in any case only valid at the start of a
   //   JSON text, and this is a member inside one.
   //
-  //   Bounded depth: 32 nested JSON containers, counting the schema itself as the
-  //   first.
-  //
   //   Bounded WORK: 10000 evaluations, counted statically over the SCHEMA — each
   //   anyOf/oneOf/allOf branch and prefixItems entry costs its own subschema, and a
   //   $ref costs its target. It is the cost of applying the schema at ONE location
   //   in a payload, not of a whole payload: a subschema under `items` is counted
-  //   once here and evaluated once per element at runtime. The size and depth caps
-  //   do not bound it and are not a substitute for it: branches multiply along a
+  //   once here and evaluated once per element at runtime. The size cap does not
+  //   bound it and is not a substitute for it: branches multiply along a
   //   reference chain, so a 1.6KB schema five containers deep can cost tens of
   //   millions of evaluations and tens of seconds against a two-member payload. A
   //   definition nobody references costs nothing, so a document may carry a library
@@ -4105,12 +4101,12 @@ message AccountRegistration {
   //
   //   Bounded reference chains: 100 hops, counted as the longest path of $ref hops
   //   rather than as the number of references the document contains. This is a
-  //   THIRD axis, and a flat chain of definitions shows why it has to be: each one
-  //   referring to the next is three JSON containers deep however long it is, so
-  //   the depth cap never sees it, and it costs one evaluation per link, so the
-  //   work cap does not either. What it does reach is the recursion a validator
-  //   performs while resolving the chain — a chain of a few hundred exhausted one
-  //   implementation's stack outright, on a document every other rule had passed.
+  //   separate axis, and a flat chain of definitions shows why it has to be: a
+  //   chain of a few hundred definitions, each referring to the next, fits in the
+  //   size cap, and it costs one evaluation per link, so the work cap does not see
+  //   it. What it does reach is the recursion a validator performs while resolving
+  //   the chain — a chain of a few hundred exhausted one implementation's stack
+  //   outright, on a document every other rule had passed.
   //   A schema describing a business entity chains one or two references.
   //
   //   No reference cycles. A $ref chain MUST NOT return to a schema already on it.
@@ -5061,21 +5057,6 @@ message RegisterRequest {
   //   would refuse a small document that merely nests, which a business entity
   //   legitimately does — an address is an object.
   //
-  //   At most 32 nested JSON containers, counting this member itself as the first —
-  //   the same number and the same counting rule as the schema's own depth cap,
-  //   because it is the same question asked of the other document. It is bounded
-  //   for a reason the other two caps do not cover: a deeply nested payload is
-  //   small and has few top-level members, and canonicalising it walks it
-  //   RECURSIVELY, so without a stated bound the verdict was a property of the
-  //   reader's runtime rather than of the payload — one implementation refused
-  //   past roughly five hundred containers on one release of its language and
-  //   accepted nine hundred on the next, while two others accepted every depth
-  //   tried. A payload is canonicalised only once its depth is known to be within
-  //   this bound, because the bound exists to limit that walk. A check made before
-  //   the depth is known, such as the scan for a value with no JSON representation,
-  //   walks the payload without recursing, so that its verdict too is a property of
-  //   the payload rather than of the reader's runtime.
-  //
   //   At most 16384 bytes, measured as this member's RFC 8785 (JCS) CANONICAL JSON
   //   encoding. The unit is named on purpose and is the load-bearing half of the
   //   rule: every other cap in this contract is over bytes a party actually served,
@@ -5087,7 +5068,7 @@ message RegisterRequest {
   //   three hundred under another.
   //
   // A payload with NO JSON REPRESENTATION at all is refused in the same class as
-  // the three bounds: it has no canonical encoding, so the byte cap above has
+  // the two bounds: it has no canonical encoding, so the byte cap above has
   // nothing to measure. This member is a Struct, and a Struct can carry two such
   // values — both of which the protobuf binary decoder accepts and proto-JSON
   // refuses to render:
@@ -5110,10 +5091,10 @@ message RegisterRequest {
   // JSON null, which is a value the payload may legitimately carry. In both cases
   // the conversion destroys the information, so the check has to precede it.
   //
-  // DEPENDENCIES. These four checks are the member count, the depth, the JSON
+  // DEPENDENCIES. These three checks are the member count, the JSON
   // representation and the byte size. A payload that breaks more than one of
   // them is refused for any one of them: which one is the implementation's
-  // choice. Four things depend on another check's result:
+  // choice. Two things depend on another check's result:
   //
   //   - An Exchange decides them only for a request whose signature verifies,
   //     as "Repeat registration" in the Agent Account Registration section
@@ -5122,16 +5103,11 @@ message RegisterRequest {
   //     is measured only on a payload that has one. A payload with no JSON
   //     representation is refused as that, never as too large: "too large"
   //     would state a measurement that was never taken.
-  //   - Canonicalisation needs the depth bound, as the depth cap above says.
-  //   - The published data_schema is applied only to a payload that passes all
-  //     four, for the reason the schema's own size cap is checked before the
-  //     document is parsed: a check that exists to stop work has to precede
-  //     the work.
   //
   // A payload breaking any of them is a malformed request, NOT
   // REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA: that reason names
   // non-conformance to a published schema and applies only where one is
-  // published, while these four hold either way.
+  // published, while these three hold either way.
   google.protobuf.Struct registration_data = 2;
 
   // REQUIRED. Bare host of the recipient this request is addressed to (e.g.

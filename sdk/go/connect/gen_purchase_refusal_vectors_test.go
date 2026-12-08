@@ -19,8 +19,10 @@ package connect_test
 // signature_agent_not_origin in the ports, whose readers do not yet;
 // broker_execute_test.go covers the Go side.
 //
-// The Python client keeps the Signature-Agent on its signer, so it configures none for a
-// row without a signer; such a row's one fault is the missing signer in all three.
+// A row without a signer still configures the Signature-Agent, because a Go client with
+// a signer and no Signature-Agent refuses every signed call, so the missing signer is the
+// row's one fault. The Python client keeps the Signature-Agent on its signer, so it
+// configures none for such a row, and there too the missing signer is the one fault.
 //
 // The offers carry placeholder signatures: no purchase verb verifies an offer, which
 // is the Verifier's job, and every row is refused before anything is signed. An item
@@ -123,7 +125,7 @@ func purchaseRefusalCases() []purchaseRefusalCase {
 	}
 	return []purchaseRefusalCase{
 		// One fault each, except the row that pins a dependency.
-		{"execute_no_signer", "execute", agent, false, "", one},
+		{"execute_no_signer", "execute", agent, false, vectorio.AgentDirectory, one},
 		{"execute_no_requester", "execute", nil, true, vectorio.AgentDirectory, one},
 		{"execute_requester_no_id", "execute", unnamed, true, vectorio.AgentDirectory, one},
 		{"execute_requester_no_domain", "execute", noDomain, true, vectorio.AgentDirectory, one},

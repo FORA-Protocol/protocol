@@ -274,14 +274,17 @@ func buildMultisigChainVectors(t *testing.T) []multisigChainVector {
 	}
 
 	// The legacy String form cannot name two directories: refused on a request
-	// carrying two signatures.
+	// carrying two signatures. The one fault is the form: the broker key that makes
+	// sig2 is published in the directory the String names, the agent's, so each
+	// signature's key is found wherever the String is read as naming it.
 	{
 		req := msRequest(t, []string{msAuth})
 		req.Header.Set("Content-Digest", ContentDigest(body))
 		req.Header.Set(SignatureAgentHeader, `"`+agent.directory+`"`)
 		legacy := append(plainComponents(requiredCoveredComponents...), CoveredComponent{Name: signatureAgentLower})
+		brokerInAgentDirectory := hopSpec{seedByte: broker.seedByte, directory: agent.directory}
 		recs := []multisigHop{signHopByHand(t, req, agent, "sig1", legacy, "")}
-		recs = append(recs, signHopByHand(t, req, broker, "sig2", legacy, ""))
+		recs = append(recs, signHopByHand(t, req, brokerInAgentDirectory, "sig2", legacy, ""))
 		out = append(out, mkMultisigVector("legacy_form_on_two_signatures", req, recs, body, 0))
 	}
 
@@ -301,13 +304,14 @@ func buildMultisigChainVectors(t *testing.T) []multisigChainVector {
 	// it is hop_budget even though the header every signature covers is missing.
 	absentOver := emptySigned("absent_authorization_over_budget", 2, agent, covering(broker), covering(relay))
 	absentOver.OmitHeaders = []string{"Authorization"}
-	// A reordered chain whose Signature-Agent header is missing: the verifier checks
-	// coverage before it rebuilds any signature's base, so it is broken_chain.
-	absentReordered := emptySigned("absent_signature_agent_reordered", 0, agent, covering(broker))
-	absentReordered.SignatureInput = msSwapTwoMembers(absentReordered.SignatureInput)
-	absentReordered.Signature = msSwapTwoMembers(absentReordered.Signature)
-	absentReordered.OmitHeaders = []string{SignatureAgentHeader}
-	out = append(out, absentOver, absentReordered)
+	// A covering pair, in order, whose Signature-Agent header is missing: the one
+	// fault is the absent header both signatures cover, so neither names a key
+	// directory. Signed in the origin form, which the Python and TypeScript signers
+	// still write, so their re-signed headers match the row.
+	absentAgent := signed("absent_signature_agent_two", 0, agent.inOriginForm(), covering(broker).inOriginForm())
+	absentAgent.OmitHeaders = []string{SignatureAgentHeader}
+	absentAgent.statesOutcome = true
+	out = append(out, absentOver, absentAgent)
 
 	// The same request reached through conventionally spelled header names: a pure
 	// case change, which the oracle still verifies.

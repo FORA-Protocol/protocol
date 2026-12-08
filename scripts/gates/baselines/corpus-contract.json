@@ -114,7 +114,7 @@
       "message": "audience.bare_domain: rows without an outcome, accepted or refused:<token>",
       "count": 1,
       "sizes": [
-        53
+        52
       ]
     },
     {
@@ -132,7 +132,7 @@
       "message": "discovery-hint.parse: rows without an outcome, accepted or refused:<token>",
       "count": 1,
       "sizes": [
-        43
+        42
       ]
     },
     {
@@ -177,7 +177,7 @@
       "message": "host-rule.is_bare_host: rows without an outcome, accepted or refused:<token>",
       "count": 1,
       "sizes": [
-        43
+        36
       ]
     },
     {
@@ -258,7 +258,7 @@
       "message": "multisig-chain: rows without an outcome, accepted or refused:<token>",
       "count": 1,
       "sizes": [
-        21
+        20
       ]
     },
     {
@@ -303,7 +303,7 @@
       "message": "registration-schema.registration_data: rows without an outcome, accepted or refused:<token>",
       "count": 1,
       "sizes": [
-        16
+        15
       ]
     },
     {
@@ -465,7 +465,7 @@
       "message": "active-ed25519-key: rows without an outcome, accepted or refused:<token>",
       "count": 1,
       "sizes": [
-        29
+        28
       ]
     },
     {
@@ -510,7 +510,7 @@
       "message": "endpoint-vet: rows without an outcome, accepted or refused:<token>",
       "count": 1,
       "sizes": [
-        30
+        29
       ]
     },
     {

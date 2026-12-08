@@ -673,26 +673,6 @@
       }
     },
     {
-      "name": "exchange_endpoint_url",
-      "status": 403,
-      "headers": [
-        [
-          "X-Content-Rules",
-          "https://publisher.example/.well-known/fora.json"
-        ],
-        [
-          "X-FORA-Exchange",
-          "https://exchange.example/fora.v1.ExchangeService"
-        ]
-      ],
-      "expected": {
-        "content_rules": "https://publisher.example/.well-known/fora.json",
-        "content_rules_state": "valid",
-        "exchange": "",
-        "exchange_state": "malformed"
-      }
-    },
-    {
       "name": "exchange_underscore",
       "status": 403,
       "headers": [

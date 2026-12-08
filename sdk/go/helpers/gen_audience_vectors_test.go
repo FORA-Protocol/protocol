@@ -103,7 +103,6 @@ func buildBareDomainVectors(t *testing.T) []bareDomainVector {
 		{"query", "exchange.example?x=1", false},
 		{"fragment", "exchange.example#frag", false},
 		{"userinfo", "agent@exchange.example", false},
-		{"scheme_and_path", "https://exchange.example/v1", false},
 
 		// Refused — a bad port. The rule is a real 1-65535 range, not a digit
 		// count, so the cases that separate the two belong here: a port outside

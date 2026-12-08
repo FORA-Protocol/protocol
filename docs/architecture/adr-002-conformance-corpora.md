@@ -180,13 +180,11 @@ its own conventions:
    two rules may get either refusal, and a row with two faults would pin a
    choice each implementation makes for itself. A row whose operation reports
    every fault it finds may carry several, and expects all of them. The
-   one exception is a dependency, where one check needs another check's result:
-   such a row pins that dependency, and its emitter says which one and why. For
-   example, `signedurl#expired_and_tampered` pins that `expired` is decided only
-   for a URL whose signature verifies. The rule holds for every row added from
-   now on. Some rows written before it still carry two faults, or pin a
-   dependency their emitter does not name; their corpora are brought to the
-   rule one at a time, and such a row is no precedent for a new one.
+   one exception is a dependency the protocol states, where one check needs
+   another check's result: such a row pins that dependency, and its emitter says
+   which one and why. For example, `signedurl#expired_and_tampered` pins that
+   `expired` is decided only for a URL whose signature verifies. The rule holds
+   for every row in every corpus.
 
 ## Consequences
 

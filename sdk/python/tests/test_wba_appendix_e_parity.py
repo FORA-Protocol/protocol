@@ -6,10 +6,11 @@ For every request vector the Python face must rebuild ``expected_base`` byte for
 through the same parser and base builder its verifiers use. An Ed25519 vector's
 signature must verify over that base under the injected key; an RSASSA-PSS vector's alg
 must be refused, since the SDK verifies Ed25519 only. ``verify_request``, the verifier
-the symbol map pairs with Go ``helpers.VerifyRequest``, must refuse every request vector
-with the reason the corpus pins, read from its verdict: ``unsupported_alg``, or
-``missing_component`` naming ``@method``, because the vectors cover @authority and at most
-Signature-Agent. The signed directory response (E.2.3) is a vector of
+the symbol map pairs with Go ``helpers.VerifyRequest``, must refuse every request vector,
+with the reason the corpus pins when it pins one, read from its verdict. An empty
+``expected_verify_request_refusal`` pins none: the vector fails more than one check (the
+vectors cover @authority and at most Signature-Agent), and the protocol orders none of
+them. The signed directory response (E.2.3) is a vector of
 directory-response-vectors.json, replayed with its base by
 test_directory_response_parity.py.
 """
@@ -80,7 +81,8 @@ def test_request_vector_is_refused_by_the_fora_request_verifier(v: dict[str, Any
         signature_agent=v.get("signature_agent", ""),
     )
     assert not verdict.valid
-    assert verdict.reason == v["expected_verify_request_refusal"]
-    assert verdict.missing_component == v.get("expected_missing_component")
+    if v["expected_verify_request_refusal"]:
+        assert verdict.reason == v["expected_verify_request_refusal"]
+        assert verdict.missing_component == v.get("expected_missing_component")
     # A missing component is answered with Accept-Signature; an unsupported alg is not.
     assert (verdict.accept_signature is not None) == (verdict.reason == "missing_component")

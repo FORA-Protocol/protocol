@@ -101,10 +101,15 @@ func buildEndpointVetVectors(t *testing.T) []endpointVetVector {
 		// collapsing that scan to a bare "contains @" left every suite green.
 		{"at_sign_in_the_path", host, "https://exchange.example/v1@x", false},
 
-		// Refused: the reference cannot be read the way the oracle reads it.
+		// Refused: the reference cannot be read the way the oracle reads it. Each of
+		// these is on the serving host and carries no credential once it is read, so
+		// being unreadable is its one fault. A backslash in the userinfo is not here:
+		// read past it, the value carries userinfo or names another host, a second
+		// fault, so it is left to the host_of and host_anchored corpora.
 		{"malformed_escape_in_path", host, "https://exchange.example/p%zzth", true},
-		{"backslash_in_userinfo", host, "http://evil.example\\@exchange.example/v1", true},
-		{"separator_in_a_path_segment", host, "evil.example/x://exchange.example", true},
+		// Read as a schemeless value or past the separator, the host is the serving
+		// host either way.
+		{"separator_in_a_path_segment", host, "exchange.example/x://exchange.example", true},
 		{"scheme_starting_with_a_digit", host, "1https://exchange.example/", true},
 		{"malformed_escape_in_fragment", host, "https://exchange.example/v1#%zz", true},
 		{"query_inside_a_fragment_is_still_a_fragment", host, "https://exchange.example/v1#a?b=%zz", true},

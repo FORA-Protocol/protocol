@@ -44,10 +44,10 @@ const VECTORS = (vectorsFile as { vectors: DeprecatedOptionVector[] }).vectors;
 const HOME = "https://home.example";
 
 /** The options the row sets: the recording transport, its deprecated option, and its allow
- * overlay, where "none" rejects every host and an empty allow sets none. */
+ * overlay, which accepts the one host a non-empty allow names; an empty allow sets none. */
 function optionsOf(v: DeprecatedOptionVector, fetch: FetchLike): FaceOptions & { fetch: FetchLike } {
 	const opts = v.option === "port" ? { fetch, port: v.value } : { fetch, scheme: v.value };
-	return v.allow === "none" ? { ...opts, allow: () => false } : opts;
+	return v.allow === "" ? opts : { ...opts, allow: (host: string) => host === v.allow };
 }
 
 /** The two client rows drive the well-known faces through the client; every other row

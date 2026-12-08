@@ -10,9 +10,10 @@ package resolvers_test
 // value and the target the face is called with, and records the option check's
 // verdict in outcome: "refused:<token>" with the token the face's error carries
 // (helpers.RefusalReason), or "accepted" when the face went on to request dials. What the
-// recording client answers that request is no part of the row. allow "none" builds a
-// well-known face whose allow overlay rejects every host, which shows the option is
-// checked first; an empty allow builds it with no overlay.
+// recording client answers that request is no part of the row. A non-empty allow
+// builds a well-known face whose allow overlay accepts that one host, the row's target,
+// so the refused option is the row's one fault and an overlay that accepts the host
+// does not let the option through; an empty allow builds it with no overlay.
 //
 // The two client rows drive the endpoint resolver and the requirements reader through
 // the connect client, which reports their refusal as call_kind: not_sent, a verdict
@@ -84,8 +85,11 @@ type optionRow struct {
 	face, option, value, target, allow, outcome, callKind string
 }
 
-// denyAll is the allow overlay of a row whose allow is "none": it rejects every host.
-func denyAll(string) bool { return false }
+// allowOnly is the allow overlay of a row whose allow is non-empty: it accepts that one
+// host and rejects every other.
+func allowOnly(host string) func(string) bool {
+	return func(h string) bool { return h == host }
+}
 
 // clientFaces calls each client face the way a caller would, with the well-known face
 // options a row sets, and returns the client's error.
@@ -111,8 +115,8 @@ func exerciseOption(ctx context.Context, r optionRow, client *http.Client) error
 	if r.option == "port" {
 		o.scheme, o.port = "", r.value
 	}
-	if r.allow == "none" {
-		o.allow = denyAll
+	if r.allow != "" {
+		o.allow = allowOnly(r.allow)
 	}
 	if face, ok := clientFaces[r.face]; ok {
 		return face(ctx, r.target, o)
@@ -159,10 +163,10 @@ func intendedOptionRows() []optionRow {
 		// A full URL carries its own scheme, so the directory reader does not read the
 		// option for it.
 		optionRow{faceDirectoryReader, "scheme", "http", optDirectoryURL, "", "accepted", ""},
-		// The option is checked before the allow overlay, so a host the overlay rejects
-		// is refused for the scheme.
-		optionRow{faceEndpointResolver, "scheme", "http", optExchange, "none", "refused:scheme_refused", ""},
-		optionRow{faceRequirements, "scheme", "http", optExchange, "none", "refused:scheme_refused", ""},
+		// The allow overlay accepts the target, so the refused scheme is the one fault: an
+		// overlay that accepts a host does not let a refused scheme through.
+		optionRow{faceEndpointResolver, "scheme", "http", optExchange, optExchange, "refused:scheme_refused", ""},
+		optionRow{faceRequirements, "scheme", "http", optExchange, optExchange, "refused:scheme_refused", ""},
 		optionRow{faceReportUsage, "scheme", "http", optExchange, "", "refused:scheme_refused", "not_sent"},
 		optionRow{faceRegister, "scheme", "http", optExchange, "", "refused:scheme_refused", "not_sent"},
 	)
@@ -170,7 +174,7 @@ func intendedOptionRows() []optionRow {
 }
 
 // optionRowName is the row key: face/option/value, with the target's form when it is a
-// URL, and "disallowed" when the allow overlay rejects the host.
+// URL, and "allowed" when an allow overlay accepts the host.
 func optionRowName(r optionRow) string {
 	value := r.value
 	if value == "" {
@@ -180,8 +184,8 @@ func optionRowName(r optionRow) string {
 	if strings.Contains(r.target, "://") {
 		name += "/full_url"
 	}
-	if r.allow == "none" {
-		name += "/disallowed"
+	if r.allow != "" {
+		name += "/allowed"
 	}
 	return name
 }

@@ -11,7 +11,7 @@
       "now": 1735689700,
       "expected_base": "\"@authority\": example.com\n\"signature-agent\";key=\"sig2\": \"https://signature-agent.test\"\n\"@signature-params\": (\"@authority\" \"signature-agent\";key=\"sig2\");created=1735689600;keyid=\"oD0HwocPBSfpNy5W3bpJeyFGY_IQ_YpqxSjQ3Yd-CLA\";alg=\"rsa-pss-sha512\";expires=4889289600;nonce=\"wcfPQPh7SzkvrIVvhD00vNk9PkxJNY2NVbYl2PVBB4zmUoluSwE7W6bPtF60QA3k8g06FU7PPCD+J58YofY1zg==\";tag=\"web-bot-auth\"",
       "expected_signature": "unsupported_alg",
-      "expected_verify_request_refusal": "unsupported_alg"
+      "expected_verify_request_refusal": ""
     },
     {
       "name": "e1_2_rsa_pss_sha512_legacy",
@@ -24,7 +24,7 @@
       "now": 1735689700,
       "expected_base": "\"@authority\": example.com\n\"signature-agent\": \"https://signature-agent.test\"\n\"@signature-params\": (\"@authority\" \"signature-agent\");created=1735689600;keyid=\"oD0HwocPBSfpNy5W3bpJeyFGY_IQ_YpqxSjQ3Yd-CLA\";alg=\"rsa-pss-sha512\";expires=1735693200;nonce=\"XSHtZVCThSIAksXsH9WBs6AtxtXC0eQGiIcUGSoJstFs8lAWakjhrfwzLhyjtme5iXMZvmFWqDEs6cT3Jf+BbQ==\";tag=\"web-bot-auth\"",
       "expected_signature": "unsupported_alg",
-      "expected_verify_request_refusal": "unsupported_alg"
+      "expected_verify_request_refusal": ""
     },
     {
       "name": "e2_1_ed25519_dictionary",
@@ -38,8 +38,7 @@
       "now": 1735689700,
       "expected_base": "\"@authority\": example.com\n\"signature-agent\";key=\"sig2\": \"https://signature-agent.test\"\n\"@signature-params\": (\"@authority\" \"signature-agent\";key=\"sig2\");created=1735689600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";expires=4889289600;nonce=\"n9p433xm+NJ3ph3upfBIGmsuwHw387YV7Q/F+6BSpGCVjYCqQw6rznNA8PVVLySrAWsv0hQtFioQb6E1YsauiA==\";tag=\"web-bot-auth\"",
       "expected_signature": "verified",
-      "expected_verify_request_refusal": "missing_component",
-      "expected_missing_component": "@method"
+      "expected_verify_request_refusal": ""
     },
     {
       "name": "e2_2_ed25519_legacy",
@@ -53,8 +52,7 @@
       "now": 1735689700,
       "expected_base": "\"@authority\": example.com\n\"signature-agent\": \"https://signature-agent.test\"\n\"@signature-params\": (\"@authority\" \"signature-agent\");created=1735689600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";expires=1735693200;nonce=\"e8N7S2MFd/qrd6T2R3tdfAuuANngKI7LFtKYI/vowzk4lAZYadIX6wW25MwG7DCT9RUKAJ0qVkU0mEeLElW1qg==\";tag=\"web-bot-auth\"",
       "expected_signature": "verified",
-      "expected_verify_request_refusal": "missing_component",
-      "expected_missing_component": "@method"
+      "expected_verify_request_refusal": ""
     },
     {
       "name": "f3_rsa_pss_sha512_authority_only",
@@ -66,7 +64,7 @@
       "now": 1735689700,
       "expected_base": "\"@authority\": example.com\n\"@signature-params\": (\"@authority\");created=1735689600;keyid=\"oD0HwocPBSfpNy5W3bpJeyFGY_IQ_YpqxSjQ3Yd-CLA\";alg=\"rsa-pss-sha512\";expires=4889289600;nonce=\"JojDFWJ90jf+gZhdKeTyJYsu1XvNPZSFAGhvYq5SuV3gneOEUAhq+xl792WGuD1W+Dr6NRmx+m+t06NsYnL4iA==\";tag=\"web-bot-auth\"",
       "expected_signature": "unsupported_alg",
-      "expected_verify_request_refusal": "unsupported_alg"
+      "expected_verify_request_refusal": ""
     },
     {
       "name": "f3_rsa_pss_sha512_signature_agent",
@@ -79,7 +77,7 @@
       "now": 1735689700,
       "expected_base": "\"@authority\": example.com\n\"signature-agent\";key=\"agent2\": \"https://signature-agent.test\"\n\"@signature-params\": (\"@authority\" \"signature-agent\";key=\"agent2\");created=1735689600;keyid=\"oD0HwocPBSfpNy5W3bpJeyFGY_IQ_YpqxSjQ3Yd-CLA\";alg=\"rsa-pss-sha512\";expires=4889289600;nonce=\"wcfPQPh7SzkvrIVvhD00vNk9PkxJNY2NVbYl2PVBB4zmUoluSwE7W6bPtF60QA3k8g06FU7PPCD+J58YofY1zg==\";tag=\"web-bot-auth\"",
       "expected_signature": "unsupported_alg",
-      "expected_verify_request_refusal": "unsupported_alg"
+      "expected_verify_request_refusal": ""
     },
     {
       "name": "f3_ed25519_authority_only",
@@ -92,8 +90,7 @@
       "now": 1735689700,
       "expected_base": "\"@authority\": example.com\n\"@signature-params\": (\"@authority\");created=1735689600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";expires=4889289600;nonce=\"zIW8+cdmA3vdYagbxojpONwa/l0EKJ/O3/wD486VvsQjO/RxPaSt6ZxvQaMcQzNnqKN/mQ6hpGiFro2L2qkz5A==\";tag=\"web-bot-auth\"",
       "expected_signature": "verified",
-      "expected_verify_request_refusal": "missing_component",
-      "expected_missing_component": "@method"
+      "expected_verify_request_refusal": ""
     },
     {
       "name": "f3_ed25519_signature_agent",
@@ -107,8 +104,7 @@
       "now": 1735689700,
       "expected_base": "\"@authority\": example.com\n\"signature-agent\";key=\"agent2\": \"https://signature-agent.test\"\n\"@signature-params\": (\"@authority\" \"signature-agent\";key=\"agent2\");created=1735689600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";expires=4889289600;nonce=\"n9p433xm+NJ3ph3upfBIGmsuwHw387YV7Q/F+6BSpGCVjYCqQw6rznNA8PVVLySrAWsv0hQtFioQb6E1YsauiA==\";tag=\"web-bot-auth\"",
       "expected_signature": "verified",
-      "expected_verify_request_refusal": "missing_component",
-      "expected_missing_component": "@method"
+      "expected_verify_request_refusal": ""
     }
   ],
   "source": {
@@ -117,7 +113,7 @@
     "sections": "Appendix E.1.1, E.1.2, E.2.1 and E.2.2, and the Appendix F.3 JSON file. E.2.3, the signed directory response, is e2_3_signed_directory_response in directory-response-vectors.json.",
     "f3_url": "https://github.com/cloudflare/web-bot-auth/blob/ce5e54fd7e05dd8ae14fd56198cfcba7acb6082e/packages/web-bot-auth/test/test_data/web_bot_auth_architecture_v2.json",
     "f3_sha256": "d0c8dbb7631dcc22639d12318af2b1ac0a339e4fa5aa4ef6df67ca45b0094576",
-    "outcomes": "The draft states no verifier outcome. The expected_* fields are this corpus's: the base rebuilt byte for byte, an Ed25519 signature verified under the injected key, an RSASSA-PSS signature refused for its alg, and the FORA request verifier's refusal.",
+    "outcomes": "The draft states no verifier outcome. The expected_* fields are this corpus's: the base rebuilt byte for byte, an Ed25519 signature verified under the injected key, an RSASSA-PSS signature refused for its alg, and the FORA request verifier's refusal. Every request vector fails that verifier more than one way, and the protocol orders none of those checks, so expected_verify_request_refusal is empty: refused, reason not pinned.",
     "unwrapped": "RFC 8792 line wrapping undone; the request vectors sign RFC 9421 Appendix B.2's test-request, of which only @authority is covered."
   }
 }

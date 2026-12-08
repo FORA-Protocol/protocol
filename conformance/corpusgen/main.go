@@ -6,9 +6,14 @@
 // The corpus is the single, generated source the Python (Pydantic) and TS (Zod)
 // parity tests consume — no rule is restated by hand. Go protovalidate is the
 // requirement's only executable form, so its verdict defines each case. Scope is
-// FIELD-level rules only: cross-field message CEL is server-authoritative and not
-// represented here (a field mutant may incidentally also trip a message CEL — that
-// is fine; the field-level violation is what the clients are expected to catch).
+// FIELD-level rules only: cross-field message CEL is server-authoritative and has its
+// own corpus, crossfield.json.
+//
+// Every mutant carries ONE fault. It is emitted only when protovalidate reports
+// exactly the rule it targets, and the run fails on a mutant that trips any other
+// rule beside it, field rule or message CEL (requireOneFault). The replays compare
+// only the verdict, so a row that two checks refuse still passes when a port drops
+// one of them, and that row tests neither check.
 //
 // Determinism: cases are emitted in a stable order so the committed corpus is a
 // byte-exact, drift-gated artifact (regenerate: go run ./conformance/corpusgen).
@@ -295,8 +300,9 @@ func main() {
 		cases = append(cases, mkCase(short+"/valid", short, base.Interface(), true, nil, v))
 
 		for _, fd := range constrained {
+			fb := fieldBase(v, base, fd)
 			for _, e := range edges(fd, rules(fd), sd) {
-				m := proto.Clone(base.Interface()).ProtoReflect()
+				m := proto.Clone(fb.Interface()).ProtoReflect()
 				e.apply(m)
 				verr := v.Validate(m.Interface())
 				ids := ruleIDs(verr)
@@ -313,9 +319,7 @@ func main() {
 				if verr == nil {
 					die("mutant %s.%s/%s did not violate any rule — edge is wrong", short, fd.Name(), e.label)
 				}
-				if !contains(ids, e.want) {
-					die("mutant %s.%s/%s expected rule %q, got %v", short, fd.Name(), e.label, e.want, ids)
-				}
+				requireOneFault(id, e.want, ids)
 				cases = append(cases, mkCase(id, short, m.Interface(), false, ids, v))
 			}
 		}
@@ -604,9 +608,7 @@ func writeCrossField(v protovalidate.Validator) {
 			die("cross-field mutant %s did not violate any rule", mt.id)
 		}
 		ids := ruleIDs(verr)
-		if !contains(ids, mt.want) {
-			die("cross-field mutant %s expected rule %q, got %v", mt.id, mt.want, ids)
-		}
+		requireOneFault(mt.id, mt.want, ids)
 		short := string(mt.msg.ProtoReflect().Descriptor().Name())
 		cases = append(cases, mkCase(mt.id, short, mt.msg, false, ids, v))
 	}
@@ -970,34 +972,24 @@ func stringEdges(fd protoreflect.FieldDescriptor, r *validate.StringRules) []edg
 		// (money — the empty-money blind spot; proves clients accept ""); if it REJECTS "" then
 		// the zero value is invalid, so omission must be rejected (pattern-derived
 		// required-presence, e.g. Quota.metric) — only meaningful for a non-optional
-		// field whose cleared value really is "".
+		// field whose cleared value really is "". A field that also carries min_len
+		// gets no such mutant: "" breaks min_len as well, so the pattern cannot be its
+		// one fault.
 		if regexp.MustCompile(p).MatchString("") {
 			es = append(es, edge{
 				label: "empty_ok", valid: true,
 				apply: func(m protoreflect.Message) { m.Set(fd, protoreflect.ValueOfString("")) },
 			})
-		} else if !fd.HasPresence() {
+		} else if !fd.HasPresence() && r.GetMinLen() == 0 {
 			es = append(es, edge{
 				label: "missing_empty", want: "string.pattern",
 				apply: func(m protoreflect.Message) { m.Clear(fd) },
 			})
 		}
 	}
-	if n := r.GetMinLen(); n > 0 {
-		s := strings.Repeat("a", int(n)-1)
-		es = append(es, edge{
-			label: "too_short", want: "string.min_len",
-			apply: func(m protoreflect.Message) { m.Set(fd, protoreflect.ValueOfString(s)) },
-		})
-	}
-	if n := r.GetMaxLen(); n > 0 {
-		s := strings.Repeat("a", int(n)+1)
-		es = append(es, edge{
-			label: "too_long", want: "string.max_len",
-			apply: func(m protoreflect.Message) { m.Set(fd, protoreflect.ValueOfString(s)) },
-		})
-	}
-	return es
+	return append(es, lengthEdges(r, "", func(m protoreflect.Message, s string) {
+		m.Set(fd, protoreflect.ValueOfString(s))
+	})...)
 }
 
 // bytesEdges emits the length boundary of a bytes field: exactly max_len bytes is a
@@ -1042,13 +1034,7 @@ func listEdges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[
 	good, err := validItem(fd, item, sd) // a valid item value
 	must(err)
 	if r != nil && r.GetMaxItems() > 0 {
-		n := int(r.GetMaxItems()) + 1
-		es = append(es, edge{label: "too_many", want: "repeated.max_items", apply: func(m protoreflect.Message) {
-			l := m.Mutable(fd).List()
-			for l.Len() < n {
-				l.Append(good)
-			}
-		}})
+		es = append(es, tooManyEdge(fd, r, good))
 	}
 	if r != nil && r.GetUnique() {
 		// The baseline seeds exactly one valid item (setValid), so appending it again
@@ -1086,22 +1072,9 @@ func listEdges(fd protoreflect.FieldDescriptor, fr *validate.FieldRules, sd map[
 					})
 				}
 			}
-			if n := s.GetMinLen(); n > 0 {
-				bad := strings.Repeat("a", int(n)-1)
-				es = append(es, edge{
-					label: "item_too_short",
-					want:  "string.min_len",
-					apply: func(m protoreflect.Message) { m.Mutable(fd).List().Append(protoreflect.ValueOfString(bad)) },
-				})
-			}
-			if n := s.GetMaxLen(); n > 0 {
-				bad := strings.Repeat("a", int(n)+1)
-				es = append(es, edge{
-					label: "item_too_long",
-					want:  "string.max_len",
-					apply: func(m protoreflect.Message) { m.Mutable(fd).List().Append(protoreflect.ValueOfString(bad)) },
-				})
-			}
+			es = append(es, lengthEdges(s, "item_", func(m protoreflect.Message, bad string) {
+				m.Mutable(fd).List().Append(protoreflect.ValueOfString(bad))
+			})...)
 		}
 	}
 	return es
@@ -1252,15 +1225,6 @@ func ruleIDs(err error) []string {
 		ids = append(ids, vi.Proto.GetRuleId())
 	}
 	return ids
-}
-
-func contains(xs []string, x string) bool {
-	for _, s := range xs {
-		if s == x {
-			return true
-		}
-	}
-	return false
 }
 
 func dedupe(xs []string) []string {

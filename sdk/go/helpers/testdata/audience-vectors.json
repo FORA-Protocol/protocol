@@ -511,11 +511,6 @@
       "valid": false
     },
     {
-      "name": "scheme_and_path",
-      "value": "https://exchange.example/v1",
-      "valid": false
-    },
-    {
       "name": "trailing_colon",
       "value": "exchange.example:",
       "valid": false

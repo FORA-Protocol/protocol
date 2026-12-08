@@ -491,10 +491,9 @@ func TestALiteralNonFiniteStringIsAccepted(t *testing.T) {
 	}
 }
 
-// TestAPayloadWithNoCanonicalFormIsNeverMeasured pins the dependency between the payload
-// bounds that the shared corpus cannot carry, because JSON cannot write the values. The
-// other, that a payload past the depth cap is never measured against the byte cap, is
-// the corpus row registration-schema.registration_data#too_deep_is_never_measured.
+// TestAPayloadWithNoCanonicalFormIsNeverMeasured pins the byte cap's dependency on the
+// canonical encoding, which the shared corpus cannot carry, because JSON cannot write the
+// values.
 //
 // The byte cap is defined as the length of the canonical encoding, so a payload that
 // has none is refused as uncanonicalizable even when it is also padded past the cap:
