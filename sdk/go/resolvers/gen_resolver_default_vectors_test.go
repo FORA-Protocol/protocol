@@ -157,8 +157,7 @@ func startDefaultsListener(t *testing.T) *harness.Blocked {
 
 // exerciseFace runs one face against scheme://host, the way a caller would: with its
 // default transport when own supplies no client, else with its client injected. A face that builds
-// its URL from a host reads it over https and is not given the scheme; the deprecated
-// scheme options are deprecated-option-vectors.json's subject.
+// its URL from a host reads it over https, and no option names the scheme.
 func exerciseFace(ctx context.Context, face, scheme, host string, own harness.Supplied) error {
 	client := own.Client()
 	if read, ok := hostFaces[face]; ok {
