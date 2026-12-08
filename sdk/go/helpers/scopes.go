@@ -49,6 +49,10 @@ func NormalizeScopes(scopes []string) []string {
 // ApplyScopes sets Requester.scopes (normalized). Profile 1.1 deprecates that
 // field: the Exchange ignores it, and entitlements travel in the delegation's
 // presentation.
+//
+// Deprecated: Requester.scopes grants nothing in profile 1.1, and no helper
+// counts it toward a term's scopes. Pack the entitlements that grant the scopes
+// with PackPresentation.
 func ApplyScopes(r *forav1.Requester, scopes ...string) {
 	if r == nil {
 		return

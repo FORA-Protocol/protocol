@@ -124,7 +124,8 @@ entitlement, visibility and denial per term; `helpers.CheckPresentationAtBroker`
 execution's and the receiving agent's checks, and `helpers.MayIssueFor` is the issuer rule. `helpers.LicenseEndsAt` is the end of the rights
 a purchase grants, for `TransactionResultItem.license_ends_at`. Every
 token is read and signed through go-jose with one token profile, and each refusal carries a
-`helpers.CheckReason` token. The Python and TypeScript SDKs follow with their entitlement helpers.
+`helpers.CheckReason` token. `helpers.ApplyScopes` is deprecated: `Requester.scopes` grants nothing in 1.1, and no
+helper counts it. The Python and TypeScript SDKs follow with their entitlement helpers.
 
 **The Go SDK offers no way to relax a check, and holds limits no option can raise (SDK API
 breaking changes and behavior; no wire change).** The Go SDK drops what let a caller, or a
