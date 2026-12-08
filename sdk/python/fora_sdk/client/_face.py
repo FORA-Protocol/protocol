@@ -44,7 +44,8 @@ class _Face:
 
     A client passed as ``http`` carries every leg, used as given and closed by whoever built
     it. It is the caller's responsibility, and the https check of every leg that signs, the
-    delivery fetch included, runs above it (AGENTS.md, "SDK code"). ``verify`` sets the TLS roots
+    delivery fetch included, runs above it (AGENTS.md, "SDK code"); no leg follows a
+    redirect, whatever the client would allow. ``verify`` sets the TLS roots
     (certifi's by default) of the clients this face builds: the home leg, the guarded leg
     (which the delivery fetch shares) and the default requirements reader; none reads a
     trust, proxy or switch variable.

@@ -75,7 +75,9 @@ class CachedOfferKeyResolver(OfferKeyResolver):
     client): the exchange domain arrives inside an offer, so the party choosing the address
     is not the party running the process. A client passed as ``http`` is used as given;
     its address check and TLS trust are the caller's responsibility (AGENTS.md, "SDK code"),
-    and every check of the documents runs all the same. ``now`` is the cache-freshness,
+    and every check of the documents runs all the same: the directory is read over https
+    with no redirect, and the revocation list over https on every hop. ``now`` is the
+    cache-freshness,
     selection and response-signature clock (default :func:`datetime.now(UTC)`).
     ``ttl_seconds`` can only shorten how long a key, and the revocation answer it was
     selected under, is reused: zero, a negative value and a value above 300 mean 300. The

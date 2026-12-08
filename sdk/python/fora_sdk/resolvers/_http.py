@@ -270,7 +270,9 @@ def guarded_client(*, verify: ssl.SSLContext | None = None, **httpx_kwargs: Any)
     for any third-party-influenceable fetch. It has no switch: the dial-time address
     guard is always on and https is the only scheme, and nothing it reads or takes, the
     environment included, relaxes either. A client a caller passes to a fetch instead is
-    used as given and is the caller's responsibility (AGENTS.md, "SDK code"). httpx consults no
+    used as given and is the caller's responsibility (AGENTS.md, "SDK code"), and a document
+    read still holds its own rules over it, https on every hop and the redirect cap among
+    them (:func:`~fora_sdk.resolvers._fetch.fetch_document`). httpx consults no
     HTTP(S)_PROXY for a client given its own transport, and the client and its transport
     both take ``trust_env=False``, so a set proxy cannot tunnel a private target past the
     dial guard. ``verify`` is as for :func:`ssrf_guard`. The keyword arguments that shape a

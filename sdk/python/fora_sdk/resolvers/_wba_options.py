@@ -50,7 +50,8 @@ class WBAKeyResolverOptions:
     caller-supplied Signature-Agent and fetched before the Ed25519 check, so an unguarded
     default would be a pre-auth SSRF lever. A client supplied here is used as given:
     its address check and TLS trust are the caller's, and every check of the documents
-    runs all the same. For TLS roots other than certifi's, pass
+    runs all the same, the directory read over https with no redirect and the revocation
+    list over https on every hop. For TLS roots other than certifi's, pass
     ``http=guarded_client(verify=context)``: the SDK's own guarded client, with those
     roots.
     """
