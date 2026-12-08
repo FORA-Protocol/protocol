@@ -35,7 +35,7 @@ API or its doc comments.
 - `./identity.signDirectoryResponse` takes the signature window as one `DirectoryResponseWindow`, in
   place of the `created` and `expires` arguments: pass `{ created, expires }`.
 - `./identity.verifyDirectoryResponse` takes the response as one `DirectoryResponse`
-  (`authority`, `headers`, `body`), then `keys`, `now` and the options.
+  (`authority`, `headers`, `body`), then `keys` and `now`.
 - `./core/verify-request.verifyParsedSignature` takes the key resolver, the clock and
   the lifetime bound as one `SignatureChecks`.
 - `./core/sign-request.buildSignatureBase` names its second parameter `componentValue`.
