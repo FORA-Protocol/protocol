@@ -11,9 +11,11 @@ package resolvers
 // https only. Nothing it reads, the environment included, relaxes either check.
 //
 // Every leg also takes the caller's own client or transport through a public option,
-// and uses one it is given as given (AGENTS.md, "SDK code"). On the content fetch and
-// the connect client's offer-derived legs the https check stays above it
-// (internal/peerleg).
+// and uses one it is given as given for the dial: the address check and TLS trust are
+// then the caller's (AGENTS.md, "SDK code"). The protocol's checks stay above it: every
+// leg that signs, and the content fetch, refuses a URL that is not https
+// (internal/peerleg), and every document read requires https on each hop and caps the
+// redirects, and a key-directory read follows none (documents_fetch.go).
 
 import (
 	"crypto/x509"
@@ -82,6 +84,10 @@ func addressRefusal(host string) error {
 // it. Handing over a base is the way to customise the dial and keep the guard; a
 // caller that wants its own policy supplies its own client or transport to the leg
 // instead, and owns that policy.
+//
+// The TLS settings of base that would turn verification off are reset:
+// InsecureSkipVerify, ServerName, a key log, a clock and a minimum below TLS 1.2
+// (internal/trust).
 //
 // The caller's value is never mutated. SSRFGuard also drops the custom TLS dialer,
 // which net/http prefers over the pinned dialer on https; a proxy would likewise

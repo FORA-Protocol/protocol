@@ -35,7 +35,9 @@ type CachedOfferKeyResolverConfig struct {
 	// signature-covered but attacker-influenceable, so the guard costs nothing. A
 	// client the caller supplies is used as given and is the caller's
 	// responsibility (AGENTS.md, "SDK code"); every check of the documents runs all
-	// the same.
+	// the same: the directory is read over https with no redirect, and the revocation
+	// list over https on every hop, with at most five redirects and none that carries
+	// credentials.
 	HTTP *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies a
 	// certificate chain against, in place of the system pool.

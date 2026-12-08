@@ -137,7 +137,9 @@ type WellKnownRequirementsReader struct {
 // to transact with, and that domain routinely arrives at runtime rather than from
 // configuration — so this is the same threat shape as the endpoint resolver's
 // fetch and takes the same guarded default, NOT http.DefaultClient. A client
-// supplied through opts.HTTP is used as given and is the caller's responsibility.
+// supplied through opts.HTTP is used as given and is the caller's responsibility; the
+// manifest read still requires https on the first URL and every redirect, follows at
+// most five redirects and none that carries credentials.
 //
 // opts.TTL and opts.Now are accepted and ignored: this reader caches nothing, so
 // it has no freshness to compute. They are not errors, so one WellKnownOptions

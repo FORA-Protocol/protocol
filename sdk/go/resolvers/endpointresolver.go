@@ -213,7 +213,8 @@ type endpointEntry struct {
 // with no address guard: its URL is an operator-chosen constant, not
 // request-derived.)
 // A client supplied through opts.HTTP is used as given and is the caller's
-// responsibility.
+// responsibility; the manifest read still requires https on the first URL and every
+// redirect, follows at most five redirects and none that carries credentials.
 func NewWellKnownEndpointResolver(opts WellKnownOptions) *WellKnownEndpointResolver {
 	client := clientOr(opts.HTTP, opts.RootCAs)
 	ttl := opts.TTL

@@ -116,7 +116,9 @@ type WBAKeyResolverOptions struct {
 	// refuses private/link-local/loopback targets. A client the caller supplies is
 	// used as given and is the caller's responsibility (AGENTS.md, "SDK code"). A
 	// directory is always fetched over https from the origin the signature's
-	// Signature-Agent member names; there is no option that fetches it any other way.
+	// Signature-Agent member names, with no redirect; there is no option that fetches
+	// it any other way. A revocation list is read over https on every hop, with at
+	// most five redirects and none that carries credentials.
 	HTTP *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies a
 	// directory's certificate chain against, in place of the system pool. It applies
