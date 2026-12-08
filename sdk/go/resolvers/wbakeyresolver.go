@@ -34,11 +34,12 @@ var (
 	// ErrKeyExpired: no candidate at all, versus a candidate that was out of window.
 	ErrUnknownKey = helpers.ErrUnknownKey
 	// ErrKeyRevoked signals the thumbprint is present in the directory host's
-	// current revocation snapshot.
-	ErrKeyRevoked = errors.New("resolvers: key revoked")
+	// current revocation snapshot. It is helpers.ErrKeyRevoked, the sentinel a
+	// helpers.KeySource reports, so one sentinel names a revoked key everywhere.
+	ErrKeyRevoked = helpers.ErrKeyRevoked
 	// ErrKeyExpired signals the key exists but is outside its
-	// [not_before, not_after) validity window.
-	ErrKeyExpired = errors.New("resolvers: key outside validity window")
+	// [not_before, not_after) validity window. It is helpers.ErrKeyOutsideWindow.
+	ErrKeyExpired = helpers.ErrKeyOutsideWindow
 	// ErrDirectoryUnavailable signals a document could not be fetched or parsed: a
 	// WBA directory, a well-known manifest, a revocation list or a license
 	// document. It is deliberately errors.Is-DISTINCT from ErrUnknownKey: a

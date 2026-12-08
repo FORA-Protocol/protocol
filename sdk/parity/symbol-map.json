@@ -1341,6 +1341,30 @@
       "python": "Document",
       "ts": "Document"
     },
+    "resolvers.EntitlementKeyDirectoryMediaType": {
+      "allowlist_reason": "Go-first entitlement helper — OPEN DECISION in docs/sdk-parity-matrix.md: the profile 1.1 entitlement helpers ship in Go first, because the Exchange, the Broker, the publisher console and the Identity service build on the Go SDK. The Python and TypeScript helpers follow and replace these entries, and the shared entitlement corpus lands with them, when all three SDKs can replay it.",
+      "decision_anchor": "entitlement helpers",
+      "python": null,
+      "ts": null
+    },
+    "resolvers.EntitlementKeyDirectoryPath": {
+      "allowlist_reason": "Go-first entitlement helper — OPEN DECISION in docs/sdk-parity-matrix.md: the profile 1.1 entitlement helpers ship in Go first, because the Exchange, the Broker, the publisher console and the Identity service build on the Go SDK. The Python and TypeScript helpers follow and replace these entries, and the shared entitlement corpus lands with them, when all three SDKs can replay it.",
+      "decision_anchor": "entitlement helpers",
+      "python": null,
+      "ts": null
+    },
+    "resolvers.EntitlementKeyResolver": {
+      "allowlist_reason": "Go-first entitlement helper — OPEN DECISION in docs/sdk-parity-matrix.md: the profile 1.1 entitlement helpers ship in Go first, because the Exchange, the Broker, the publisher console and the Identity service build on the Go SDK. The Python and TypeScript helpers follow and replace these entries, and the shared entitlement corpus lands with them, when all three SDKs can replay it.",
+      "decision_anchor": "entitlement helpers",
+      "python": null,
+      "ts": null
+    },
+    "resolvers.EntitlementKeyResolverOptions": {
+      "allowlist_reason": "Go-first entitlement helper — OPEN DECISION in docs/sdk-parity-matrix.md: the profile 1.1 entitlement helpers ship in Go first, because the Exchange, the Broker, the publisher console and the Identity service build on the Go SDK. The Python and TypeScript helpers follow and replace these entries, and the shared entitlement corpus lands with them, when all three SDKs can replay it.",
+      "decision_anchor": "entitlement helpers",
+      "python": null,
+      "ts": null
+    },
     "resolvers.ErrDigestMismatch": {
       "allowlist_reason": null,
       "python": "DigestMismatchError",
@@ -1430,6 +1454,12 @@
       "allowlist_reason": "Go NewCachedOfferKeyResolver factory folds into the Python class constructor (CachedOfferKeyResolver(...)); idiomatic Python exposes the class, not a separate factory symbol. TS keeps the createCachedOfferKeyResolver factory.",
       "python": null,
       "ts": "createCachedOfferKeyResolver"
+    },
+    "resolvers.NewEntitlementKeyResolver": {
+      "allowlist_reason": "Go-first entitlement helper — OPEN DECISION in docs/sdk-parity-matrix.md: the profile 1.1 entitlement helpers ship in Go first, because the Exchange, the Broker, the publisher console and the Identity service build on the Go SDK. The Python and TypeScript helpers follow and replace these entries, and the shared entitlement corpus lands with them, when all three SDKs can replay it.",
+      "decision_anchor": "entitlement helpers",
+      "python": null,
+      "ts": null
     },
     "resolvers.NewGuardedClient": {
       "allowlist_reason": null,

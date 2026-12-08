@@ -27,10 +27,18 @@ type fetchedDocument struct {
 // Location into the error. The copy refuses anything but https before the injected
 // transport sees it.
 func fetchDocumentNoRedirect(ctx context.Context, client *http.Client, url string) (fetchedDocument, error) {
+	return fetchDocumentNoRedirectUpTo(ctx, client, url, maxWellKnownDocBytes)
+}
+
+// fetchDocumentNoRedirectUpTo is fetchDocumentNoRedirect with limit in place of
+// maxWellKnownDocBytes: the largest body the read accepts.
+func fetchDocumentNoRedirectUpTo(ctx context.Context, client *http.Client, url string, limit int64) (
+	fetchedDocument, error,
+) {
 	noRedirect := *client
 	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	noRedirect.Transport = peerleg.RequireHTTPS(transportOf(client))
-	return getDocument(ctx, &noRedirect, url, true)
+	return getDocument(ctx, &noRedirect, url, true, limit)
 }
 
 // transportOf is the round-tripper client sends through.
@@ -73,13 +81,15 @@ func vettedClient(client *http.Client) *http.Client {
 // well-known faces through fetchWellKnownDoc, and the WBA directory and revocation
 // reads of WBAKeyResolver and CachedOfferKeyResolver.
 func fetchDocument(ctx context.Context, client *http.Client, url string) (fetchedDocument, error) {
-	return getDocument(ctx, vettedClient(client), url, false)
+	return getDocument(ctx, vettedClient(client), url, false, maxWellKnownDocBytes)
 }
 
 // getDocument is fetchDocument, and fetchDocumentNoRedirect when refuseRedirect is
-// set. The status is classified here, once, so the error names the read and its
-// status and never a Location the server chose.
-func getDocument(ctx context.Context, client *http.Client, url string, refuseRedirect bool) (fetchedDocument, error) {
+// set, reading at most limit bytes of body. The status is classified here, once, so
+// the error names the read and its status and never a Location the server chose.
+func getDocument(
+	ctx context.Context, client *http.Client, url string, refuseRedirect bool, limit int64,
+) (fetchedDocument, error) {
 	ctx, cancel := context.WithTimeout(ctx, maxDocumentFetch)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -94,7 +104,7 @@ func getDocument(ctx context.Context, client *http.Client, url string, refuseRed
 	if err := documentStatusError(resp.StatusCode, refuseRedirect); err != nil {
 		return fetchedDocument{}, err
 	}
-	body, over, err := httpbody.ReadMax(resp.Body, maxWellKnownDocBytes)
+	body, over, err := httpbody.ReadMax(resp.Body, limit)
 	if err != nil {
 		return fetchedDocument{}, fmt.Errorf("%w: read: %w", ErrDirectoryUnavailable, err)
 	}
@@ -102,7 +112,7 @@ func getDocument(ctx context.Context, client *http.Client, url string, refuseRed
 		return fetchedDocument{}, fmt.Errorf(
 			"%w: document exceeds the %d byte cap",
 			ErrDirectoryUnavailable,
-			maxWellKnownDocBytes,
+			limit,
 		)
 	}
 	return fetchedDocument{
