@@ -3161,9 +3161,7 @@ type Offer struct {
 	//
 	// See: Universal Licensing Core section.
 	Terms []*LicenseTerm `protobuf:"bytes,19,rep,name=terms,proto3" json:"terms,omitempty"`
-	// Profile 1.1. On an offer for a gated term: the paid period of the covering
-	// entitlement (see LicenseTerm.scopes). Unset when that entitlement carries no
-	// period, and on an offer for a public term.
+	// Profile 1.1. See EntitlementPeriod.
 	EntitlementPeriod *EntitlementPeriod `protobuf:"bytes,20,opt,name=entitlement_period,json=entitlementPeriod,proto3,oneof" json:"entitlement_period,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
@@ -4304,10 +4302,10 @@ type LicenseTerm struct {
 	// presentation order, that passes every entitlement check (format,
 	// signature, holder and period; see the check table of the authentication
 	// page), whose `iss` passes the issuer rule above for this term's site, and
-	// whose scopes cover any of the term's scopes. An offer and a result carry
-	// its period. An entitlement ends at the earliest of its `exp`, its
-	// fora_period_end and its signing key's not_after, and a gated offer expires
-	// no later than the end of its covering entitlement.
+	// whose scopes cover any of the term's scopes; an offer and a result carry
+	// its period (see EntitlementPeriod). An entitlement ends at the earliest of
+	// its `exp`, its fora_period_end and its signing key's not_after, and a gated
+	// offer expires no later than the end of its covering entitlement.
 	//
 	// Scope spelling is a convention the protocol does not enforce: sites that
 	// share an issuer spell their scopes apart, such as "news:premium" and
@@ -4771,9 +4769,8 @@ type Requester struct {
 	// DEPRECATED in profile 1.1, and removed in 2.0. It grants nothing, and the
 	// Exchange ignores it: only verified entitlements, which the delegation's
 	// presentation carries, unlock a gated term (see LicenseTerm.scopes, which
-	// also states the scope-matching rule). In 1.0 these scopes were the
-	// requester's own, unverified statement, and a term was presented when they
-	// covered all of its scopes. The field carries no `deprecated` option: with
+	// also states the scope-matching rule and what changed from 1.0). The field
+	// carries no `deprecated` option: with
 	// it, the Go lint gate reports the SDK helper that still sets the field.
 	Scopes []string `protobuf:"bytes,6,rep,name=scopes,proto3" json:"scopes,omitempty"`
 	// Optional delegation: in profile 1.1, the agent's presentation of its
@@ -4883,15 +4880,10 @@ func (x *Requester) GetExtCritical() []string {
 //
 // Profile 1.1 defines three token types, each a JWT (RFC 7519) in compact
 // serialization, signed with EdDSA over Ed25519, with a required `kid` that is
-// the RFC 7638 thumbprint of the signing key:
-//
-//   - fora-entitlement+jwt: an issuer (see the issuer rule on
-//     LicenseTerm.scopes) grants scopes to one agent, named in `sub`.
-//   - fora-presentation+jwt: the agent packs entitlements, intact, in
-//     `fora_ent`, and names one recipient in `aud`. It travels in
-//     `presentation`.
-//   - fora-link+jwt: a Broker that hands the query to another Broker names the
-//     next Broker. Links travel in `links`, in order.
+// the RFC 7638 thumbprint of the signing key: fora-entitlement+jwt, which an
+// issuer signs for one agent (see the issuer rule on LicenseTerm.scopes);
+// fora-presentation+jwt, which carries the entitlements (see `presentation`);
+// and fora-link+jwt (see `links`).
 //
 // The claims, the header rules, the recipient rule, the checks an Exchange
 // runs and the outcome of each failure are the "Subscription entitlements"
@@ -4914,8 +4906,7 @@ func (x *Requester) GetExtCritical() []string {
 // that sets only them unlocks nothing, and 2.0 removes them.
 type Delegation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Deprecated in 1.1, with fields 2 to 11: a field of the profile 1.0
-	// delegation chain, which a 1.1 verifier ignores. Mirror of the ROOT token's
+	// Deprecated in 1.1 (see the message comment). Mirror of the ROOT token's
 	// `iss`, the configured trust anchor's identity.
 	//
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
@@ -4968,9 +4959,9 @@ type Delegation struct {
 	// serialization, signed with a key that the agent's WBA directory (the one
 	// Requester.domain names) lists, and whose `iss` equals Requester.domain. It
 	// packs the agent's entitlements, each intact, in its `fora_ent` claim, and
-	// names one recipient in `aud`: the Exchange on a direct call, or the Broker
-	// that relays. A Broker forwards it unchanged in each query and purchase it
-	// signs. Empty: no presentation, so the request gets public terms only.
+	// names one recipient in `aud` (the recipient rule in the message comment). A
+	// Broker forwards it unchanged in each query and purchase it signs. Empty: no
+	// presentation, so the request gets public terms only.
 	Presentation string `protobuf:"bytes,12,opt,name=presentation,proto3" json:"presentation,omitempty"`
 	// The Broker-to-Broker links, in order: each a fora-link+jwt in compact
 	// serialization, signed with the WBA key of the Broker that hands the query
@@ -5952,9 +5943,7 @@ type TransactionResultItem struct {
 	// never sets this field, and a Broker never replaces it with a denial_reason:
 	// an upstream refusal is not a per-item access decision.
 	Refusal *UpstreamRefusal `protobuf:"bytes,14,opt,name=refusal,proto3,oneof" json:"refusal,omitempty"`
-	// Profile 1.1. The paid period of the covering entitlement (see
-	// LicenseTerm.scopes). Unset when that entitlement carries no period, and on
-	// an item bought under a public term.
+	// Profile 1.1. See EntitlementPeriod.
 	EntitlementPeriod *EntitlementPeriod `protobuf:"bytes,15,opt,name=entitlement_period,json=entitlementPeriod,proto3,oneof" json:"entitlement_period,omitempty"`
 	// Profile 1.1. When the rights this purchase grants end; absent when they
 	// never end. Every term grants rights for its Pricing.license_duration_months
@@ -11253,8 +11242,11 @@ func (x *Subscription) GetManageUri() string {
 }
 
 // EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive. On
-// an offer or a result it is the covering entitlement's fora_period_start and
-// fora_period_end; on a Subscription, the period the issuer reports.
+// an offer for a gated term (Offer.entitlement_period) and on an item bought
+// under one (TransactionResultItem.entitlement_period), it is the covering
+// entitlement's fora_period_start and fora_period_end (see LicenseTerm.scopes),
+// unset when that entitlement carries no period and for a public term. On a
+// Subscription, it is the period the issuer reports.
 type EntitlementPeriod struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Start         *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=start,proto3" json:"start,omitempty"`
