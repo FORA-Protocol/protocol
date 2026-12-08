@@ -142,6 +142,10 @@ logged. Its body limit is the caller's, and `Prefetch` reads a publisher's and i
 directories ahead of use. `WBAKeyResolver.Key` serves agent and Broker keys by host the same way,
 and `resolvers.ErrKeyRevoked` and `resolvers.ErrKeyExpired` are now `helpers.ErrKeyRevoked` and
 `helpers.ErrKeyOutsideWindow`.
+`resolvers.DiscoverIssuer` takes a publisher from a content URL, reads its `fora.json` with no
+redirect, and returns the `entitlement_endpoint` only when `helpers.IssuerEndpoint` finds it on the
+publisher or a listed contributor; `helpers.OnOrigin` tells whether an `enroll_uri` or a `manage_uri`
+is on the endpoint's origin.
 The Python and TypeScript SDKs follow with their entitlement helpers.
 
 **The Go SDK offers no way to relax a check, and holds limits no option can raise (SDK API

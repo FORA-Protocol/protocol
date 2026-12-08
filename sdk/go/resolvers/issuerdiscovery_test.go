@@ -1,0 +1,69 @@
+package resolvers_test
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
+)
+
+// TestDiscoverIssuer: the publisher's host comes from the content URL, its fora.json is
+// read, and the entitlement_endpoint counts only on the publisher or a listed
+// contributor; the manifest the agent's receipt checks read comes back with it.
+func TestDiscoverIssuer(t *testing.T) {
+	t.Parallel()
+	publisher := harness.NewPeer(t, harness.Named("publisher"))
+	contributor := harness.NewPeer(t, harness.Named("exchange-a"))
+	contributors := []map[string]string{{"domain": contributor.Host}}
+	for _, c := range []struct {
+		name, endpoint, want string
+	}{
+		{"on the publisher", publisher.URL + "/fora", ""},
+		{"on a listed contributor", contributor.URL + "/fora", ""},
+		{"on a host the site does not list", "https://exchange-b.fora.test/fora", "no_entitlement_endpoint"},
+		{"none", "", "no_entitlement_endpoint"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			extra := map[string]any{"catalog_contributors": contributors}
+			if c.endpoint != "" {
+				extra["entitlement_endpoint"] = c.endpoint
+			}
+			publisher.Route(helpers.WellKnownPath, harness.JSON(stack.ManifestDoc("", extra)))
+			got, err := resolvers.DiscoverIssuer(t.Context(), publisher.URL+"/articles/1", reading(publisher))
+			if c.want != "" {
+				_ = stack.Refused(t, err, c.want)
+				return
+			}
+			if err != nil || got.Endpoint != c.endpoint || got.Publisher.String() != publisher.Host ||
+				len(got.Manifest.GetCatalogContributors()) != 1 {
+				t.Fatalf("DiscoverIssuer = %+v, %v; want %q", got, err, c.endpoint)
+			}
+		})
+	}
+}
+
+// TestDiscoverIssuerRefusals: a content URL that is not https names no publisher, a
+// fora.json behind a redirect is not read, and one of an unsupported version is
+// refused before its endpoint is looked at.
+func TestDiscoverIssuerRefusals(t *testing.T) {
+	t.Parallel()
+	moved := harness.NewPeer(t)
+	moved.Route(helpers.WellKnownPath, harness.Redirect(moved.URL+"/fora.json"))
+	if _, err := resolvers.DiscoverIssuer(t.Context(), moved.URL+"/a", reading(moved)); helpers.RefusalReason(err) !=
+		"redirect_refused" {
+		t.Fatalf("a redirected fora.json: %v, want redirect_refused", err)
+	}
+	old := harness.NewPeer(t)
+	old.Route(helpers.WellKnownPath, harness.JSON(map[string]any{"ver": "0.9", "entitlement_endpoint": old.URL + "/f"}))
+	if _, err := resolvers.DiscoverIssuer(t.Context(), old.URL+"/a", reading(old)); !errors.Is(err,
+		resolvers.ErrManifestVersionRefused) {
+		t.Fatalf("an unsupported version: %v, want ErrManifestVersionRefused", err)
+	}
+	if _, err := resolvers.DiscoverIssuer(t.Context(), "http://publisher.fora.test/a", reading(old)); !errors.Is(err,
+		helpers.ErrInvalidHost) {
+		t.Fatalf("a plaintext content URL: %v, want ErrInvalidHost", err)
+	}
+}
