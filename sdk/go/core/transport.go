@@ -159,9 +159,10 @@ func WithSignPredicate(fn func(*http.Request) bool) SigningOption {
 // so a change another package makes to that global does not reach it: Proxy is nil,
 // so no proxy is honoured, and TLSClientConfig is nil, so the runtime's system pool
 // and standard verification apply. It names no dialer and imports neither net nor
-// crypto/tls: core stays dial-free, and net/http dials with its own zero dialer. A
-// caller that needs a dial timeout, a trust pool or the SSRF guard passes its own
-// base; sdk/go/connect and sdk/go/resolvers build theirs in the I/O tier.
+// crypto/tls: core sets no dialer, TLS or trust of its own, and net/http dials this
+// transport with its zero dialer when a request goes out. A caller that needs a dial
+// timeout, a trust pool or the SSRF guard passes its own base; sdk/go/connect and
+// sdk/go/resolvers build theirs in the I/O tier.
 var defaultBase = sync.OnceValue(func() http.RoundTripper { return pooled.Transport() })
 
 // NewSigningTransport returns the client sign-face RoundTripper: it buffers each
