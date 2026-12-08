@@ -1,0 +1,160 @@
+package connect_test
+
+// Synthesized-detail golden-vector emitter: the typed details this SDK BUILDS rather
+// than receives.
+//
+// Most ErrorDetails a client hands back were written by a peer, so what the three SDKs
+// have to agree on is only how they DECODE one — which error-detail-vectors.json already
+// pins. Two are different. A delivery edge answers a small JSON object rather than a
+// protobuf, so the content leg promotes its refusal token into a typed reason and writes
+// the envelope around it. A registration the client refuses against the Exchange's
+// published schema never reaches a peer at all, so every field of that detail is ours.
+//
+// In both, the domain, the sentence and the reason are AUTHORED, in three languages,
+// from three copies of the same decision. Nothing compared them. That is the shape a
+// shared corpus exists for, and the reason the edge rows are here beside the newer ones
+// even though they predate them: the domain had been a bare literal in three files, and
+// the token table beneath it had silently come apart. Two of the ports had DERIVED each
+// enum name from the token by uppercasing it, which is right for two of the eleven
+// tokens the protocol records and wrong for the rest — so nine real edge refusals
+// carried a typed reason in Go and none in either port, and every suite was green.
+// Every recorded token is a row now, including the two that must stay UNTYPED.
+//
+// What is NOT pinned is the field errors' prose. Their PATHS are recorded, because those
+// are a projection of the payload the three agree on; the constraint text beside each
+// comes from a different validator library in each language and the contract calls it
+// non-authoritative for exactly that reason.
+//
+// Vectors are captured by driving the REAL client until it refuses, so this records what
+// the oracle does rather than a description of it.
+//
+// Both halves need a live peer (the Exchange's published schema, the delivery edge), so
+// this emitter is a peer test: its drift check runs in the peer suite
+// (scripts/peer-suites.sh go). The record types are declared in
+// synthesized_detail_rows_test.go, which the in-process replay shares.
+//
+// It only compares; a mismatch leaves a .got file beside the corpus (vectorio.Check). TEST
+// INFRASTRUCTURE.
+
+import (
+	"testing"
+
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+)
+
+func TestPeerGenerateSynthesizedDetailVectors(t *testing.T) {
+	doc := map[string]any{
+		"note": "Typed error details this SDK builds itself rather than receiving, " +
+			"captured from the real Go client. Each row records what the three " +
+			"languages must author identically: the failing surface, the sentence and " +
+			"the typed reason. Field errors are recorded as PATHS and never as text — " +
+			"the text comes from a different validator library in each language and the " +
+			"contract calls it non-authoritative.",
+		"registration_precheck": buildPrecheckVectors(t),
+		"edge_refusal":          buildEdgeRefusalVectors(t),
+	}
+	vectorio.Require(t, synthesizedDetailVectorsPath, doc)
+}
+
+func buildPrecheckVectors(t *testing.T) []precheckVector {
+	t.Helper()
+	cases := []struct {
+		name   string
+		schema string
+		data   map[string]any
+	}{
+		// Both member shapes in one refusal: a required member that is ABSENT, which is a
+		// whole-object failure reported against the empty pointer, and a member that is
+		// PRESENT and breaks its pattern, reported against its own. The empty pointer is
+		// the one a consumer most plausibly renders wrong, so no row may omit it.
+		{"both_member_shapes", bothShapesSchema, map[string]any{"vat_id": "de1"}},
+		// The single whole-object failure on its own, because it is the shape a first
+		// registration against a real Exchange actually hits.
+		{"whole_object_only", legalEntitySchema, map[string]any{"trading_name": "Thistlecomb"}},
+	}
+
+	out := make([]precheckVector, 0, len(cases))
+	for _, c := range cases {
+		cerr := refusedByTheSchema(t, c.schema, c.data)
+		detail, ok := foraconnect.ErrorDetailFrom(cerr)
+		if !ok {
+			t.Fatalf("%s: the pre-check refusal carries no typed detail", c.name)
+		}
+		field, enum := reasonProjectionOf(t, detail)
+		paths := make([]string, 0, len(detail.GetRegistrationFailure().GetFieldErrors()))
+		for _, f := range detail.GetRegistrationFailure().GetFieldErrors() {
+			paths = append(paths, f.GetPath())
+		}
+		out = append(out, precheckVector{
+			Name:            c.name,
+			Outcome:         vectorio.Outcome(cerr.ReasonOf()),
+			Schema:          c.schema,
+			Data:            c.data,
+			Domain:          detail.GetDomain(),
+			Message:         detail.GetMessage(),
+			ReasonField:     field,
+			ReasonEnum:      enum,
+			FieldErrorPaths: paths,
+			PeerMessage:     cerr.PeerMessage,
+		})
+	}
+	return out
+}
+
+func buildEdgeRefusalVectors(t *testing.T) []edgeRefusalVector {
+	t.Helper()
+	// EVERY token the protocol records, not a sample. This is a per-token lookup against
+	// a table, so a sample proves only that the table exists — and one language having
+	// computed the enum name from the token instead of reading the record, and thereby
+	// typing two of these and dropping the rest, is exactly what a sample would have
+	// missed. The order is the proto's own.
+	tokens := []string{
+		// Signed-URL checks.
+		"expired", "missing_exp", "signature_mismatch",
+		// Proof-of-possession checks.
+		"missing_agent_key", "keyid_mismatch", "thumbprint_mismatch",
+		"pop_missing_created", "pop_missing_exp", "pop_expired", "pop_sig_invalid",
+		// Recorded by the proto against TWO values, so the body cannot say which check
+		// ran and no language may guess. It is here as a row rather than left out,
+		// because "deliberately untyped" is a decision a corpus should hold, and a
+		// language that types it has over-promoted a refusal the wire never attributed.
+		"missing_sig",
+		// Not a token any edge emits — it is the enum's own suffix, and it lands here
+		// only in a language that DERIVES the name from the token instead of reading the
+		// protocol's record. Recorded as untyped so that mistake cannot come back green.
+		"url_expired",
+	}
+
+	out := make([]edgeRefusalVector, 0, len(tokens))
+	for _, token := range tokens {
+		cerr := edgeReason(token).fetch(t, newSigningFixture(t))
+		vector := edgeRefusalVector{
+			Name: "edge_" + token, ReasonToken: token, PeerMessage: cerr.PeerMessage,
+			Outcome: vectorio.Outcome(cerr.ReasonOf()),
+		}
+		if detail, ok := foraconnect.ErrorDetailFrom(cerr); ok {
+			vector.Domain = detail.GetDomain()
+			vector.Message = detail.GetMessage()
+			vector.ReasonField, vector.ReasonEnum = reasonProjectionOf(t, detail)
+		}
+		out = append(out, vector)
+	}
+	return out
+}
+
+// reasonProjectionOf reads which typed reason block a detail carries and what it says.
+func reasonProjectionOf(t *testing.T, detail *forav1.ErrorDetail) (field, enum string) {
+	t.Helper()
+	reason := helpers.Reason(detail)
+	if reason == nil {
+		t.Fatal("a synthesized detail carries no typed reason; the vector would pin nothing")
+	}
+	field, enum, err := vectorio.ReasonProjection(detail, reason)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return field, enum
+}

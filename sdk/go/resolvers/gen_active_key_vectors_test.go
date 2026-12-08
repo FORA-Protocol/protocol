@@ -34,11 +34,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -78,11 +78,10 @@ type activeKeyVector struct {
 	ExpectedIndex    int      `json:"expected_index"`     // -1 = no key qualifies
 	ExpectedPub      string   `json:"expected_pub"`       // base64url raw pub; "" when none
 	ExpectedNotAfter string   `json:"expected_not_after"` // RFC3339; "" when none
-	// Outcome is "accepted" when a key is selected. Only the JWK alg rows carry it:
-	// they were added after the corpus contract, which holds a row added to a list
-	// to the outcome format, and the list's older rows move to it with the whole
-	// list.
-	Outcome string `json:"outcome,omitempty"`
+	// Outcome is always "accepted": a selection answers which key, if any, qualifies, and
+	// ExpectedIndex says which (-1: none). Go reports "none" as an error return and the other
+	// two SDKs as an absent key; none of them refuses the directory.
+	Outcome string `json:"outcome"`
 }
 
 // activeKeyCorpus is the whole served-doc + verdicts corpus.
@@ -100,8 +99,6 @@ type kb struct {
 	pub []byte
 }
 
-func rfc(t time.Time) string { return t.UTC().Format(time.RFC3339) }
-
 func toAKJWK(j *forav1.JsonWebKey) activeKeyJWK {
 	return activeKeyJWK{
 		Kty:       j.GetKty(),
@@ -112,21 +109,21 @@ func toAKJWK(j *forav1.JsonWebKey) activeKeyJWK {
 	}
 }
 
-// activeKB / expiredKB / futureKB build a valid OKP/Ed25519 key whose window
-// straddles (or excludes) wbaAnchor. pub is the real 32-byte public key.
+// activeKB / expiredKB / futureKB are activeWindowJWK, expiredWindowJWK and
+// futureWindowJWK in the corpus's shape. pub is the real 32-byte public key.
 func activeKB(seed string) kb {
-	priv, j := newSigningKey(seed, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	return kb{jwk: toAKJWK(j), pub: priv.Public().(ed25519.PublicKey)}
+	pub, j := activeWindowJWK(seed)
+	return kb{jwk: toAKJWK(j), pub: pub}
 }
 
-func expiredKB(seed string) kb {
-	priv, j := newSigningKey(seed, wbaAnchor.Add(-2*time.Hour), wbaAnchor.Add(-time.Hour))
-	return kb{jwk: toAKJWK(j), pub: priv.Public().(ed25519.PublicKey)}
-}
+func expiredKB(seed string) kb { return windowKB(expiredWindowJWK(seed)) }
 
-func futureKB(seed string) kb {
-	priv, j := newSigningKey(seed, wbaAnchor.Add(time.Hour), wbaAnchor.Add(2*time.Hour))
-	return kb{jwk: toAKJWK(j), pub: priv.Public().(ed25519.PublicKey)}
+func futureKB(seed string) kb { return windowKB(futureWindowJWK(seed)) }
+
+// windowKB is j in the corpus's shape, with the public key its x holds.
+func windowKB(j *forav1.JsonWebKey) kb {
+	pub, _ := base64.RawURLEncoding.DecodeString(j.GetX())
+	return kb{jwk: toAKJWK(j), pub: pub}
 }
 
 // withBounds overrides an active key's window bounds (for the naive/date-only/
@@ -187,32 +184,27 @@ func mutateActiveSelectable(seed string, mutate func(*activeKeyJWK)) kb {
 
 func intp(v int) *int { return &v }
 
-// buildVector is buildScreenedVector with an EMPTY revoked set: it exercises the
-// bare selection path (screened selection over an empty revoked set is identical to
-// the bare face). Most vectors — window, base64, timestamp, cap — take this form.
-func buildVector(t *testing.T, label, note string, maxScan *int, keys []kb, wantIndex int) activeKeyVector {
-	t.Helper()
-	return buildScreenedVector(t, label, note, maxScan, keys, nil, wantIndex)
+// activeKeyCase is one directory and the selection it is built to exercise.
+type activeKeyCase struct {
+	label, note string
+	maxScan     *int // nil keeps the selector's default
+	keys        []kb
+	revoked     []string // empty exercises the bare selection path
+	want        int      // the index the oracle must select, -1 for none
 }
 
-// buildScreenedVector assembles the directory, runs the real Go REVOCATION-AWARE
-// selector as the oracle (screening the given revoked thumbprint set), asserts it
-// selected wantIndex (the sanity gate), and returns the vector with oracle-produced
-// verdict fields. The plain and with-expiry screened faces are asserted to agree;
-// when the revoked set is empty, the BARE face is asserted to agree too, so the
-// non-screened path stays locked by the same vector.
-func buildScreenedVector(
-	t *testing.T,
-	label, note string,
-	maxScan *int,
-	keys []kb,
-	revoked []string,
-	wantIndex int,
-) activeKeyVector {
+// buildVector assembles the directory, runs the real Go REVOCATION-AWARE
+// selector as the oracle (screening the case's revoked thumbprint set), asserts it
+// selected the case's index (the sanity gate), and returns the vector with
+// oracle-produced verdict fields. The plain and with-expiry screened faces are asserted
+// to agree; when the revoked set is empty, the BARE face is asserted to agree too, so
+// the non-screened path stays locked by the same vector. Most cases — window, base64,
+// timestamp, cap — leave the revoked set empty.
+func buildVector(t *testing.T, c activeKeyCase) activeKeyVector {
 	t.Helper()
-	jwks := make([]*forav1.JsonWebKey, len(keys))
-	aks := make([]activeKeyJWK, len(keys))
-	for i, k := range keys {
+	jwks := make([]*forav1.JsonWebKey, len(c.keys))
+	aks := make([]activeKeyJWK, len(c.keys))
+	for i, k := range c.keys {
 		jwks[i] = &forav1.JsonWebKey{
 			Kty:       k.jwk.Kty,
 			Crv:       k.jwk.Crv,
@@ -223,36 +215,45 @@ func buildScreenedVector(
 		}
 		aks[i] = k.jwk
 	}
-	dir := &forav1.WBAFile{Keys: jwks}
-	var opts []resolvers.ActiveKeyScanOptions
-	if maxScan != nil {
-		opts = []resolvers.ActiveKeyScanOptions{{MaxScan: maxScan, Logger: discardActiveKeyLog()}}
-	}
-	pred := revokedPredicate(revoked)
+	pub, notAfter, err := selectActiveKey(t, &forav1.WBAFile{Keys: jwks}, c)
 
-	pub, notAfter, err := resolvers.ActiveEd25519KeyWithExpiryScreened(dir, wbaAnchor, pred, opts...)
-	plain, plainErr := resolvers.ActiveEd25519KeyScreened(dir, wbaAnchor, pred, opts...)
-	assertFacesAgree(t, label, pub, err, plain, plainErr)
-	if len(revoked) == 0 {
-		// Empty screening degrades to the bare selector — lock that too.
-		barePub, bareErr := resolvers.ActiveEd25519Key(dir, wbaAnchor, opts...)
-		assertFacesAgree(t, label+"/bare", pub, err, barePub, bareErr)
-	}
-
-	gotIndex, expPub, expNotAfter := oracleVerdict(keys, pub, notAfter, err)
-	if gotIndex != wantIndex {
-		t.Fatalf("%s: oracle selected index %d, vector was built for %d", label, gotIndex, wantIndex)
+	gotIndex, expPub, expNotAfter := oracleVerdict(c.keys, pub, notAfter, err)
+	if gotIndex != c.want {
+		t.Fatalf("%s: oracle selected index %d, vector was built for %d", c.label, gotIndex, c.want)
 	}
 	return activeKeyVector{
-		Label:            label,
-		Note:             note,
-		MaxScan:          maxScan,
+		Outcome:          vectorio.Accepted,
+		Label:            c.label,
+		Note:             c.note,
+		MaxScan:          c.maxScan,
 		Keys:             aks,
-		Revoked:          normalizeRevoked(revoked),
+		Revoked:          normalizeRevoked(c.revoked),
 		ExpectedIndex:    gotIndex,
 		ExpectedPub:      expPub,
 		ExpectedNotAfter: expNotAfter,
 	}
+}
+
+// selectActiveKey runs the oracle's with-expiry screened selection of c over dir, and
+// fails t when another face of the selector disagrees with it.
+func selectActiveKey(t *testing.T, dir *forav1.WBAFile, c activeKeyCase) (ed25519.PublicKey, time.Time, error) {
+	t.Helper()
+	var opts []resolvers.ActiveKeyScanOptions
+	if c.maxScan != nil {
+		opts = []resolvers.ActiveKeyScanOptions{{MaxScan: c.maxScan, Logger: discardActiveKeyLog()}}
+	}
+	pred := revokedPredicate(c.revoked)
+
+	pub, notAfter, err := resolvers.ActiveEd25519KeyWithExpiryScreened(dir, wbaAnchor, pred, opts...)
+	want := keySelection{pub, err}
+	plain, plainErr := resolvers.ActiveEd25519KeyScreened(dir, wbaAnchor, pred, opts...)
+	assertFacesAgree(t, c.label, want, keySelection{plain, plainErr})
+	if len(c.revoked) == 0 {
+		// Empty screening degrades to the bare selector — lock that too.
+		barePub, bareErr := resolvers.ActiveEd25519Key(dir, wbaAnchor, opts...)
+		assertFacesAgree(t, c.label+"/bare", want, keySelection{barePub, bareErr})
+	}
+	return pub, notAfter, err
 }
 
 // revokedPredicate builds the thumbprint-revocation predicate the screened selector
@@ -301,25 +302,24 @@ func oracleVerdict(keys []kb, pub ed25519.PublicKey, notAfter time.Time, err err
 	}
 	for i, k := range keys {
 		if k.pub != nil && bytes.Equal(k.pub, pub) {
-			return i, base64.RawURLEncoding.EncodeToString(pub), rfc(notAfter)
+			return i, base64.RawURLEncoding.EncodeToString(pub), harness.Instant(notAfter)
 		}
 	}
-	return -1, base64.RawURLEncoding.EncodeToString(pub), rfc(notAfter)
+	return -1, base64.RawURLEncoding.EncodeToString(pub), harness.Instant(notAfter)
 }
 
-func assertFacesAgree(
-	t *testing.T,
-	label string,
-	pub ed25519.PublicKey,
-	err error,
-	plain ed25519.PublicKey,
-	plainErr error,
-) {
+// keySelection is what one face of the selector answered.
+type keySelection struct {
+	pub ed25519.PublicKey
+	err error
+}
+
+func assertFacesAgree(t *testing.T, label string, withExpiry, plain keySelection) {
 	t.Helper()
-	if (err == nil) != (plainErr == nil) {
-		t.Fatalf("%s: faces disagree on error: withExpiry=%v plain=%v", label, err, plainErr)
+	if (withExpiry.err == nil) != (plain.err == nil) {
+		t.Fatalf("%s: faces disagree on error: withExpiry=%v plain=%v", label, withExpiry.err, plain.err)
 	}
-	if err == nil && !bytes.Equal(pub, plain) {
+	if withExpiry.err == nil && !bytes.Equal(withExpiry.pub, plain.pub) {
 		t.Fatalf("%s: faces disagree on selected key", label)
 	}
 }
@@ -333,19 +333,9 @@ func buildActiveKeyCorpus(t *testing.T) activeKeyCorpus {
 	vectors = append(vectors, buildScanVectors(t)...)
 	vectors = append(vectors, buildRevocationVectors(t)...)
 	return activeKeyCorpus{
-		Note:    "active_ed25519_key document-order selection verdicts produced by the sdk/go oracle; py/ts replay and must match every vector",
-		Now:     rfc(wbaAnchor),
+		Note: "active_ed25519_key document-order selection verdicts produced by the sdk/go oracle; py/ts replay and " +
+			"must match every vector",
+		Now:     harness.Instant(wbaAnchor),
 		Vectors: vectors,
 	}
-}
-
-// TestGenerateActiveKeyVector emits the active-key golden vector. It asserts the committed
-// file is byte-identical to a fresh emit; a mismatch leaves a .got file beside the corpus
-// (vectorio.Check).
-func TestGenerateActiveKeyVector(t *testing.T) {
-	t.Parallel()
-	corpus := buildActiveKeyCorpus(t)
-	path := filepath.Join("testdata", "active-ed25519-key-vectors.json")
-
-	vectorio.Require(t, path, corpus)
 }

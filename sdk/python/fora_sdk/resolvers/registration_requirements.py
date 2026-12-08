@@ -25,9 +25,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
-
-import httpx
+from typing import TYPE_CHECKING, Any
 
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.hosts import is_bare_domain
@@ -37,14 +35,20 @@ from fora_sdk.regschema import (
     compile_registration_schema,
 )
 from fora_sdk.resolvers._http import guarded_client
-from fora_sdk.resolvers.documents import fetch_manifest, manifest_url
+from fora_sdk.resolvers._urls import manifest_url
+from fora_sdk.resolvers.documents import _document_version_refusal, fetch_manifest
 from fora_sdk.resolvers.errors import (
     ExchangeNotPermittedError,
     ManifestNotExchangeError,
     ManifestUnusableError,
 )
-from fora_sdk.resolvers.wellknown import AllowFn
-from fora_sdk.wire import manifest_version_refusal
+
+if TYPE_CHECKING:
+    import ssl
+
+    import httpx
+
+    from fora_sdk.resolvers.wellknown import AllowFn
 
 __all__ = [
     "RegistrationRequirements",
@@ -83,24 +87,26 @@ class WellKnownRequirementsReader:
     """Read registration requirements from an Exchange's own well-known manifest.
 
     ``ttl`` and ``now`` are deliberately absent from the constructor: this face caches
-    nothing, so it has no freshness to compute.
+    nothing, so it has no freshness to compute. ``http`` defaults to
+    :func:`~fora_sdk.resolvers.guarded_client`, built with ``verify``. A client passed as
+    ``http`` is used as given; its address check and TLS trust are the caller's
+    responsibility (AGENTS.md, "SDK code"), and the read still requires https.
     """
 
     def __init__(
         self,
         *,
-        scheme: str = "https",
         http: httpx.Client | None = None,
         allow: AllowFn | None = None,
+        verify: ssl.SSLContext | None = None,
     ) -> None:
-        self._scheme = scheme or "https"
         # The domain is CALLER-NAMED — an agent registers at whichever Exchange it
         # means to transact with, and that domain routinely arrives at runtime rather
         # than from configuration. That is REQUEST-DERIVED provenance, which takes the
         # SSRF-guarded transport; a fixed operator-chosen URL is what takes the plain
-        # one. A deployment that must reach a private or loopback Exchange injects its
-        # own client here, or opts out through the SKIP_SSRF / ALLOW_INSECURE flags.
-        self._http = http if http is not None else guarded_client()
+        # one. A client supplied as ``http`` is used as given and is the caller's
+        # responsibility.
+        self._http = http if http is not None else guarded_client(verify=verify)
         self._allow = allow
 
     def resolve_registration_requirements(self, exchange: str) -> RegistrationRequirements:
@@ -138,7 +144,7 @@ class WellKnownRequirementsReader:
         # order mark, which the schema rules refuse and which must therefore survive to
         # reach them — and invalid UTF-8 reads as an undecodable manifest rather than
         # as a schema fault.
-        _fetched, body, doc = fetch_manifest(self._http, manifest_url(self._scheme, exchange))
+        _fetched, body, doc = fetch_manifest(self._http, manifest_url(exchange))
         # The document version gate, before any other member is read — the contract's own
         # ordering, and the same call the sibling endpoint face makes. A document that is
         # not an object carries no ``ver``, so it is refused here as an absent one rather
@@ -150,9 +156,9 @@ class WellKnownRequirementsReader:
         # ``ManifestVersionRefusedError``. The two vocabularies are disjoint on purpose:
         # one answers whether an endpoint may be dialled, this one whether a document can
         # be read for what a registration owes.
-        refusal = manifest_version_refusal(doc.get("ver") if isinstance(doc, dict) else None)
+        refusal = _document_version_refusal(doc)
         if refusal is not None:
-            raise ManifestUnusableError(refusal)
+            raise ManifestUnusableError(str(refusal)) from refusal
         if not _describes_exchange(doc):
             raise ManifestNotExchangeError(f"host={exchange}")
         digest = doc.get("terms_digest")
@@ -179,7 +185,7 @@ def _describes_exchange(doc: dict[str, Any]) -> bool:
     """proto-JSON renders an enum as its name or its number, so both are accepted. An
     absent or unrecognised role is not an Exchange."""
     role = doc.get("role")
-    return role == "ROLE_EXCHANGE" or role == 2  # noqa: PLR1714 - two distinct wire forms
+    return role in {"ROLE_EXCHANGE", 2}  # two distinct wire forms
 
 
 _DECODER = json.JSONDecoder()
@@ -222,20 +228,10 @@ def _member_extent(body: str, start: int, key: str) -> tuple[int, int] | None:
     if i < len(body) and body[i] == "}":
         return None
     while True:
-        try:
-            name, i = _DECODER.raw_decode(body, i)
-        except ValueError:
+        member = _member_at(body, i)
+        if member is None:
             return None
-        if not isinstance(name, str):
-            return None
-        i = _skip_ws(body, i)
-        if i >= len(body) or body[i] != ":":
-            return None
-        value_start = _skip_ws(body, i + 1)
-        try:
-            _, value_end = _DECODER.raw_decode(body, value_start)
-        except ValueError:
-            return None
+        name, value_start, value_end = member
         if name == key:
             return value_start, value_end
         i = _skip_ws(body, value_end)
@@ -243,6 +239,26 @@ def _member_extent(body: str, start: int, key: str) -> tuple[int, int] | None:
             i = _skip_ws(body, i + 1)
             continue
         return None
+
+
+def _member_at(body: str, i: int) -> tuple[str, int, int] | None:
+    """The member name and the ``[start, end)`` of the value of the ``"name": value`` pair
+    that begins at ``i``, or ``None`` when what is there is not one."""
+    try:
+        name, i = _DECODER.raw_decode(body, i)
+    except ValueError:
+        return None
+    if not isinstance(name, str):
+        return None
+    i = _skip_ws(body, i)
+    if i >= len(body) or body[i] != ":":
+        return None
+    value_start = _skip_ws(body, i + 1)
+    try:
+        _, value_end = _DECODER.raw_decode(body, value_start)
+    except ValueError:
+        return None
+    return name, value_start, value_end
 
 
 def _skip_ws(body: str, i: int) -> int:

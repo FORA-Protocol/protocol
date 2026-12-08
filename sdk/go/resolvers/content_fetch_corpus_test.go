@@ -1,4 +1,4 @@
-package resolvers
+package resolvers_test
 
 // Go replay of the content-leg corpus (content-fetch-vectors.json).
 //
@@ -11,98 +11,39 @@ package resolvers
 // what makes the file a contract rather than a snapshot — a change to the classification,
 // the token rule or the media-type reduction fails here with the case named, before the
 // Python and TypeScript replays see it.
+//
+// The URL refusals are replayed here, in process: nothing they record dials. The reading
+// vectors need a live edge, so their replay is a peer test
+// (content_fetch_corpus_peer_test.go), and so is the emitter.
 
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-func TestContentFetchCorpusReplay(t *testing.T) {
-	path := filepath.Join("testdata", "content-fetch-vectors.json")
-	var doc struct {
-		Vectors     []contentFetchVector `json:"vectors"`
-		URLRefusals []urlRefusalVector   `json:"url_refusals"`
-	}
-	if err := vectorio.Load(path, &doc); err != nil {
-		t.Fatal(err)
-	}
-	if len(doc.Vectors) == 0 {
-		t.Fatalf("%s carries no vectors — the replay would assert nothing", path)
-	}
-	if len(doc.URLRefusals) == 0 {
-		t.Fatalf("%s carries no url_refusals — the replay would assert nothing", path)
-	}
-
-	// The URL refusals FIRST, with both guards UP: the scheme gate is what refuses a
-	// plaintext or non-http delivery URL, and the reading vectors below stand it down to
-	// reach a loopback server. Nothing here dials.
-	t.Run("url_refusals", func(t *testing.T) {
-		t.Setenv("SKIP_SSRF", "")
-		t.Setenv("ALLOW_INSECURE", "")
-		fetcher := NewContentFetcher(ContentFetchOptions{})
-		for _, v := range doc.URLRefusals {
-			t.Run(v.Name, func(t *testing.T) {
-				_, err := fetcher.Fetch(context.Background(), v.URL, stubProofSigner{})
-				var ferr *FetchError
-				if !errors.As(err, &ferr) {
-					t.Fatalf("want a typed FetchError, got %v", err)
-				}
-				// The split the corpus exists to hold: a fault in the VALUE is malformed
-				// and permanent, a refusal of the DIAL is unreachable and may not be.
-				if got := ferr.Failure.String(); got != v.Failure {
-					t.Errorf("failure = %q, want %q", got, v.Failure)
-				}
-				if got := ferr.ReasonOf(); got != v.ReasonOf {
-					t.Errorf("reason_of = %q, want %q", got, v.ReasonOf)
-				}
-			})
-		}
-	})
-
-	t.Setenv("SKIP_SSRF", "true")
-	t.Setenv("ALLOW_INSECURE", "true")
-	for _, v := range doc.Vectors {
+// The URL refusals through the default fetcher: the scheme gate is what refuses a
+// plaintext or non-http delivery URL. Nothing here dials.
+func TestContentFetchCorpusURLRefusalReplay(t *testing.T) {
+	_, refusals := loadContentFetchCorpus(t)
+	fetcher := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{})
+	for _, v := range refusals {
 		t.Run(v.Name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				if v.ContentType != "" {
-					w.Header().Set("Content-Type", v.ContentType)
-				} else {
-					w.Header()["Content-Type"] = nil
-				}
-				w.WriteHeader(v.Status)
-				_, _ = w.Write([]byte(v.Body))
-			}))
-			defer srv.Close()
-
-			content, err := NewContentFetcher(ContentFetchOptions{}).
-				Fetch(context.Background(), srv.URL+"/asset", stubProofSigner{})
-			if v.OK {
-				if err != nil {
-					t.Fatalf("fetch failed for a vector recorded as OK: %v", err)
-				}
-				if content.MIMEType != v.MIMEType {
-					t.Errorf("mime type = %q, want %q", content.MIMEType, v.MIMEType)
-				}
-				return
-			}
-			var ferr *FetchError
+			_, err := fetcher.Fetch(context.Background(), v.URL, stubProofSigner{})
+			var ferr *resolvers.FetchError
 			if !errors.As(err, &ferr) {
 				t.Fatalf("want a typed FetchError, got %v", err)
 			}
-			if got := ferr.Failure.String(); got != v.Failure {
-				t.Errorf("failure = %q, want %q", got, v.Failure)
+			// The split the corpus exists to hold: a fault in the VALUE is malformed
+			// and permanent, a refusal of the DIAL is unreachable and may not be.
+			if got := ferr.Failure.String(); got != v.FailureClass {
+				t.Errorf("failure class = %q, want %q", got, v.FailureClass)
 			}
-			if ferr.Reason != v.Reason {
-				t.Errorf("reason = %q, want %q", ferr.Reason, v.Reason)
-			}
-			if got := ferr.ReasonOf(); got != v.ReasonOf {
-				t.Errorf("reason_of = %q, want %q", got, v.ReasonOf)
+			if got := vectorio.Outcome(ferr.ReasonOf()); got != v.Outcome {
+				t.Errorf("outcome = %q, want %q", got, v.Outcome)
 			}
 		})
 	}

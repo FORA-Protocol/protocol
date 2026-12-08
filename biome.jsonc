@@ -71,25 +71,80 @@
 				"noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 15 } },
 				"useMaxParams": { "level": "error", "options": { "max": 5 } },
 				"noExcessiveLinesPerFunction": { "level": "error", "options": { "maxLines": 60 } }
+			},
+			// No module imports a test module: shared test code lives in the harness, every
+			// module of an SDK's test tree that is not itself a test (ADR-003 rule 5). The
+			// patterns match an import of a `*.test` module from any file, with or without
+			// its extension, static or dynamic.
+			"style": {
+				"noRestrictedImports": {
+					"level": "error",
+					"options": {
+						"patterns": [
+							{
+								"group": ["**/*.test", "**/*.test.ts", "**/*.test.mts", "**/*.test.js", "**/*.test.mjs"],
+								"message": "This module imports a test module. Move the shared code into the harness, a module of the test tree that is not a test (ADR-003 rule 5)."
+							}
+						]
+					}
+				}
 			}
 		}
 	},
+	// The vocabulary of ADR-005. A test takes its peers, keys, clients, clocks and answers
+	// from the harness fixtures and does not use the primitives they are built from; the
+	// harness (sdk/ts/tests/harness) is not a test file and may. The override's options
+	// replace the base rule's for these files, so the test-module pattern is restated.
 	"overrides": [
 		{
-			// A test file never imports another test file: shared test code is in sdk/ts/tests/harness.
-			"includes": ["sdk/ts/tests/**"],
+			"includes": ["sdk/ts/tests/**/*.{test,spec}.{ts,mts,js,mjs}"],
+			"plugins": ["./scripts/gates/biome/no-test-patching.grit"],
 			"linter": {
 				"rules": {
 					"style": {
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
+								"paths": {
+									"node:http": "Serve a peer with the `peer` fixture.",
+									"http": "Serve a peer with the `peer` fixture.",
+									"node:https": "Serve a peer with the `peer` fixture.",
+									"https": "Serve a peer with the `peer` fixture.",
+									"node:http2": "Serve a peer with the `peer` fixture.",
+									"http2": "Serve a peer with the `peer` fixture.",
+									"node:net": "Serve a peer with `peer`; a target that must see no connection is `blocked`.",
+									"net": "Serve a peer with `peer`; a target that must see no connection is `blocked`.",
+									"node:tls": "A peer's trust is `peer.trust`.",
+									"tls": "A peer's trust is `peer.trust`.",
+									"node:dns": "Names resolve through the run's hosts file and DNS server: `RESERVED_NAMES`, `dnsName`.",
+									"dns": "Names resolve through the run's hosts file and DNS server: `RESERVED_NAMES`, `dnsName`.",
+									"node:dns/promises": "Names resolve through the run's hosts file and DNS server: `RESERVED_NAMES`, `dnsName`.",
+									"dns/promises": "Names resolve through the run's hosts file and DNS server: `RESERVED_NAMES`, `dnsName`.",
+									"undici": "Reach a peer over the peer network; `ownClient` builds the dispatcher or send a user supplies.",
+									"node:crypto": "Take keys from the `keys` or `agent` fixture; verify a signature with the harness's `ed25519Verifies`.",
+									"crypto": "Take keys from the `keys` or `agent` fixture; verify a signature with the harness's `ed25519Verifies`.",
+									"vitest": {
+										"importNames": ["test", "it"],
+										"message": "Import `test` from ./harness/test.ts: it carries the fixtures."
+									}
+								},
 								"patterns": [
 									{
-										"group": ["**/*.test", "**/*.test.ts", "**/*.test.js"],
-										"message": "Import shared test code from sdk/ts/tests/harness, not from a test file."
+										"group": ["**/*.test", "**/*.test.ts", "**/*.test.mts", "**/*.test.js", "**/*.test.mjs"],
+										"message": "This module imports a test module. Move the shared code into the harness, a module of the test tree that is not a test (ADR-003 rule 5)."
 									}
 								]
+							}
+						},
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"fetch": "The SDK sends; reach a peer with the `peer` fixture.",
+									"Response": "Describe the answer with `Answer`; `answer.response()` renders one for a parser.",
+									"crypto": "Take keys from the `keys` or `agent` fixture; verify a signature with the harness's `ed25519Verifies`.",
+									"process": "A test reads and sets no environment."
+								}
 							}
 						}
 					}

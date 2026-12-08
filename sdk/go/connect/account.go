@@ -2,10 +2,7 @@ package connect
 
 import (
 	"context"
-	"errors"
 	"fmt"
-
-	connectrpc "connectrpc.com/connect"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
@@ -28,7 +25,7 @@ import (
 // there is no parameter a configured origin could be passed as.
 //
 // Neither message carries an idempotency_key, so WithIdempotencyKey does nothing
-// here; the verbs take CallOptions for raw mode (WithRawBody) alone. That is the
+// here; the verbs take CallOptions as every verb does. That is the
 // contract's choice rather than an omission: registering again for the same agent
 // returns the same account handle, so a key would be ceremony rather than a
 // guarantee.
@@ -78,42 +75,32 @@ const clientErrorDomain = "fora.v1.Client"
 // A refused registration comes back as a non-OK call whose typed reason is
 // readable through ErrorDetailFrom as a RegistrationFailure.
 func (c *Client) Register(
-	ctx context.Context, req *forav1.RegisterRequest, opts ...CallOption,
+	ctx context.Context, req *forav1.RegisterRequest, _ ...CallOption,
 ) (*forav1.RegisterResponse, error) {
 	const op = "register"
-	if cc := resolveCall(opts); cc.rawSet {
-		return routedRaw[forav1.RegisterResponse](ctx, c, op, cc.rawBody, &forav1.RegisterRequest{},
-			forav1connect.ExchangeServiceRegisterProcedure)
+	prepare := func(sent *forav1.RegisterRequest) error {
+		return c.prepareRegistration(ctx, op, sent)
 	}
-	if req == nil {
-		return nil, malformed(op, errors.New("request is nil"))
-	}
-	sent, err := cloneRequest(req, op)
-	if err != nil {
-		return nil, err
-	}
-	stampVer(&sent.Ver)
-	if err := requireRecipient(op, sent.GetExchange()); err != nil {
-		return nil, err
+	return sendRouted(ctx, c, routedCall[forav1.RegisterRequest, forav1.RegisterResponse]{
+		verb: newVerb(op, prepare),
+		send: forav1connect.ExchangeServiceClient.Register,
+	}, req)
+}
+
+// prepareRegistration stamps the client's copy of a registration, checks it, and
+// fills what the Exchange asks of it when the caller left terms_digest unset.
+func (c *Client) prepareRegistration(ctx context.Context, op string, sent *forav1.RegisterRequest) error {
+	if err := stampAddressed(op, &sent.Ver, sent.GetExchange()); err != nil {
+		return err
 	}
 	if verdict := helpers.CheckRegistrationDataStruct(
 		sent.GetRegistrationData()); verdict != helpers.RegistrationDataAccepted {
-		return nil, malformed(op, fmt.Errorf("registration_data: %s", verdict))
+		return malformed(op, fmt.Errorf("registration_data: %s", verdict))
 	}
-	if sent.TermsDigest == nil {
-		if err := c.applyRegistrationRequirements(ctx, op, sent); err != nil {
-			return nil, err
-		}
+	if sent.TermsDigest != nil {
+		return nil
 	}
-	endpoint, err := vetExchangeEndpoint(ctx, c.endpoints, sent.GetExchange(), op)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.exchanges.clientFor(endpoint).Register(ctx, connectrpc.NewRequest(sent))
-	if err != nil {
-		return nil, sendError(op, err)
-	}
-	return resp.Msg, nil
+	return c.applyRegistrationRequirements(ctx, op, sent)
 }
 
 // GetAccountStatus reports whether the calling agent's account at the named
@@ -137,33 +124,16 @@ func (c *Client) Register(
 // one wall-clock second still sign different bytes and a peer screening replays on
 // (key id, signature) accepts both.
 func (c *Client) GetAccountStatus(
-	ctx context.Context, req *forav1.GetAccountStatusRequest, opts ...CallOption,
+	ctx context.Context, req *forav1.GetAccountStatusRequest, _ ...CallOption,
 ) (*forav1.GetAccountStatusResponse, error) {
 	const op = "get account status"
-	if cc := resolveCall(opts); cc.rawSet {
-		return routedRaw[forav1.GetAccountStatusResponse](ctx, c, op, cc.rawBody, &forav1.GetAccountStatusRequest{},
-			forav1connect.ExchangeServiceGetAccountStatusProcedure)
+	prepare := func(sent *forav1.GetAccountStatusRequest) error {
+		return stampAddressed(op, &sent.Ver, sent.GetExchange())
 	}
-	if req == nil {
-		return nil, malformed(op, errors.New("request is nil"))
-	}
-	sent, err := cloneRequest(req, op)
-	if err != nil {
-		return nil, err
-	}
-	stampVer(&sent.Ver)
-	if err := requireRecipient(op, sent.GetExchange()); err != nil {
-		return nil, err
-	}
-	endpoint, err := vetExchangeEndpoint(ctx, c.endpoints, sent.GetExchange(), op)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.exchanges.clientFor(endpoint).GetAccountStatus(ctx, connectrpc.NewRequest(sent))
-	if err != nil {
-		return nil, sendError(op, err)
-	}
-	return resp.Msg, nil
+	return sendRouted(ctx, c, routedCall[forav1.GetAccountStatusRequest, forav1.GetAccountStatusResponse]{
+		verb: newVerb(op, prepare),
+		send: forav1connect.ExchangeServiceClient.GetAccountStatus,
+	}, req)
 }
 
 // applyRegistrationRequirements reads what the Exchange asks of a registration and
@@ -184,13 +154,9 @@ func (c *Client) applyRegistrationRequirements(
 ) error {
 	reqs, err := c.requirements.ResolveRegistrationRequirements(ctx, sent.GetExchange())
 	if err != nil {
-		if errors.Is(err, helpers.ErrInvalidHost) ||
-			errors.Is(err, resolvers.ErrExchangeNotPermitted) ||
-			errors.Is(err, resolvers.ErrManifestNotExchange) ||
-			errors.Is(err, resolvers.ErrManifestUnusable) {
-			return notSent(op, err)
-		}
-		return &CallError{Kind: CallUnreachable, Op: op, Err: err}
+		kind := resolutionKind(err, helpers.ErrInvalidHost, resolvers.ErrExchangeNotPermitted,
+			resolvers.ErrManifestNotExchange, resolvers.ErrManifestUnusable)
+		return &CallError{Kind: kind, Op: op, Err: err}
 	}
 	sent.TermsDigest = reqs.TermsDigest
 	// A nil validator reports no failures, which is the behaviour the contract

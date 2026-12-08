@@ -15,7 +15,10 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from types import MappingProxyType
 from typing import NamedTuple
+
+from .refusal import TokenRefusalError
 
 
 class ParsedRef(NamedTuple):
@@ -66,8 +69,13 @@ _USERINFO_ASCII = frozenset(
 _SCHEME_AT_FRONT = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 _BAD_ESCAPE = re.compile("%(?![0-9A-Fa-f]{2})")
 
-# The port a scheme reaches when none is written.
-_DEFAULT_PORTS = {"http": "80", "https": "443"}
+#: The range a TCP port has: a URL naming one outside it names nothing reachable.
+MIN_PORT = 1
+MAX_PORT = 65535
+#: The port https reaches when none is written.
+HTTPS_PORT = 443
+#: The port a scheme reaches when none is written, as a URL spells it.
+DEFAULT_PORTS = MappingProxyType({"http": "80", "https": str(HTTPS_PORT)})
 
 _ASCII_MAX = 0x80
 _DEL = 0x7F
@@ -155,6 +163,13 @@ def _redact_userinfo(ref: str) -> str:
     return ref
 
 
+class _InvalidHostError(TokenRefusalError, ValueError):
+    """A reference that cannot be read as a host: a ``RefusalError`` with the token
+    ``invalid_host`` that is also a ``ValueError``."""
+
+    fixed_reason = "invalid_host"
+
+
 def _invalid_host(ref: str, why: str) -> ValueError:
     """The Go oracle exposes an ``errors.Is`` sentinel for this; the port raises,
     as :func:`check_audience` does, because a sentinel is not how a caller in this
@@ -165,7 +180,9 @@ def _invalid_host(ref: str, why: str) -> ValueError:
     control character, a backslash in the userinfo, a malformed escape — so this is
     the one place that has to do it.
     """
-    return ValueError(f"hosts: reference is not a usable host: {why}: {_redact_userinfo(ref)!r}")
+    return _InvalidHostError(
+        f"hosts: reference is not a usable host: {why}: {_redact_userinfo(ref)!r}"
+    )
 
 
 _INVALID_HOST_PREFIX = "hosts: reference is not a usable host"
@@ -219,6 +236,21 @@ def _vet_userinfo(ref: str, userinfo: str) -> None:
             raise _invalid_host(ref, f"invalid character {c!r} in userinfo")
     if _BAD_ESCAPE.search(userinfo):
         raise _invalid_host(ref, "malformed percent-escape in userinfo")
+
+
+def _vet_host_characters(ref: str, host: str) -> None:
+    """Refuse a host that holds a percent-escape or an ASCII character a host never has."""
+    for c in host:
+        # A percent-escape is refused in the HOST, and only there. The oracle admits
+        # just the escapes decoding to a byte at or above 0x80, plus %25 — none of
+        # which a domain name carries — so refusing the lot costs nothing a caller
+        # can use and removes an unescaping step the three languages would each get
+        # subtly wrong. Every value the two answers differ on refuses downstream
+        # anyway: a host holding a raw high byte anchors to no bare domain.
+        if c == "%":
+            raise _invalid_host(ref, "percent-escape in the host component")
+        if ord(c) < _ASCII_MAX and c not in _HOST_ASCII:
+            raise _invalid_host(ref, f"invalid character {c!r} in host")
 
 
 def _parse_ref(ref: str) -> ParsedRef:
@@ -275,17 +307,7 @@ def _parse_ref(ref: str) -> ParsedRef:
     if host == "":
         raise _invalid_host(ref, "no host")
     _vet_userinfo(ref, userinfo)
-    for c in host:
-        # A percent-escape is refused in the HOST, and only there. The oracle admits
-        # just the escapes decoding to a byte at or above 0x80, plus %25 — none of
-        # which a domain name carries — so refusing the lot costs nothing a caller
-        # can use and removes an unescaping step the three languages would each get
-        # subtly wrong. Every value the two answers differ on refuses downstream
-        # anyway: a host holding a raw high byte anchors to no bare domain.
-        if c == "%":
-            raise _invalid_host(ref, "percent-escape in the host component")
-        if ord(c) < _ASCII_MAX and c not in _HOST_ASCII:
-            raise _invalid_host(ref, f"invalid character {c!r} in host")
+    _vet_host_characters(ref, host)
 
     hostname, port = _split_host(ref, host)
     return ParsedRef(host, hostname, port, had_scheme, scheme, has_userinfo)
@@ -310,7 +332,7 @@ def _vet_ip_literal(ref: str, literal: str) -> None:
         parsed = ipaddress.ip_address(literal)
     except ValueError:
         raise _invalid_host(ref, "brackets enclose no IP literal") from None
-    if parsed.version != 6:
+    if not isinstance(parsed, ipaddress.IPv6Address):
         raise _invalid_host(ref, "brackets enclose an IPv4 literal")
 
 
@@ -348,7 +370,7 @@ def _canonical_port(scheme: str, port: str) -> str:
     fold, so its port is kept verbatim."""
     if port == "":
         return ""
-    default = _DEFAULT_PORTS.get(scheme.lower())
+    default = DEFAULT_PORTS.get(scheme.lower())
     return "" if default is not None and port == default else port
 
 

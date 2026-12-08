@@ -23,7 +23,9 @@
 // with wba01Owns; that file checks every pending entry of the pair was registered there,
 // and wba-signature-agent.parity.test.ts checks every pair is owned exactly once.
 
-import { expect, it } from "vitest";
+import type { Agent } from "./agent.ts";
+import type { NewClock } from "./clocks.ts";
+import { expect, type Keys, test } from "./test.ts";
 
 /** One pending row: the WG-01 rule it needs, and the SDK's outcome on it today. Where the
  * tests over a row exercise different faces, `today` maps each test's name to its
@@ -201,28 +203,32 @@ export const PENDING_WBA_01: Record<string, Pending> = {
 /** Every key a test in this file registered, pending or not. */
 const registered = new Set<string>();
 
-// isAssertion tells an assertion failure from any other error.
+// isAssertion tells an assertion failure from any other error: a failed `expect`, or a failed
+// custom matcher such as toBeRefused, which vitest reports as an Error carrying `actual` and `expected`.
 function isAssertion(err: unknown): boolean {
-	return err instanceof Error && err.name === "AssertionError";
+	return err instanceof Error && (err.name === "AssertionError" || ("actual" in err && "expected" in err));
 }
 
 /** What a test over a row reports the SDK's outcome to. */
 export type Observe = (outcome: string) => void;
-type TestBody = (observe: Observe) => unknown;
+/** The fixtures a test over a row can take: the ones that send nothing. */
+export type RowFixtures = { keys: Keys; agent: Agent; clock: NewClock };
+type TestBody = (observe: Observe, fixtures: RowFixtures) => unknown;
 
 const ignore: Observe = () => undefined;
 
-/** wba01It returns the registration for a test over one corpus row: vitest's `it`, or,
+/** wba01It returns the registration for a test over one corpus row: the harness's `test`, or,
  * when the row is pending for this face, a test that must fail on an assertion after
- * reporting the recorded outcome. Anything else returns normally, which it.fails reports
+ * reporting the recorded outcome. Anything else returns normally, which test.fails reports
  * as a failure, with the reason written to stderr. */
 export function wba01It(corpus: string, row: string, face: "sign" | "verify"): (name: string, fn: TestBody) => void {
 	const key = `${corpus}#${row}:${face}`;
 	registered.add(key);
 	const entry = PENDING_WBA_01[key];
-	if (entry === undefined) return (name, fn) => it(name, async () => void (await fn(ignore)));
+	if (entry === undefined)
+		return (name, fn) => test(name, async ({ keys, agent, clock }) => void (await fn(ignore, { keys, agent, clock })));
 	return (name, fn) =>
-		it.fails(`${name} (pending -01: ${entry.rule})`, async () => {
+		test.fails(`${name} (pending -01: ${entry.rule})`, async ({ keys, agent, clock }) => {
 			const recorded = typeof entry.today === "string" ? entry.today : entry.today[name];
 			let observed = false;
 			const observe: Observe = (outcome) => {
@@ -234,7 +240,7 @@ export function wba01It(corpus: string, row: string, face: "sign" | "verify"): (
 				}
 			};
 			try {
-				await fn(observe);
+				await fn(observe, { keys, agent, clock });
 			} catch (err) {
 				if (isAssertion(err) && observed) throw err;
 				console.error(
@@ -249,7 +255,7 @@ export function wba01It(corpus: string, row: string, face: "sign" | "verify"): (
 /** wba01Owns declares that this file registers every pending entry of one (corpus, face)
  * pair, and registers the test that checks it after the file's tests are collected. */
 export function wba01Owns(corpus: string, face: "sign" | "verify"): void {
-	it(`every pending ${corpus} ${face} entry is registered by a test in this file`, () => {
+	test(`every pending ${corpus} ${face} entry is registered by a test in this file`, () => {
 		const prefix = `${corpus}#`;
 		const suffix = `:${face}`;
 		const missing = Object.keys(PENDING_WBA_01).filter(

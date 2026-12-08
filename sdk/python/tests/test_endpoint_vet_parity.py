@@ -13,25 +13,31 @@ parse reads as something other than an authority, and it reaches the anchor chec
 as the very host it claims to be.
 
 Driven through the RESOLVER rather than a private predicate, because that is where
-the rule runs and what a consumer actually calls. The transport is stubbed to a
-manifest carrying the vector's endpoint, so each case exercises the bare-host
-check, the decode and the vet, and nothing else.
+the rule runs and what a consumer actually calls. An origin of the peer network serves a
+manifest carrying the vector's endpoint, and the own client the resolver is given dials it
+for the host the vector names, so each case exercises the bare-host check, the decode and
+the vet, and nothing else.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import manifest_client
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_RESOLVERS_TESTDATA, load_json, row_refusal
+from harness.origin import manifest
 
 from fora_sdk.hosts import is_bare_host
 from fora_sdk.resolvers import EndpointRefusedError, WellKnownEndpointResolver
 
+if TYPE_CHECKING:
+    from harness.clients import ClientFactory
+    from harness.origin import Origin
+    from harness.refusals import RefusedMatcher
+
 _DOC = load_json(GO_RESOLVERS_TESTDATA / "endpoint-vet-vectors.json")
-_REFUSED = [v for v in _DOC["endpoint_vet"] if v["refused"]]
-_ACCEPTED = [v for v in _DOC["endpoint_vet"] if not v["refused"]]
+_REFUSED = [v for v in _DOC["endpoint_vet"] if v["outcome"] != ACCEPTED]
+_ACCEPTED = [v for v in _DOC["endpoint_vet"] if v["outcome"] == ACCEPTED]
 
 
 def _serving_host_is_usable(host: str) -> bool:
@@ -49,6 +55,13 @@ _REFUSED_BY_THE_RULE = [v for v in _REFUSED if _serving_host_is_usable(v["host"]
 _REFUSED_BEFORE_THE_FETCH = [v for v in _REFUSED if not _serving_host_is_usable(v["host"])]
 
 
+def _resolver(vector: dict[str, Any], origin: Origin, own_client: ClientFactory) -> Any:
+    """A resolver whose own client reaches ``origin``, serving the manifest that advertises
+    the vector's endpoint, for whatever host the vector names."""
+    origin.manifest(manifest(vector["endpoint"]))
+    return WellKnownEndpointResolver(http=own_client(origin, anywhere=True))
+
+
 def test_both_partitions_of_the_corpus_are_nonempty() -> None:
     assert len(_REFUSED) > 0
     assert len(_ACCEPTED) > 0
@@ -64,8 +77,10 @@ def test_the_caller_fault_partition_stays_the_exception_it_is_written_as() -> No
 
 
 @pytest.mark.parametrize("vector", _ACCEPTED, ids=[v["name"] for v in _ACCEPTED])
-def test_an_accepted_endpoint_is_handed_back(vector: dict[str, Any]) -> None:
-    r = WellKnownEndpointResolver(http=manifest_client(vector["endpoint"]))
+def test_an_accepted_endpoint_is_handed_back(
+    vector: dict[str, Any], origin: Origin, own_client: ClientFactory
+) -> None:
+    r = _resolver(vector, origin, own_client)
     assert r.resolve_endpoint(vector["host"]) == vector["endpoint"]
 
 
@@ -77,21 +92,28 @@ def test_an_accepted_endpoint_is_handed_back(vector: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     "vector", _REFUSED_BY_THE_RULE, ids=[v["name"] for v in _REFUSED_BY_THE_RULE]
 )
-def test_a_refused_endpoint_is_refused_by_the_rule(vector: dict[str, Any]) -> None:
-    r = WellKnownEndpointResolver(http=manifest_client(vector["endpoint"]))
-    with pytest.raises(EndpointRefusedError):
+def test_a_refused_endpoint_is_refused_by_the_rule(
+    vector: dict[str, Any], origin: Origin, own_client: ClientFactory, refused: RefusedMatcher
+) -> None:
+    r = _resolver(vector, origin, own_client)
+    with refused(row_refusal(vector), error=EndpointRefusedError):
         r.resolve_endpoint(vector["host"])
 
 
 # The one fault that is NOT a verdict on the Exchange: the caller's own argument is
 # not a host, so nothing was fetched and there is nothing to have a verdict on. It is
-# the plain ValueError is_bare_host itself raises, and it must not be dressed up as a
-# refusal of the manifest.
+# the ValueError is_bare_host itself raises, with its own token, ``invalid_host``, and it
+# must not be dressed up as a refusal of the manifest. The Go oracle emits the row from
+# the rule alone, as ``refused:endpoint_refused``; here the resolver refuses the argument
+# first, so the row is asserted refused and by the argument check's own token.
 @pytest.mark.parametrize(
     "vector", _REFUSED_BEFORE_THE_FETCH, ids=[v["name"] for v in _REFUSED_BEFORE_THE_FETCH]
 )
-def test_an_unusable_serving_host_is_the_callers_fault(vector: dict[str, Any]) -> None:
-    r = WellKnownEndpointResolver(http=manifest_client(vector["endpoint"]))
-    with pytest.raises(ValueError) as caught:
+def test_an_unusable_serving_host_is_the_callers_fault(
+    vector: dict[str, Any], origin: Origin, own_client: ClientFactory, refused: RefusedMatcher
+) -> None:
+    assert row_refusal(vector) == "endpoint_refused"
+    r = _resolver(vector, origin, own_client)
+    with refused("invalid_host", error=ValueError) as caught:
         r.resolve_endpoint(vector["host"])
     assert not isinstance(caught.value, EndpointRefusedError)

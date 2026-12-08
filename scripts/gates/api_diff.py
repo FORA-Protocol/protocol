@@ -3,7 +3,7 @@
 
 Each API gate (scripts/gates/gate-api-*.sh) runs this through ratchet.py, which reads
 the output with the gate's Format (api_formats.py). The last release, what a major
-release is and the one change allowed within a major are api_rules.py's. When the last
+release is and the changes allowed within a major are api_rules.py's. When the last
 release cannot be told or a tool cannot run, the script prints why and exits 3
 (REFUSED), a code no API gate's Format counts as a run.
 
@@ -49,7 +49,7 @@ from typing import TYPE_CHECKING
 
 import history
 from api_rules import ReleaseError, last_release, major_release, manifest_version
-from scope import REPO_ROOT, ToolError, generated_by, run, tracked_paths
+from scope import GO_OWN_MODULE, REPO_ROOT, ToolError, generated_by, run, tracked_paths
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -73,8 +73,7 @@ def go(tag: str, _base_ref: str | None, manifest: str) -> tuple[str, int]:
     """Return goapi's rows and its exit code, 1 when it printed one."""
     with tempfile.TemporaryDirectory() as tmp:
         command = str(Path(tmp) / "goapi")
-        # goapi is a module of its own, built as such, whatever go.work is around.
-        run(["go", "-C", GOAPI, "build", "-o", command, "."], env={"GOWORK": "off"})
+        run(["go", "-C", GOAPI, "build", "-o", command, "."], env=GO_OWN_MODULE)
         argv = [command, "-version", manifest_version(manifest)]
         paths = tracked_paths("*.go")
         if not major_release(manifest, tag):
@@ -121,7 +120,7 @@ def entry_points(manifest: str) -> list[dict[str, str]]:
     The published export map is composed of the maps the SDK's `manifest` lists in
     config.exportMaps, which sdk/ts/scripts/build.mjs reads too.
     """
-    found = []
+    found: list[dict[str, str]] = []
     sdk = json.loads((REPO_ROOT / manifest).read_text(encoding="utf-8"))
     for root in sdk["config"]["exportMaps"]:
         exports = json.loads((REPO_ROOT / root / "package.json").read_text(encoding="utf-8"))
@@ -313,8 +312,7 @@ def removed(base: str, reports: dict[str, dict[str, Any]]) -> list[dict[str, Any
         new = declared(reports[path]["text"] if path in reports else "")
         if old - new:
             gone, added = sorted((old - new).elements()), sorted((new - old).elements())
-            entry = reports[path]["entry"] if path in reports else None
-            row = {"report": path, "entry": entry, "messages": [], "removed": gone, "added": added}
+            row = {"report": path, "messages": [], "removed": gone, "added": added}
             rows.append(row)
     return rows
 

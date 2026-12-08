@@ -14,19 +14,16 @@ package importclosure
 import (
 	"bufio"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
 // ModulePath reads the module path from the go.mod file in root.
 func ModulePath(root string) (string, error) {
-	f, err := os.Open(filepath.Join(root, "go.mod")) //nolint:gosec // the module's own go.mod
+	f, err := os.Open(filepath.Clean(filepath.Join(root, "go.mod")))
 	if err != nil {
-		return "", fmt.Errorf("importclosure: %w", err)
+		return "", fmtError(err)
 	}
 	defer func() { _ = f.Close() }()
 	lines := bufio.NewScanner(f)
@@ -58,38 +55,50 @@ func Walk(root, module, start string) (map[string]string, error) {
 		if _, seen := closure[path]; seen {
 			continue
 		}
-		dir, err := dirOf(root, module, path)
+		dir, imports, err := read(root, module, path)
 		if err != nil {
 			return nil, err
-		}
-		files, err := SourceFiles(dir)
-		if err != nil {
-			return nil, err
-		}
-		if len(files) == 0 {
-			return nil, fmt.Errorf("importclosure: %s is in %s, which holds no non-test Go file", path, dir)
 		}
 		closure[path] = dir
-		for _, file := range files {
-			imports, err := importsOf(file)
-			if err != nil {
-				return nil, err
-			}
-			for _, imp := range imports {
-				if imp == module || strings.HasPrefix(imp, module+"/") {
-					pending = append(pending, imp)
-				}
+		for _, imp := range imports {
+			if imp == module || strings.HasPrefix(imp, module+"/") {
+				pending = append(pending, imp)
 			}
 		}
 	}
 	return closure, nil
 }
 
+// read returns the directory of the package path of module, and the import paths its
+// non-test files name.
+func read(root, module, path string) (string, []string, error) {
+	dir, err := dirOf(root, module, path)
+	if err != nil {
+		return "", nil, err
+	}
+	files, err := SourceFiles(dir)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(files) == 0 {
+		return "", nil, fmt.Errorf("importclosure: %s is in %s, which holds no non-test Go file", path, dir)
+	}
+	var imports []string
+	for _, file := range files {
+		named, err := importsOf(file, nil)
+		if err != nil {
+			return "", nil, err
+		}
+		imports = append(imports, named...)
+	}
+	return dir, imports, nil
+}
+
 // SourceFiles returns the paths of the non-test Go files in dir, in name order.
 func SourceFiles(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("importclosure: %w", err)
+		return nil, fmtError(err)
 	}
 	var out []string
 	for _, e := range entries {
@@ -114,19 +123,5 @@ func dirOf(root, module, path string) (string, error) {
 	return filepath.Join(root, filepath.FromSlash(rest)), nil
 }
 
-// importsOf returns the import paths file names.
-func importsOf(file string) ([]string, error) {
-	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
-	if err != nil {
-		return nil, fmt.Errorf("importclosure: %w", err)
-	}
-	out := make([]string, 0, len(f.Imports))
-	for _, spec := range f.Imports {
-		path, err := strconv.Unquote(spec.Path.Value)
-		if err != nil {
-			return nil, fmt.Errorf("importclosure: %s: %w", file, err)
-		}
-		out = append(out, path)
-	}
-	return out, nil
-}
+// fmtError says where a failure came from.
+func fmtError(err error) error { return fmt.Errorf("importclosure: %w", err) }

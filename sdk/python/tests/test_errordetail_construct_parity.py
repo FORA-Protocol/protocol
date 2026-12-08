@@ -32,7 +32,7 @@ builder import fails) and goes green covering every family the corpus exercises.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.corpus import GO_TESTDATA, load_json
@@ -51,10 +51,15 @@ from fora_sdk.errordetail import (
     usage_report_rejection_detail,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from wire.models import ErrorDetail
+
 # reason-oneof family (the vector's reason_field) -> the typed builder that owns it.
 # Covers all 7 families even though the corpus vectors only some of them today, so a
 # vector for any family added later dispatches without touching this test.
-_BUILDERS = {
+_BUILDERS: dict[str, Callable[..., ErrorDetail]] = {
     "transaction_denial": transaction_denial_detail,
     "catalog_rejection": catalog_rejection_detail,
     "retrieval_auth_failure": retrieval_auth_failure_detail,

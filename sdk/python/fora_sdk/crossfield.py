@@ -18,6 +18,7 @@ snake_case (UseProtoNames=true).
 from __future__ import annotations
 
 import re
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from pydantic import model_validator
@@ -34,10 +35,12 @@ from wire.models import (
     WellKnownManifest,
 )
 
+from ._wirevalue import as_obj, as_str
 from .money import check_metered_estimate, check_offer_terms_unpriced
+from .refusal import RefusalError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
 # ---- generated enum members (reused, not forked) --------------------------
 _OBLIGATION_KIND_SHARE_ALIKE = "OBLIGATION_KIND_SHARE_ALIKE"
@@ -58,19 +61,11 @@ _CURRENCY_RE = re.compile(r"[A-Z]{3}")
 
 
 # ---- tolerant field accessors ---------------------------------------------
-def _as_obj(v: Any) -> dict[str, Any] | None:
-    return v if isinstance(v, dict) else None
-
-
 def _field(o: dict[str, Any], *names: str) -> Any:
     for n in names:
         if o.get(n) is not None:
             return o[n]
     return None
-
-
-def _str(v: Any) -> str:
-    return v if isinstance(v, str) else ""
 
 
 # ---- per-message cross-field predicates -----------------------------------
@@ -81,9 +76,9 @@ def _str(v: Any) -> str:
 
 def _license_rules(o: dict[str, Any]) -> list[str]:
     """License.digest_required_with_uri: ``this.uri == '' || this.uri_digest != ''``."""
-    uri = _str(_field(o, "uri"))
-    uri_digest = _str(_field(o, "uri_digest"))
-    digest_obj = _as_obj(_field(o, "digest"))
+    uri = as_str(_field(o, "uri"))
+    uri_digest = as_str(_field(o, "uri_digest"))
+    digest_obj = as_obj(_field(o, "digest"))
     has_digest = uri_digest != "" or digest_obj is not None
     if uri != "" and not has_digest:
         return ["license.digest_required_with_uri"]
@@ -100,22 +95,22 @@ def _license_term_rules(o: dict[str, Any]) -> list[str]:
     such a list.
     """
     out: list[str] = []
-    semantics = _str(_field(o, "semantics"))
+    semantics = as_str(_field(o, "semantics"))
     if semantics == _TERM_SEMANTICS_REFERENCE_ONLY:
-        license_ = _as_obj(_field(o, "license"))
-        if license_ is None or _str(_field(license_, "uri")) == "":
+        license_ = as_obj(_field(o, "license"))
+        if license_ is None or as_str(_field(license_, "uri")) == "":
             out.append("license_term.reference_only.requires_uri")
     restrictions = _field(o, "restrictions")
     if isinstance(restrictions, list) and len(restrictions) <= _MAX_RESTRICTIONS:
-        kinds = [_str(_field(_as_obj(r) or {}, "kind")) for r in restrictions]
+        kinds = [as_str(_field(as_obj(r) or {}, "kind")) for r in restrictions]
         if len(set(kinds)) != len(kinds):
             out.append("license_term.one_restriction_per_kind")
     # reporting.metering_none: ``!(has(this.pricing) && has(this.pricing.metering) &&
     # this.pricing.metering == NONE) || !this.obligations.exists(o, o.kind == REPORTING)``
-    pricing = _as_obj(_field(o, "pricing"))
+    pricing = as_obj(_field(o, "pricing"))
     if (
         pricing is not None
-        and _str(_field(pricing, "metering")) == _PRICING_METERING_NONE
+        and as_str(_field(pricing, "metering")) == _PRICING_METERING_NONE
         and _has_reporting_obligation(_field(o, "obligations"))
     ):
         out.append("license_term.reporting.metering_none")
@@ -125,7 +120,7 @@ def _license_term_rules(o: dict[str, Any]) -> list[str]:
 def _has_reporting_obligation(obligations: Any) -> bool:
     """True when any obligation in the list is a REPORTING obligation."""
     return isinstance(obligations, list) and any(
-        _str(_field(_as_obj(ob) or {}, "kind")) == _OBLIGATION_KIND_REPORTING for ob in obligations
+        as_str(_field(as_obj(ob) or {}, "kind")) == _OBLIGATION_KIND_REPORTING for ob in obligations
     )
 
 
@@ -137,17 +132,17 @@ def _obligation_rules(o: dict[str, Any]) -> list[str]:
     - reporting.no_endpoint: ``!has(this.reporting) || !has(this.reporting.endpoint)``
     """
     out: list[str] = []
-    kind = _str(_field(o, "kind"))
+    kind = as_str(_field(o, "kind"))
     if kind == _OBLIGATION_KIND_SHARE_ALIKE:
         raw = _field(o, "scope_license")
-        raw_obj = _as_obj(raw)
+        raw_obj = as_obj(raw)
         identified = (isinstance(raw, str) and raw != "") or (
             raw_obj is not None
-            and (_str(_field(raw_obj, "id")) != "" or _str(_field(raw_obj, "uri")) != "")
+            and (as_str(_field(raw_obj, "id")) != "" or as_str(_field(raw_obj, "uri")) != "")
         )
         if not identified:
             out.append("obligation.share_alike.requires_scope_license")
-    reporting = _as_obj(_field(o, "reporting"))
+    reporting = as_obj(_field(o, "reporting"))
     if reporting is not None:
         if kind != _OBLIGATION_KIND_REPORTING:
             out.append("obligation.reporting.requires_reporting_kind")
@@ -159,11 +154,11 @@ def _obligation_rules(o: dict[str, Any]) -> list[str]:
 def _pricing_rules(o: dict[str, Any]) -> list[str]:
     """Pricing per_unit.requires_unit + free.zero_rate."""
     out: list[str] = []
-    model = _str(_field(o, "model"))
-    if model == _PRICING_MODEL_PER_UNIT and _str(_field(o, "unit")) == "":
+    model = as_str(_field(o, "model"))
+    if model == _PRICING_MODEL_PER_UNIT and as_str(_field(o, "unit")) == "":
         out.append("pricing.per_unit.requires_unit")
     if model == _PRICING_MODEL_FREE:
-        rate = _str(_field(o, "rate"))
+        rate = as_str(_field(o, "rate"))
         if rate != "" and not _ZERO_RATE_RE.match(rate):
             out.append("pricing.free.zero_rate")
     return out
@@ -195,9 +190,9 @@ def _offer_rules(o: dict[str, Any]) -> list[str]:
         out.append("offer.metered.estimate_positive")
     terms = _field(o, "terms")
     if isinstance(terms, list) and any(
-        _has_reporting_obligation(_field(_as_obj(t) or {}, "obligations")) for t in terms
+        _has_reporting_obligation(_field(as_obj(t) or {}, "obligations")) for t in terms
     ):
-        reporting = _as_obj(_field(o, "reporting"))
+        reporting = as_obj(_field(o, "reporting"))
         if reporting is None or _field(reporting, "required") is not True:
             out.append("offer.reporting.required_by_term")
     return out
@@ -214,7 +209,7 @@ def _resource_entry_rules(o: dict[str, Any]) -> list[str]:
     if not isinstance(terms, list):
         return []
     for t in terms:
-        term = _as_obj(t)
+        term = as_obj(t)
         if term is None or _field(term, "pricing") is None:
             return ["resource_entry.terms.pricing_required"]
     return []
@@ -226,9 +221,9 @@ def _restriction_rules(o: dict[str, Any]) -> list[str]:
     prohibited = _field(o, "prohibited")
     if not isinstance(permitted, list) or not isinstance(prohibited, list):
         return []
-    banned = {_str(p) for p in prohibited}
+    banned = {as_str(p) for p in prohibited}
     for p in permitted:
-        if _str(p) in banned:
+        if as_str(p) in banned:
             return ["restriction.permitted_prohibited_disjoint"]
     return []
 
@@ -240,8 +235,8 @@ def _well_known_manifest_rules(o: dict[str, Any]) -> list[str]:
     document at ``terms_uri``, so publishing one without the address it pins
     leaves nothing to check the bytes against. Mirror of the License rule above.
     """
-    terms_digest = _str(_field(o, "terms_digest"))
-    terms_uri = _str(_field(o, "terms_uri"))
+    terms_digest = as_str(_field(o, "terms_digest"))
+    terms_uri = as_str(_field(o, "terms_uri"))
     if terms_digest != "" and terms_uri == "":
         return ["well_known_manifest.terms_digest_requires_terms_uri"]
     return []
@@ -257,8 +252,8 @@ def _get_account_status_response_rules(o: dict[str, Any]) -> list[str]:
     WellKnownManifest rule above, asked of the read side.
     """
     out: list[str] = []
-    terms_digest = _str(_field(o, "terms_digest"))
-    billing_ref = _str(_field(o, "billing_ref"))
+    terms_digest = as_str(_field(o, "terms_digest"))
+    billing_ref = as_str(_field(o, "billing_ref"))
     if terms_digest != "" and billing_ref == "":
         out.append("get_account_status_response.terms_digest_requires_billing_ref")
     balances = _field(o, "balances")
@@ -280,17 +275,17 @@ def _balances_rules(balances: list[Any], billing_ref: str) -> list[str]:
     same as ``has()`` in protovalidate.
     """
     out: list[str] = []
-    entries = [_as_obj(b) or {} for b in balances]
+    entries = [as_obj(b) or {} for b in balances]
     if billing_ref == "":
         out.append("get_account_status_response.balances_requires_billing_ref")
     if not all(
-        _str(_field(b, "amount")) != "" and _CURRENCY_RE.fullmatch(_str(_field(b, "currency")))
+        as_str(_field(b, "amount")) != "" and _CURRENCY_RE.fullmatch(as_str(_field(b, "currency")))
         for b in entries
     ):
         out.append("get_account_status_response.balances_entry_complete")
     if any(_field(b, "unit_cost") is not None for b in entries):
         out.append("get_account_status_response.balances_no_unit_cost")
-    currencies = [_str(_field(b, "currency")) for b in entries]
+    currencies = [as_str(_field(b, "currency")) for b in entries]
     if len(set(currencies)) != len(currencies):
         out.append("get_account_status_response.balances_currency_unique")
     return out
@@ -304,24 +299,28 @@ def _registration_failure_rules(o: dict[str, Any]) -> list[str]:
     detail that does not apply to the refusal.
     """
     field_errors = _field(o, "field_errors")
-    if isinstance(field_errors, list) and field_errors:
-        if _str(_field(o, "reason")) != _REGISTRATION_FAILURE_INVALID_DATA:
-            return ["registration_failure.field_errors_scoped_to_invalid_data"]
-    return []
+    scoped = (
+        isinstance(field_errors, list)
+        and bool(field_errors)
+        and as_str(_field(o, "reason")) != _REGISTRATION_FAILURE_INVALID_DATA
+    )
+    return ["registration_failure.field_errors_scoped_to_invalid_data"] if scoped else []
 
 
-_RULES_BY_MESSAGE: dict[str, Callable[[dict[str, Any]], list[str]]] = {
-    "GetAccountStatusResponse": _get_account_status_response_rules,
-    "License": _license_rules,
-    "LicenseTerm": _license_term_rules,
-    "Obligation": _obligation_rules,
-    "Offer": _offer_rules,
-    "Pricing": _pricing_rules,
-    "Restriction": _restriction_rules,
-    "RegistrationFailure": _registration_failure_rules,
-    "ResourceEntry": _resource_entry_rules,
-    "WellKnownManifest": _well_known_manifest_rules,
-}
+_RULES_BY_MESSAGE: Mapping[str, Callable[[dict[str, Any]], list[str]]] = MappingProxyType(
+    {
+        "GetAccountStatusResponse": _get_account_status_response_rules,
+        "License": _license_rules,
+        "LicenseTerm": _license_term_rules,
+        "Obligation": _obligation_rules,
+        "Offer": _offer_rules,
+        "Pricing": _pricing_rules,
+        "Restriction": _restriction_rules,
+        "RegistrationFailure": _registration_failure_rules,
+        "ResourceEntry": _resource_entry_rules,
+        "WellKnownManifest": _well_known_manifest_rules,
+    }
+)
 
 
 def cross_field_rule_ids(message: str, json: Any) -> list[str]:
@@ -334,8 +333,18 @@ def cross_field_rule_ids(message: str, json: Any) -> list[str]:
     if fn is None:
         msg = f"cross_field_rule_ids: unknown message {message}"
         raise ValueError(msg)
-    o = _as_obj(json)
+    o = as_obj(json)
     return fn(o) if o is not None else []
+
+
+def check_cross_field(message: str, json: Any) -> None:
+    """Return when ``json`` breaks no cross-field rule of ``message``; otherwise raise a
+    :class:`~fora_sdk.RefusalError` with the token ``validation_failed`` that names the
+    rules. :func:`cross_field_rule_ids` returns the same rules without raising."""
+    ids = cross_field_rule_ids(message, json)
+    if ids:
+        msg = f"{message} breaks the cross-field rule(s) {', '.join(ids)}"
+        raise RefusalError("validation_failed", msg)
 
 
 # ---- composed models (generated field-level + cross-field refinements) -----

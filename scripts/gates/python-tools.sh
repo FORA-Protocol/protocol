@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 #
 # The Python gates' tools, and the step the Python gates (gate-python-format.sh,
-# gate-python-lint.sh, gate-python-types.sh and gate-api-python.sh) share.
+# gate-python-lint.sh, gate-python-types.sh, gate-python-ty.sh and gate-api-python.sh) share.
 #
-# The tools are ruff, mypy and griffe, which the Python SDK API gate
+# The tools are ruff, mypy, ty and griffe, which the Python SDK API gate
 # (gate-api-python.sh) runs. Their versions are pinned in one place, the `gates`
 # dependency group of sdk/python/pyproject.toml, and locked in sdk/python/uv.lock.
-# They are installed into the SDK's own environment, sdk/python/.venv, because mypy
-# reads the types of the SDK's dependencies from the environment it runs in; so the
+# They are installed into the SDK's own environment, sdk/python/.venv, because mypy and ty
+# read the types of the SDK's dependencies from the environment it runs in; so the
 # whole environment, not only the tools, has to match the lock.
 #
 # Usage:
@@ -36,7 +36,7 @@ source scripts/gates/tool-helper.sh
 VENV=sdk/python/.venv
 # The tool files of the Python toolchain, which gate_ratchet passes for every Python
 # gate: this script, the gates group's pins in the SDK's manifest, and the packages
-# of ruff and mypy (with the protobuf stubs mypy reads) in its lock, with the
+# of ruff, mypy and ty (with the protobuf stubs mypy reads) in its lock, with the
 # dependencies only they bring. griffe's package is passed by gate-api-python.sh,
 # the one gate that runs it. The rest of the
 # manifest and the lock, such as the SDK's own version and its dependencies, is not
@@ -46,6 +46,8 @@ TOOL_FILES=(
   --tool-file sdk/python/pyproject.toml#dependency-groups.gates
   --tool-file sdk/python/uv.lock#package.ruff
   --tool-file sdk/python/uv.lock#package.mypy
+  --tool-file sdk/python/uv.lock#package.ty
+  --tool-file sdk/python/uv.lock#package.types-protobuf
   --tool-file sdk/python/uv.lock#package.types-protobuf
 )
 SYNC=(uv sync --project sdk/python --locked --extra test --group gates)

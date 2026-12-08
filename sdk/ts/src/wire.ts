@@ -9,6 +9,7 @@
 // constant and the check that reads it sit together.
 
 import * as generated from "../../../gen/ts/wire/version.ts";
+import { RefusalError } from "./refusal.ts";
 
 /** ContentTypeProto is the Content-Type for binary protobuf bodies. */
 export const ContentTypeProto = "application/proto";
@@ -108,12 +109,16 @@ function parseMajor(ver: string): string | undefined {
 	return major;
 }
 
+function refused(message: string): RefusalError {
+	return new RefusalError("unsupported_manifest_version", message);
+}
+
 /**
  * The receive-side rule for WellKnownManifest.ver, as a pure verdict.
  *
  * Returns undefined when the document is accepted — its MAJOR equals the major
- * of WellKnownManifestVersion, whatever the MINOR. Otherwise returns the reason:
- * an unrecognised major, a value that is not MAJOR.MINOR, or an absent member
+ * of WellKnownManifestVersion, whatever the MINOR. Otherwise returns a RefusalError with the token
+ * unsupported_manifest_version whose message is the reason: an unrecognised major, a value that is not MAJOR.MINOR, or an absent member
  * (undefined, null, or any non-string is how a missing `ver` arrives from
  * JSON.parse). Absent is refused because a document with no version is one whose
  * layout the reader cannot classify. Why a minor is accepted, and why the gate
@@ -127,20 +132,20 @@ function parseMajor(ver: string): string | undefined {
  * shared corpus. The error a resolver throws for a refusal is
  * ManifestVersionRefused.
  */
-export function manifestVersionRefusal(ver: unknown): string | undefined {
+export function manifestVersionRefusal(ver: unknown): RefusalError | undefined {
 	const acceptMajor = parseMajor(WellKnownManifestVersion);
 	if (acceptMajor === undefined) {
 		throw new Error(`WellKnownManifestVersion is not MAJOR.MINOR: ${WellKnownManifestVersion}`);
 	}
 	if (typeof ver !== "string" || ver === "") {
-		return `ver is absent, accept major ${acceptMajor}`;
+		return refused(`ver is absent, accept major ${acceptMajor}`);
 	}
 	const major = parseMajor(ver);
 	if (major === undefined) {
-		return `ver ${JSON.stringify(echoVer(ver))} is not MAJOR.MINOR, accept major ${acceptMajor}`;
+		return refused(`ver ${JSON.stringify(echoVer(ver))} is not MAJOR.MINOR, accept major ${acceptMajor}`);
 	}
 	if (major !== acceptMajor) {
-		return `ver ${JSON.stringify(echoVer(ver))} has major ${major}, accept major ${acceptMajor}`;
+		return refused(`ver ${JSON.stringify(echoVer(ver))} has major ${major}, accept major ${acceptMajor}`);
 	}
 	return undefined;
 }

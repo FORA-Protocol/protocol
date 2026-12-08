@@ -14,28 +14,20 @@
 //
 // A refusal must be not_sent, not unreachable: it is a verdict, and reporting it as a
 // transport failure would tell a caller to retry something that can never succeed.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/endpoint-vet-vectors.json";
 import { vetExchangeEndpoint } from "../client/route.ts";
-import { callError } from "./harness/client.ts";
+import { callError, endpointAt } from "./harness/client.ts";
+import { ACCEPTED, refusalOutcome } from "./harness/corpus.ts";
+import { expect, test } from "./harness/test.ts";
 
-type EndpointVetVector = {
-	name: string;
-	host: string;
-	endpoint: string;
-	refused: boolean;
-};
-const vectors = (vectorsFile as { endpoint_vet: EndpointVetVector[] }).endpoint_vet;
+const vectors = vectorsFile.endpoint_vet;
 
 /** An injected resolver that answers exactly what a vector says, checking nothing. */
-const answering = (endpoint: string) => ({
-	resolveEndpoint: async (): Promise<string> => endpoint,
-});
-
 describe("an injected endpoint resolver does not get to skip the rule", () => {
-	it("endpoint-vet vector set is non-empty", () => {
+	test("endpoint-vet vector set is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
-		expect(vectors.some((v) => v.refused)).toBe(true);
+		expect(vectors.some((v) => v.outcome !== ACCEPTED)).toBe(true);
 	});
 
 	for (const v of vectors) {
@@ -43,14 +35,15 @@ describe("an injected endpoint resolver does not get to skip the rule", () => {
 		// is reached, by the bare-host check; that path is covered by the resolver replay.
 		if (v.host === "") continue;
 
-		it(`${v.refused ? "refuses" : "accepts"}: ${v.name}`, async () => {
-			const call = vetExchangeEndpoint(answering(v.endpoint), v.host, "report usage");
-			if (!v.refused) {
+		test(`${v.outcome}: ${v.name}`, async () => {
+			const call = vetExchangeEndpoint(endpointAt(v.endpoint), v.host, "report usage");
+			if (v.outcome === ACCEPTED) {
 				await expect(call).resolves.toBe(v.endpoint);
 				return;
 			}
 			const err = await callError(call);
 			expect(err.kind, `${v.name} must be a verdict, not a transport failure`).toBe("not_sent");
+			expect(refusalOutcome(err)).toBe(v.outcome);
 			// The refusal reaches a log; an endpoint carrying userinfo must not.
 			expect(String(err.cause ?? "")).not.toContain("pass@");
 		});

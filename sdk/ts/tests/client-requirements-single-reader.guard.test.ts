@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { sourcesUnder, sourceText } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 // The default requirements reader is built ONCE per client, never once per call.
 //
-// The reader's default transport is the SSRF-guarded one, and guardedFetchFromEnv()
+// The reader's default transport is the SSRF-guarded one, and createGuardedFetch()
 // constructs a dispatcher on every invocation. So `?? createWellKnownRequirementsReader()`
 // written at the call site opens one connection pool per registration and closes none —
 // the guard fix and this one are the same change, and splitting them would trade an
@@ -28,31 +29,32 @@ function readClient(): string {
 /** Every construction of the default reader, wherever it appears. */
 const CONSTRUCTS = /createWellKnownRequirementsReader\s*\(/g;
 
-/** The one construction that is allowed: the field on the resolved-once record. */
+/** The one construction that is allowed: the field on the resolved-once record, with or
+ * without the client's trust roots as its argument. */
 const IN_RESOLVED =
-	/requirements\s*:\s*\n?\s*opts\.registrationRequirements\s*\?\?\s*\n?\s*createWellKnownRequirementsReader\s*\(\s*\)/;
+	/requirements\s*:\s*\n?\s*opts\.registrationRequirements\s*\?\?\s*\n?\s*createWellKnownRequirementsReader\s*\(\s*\w*\s*\)/;
 
 /** The shape this replaced, and the one a revert would reintroduce: the reader built
  * inside the verb's own helper, where it runs per registration. */
 const AT_THE_CALL_SITE =
-	/const\s+reader\s*=\s*\n?\s*r?\.?opts\.registrationRequirements\s*\?\?\s*\n?\s*createWellKnownRequirementsReader\s*\(\s*\)/;
+	/const\s+reader\s*=\s*\n?\s*r?\.?opts\.registrationRequirements\s*\?\?\s*\n?\s*createWellKnownRequirementsReader\s*\(\s*\w*\s*\)/;
 
 describe("the default requirements reader is constructed once per client", () => {
-	it("is constructed in exactly one place", () => {
+	test("is constructed in exactly one place", () => {
 		expect(readClient().match(CONSTRUCTS)).toHaveLength(1);
 	});
 
-	it("constructs it on the resolved-once record, with the transports", () => {
+	test("constructs it on the resolved-once record, with the transports", () => {
 		expect(IN_RESOLVED.test(readClient())).toBe(true);
 	});
 
-	it("does not construct it at the call site", () => {
+	test("does not construct it at the call site", () => {
 		expect(AT_THE_CALL_SITE.test(readClient())).toBe(false);
 	});
 
 	// Meta-tests: the detectors match the shapes they claim to, reflowed as a
 	// formatter would leave them. Without these a typo in a regex reads as a pass.
-	it("detects the call-site shape it exists to forbid", () => {
+	test("detects the call-site shape it exists to forbid", () => {
 		expect(
 			AT_THE_CALL_SITE.test(
 				"const reader =\n\t\tr.opts.registrationRequirements ?? createWellKnownRequirementsReader();",
@@ -60,9 +62,20 @@ describe("the default requirements reader is constructed once per client", () =>
 		).toBe(true);
 	});
 
-	it("detects the resolved-once shape across a line break", () => {
+	test("detects the resolved-once shape across a line break", () => {
 		expect(
 			IN_RESOLVED.test("requirements:\n\t\t\topts.registrationRequirements ?? createWellKnownRequirementsReader(),"),
+		).toBe(true);
+	});
+
+	test("detects both shapes with the trust roots as the argument", () => {
+		expect(
+			IN_RESOLVED.test("requirements: opts.registrationRequirements ?? createWellKnownRequirementsReader(trust),"),
+		).toBe(true);
+		expect(
+			AT_THE_CALL_SITE.test(
+				"const reader = r.opts.registrationRequirements ?? createWellKnownRequirementsReader(trust);",
+			),
 		).toBe(true);
 	});
 });

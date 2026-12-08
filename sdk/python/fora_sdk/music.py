@@ -20,8 +20,6 @@ Consumers ignore keys they do not know. A nested ``music`` object is not part of
 the profile.
 """
 
-from __future__ import annotations
-
 from typing import Literal, NotRequired, TypedDict
 
 __all__ = ["PROFILE_ID", "Contributor", "Music", "Publisher"]
@@ -30,40 +28,36 @@ __all__ = ["PROFILE_ID", "Contributor", "Music", "Publisher"]
 PROFILE_ID = "fora-music-v1"
 
 
-#: One entry of ``music.contributors``: one credit. The schema requires ``name`` and
-#: ``role``. ``role``, ``instrument`` and ``pro`` are labels. ``isni`` is the
-#: 16-character ISNI of the person or group, ``ipi`` the IPI name number of a writer
-#: and ``share`` the writer's share of the performing right in the work, in percent.
-#: The functional form is used on purpose: under ``from __future__ import
-#: annotations`` a class body stores its annotations as strings, and ``NotRequired``
-#: is then not seen, so ``__required_keys__`` would list every key.
-Contributor = TypedDict(  # noqa: UP013
-    "Contributor",
-    {
-        "name": str,
-        "role": str,
-        "instrument": NotRequired[str],
-        "isni": NotRequired[str],
-        "ipi": NotRequired[str],
-        "pro": NotRequired[str],
-        "share": NotRequired[float],
-    },
-)
+class Contributor(TypedDict):
+    """One entry of ``music.contributors``: one credit. The schema requires ``name`` and
+    ``role``. ``role``, ``instrument`` and ``pro`` are labels. ``isni`` is the
+    16-character ISNI of the person or group, ``ipi`` the IPI name number of a writer
+    and ``share`` the writer's share of the performing right in the work, in percent.
+
+    This module has no ``from __future__ import annotations``: a class body would then
+    store its annotations as strings, ``NotRequired`` would not be seen, and
+    ``__required_keys__`` would list every key.
+    """
+
+    name: str
+    role: str
+    instrument: NotRequired[str]
+    isni: NotRequired[str]
+    ipi: NotRequired[str]
+    pro: NotRequired[str]
+    share: NotRequired[float]
 
 
-#: One entry of ``music.publishers``: a music publisher of the work. The schema
-#: requires ``name``. ``role`` and ``pro`` are labels, ``ipi`` the IPI name number and
-#: ``share`` the publisher's share of the performing right in the work, in percent.
-Publisher = TypedDict(  # noqa: UP013
-    "Publisher",
-    {
-        "name": str,
-        "role": NotRequired[str],
-        "ipi": NotRequired[str],
-        "pro": NotRequired[str],
-        "share": NotRequired[float],
-    },
-)
+class Publisher(TypedDict):
+    """One entry of ``music.publishers``: a music publisher of the work. The schema
+    requires ``name``. ``role`` and ``pro`` are labels, ``ipi`` the IPI name number and
+    ``share`` the publisher's share of the performing right in the work, in percent."""
+
+    name: str
+    role: NotRequired[str]
+    ipi: NotRequired[str]
+    pro: NotRequired[str]
+    share: NotRequired[float]
 
 
 #: The ``music.<field>`` keys of ``Offer.ext``. Every key is optional.

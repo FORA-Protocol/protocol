@@ -4,7 +4,8 @@
 # with the last release (scripts/gates/api_rules.py), against the shrink-only baseline
 # scripts/gates/baselines/api-python.json. Each breakage griffe reports is a finding;
 # docs/architecture/adr-004-sdk-api-gates.md states what griffe compares and what it
-# does not. A major release is not compared. scripts/gates/api_diff.py runs griffe;
+# does not, and which breaks it allows, one that sdk/python/CHANGELOG.md lists among
+# them. A major release is not compared. scripts/gates/api_diff.py runs griffe;
 # the pinned griffe is checked by scripts/gates/python-tools.sh. --base-ref reaches
 # only the baseline's own shrink check: the API is always compared with the release.
 #

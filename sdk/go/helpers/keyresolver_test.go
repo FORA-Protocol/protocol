@@ -9,10 +9,11 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 func TestStaticKeyResolver(t *testing.T) {
-	pub, _, _ := ed25519.GenerateKey(nil)
+	_, pub := harness.Key(t, "helpers/TestStaticKeyResolver/1").Pair()
 	r := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{"a.v1": pub})
 	got, err := r.Resolve(context.Background(), "a.v1")
 	if err != nil || !got.Equal(pub) {
@@ -21,7 +22,7 @@ func TestStaticKeyResolver(t *testing.T) {
 	if _, err := r.Resolve(context.Background(), "missing"); !errors.Is(err, helpers.ErrUnknownKey) {
 		t.Errorf("miss err = %v, want ErrUnknownKey", err)
 	}
-	pub2, _, _ := ed25519.GenerateKey(nil)
+	_, pub2 := harness.Key(t, "helpers/TestStaticKeyResolver/2").Pair()
 	r.Put("b.v1", pub2)
 	if got, _ := r.Resolve(context.Background(), "b.v1"); !got.Equal(pub2) {
 		t.Error("Put then resolve failed")
@@ -31,7 +32,12 @@ func TestStaticKeyResolver(t *testing.T) {
 func TestVerifyRequestResolved_endToEnd(t *testing.T) {
 	signer, pub, _ := mustSigner(t, "ex.v1")
 	body := []byte(`{"x":1}`)
-	req, _ := http.NewRequest(http.MethodPost, "https://e.example/fora.v1.S/M", strings.NewReader(string(body)))
+	req, _ := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost,
+		"https://e.example/fora.v1.S/M",
+		strings.NewReader(string(body)),
+	)
 	if err := helpers.SignRequest(
 		context.Background(),
 		req,

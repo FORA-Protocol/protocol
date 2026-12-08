@@ -12,14 +12,17 @@
 // signature_hex byte-for-byte, not merely verify.
 //
 // RED until sdk/ts/src/acceptance.ts exists; the implement step adds it.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import acceptanceVectors from "../../go/helpers/testdata/acceptance-vectors.json";
 import { acceptancePayload, signOfferAcceptance, verifyOfferAcceptance } from "../src/acceptance.ts";
 import { expectTheRecordedSignatureVerifies, offerInput } from "./harness/acceptance.ts";
-import { importSigningKey, importVerifyKey } from "./harness/keys.ts";
+import { ACCEPTED, rowRefusal } from "./harness/corpus.ts";
+import { importVerifyKey } from "./harness/keys.ts";
+import { expect, test } from "./harness/test.ts";
 
 type AcceptanceVector = {
 	name: string;
+	outcome: string;
 	offer_sig: string;
 	requester_id: string;
 	requester_domain: string;
@@ -30,13 +33,20 @@ type AcceptanceVector = {
 	seed_hex: string; // 32-byte Ed25519 seed the oracle signed with
 };
 
-describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical)", () => {
-	const doc = acceptanceVectors as {
-		canonicalization: string;
-		vectors: AcceptanceVector[];
-	};
+const doc = acceptanceVectors as {
+	canonicalization: string;
+	vectors: AcceptanceVector[];
+};
 
-	it("vector matrix is JCS-canonicalized and non-empty", () => {
+// An acceptance must name its requester: Requester.id and Requester.domain are both
+// REQUIRED. The oracle records one acceptance per requester field left empty, with the
+// bytes and raw signature a signer WITHOUT that check would produce. The canonicalizer
+// and the signer throw, and the verifier answers false although that signature
+// verifies over those bytes.
+const refused = (acceptanceVectors as { refused: (AcceptanceVector & { empty: string })[] }).refused;
+
+describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical)", () => {
+	test("vector matrix is JCS-canonicalized and non-empty", () => {
 		expect(doc.canonicalization).toBe("jcs");
 		expect(doc.vectors.length).toBeGreaterThan(0);
 	});
@@ -44,57 +54,53 @@ describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical)"
 	for (const v of doc.vectors) {
 		const input = offerInput(v);
 
-		it(`${v.name}: canonical payload equals the oracle JCS`, () => {
+		test(`${v.name}: canonical payload equals the oracle JCS`, () => {
+			expect(v.outcome).toBe(ACCEPTED);
 			const got = new TextDecoder().decode(acceptancePayload(input));
 			expect(got).toBe(v.canonical_jcs);
 		});
 
-		it(`${v.name}: TS signature is byte-identical to the Go oracle`, async () => {
-			const priv = await importSigningKey(v.seed_hex);
+		test(`${v.name}: TS signature is byte-identical to the Go oracle`, async ({ keys }) => {
+			const priv = (await keys.fromSeed(v.seed_hex)).private;
 			const sigHex = await signOfferAcceptance(input, priv);
 			expect(sigHex).toBe(v.signature_hex);
 		});
 
-		it(`${v.name}: oracle signature verifies through the TS face`, async () => {
+		test(`${v.name}: oracle signature verifies through the TS face`, async () => {
 			const pub = await importVerifyKey(v.pubkey_b64);
 			expect(await verifyOfferAcceptance(input, v.signature_hex, pub)).toBe(true);
 		});
 
-		it(`${v.name}: a tampered idempotency key fails verification`, async () => {
+		test(`${v.name}: a tampered idempotency key fails verification`, async () => {
 			const pub = await importVerifyKey(v.pubkey_b64);
 			const tampered = { ...input, idempotencyKey: `${input.idempotencyKey}-x` };
 			expect(await verifyOfferAcceptance(tampered, v.signature_hex, pub)).toBe(false);
 		});
 	}
 
-	// An acceptance must name its requester: Requester.id and Requester.domain are both
-	// REQUIRED. The oracle records one acceptance per requester field left empty, with the
-	// bytes and raw signature a signer WITHOUT that check would produce. The canonicalizer
-	// and the signer throw, and the verifier answers false although that signature
-	// verifies over those bytes.
-	const refused = (acceptanceVectors as { refused: (AcceptanceVector & { empty: string })[] }).refused;
-
-	it("refused vectors cover each requester field", () => {
+	test("refused vectors cover each requester field", () => {
 		expect(refused.map((v) => v.empty).sort()).toEqual(["requester_domain", "requester_id"]);
 	});
 
 	for (const v of refused) {
 		const input = offerInput(v);
 
-		it(`${v.name}: an acceptance naming an empty requester is refused`, async () => {
+		test(`${v.name}: an acceptance naming an empty requester is refused`, async ({ keys }) => {
 			expect((v as Record<string, string>)[v.empty]).toBe("");
 			const pub = await importVerifyKey(v.pubkey_b64);
 			// The recorded signature is genuine over the recorded bytes, so the refusals
 			// below are about the empty requester, not about a bad signature.
 			await expectTheRecordedSignatureVerifies(v);
-			expect(() => acceptancePayload(input)).toThrow(/empty requester/);
-			const priv = await importSigningKey(v.seed_hex);
-			await expect(signOfferAcceptance(input, priv)).rejects.toThrow(/empty requester/);
+			expect(() => acceptancePayload(input)).toBeRefused(rowRefusal(v.outcome));
+			const priv = (await keys.fromSeed(v.seed_hex)).private;
+			await expect(signOfferAcceptance(input, priv)).rejects.toBeRefused(rowRefusal(v.outcome));
 			expect(await verifyOfferAcceptance(input, v.signature_hex, pub)).toBe(false);
 		});
 	}
+});
 
-	it("an unsigned offer (empty offer_sig) is rejected fail-closed", () => {
+describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical) (part 2)", () => {
+	test("an unsigned offer (empty offer_sig) is rejected fail-closed", () => {
 		expect(() =>
 			acceptancePayload({
 				offerSig: "",

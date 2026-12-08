@@ -134,6 +134,28 @@ export async function bundle(source: string, opts: BundleOptions): Promise<Bundl
 export const bundleProbe = (source: string, conditions: readonly string[]): Promise<string> =>
 	bundleSource(source, { conditions, format: "iife" });
 
+/** The module code both edge probes open with: the documents the readers are driven over (a
+ * manifest, a license text, a revocation list) and `sha256`, the `uri_digest` of a text. Each
+ * probe is a template that starts with this and reads those names. */
+export const PROBE_DOCUMENTS = `
+import { bytesToHex } from ${JSON.stringify(here("../src/hex.ts"))};
+import { utf8Bytes } from ${JSON.stringify(here("../src/base64url.ts"))};
+import { WellKnownManifestVersion } from ${JSON.stringify(here("../src/wire.ts"))};
+
+const MANIFEST = JSON.stringify({
+	ver: WellKnownManifestVersion,
+	role: "ROLE_PUBLISHER",
+	domain: "pub.example",
+	exchanges: [{ domain: "x.example", endpoint: "https://x.example", relationship: "PROVIDER_RELATIONSHIP_DIRECT" }],
+});
+const LICENSE = "Licensed for retrieval-augmented answers.\\n";
+const REVOCATIONS = '{"as_of":"2026-05-01T12:00:00Z","revoked":[]}';
+
+async function sha256(text) {
+	return "sha256:" + bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", utf8Bytes(text))));
+}
+`;
+
 /** The globals a Worker has that the readers reach. There is no ReadableStream among them,
  * as the reader's bounds must not need one. Read at the call, so a context made after
  * vi.useFakeTimers() runs on the fake timers. */
@@ -162,7 +184,7 @@ export function workersGlobals(): Record<string, unknown> {
 /** The globals of FASTLY_GLOBAL_NAMES that Node can supply, and no other. Read at the call,
  * as workersGlobals is. */
 export function fastlyGlobals(): Record<string, unknown> {
-	const host = globalThis as unknown as Record<string, unknown>;
+	const host = globalThis as Record<string, unknown>;
 	return Object.fromEntries(FASTLY_GLOBAL_NAMES.filter((name) => name in host).map((name) => [name, host[name]]));
 }
 
@@ -170,4 +192,47 @@ export function fastlyGlobals(): Record<string, unknown> {
  * refused, as Workers refuses it, which is at least as strict as either runtime. */
 export function sandbox(globals: Record<string, unknown>): vm.Context {
 	return vm.createContext(globals, { codeGeneration: { strings: false, wasm: false } });
+}
+
+/** What a runtime without Ed25519 in crypto.subtle throws for it. */
+export function notSupported(): Error {
+	return Object.assign(new Error("Unrecognized name."), { name: "NotSupportedError" });
+}
+
+const isEd25519 = (algorithm: unknown): boolean =>
+	(typeof algorithm === "string" ? algorithm : (algorithm as { name?: string } | undefined)?.name) === "Ed25519";
+
+/** A crypto whose crypto.subtle is the host's for everything but Ed25519, which it refuses with
+ * `failure`, recording each such call in `attempts`: what Fastly Compute has. */
+export function cryptoWithoutEd25519(attempts: string[], failure: () => Error) {
+	const real = crypto.subtle;
+	const subtle = {
+		digest: (algorithm: AlgorithmIdentifier, data: BufferSource) => real.digest(algorithm, data),
+		importKey: async (
+			format: "raw",
+			data: BufferSource,
+			algorithm: unknown,
+			extractable: boolean,
+			usages: KeyUsage[],
+		) => {
+			if (isEd25519(algorithm)) {
+				attempts.push("importKey");
+				throw failure();
+			}
+			return real.importKey(format, data, algorithm as Algorithm, extractable, usages);
+		},
+		verify: async (algorithm: unknown) => {
+			attempts.push("verify");
+			throw isEd25519(algorithm) ? failure() : new Error("this sandbox verifies nothing but Ed25519 through the host");
+		},
+		sign: async () => {
+			attempts.push("sign");
+			throw failure();
+		},
+		generateKey: async () => {
+			attempts.push("generateKey");
+			throw failure();
+		},
+	};
+	return { subtle, getRandomValues: (array: Uint8Array<ArrayBuffer>) => crypto.getRandomValues(array) };
 }

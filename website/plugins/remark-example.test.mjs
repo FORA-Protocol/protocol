@@ -14,20 +14,35 @@
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import remarkExample, { fencedBlock, regionsOf } from "./remark-example.mjs";
+import { leafDirective, file as vfile } from "./remark-fixtures.mjs";
 
 const repo = new URL("../../", import.meta.url);
 
+/**
+ * @param {import("mdast").Root} tree
+ * @param {string} [path]
+ */
 const run = (tree, path = "fixture.mdx") => {
-	remarkExample()(tree, { path });
+	remarkExample()(tree, vfile(path));
 	return tree;
 };
-const directive = (attributes) => ({
-	type: "root",
-	children: [{ type: "leafDirective", name: "example", attributes, children: [] }],
-});
-const first = (tree) => tree.children[0];
+/** @param {Record<string, string>} attributes */
+const directive = (attributes) => leafDirective("example", attributes);
+/** @param {import("mdast").Root} tree */
+const first = (tree) => {
+	const [node] = tree.children;
+	assert.ok(node, "the tree keeps its one child");
+	return node;
+};
+/** The code node a directive became. @param {import("mdast").Root} tree */
+const firstCode = (tree) => {
+	const node = first(tree);
+	assert.equal(node.type, "code");
+	return /** @type {import("mdast").Code} */ (node);
+};
 
 const GO_EXAMPLE = "sdk/go/examples/agent/agent.go";
 const TS_EXAMPLE = "sdk/ts/examples/agent.ts";
@@ -37,35 +52,36 @@ const BROKEN = "website/plugins/testdata/broken.md";
 test("a region becomes a code node in the requested language", () => {
 	const tree = run(directive({ file: GO_EXAMPLE, regions: "client", lang: "go" }));
 	assert.equal(first(tree).type, "code");
-	assert.equal(first(tree).lang, "go");
-	assert.match(first(tree).value, /connect\.NewClient\(baseURL,/);
+	assert.equal(firstCode(tree).lang, "go");
+	assert.match(firstCode(tree).value, /connect\.NewClient\(baseURL,/);
 });
 
 test("the marker lines never reach the page", () => {
 	const tree = run(directive({ file: GO_EXAMPLE, regions: "client,report", lang: "go" }));
-	assert.doesNotMatch(first(tree).value, /fora:\/?example/);
+	assert.doesNotMatch(firstCode(tree).value, /fora:\/?example/);
 });
 
 test("a region taken from inside a function body renders flush left", () => {
 	const tree = run(directive({ file: GO_EXAMPLE, regions: "client", lang: "go" }));
-	assert.doesNotMatch(first(tree).value.split("\n")[0], /^[ \t]/);
+	assert.doesNotMatch(firstCode(tree).value.split("\n")[0] ?? "", /^[ \t]/);
 });
 
 test("several regions are joined in the order the page asks for them", () => {
 	const tree = run(directive({ file: GO_EXAMPLE, regions: "fetch,client", lang: "go" }));
-	assert.ok(first(tree).value.indexOf("client.Fetch(") < first(tree).value.indexOf("connect.NewClient("));
+	assert.ok(firstCode(tree).value.indexOf("client.Fetch(") < firstCode(tree).value.indexOf("connect.NewClient("));
 });
 
 test("a fence= include takes the block behind the README anchor", () => {
 	const tree = run(directive({ file: PY_README, fence: "agent-example", lang: "python" }));
-	assert.equal(first(tree).lang, "python");
-	assert.match(first(tree).value, /^import asyncio/);
+	assert.equal(firstCode(tree).lang, "python");
+	assert.match(firstCode(tree).value, /^import os\n[\s\S]*def buy_and_fetch\(/);
 });
 
 test("an unknown region fails the build and names the regions that exist", () => {
 	assert.throws(
 		() => run(directive({ file: GO_EXAMPLE, regions: "nosuchregion", lang: "go" }), "page.mdx"),
 		(err) =>
+			err instanceof Error &&
 			/page\.mdx/.test(err.message) &&
 			/nosuchregion/.test(err.message) &&
 			/Regions in that file: .*client/.test(err.message),
@@ -114,35 +130,39 @@ test("an anchor that appears twice fails, because the site and the test would di
 });
 
 test("an unrelated directive is left alone", () => {
-	const tree = {
-		type: "root",
-		children: [{ type: "leafDirective", name: "proto-enum", attributes: {}, children: [] }],
-	};
+	const tree = leafDirective("proto-enum", {});
 	run(tree);
 	assert.equal(first(tree).type, "leafDirective");
 });
 
 // --- the couplings the pages depend on ---------------------------------------------
 
+/**
+ * The ::example directives of one page's text, as {page, file, regions, fence}.
+ * @param {string} text
+ * @param {string} page
+ */
+function directivesOf(text, page) {
+	/** @type {{ page: string, file: string, regions?: string, fence?: string }[]} */
+	const out = [];
+	for (const line of text.split("\n")) {
+		const m = /^::example\{(.+)\}\s*$/.exec(line);
+		if (!m) continue;
+		const attrs = Object.fromEntries([...(m[1] ?? "").matchAll(/(\w+)="([^"]*)"/g)].map((a) => [a[1], a[2]]));
+		out.push({ page, file: "", ...attrs });
+	}
+	return out;
+}
+
 /** Every ::example directive the site actually ships, as {page, file, regions, fence}. */
 function siteDirectives() {
-	const out = [];
-	const walk = (dir) => {
-		for (const e of readdirSync(dir, { withFileTypes: true })) {
-			const child = new URL(`${e.name}${e.isDirectory() ? "/" : ""}`, dir);
-			if (e.isDirectory()) walk(child);
-			else if (e.name.endsWith(".mdx") || e.name.endsWith(".md")) {
-				for (const line of readFileSync(child, "utf8").split("\n")) {
-					const m = /^::example\{(.+)\}\s*$/.exec(line);
-					if (!m) continue;
-					const attrs = Object.fromEntries([...m[1].matchAll(/(\w+)="([^"]*)"/g)].map((a) => [a[1], a[2]]));
-					out.push({ page: child.pathname, ...attrs });
-				}
-			}
-		}
-	};
-	walk(new URL("website/src/content/docs/", repo));
-	return out;
+	const docs = new URL("website/src/content/docs/", repo);
+	return readdirSync(docs, { recursive: true, withFileTypes: true })
+		.filter((e) => e.isFile() && (e.name.endsWith(".mdx") || e.name.endsWith(".md")))
+		.flatMap((e) => {
+			const path = join(e.parentPath, e.name);
+			return directivesOf(readFileSync(path, "utf8"), path);
+		});
 }
 
 test("every region the site asks for is still defined in the file it names", () => {
@@ -154,7 +174,7 @@ test("every region the site asks for is still defined in the file it names", () 
 			continue;
 		}
 		const defined = regionsOf(readFileSync(new URL(d.file, repo), "utf8"), d.file);
-		for (const name of d.regions.split(",")) {
+		for (const name of (d.regions ?? "").split(",")) {
 			assert.ok(
 				defined.has(name.trim()),
 				`${d.page} asks ${d.file} for region "${name.trim()}", which it no longer defines`,

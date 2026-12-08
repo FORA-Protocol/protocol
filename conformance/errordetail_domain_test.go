@@ -36,6 +36,7 @@ package conformance
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -61,7 +62,6 @@ type domainUse struct {
 // silently would be worse than failing.
 func recordedDomains(t *testing.T) []domainUse {
 	t.Helper()
-	var out []domainUse
 
 	read := func(path string, into any) {
 		b, err := os.ReadFile(path)
@@ -77,10 +77,6 @@ func recordedDomains(t *testing.T) []domainUse {
 		Vectors []struct{ Name, Domain string } `json:"vectors"`
 	}
 	read(errorDetailVectors, &details)
-	for _, v := range details.Vectors {
-		out = append(out, domainUse{errorDetailVectors, v.Name, v.Domain})
-	}
-
 	var envelopes struct {
 		Vectors []struct {
 			Name   string                  `json:"name"`
@@ -88,15 +84,20 @@ func recordedDomains(t *testing.T) []domainUse {
 		} `json:"vectors"`
 	}
 	read(connectErrorVectors, &envelopes)
-	for _, v := range envelopes.Vectors {
-		out = append(out, domainUse{connectErrorVectors, v.Name, v.Expect.Domain})
-	}
-
 	var synthesized struct {
 		Precheck []struct{ Name, Domain string } `json:"registration_precheck"`
 		Edge     []struct{ Name, Domain string } `json:"edge_refusal"`
 	}
 	read(synthesizedDetailVectors, &synthesized)
+
+	out := make([]domainUse, 0,
+		len(details.Vectors)+len(envelopes.Vectors)+len(synthesized.Precheck)+len(synthesized.Edge))
+	for _, v := range details.Vectors {
+		out = append(out, domainUse{errorDetailVectors, v.Name, v.Domain})
+	}
+	for _, v := range envelopes.Vectors {
+		out = append(out, domainUse{connectErrorVectors, v.Name, v.Expect.Domain})
+	}
 	for _, v := range synthesized.Precheck {
 		out = append(out, domainUse{synthesizedDetailVectors, v.Name, v.Domain})
 	}
@@ -139,27 +140,35 @@ func TestErrorDetailDomain_SuffixSaysWhetherItNamesAService(t *testing.T) {
 			continue
 		}
 		checked++
-		if !inAContractPackage(u.Domain) {
-			t.Errorf("%s/%s: domain %q is outside every contract package, so nothing "+
-				"groups by it", u.Corpus, u.Vector, u.Domain)
-			continue
-		}
-		named := services[u.Domain]
-		switch {
-		case strings.HasSuffix(u.Domain, "Service") && !named:
-			t.Errorf("%s/%s: domain %q is spelled as a service and the contract defines "+
-				"none by that name; either it names a real service or it drops the "+
-				"suffix and names the tier that refused",
-				u.Corpus, u.Vector, u.Domain)
-		case !strings.HasSuffix(u.Domain, "Service") && named:
-			t.Errorf("%s/%s: domain %q names a service without saying so; the suffix is "+
-				"what tells a reader an RPC service refused rather than a tier",
-				u.Corpus, u.Vector, u.Domain)
+		if msg := domainFinding(u, services); msg != "" {
+			t.Error(msg)
 		}
 	}
 	if checked == 0 {
 		t.Fatal("every recorded domain was empty — this guard would vacuously pass")
 	}
+}
+
+// domainFinding says what is wrong with a recorded domain, or returns "".
+func domainFinding(u domainUse, services map[string]bool) string {
+	if !inAContractPackage(u.Domain) {
+		return fmt.Sprintf("%s/%s: domain %q is outside every contract package, so nothing "+
+			"groups by it", u.Corpus, u.Vector, u.Domain)
+	}
+	named := services[u.Domain]
+	spelledAsService := strings.HasSuffix(u.Domain, "Service")
+	switch {
+	case spelledAsService && !named:
+		return fmt.Sprintf("%s/%s: domain %q is spelled as a service and the contract defines "+
+			"none by that name; either it names a real service or it drops the "+
+			"suffix and names the tier that refused",
+			u.Corpus, u.Vector, u.Domain)
+	case !spelledAsService && named:
+		return fmt.Sprintf("%s/%s: domain %q names a service without saying so; the suffix is "+
+			"what tells a reader an RPC service refused rather than a tier",
+			u.Corpus, u.Vector, u.Domain)
+	}
+	return ""
 }
 
 // inAContractPackage reports whether a domain sits under one of the contract's packages.

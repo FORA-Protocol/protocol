@@ -37,6 +37,8 @@ type wbaURLVector struct {
 	Scheme      string `json:"scheme"`
 	Host        string `json:"host"`
 	ExpectedURL string `json:"expected_url"` // emitted by the Go WBADirectoryURL
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 type wbaURLCorpus struct {
@@ -51,10 +53,12 @@ func buildWBAURLCorpus() wbaURLCorpus {
 			Scheme:      scheme,
 			Host:        host,
 			ExpectedURL: WBADirectoryURL(scheme, host),
+			Outcome:     vectorio.Accepted,
 		}
 	}
 	return wbaURLCorpus{
-		Note: "WBA directory URL = scheme://host + /.well-known/http-message-signatures-directory, produced by the sdk/go WBADirectoryURL oracle; py/ts replay and must match every vector",
+		Note: "WBA directory URL = scheme://host + /.well-known/http-message-signatures-directory, produced by the sdk/go " +
+			"WBADirectoryURL oracle; py/ts replay and must match every vector",
 		Vectors: []wbaURLVector{
 			build("https-default", "", "exchange.example"),
 			build("explicit-http", "http", "exchange.example"),

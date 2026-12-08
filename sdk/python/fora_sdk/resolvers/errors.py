@@ -16,6 +16,7 @@ from __future__ import annotations
 from fora_sdk.directory_signature import (
     DirectoryResponseUnsignedError as _L1DirectoryResponseUnsignedError,
 )
+from fora_sdk.refusal import RefusalError, TokenRefusalError
 
 
 class ResolverError(Exception):
@@ -34,17 +35,24 @@ class KeyExpiredError(ResolverError):
     """The key exists but ``now`` is outside its [not_before, not_after) window."""
 
 
-class RevocationUnevaluatedError(ResolverError):
-    """The key resolved, but its directory declares a revocation_url whose
-    snapshot has never been fetched (unreachable or not host-anchored) — so
-    revocation was NEVER EVALUATED, which is DISTINCT from "evaluated and not
-    revoked" (:class:`KeyRevokedError` is the revoked verdict).
+#: The reason token of :class:`RevocationUnevaluatedError` (``sdk/parity/reasons.json``).
+REVOCATION_UNEVALUATED = "revocation_unevaluated"
 
-    Only raised when the resolver is constructed with ``require_revocation=True``;
-    the default keeps the prior best-effort behavior (a declared-but-unreachable
-    revocation channel does not block resolution). It lets a caller that treats
-    revocation as mandatory fail closed instead of trusting an unevaluated key.
+
+class RevocationUnevaluatedError(ResolverError, RefusalError):
+    """The key resolved, but its directory declares a revocation_url on its own host whose
+    list was never read, so revocation was NEVER EVALUATED, which is DISTINCT from
+    "evaluated and not revoked" (:class:`KeyRevokedError` is the revoked verdict).
+
+    Every resolver that reads a key directory raises it, always: a key whose directory
+    names a revocation channel it cannot read is not handed out. A ``revocation_url`` on
+    another host names no channel (a list named anywhere else revokes nothing), so it
+    never causes it. Its reason token is ``revocation_unevaluated``
+    (:func:`fora_sdk.refusal_reason`). Peer of Go ``ErrRevocationUnevaluated``.
     """
+
+    def __init__(self, message: str) -> None:
+        RefusalError.__init__(self, REVOCATION_UNEVALUATED, message)
 
 
 class DirectoryUnavailableError(ResolverError):
@@ -61,7 +69,7 @@ class DirectoryUnavailableError(ResolverError):
     """
 
 
-class DocumentNotFoundError(DirectoryUnavailableError):
+class DocumentNotFoundError(DirectoryUnavailableError, TokenRefusalError):
     """The server answered a document read with 404 Not Found: it serves no document
     at that address.
 
@@ -73,8 +81,10 @@ class DocumentNotFoundError(DirectoryUnavailableError):
     ``ErrDocumentNotFound`` / TS ``DocumentNotFound``.
     """
 
+    fixed_reason = "document_not_found"
 
-class RedirectRefusedError(DirectoryUnavailableError):
+
+class RedirectRefusedError(DirectoryUnavailableError, TokenRefusalError):
     """A key directory answered with a redirect: any 3xx status.
 
     A directory answers 200 itself, because its address is the origin its signer
@@ -88,12 +98,19 @@ class RedirectRefusedError(DirectoryUnavailableError):
     ``RedirectRefused``.
     """
 
+    fixed_reason = "redirect_refused"
+
 
 class NoEndpointError(ResolverError):
-    """A manifest was fetched and decoded but advertises no endpoint."""
+    """A manifest was fetched and decoded but advertises no endpoint.
+
+    :class:`~fora_sdk.resolvers.WellKnownEndpointResolver` also raises it, before
+    anything is dialled, for a host its ``allow`` list rejects. That is final, so the
+    client reports it as not sent.
+    """
 
 
-class EndpointRefusedError(ResolverError):
+class EndpointRefusedError(ResolverError, TokenRefusalError):
     """A manifest was read and advertises an endpoint this resolver will not hand
     back: one on a host or port unrelated to the domain that served the manifest,
     or one carrying userinfo.
@@ -103,6 +120,8 @@ class EndpointRefusedError(ResolverError):
     answered, and the answer is not usable. A caller that classifies retryability
     reads this as final rather than as something to try again in a moment.
     """
+
+    fixed_reason = "endpoint_refused"
 
 
 class ExchangeNotPermittedError(ResolverError):
@@ -169,7 +188,7 @@ class ManifestVersionRefusedError(ResolverError):
     """
 
 
-class MediaTypeRefusedError(ResolverError):
+class MediaTypeRefusedError(ResolverError, TokenRefusalError):
     """A document was served under a media type other than the one the protocol names
     for it: ``application/json`` for ``/.well-known/fora.json`` and
     ``application/http-message-signatures-directory+json`` for the WBA directory.
@@ -180,6 +199,8 @@ class MediaTypeRefusedError(ResolverError):
     and report a wrong one as :class:`DirectoryUnavailableError`, like any directory
     they cannot use. Peer of Go ``ErrMediaTypeRefused`` / TS ``MediaTypeRefused``.
     """
+
+    fixed_reason = "media_type_refused"
 
 
 class DirectoryResponseUnsignedError(ResolverError, _L1DirectoryResponseUnsignedError):
@@ -194,7 +215,7 @@ class DirectoryResponseUnsignedError(ResolverError, _L1DirectoryResponseUnsigned
     """
 
 
-class DigestMismatchError(ResolverError):
+class DigestMismatchError(ResolverError, TokenRefusalError):
     """The bytes served at ``License.uri`` do not hash to ``License.uri_digest``.
 
     The digest is covered by the offer signature, so a mismatch means the document
@@ -202,3 +223,5 @@ class DigestMismatchError(ResolverError):
     offer named. A VERDICT, never retried. Peer of Go ``ErrDigestMismatch`` / TS
     ``DigestMismatch``.
     """
+
+    fixed_reason = "digest_mismatch"

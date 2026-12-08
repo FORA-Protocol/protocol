@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 
-	connectrpc "connectrpc.com/connect"
-
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
@@ -37,18 +35,15 @@ type BrokerClient struct {
 	// signatureAgent is the WBA directory this client signs as. A Broker requires
 	// requester.domain to name it, so Execute checks the two agree before sending.
 	signatureAgent string
-
-	baseURL string
-	raw     rawLeg
 }
 
 // NewBrokerClient builds a BrokerClient against a Broker's base URL. It accepts
 // the same option type as NewClient, but only the options a discovery call has
 // any use for actually do anything, and two of those need care:
 //
-//   - WithOfferKey pins a SINGLE offer-verifying key for every exchange, which is
+//   - WithOfferKey holds ONE Exchange's offer-verifying key, which is
 //     the wrong shape here. Broker fan-out returns offers minted by different
-//     Exchanges, so anything not signed by that one key lands in Rejected. Inject
+//     Exchanges, so every other Exchange's offer lands in Rejected. Inject
 //     WithKeyResolver instead — the resolvers tier ships one that resolves each
 //     issuing Exchange's own key.
 //   - WithRequester is REQUIRED, not optional: a Broker resolves the calling agent
@@ -76,8 +71,6 @@ func NewBrokerClient(baseURL string, opts ...ClientOption) *BrokerClient {
 		requester:      cfg.requester,
 		signer:         cfg.signer,
 		signatureAgent: cfg.signatureAgent,
-		baseURL:        baseURL,
-		raw:            newRawLeg(cfg, httpClient),
 	}
 }
 
@@ -104,43 +97,30 @@ func NewBrokerClient(baseURL string, opts ...ClientOption) *BrokerClient {
 // one that names none, so leaving it to every caller to remember
 // would make the identity the client already holds useless exactly where it is
 // needed.
-//
-// WithRawBody sends caller bytes instead; the answer's offers are still verified.
 func (b *BrokerClient) Resolve(
 	ctx context.Context,
 	req *forav1.DiscoveryRequest,
-	opts ...CallOption,
+	_ ...CallOption,
 ) (core.DiscoveryResult, error) {
 	const op = "resolve"
-	if cc := resolveCall(opts); cc.rawSet {
-		msg, err := rawCall[forav1.DiscoveryResponse](ctx, b.raw, op, b.baseURL,
-			forav1connect.BrokerServiceResolveProcedure, cc.rawBody)
-		if err != nil {
-			return core.DiscoveryResult{}, err
-		}
-		return b.discoveryResult(ctx, msg), nil
-	}
-	if req == nil {
-		return core.DiscoveryResult{}, malformed(op, errors.New("request is nil"))
-	}
-	sent, err := cloneRequest(req, op)
+	msg, err := sendConfigured(ctx, configuredCall[forav1.DiscoveryRequest, forav1.DiscoveryResponse]{
+		verb: newVerb(op, func(sent *forav1.DiscoveryRequest) error {
+			stampDiscovery(&sent.Ver, &sent.Requester, b.requester)
+			// Refused locally rather than sent: a Broker resolves the calling agent
+			// from the requester and declines a request that names none, so this is a
+			// verdict the client already knows, and naming the remedy beats relaying
+			// "requester required" from a round trip away. Execute refuses the same way.
+			if sent.Requester == nil {
+				return errors.New("no requester configured; a Broker resolves who is asking (see WithRequester)")
+			}
+			return nil
+		}),
+		send: b.rpc.Resolve,
+	}, req)
 	if err != nil {
 		return core.DiscoveryResult{}, err
 	}
-	stampDiscovery(&sent.Ver, &sent.Requester, b.requester)
-	// Refused locally rather than sent: a Broker resolves the calling agent from
-	// the requester and declines a request that names none, so this is a verdict
-	// the client already knows, and naming the remedy beats relaying "requester
-	// required" from a round trip away. Execute refuses the same way.
-	if sent.Requester == nil {
-		return core.DiscoveryResult{}, malformed(op, errors.New(
-			"no requester configured; a Broker resolves who is asking (see WithRequester)"))
-	}
-	resp, err := b.rpc.Resolve(ctx, connectrpc.NewRequest(sent))
-	if err != nil {
-		return core.DiscoveryResult{}, sendError(op, err)
-	}
-	return b.discoveryResult(ctx, resp.Msg), nil
+	return b.discoveryResult(ctx, msg), nil
 }
 
 func (b *BrokerClient) discoveryResult(ctx context.Context, msg *forav1.DiscoveryResponse) core.DiscoveryResult {
@@ -168,11 +148,14 @@ func (b *BrokerClient) discoveryResult(ctx context.Context, msg *forav1.Discover
 // Exchange, so a retry with the same key is answered from each Exchange's stored
 // result.
 //
-// Refused locally, with nothing sent: no requester, or one with an empty id or
-// domain (CallMalformed), no signer (CallNotSignable), no offers, an unsigned
-// offer, an offer that names no exchange, and a requester.domain that is not the
-// host of the directory this client signs as (all CallMalformed). The last mirrors the Broker's own check,
-// which it refuses with request_auth_failure SIGNATURE_INVALID.
+// Refused locally, with nothing sent: no signer (CallNotSignable); no requester,
+// or one with an empty id or domain; no Signature-Agent, one the signer would
+// refuse (the reader its signer uses), or a requester.domain that is not the host of the directory this client
+// signs as; no offers, an item that carries no offer (such as the zero
+// VerifiedOffer), and an offer that names no exchange (all CallMalformed). Which one a
+// request with several faults is refused for is not part of the contract. The requester.domain check mirrors the
+// Broker's own, which it refuses with request_auth_failure SIGNATURE_INVALID.
+// Each refusal carries a helpers.RefusalError naming its reason token.
 //
 // An Exchange that refused the Broker's whole sub-request is NOT an error here:
 // the call succeeds, and each affected item carries the refusal in
@@ -195,33 +178,11 @@ func (b *BrokerClient) Execute(
 	opts ...CallOption,
 ) (*forav1.BrokerTransactionResponse, error) {
 	const op = "broker execute"
-	cc := resolveCall(opts)
-	if cc.rawSet {
-		return rawCall[forav1.BrokerTransactionResponse](ctx, b.raw, op, b.baseURL,
-			forav1connect.BrokerServiceExecuteTransactionProcedure, cc.rawBody)
-	}
-	if b.requester == nil {
-		return nil, malformed(op, errors.New(
-			"no requester configured; a Broker resolves who is buying (see WithRequester)"))
-	}
-	if err := requireNamedRequester(op, b.requester); err != nil {
-		return nil, err
-	}
-	if err := requireRoutable(op, offers); err != nil {
-		return nil, err
-	}
-	if err := requireRequesterIsSigner(op, b.requester, b.signatureAgent); err != nil {
-		return nil, err
-	}
-	req, err := buildTransaction(ctx, purchase{
-		op: op, signer: b.signer, requester: b.requester, offers: offers, opts: opts,
-	})
-	if err != nil {
-		return nil, err
-	}
-	resp, err := b.rpc.ExecuteTransaction(ctx, connectrpc.NewRequest(req))
-	if err != nil {
-		return nil, sendError(op, err)
-	}
-	return resp.Msg, nil
+	return buy(ctx, purchase{
+		op: op, signer: b.signer, requester: b.requester, offers: offers,
+		vet: func(op string, requester *forav1.Requester) error {
+			return requireRequesterIsSigner(op, requester, b.signatureAgent)
+		},
+		admit: requireRoutable, opts: opts,
+	}, b.rpc.ExecuteTransaction)
 }

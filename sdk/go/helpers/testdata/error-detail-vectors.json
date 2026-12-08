@@ -12,7 +12,8 @@
       "wire_json": {
         "domain": "fora.v1.ExchangeService",
         "message": "internal error"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "with_single_metadata",
@@ -30,7 +31,8 @@
         "metadata": {
           "limit": "100"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "empty_metadata_omitted",
@@ -43,7 +45,8 @@
       "wire_json": {
         "domain": "fora.v1.ExchangeService",
         "message": "no metadata here"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "transaction_denial_reason",
@@ -59,7 +62,8 @@
         "transaction_denial": {
           "reason": "DENIAL_REASON_INSUFFICIENT_BALANCE"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "transaction_denial_account_not_registered",
@@ -75,7 +79,8 @@
         "transaction_denial": {
           "reason": "DENIAL_REASON_ACCOUNT_NOT_REGISTERED"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "retrieval_auth_failure_reason",
@@ -91,7 +96,8 @@
         "retrieval_auth_failure": {
           "reason": "RETRIEVAL_AUTH_FAILURE_REASON_URL_EXPIRED"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "multi_key_metadata_with_reason",
@@ -116,7 +122,8 @@
         "transaction_denial": {
           "reason": "DENIAL_REASON_RATE_LIMITED"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "catalog_rejection_reason",
@@ -132,7 +139,8 @@
         },
         "domain": "fora.v1.CatalogService",
         "message": "not your tenant"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "registration_failure_reason",
@@ -148,7 +156,8 @@
         "registration_failure": {
           "reason": "REGISTRATION_FAILURE_REASON_DOMAIN_NOT_VERIFIED"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "registration_failure_field_errors",
@@ -182,7 +191,8 @@
           ],
           "reason": "REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "registration_failure_terms_digest_stale",
@@ -198,7 +208,8 @@
         "registration_failure": {
           "reason": "REGISTRATION_FAILURE_REASON_TERMS_DIGEST_STALE"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "dispute_failure_reason",
@@ -214,7 +225,8 @@
         },
         "domain": "fora.v1.ExchangeService",
         "message": "no such transaction"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "domain_verification_failure_reason",
@@ -230,7 +242,8 @@
           "reason": "DOMAIN_VERIFICATION_FAILURE_REASON_CHALLENGE_MISMATCH"
         },
         "message": "challenge mismatch"
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "usage_report_rejection_reason",
@@ -246,7 +259,8 @@
         "usage_report_rejection": {
           "reason": "USAGE_REPORT_REJECTION_REASON_DUPLICATE"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "request_auth_failure_signature_missing",
@@ -262,7 +276,8 @@
         "request_auth_failure": {
           "reason": "REQUEST_AUTH_FAILURE_REASON_SIGNATURE_MISSING"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "request_auth_failure_signature_invalid",
@@ -278,7 +293,8 @@
         "request_auth_failure": {
           "reason": "REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID"
         }
-      }
+      },
+      "outcome": "accepted"
     },
     {
       "name": "request_auth_failure_signature_stale",
@@ -294,7 +310,8 @@
         "request_auth_failure": {
           "reason": "REQUEST_AUTH_FAILURE_REASON_SIGNATURE_STALE"
         }
-      }
+      },
+      "outcome": "accepted"
     }
   ]
 }

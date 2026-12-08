@@ -18,21 +18,27 @@ the one-member dictionary ``sig1="<origin>"`` the signature covers.
 from __future__ import annotations
 
 import pathlib
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from harness.corpus import GO_TESTDATA, load_json
-from harness.origin import make_key
-from harness.wba01_pending import Wba01Observer, sign_outcome, verify_outcome, wba01_param
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_vectors
+from harness.replay import NONCE_PARAM, vector_headers
+from harness.wba01_pending import Wba01Observer, sign_outcome, verify_outcome, wba01_rows
 
+from fora_sdk import HttpRequest, SigningTransportOptions, SignOptions
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import append_signature, sign_request, verify_request
+from fora_sdk.signing_transport import SigningTransport
 
 #: The shared Go-emitted oracle every port replays.
+if TYPE_CHECKING:
+    from harness.keys import Keys
+
 _SIGN_REQUEST_VECTORS_PATH = GO_TESTDATA / "sign-request-vectors.json"
-_VECTORS = load_json(_SIGN_REQUEST_VECTORS_PATH)["vectors"]
-# The transport refuses to sign without a nonce, so it replays only the vectors
-# signed with one. The helper tests below replay every vector.
+_VECTORS = load_vectors(_SIGN_REQUEST_VECTORS_PATH)
+# The transport signs every request with a nonce, so it replays only the vectors signed
+# with one. The helper tests below replay every vector.
 _NONCE_VECTORS = [v for v in _VECTORS if v.get("nonce")]
 
 # The covered set the emitter MUST use: the FORA RPC set and the signature's own
@@ -56,13 +62,9 @@ def test_sign_request_vector_file_exists_and_covers_empty_authorization() -> Non
     )
 
 
-def _params(face: str, vectors: list[dict[str, object]]) -> list[object]:
-    return [wba01_param(v, "sign-request-vectors", str(v["name"]), face) for v in vectors]
-
-
-@pytest.mark.parametrize("vector", _params("sign", _NONCE_VECTORS))
+@pytest.mark.parametrize("vector", wba01_rows(_NONCE_VECTORS, "sign-request-vectors", "sign"))
 def test_sign_outbound_emits_the_header_set_the_oracle_emits(
-    vector: dict[str, object], wba01: Wba01Observer
+    vector: dict[str, Any], wba01: Wba01Observer
 ) -> None:
     """The headers a signed request CARRIES, compared as a whole map.
 
@@ -82,36 +84,55 @@ def test_sign_outbound_emits_the_header_set_the_oracle_emits(
     hold a duplicate at all, so each value wraps to a one-element list: the shape says
     where a duplicate CAN arise, which is the merge in a transport wrapper, not here.
     """
-    from fora_sdk.signing_transport import SigningTransport
 
-    created, expires = int(vector["created"]), int(vector["expires"])  # type: ignore[call-overload]
+    created, expires = int(vector["created"]), int(vector["expires"])
     transport = SigningTransport(
+        SigningTransportOptions(
+            signer_seed=bytes.fromhex(str(vector["signer_seed_hex"])),
+            keyid=str(vector["keyid"]),
+            signature_agent=str(vector["signature_agent"]),
+            window=lambda: (created, expires),
+            append_only=bool(vector.get("append_only")),
+        )
+    )
+    method, url = str(vector["method"]), str(vector["url"])
+    body, authorization = bytes.fromhex(str(vector["body_hex"])), str(vector["authorization"])
+    signed = transport.sign_outbound(method=method, url=url, body=body, authorization=authorization)
+    # The transport mints its own random nonce. Its bytes are pinned by signing the same
+    # request with the L1 signer under the nonce the transport chose, and the headers of
+    # the oracle's row are compared with the nonce taken out of both.
+    chosen = NONCE_PARAM.search(signed.headers["signature-input"])
+    assert chosen is not None
+    sign = append_signature if vector.get("append_only") else sign_request
+    l1 = sign(
+        HttpRequest(method=method, url=url, body=body, headers={"authorization": authorization}),
         signer_seed=bytes.fromhex(str(vector["signer_seed_hex"])),
         keyid=str(vector["keyid"]),
-        signature_agent=str(vector["signature_agent"]),
-        window=lambda: (created, expires),
-        append_only=bool(vector.get("append_only")),
+        options=SignOptions(
+            created=created,
+            expires=expires,
+            signature_agent=str(vector["signature_agent"]),
+            nonce=chosen.group(1),
+        ),
     )
-    # The transport mints a random nonce per signature; pin it to the vector's
-    # so the bytes are comparable.
-    transport._nonce = lambda: str(vector["nonce"])
-    signed = transport.sign_outbound(
-        method=str(vector["method"]),
-        url=str(vector["url"]),
-        body=bytes.fromhex(str(vector["body_hex"])),
-        authorization=str(vector["authorization"]),
-    )
+    assert signed.headers == vector_headers(l1)
     # Keys VERBATIM, never lowercased first. Normalising here would erase the property
     # under test: emitting a covered name in the wrong case is what put the name on the
     # wire twice and broke the merge, and a gate that folds the case cannot see it.
     emitted = {name: [value] for name, value in signed.headers.items()}
     wba01.observe(sign_outcome(signed.headers["signature-agent"]))
-    assert emitted == vector["emitted_headers"]
+    oracle = vector["emitted_headers"]
+    assert emitted.keys() == oracle.keys()
+    for name in emitted.keys() - {"signature-input", "signature"}:
+        assert emitted[name] == oracle[name]
+    assert [NONCE_PARAM.sub("", v) for v in emitted["signature-input"]] == [
+        NONCE_PARAM.sub("", v) for v in oracle["signature-input"]
+    ]
 
 
-@pytest.mark.parametrize("vector", _params("sign", _VECTORS))
+@pytest.mark.parametrize("vector", wba01_rows(_VECTORS, "sign-request-vectors", "sign"))
 def test_sign_request_produces_byte_identical_signature(
-    vector: dict[str, object], wba01: Wba01Observer
+    vector: dict[str, Any], wba01: Wba01Observer
 ) -> None:
     # Enumerated fixed request: method, absolute URL,
     # body→content-digest, authorization value, created, expires. created/expires
@@ -120,18 +141,19 @@ def test_sign_request_produces_byte_identical_signature(
     body = bytes.fromhex(str(vector["body_hex"]))
 
     sign = append_signature if vector.get("append_only") else sign_request
-    result = sign(
+    request = HttpRequest(
         method=str(vector["method"]),
         url=str(vector["url"]),
         body=body,
-        authorization=str(vector["authorization"]),
-        signer_seed=seed,
-        keyid=str(vector["keyid"]),
+        headers={"authorization": str(vector["authorization"])},
+    )
+    options = SignOptions(
         created=int(vector["created"]),
         expires=int(vector["expires"]),
         signature_agent=str(vector.get("signature_agent", "")),
         nonce=str(vector.get("nonce", "")),
     )
+    result = sign(request, signer_seed=seed, keyid=str(vector["keyid"]), options=options)
     wba01.observe(sign_outcome(result.signature_agent))
 
     # Full signature base is byte-identical to the Go oracle.
@@ -142,36 +164,41 @@ def test_sign_request_produces_byte_identical_signature(
     assert result.signature_input == str(vector["signature_input"])
     assert result.signature == str(vector["signature"])
     emitted = vector["emitted_headers"]
-    assert [result.signature_agent] == emitted["signature-agent"]  # type: ignore[index]
+    assert [result.signature_agent] == emitted["signature-agent"]
+    assert vector["outcome"] == ACCEPTED
 
 
-@pytest.mark.parametrize("vector", _params("verify", _VECTORS))
+@pytest.mark.parametrize("vector", wba01_rows(_VECTORS, "sign-request-vectors", "verify"))
 def test_sign_request_roundtrips_through_verify(
-    vector: dict[str, object], wba01: Wba01Observer
+    vector: dict[str, Any], wba01: Wba01Observer, keys: Keys
 ) -> None:
     # Each vector round-trips: verify the recorded headers at a pinned `now`
     # inside the created/expires window against the recorded public key.
     pub = b64url_decode(str(vector["pubkey_b64url"]))
     body = bytes.fromhex(str(vector["body_hex"]))
-    now = (int(vector["created"]) + int(vector["expires"])) // 2  # type: ignore[call-overload]
+    now = (int(vector["created"]) + int(vector["expires"])) // 2
 
     # Sanity: the recorded pubkey matches the recorded seed (guards a mis-authored
     # vector without reaching past the public surface).
-    derived = make_key(bytes.fromhex(str(vector["signer_seed_hex"])), register=False).raw_pub
+    derived = keys.from_seed(str(vector["signer_seed_hex"])).public
     assert derived == pub
     Ed25519PublicKey.from_public_bytes(pub)  # well-formed key
 
     result = verify_request(
-        method=str(vector["method"]),
-        url=str(vector["url"]),
-        body=body,
-        signature_input=str(vector["signature_input"]),
-        signature=str(vector["signature"]),
-        content_digest=str(vector["content_digest"]),
-        authorization=str(vector["authorization"]),
+        HttpRequest(
+            method=str(vector["method"]),
+            url=str(vector["url"]),
+            body=body,
+            headers={
+                "signature-input": str(vector["signature_input"]),
+                "signature": str(vector["signature"]),
+                "content-digest": str(vector["content_digest"]),
+                "authorization": str(vector["authorization"]),
+                "signature-agent": str(vector["emitted_headers"]["signature-agent"][0]),
+            },
+        ),
         pubkey=pub,
         now=now,
-        signature_agent=str(vector["emitted_headers"]["signature-agent"][0]),  # type: ignore[index]
     )
     wba01.observe(verify_outcome(result.valid, result.reason))
     assert result.valid is True

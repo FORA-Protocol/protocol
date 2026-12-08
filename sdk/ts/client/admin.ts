@@ -24,13 +24,13 @@ import {
 	SetTenantFeeRateRequestSchema,
 	SetTenantFeeRateResponseSchema,
 } from "../../../gen/ts/wire/schemas.ts";
-import { type ClientOptions, call, type Resolved, resolve } from "./options.ts";
-import { RawBody, type Request } from "./raw.ts";
+import type { Request } from "./messages.ts";
+import { type ClientOptions, type Resolved, resolve } from "./options.ts";
+import { EXCHANGE_SERVICE } from "./routed.ts";
 import { requireRecipient, stampVer, stringField } from "./stamp.ts";
-import { parseMessage, validateRequest } from "./transport.ts";
+import { sendVerb, type Verb } from "./verb.ts";
 
 const ADMIN_SERVICE = "fora.admin.v1.AdminService";
-const EXCHANGE_SERVICE = "fora.v1.ExchangeService";
 
 export type SetTenantFeeRateRequest = z.input<typeof SetTenantFeeRateRequestSchema>;
 export type SetTenantFeeRateResponse = z.infer<typeof SetTenantFeeRateResponseSchema>;
@@ -55,17 +55,7 @@ export interface AdminClient {
 	confirmDomainVerification(request: Request<DomainVerificationConfirmation>): Promise<DomainVerificationResult>;
 }
 
-type Schema = { safeParse: (v: unknown) => { success: boolean; data?: unknown } };
-
-/** One admin-face verb. */
-interface AdminVerb {
-	op: string;
-	service: string;
-	method: string;
-	request: Schema;
-	response: Schema;
-	/** The fully-qualified response message, which strict decoding validates. */
-	responseName: string;
+interface AdminVerb extends Verb {
 	/** Whether the message names its recipient, which is then required. */
 	addressed: boolean;
 }
@@ -75,8 +65,10 @@ const SET_TENANT_FEE_RATE: AdminVerb = {
 	service: ADMIN_SERVICE,
 	method: "SetTenantFeeRate",
 	request: SetTenantFeeRateRequestSchema,
+	requestName: "fora.admin.v1.SetTenantFeeRateRequest",
 	response: SetTenantFeeRateResponseSchema,
 	responseName: "fora.admin.v1.SetTenantFeeRateResponse",
+	guarded: false,
 	addressed: false,
 };
 const SET_REPORTING_POLICY: AdminVerb = {
@@ -84,8 +76,10 @@ const SET_REPORTING_POLICY: AdminVerb = {
 	service: ADMIN_SERVICE,
 	method: "SetReportingPolicy",
 	request: SetReportingPolicyRequestSchema,
+	requestName: "fora.admin.v1.SetReportingPolicyRequest",
 	response: SetReportingPolicyResponseSchema,
 	responseName: "fora.admin.v1.SetReportingPolicyResponse",
+	guarded: false,
 	addressed: false,
 };
 const REQUEST_DOMAIN_VERIFICATION: AdminVerb = {
@@ -93,8 +87,10 @@ const REQUEST_DOMAIN_VERIFICATION: AdminVerb = {
 	service: EXCHANGE_SERVICE,
 	method: "RequestDomainVerification",
 	request: DomainVerificationRequestSchema,
+	requestName: "fora.v1.DomainVerificationRequest",
 	response: DomainVerificationChallengeSchema,
 	responseName: "fora.v1.DomainVerificationChallenge",
+	guarded: false,
 	addressed: true,
 };
 const CONFIRM_DOMAIN_VERIFICATION: AdminVerb = {
@@ -102,8 +98,10 @@ const CONFIRM_DOMAIN_VERIFICATION: AdminVerb = {
 	service: EXCHANGE_SERVICE,
 	method: "ConfirmDomainVerification",
 	request: DomainVerificationConfirmationSchema,
+	requestName: "fora.v1.DomainVerificationConfirmation",
 	response: DomainVerificationResultSchema,
 	responseName: "fora.v1.DomainVerificationResult",
+	guarded: false,
 	addressed: true,
 };
 
@@ -112,10 +110,10 @@ const CONFIRM_DOMAIN_VERIFICATION: AdminVerb = {
  * as every other face; the agent-only ones are inert here.
  *
  * Each call fills `ver` when the caller left it empty and checks the request against its
- * generated schema (unless `validation: "off"`). The two domain-verification requests name
+ * generated schema. The two domain-verification requests name
  * their recipient in `exchange`, so a request naming none, or naming something that is not
- * a bare domain, is refused as `not_sent` before anything is signed. A RawBody is sent as
- * given, and strict decoding applies to every answer.
+ * a bare domain, is refused as `not_sent` before anything is signed. Strict decoding
+ * applies to every answer.
  */
 export function createAdminClient(baseURL: string, options: ClientOptions = {}): AdminClient {
 	const r = resolve(options);
@@ -131,15 +129,9 @@ async function adminCall<T>(
 	r: Resolved,
 	baseURL: string,
 	verb: AdminVerb,
-	request: Record<string, unknown> | RawBody,
+	request: Record<string, unknown>,
 ): Promise<T> {
-	let message: unknown = request;
-	if (!(request instanceof RawBody)) {
-		const sent = stampVer(verb.op, request);
-		if (verb.addressed) requireRecipient(verb.op, stringField(sent, "exchange"));
-		validateRequest(verb.op, sent, verb.request, r.opts.validation ?? "strict");
-		message = sent;
-	}
-	const raw = await call(r, verb.op, baseURL, verb.service, verb.method, message, false, verb.responseName);
-	return parseMessage<T>(verb.op, raw, verb.response);
+	const sent = stampVer(verb.op, request);
+	if (verb.addressed) requireRecipient(verb.op, stringField(sent, "exchange"));
+	return sendVerb<T>(r, verb, baseURL, sent);
 }

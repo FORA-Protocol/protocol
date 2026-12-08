@@ -13,13 +13,16 @@
 
 import { visit } from "unist-util-visit";
 
+/** @type {Record<string, string>} */
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ESCAPES[c]);
+/** @param {string} s */
+const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
 
 export default function remarkMermaid() {
+	/** @param {import("mdast").Root} tree */
 	return (tree) => {
 		visit(tree, "code", (node, index, parent) => {
-			if (node.lang !== "mermaid" || !parent) return;
+			if (node.lang !== "mermaid" || !parent || index == null) return;
 			parent.children[index] = {
 				type: "html",
 				value: `<div class="mermaid" data-content="${escapeHtml(node.value)}" data-status="loading"></div>`,

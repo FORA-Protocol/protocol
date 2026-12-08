@@ -12,8 +12,10 @@ check has one rule name here:
 - corpus-entry: a registry entry whose file or case list is missing or empty, whose
   rows are not each named by a distinct row key without a '#', and a declared
   fixture that names no list of rows in a registered file.
-- corpus-replay: a corpus file an SDK's sources never name in a string literal.
-- corpus-column: a column of a corpus an SDK's sources never read.
+- corpus-replay: a corpus file an SDK's sources never name in a string literal, outside its
+  comments and Python docstrings.
+- corpus-column: a column of a corpus an SDK's sources never read, outside its comments and
+  Python docstrings.
 - corpus-outcome: rows without an outcome of the one format, `accepted` or
   `refused:<token>` (the size is the number of such rows in the case list), and,
   in a case list whose rows all record one, a retired outcome column, refusal detail
@@ -24,7 +26,9 @@ check has one rule name here:
   expected-failure entry, that is not `<corpus>#<row>` naming a registered corpus
   (and, in an expected-failure entry, one of its rows).
 - corpus-expected-failure: an expected-failure entry that is not
-  {row, outcome, why}, lists a row twice, or records the row's own outcome.
+  {row, outcome, why}, lists a row twice, or records the row's own outcome. A row of a
+  case list not on the outcome format yet records its outcome in the list's own words,
+  and so does an entry for it.
 
 The script prints one `path<TAB>line<TAB>rule<TAB>size<TAB>message` row per finding, in
 ratchet.py's `lines` format, with the line always `-`: each finding is about a file or a
@@ -83,7 +87,8 @@ def check_outcomes(
     corpus: corpora.Corpus, found: list[dict[str, Any]], reasons: set[str], report: Report
 ) -> set[str]:
     """Report rows without a well-formed outcome and unknown tokens; return the tokens used."""
-    malformed, used = 0, set()
+    malformed = 0
+    used: set[str] = set()
     for r in found:
         token = corpora.outcome_token(r.get("outcome"))
         if token is None:
@@ -233,8 +238,8 @@ def main() -> int:
         check_supersedes(corpus, found, registry, report)
         for r in found:
             outcome = r.get("outcome")
-            well_formed = corpora.outcome_token(outcome) is not None
-            outcomes[f"{corpus.id}#{r.get(corpus.row_key)}"] = str(outcome) if well_formed else ""
+            recorded = isinstance(outcome, str) and outcome.strip() != ""
+            outcomes[f"{corpus.id}#{r.get(corpus.row_key)}"] = str(outcome) if recorded else ""
     corpus_vocabulary.check_unused(registry, reasons, used, report)
     corpus_vocabulary.check_expected_failures(registry, outcomes, reasons, report)
     check_replays(registry, report)

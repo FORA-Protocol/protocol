@@ -4,6 +4,7 @@
 
 ```ts
 
+import type { Dispatcher } from 'undici';
 import { ValidateFunction } from 'ajv/dist/2020.js';
 import { z } from 'zod';
 
@@ -16,11 +17,8 @@ export interface AdminClient {
 }
 
 // @public
-export type BeforeSign = (request: Request) => Request | Promise<Request>;
-
-// @public
 export interface BrokerClient {
-    execute(offers: readonly VerifiedOffer[] | RawBody, opts?: CallOptions): Promise<BrokerTransactionResponse>;
+    execute(offers: readonly VerifiedOffer[], opts?: CallOptions): Promise<BrokerTransactionResponse>;
     // (undocumented)
     resolve(request: Request_2<DiscoveryRequest>): Promise<DiscoveryResult>;
 }
@@ -69,7 +67,7 @@ export interface Client {
     discover(query: Request_2<ResourceQuery>): Promise<DiscoveryResult>;
     // (undocumented)
     dispute(request: Request_2<DisputeRequest>, opts?: CallOptions): Promise<DisputeResponse>;
-    execute(offer: VerifiedOffer | readonly VerifiedOffer[] | RawBody, opts?: CallOptions): Promise<TransactionResponse>;
+    execute(offer: VerifiedOffer | readonly VerifiedOffer[], opts?: CallOptions): Promise<TransactionResponse>;
     fetch(signedURL: string): Promise<Content>;
     getAccountStatus(request: Request_2<GetAccountStatusRequest>): Promise<GetAccountStatusResponse>;
     register(request: Request_2<RegisterRequest>): Promise<RegisterResponse>;
@@ -80,16 +78,13 @@ export interface Client {
 // @public
 export interface ClientOptions {
     agentPublicKey?: CryptoKey;
-    beforeSign?: BeforeSign;
-    // (undocumented)
+    ca?: TrustRoots;
     callTimeoutMs?: number;
-    // (undocumented)
+    contentDispatcher?: Dispatcher;
     contentTimeoutMs?: number;
     endpointResolver?: EndpointResolver;
     guardedSend?: UnarySend;
-    // (undocumented)
     maxContentBytes?: number;
-    // (undocumented)
     maxRPCReadBytes?: number;
     now?: () => number;
     proofWindow?: Window_2;
@@ -105,8 +100,6 @@ export interface ClientOptions {
     };
     signWindow?: Window_2;
     strict?: boolean;
-    validation?: Validation;
-    verification?: Mode;
 }
 
 // @public
@@ -204,13 +197,6 @@ export type PushResourcesRequest = z.input<typeof PushResourcesRequestSchema>;
 // @public
 export type PushResourcesResponse = z.infer<typeof PushResourcesResponseSchema>;
 
-// @public
-export class RawBody {
-    constructor(body: Uint8Array | string | unknown);
-    // (undocumented)
-    readonly body: Uint8Array | string | unknown;
-}
-
 // @public (undocumented)
 export type RefreshCatalogRequest = z.input<typeof RefreshCatalogRequestSchema>;
 
@@ -236,7 +222,7 @@ export type RemoveResourcesRequest = z.input<typeof RemoveResourcesRequestSchema
 export type RemoveResourcesResponse = z.infer<typeof RemoveResourcesResponseSchema>;
 
 // @public
-type Request_2<T> = T | Record<string, unknown> | RawBody;
+type Request_2<T> = T | Record<string, unknown>;
 export { Request_2 as Request }
 
 // @public
@@ -260,6 +246,7 @@ export class StrictViolation extends Error {
         cause?: unknown;
     });
     readonly messageName: string;
+    readonly reasonToken = "strict_violation";
     readonly violation: string;
 }
 
@@ -296,9 +283,6 @@ export type UsageReport = z.input<typeof UsageReportSchema>;
 
 // @public
 export type UsageReportResponse = z.infer<typeof UsageReportResponseSchema>;
-
-// @public
-export type Validation = "strict" | "off";
 
 // (No @packageDocumentation comment for this package)
 

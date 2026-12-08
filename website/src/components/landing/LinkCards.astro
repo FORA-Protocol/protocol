@@ -1,0 +1,51 @@
+---
+// One linked card per page: its title in bold and a one-line summary under it.
+// The content marketplaces hub lists its deep pages with it.
+interface Props {
+	items: { href: string; title: string; summary: string }[];
+}
+const { items } = Astro.props;
+---
+
+<ul class="deep">
+	{items.map((p) => (
+		<li><a class="deep-card" href={p.href}><b>{p.title}</b><span>{p.summary}</span></a></li>
+	))}
+</ul>
+
+<style>
+.deep {
+	list-style: none;
+	margin: 1.5rem 0 0;
+	padding: 0;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+	gap: 1rem;
+}
+.deep-card {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	height: 100%;
+	padding: 1.375rem 1.5rem;
+	border: 1px solid var(--lp-rule);
+	border-radius: 12px;
+	background: var(--lp-surface);
+	text-decoration: none;
+	transition: border-color 0.15s ease;
+}
+.deep-card:hover {
+	border-color: var(--lp-link);
+}
+.deep-card b {
+	color: var(--lp-heading);
+	font-size: 1.0625rem;
+	font-weight: 600;
+	line-height: 1.35;
+}
+.deep-card span {
+	color: var(--lp-text);
+	line-height: 1.55;
+	font-size: 0.9375rem;
+}
+</style>

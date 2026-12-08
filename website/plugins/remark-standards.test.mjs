@@ -1,18 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { visit } from "unist-util-visit";
+import { links, para, t } from "./remark-fixtures.mjs";
 import remarkStandards from "./remark-standards.mjs";
 
+/**
+ * @param {import("mdast").Root} tree
+ * @returns {import("mdast").Root}
+ */
 const run = (tree) => {
 	remarkStandards()(tree);
 	return tree;
-};
-const para = (...children) => ({ type: "root", children: [{ type: "paragraph", children }] });
-const t = (value) => ({ type: "text", value });
-const links = (tree) => {
-	const u = [];
-	visit(tree, "link", (n) => u.push(n.url));
-	return u;
 };
 
 // Expected URLs are LITERAL here (not imported from the registry) so a typo in the
@@ -40,6 +37,7 @@ test("a term inside a compound prefix is not split-linked (FORA-C2PA)", () => {
 });
 
 test("a standard already linked to its canonical URL is not re-linked", () => {
+	/** @type {import("mdast").Root} */
 	const tree = {
 		type: "root",
 		children: [
@@ -57,6 +55,7 @@ test("a standard already linked to its canonical URL is not re-linked", () => {
 });
 
 test("a deep-link to a different URL does NOT suppress the general reference", () => {
+	/** @type {import("mdast").Root} */
 	const tree = {
 		type: "root",
 		children: [
@@ -75,6 +74,7 @@ test("a deep-link to a different URL does NOT suppress the general reference", (
 });
 
 test("no nested anchor: a standard inside emphasis inside a link is left alone", () => {
+	/** @type {import("mdast").Root} */
 	const tree = {
 		type: "root",
 		children: [
@@ -91,6 +91,7 @@ test("no nested anchor: a standard inside emphasis inside a link is left alone",
 });
 
 test("headings are not linked", () => {
+	/** @type {import("mdast").Root} */
 	const tree = { type: "root", children: [{ type: "heading", depth: 2, children: [t("RFC 9421 details")] }] };
 	run(tree);
 	assert.equal(links(tree).length, 0);

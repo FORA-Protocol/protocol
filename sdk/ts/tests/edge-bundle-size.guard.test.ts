@@ -7,9 +7,10 @@
 // time, and each Zod schema is built in a call a bundler may drop. This guard bundles
 // three programs and checks what each one carries.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { type Bundle, bundle, WORKERS_CONDITIONS } from "./harness/edge-sandbox.ts";
 import { here } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 const EDGE = JSON.stringify(here("../resolvers/edge.ts"));
 
@@ -21,7 +22,7 @@ const workerBundle = (program: string): Promise<Bundle> =>
 const carries = (b: Bundle, fragment: string): boolean => b.inputs.some((i) => i.includes(fragment));
 
 describe("the edge entry is tree-shakeable", () => {
-	it("a program that imports one constant carries almost nothing", async () => {
+	test("a program that imports one constant carries almost nothing", async () => {
 		const b = await workerBundle(`import { WBA_DIRECTORY_PATH } from ${EDGE}; console.log(WBA_DIRECTORY_PATH);`);
 		expect(b.bytes).toBeLessThan(1024);
 		expect(carries(b, "node_modules/ajv")).toBe(false);
@@ -29,7 +30,7 @@ describe("the edge entry is tree-shakeable", () => {
 		expect(carries(b, "gen/ts/wire/schemas.ts")).toBe(false);
 	});
 
-	it("a strict reader carries its own message's validator and no compiler", async () => {
+	test("a strict reader carries its own message's validator and no compiler", async () => {
 		const b = await workerBundle(`import { readManifest } from ${EDGE}; console.log(readManifest);`);
 		expect(carries(b, "node_modules/ajv")).toBe(false);
 		expect(carries(b, "gen/ts/strict/fora.v1.WellKnownManifest.ts")).toBe(true);
@@ -37,7 +38,7 @@ describe("the edge entry is tree-shakeable", () => {
 		expect(carries(b, "gen/ts/strict/index.ts")).toBe(false);
 	});
 
-	it("the WBA key resolver carries no strict validator and only the Zod schemas it parses", async () => {
+	test("the WBA key resolver carries no strict validator and only the Zod schemas it parses", async () => {
 		const b = await workerBundle(`import { createWBAKeyResolver } from ${EDGE}; console.log(createWBAKeyResolver);`);
 		expect(carries(b, "node_modules/ajv")).toBe(false);
 		expect(carries(b, "gen/ts/strict")).toBe(false);

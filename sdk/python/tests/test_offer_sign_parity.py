@@ -26,11 +26,13 @@ RED now for TWO expected reasons, both intended:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
-from harness.origin import make_key
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, refusal_outcome
+
+if TYPE_CHECKING:
+    from harness.keys import Keys
 
 # Reused, NOT reinvented: the verify-side canonical builder is the byte source of
 # truth (disease-scan ALLOWLIST #4). The sign face must produce the same bytes.
@@ -41,7 +43,7 @@ from fora_sdk.core import (
 )
 
 _VECTORS = load_json(GO_TESTDATA / "offer-verify-vectors.json")["vectors"]
-_POSITIVE = [v for v in _VECTORS if bool(v.get("expected_verified"))]
+_POSITIVE = [v for v in _VECTORS if v["outcome"] == ACCEPTED]
 
 
 def test_offer_verify_vector_matrix_is_nonempty() -> None:
@@ -62,13 +64,14 @@ def test_offer_sign_matches_embedded_go_signature(vector: dict[str, Any]) -> Non
 
 
 @pytest.mark.parametrize("vector", _POSITIVE, ids=[v["name"] for v in _POSITIVE])
-def test_offer_sign_uses_the_same_canonical_bytes_as_verify(vector: dict[str, Any]) -> None:
+def test_offer_sign_uses_the_same_canonical_bytes_as_verify(
+    vector: dict[str, Any], keys: Keys
+) -> None:
     # The sign face must sign exactly canonical_offer_payload(offer) — no re-derived
     # canonicalization. Signing those bytes directly must reproduce the embedded sig.
-    seed = bytes.fromhex(str(vector["exchange_seed_hex"]))
     offer = vector["offer_json"]
     payload = canonical_offer_payload(offer)
-    direct = make_key(seed, register=False).sign(payload).hex()
+    direct = keys.from_seed(str(vector["exchange_seed_hex"])).sign(payload).hex()
     assert direct == str(offer["signature"])
 
 
@@ -97,8 +100,9 @@ def test_offer_verify_matrix_carries_a_priced_term() -> None:
 def test_offer_sign_refuses_a_priced_term(vector: dict[str, Any]) -> None:
     # An offer states its price once, in Offer.pricing; the sign face refuses an offer
     # whose term carries pricing, as Go helpers.SignOffer does (ErrOfferTermPriced),
-    # and every verifier rejects one (expected_verified is false).
-    assert vector["expected_verified"] is False
+    # and every verifier rejects one (the row is refused).
+    assert vector["outcome"] != ACCEPTED
     seed = bytes.fromhex(str(vector["exchange_seed_hex"]))
-    with pytest.raises(ValueError, match="Offer.pricing"):
+    with pytest.raises(ValueError, match=r"Offer\.pricing") as caught:
         sign_offer_jcs(seed=seed, offer=vector["offer_json"])
+    assert refusal_outcome(caught.value) == vector["outcome"]

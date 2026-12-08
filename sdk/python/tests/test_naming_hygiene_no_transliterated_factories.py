@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import re
 
-from harness.corpus import TS_PACKAGE, TS_SDK, load_json
+from harness.corpus import load_json
+from harness.paths import TS_PACKAGE, TS_SDK
 
 import fora_sdk
 
@@ -47,13 +48,13 @@ def _ts_public_export_text() -> str:
 def test_no_transliterated_ts_factories_on_public_surface() -> None:
     """No new*-prefixed or PascalCase-transliterated factory is publicly exported in TS."""
     text = _ts_public_export_text()
-    survivors = []
-    for name in _FORBIDDEN_TS:
-        # Match an export declaration or re-export of the forbidden name.
-        if re.search(rf"export\s+(?:function|const|class)\s+{name}\b", text) or re.search(
-            rf"export\s*\{{[^}}]*\b{name}\b", text
-        ):
-            survivors.append(name)
+    # Match an export declaration or re-export of the forbidden name.
+    survivors = [
+        name
+        for name in _FORBIDDEN_TS
+        if re.search(rf"export\s+(?:function|const|class)\s+{name}\b", text)
+        or re.search(rf"export\s*\{{[^}}]*\b{name}\b", text)
+    ]
     assert not survivors, f"transliterated TS factories still exported: {survivors}"
 
 

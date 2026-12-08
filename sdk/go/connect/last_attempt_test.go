@@ -5,14 +5,12 @@ package connect_test
 // never describes an earlier attempt: not its status, not its header fields, not the
 // judgment that the peer answered, and, under strict decoding, not its error envelope.
 //
-// The base transport is scripted rather than served, so each attempt's outcome is exact;
-// the client composes its own transports on top of it, so all of them run.
+// The peer's answers are scripted, one per attempt, so each attempt's outcome is exact;
+// the client builds its own transports to reach the peer, so all of them run.
 
 import (
 	"context"
-	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,52 +19,21 @@ import (
 
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
-// attempt is what the scripted transport does with one request: answer it, or fail it
-// the way a dropped connection does.
-type attempt func(*http.Request) (*http.Response, error)
-
-// answers serves one answer: the status, the content type, the body and each header
-// line in order.
-func answers(status int, contentType, body string, lines ...fieldLine) attempt {
-	return func(req *http.Request) (*http.Response, error) {
-		header := http.Header{"Content-Type": {contentType}}
-		for _, line := range lines {
-			header.Add(line.name, line.value)
-		}
-		return &http.Response{
-			Status:        strconv.Itoa(status) + " " + http.StatusText(status),
-			StatusCode:    status,
-			Proto:         "HTTP/1.1",
-			ProtoMajor:    1,
-			ProtoMinor:    1,
-			Header:        header,
-			Body:          io.NopCloser(strings.NewReader(body)),
-			ContentLength: int64(len(body)),
-			Request:       req,
-		}, nil
-	}
-}
-
-// drops fails the request with no answer at all, as a connection reset does.
-func drops(*http.Request) (*http.Response, error) { return nil, io.ErrUnexpectedEOF }
-
-// scripted answers the nth request with the nth attempt, and repeats the last attempt
-// for any request past the script.
-type scripted struct {
-	attempts []attempt
-	sent     atomic.Int32
-}
-
-func (s *scripted) RoundTrip(req *http.Request) (*http.Response, error) {
-	n := int(s.sent.Add(1)) - 1
-	if req.Body != nil {
-		_, _ = io.Copy(io.Discard, req.Body)
-		_ = req.Body.Close()
-	}
-	return s.attempts[min(n, len(s.attempts)-1)](req)
+// scripted answers the nth request the peer receives with the nth answer, and repeats the
+// last answer for any request past the script. An answer is what a peer sends back, or
+// harness.Reset, a connection dropped with no answer at all.
+func scripted(t *testing.T, answers ...harness.Answer) *harness.Peer {
+	t.Helper()
+	peer := harness.NewPeer(t)
+	var sent atomic.Int32
+	peer.AnswerFunc(func(harness.Request) harness.Answer {
+		n := int(sent.Add(1)) - 1
+		return answers[min(n, len(answers)-1)]
+	})
+	return peer
 }
 
 // retryOnce is an application interceptor that sends a failed call once more.
@@ -81,14 +48,14 @@ var retryOnce = connectrpc.UnaryInterceptorFunc(func(next connectrpc.UnaryFunc) 
 
 // retriedFailure runs one Discover through retryOnce against the two attempts and
 // returns its typed failure.
-func retriedFailure(t *testing.T, first, second attempt, opts ...foraconnect.ClientOption) *foraconnect.CallError {
+func retriedFailure(
+	t *testing.T, first, second harness.Answer, opts ...foraconnect.ClientOption,
+) *foraconnect.CallError {
 	t.Helper()
-	script := &scripted{attempts: []attempt{first, second}}
-	opts = append(opts,
-		foraconnect.WithHTTPClient(&http.Client{Transport: script}),
-		foraconnect.WithInterceptors(retryOnce))
-	err := discoverError(context.Background(), vectorio.ExchangeURL, opts...)
-	if sent := script.sent.Load(); sent != 2 {
+	peer := scripted(t, first, second)
+	opts = append(opts, foraconnect.WithInterceptors(retryOnce))
+	err := discoverError(context.Background(), peer, opts...)
+	if sent := len(peer.Requests()); sent != 2 {
 		t.Fatalf("the call sent %d requests, want 2", sent)
 	}
 	return callErrorFrom(t, err)
@@ -96,62 +63,74 @@ func retriedFailure(t *testing.T, first, second attempt, opts ...foraconnect.Cli
 
 var retryAfterLine = fieldLine{"Retry-After", "86400"}
 
+// drainingAttempt is an attempt a draining gateway answers.
+var drainingAttempt = refusal{http.StatusServiceUnavailable, "text/plain", "draining", []fieldLine{retryAfterLine}}
+
 func TestARetriedCallReportsItsLastAttempt(t *testing.T) {
 	t.Parallel()
+	t.Run("an answer and then none carries nothing of the answer",
+		reportsNoneOfAnEarlierAnswer)
+	t.Run("two answers report the second, and only its fields",
+		reportsTheSecondAnswer)
+	t.Run("under strict decoding an earlier envelope is not judged in place of the last request",
+		ignoresAnEarlierEnvelope)
+}
 
-	t.Run("an answer and then none carries nothing of the answer", func(t *testing.T) {
-		t.Parallel()
-		cerr := retriedFailure(t,
-			answers(http.StatusServiceUnavailable, "text/plain", "draining", retryAfterLine),
-			drops)
-		if cerr.Kind != foraconnect.CallUnreachable {
-			t.Errorf("Kind = %v, want CallUnreachable: %v", cerr.Kind, cerr)
-		}
-		if cerr.Status != 0 {
-			t.Errorf("Status = %d, want 0: the last request got no answer", cerr.Status)
-		}
-		if cerr.Header != nil {
-			t.Errorf("Header = %v, want nil", cerr.Header)
-		}
-		if cerr.Code != 0 {
-			t.Errorf("Code = %v, want none: no peer answered the last request", cerr.Code)
-		}
-		if msg := cerr.Error(); strings.Contains(msg, "HTTP 503") {
-			t.Errorf("the message names the earlier attempt's status: %s", msg)
-		}
-	})
+func reportsNoneOfAnEarlierAnswer(t *testing.T) {
+	t.Parallel()
+	cerr := retriedFailure(t,
+		drainingAttempt.answer(),
+		harness.Reset())
+	if cerr.Kind != foraconnect.CallUnreachable {
+		t.Errorf("Kind = %v, want CallUnreachable: %v", cerr.Kind, cerr)
+	}
+	if cerr.Status != 0 {
+		t.Errorf("Status = %d, want 0: the last request got no answer", cerr.Status)
+	}
+	if cerr.Header != nil {
+		t.Errorf("Header = %v, want nil", cerr.Header)
+	}
+	if cerr.Code != 0 {
+		t.Errorf("Code = %v, want none: no peer answered the last request", cerr.Code)
+	}
+	if msg := cerr.Error(); strings.Contains(msg, "HTTP 503") {
+		t.Errorf("the message names the earlier attempt's status: %s", msg)
+	}
+}
 
-	t.Run("two answers report the second, and only its fields", func(t *testing.T) {
-		t.Parallel()
-		cerr := retriedFailure(t,
-			answers(http.StatusServiceUnavailable, "text/plain", "draining", retryAfterLine),
-			answers(http.StatusUnauthorized, "application/json", unauthenticatedEnvelope, acceptSignatureLine))
-		if cerr.Kind != foraconnect.CallRefused || cerr.Status != http.StatusUnauthorized {
-			t.Fatalf("got %v with status %d, want a 401 refusal: %v", cerr.Kind, cerr.Status, cerr)
-		}
-		if cerr.Code != connectrpc.CodeUnauthenticated {
-			t.Errorf("Code = %v, want unauthenticated", cerr.Code)
-		}
-		if got := fieldValue(cerr.Header, helpers.AcceptSignatureHeader); got != helpers.AcceptSignature(false) {
-			t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature(false))
-		}
-		if got := cerr.Header.Values("Retry-After"); got != nil {
-			t.Errorf("Retry-After = %q, want none: it was the earlier attempt's", got)
-		}
-	})
+func reportsTheSecondAnswer(t *testing.T) {
+	t.Parallel()
+	cerr := retriedFailure(t,
+		drainingAttempt.answer(),
+		unauthenticated.answer())
+	if cerr.Kind != foraconnect.CallRefused || cerr.Status != http.StatusUnauthorized {
+		t.Fatalf("got %v with status %d, want a 401 refusal: %v", cerr.Kind, cerr.Status, cerr)
+	}
+	if cerr.Code != connectrpc.CodeUnauthenticated {
+		t.Errorf("Code = %v, want unauthenticated", cerr.Code)
+	}
+	if got := fieldValue(cerr.Header, helpers.AcceptSignatureHeader); got != helpers.AcceptSignature(false) {
+		t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature(false))
+	}
+	if got := cerr.Header.Values("Retry-After"); got != nil {
+		t.Errorf("Retry-After = %q, want none: it was the earlier attempt's", got)
+	}
+}
 
-	t.Run("under strict decoding an earlier envelope is not judged in place of the last request", func(t *testing.T) {
-		t.Parallel()
-		cerr := retriedFailure(t,
-			answers(http.StatusTooManyRequests, "application/json",
-				`{"code":"resource_exhausted","message":"slow down","bogus":true}`, retryAfterLine),
-			drops,
-			foraconnect.WithStrictDecoding())
-		if cerr.Kind != foraconnect.CallUnreachable {
-			t.Errorf("Kind = %v, want CallUnreachable: the last request got no answer to refuse: %v", cerr.Kind, cerr)
-		}
-		if cerr.Status != 0 || cerr.Code != 0 {
-			t.Errorf("Status = %d, Code = %v; want neither", cerr.Status, cerr.Code)
-		}
-	})
+func ignoresAnEarlierEnvelope(t *testing.T) {
+	t.Parallel()
+	cerr := retriedFailure(t,
+		refusal{
+			http.StatusTooManyRequests, "application/json",
+			`{"code":"resource_exhausted","message":"slow down","bogus":true}`,
+			[]fieldLine{retryAfterLine},
+		}.answer(),
+		harness.Reset(),
+		foraconnect.WithStrictDecoding())
+	if cerr.Kind != foraconnect.CallUnreachable {
+		t.Errorf("Kind = %v, want CallUnreachable: the last request got no answer to refuse: %v", cerr.Kind, cerr)
+	}
+	if cerr.Status != 0 || cerr.Code != 0 {
+		t.Errorf("Status = %d, Code = %v; want neither", cerr.Status, cerr.Code)
+	}
 }

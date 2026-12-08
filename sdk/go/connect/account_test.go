@@ -2,100 +2,42 @@ package connect_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
-	"time"
 
 	connectrpc "connectrpc.com/connect"
-	"google.golang.org/protobuf/types/known/structpb"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
-	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
-	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // ---------------------------------------------------------------------------
-// Origin
-// ---------------------------------------------------------------------------
-
-// recordingAccount answers the two account RPCs and keeps what arrived, so a test
-// can assert on the message that actually reached the wire rather than on the one
-// the caller handed in.
-type recordingAccount struct {
-	forav1connect.UnimplementedExchangeServiceHandler
-
-	gotRegister *forav1.RegisterRequest
-	gotStatus   *forav1.GetAccountStatusRequest
-	registers   int
-
-	billingRef string
-	active     bool
-	// refuse, when set, is returned instead of an answer, so a test can drive the
-	// typed-refusal path.
-	refuse error
-}
-
-func (a *recordingAccount) Register(
-	_ context.Context, req *connectrpc.Request[forav1.RegisterRequest],
-) (*connectrpc.Response[forav1.RegisterResponse], error) {
-	a.gotRegister = req.Msg
-	a.registers++
-	if a.refuse != nil {
-		return nil, a.refuse
-	}
-	return connectrpc.NewResponse(&forav1.RegisterResponse{
-		Ver: helpers.ProtocolVersion, BillingRef: a.billingRef, Active: a.active,
-	}), nil
-}
-
-func (a *recordingAccount) GetAccountStatus(
-	_ context.Context, req *connectrpc.Request[forav1.GetAccountStatusRequest],
-) (*connectrpc.Response[forav1.GetAccountStatusResponse], error) {
-	a.gotStatus = req.Msg
-	if a.refuse != nil {
-		return nil, a.refuse
-	}
-	return connectrpc.NewResponse(&forav1.GetAccountStatusResponse{
-		Ver: helpers.ProtocolVersion, BillingRef: a.billingRef, Active: a.active,
-	}), nil
-}
-
-// registrationData builds the Struct a RegisterRequest carries.
-func registrationData(t *testing.T, m map[string]any) *structpb.Struct {
-	t.Helper()
-	s, err := structpb.NewStruct(m)
-	if err != nil {
-		t.Fatalf("build registration_data: %v", err)
-	}
-	return s
-}
-
-const digestAB = "sha256:abababababababababababababababababababababababababababababababab"
-
-// legalEntitySchema requires one member, so a payload without it fails the
-// pre-check and a payload with it passes.
-const legalEntitySchema = `{"type":"object","required":["legal_entity"],` +
-	`"properties":{"legal_entity":{"type":"string"}}}`
-
-// bothShapesSchema fails two ways at once: a required member is absent, which is a
-// whole-object violation the wire reports with an EMPTY path, and a member that IS
-// present breaks its pattern, which is reported against its own pointer. One
-// refusal carrying both is what a consumer has to render, and the empty path is the
-// half that is easiest to render wrong.
-const bothShapesSchema = `{"type":"object","required":["legal_entity"],` +
-	`"properties":{"vat_id":{"type":"string","pattern":"^[A-Z]{2}[0-9]+$"}}}`
-
-// ---------------------------------------------------------------------------
 // Register
 // ---------------------------------------------------------------------------
+
+// unconsulted is an endpoint resolver and a requirements reader that counts every
+// time it is consulted and answers nothing. A registration refused before it is
+// routed never consults the first, and one refused before its requirements are read
+// never consults the second, so a count above zero names a refusal that ran too late.
+type unconsulted struct{ calls *atomic.Int64 }
+
+func (u unconsulted) ResolveEndpoint(context.Context, string) (string, error) {
+	u.calls.Add(1)
+	return "", errors.New("unconsulted: no endpoint")
+}
+
+func (u unconsulted) ResolveRegistrationRequirements(
+	context.Context, string,
+) (resolvers.RegistrationRequirements, error) {
+	u.calls.Add(1)
+	return resolvers.RegistrationRequirements{}, errors.New("unconsulted: no requirements")
+}
 
 // The whole first-registration path: the request is signed, `ver` is stamped, the
 // caller's recipient survives, and terms_digest is echoed from the manifest the
@@ -104,20 +46,14 @@ func TestRegister_EchoesTheFreshlyFetchedTermsDigest(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1", active: true}
 	digest := digestAB
-	domain, _ := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
+	ex := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
 		return map[string]any{"terms_digest": digest}
 	})
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
 	req := &forav1.RegisterRequest{
-		Exchange:         domain,
+		Exchange:         ex.Host,
 		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Thistlecomb"}),
 	}
 	resp, err := client.Register(context.Background(), req)
@@ -133,8 +69,8 @@ func TestRegister_EchoesTheFreshlyFetchedTermsDigest(t *testing.T) {
 	if got := origin.gotRegister.GetVer(); got != helpers.ProtocolVersion {
 		t.Fatalf("ver = %q, want %q", got, helpers.ProtocolVersion)
 	}
-	if got := origin.gotRegister.GetExchange(); got != domain {
-		t.Fatalf("exchange = %q, want the caller's %q", got, domain)
+	if got := origin.gotRegister.GetExchange(); got != ex.Host {
+		t.Fatalf("exchange = %q, want the caller's %q", got, ex.Host)
 	}
 	// The caller's message crossed a package boundary as an argument, not as a
 	// buffer to fill in.
@@ -148,21 +84,15 @@ func TestRegister_EchoesTheFreshlyFetchedTermsDigest(t *testing.T) {
 func TestRegister_ACallerSuppliedDigestSuppressesTheRead(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1"}
-	domain, wkHits := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
+	ex := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
 		return map[string]any{"terms_digest": digestAB}
 	})
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
 	mine := "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
 	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
-		Exchange:    domain,
+		Exchange:    ex.Host,
 		TermsDigest: &mine,
 	}); err != nil {
 		t.Fatalf("register: %v", err)
@@ -171,7 +101,7 @@ func TestRegister_ACallerSuppliedDigestSuppressesTheRead(t *testing.T) {
 		t.Fatalf("terms_digest = %q, want the caller's %q", got, mine)
 	}
 	// One manifest fetch, for the endpoint. The requirements read did not happen.
-	if n := wkHits.Load(); n != 1 {
+	if n := ex.ManifestHits(); n != 1 {
 		t.Fatalf("manifest fetches = %d, want 1 (endpoint only)", n)
 	}
 }
@@ -181,18 +111,12 @@ func TestRegister_ACallerSuppliedDigestSuppressesTheRead(t *testing.T) {
 func TestRegister_NoPublishedDigestLeavesTheFieldAbsent(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1"}
-	domain, _ := selfAdvertisingExchange(t, sig, origin)
+	ex := selfAdvertisingExchange(t, sig, origin)
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
 	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
-		Exchange: domain,
+		Exchange: ex.Host,
 	}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
@@ -206,24 +130,12 @@ func TestRegister_NoPublishedDigestLeavesTheFieldAbsent(t *testing.T) {
 func TestRegister_PreChecksThePublishedSchema(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1"}
-	domain, _ := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
-		return map[string]any{
-			"account_registration": map[string]any{
-				"data_schema": json.RawMessage(legalEntitySchema),
-			},
-		}
-	})
+	ex := exchangePublishingSchema(t, sig, origin, legalEntitySchema)
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
 	_, err := client.Register(context.Background(), &forav1.RegisterRequest{
-		Exchange:         domain,
+		Exchange:         ex.Host,
 		RegistrationData: registrationData(t, map[string]any{"trading_name": "Thistlecomb"}),
 	})
 	wantCallError(t, err, foraconnect.CallMalformed)
@@ -236,46 +148,11 @@ func TestRegister_PreChecksThePublishedSchema(t *testing.T) {
 
 	// The conforming payload goes through against the same schema.
 	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
-		Exchange:         domain,
+		Exchange:         ex.Host,
 		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Thistlecomb"}),
 	}); err != nil {
 		t.Fatalf("conforming payload refused: %v", err)
 	}
-}
-
-// refusedByTheSchema drives a pre-check refusal against schema, so the tests below
-// share one arrangement and differ only in what they read off the failure.
-func refusedByTheSchema(
-	t *testing.T, schema string, payload map[string]any,
-) (*foraconnect.CallError, *recordingAccount) {
-	t.Helper()
-	sig := newSigningFixture(t)
-	origin := &recordingAccount{billingRef: "acct-1"}
-	domain, _ := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
-		return map[string]any{
-			"account_registration": map[string]any{
-				"data_schema": json.RawMessage(schema),
-			},
-		}
-	})
-
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-	_, err := client.Register(context.Background(), &forav1.RegisterRequest{
-		Exchange:         domain,
-		RegistrationData: registrationData(t, payload),
-	})
-
-	wantCallError(t, err, foraconnect.CallMalformed)
-	if origin.gotRegister != nil {
-		t.Fatal("a payload refused by the local pre-check reached the wire")
-	}
-	return callErrorFrom(t, err), origin
 }
 
 // What the pre-check computed is what the caller gets. An Exchange attaches this
@@ -283,7 +160,7 @@ func refusedByTheSchema(
 // consumer that renders one refusal renders both, and nothing has to parse the
 // members back out of a sentence.
 func TestRegister_PreCheckRefusalCarriesItsFieldErrors(t *testing.T) {
-	cerr, _ := refusedByTheSchema(t, bothShapesSchema, map[string]any{"vat_id": "de1"})
+	cerr := refusedByTheSchema(t, bothShapesSchema, map[string]any{"vat_id": "de1"})
 
 	detail, ok := foraconnect.ErrorDetailFrom(cerr)
 	if !ok {
@@ -297,8 +174,9 @@ func TestRegister_PreCheckRefusalCarriesItsFieldErrors(t *testing.T) {
 	// The PATHS are what this asserts, never the constraint prose beside them: that
 	// text comes from each language's validator library, and the contract calls it
 	// non-authoritative for exactly that reason.
-	var paths []string
-	for _, f := range detail.GetRegistrationFailure().GetFieldErrors() {
+	fieldErrors := detail.GetRegistrationFailure().GetFieldErrors()
+	paths := make([]string, 0, len(fieldErrors))
+	for _, f := range fieldErrors {
 		paths = append(paths, f.GetPath())
 	}
 	if got, want := strings.Join(paths, ","), ",/vat_id"; got != want {
@@ -309,7 +187,7 @@ func TestRegister_PreCheckRefusalCarriesItsFieldErrors(t *testing.T) {
 // An empty path addresses the whole object, which is how a missing required member
 // is reported. Rendering a bare ": ..." there would read as a member with no name.
 func TestRegister_ARootViolationRendersWithNoMemberName(t *testing.T) {
-	cerr, _ := refusedByTheSchema(t, bothShapesSchema, map[string]any{"vat_id": "de1"})
+	cerr := refusedByTheSchema(t, bothShapesSchema, map[string]any{"vat_id": "de1"})
 
 	msg := cerr.Error()
 	if strings.Contains(msg, "publishes: : ") {
@@ -320,16 +198,6 @@ func TestRegister_ARootViolationRendersWithNoMemberName(t *testing.T) {
 	if !strings.Contains(msg, "/vat_id: ") {
 		t.Fatalf("refusal does not address the offending member: %v", msg)
 	}
-}
-
-// refusingRequirements is a reader that declines every read with one error, so the
-// classification of that error is the only thing the test varies.
-type refusingRequirements struct{ err error }
-
-func (r refusingRequirements) ResolveRegistrationRequirements(
-	_ context.Context, _ string,
-) (resolvers.RegistrationRequirements, error) {
-	return resolvers.RegistrationRequirements{}, r.err
 }
 
 // A failed READ is classified the way the routing tier classifies its own: a value
@@ -368,21 +236,18 @@ func TestRegister_ClassifiesARefusedRequirementsRead(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sig := newSigningFixture(t)
-			origin := &recordingAccount{billingRef: "acct-1"}
-			domain, _ := selfAdvertisingExchange(t, sig, origin)
-
-			client := foraconnect.NewClient("http://home.invalid",
-				append(allowLoopback(t),
-					foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-					foraconnect.WithRegistrationRequirements(refusingRequirements{tc.err}),
-				)...)
+			routed := unconsulted{calls: &atomic.Int64{}}
+			client := sig.undialledClient(
+				foraconnect.WithRegistrationRequirements(refusingRequirements{tc.err}),
+				foraconnect.WithEndpointResolver(routed),
+			)
 
 			_, err := client.Register(context.Background(),
-				&forav1.RegisterRequest{Exchange: domain})
+				&forav1.RegisterRequest{Exchange: "exchange.test"})
 
 			wantCallError(t, err, tc.want)
-			if origin.gotRegister != nil {
-				t.Fatal("a registration whose requirements read failed reached the wire")
+			if n := routed.calls.Load(); n != 0 {
+				t.Fatalf("a registration whose requirements read failed was routed %d times", n)
 			}
 		})
 	}
@@ -394,25 +259,17 @@ func TestRegister_ClassifiesARefusedRequirementsRead(t *testing.T) {
 func TestRegister_AnUnusableSchemaDoesNotBlockTheSend(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1"}
-	domain, _ := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
-		return map[string]any{
-			"account_registration": map[string]any{
-				"data_schema": json.RawMessage(
-					`{"$schema":"https://json-schema.org/draft/2019-09/schema","type":"object"}`),
-			},
-		}
-	})
+	ex := exchangePublishingSchema(
+		t,
+		sig,
+		origin,
+		`{"$schema":"https://json-schema.org/draft/2019-09/schema","type":"object"}`,
+	)
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
 	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
-		Exchange:         domain,
+		Exchange:         ex.Host,
 		RegistrationData: registrationData(t, map[string]any{"anything": "goes"}),
 	}); err != nil {
 		t.Fatalf("an unusable published schema blocked the send: %v", err)
@@ -445,27 +302,21 @@ func TestRegister_RefusesAnOutOfBoundsPayloadBeforeSigning(t *testing.T) {
 		{"nested past the depth cap", deep},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			origin := &recordingAccount{billingRef: "acct-1"}
-			domain, wkHits := selfAdvertisingExchange(t, sig, origin)
-			client := foraconnect.NewClient(
-				"http://home.invalid",
-				append(
-					allowLoopback(t),
-					foraconnect.WithSigner(sig.signer),
-					foraconnect.WithSignatureAgent("https://agent.test"),
-				)...)
+			read := unconsulted{calls: &atomic.Int64{}}
+			client := sig.undialledClient(
+				foraconnect.WithRegistrationRequirements(read), foraconnect.WithEndpointResolver(read),
+			)
 
 			_, err := client.Register(context.Background(), &forav1.RegisterRequest{
-				Exchange:         domain,
+				Exchange:         "exchange.test",
 				RegistrationData: registrationData(t, tc.data),
 			})
 			wantCallError(t, err, foraconnect.CallMalformed)
-			if origin.gotRegister != nil {
-				t.Fatal("an out-of-bounds payload reached the wire")
-			}
-			// A limit that exists to stop work runs before the work it would stop.
-			if n := wkHits.Load(); n != 0 {
-				t.Fatalf("manifest fetches = %d, want 0; the bound ran after the fetch", n)
+			// A limit that exists to stop work runs before the work it would stop: no
+			// manifest is read and nothing is routed.
+			if n := read.calls.Load(); n != 0 {
+				t.Fatalf("the requirements reader and the endpoint resolver were consulted %d times, "+
+					"want 0; the bound ran after the read", n)
 			}
 		})
 	}
@@ -477,21 +328,15 @@ func TestRegister_RefusesAnOutOfBoundsPayloadBeforeSigning(t *testing.T) {
 func TestRegister_ARepeatReturnsTheSameHandle(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1", active: true}
-	domain, _ := selfAdvertisingExchange(t, sig, origin)
+	ex := selfAdvertisingExchange(t, sig, origin)
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
-	first, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: domain})
+	first, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: ex.Host})
 	if err != nil {
 		t.Fatalf("first register: %v", err)
 	}
-	second, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: domain})
+	second, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: ex.Host})
 	if err != nil {
 		t.Fatalf("repeat register: %v", err)
 	}
@@ -514,17 +359,11 @@ func TestRegister_TypedRefusalIsReadableThroughErrorDetailFrom(t *testing.T) {
 		connectrpc.NewError(connectrpc.CodeFailedPrecondition, errors.New("stale terms")), detail)
 
 	origin := &recordingAccount{refuse: refusal}
-	domain, _ := selfAdvertisingExchange(t, sig, origin)
+	ex := selfAdvertisingExchange(t, sig, origin)
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := sig.agentClient(ex.Peer)
 
-	_, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: domain})
+	_, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: ex.Host})
 	got, ok := foraconnect.ErrorDetailFrom(err)
 	if !ok {
 		t.Fatalf("no typed detail on %v", err)
@@ -533,199 +372,4 @@ func TestRegister_TypedRefusalIsReadableThroughErrorDetailFrom(t *testing.T) {
 		forav1.RegistrationFailureReason_REGISTRATION_FAILURE_REASON_TERMS_DIGEST_STALE {
 		t.Fatalf("reason = %v", got.GetRegistrationFailure().GetReason())
 	}
-}
-
-// ---------------------------------------------------------------------------
-// GetAccountStatus
-// ---------------------------------------------------------------------------
-
-// An empty account handle is a NORMAL answer: this agent holds no account there
-// yet. It is not a failure and must not be reported as one.
-func TestGetAccountStatus_NoAccountIsANormalAnswer(t *testing.T) {
-	sig := newSigningFixture(t)
-	origin := &recordingAccount{}
-	domain, _ := selfAdvertisingExchange(t, sig, origin)
-
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-
-	resp, err := client.GetAccountStatus(context.Background(),
-		&forav1.GetAccountStatusRequest{Exchange: domain})
-	if err != nil {
-		t.Fatalf("get account status: %v", err)
-	}
-	if resp.GetBillingRef() != "" || resp.GetActive() {
-		t.Fatalf("response = %v, want an empty, inactive account", resp)
-	}
-	if got := origin.gotStatus.GetVer(); got != helpers.ProtocolVersion {
-		t.Fatalf("ver = %q, want %q", got, helpers.ProtocolVersion)
-	}
-	if got := origin.gotStatus.GetExchange(); got != domain {
-		t.Fatalf("exchange = %q, want %q", got, domain)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Both verbs
-// ---------------------------------------------------------------------------
-
-// The recipient is the caller's to set, and a request naming none — or naming
-// something that is not a bare domain — is refused before anything is signed or
-// sent. The shape rule is the contract's, which the routing tier's weaker
-// dialability question is not a substitute for.
-func TestAccountVerbs_RefuseAnUnaddressedRequest(t *testing.T) {
-	sig := newSigningFixture(t)
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-	)
-
-	for _, exchange := range []string{"", "https://exchange.test", "exchange.test/path", "ex_change.test"} {
-		name := exchange
-		if name == "" {
-			name = "no recipient at all"
-		}
-		t.Run(name, func(t *testing.T) {
-			_, err := client.Register(context.Background(),
-				&forav1.RegisterRequest{Exchange: exchange})
-			assertNotSent(t, err)
-			_, err = client.GetAccountStatus(context.Background(),
-				&forav1.GetAccountStatusRequest{Exchange: exchange})
-			assertNotSent(t, err)
-		})
-	}
-}
-
-func assertNotSent(t *testing.T, err error) {
-	t.Helper()
-	wantCallError(t, err, foraconnect.CallNotSent)
-	if cerr := callErrorFrom(t, err); cerr.Status != 0 {
-		t.Fatalf("a refusal that never reached the wire carries status %d", cerr.Status)
-	}
-}
-
-// A nil request is a request that could not be assembled, not one the peer
-// refused.
-func TestAccountVerbs_RefuseANilRequest(t *testing.T) {
-	client := foraconnect.NewClient("http://home.invalid")
-
-	_, err := client.Register(context.Background(), nil)
-	wantCallError(t, err, foraconnect.CallMalformed)
-	_, err = client.GetAccountStatus(context.Background(), nil)
-	wantCallError(t, err, foraconnect.CallMalformed)
-}
-
-// The caller's own protocol version wins: `ver` is filled only when empty.
-func TestAccountVerbs_CallerVerWins(t *testing.T) {
-	sig := newSigningFixture(t)
-	origin := &recordingAccount{}
-	domain, _ := selfAdvertisingExchange(t, sig, origin)
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-
-	if _, err := client.Register(context.Background(),
-		&forav1.RegisterRequest{Ver: "9.9", Exchange: domain}); err != nil {
-		t.Fatalf("register: %v", err)
-	}
-	if got := origin.gotRegister.GetVer(); got != "9.9" {
-		t.Fatalf("register ver = %q, want the caller's 9.9", got)
-	}
-	if _, err := client.GetAccountStatus(context.Background(),
-		&forav1.GetAccountStatusRequest{Ver: "9.9", Exchange: domain}); err != nil {
-		t.Fatalf("get account status: %v", err)
-	}
-	if got := origin.gotStatus.GetVer(); got != "9.9" {
-		t.Fatalf("status ver = %q, want the caller's 9.9", got)
-	}
-}
-
-// A signed call is never redirected: following one would re-sign the caller's
-// request for a target the peer chose.
-func TestAccountVerbs_RefuseARedirect(t *testing.T) {
-	sig := newSigningFixture(t)
-	domain, _ := loopbackManifestServerWith(t, http.HandlerFunc(
-		func(w http.ResponseWriter, _ *http.Request) {
-			http.Redirect(w, &http.Request{}, "http://elsewhere.invalid/", http.StatusFound)
-		}), nil)
-
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-
-	_, err := client.GetAccountStatus(context.Background(),
-		&forav1.GetAccountStatusRequest{Exchange: domain})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallUnreachable {
-		t.Fatalf("err = %v, want CallUnreachable", err)
-	}
-}
-
-// A status request carries no varying field, and signature timestamps have
-// one-second resolution. Before the signing transport stamped a nonce, two calls
-// inside one second signed IDENTICAL bytes and a peer screening replays on
-// (key id, signature) refused the second. The fresh nonce per signature makes
-// each call unique under either window.
-//
-// This is a behaviour test rather than a corpus row on purpose: it needs two
-// sequential calls against a server holding a replay store.
-func TestGetAccountStatus_IdenticalRequestsInOneSecondAreAccepted(t *testing.T) {
-	// One reading, shared by both calls, so they land in the SAME second — which is
-	// the condition under test. It has to be a real instant rather than a fixed
-	// one, because the server verifies freshness against its own clock.
-	now := time.Now()
-	frozen := func() time.Time { return now }
-
-	serve := func(t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler) string {
-		t.Helper()
-		path, h := foraserver.NewExchangeServiceHandler(svc,
-			foraserver.WithKeyResolver(sig.resolver),
-			foraserver.WithReplayStore(newMemReplayStore()))
-		rpc := http.NewServeMux()
-		rpc.Handle(path, h)
-		domain, _ := loopbackManifestServerWith(t, rpc, nil)
-		return domain
-	}
-
-	call := func(t *testing.T, window core.Window) error {
-		t.Helper()
-		sig := newSigningFixture(t)
-		domain := serve(t, sig, &recordingAccount{})
-		client := foraconnect.NewClient("http://home.invalid", append(allowLoopback(t),
-			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-			foraconnect.WithSignWindow(window),
-		)...)
-		req := &forav1.GetAccountStatusRequest{Exchange: domain}
-		if _, err := client.GetAccountStatus(context.Background(), req); err != nil {
-			t.Fatalf("first call: %v", err)
-		}
-		_, err := client.GetAccountStatus(context.Background(), req)
-		return err
-	}
-
-	t.Run("a plain clock window", func(t *testing.T) {
-		if err := call(t, core.ClockWindow(frozen, 5*time.Minute)); err != nil {
-			t.Fatalf("the second identical call was refused under a clock window: %v", err)
-		}
-	})
-
-	t.Run("a monotonic window", func(t *testing.T) {
-		if err := call(t, core.MonotonicWindow(frozen, 5*time.Minute)); err != nil {
-			t.Fatalf("the second call was refused under a monotonic window: %v", err)
-		}
-	})
 }

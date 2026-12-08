@@ -135,8 +135,9 @@ export class ForaCallError extends Error {
 	}
 
 	/**
-	 * The most specific machine-readable reason available: the peer's own token when it
-	 * sent one, otherwise the failure class.
+	 * The peer's own token when it sent one, otherwise the failure class. It reads only
+	 * those two; a refusal the SDK made itself answers its class here, and refusalReason
+	 * (`./refusal`) reads that refusal's token from the cause chain.
 	 */
 	reasonOf(): string {
 		return this.reason !== undefined && this.reason !== "" ? this.reason : this.kind;

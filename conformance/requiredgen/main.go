@@ -13,17 +13,15 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
 	"regexp"
-	"sort"
 
 	"buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	protovalidate "buf.build/go/protovalidate"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/FORA-Protocol/protocol/conformance"
+	"github.com/FORA-Protocol/protocol/conformance/genio"
 )
 
 func main() {
@@ -34,29 +32,9 @@ func main() {
 	if err := conformance.AssertUniqueBareNames(); err != nil {
 		panic(err)
 	}
-	out := "required_fields.json"
-	if len(os.Args) > 1 {
-		out = os.Args[1]
-	}
-	req := map[string][]string{}
-	conformance.EachMessage(func(md protoreflect.MessageDescriptor) {
-		var names []string
-		for i := 0; i < md.Fields().Len(); i++ {
-			fd := md.Fields().Get(i)
-			if zeroRejected(fd) {
-				names = append(names, string(fd.Name()))
-			}
-		}
-		if len(names) > 0 {
-			sort.Strings(names)
-			req[string(md.Name())] = names
-		}
-	})
-	b, err := json.MarshalIndent(req, "", "  ")
-	if err != nil {
-		panic(err)
-	}
-	if err := os.WriteFile(out, append(b, '\n'), 0o644); err != nil {
+	out := genio.OutputPath("required_fields.json")
+	req := conformance.FieldNamesWhere(zeroRejected)
+	if err := genio.WriteJSON(out, req); err != nil {
 		panic(err)
 	}
 }
@@ -76,56 +54,71 @@ func zeroRejected(fd protoreflect.FieldDescriptor) bool {
 	if fd.HasPresence() {
 		return false
 	}
-	if e := fr.GetEnum(); e != nil {
-		for _, n := range e.GetNotIn() {
-			if n == 0 {
-				return true
-			}
-		}
+	if enumRejectsZero(fr.GetEnum()) || stringRejectsZero(fr.GetString()) ||
+		int64RejectsZero(fr.GetInt64()) || int32RejectsZero(fr.GetInt32()) {
+		return true
 	}
-	if s := fr.GetString(); s != nil {
-		if s.GetMinLen() >= 1 {
+	refuseUnhandledNumeric(fd, fr)
+	return false
+}
+
+// enumRejectsZero reports whether the enum rule lists 0 in not_in.
+func enumRejectsZero(e *validate.EnumRules) bool {
+	for _, n := range e.GetNotIn() {
+		if n == 0 {
 			return true
 		}
-		if p := s.GetPattern(); p != "" {
-			if re, err := regexp.Compile(p); err == nil && !re.MatchString("") {
-				return true
-			}
+	}
+	return false
+}
+
+// stringRejectsZero reports whether the string rule rejects "": a minimum length, or a
+// pattern that does not match it.
+func stringRejectsZero(s *validate.StringRules) bool {
+	if s == nil {
+		return false
+	}
+	if s.GetMinLen() >= 1 {
+		return true
+	}
+	if p := s.GetPattern(); p != "" {
+		if re, err := regexp.Compile(p); err == nil && !re.MatchString("") {
+			return true
 		}
 	}
-	if i := fr.GetInt64(); i != nil {
-		switch x := i.GetGreaterThan().(type) {
-		case *validate.Int64Rules_Gte:
-			if x.Gte >= 1 {
-				return true
-			}
-		case *validate.Int64Rules_Gt:
-			if x.Gt >= 0 {
-				return true
-			}
-		}
+	return false
+}
+
+// int64RejectsZero reports whether the int64 rule has a lower bound above 0.
+func int64RejectsZero(i *validate.Int64Rules) bool {
+	switch x := i.GetGreaterThan().(type) {
+	case *validate.Int64Rules_Gte:
+		return x.Gte >= 1
+	case *validate.Int64Rules_Gt:
+		return x.Gt >= 0
 	}
-	if i := fr.GetInt32(); i != nil {
-		switch x := i.GetGreaterThan().(type) {
-		case *validate.Int32Rules_Gte:
-			if x.Gte >= 1 {
-				return true
-			}
-		case *validate.Int32Rules_Gt:
-			if x.Gt >= 0 {
-				return true
-			}
-		}
+	return false
+}
+
+// int32RejectsZero reports whether the int32 rule has a lower bound above 0.
+func int32RejectsZero(i *validate.Int32Rules) bool {
+	switch x := i.GetGreaterThan().(type) {
+	case *validate.Int32Rules_Gte:
+		return x.Gte >= 1
+	case *validate.Int32Rules_Gt:
+		return x.Gt >= 0
 	}
-	// Loud guard: only int64 and int32 numeric rules are evaluated above (Quota.limit,
-	// the fora.admin.v1 setters). A rule of another numeric kind would fall through as
-	// "zero is valid" — the field would not be marked required and the generated
-	// clients would accept an omission the Go server rejects. Fail instead of silently
-	// under-marking.
-	if fr.GetUint64() != nil || fr.GetUint32() != nil ||
-		fr.GetSint64() != nil || fr.GetSint32() != nil || fr.GetFixed64() != nil ||
-		fr.GetFixed32() != nil || fr.GetSfixed64() != nil || fr.GetSfixed32() != nil ||
-		fr.GetFloat() != nil || fr.GetDouble() != nil {
+	return false
+}
+
+// refuseUnhandledNumeric stops the run on a numeric rule that zeroRejected does not evaluate.
+// Only int64 and int32 numeric rules are evaluated above (Quota.limit,
+// the fora.admin.v1 setters). A rule of another numeric kind would fall through as
+// "zero is valid" — the field would not be marked required and the generated
+// clients would accept an omission the Go server rejects. Fail instead of silently
+// under-marking.
+func refuseUnhandledNumeric(fd protoreflect.FieldDescriptor, fr *validate.FieldRules) {
+	if hasUnsignedRule(fr) || hasFixedRule(fr) || fr.GetFloat() != nil || fr.GetDouble() != nil {
 		panic(
 			fmt.Sprintf(
 				"requiredgen: unhandled numeric rule on field %s (kind %s) — extend zeroRejected to evaluate it",
@@ -134,5 +127,14 @@ func zeroRejected(fd protoreflect.FieldDescriptor) bool {
 			),
 		)
 	}
-	return false
+}
+
+// hasUnsignedRule reports whether fr carries a rule of an unsigned or zigzag integer kind.
+func hasUnsignedRule(fr *validate.FieldRules) bool {
+	return fr.GetUint64() != nil || fr.GetUint32() != nil || fr.GetSint64() != nil || fr.GetSint32() != nil
+}
+
+// hasFixedRule reports whether fr carries a rule of a fixed-width integer kind.
+func hasFixedRule(fr *validate.FieldRules) bool {
+	return fr.GetFixed64() != nil || fr.GetFixed32() != nil || fr.GetSfixed64() != nil || fr.GetSfixed32() != nil
 }

@@ -15,6 +15,9 @@
 //     when the Ed25519 key decides the algorithm. An alg that is present must be
 //     ed25519. It refuses the bare unquoted value the v1.0.8 SDKs sent.
 
+import { redactUserinfo } from "../src/host-ref.ts";
+import { HTTPS_DEFAULT_PORT, MAX_PORT, MIN_PORT } from "../src/ports.ts";
+import { RefusalError } from "../src/refusal.ts";
 import { WBATag } from "../src/wire.ts";
 import { parseDictionary, parseItem, type SfDictionary, type SfMember, serializeBareItem } from "./sfv.ts";
 
@@ -38,12 +41,11 @@ export type WebBotAuthErrorReason =
  * positive or longer than MAX_SIGNATURE_LIFETIME, or a nonce outside the base64url
  * alphabet. Nothing is signed when it is thrown. checkHttpsOrigin throws it too.
  */
-export class WebBotAuthError extends Error {
-	readonly reason: WebBotAuthErrorReason;
+export class WebBotAuthError extends RefusalError {
+	declare readonly reason: WebBotAuthErrorReason;
 	constructor(reason: WebBotAuthErrorReason, message: string) {
-		super(message);
+		super(reason, message);
 		this.name = "WebBotAuthError";
-		this.reason = reason;
 	}
 }
 
@@ -57,26 +59,33 @@ export class WebBotAuthError extends Error {
  * helpers.CheckHTTPSOrigin and Python check_https_origin.
  */
 export function checkHttpsOrigin(s: string): void {
+	// A Signature-Agent can carry a credential, and the message reaches logs.
 	const notOrigin = (why: string): WebBotAuthError =>
-		new WebBotAuthError("signature_agent_not_origin", `Signature-Agent ${JSON.stringify(s)} ${why}`);
+		new WebBotAuthError("signature_agent_not_origin", `Signature-Agent ${JSON.stringify(redactUserinfo(s))} ${why}`);
 	if (!s.startsWith("https://")) throw notOrigin("does not start with https://");
 	const rest = s.slice("https://".length);
 	if (rest === "" || /[/?#@\\%]/.test(rest)) throw notOrigin("carries more than a host and port");
-	for (let i = 0; i < rest.length; i += 1) {
-		const c = rest.charCodeAt(i);
-		if (c >= 0x80 || c < 0x21 || (c >= 0x41 && c <= 0x5a)) throw notOrigin("is not a lowercase ASCII origin");
-	}
+	if (Array.from(rest, (ch) => ch.charCodeAt(0)).some(isNonOriginByte))
+		throw notOrigin("is not a lowercase ASCII origin");
 	const split = splitHostPort(rest);
 	if (split === undefined || split.host === "") throw notOrigin("is not a host[:port]");
 	const { host, port } = split;
 	if (host.includes(":") ? !isIPv6(host) : !isOriginHostName(host)) throw notOrigin("is not a host[:port]");
-	if (port !== undefined) {
-		const n = Number(port);
-		if (!/^[0-9]+$/.test(port) || n === 0 || n > 65535 || port[0] === "0") {
-			throw notOrigin("carries an invalid port");
-		}
-		if (n === 443) throw notOrigin("spells out the default port");
-	}
+	const portProblem = port === undefined ? undefined : portRefusal(port);
+	if (portProblem !== undefined) throw notOrigin(portProblem);
+}
+
+// isNonOriginByte reports whether a UTF-16 unit cannot appear in a lowercase ASCII origin: non-ASCII,
+// a control or space, or an uppercase letter.
+function isNonOriginByte(c: number): boolean {
+	return c >= 0x80 || c < 0x21 || (c >= 0x41 && c <= 0x5a);
+}
+
+// portRefusal is why `port` cannot appear in an origin, or undefined when it can.
+function portRefusal(port: string): string | undefined {
+	const n = Number(port);
+	if (!/^[0-9]+$/.test(port) || n < MIN_PORT || n > MAX_PORT || port[0] === "0") return "carries an invalid port";
+	return n === HTTPS_DEFAULT_PORT ? "spells out the default port" : undefined;
 }
 
 // splitHostPort separates host from port the way a URL authority does: a bracketed IPv6
@@ -303,6 +312,23 @@ export function signatureDirectory(
 	sig: SignatureNaming,
 	sigCount: number,
 ): Checked<string> {
+	const covered = coveredAgentMembers(sig);
+	if (covered === undefined) return refuse({ kind: "form" });
+	const { keys, plainCount } = covered;
+	if (plainCount === 0 && keys.length === 0) return refuse({ kind: "missing_component", component: SIGNATURE_AGENT });
+	if (plainCount > 1 || (plainCount === 1 && keys.length > 0)) return refuse({ kind: "form" });
+	if (plainCount === 1) return sigCount > 1 ? refuse({ kind: "form" }) : legacyDirectory(agentHeader);
+	const key = keys.length === 1 ? keys[0] : keys.find((k) => k === sig.label);
+	if (key === undefined) return refuse({ kind: "form" });
+	if (agentHeader === undefined) return refuse({ kind: "missing_component", component: SIGNATURE_AGENT });
+	const member = signatureAgentDictionary(agentHeader)?.get(key);
+	if (member === undefined) return refuse({ kind: "form" });
+	return directoryFromMember(member);
+}
+
+// coveredAgentMembers collects the Signature-Agent members a signature covers: the keys of the keyed
+// ones, and how many are covered plain. A member of any other shape answers undefined.
+function coveredAgentMembers(sig: SignatureNaming): { keys: string[]; plainCount: number } | undefined {
 	const keys: string[] = [];
 	let plainCount = 0;
 	for (const c of sig.covered) {
@@ -310,22 +336,9 @@ export function signatureDirectory(
 		const key = componentParam(c, "key");
 		if (key !== undefined && key !== "" && c.params.length === 1) keys.push(key);
 		else if (c.params.length === 0) plainCount += 1;
-		else return refuse({ kind: "form" });
+		else return undefined;
 	}
-	if (plainCount === 0 && keys.length === 0) return refuse({ kind: "missing_component", component: SIGNATURE_AGENT });
-	if (plainCount > 1 || (plainCount === 1 && keys.length > 0)) return refuse({ kind: "form" });
-	if (plainCount === 1) return sigCount > 1 ? refuse({ kind: "form" }) : legacyDirectory(agentHeader);
-	let key = keys[0] as string;
-	if (keys.length > 1) {
-		if (!keys.includes(sig.label)) return refuse({ kind: "form" });
-		key = sig.label;
-	}
-	if (agentHeader === undefined) return refuse({ kind: "missing_component", component: SIGNATURE_AGENT });
-	const dict = signatureAgentDictionary(agentHeader);
-	if (dict === undefined) return refuse({ kind: "form" });
-	const member = dict.get(key);
-	if (member === undefined) return refuse({ kind: "form" });
-	return directoryFromMember(member);
+	return { keys, plainCount };
 }
 
 /** signatureAgentDictionary parses a Signature-Agent value as a Dictionary. An empty

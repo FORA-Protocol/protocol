@@ -11,7 +11,7 @@
 // website build with the page and region named, so a region cannot be removed while a
 // page still asks for it.
 //
-// This file is built by `go build ./...`, which is step 5 of scripts/ci-local.sh. That
+// This file is built by `go build ./...`, which `make proto` runs. That
 // is the whole point: the gate that compiles the SDK compiles its documentation too.
 package main
 
@@ -20,6 +20,7 @@ import (
 	"crypto/ed25519"
 	"fmt"
 	"log"
+	"math"
 
 	// fora:example imports
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -30,20 +31,24 @@ import (
 	// fora:/example imports
 )
 
+// identity is what a real agent holds: its request signer, the public half of the
+// key a bound delivery fetch presents, who it says it is, and the key the Exchange
+// signs offers with.
+type identity struct {
+	signer         helpers.Signer
+	agentPublic    ed25519.PublicKey
+	requester      *forav1.Requester
+	exchangePublic ed25519.PublicKey
+}
+
 // buy fetches one URL through the four shipped verbs and reports what it used.
 //
-// The identity arguments are what a real agent holds: its request signer, the public
-// half of the key a bound delivery fetch presents, who it says it is, and the key the
-// Exchange signs offers with. They are parameters rather than globals because the SDK
-// takes every one of them as an injected seam.
-func buy(
-	ctx context.Context,
-	baseURL string,
-	signer helpers.Signer,
-	agentPublic ed25519.PublicKey,
-	requester *forav1.Requester,
-	exchangePublic ed25519.PublicKey,
-) error {
+// The identity is a parameter rather than a set of globals because the SDK takes
+// every part of it as an injected seam.
+func buy(ctx context.Context, baseURL string, who identity) error {
+	signer, agentPublic := who.signer, who.agentPublic
+	requester, exchangePublic := who.requester, who.exchangePublic
+
 	// fora:example client
 	// The endpoint an Exchange serves comes from its own /.well-known/fora.json,
 	// never from configuration; the same resolver routes usage reports back to
@@ -51,10 +56,10 @@ func buy(
 	endpoints := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{})
 
 	client := connect.NewClient(baseURL,
-		connect.WithSigner(signer),           // RFC 9421 request signing; custody stays yours
-		connect.WithAgentKey(agentPublic),    // the public half a bound delivery fetch presents
-		connect.WithRequester(requester),     // who this agent says it is
-		connect.WithOfferKey(exchangePublic), // the key this Exchange signs offers with
+		connect.WithSigner(signer),                               // RFC 9421 request signing; custody stays yours
+		connect.WithAgentKey(agentPublic),                        // the public half a bound delivery fetch presents
+		connect.WithRequester(requester),                         // who this agent says it is
+		connect.WithOfferKey("exchange.example", exchangePublic), // its offer-signing key
 		connect.WithEndpointResolver(endpoints),
 		// The WBA directory where THIS agent publishes its own signing key, as a JWK
 		// Set at {origin}/.well-known/http-message-signatures-directory. The Exchange
@@ -113,12 +118,16 @@ func buy(
 	// 4. Report what was used. ConsumedQuantity is the billed quantity, so a report
 	//    without it bills nothing. Content.Body holds the fetched bytes, and function
 	//    tokens come from the generated vocabulary rather than a string literal.
+	consumed := len(content.Body)
+	if consumed > math.MaxInt32 {
+		return fmt.Errorf("%d bytes do not fit one report", consumed)
+	}
 	resp, err := client.ReportUsage(ctx, &forav1.UsageReport{
 		Exchange:      "exchange.example", // the Exchange that issued the offer
 		TransactionId: item.GetTransactionId(),
 		BillingId:     item.GetBillingId(),
 		Usage: &forav1.Usage{
-			ConsumedQuantity: int32(len(content.Body)),
+			ConsumedQuantity: int32(consumed),
 			Function:         []string{functiontokens.AiInput},
 		},
 	})

@@ -29,7 +29,7 @@ Pure string work, no IO. Pinned to the Go oracle by the shared corpus at
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 from fora_sdk.hosts import check_audience, is_bare_domain
 from fora_sdk.wire import ContentRulesHeader, ExchangeHeader, WellKnownPath
@@ -141,12 +141,20 @@ def _judge(value: str | None, valid: Callable[[str], bool]) -> tuple[str | None,
     return None, "malformed"
 
 
+@runtime_checkable
+class _MultiItemsHeaders(Protocol):
+    """A header mapping that keeps a repeated header's lines apart (``httpx.Headers``)."""
+
+    def multi_items(self) -> list[tuple[str, str]]: ...
+
+
 def _header_value(headers: Mapping[str, str], name: str) -> str | None:
     """Every line of the named header joined with ", ", trimmed, or None if absent."""
     # httpx.Headers.items() merges a repeated header into one comma-joined value;
     # multi_items() keeps the lines apart. Either way the join below is the same.
-    multi = getattr(headers, "multi_items", None)
-    items: Iterable[tuple[str, str]] = multi() if callable(multi) else headers.items()
+    items: Iterable[tuple[str, str]] = (
+        headers.multi_items() if isinstance(headers, _MultiItemsHeaders) else headers.items()
+    )
     want = name.lower()
     values = [v for k, v in items if k.lower() == want]
     if not values:

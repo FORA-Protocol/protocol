@@ -4,17 +4,17 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/hex"
-	"errors"
 	"path/filepath"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 func TestGenerateRequestAcceptanceVectors(t *testing.T) {
-	priv, pub := vectorio.SeedKey(t, acceptanceSeedHex)
+	priv, pub := harness.KeyFromSeed(t, acceptanceSeedHex).Pair()
 	specs := []vectorio.RequestAcceptanceRow{
 		{
 			Name: "mixed_exchange_order",
@@ -44,6 +44,7 @@ func TestGenerateRequestAcceptanceVectors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", v.Name, err)
 		}
+		v.Outcome = vectorio.Accepted
 		v.CanonicalJCS = string(canonical)
 		v.SignatureHex = acceptance.GetSignature()
 		v.PubkeyB64 = base64.StdEncoding.EncodeToString(pub)
@@ -87,18 +88,17 @@ func buildRefusedRequestAcceptanceVectors(t *testing.T, priv ed25519.PrivateKey)
 			t.Fatalf("%s: unchecked render: %v", v.Name, err)
 		}
 		sig := ed25519.Sign(priv, unchecked)
-		if _, err := CanonicalRequestAcceptanceBytes(payload); !errors.Is(err, ErrAcceptanceRequesterEmpty) {
-			t.Fatalf("%s: CanonicalRequestAcceptanceBytes = %v, want ErrAcceptanceRequesterEmpty", v.Name, err)
-		}
-		if _, err := SignRequestAcceptance(priv, req); !errors.Is(err, ErrAcceptanceRequesterEmpty) {
-			t.Fatalf("%s: SignRequestAcceptance = %v, want ErrAcceptanceRequesterEmpty", v.Name, err)
-		}
+		_, refusal := CanonicalRequestAcceptanceBytes(payload)
+		_, signRefusal := SignRequestAcceptance(priv, req)
 		acceptance := &forav1.AgentRequestAcceptance{
 			Payload: payload, Signature: hex.EncodeToString(sig), SignatureAlgorithm: AcceptanceSignatureAlgorithm,
 		}
-		if _, err := VerifyRequestAcceptance(req, acceptance, pub); !errors.Is(err, ErrAcceptanceRequesterEmpty) {
-			t.Fatalf("%s: VerifyRequestAcceptance = %v, want ErrAcceptanceRequesterEmpty", v.Name, err)
-		}
+		_, verifyRefusal := VerifyRequestAcceptance(req, acceptance, pub)
+		v.Outcome = acceptanceRefusalOutcome(t, v.Name, ErrAcceptanceRequesterEmpty, map[string]error{
+			"CanonicalRequestAcceptanceBytes": refusal,
+			"SignRequestAcceptance":           signRefusal,
+			"VerifyRequestAcceptance":         verifyRefusal,
+		})
 		v.CanonicalJCS = string(unchecked)
 		v.SignatureHex = hex.EncodeToString(sig)
 		v.PubkeyB64 = base64.StdEncoding.EncodeToString(pub)

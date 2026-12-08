@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The hand-written code the gates cover, written once.
 
-A file is hand-written when git tracks it, its suffix names one of the LANGUAGES,
+A file is hand-written when git tracks it, its suffix names one of the LANGUAGES
+or its name is one of the NAMES,
 it is outside every tree EXCLUDED declares (none: the list is empty), and
 GENERATED does not list it. GENERATED is the one declaration of generated code:
 each entry names the paths a generator writes and the generator. Every listed
@@ -41,7 +42,8 @@ if TYPE_CHECKING:
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# The language of each gated file suffix. A suffix that is not here is not gated.
+# The language of each gated file suffix, and of each file gated by its name: the names
+# GNU make looks for. A file that neither table holds is not gated.
 LANGUAGES = {
     ".go": "go",
     ".py": "python",
@@ -52,24 +54,28 @@ LANGUAGES = {
     ".mjs": "javascript",
     ".sh": "shell",
     ".astro": "astro",
+    ".mk": "make",
 }
+NAMES = {"Makefile": "make", "makefile": "make", "GNUmakefile": "make"}
 
 # The gates that read each language, by the name in scripts/gates/gate-<name>.sh.
 # Shell has no format, lint, type or file-length gate. The duplication gate reads it,
 # and so does the inline-suppression gate, for jscpd's markers: it reads every
-# language the duplication gate reads. An Astro component (the documentation site's
-# .astro files) is formatted and linted by biome, frontmatter, template and styles
-# alike, and type-checked by the checker `astro check` runs (gate-astro-types.sh),
-# because tsc does not read the format.
+# language the duplication gate reads. Make has no format or type gate: checkmake lints
+# it (gate-make-lint.sh), and the three gates of every source read it. An Astro
+# component (the documentation site's .astro files) is formatted and linted by biome,
+# frontmatter, template and styles alike, and type-checked by the checker `astro check`
+# runs (gate-astro-types.sh), because tsc does not read the format.
 _SOURCE_GATES = ("file-length", "inline-suppressions", "duplication")
 _TS_GATES = ("ts-format", "ts-lint", "ts-types", *_SOURCE_GATES)
 GATES = {
     "go": ("go-format", "go-lint", *_SOURCE_GATES),
-    "python": ("python-format", "python-lint", "python-types", *_SOURCE_GATES),
+    "python": ("python-format", "python-lint", "python-types", "python-ty", *_SOURCE_GATES),
     "typescript": _TS_GATES,
     "javascript": _TS_GATES,
     "shell": ("inline-suppressions", "duplication"),
     "astro": ("ts-format", "ts-lint", "astro-types", *_SOURCE_GATES),
+    "make": ("make-lint", *_SOURCE_GATES),
 }
 
 # Generated code: glob patterns over repository paths (`**` crosses directories),
@@ -97,6 +103,10 @@ _EXCLUDED = tuple(EXCLUDED)
 
 GENERATED_HEADER = re.compile(r"\bCode generated\b.*\bDO NOT EDIT\b", re.DOTALL)
 COMMENT_LINE = re.compile(r"\s*(?:$|#|//|/\*|\*)")
+# A carriage return that no line feed follows. Go reads one as white space, so a `//`
+# comment runs on past it, while Python, TypeScript and HTML end a line there: no split
+# of the text gives every language its own lines, so read refuses a file that holds one.
+LONE_CR = re.compile(r"\r(?!\n)")
 
 
 @dataclass(frozen=True)
@@ -149,8 +159,27 @@ def generated_by(path: str) -> str | None:
 
 
 def read(path: str) -> str:
-    """Return the text of the file at `path`, relative to the repository root."""
-    return (REPO_ROOT / path).read_text(encoding="utf-8", errors="replace")
+    """Return the text of the file at `path`, relative to the repository root.
+
+    The bytes are read as UTF-8, an invalid sequence as U+FFFD, and each CRLF as one
+    newline, so a CRLF checkout reads as its LF text. A file that holds a carriage
+    return no line feed follows (LONE_CR) stops the gate, with its path, the line counted
+    at each line feed and the column in characters.
+    """
+    text = (REPO_ROOT / path).read_bytes().decode("utf-8", errors="replace")
+    if (cr := LONE_CR.search(text)) is not None:
+        at = cr.start()
+        line, column = text.count("\n", 0, at) + 1, at - text.rfind("\n", 0, at)
+        raise SystemExit(
+            f"scope.py: {path}:{line}:{column}: a carriage return that no line feed follows,"
+            " which Go reads as white space and Python and TypeScript as a line end"
+        )
+    return text.replace("\r\n", "\n")
+
+
+# The environment of a go command that builds one of the gates' own Go modules: as a
+# module of its own, whatever go.work is around.
+GO_OWN_MODULE = {"GOWORK": "off"}
 
 
 class ToolError(Exception):
@@ -158,10 +187,13 @@ class ToolError(Exception):
 
 
 def run(
-    argv: list[str], ok: Collection[int] | None = (0,), env: Mapping[str, str] | None = None
+    argv: list[str],
+    ok: Collection[int] | None = (0,),
+    env: Mapping[str, str] | None = None,
+    stdin: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run `argv` in the repository root, capturing its text output, with `env` added to
-    the environment.
+    the environment and `stdin`, when given, as its input.
 
     Raise ToolError when it cannot start, or when its exit code is not in `ok`. With
     `ok` None, any exit code is returned, for the caller to read.
@@ -169,7 +201,13 @@ def run(
     environ = {**os.environ, **(env or {})}
     try:
         proc = subprocess.run(
-            argv, cwd=REPO_ROOT, capture_output=True, text=True, check=False, env=environ
+            argv,
+            cwd=REPO_ROOT,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=environ,
         )
     except OSError as exc:
         raise ToolError(f"cannot run {argv[0]}: {exc}") from exc
@@ -195,11 +233,17 @@ def tracked(*pathspecs: str) -> list[str]:
         raise SystemExit(f"scope.py: {exc}") from exc
 
 
+def language_of(path: str) -> str | None:
+    """Return the language of `path`, by its name or its suffix, or None when not gated."""
+    p = Path(path)
+    return NAMES.get(p.name) or LANGUAGES.get(p.suffix)
+
+
 def gated_files() -> list[tuple[str, str]]:
-    """Return (path, language) for every tracked file with a gated suffix, sorted."""
+    """Return (path, language) for every tracked file of a gated language, sorted."""
     found = []
     for path in tracked():
-        language = LANGUAGES.get(Path(path).suffix)
+        language = language_of(path)
         if language is not None and not path.startswith(_EXCLUDED):
             found.append((path, language))
     return found

@@ -11,7 +11,7 @@
 // protobuf binary codec. TS core reproduces JCS(protojson(offer)) via a vetted
 // JCS npm package over the generated types' JSON aligned to the pinned proto-JSON
 // option set, then ed25519-verifies, returning {verified, rejected} + the
-// unforgeable VerifiedOffer.
+// VerifiedOffer the core mints.
 //
 // This test is RED now for TWO expected reasons:
 //   1. sdk/ts/core does not exist yet (the Verifier import cannot resolve).
@@ -26,11 +26,12 @@
 // JCS key-sort) / two-Timestamps / repeated-terms+enum / tamper-negative. A
 // single vector would let Struct-key-ordering or Timestamp encoding diverge
 // silently on real offers while the guard stays green.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import offerVerifyVectors from "../../go/helpers/testdata/offer-verify-vectors.json";
 import { createVerifier } from "../core/verifier.ts";
+import { ACCEPTED, outcomeOf } from "./harness/corpus.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
-import { fixedClock } from "./harness/requests.ts";
+import { expect, test } from "./harness/test.ts";
 
 // Each vector is emitted by the Go oracle: an Offer (as canonical proto-JSON),
 // the exchange offer-signing public key, the hex Ed25519 signature over
@@ -42,17 +43,17 @@ type OfferVerifyVector = {
 	exchange_pub_b64url: string; // raw 32-byte Ed25519 offer-signing public key
 	offer_json: unknown; // canonical proto-JSON of the Offer (incl. signature+alg)
 	now_unix: number; // clock the Verifier's freshness gate is pinned to
-	expected_verified: boolean; // true → lands in Verified, false → Rejected
+	outcome: string; // accepted → lands in Verified; refused:<token> → Rejected with that token
 };
 
 describe("sdk/ts/core Verifier offer-verify matches the shared JCS oracle matrix", () => {
 	const vectors = offerVerifyVectors as { vectors: OfferVerifyVector[] };
 
-	it("vector matrix is non-empty", () => {
+	test("vector matrix is non-empty", () => {
 		expect(vectors.vectors.length).toBeGreaterThan(0);
 	});
 
-	it("matrix covers the hard JCS encodings (not just a happy path)", () => {
+	test("matrix covers the hard JCS encodings (not just a happy path)", () => {
 		// The failure mode this guards: one happy-path vector passes while
 		// Struct-key-ordering / Timestamp encoding / repeated-field ordering diverge
 		// silently. Pin the required matrix names so the guard actually exercises
@@ -69,7 +70,7 @@ describe("sdk/ts/core Verifier offer-verify matches the shared JCS oracle matrix
 		}
 	});
 
-	it("matrix covers the freshness dimension (the fail-closed contract)", () => {
+	test("matrix covers the freshness dimension (the fail-closed contract)", () => {
 		// The fail-closed expires_at verdict must stay exercised across ports; if the
 		// corpus loses these, this guard goes red before a fail-open regression (a
 		// missing expires_at silently treated as "fresh") can ship.
@@ -79,7 +80,7 @@ describe("sdk/ts/core Verifier offer-verify matches the shared JCS oracle matrix
 		}
 	});
 
-	it("matrix covers the metered-estimate dimension", () => {
+	test("matrix covers the metered-estimate dimension", () => {
 		// A PER_UNIT offer may state an estimate on its own pricing or none, and the port
 		// verifies both; one it states is positive, or the port rejects it although its
 		// signature and expiry are good. If the corpus loses these, this guard goes red
@@ -97,23 +98,23 @@ describe("sdk/ts/core Verifier offer-verify matches the shared JCS oracle matrix
 	});
 
 	for (const v of vectors.vectors) {
-		it(`${v.name} -> verified=${v.expected_verified}`, async () => {
+		test(`${v.name} -> ${v.outcome}`, async ({ clock }) => {
 			const exchangePub = b64urlToBytes(v.exchange_pub_b64url);
-			// Strict mode (fail-closed default): resolver knows exactly this exchange's
-			// offer-signing key; the Verifier reproduces JCS(protojson(offer)) and
-			// ed25519-verifies. Clock injected for the freshness gate.
-			const verifier = createVerifier("strict", {
+			// Fail-closed: the resolver knows exactly this exchange's offer-signing key; the
+			// Verifier reproduces JCS(protojson(offer)) and ed25519-verifies. Clock injected for
+			// the freshness gate.
+			const verifier = createVerifier({
 				resolve: async (exchange: string) => (exchange === v.exchange ? exchangePub : undefined),
-				now: fixedClock(v.now_unix * 1000),
+				now: clock(v.now_unix * 1000).now,
 			});
 			const result = await verifier.sort([v.offer_json]);
-			if (v.expected_verified) {
+			if (v.outcome === ACCEPTED) {
 				expect(result.verified).toHaveLength(1);
 				expect(result.rejected).toHaveLength(0);
 			} else {
 				expect(result.verified).toHaveLength(0);
 				expect(result.rejected).toHaveLength(1);
-				expect(result.rejected[0]?.reason).toBeTruthy();
+				expect(outcomeOf(false, result.rejected[0]?.token)).toBe(v.outcome);
 			}
 		});
 	}

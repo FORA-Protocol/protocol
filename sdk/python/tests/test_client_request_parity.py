@@ -19,22 +19,12 @@ rather than an encoding.
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import (
-    EXCHANGE_HOST,
-    FACE_IDS,
-    FACES,
-    ApiSubdomain,
-    Face,
-    Recorder,
-    account_config,
-    signed_offer,
-    verified_offer,
-)
-from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.answers import Answer
+from harness.corpus import ACCEPTED, GO_CONNECT_TESTDATA, load_json
+from harness.exchange import EXCHANGE_HOST, signed_offer, verified_offer
 from harness.verbs import sample_push, verb_answer
 
 from fora_sdk.idempotency import validate_idempotency_key
@@ -42,27 +32,22 @@ from fora_sdk.idempotency import validate_idempotency_key
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import httpx
+    from harness.answers import Request
+    from harness.clients import ClientFactory
+    from harness.faces import Face
+    from harness.peers import Peer
 
-    from fora_sdk.client import ClientConfig
     from fora_sdk.core import VerifiedOffer
 
 _VECTORS = load_json(GO_CONNECT_TESTDATA / "client-request-vectors.json")["vectors"]
 
-_ISSUER = "issuer.test"
 #: The one key the corpus records verbatim; a minted key is fresh per call.
 _PINNED = "idem-pinned-1"
 
 
-def _config() -> ClientConfig:
-    # Register reads an Exchange's published requirements before it signs. What this
-    # corpus records is the path and the envelope, so account_config's read answers an
-    # Exchange that publishes neither a digest nor a schema.
-    return account_config(endpoint_resolver=ApiSubdomain())
-
-
-def _verified_offer() -> VerifiedOffer:
-    return verified_offer(*signed_offer(EXCHANGE_HOST, "offer-good"))
+def _verified_offer(peer: Peer, offer_id: str = "offer-good") -> VerifiedOffer:
+    """An offer of the peer's Exchange, the one a routed verb sends to."""
+    return verified_offer(*signed_offer(peer.host, offer_id))
 
 
 def _caller_members(name: str, message: dict[str, Any]) -> dict[str, Any]:
@@ -75,59 +60,65 @@ def _caller_members(name: str, message: dict[str, Any]) -> dict[str, Any]:
     return message
 
 
-_DISPUTE = {
-    "exchange": _ISSUER,
-    "transaction_id": "t-1",
-    "report_id": "r-1",
-    "reason": "DISPUTE_REASON_DELIVERY_FAILED",
-}
-_CATALOG = {"exchange": EXCHANGE_HOST, "tenant_id": "tenant-1"}
+def _dispute(peer: Peer) -> dict[str, Any]:
+    return {
+        "exchange": peer.host,
+        "transaction_id": "t-1",
+        "report_id": "r-1",
+        "reason": "DISPUTE_REASON_DELIVERY_FAILED",
+    }
 
-#: How each verb of the corpus is called, from the face, the config, the recorder and
-#: the vector's name.
-_DRIVERS: dict[str, Callable[[Face, ClientConfig, Recorder, str], Any]] = {
-    "discover": lambda face, config, rec, name: face.client(config, rec).discover(
+
+def _catalog() -> dict[str, Any]:
+    return {"exchange": EXCHANGE_HOST, "tenant_id": "tenant-1"}
+
+
+#: How each verb of the corpus is called, from the client factory, the peer and
+#: the vector's name. A verb routed by its request's ``exchange`` names the peer's host, so
+#: the endpoint the client resolves is on the host the message names.
+_DRIVERS: dict[str, Callable[[ClientFactory, Peer, str], Any]] = {
+    "discover": lambda client, peer, name: client(peer, role="account").discover(
         _caller_members(name, {"exchange": EXCHANGE_HOST})
     ),
-    "reportUsage": lambda face, config, rec, name: face.client(config, rec).report_usage(
-        _caller_members(name, {"exchange": _ISSUER, "transaction_id": "t-1"})
+    "reportUsage": lambda client, peer, name: client(peer, role="account").report_usage(
+        _caller_members(name, {"exchange": peer.host, "transaction_id": "t-1"})
     ),
-    "dispute": lambda face, config, rec, _name: face.client(config, rec).dispute(
-        dict(_DISPUTE), idempotency_key=_PINNED
+    "dispute": lambda client, peer, _name: client(peer, role="account").dispute(
+        _dispute(peer), idempotency_key=_PINNED
     ),
-    "register": lambda face, config, rec, name: face.client(config, rec).register(
-        _caller_members(name, {"exchange": _ISSUER})
+    "register": lambda client, peer, name: client(peer, role="account").register(
+        _caller_members(name, {"exchange": peer.host})
     ),
-    "getAccountStatus": lambda face, config, rec, _name: face.client(
-        config, rec
-    ).get_account_status({"exchange": _ISSUER}),
-    "execute": lambda face, config, rec, _name: face.client(config, rec).execute(
-        _verified_offer(), idempotency_key=_PINNED
+    "getAccountStatus": lambda client, peer, _name: client(peer, role="account").get_account_status(
+        {"exchange": peer.host}
     ),
-    "resolve": lambda face, config, rec, _name: face.build("BrokerClient", config, rec).resolve({}),
-    "brokerExecute": lambda face, config, rec, _name: face.build(
-        "BrokerClient", config, rec
-    ).execute([_verified_offer()], idempotency_key=_PINNED),
-    "pushResources": lambda face, config, rec, name: face.build(
-        "CatalogClient", config, rec
-    ).push_resources(_caller_members(name, sample_push())),
-    "removeResources": lambda face, config, rec, _name: face.build(
-        "CatalogClient", config, rec
-    ).remove_resources({**_CATALOG, "paths": ["/x"]}),
-    "refreshCatalog": lambda face, config, rec, _name: face.build(
-        "CatalogClient", config, rec
-    ).refresh_catalog(dict(_CATALOG)),
+    "execute": lambda client, peer, _name: client(peer, role="account").execute(
+        _verified_offer(peer), idempotency_key=_PINNED
+    ),
+    "resolve": lambda client, peer, _name: client(peer, role="broker").resolve({}),
+    "brokerExecute": lambda client, peer, _name: client(peer, role="broker").execute(
+        [_verified_offer(peer)], idempotency_key=_PINNED
+    ),
+    "pushResources": lambda client, peer, name: client(peer, role="catalog").push_resources(
+        _caller_members(name, sample_push())
+    ),
+    "removeResources": lambda client, peer, _name: client(peer, role="catalog").remove_resources(
+        {**_catalog(), "paths": ["/x"]}
+    ),
+    "refreshCatalog": lambda client, peer, _name: client(peer, role="catalog").refresh_catalog(
+        _catalog()
+    ),
 }
 
 
-def _call(face: Face, vector: dict[str, Any]) -> httpx.Request:
-    """Run the verb a vector names on ``face`` and return what went on the wire."""
+def _call(face: Face, client: ClientFactory, peer: Peer, vector: dict[str, Any]) -> Request:
+    """Run the verb a vector names on ``face`` and return what the peer received."""
     driver = _DRIVERS.get(vector["verb"])
     if driver is None:  # pragma: no cover - a vector this replay does not know how to drive
         pytest.fail(f"no Python driver for vector {vector['name']!r}")
-    recorder = Recorder(verb_answer())
-    face.run(driver(face, _config(), recorder, vector["name"]))
-    return recorder.seen[0]
+    peer.answer(Answer.json(verb_answer()))
+    face.run(driver(client, peer, vector["name"]))
+    return peer.requests[0]
 
 
 def test_client_request_vector_set_nonempty() -> None:
@@ -149,16 +140,15 @@ def test_one_verb_addresses_one_rpc() -> None:
     assert not ambiguous, f"a verb addressing more than one RPC: {ambiguous}"
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
 def test_the_verb_addresses_the_same_rpc_and_stamps_the_same_envelope(
-    face: Face, vector: dict[str, Any]
+    face: Face, peer: Peer, client: ClientFactory, vector: dict[str, Any]
 ) -> None:
-    request = _call(face, vector)
-    body = json.loads(request.content)
+    request = _call(face, client, peer, vector)
+    body = request.json()
 
     # A different method name reaches a different RPC, or none.
-    assert request.url.path == vector["path"]
+    assert request.path == vector["path"]
     assert body.get("ver") == vector["ver"]
     assert (body.get("requester") or {}).get("id", "") == vector["requester_id"]
 
@@ -173,3 +163,4 @@ def test_the_verb_addresses_the_same_rpc_and_stamps_the_same_envelope(
         "the caller's own idempotency key was not carried; discarding it turns each of "
         "their retries into a second action"
     )
+    assert vector["outcome"] == ACCEPTED

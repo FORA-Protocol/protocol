@@ -20,14 +20,17 @@
 //   2. The offer-verify vectors do not yet carry `exchange_seed_hex` (the Go
 //      emitter extension is a later step), so a TS re-sign cannot reproduce the
 //      hex signature.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import offerVerifyVectors from "../../go/helpers/testdata/offer-verify-vectors.json";
 // Reused, NOT reinvented: the verify-side canonical builder is the byte source of
 // truth (disease-scan ALLOWLIST #2). The sign face must produce the same bytes.
 import { canonicalOfferPayload } from "../core/verifier.ts";
 // RED: sdk/ts/src/offer-sign.ts (the offer SIGN face) does not exist yet.
 import { signOffer } from "../src/offer-sign.ts";
-import { bytesToHex, importSigningKey } from "./harness/keys.ts";
+import { ACCEPTED, rowRefusal } from "./harness/corpus.ts";
+import { bytesToHex } from "./harness/keys.ts";
+import { expect, test } from "./harness/test.ts";
+import { viewAs } from "./harness/view.ts";
 
 type OfferVerifyVector = {
 	name: string;
@@ -35,50 +38,48 @@ type OfferVerifyVector = {
 	exchange_pub_b64url: string;
 	offer_json: Record<string, unknown>; // full signed proto-JSON (carries signature)
 	now_unix: number;
-	expected_verified: boolean;
+	outcome: string;
 	// --- SIGN-parity addition (emitted by the extended Go emitter) ---
 	exchange_seed_hex: string; // the exchange offer-signing seed (fixedSeed 0x66)
 };
 
 describe("sdk/ts offer sign is byte-identical to the Go oracle", () => {
-	// Cast through `unknown`: the committed vectors do not yet carry
-	// `exchange_seed_hex` (the Go-emitter extension is a later step), so the inferred
-	// JSON type does not structurally overlap OfferVerifyVector — which is exactly
-	// the TDD-red condition this suite pins.
-	const doc = offerVerifyVectors as unknown as {
+	// The committed vectors do not yet carry `exchange_seed_hex` (the Go-emitter extension
+	// is a later step), so the inferred JSON type does not structurally overlap
+	// OfferVerifyVector — which is exactly the TDD-red condition this suite pins.
+	const doc = viewAs<{
 		canonicalization: string;
 		vectors: OfferVerifyVector[];
-	};
+	}>(offerVerifyVectors);
 
-	it("vector matrix is JCS-canonicalized and non-empty", () => {
+	test("vector matrix is JCS-canonicalized and non-empty", () => {
 		expect(doc.canonicalization).toBe("jcs");
 		expect(doc.vectors.length).toBeGreaterThan(0);
 	});
 
-	// Only the genuinely-signed vectors (expected_verified) have a reproducible
+	// Only the genuinely-signed vectors (outcome accepted) have a reproducible
 	// signature; the tamper_negative vector's signature is deliberately broken and
 	// is exercised as the negative case below.
-	for (const v of doc.vectors.filter((x) => x.expected_verified)) {
+	for (const v of doc.vectors.filter((x) => x.outcome === ACCEPTED)) {
 		const embeddedSig = v.offer_json.signature as string;
 
-		it(`${v.name}: TS offer signature is byte-identical to the embedded Go signature`, async () => {
-			const priv = await importSigningKey(v.exchange_seed_hex);
+		test(`${v.name}: TS offer signature is byte-identical to the embedded Go signature`, async ({ keys }) => {
+			const priv = (await keys.fromSeed(v.exchange_seed_hex)).private;
 			const sigHex = await signOffer(v.offer_json, priv);
 			expect(sigHex).toBe(embeddedSig);
 		});
 
-		it(`${v.name}: TS signs over the SAME canonical JCS bytes the verify face reads`, async () => {
+		test(`${v.name}: TS signs over the SAME canonical JCS bytes the verify face reads`, async ({ keys }) => {
 			// The sign face must sign exactly canonicalOfferPayload(offer) — no
 			// re-derived canonicalization. Signing those bytes directly must reproduce
 			// the embedded signature.
 			const payload = canonicalOfferPayload(v.offer_json);
-			const priv = await importSigningKey(v.exchange_seed_hex);
-			const raw = new Uint8Array(await crypto.subtle.sign("Ed25519", priv, payload));
+			const raw = await (await keys.fromSeed(v.exchange_seed_hex)).sign(payload);
 			expect(bytesToHex(raw)).toBe(embeddedSig);
 		});
 
-		it(`${v.name}: signing under a wrong seed does NOT reproduce the signature`, async () => {
-			const wrong = await importSigningKey(`${"00".repeat(31)}01`);
+		test(`${v.name}: signing under a wrong seed does NOT reproduce the signature`, async ({ keys }) => {
+			const wrong = (await keys.fromSeed(`${"00".repeat(31)}01`)).private;
 			const sigHex = await signOffer(v.offer_json, wrong);
 			expect(sigHex).not.toBe(embeddedSig);
 		});
@@ -93,15 +94,16 @@ describe("sdk/ts offer sign is byte-identical to the Go oracle", () => {
 		),
 	);
 
-	it("the matrix carries a priced-term vector", () => {
+	test("the matrix carries a priced-term vector", () => {
 		expect(pricedTerm.length).toBeGreaterThan(0);
 	});
 
 	for (const v of pricedTerm) {
-		it(`${v.name}: TS refuses to sign an offer whose term carries pricing`, async () => {
-			expect(v.expected_verified).toBe(false);
-			const priv = await importSigningKey(v.exchange_seed_hex);
-			await expect(signOffer(v.offer_json, priv)).rejects.toThrow(/Offer\.pricing/);
+		test(`${v.name}: TS refuses to sign an offer whose term carries pricing`, async ({ keys }) => {
+			const priv = (await keys.fromSeed(v.exchange_seed_hex)).private;
+			const refusal = expect(signOffer(v.offer_json, priv)).rejects;
+			await refusal.toThrow(/Offer\.pricing/);
+			await refusal.toBeRefused(rowRefusal(v.outcome));
 		});
 	}
 });

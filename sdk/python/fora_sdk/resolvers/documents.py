@@ -31,9 +31,11 @@ and the manifest may follow up to five redirects.
 Every fetch goes through the SDK's guarded client by default, the same one the
 resolvers use for an address another party chose: the dial-time SSRF guard refuses
 loopback, private and metadata addresses, and the scheme guard refuses anything but
-https. ``SKIP_SSRF`` and ``ALLOW_INSECURE`` relax them for a sandbox, exactly as
-they do for every other guarded fetch. A body is capped at 1 MiB and refused, never
-truncated, past it.
+https. Nothing relaxes them. A client passed as ``http=`` is used as given, and only its
+address check and TLS trust are then the caller's (AGENTS.md, "SDK code"): every read
+requires https on the first URL and on every redirect hop, follows at most five hops and
+none that carries credentials, and caps the body at 1 MiB, refused and never truncated
+past it, whatever client sends it.
 """
 
 from __future__ import annotations
@@ -42,19 +44,26 @@ import hashlib
 import hmac
 import json
 import time
-import urllib.parse
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from pydantic import BaseModel, ValidationError
-from wire.models import JsonWebKey, KeyRevocationList, License, WBAFile, WellKnownManifest
+from wire.models import KeyRevocationList, License, WBAFile, WellKnownManifest
 
 from fora_sdk._hostref import _invalid_host
-from fora_sdk.b64 import b64url_decode_strict
-from fora_sdk.directory_signature import verify_directory_response
+from fora_sdk._wirevalue import as_obj
 from fora_sdk.hosts import is_bare_host
-from fora_sdk.resolvers._http import Fetched, fetch_document, guarded_client
+from fora_sdk.refusal import RefusalError
+from fora_sdk.resolvers._directory_keys import signed_directory_keys
+from fora_sdk.resolvers._fetch import Fetched, fetch_document
+from fora_sdk.resolvers._http import guarded_client
+from fora_sdk.resolvers._urls import (
+    WBA_DIRECTORY_PATH,
+    manifest_url,
+    wba_directory_target,
+    wba_directory_url,
+)
 from fora_sdk.resolvers.errors import (
     DigestMismatchError,
     DirectoryResponseUnsignedError,
@@ -63,11 +72,10 @@ from fora_sdk.resolvers.errors import (
     MediaTypeRefusedError,
 )
 from fora_sdk.strict import StrictViolationError, check_strict
-from fora_sdk.thumbprint import thumbprint
-from fora_sdk.wire import WellKnownPath, manifest_version_refusal
+from fora_sdk.wire import manifest_version_refusal
 
 if TYPE_CHECKING:
-    from contextlib import AbstractContextManager
+    import ssl
 
     import httpx
 
@@ -90,14 +98,11 @@ MANIFEST_MEDIA_TYPE = "application/json"
 #: label, the JWK Set type ``application/jwk-set+json`` included, is refused.
 WBA_DIRECTORY_MEDIA_TYPE = "application/http-message-signatures-directory+json"
 
-WBA_DIRECTORY_PATH = "/.well-known/http-message-signatures-directory"
 
 _MANIFEST = "fora.v1.WellKnownManifest"
 _WBA_FILE = "fora.v1.WBAFile"
 _REVOCATION_LIST = "fora.v1.KeyRevocationList"
 _LICENSE = "fora.v1.License"
-
-_ED25519_PUBLIC_KEY_BYTES = 32
 
 #: The digest methods ``License.uri_digest`` admits, and the hash each one names.
 _DIGEST_METHODS = frozenset({"sha256", "sha384", "sha512"})
@@ -138,35 +143,6 @@ class LicenseDocument:
     url: str
 
 
-def wba_directory_url(scheme: str, host: str) -> str:
-    """Build the full WBA identity-directory URL: ``scheme://host`` + the shared
-    :data:`WBA_DIRECTORY_PATH`. An empty ``scheme`` defaults to ``https``.
-
-    A PURE string function — the host arrives ALREADY-JOINED (any port-join / IPv6
-    bracketing is the caller's concern), there is NO env read (the app keeps its
-    consumer-side ``FORA_WELLKNOWN_SCHEME`` read) and NO scheme-in-host detection.
-    It mirrors the sdk/go ``WBADirectoryURL`` oracle byte-for-byte, locked by the
-    tri-replayed ``wba-url-vectors.json`` corpus.
-
-    Its callers inside the SDK are
-    :func:`~fora_sdk.resolvers.offer_key_cache.create_wba_offer_directory_fetch`, which
-    joins any port onto the host and hands the result here, and
-    :func:`read_wba_directory` when it is given a domain. :class:`WBAKeyResolver` does
-    NOT use it: that class's ``_fetch_directory`` seam receives an already-joined
-    ``base`` and appends :data:`WBA_DIRECTORY_PATH` directly, so the paths reach the same
-    URL by different routes. The tri-language corpus is what holds them to the same
-    answer.
-    """
-    if scheme == "":
-        scheme = "https"
-    return f"{scheme}://{host}{WBA_DIRECTORY_PATH}"
-
-
-def manifest_url(scheme: str, host: str) -> str:
-    """The URL of ``host``'s well-known manifest. An empty ``scheme`` means https."""
-    return f"{scheme or 'https'}://{host}{WellKnownPath}"
-
-
 # --- the shared reads: one fetch-and-decode per document ------------------------------
 
 
@@ -186,6 +162,13 @@ def decode_manifest(fetched: Fetched) -> tuple[str, Any]:
         raise DirectoryUnavailableError(f"manifest decode {fetched.url}") from exc
 
 
+def _document_version_refusal(doc: Any) -> RefusalError | None:
+    """The version gate's verdict on a decoded document, or None when it passes. A document
+    that is not an object carries no ``ver``, so it is refused as an absent one."""
+    members = as_obj(doc)
+    return manifest_version_refusal(members.get("ver") if members is not None else None)
+
+
 def fetch_manifest(http: httpx.Client, url: str) -> tuple[Fetched, str, Any]:
     """GET a manifest and decode it, leniently: no media type, no strict check."""
     fetched = fetch_document(http, url)
@@ -203,9 +186,9 @@ def fetch_wba_directory(http: httpx.Client, url: str, *, now: int | None = None)
 
     The resolvers' read of a directory: :meth:`WBAKeyResolver._fetch_directory` on the
     signature-verification path and
-    :func:`~fora_sdk.resolvers.offer_key_cache.create_wba_offer_directory_fetch` on the
-    offer-key path. Go shares a single ``fetchWBAFile`` between the same two call sites
-    for the same reason, so the two paths cannot drift apart.
+    :class:`~fora_sdk.resolvers.CachedOfferKeyResolver` on the offer-key path. Go shares a
+    single ``fetchWBAFile`` between the same two call sites for the same reason, so the two
+    paths cannot drift apart.
 
     Every failure leaves as :class:`DirectoryUnavailableError`, which is what lets each
     caller make its own raise-or-contain choice against ONE exception type.
@@ -228,68 +211,6 @@ def fetch_wba_directory(http: httpx.Client, url: str, *, now: int | None = None)
         raise DirectoryUnavailableError(f"{url}: {exc}") from exc
 
 
-def jwk_ed25519_public_key(key: JsonWebKey) -> bytes | None:
-    """The raw Ed25519 public key a directory entry carries, or None when it is not one.
-
-    ``kty``/``crv`` are matched CASE-INSENSITIVELY — a deliberate lenient SDK convention
-    (RFC 7517/8037 specify the exact-case "OKP" / "Ed25519"); the three SDKs accept any
-    case identically so a case-varying directory resolves the SAME key. ``x`` is
-    UNPADDED base64url (RFC 8037); padding and the standard alphabet are refused, as Go's
-    ``base64.RawURLEncoding`` refuses them.
-    """
-    if (key.kty or "").upper() != "OKP" or (key.crv or "").lower() != "ed25519":
-        return None
-    try:
-        raw = b64url_decode_strict(key.x or "")
-    except ValueError:
-        return None
-    if len(raw) != _ED25519_PUBLIC_KEY_BYTES:
-        return None
-    return raw
-
-
-def request_authority(url: str) -> str:
-    """The RFC 9421 ``@authority`` of a fetch of ``url``: the host, lowercased, with the
-    port only when it is not the scheme's default, an IPv6 literal in brackets."""
-    parts = urllib.parse.urlsplit(url)
-    host = (parts.hostname or "").lower()
-    if host == "":
-        raise ValueError(f"cannot derive the authority of {url!r}")
-    try:
-        port = parts.port
-    except ValueError as exc:
-        raise ValueError(f"cannot derive the authority of {url!r}") from exc
-    if ":" in host:
-        host = f"[{host}]"
-    default = {"https": 443, "http": 80}.get(parts.scheme)
-    if port is None or port == default:
-        return host
-    return f"{host}:{port}"
-
-
-def signed_directory_keys(fetched: Fetched, file: WBAFile, now: int) -> WBAFile:
-    """A copy of ``file`` listing only the keys whose response signature verifies,
-    checked against the authority ``fetched`` was fetched from.
-
-    A key that is not an Ed25519 key cannot sign and is dropped with the rest. A
-    directory listing no key has nothing to sign and is returned as it is. Raises
-    ``ValueError`` for a response listing keys that cannot be checked at all: a
-    Content-Digest that does not match the body, or no response signature.
-    """
-    keys = file.keys or []
-    if not keys:
-        return file
-    authority = request_authority(fetched.url)
-    pubs = [pub for pub in (jwk_ed25519_public_key(k) for k in keys) if pub is not None]
-    verified = verify_directory_response(authority, fetched.headers, fetched.body, pubs, now)
-    kept = [
-        k
-        for k in keys
-        if (pub := jwk_ed25519_public_key(k)) is not None and thumbprint(pub) in verified
-    ]
-    return file.model_copy(update={"keys": kept})
-
-
 def fetch_revocation_list(http: httpx.Client, url: str) -> KeyRevocationList:
     """GET ``url`` and decode the body as a :class:`KeyRevocationList`, leniently.
 
@@ -303,12 +224,12 @@ def fetch_revocation_list(http: httpx.Client, url: str) -> KeyRevocationList:
 
 
 @dataclass(frozen=True)
-class _Kind:
+class _Kind(Generic[M]):
     """What the contract says about one document: its message, and the media type it is
     served under when the protocol names one."""
 
     message_name: str
-    model: type[BaseModel]
+    model: type[M]
     media_type: str | None
     #: Whether ``ver`` is read before any other member (the manifest's rule).
     version_gate: bool = False
@@ -319,7 +240,7 @@ WBA_DIRECTORY = _Kind(_WBA_FILE, WBAFile, WBA_DIRECTORY_MEDIA_TYPE)
 REVOCATION_LIST = _Kind(_REVOCATION_LIST, KeyRevocationList, None)
 
 
-def accept(kind: _Kind, fetched: Fetched) -> Document[Any]:
+def accept(kind: _Kind[M], fetched: Fetched) -> Document[M]:
     """Check a fetched document as ``kind`` and parse it, or raise.
 
     The checks run in the order the contract reads a document: the media type, when the
@@ -335,13 +256,13 @@ def accept(kind: _Kind, fetched: Fetched) -> Document[Any]:
         )
     try:
         payload = json.loads(fetched.body.decode("utf-8"))
-    except ValueError as exc:
-        raise DirectoryUnavailableError(f"decode {fetched.url}") from exc
+    except ValueError:
+        detail = f"decode {fetched.url}"
+        raise DirectoryUnavailableError(detail) from RefusalError("document_unavailable", detail)
     if kind.version_gate:
-        ver = payload.get("ver") if isinstance(payload, dict) else None
-        refusal = manifest_version_refusal(ver)
+        refusal = _document_version_refusal(payload)
         if refusal is not None:
-            raise ManifestVersionRefusedError(refusal)
+            raise ManifestVersionRefusedError(str(refusal)) from refusal
     check_strict(kind.message_name, payload)
     try:
         message = kind.model.model_validate_json(fetched.body)
@@ -383,7 +304,10 @@ def verify_digest(uri_digest: str, fetched: Fetched) -> LicenseDocument:
 
 
 def read_manifest(
-    domain: str, *, scheme: str = "https", http: httpx.Client | None = None
+    domain: str,
+    *,
+    http: httpx.Client | None = None,
+    verify: ssl.SSLContext | None = None,
 ) -> Document[WellKnownManifest]:
     """Fetch and check ``domain``'s ``/.well-known/fora.json``.
 
@@ -399,27 +323,29 @@ def read_manifest(
     :class:`~fora_sdk.strict.StrictViolationError`.
 
     ``http`` defaults to :func:`~fora_sdk.resolvers.guarded_client`, built for this call
-    and closed after it. A client passed in is used as it is and left open.
+    with ``verify`` and closed after it. A client passed in is used as given and left open:
+    its address check and TLS trust are the caller's responsibility (AGENTS.md, "SDK
+    code"), and the read still requires https on the first URL and every redirect hop, and
+    follows at most five.
     """
     if not is_bare_host(domain):
         raise _invalid_host(domain, "not a bare host")
-    with _client(http) as client:
-        fetched = fetch_document(client, manifest_url(scheme, domain))
+    fetched = _fetch(manifest_url(domain), http, verify)
     return accept(MANIFEST, fetched)
 
 
 def read_wba_directory(
     url_or_domain: str,
     *,
-    scheme: str = "https",
     http: httpx.Client | None = None,
     now: int | None = None,
+    verify: ssl.SSLContext | None = None,
 ) -> Document[WBAFile]:
     """Fetch and check a WBA key directory.
 
     ``url_or_domain`` is either the directory's full URL or a bare host, in which case
     the directory is read from
-    ``scheme://host/.well-known/http-message-signatures-directory``. The directory is
+    ``https://host/.well-known/http-message-signatures-directory``. The directory is
     fetched with no redirect: a redirect fails the fetch. The media type must be
     ``application/http-message-signatures-directory+json``, the body must pass the
     strict ``WBAFile`` schema and the cross-field rules, and the response must carry a
@@ -433,21 +359,17 @@ def read_wba_directory(
     for a 404 and :class:`RedirectRefusedError` for any 3xx);
     :class:`MediaTypeRefusedError`; :class:`~fora_sdk.strict.StrictViolationError`; and
     :class:`DirectoryResponseUnsignedError` when a listed key did not sign the
-    response. ``http`` is as for :func:`read_manifest`.
+    response. ``http`` and ``verify`` are as for :func:`read_manifest`. A full URL that is
+    not https raises :class:`DirectoryUnavailableError` caused by the ``scheme_refused``
+    refusal, before anything is dialled.
 
     It checks what a party publishes, so every listed key must have signed. A verifier
     reads a directory through :class:`~fora_sdk.resolvers.WBAKeyResolver` or
-    :func:`~fora_sdk.resolvers.create_wba_offer_directory_fetch` instead, which use only
-    the keys whose response signature verifies, as ``WBAFile.keys`` requires.
+    :class:`~fora_sdk.resolvers.CachedOfferKeyResolver` instead, which use only the keys
+    whose response signature verifies, as ``WBAFile.keys`` requires.
     """
-    if "://" in url_or_domain:
-        url = url_or_domain
-    elif is_bare_host(url_or_domain):
-        url = wba_directory_url(scheme, url_or_domain)
-    else:
-        raise _invalid_host(url_or_domain, "neither a URL nor a bare host")
-    with _client(http) as client:
-        fetched = fetch_document(client, url, follow_redirects=False)
+    url = wba_directory_target(url_or_domain)
+    fetched = _fetch(url, http, verify, redirects=False)
     doc = accept(WBA_DIRECTORY, fetched)
     listed = doc.message.keys or []
     try:
@@ -464,7 +386,7 @@ def read_wba_directory(
 
 
 def read_revocation_list(
-    url: str, *, http: httpx.Client | None = None
+    url: str, *, http: httpx.Client | None = None, verify: ssl.SSLContext | None = None
 ) -> Document[KeyRevocationList]:
     """Fetch and check the key revocation list at ``url``, a directory's ``revocation_url``.
 
@@ -475,20 +397,20 @@ def read_revocation_list(
 
     Raises :class:`DirectoryUnavailableError` (its subclass
     :class:`DocumentNotFoundError` for a 404) and
-    :class:`~fora_sdk.strict.StrictViolationError`. ``http`` is as for
+    :class:`~fora_sdk.strict.StrictViolationError`. ``http`` and ``verify`` are as for
     :func:`read_manifest`.
     """
-    with _client(http) as client:
-        fetched = fetch_document(client, url)
+    fetched = _fetch(url, http, verify)
     return accept(REVOCATION_LIST, fetched)
 
 
 def read_license_document(
-    license: License,  # noqa: A002 - the parameter is the protocol's License message
+    license_: License,
     *,
     http: httpx.Client | None = None,
+    verify: ssl.SSLContext | None = None,
 ) -> LicenseDocument:
-    """Fetch the document ``license.uri`` names and verify it against ``uri_digest``.
+    """Fetch the document ``license_.uri`` names and verify it against ``uri_digest``.
 
     The license itself is checked first, against the strict ``License`` schema and its
     cross-field rules, so a ``uri`` without a digest, or a digest whose method is not
@@ -497,30 +419,31 @@ def read_license_document(
     media type for a license document, so the label is reported and not checked.
 
     A ``uri`` with a scheme other than https, such as a data-labels identifier that is
-    not a URL, is refused by the scheme guard and reported as
+    not a URL, is refused (``scheme_refused``) and reported as
     :class:`DirectoryUnavailableError`: it names a document, not a place to fetch one.
 
     Raises ``ValueError`` when the license carries no ``uri``;
     :class:`~fora_sdk.strict.StrictViolationError`; :class:`DirectoryUnavailableError`
     (its subclass :class:`DocumentNotFoundError` for a 404); and
-    :class:`DigestMismatchError`. ``http`` is as for :func:`read_manifest`.
+    :class:`DigestMismatchError`. ``http`` and ``verify`` are as for :func:`read_manifest`.
     """
-    if not license.uri:
+    if not license_.uri:
         raise ValueError("license carries no uri: there is no document to read")
-    check_strict(_LICENSE, license.model_dump(mode="json", exclude_none=True))
-    with _client(http) as client:
-        fetched = fetch_document(client, license.uri)
-    return verify_digest(license.uri_digest or "", fetched)
+    check_strict(_LICENSE, license_.model_dump(mode="json", exclude_none=True))
+    fetched = _fetch(license_.uri, http, verify)
+    return verify_digest(license_.uri_digest or "", fetched)
 
 
 # --- helpers --------------------------------------------------------------------------
 
 
-def _client(http: httpx.Client | None) -> AbstractContextManager[httpx.Client]:
-    """The caller's client, left open, or a guarded one closed after the read."""
-    if http is not None:
-        return nullcontext(http)
-    return guarded_client()
+def _fetch(
+    url: str, http: httpx.Client | None, verify: ssl.SSLContext | None, *, redirects: bool = True
+) -> Fetched:
+    """GET ``url`` through the caller's client, left open, or through a guarded one that
+    trusts ``verify`` and is closed after the read."""
+    with nullcontext(http) if http is not None else guarded_client(verify=verify) as client:
+        return fetch_document(client, url, follow_redirects=redirects)
 
 
 def _first_error(exc: ValidationError) -> str:

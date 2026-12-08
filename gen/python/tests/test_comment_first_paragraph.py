@@ -65,7 +65,7 @@ def _description(model_name: str, field_name: str) -> str:
     cls = getattr(models, model_name)
     field = cls.model_fields[field_name]
     assert field.description is not None, f"{model_name}.{field_name} carries no description"
-    return field.description
+    return str(field.description)
 
 
 def _collapsed(text: str) -> str:

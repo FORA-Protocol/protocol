@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -31,21 +30,18 @@ func TestWriteReject_MountAnswerIsTheExportedWriterAnswer(t *testing.T) {
 	const capBytes = 64 << 10
 	srv := mountCatalog(t, &catalogEcho{}, foraserver.WithMaxRequestBytes(capBytes))
 
-	resp := postRaw(t, srv.URL+"/fora.v1.CatalogService/PushResources", oversizeJSON(capBytes*2))
-	mountBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read mount body: %v", err)
-	}
+	resp := postRaw(t, srv.Target, "/fora.v1.CatalogService/PushResources", oversizeJSON(capBytes*2))
+	mountBody := resp.Body
 
 	// The error the mount refused with: MaxBytesHandler caps the body, so the
-	// buffering ReadAll fails with exactly this, unwrapped.
+	// buffering read fails with exactly this, unwrapped.
 	overCap := &http.MaxBytesError{Limit: capBytes}
 	rec := httptest.NewRecorder()
 	foraserver.WriteReject(rec, foraserver.RejectCode(overCap), overCap)
 
-	if rec.Code != resp.StatusCode {
+	if rec.Code != resp.Status {
 		t.Errorf("status: writer = %d, mount = %d — the mount answers from a different writer",
-			rec.Code, resp.StatusCode)
+			rec.Code, resp.Status)
 	}
 	if got, want := rec.Header().Get("Content-Type"), resp.Header.Get("Content-Type"); got != want {
 		t.Errorf("content-type: writer = %q, mount = %q", got, want)
@@ -207,33 +203,48 @@ func TestWriteReject_BodyCarriesOnlyCodeMessageAndTheTypedDetail(t *testing.T) {
 			if uerr := json.Unmarshal(rec.Body.Bytes(), &body); uerr != nil {
 				t.Fatalf("unmarshal body: %v", uerr)
 			}
-			wantKeys := 2
-			if tc.wantDetails {
-				wantKeys = 3
-			}
-			if len(body) != wantKeys || body["code"] == nil || body["message"] == nil {
-				t.Errorf("body carries %v, want the keys code and message (and details: %v) only",
-					body, tc.wantDetails)
-			}
+			assertEnvelopeKeys(t, body, tc.wantDetails)
 			if body["message"] != tc.err.Error() {
 				t.Errorf("message = %v, want the error's own text %q", body["message"], tc.err.Error())
 			}
-			details, _ := body["details"].([]any)
-			switch {
-			case !tc.wantDetails && body["details"] != nil:
-				t.Errorf("a %v refusal carries details %v; only a signature refusal has a reason block",
-					tc.code, body["details"])
-			case tc.wantDetails && len(details) != 1:
-				t.Errorf("details = %v, want exactly one entry", body["details"])
-			case tc.wantDetails:
-				if entry, _ := details[0].(map[string]any); entry["type"] != "fora.v1.ErrorDetail" {
-					t.Errorf("details[0] = %v, want a fora.v1.ErrorDetail", details[0])
-				}
-			}
+			assertTypedDetails(t, tc.code, body["details"], tc.wantDetails)
 			if got := len(rec.Header()); got != 1 || rec.Header().Get("Content-Type") != "application/json" {
 				t.Errorf("writer set headers %v, want only Content-Type: application/json", rec.Header())
 			}
 		})
+	}
+}
+
+// assertEnvelopeKeys checks that body holds code, message and, when wanted, details.
+func assertEnvelopeKeys(t *testing.T, body map[string]any, wantDetails bool) {
+	t.Helper()
+	wantKeys := 2
+	if wantDetails {
+		wantKeys = 3
+	}
+	if len(body) != wantKeys || body["code"] == nil || body["message"] == nil {
+		t.Errorf("body carries %v, want the keys code and message (and details: %v) only",
+			body, wantDetails)
+	}
+}
+
+// assertTypedDetails checks the details member: absent, or one fora.v1.ErrorDetail.
+func assertTypedDetails(t *testing.T, code connectrpc.Code, member any, wantDetails bool) {
+	t.Helper()
+	if !wantDetails {
+		if member != nil {
+			t.Errorf("a %v refusal carries details %v; only a signature refusal has a reason block",
+				code, member)
+		}
+		return
+	}
+	details, _ := member.([]any)
+	if len(details) != 1 {
+		t.Errorf("details = %v, want exactly one entry", member)
+		return
+	}
+	if entry, _ := details[0].(map[string]any); entry["type"] != "fora.v1.ErrorDetail" {
+		t.Errorf("details[0] = %v, want a fora.v1.ErrorDetail", details[0])
 	}
 }
 

@@ -31,6 +31,7 @@ from jsonschema import Draft202012Validator
 from wire import schemas
 
 from fora_sdk.crossfield import _RULES_BY_MESSAGE, cross_field_rule_ids
+from fora_sdk.refusal import TokenRefusalError
 
 __all__ = ["StrictViolationError", "check_strict"]
 
@@ -40,11 +41,13 @@ _DEFS_REF = "#/$defs/"
 _RULE_PACKAGE = "fora.v1."
 
 
-class StrictViolationError(ValueError):
+class StrictViolationError(TokenRefusalError, ValueError):
     """A message the strict contract does not accept.
 
     Peer of Go ``helpers.ErrStrictViolation`` and TypeScript ``StrictViolation``.
     """
+
+    fixed_reason = "strict_violation"
 
     def __init__(self, message_name: str, violation: str) -> None:
         super().__init__(f"{message_name} is refused by the strict contract{violation}")
@@ -86,6 +89,23 @@ def strict_violation(name: str, payload: Any) -> str | None:
         first = errors[0]
         where = "/" + "/".join(str(p) for p in first.path)
         return f" at {where}: {first.message}"
+    return _cross_field_problem(name, schema, normalized)
+
+
+def cross_field_violation(name: str, payload: Any) -> str | None:
+    """Why ``payload`` breaks a cross-field rule of the ``name`` message, or ``None``.
+
+    The second half of :func:`strict_violation` alone: no unknown-field or field-level check
+    of the schema, only the proto's message-level rules, at every depth the schema
+    identifies. A client's own request and the answer it reads are checked this way always,
+    since the generated models carry the field-level rules but none of these. The text is
+    ``: cross-field rule(s) <ids>``.
+    """
+    schema = schemas.load(name, strict=True)
+    return _cross_field_problem(name, schema, _without_nulls(schema, schema, payload))
+
+
+def _cross_field_problem(name: str, schema: dict[str, Any], normalized: Any) -> str | None:
     violated: list[str] = []
     _walk(schema, schema, normalized, name, violated)
     if violated:
@@ -100,13 +120,12 @@ def _validator(name: str) -> Draft202012Validator:
 
 def _resolve(root: dict[str, Any], node: Any) -> tuple[dict[str, Any], str | None]:
     """Follow a ``$ref`` into ``$defs``; return the node and the message name it names."""
-    if isinstance(node, dict) and isinstance(node.get("$ref"), str):
-        ref: str = node["$ref"]
-        if ref.startswith(_DEFS_REF):
-            name = ref[len(_DEFS_REF) :]
-            target = root.get("$defs", {}).get(name)
-            if isinstance(target, dict):
-                return target, name
+    ref = node.get("$ref") if isinstance(node, dict) else None
+    if isinstance(ref, str) and ref.startswith(_DEFS_REF):
+        name = ref[len(_DEFS_REF) :]
+        target = root.get("$defs", {}).get(name)
+        if isinstance(target, dict):
+            return target, name
     return (node if isinstance(node, dict) else {}), None
 
 

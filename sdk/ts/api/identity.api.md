@@ -16,7 +16,17 @@ export function directoryDocument(keys: readonly CryptoKey[], opts?: {
 }): Promise<WBAFile>;
 
 // @public
-export class DirectoryResponseError extends Error {
+export interface DirectoryResponse {
+    // (undocumented)
+    authority: string;
+    // (undocumented)
+    body: Uint8Array<ArrayBuffer>;
+    // (undocumented)
+    headers: ResponseHeaders;
+}
+
+// @public
+export class DirectoryResponseError extends RefusalError {
     constructor(reason: "digest_mismatch" | "unsigned", message: string);
     // (undocumented)
     readonly reason: "digest_mismatch" | "unsigned";
@@ -41,6 +51,14 @@ export interface DirectoryResponseSigner {
 }
 
 // @public
+export interface DirectoryResponseWindow {
+    // (undocumented)
+    created: number;
+    // (undocumented)
+    expires: number;
+}
+
+// @public
 export function generateKey(): Promise<{
     keyPair: CryptoKeyPair;
     thumbprint: string;
@@ -52,18 +70,13 @@ export type ResponseHeaders = {
 } | Record<string, string | undefined>;
 
 // @public
-export function signDirectoryResponse(authority: string, body: Uint8Array<ArrayBuffer>, signers: readonly DirectoryResponseSigner[], created: number, expires: number): Promise<DirectoryResponseSignature>;
+export function signDirectoryResponse(authority: string, body: Uint8Array<ArrayBuffer>, signers: readonly DirectoryResponseSigner[], window: DirectoryResponseWindow): Promise<DirectoryResponseSignature>;
 
 // @public
 export function signingTransportFor<R>(keyPair: CryptoKeyPair, directory: string, send: OutboundSend<R>): Promise<OutboundSend<R>>;
 
 // @public
-export function verifyDirectoryResponse(authority: string, headers: ResponseHeaders, body: Uint8Array<ArrayBuffer>, keys: readonly Uint8Array<ArrayBuffer>[], now: number, opts?: VerifyDirectoryResponseOptions): Promise<Set<string>>;
-
-// @public
-export interface VerifyDirectoryResponseOptions {
-    verifyEd25519?: Ed25519Verify | undefined;
-}
+export function verifyDirectoryResponse(input: DirectoryResponse, keys: readonly Uint8Array<ArrayBuffer>[], now: number): Promise<Set<string>>;
 
 // @public
 export type WBAFile = z.infer<typeof WBAFileSchema>;

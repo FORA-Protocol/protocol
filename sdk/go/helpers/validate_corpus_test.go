@@ -2,6 +2,7 @@ package helpers_test
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -19,6 +20,7 @@ type corpusCase struct {
 	ID      string          `json:"id"`
 	Message string          `json:"message"`
 	Valid   bool            `json:"valid"`
+	Outcome string          `json:"outcome"`
 	Rules   []string        `json:"rules"`
 	JSON    json.RawMessage `json:"json"`
 }
@@ -72,28 +74,19 @@ func TestValidate_enforcesCrossFieldCEL(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.ID, func(t *testing.T) {
-			if c.Valid {
-				t.Fatalf("crossfield case %s should be invalid", c.ID)
-			}
 			err := helpers.Validate(unmarshalCase(t, c))
+			if got := vectorio.Outcome(helpers.RefusalReason(err)); got != c.Outcome {
+				t.Fatalf("crossfield case %s: outcome %s, want %s", c.ID, got, c.Outcome)
+			}
 			if err == nil {
 				t.Fatalf("cross-field mutant %s was accepted (rule %v not enforced)", c.ID, c.Rules)
 			}
 			got := helpers.ValidationRuleIDs(err)
 			for _, want := range c.Rules {
-				if !contains(got, want) {
+				if !slices.Contains(got, want) {
 					t.Errorf("%s: expected rule %q in %v", c.ID, want, got)
 				}
 			}
 		})
 	}
-}
-
-func contains(xs []string, x string) bool {
-	for _, s := range xs {
-		if s == x {
-			return true
-		}
-	}
-	return false
 }

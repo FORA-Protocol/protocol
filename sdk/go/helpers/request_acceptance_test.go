@@ -7,15 +7,19 @@ import (
 	"fmt"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	"buf.build/go/protovalidate"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 func requestAcceptanceFixture() *forav1.TransactionRequest {
-	return vectorio.TransactionRequest(vectorio.Requester(), "idem-1",
+	return vectorio.TransactionRequest(harness.Requester(), "idem-1",
 		&forav1.Offer{Signature: "sig-a", Exchange: "one.example"},
 		&forav1.Offer{Signature: "sig-b", Exchange: "two.example"},
 		&forav1.Offer{Signature: "sig-c", Exchange: "one.example"},
@@ -31,7 +35,7 @@ type signedRequestAcceptance struct {
 // signedFixture is the acceptance a fresh key signs for req.
 func signedFixture(t *testing.T, req *forav1.TransactionRequest) signedRequestAcceptance {
 	t.Helper()
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/signedFixture/1").Pair()
 	acceptance, err := helpers.SignRequestAcceptance(priv, req)
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +136,7 @@ func TestRequestAcceptanceProjection_emptySubrequestRejected(t *testing.T) {
 // as equal — bare, upper-cased, and with the HTTPS-default port written out —
 // plus one genuinely different party.
 func mixedSpellingFixture() *forav1.TransactionRequest {
-	return vectorio.TransactionRequest(vectorio.Requester(), "idem-1",
+	return vectorio.TransactionRequest(harness.Requester(), "idem-1",
 		&forav1.Offer{Signature: "sig-a", Exchange: "one.example"},
 		&forav1.Offer{Signature: "sig-b", Exchange: "ONE.EXAMPLE"},
 		&forav1.Offer{Signature: "sig-c", Exchange: "one.example:443"},
@@ -184,7 +188,7 @@ func TestRequestAcceptanceProjection_equivalentSpellingRemovalRejected(t *testin
 // a bare domain names nobody — neither may fail open.
 func TestRequestAcceptanceProjection_portsAndMalformedValuesStayClosed(t *testing.T) {
 	t.Run("port 80 is a different identity", func(t *testing.T) {
-		original := vectorio.TransactionRequest(vectorio.Requester(), "idem-1",
+		original := vectorio.TransactionRequest(harness.Requester(), "idem-1",
 			&forav1.Offer{Signature: "sig-a", Exchange: "one.example"},
 			&forav1.Offer{Signature: "sig-b", Exchange: "one.example:80"},
 		)
@@ -222,7 +226,7 @@ func oversizedFixture(n int) *forav1.TransactionRequest {
 	for i := range offers {
 		offers[i] = &forav1.Offer{Signature: "sig", Exchange: "one.example"}
 	}
-	return vectorio.TransactionRequest(vectorio.Requester(), "idem-1", offers...)
+	return vectorio.TransactionRequest(harness.Requester(), "idem-1", offers...)
 }
 
 // The canonicalization cap: a payload at the maximum still signs and verifies,
@@ -336,22 +340,16 @@ func TestRequestAcceptance_wrongAlgorithmRejected(t *testing.T) {
 	}
 }
 
-// notEd25519Signer satisfies helpers.Signer but reports an unsupported
-// algorithm, standing in for a KMS configured with the wrong key type.
-type notEd25519Signer struct{}
-
-func (notEd25519Signer) KeyID() string     { return "kms.v1" }
-func (notEd25519Signer) Algorithm() string { return "rsa-pss-sha512" }
-func (notEd25519Signer) Sign(context.Context, []byte) ([]byte, error) {
-	return nil, errors.New("must not be reached")
-}
+// notEd25519Signer reports an unsupported algorithm, standing in for a KMS configured
+// with the wrong key type.
+var notEd25519Signer = stack.AlgorithmSigner{ID: "kms.v1", Alg: "rsa-pss-sha512"}
 
 // SignRequestAcceptanceWith is the face the connect client calls in production:
 // it must produce an acceptance the verifier accepts, and refuse a signer whose
 // algorithm is not Ed25519 before asking it to sign anything.
 func TestSignRequestAcceptanceWith_roundTripAndAlgorithmGate(t *testing.T) {
 	req := requestAcceptanceFixture()
-	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
+	signer, pub, _ := mustSigner(t, harness.AgentKeyID)
 	acceptance, err := helpers.SignRequestAcceptanceWith(context.Background(), signer, req)
 	if err != nil {
 		t.Fatalf("SignRequestAcceptanceWith: %v", err)
@@ -362,7 +360,7 @@ func TestSignRequestAcceptanceWith_roundTripAndAlgorithmGate(t *testing.T) {
 
 	if _, err := helpers.SignRequestAcceptanceWith(
 		context.Background(),
-		notEd25519Signer{},
+		notEd25519Signer,
 		req,
 	); !errors.Is(
 		err,
@@ -372,11 +370,13 @@ func TestSignRequestAcceptanceWith_roundTripAndAlgorithmGate(t *testing.T) {
 	}
 }
 
-func TestAgentRequestAcceptancePayload_fieldSetIsPinned(t *testing.T) {
-	want := []string{"items", "requester_id", "requester_domain", "idempotency_key"}
-	fields := (&forav1.AgentRequestAcceptancePayload{}).ProtoReflect().Descriptor().Fields()
+// requireFieldSet fails unless msg declares exactly the fields want, in that order.
+func requireFieldSet(t *testing.T, msg proto.Message, want ...string) {
+	t.Helper()
+	desc := msg.ProtoReflect().Descriptor()
+	fields := desc.Fields()
 	if fields.Len() != len(want) {
-		t.Fatalf("AgentRequestAcceptancePayload has %d fields, want %d", fields.Len(), len(want))
+		t.Fatalf("%s has %d fields, want %d", desc.Name(), fields.Len(), len(want))
 	}
 	for i, name := range want {
 		if got := string(fields.Get(i).Name()); got != name {
@@ -385,15 +385,17 @@ func TestAgentRequestAcceptancePayload_fieldSetIsPinned(t *testing.T) {
 	}
 }
 
+func TestAgentRequestAcceptancePayload_fieldSetIsPinned(t *testing.T) {
+	requireFieldSet(
+		t,
+		&forav1.AgentRequestAcceptancePayload{},
+		"items",
+		"requester_id",
+		"requester_domain",
+		"idempotency_key",
+	)
+}
+
 func TestAgentRequestAcceptanceItem_fieldSetIsPinned(t *testing.T) {
-	want := []string{"offer_sig", "exchange"}
-	fields := (&forav1.AgentRequestAcceptanceItem{}).ProtoReflect().Descriptor().Fields()
-	if fields.Len() != len(want) {
-		t.Fatalf("AgentRequestAcceptanceItem has %d fields, want %d", fields.Len(), len(want))
-	}
-	for i, name := range want {
-		if got := string(fields.Get(i).Name()); got != name {
-			t.Errorf("field %d = %q, want %q", i+1, got, name)
-		}
-	}
+	requireFieldSet(t, &forav1.AgentRequestAcceptanceItem{}, "offer_sig", "exchange")
 }

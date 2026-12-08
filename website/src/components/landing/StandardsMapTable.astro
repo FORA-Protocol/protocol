@@ -27,6 +27,7 @@ interface Props {
 const { rows, label = "The standards map" } = Astro.props;
 const COLS = ["Standard", "Its job, and what it answers", "Status, and who stands behind it", "Who uses it"];
 const name = (r: Row) => (r.href ? `<a href="${r.href}">${r.name}</a>` : r.name);
+import "../../styles/resource-table-cards.css";
 ---
 
 <div class="smt">
@@ -99,6 +100,10 @@ tbody th {
 td:nth-child(2) {
 	width: 28%;
 }
+.nm {
+	color: var(--lp-heading);
+	font-weight: 600;
+}
 tr.fora th,
 details.fora .nm {
 	color: var(--lp-fora);
@@ -119,70 +124,7 @@ tr.fora th :global(a) {
 	color: var(--lp-heading);
 }
 
-.cards {
-	display: none;
-	border-top: 1px solid var(--lp-heading);
-}
-details {
-	border-bottom: 1px solid var(--lp-rule);
-}
-summary {
-	display: grid;
-	gap: 0.25rem;
-	padding: 0.875rem 1.75rem 0.875rem 0;
-	cursor: pointer;
-	list-style: none;
-	position: relative;
-	color: var(--lp-text);
-	line-height: 1.5;
-}
-summary::-webkit-details-marker {
-	display: none;
-}
-summary::after {
-	content: "+";
-	position: absolute;
-	right: 0.25rem;
-	top: 0.8rem;
-	font-family: var(--mono);
-	color: var(--lp-label);
-}
-details[open] summary::after {
-	content: "−";
-}
-.nm {
-	color: var(--lp-heading);
-	font-weight: 600;
-}
 .job {
 	font-size: 0.9375rem;
-}
-dl {
-	display: grid;
-	gap: 0.75rem;
-	padding: 0 0 1rem;
-}
-dt {
-	font-family: var(--mono);
-	font-size: 0.6875rem;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	color: var(--lp-label);
-	margin-bottom: 0.25rem;
-}
-dd {
-	color: var(--lp-text);
-	font-size: 0.9375rem;
-	line-height: 1.55;
-	overflow-wrap: anywhere;
-}
-
-@container (max-width: 640px) {
-	table {
-		display: none;
-	}
-	.cards {
-		display: block;
-	}
 }
 </style>

@@ -112,6 +112,331 @@ re-export them, are `"1.1"`. Both numbers move because profile 1.1 adds manifest
 receiver still accepts a `"1.0"` message: `ver` is advisory, and a minor revision is never
 rejected. The committed corpora that stamp `ver` are regenerated.
 
+**The Go SDK offers no way to relax a check, and holds limits no option can raise (SDK API
+breaking changes and behavior; no wire change).** The Go SDK drops what let a caller, or a
+test that shipped as a public symbol, turn a check off: the pre-signing hook and raw mode, the
+offer-verification mode and `RejectedOffer.Unsafe`, the validation switch (every client and
+every handler validates its messages), the verify gate (replaced by
+`connectserver.WithRequestKeyResolver`), the optional replay store (each handler constructor
+panics without one, and the store keeps a nonce until its signature expires), raw Connect
+options, the writers of the verified-signature context, the caller-supplied directory fetch of
+the offer-key cache, `RequireRevocation`, the poller hooks, `sdk/go/helperstest` and the
+deprecated scheme and port options. A verifier accepts a signature of at most 24 hours, at
+most the Exchange's published hop budget or 8, and created at most 300 seconds ahead,
+whatever its options say. A directory whose anchored `revocation_url` cannot be read fails
+closed with `revocation_unevaluated`. Every document read and every leg that signs is https
+alone, on a client the caller supplies as on one the SDK builds, and a base transport can no
+longer turn TLS verification off. `WithOfferKey` takes the Exchange it belongs to. The Go
+SDK's [changelog](https://github.com/FORA-Protocol/protocol/blob/main/sdk/go/CHANGELOG.md)
+lists each break and what to do instead; the Python and TypeScript SDKs follow, with the same
+reason tokens (`pop_lifetime`, `hop_budget`, `revocation_unevaluated`) and corpus rows.
+`port_refused` and `unsigned_offer` leave the vocabulary, and `pop_future_created`, which the
+three SDKs already reported, joins it, with corpus rows that pin the 300-second edge of a request
+signature's and a delivery proof's created time. The TypeScript SDK keeps its built-in
+Fastly Compute support for Ed25519 verification through a bundled verifier it selects itself,
+in place of a verify function the caller passes.
+
+**Every conformance corpus states its outcome, and the SDKs report the reason token of each refusal the
+corpora record (SDK API additions and breaks; no wire change).** The remaining case lists
+record `accepted` or `refused:<token>` in one `outcome` column in place of their own flags and
+verdict columns, and each SDK reports the token through its public API. Go wraps the sentinel
+errors of strict decoding (`helpers.ErrStrictViolation`), of the directory-response and
+Content-Digest checks (`helpers.ErrDirectoryResponseUnsigned`, `helpers.ErrDigestMismatch`),
+of the signing window (`helpers.ErrSignatureLifetime`) and of the document readers
+(`resolvers.ErrDocumentNotFound`, `ErrRedirectRefused`, `ErrMediaTypeRefused`,
+`ErrDigestMismatch`, `ErrEndpointRefused`) in a `RefusalError`, and wraps the refusals of
+`HostOf`, `IsBareHost` and `HostAnchored` (`invalid_host`), of `CheckAudience` (`invalid_identity`), of
+`CheckWellKnownManifestVersion` (`unsupported_manifest_version`), of `VerifyOffer`
+(`offer_signature_invalid`, `bad_signature_hex`), of `CheckOfferTermsUnpriced` and
+`CheckMeteredEstimate`, of `ValidateLicenseTerm` (`rule_violation`, also
+`EntryVerdict.Reason`) and of `Validate` (`validation_failed`); `errors.Is` still matches every
+sentinel. Python and TypeScript raise the same tokens: `manifest_version_refusal` and
+`manifestVersionRefusal` return a `RefusalError` in place of a message, `RejectedOffer` carries a
+`token`, the license-term verdicts carry a `reason`, and `RegistrationSchema.check`,
+`check_cross_field` and `checkCrossField` raise a `RefusalError`. Each SDK's changelog lists
+its breaks.
+
+**Malformed money and an empty idempotency key are refused with a reason token (SDK API
+additions; no wire change).** Go's `ParseMoney`, `FormatMoney` and `CanonicalizeMoney` wrap
+their refusals in a `RefusalError` with the token `malformed_money`, and `ValidateIdempotencyKey`
+wraps `ErrEmptyIdempotencyKey` in one with the token `empty_idempotency_key`, so `errors.Is` still
+matches. Python's `parse_money`, `format_money`, `canonicalize_money` and
+`validate_idempotency_key` raise, and TypeScript's `parseMoney`, `formatMoney`, `canonicalizeMoney`
+and `validateIdempotencyKey` throw, a `RefusalError` with the same token; in Python it is also a
+`ValueError`.
+
+**An acceptance that names an empty requester is refused with a reason token (SDK API
+additions; no wire change).** Go's `CanonicalAcceptanceBytes`, `SignOfferAcceptance`,
+`VerifyOfferAcceptance`, `RequestAcceptancePayload`, `CanonicalRequestAcceptanceBytes`,
+`SignRequestAcceptance` and `VerifyRequestAcceptance` wrap `ErrAcceptanceRequesterEmpty` in a
+`RefusalError` with the token `unnamed_requester`, so `errors.Is` still matches and
+`RefusalReason` reads the token. Python's and TypeScript's canonical-bytes and signing functions
+refuse with a `RefusalError` carrying the same token; in Python it is also a `ValueError`. The
+conformance corpora record the outcome of every acceptance row.
+
+**The three SDKs' directory response signers take the signature window as one value (SDK API
+change; no wire change).** Go's `SignDirectoryResponse`, Python's `sign_directory_response` and
+TypeScript's `signDirectoryResponse` take a `DirectoryResponseWindow` of `created` and `expires`
+in place of the two arguments. The headers they sign are the same.
+
+**Python and TypeScript SDK functions with long argument lists take option objects (SDK API
+breaking changes; no wire change).** Python's `sign_request`, `append_signature`,
+`verify_request`, `verify_request_server`, `verify_multisig_request_server`,
+`sign_agent_binding`, `SigningTransport`, `WBAKeyResolver` and `CallError`, and TypeScript's
+`verifyDirectoryResponse` and `verifyParsedSignature`, group their arguments. The Python
+SDK also renames `OutboundRequest` to `HttpRequest` and
+`RULE_RESTRICTION_TOKEN_REGISTERED` to `RULE_RESTRICTION_TOKENS_REGISTERED`. Each SDK's
+changelog lists its breaks: [Python](https://github.com/FORA-Protocol/protocol/blob/main/sdk/python/CHANGELOG.md),
+[TypeScript](https://github.com/FORA-Protocol/protocol/blob/main/sdk/ts/CHANGELOG.md).
+No signature or wire byte changes.
+
+**The Python SDK's annotations match what its code accepts and returns (SDK API
+additions; no wire change).** The blocking clients' `__enter__` returns `Self`, so
+`with Client(...) as client` types `client` as the client, not as its base class, and
+`WBAKeyResolver.resolve` takes `keyid: str | None`, as the `KeyResolver` protocol
+declares: a missing keyid is an unknown key, as an empty one already was. No call that
+worked before changes. The repository now checks the Python code with two type checkers,
+mypy in `--strict` mode and ty, each held to zero findings.
+
+**The purchase verbs' own local refusals name their reason with a token, the same in the three
+SDKs (SDK fix and additions; no wire change).** The purchase verbs, Go's `Client.Execute`,
+`Client.ExecuteBatch` and `BrokerClient.Execute` and `execute` on the Python and TypeScript
+clients and Broker clients, make all their own checks in one place, so each check has one
+implementation: a signer, a requester with an id and a domain, the Broker's check that
+`requester.domain` names the directory the client signs as, and the offers (the list is not empty,
+each item carries an offer, the verb's own rule: one Exchange for a direct purchase, an Exchange
+named by every offer for one relayed through a Broker). Which
+check runs first is not part of the contract: a purchase with several faults may be refused for
+any of them unless one check needs another's result, and the SDKs may differ there. The Broker's check reads the Signature-Agent with the
+reader its signer uses, so a value the signer would refuse, such as `http://agent.test`, is refused
+before sending as `signature_agent_not_origin` (in Go, an https origin followed by another path is
+`signature_agent_not_key_directory`); before, it passed the check and the signer refused it with no
+token. A value whose host is not a bare domain, which no `requester.domain` can name, gets
+`signature_agent_not_origin` too. A direct purchase has no such check: the signer refuses an unusable Signature-Agent when the
+request is signed, as for every signed call, without a `RefusalError` (in TypeScript the cause is the
+signer's `WebBotAuthError`, whose `reason` names the token). Schema validation of the built request, which every client
+of the three SDKs runs, refuses with no
+token either. An item that carries
+no offer, such as Go's zero `core.VerifiedOffer{}`, is refused as malformed with "item N carries no offer". The verbs gave
+the reason of a symptom for it (an unsigned offer, an item issued by `""`, an item that names no
+exchange), and the TypeScript verbs threw a plain `TypeError`. Each refusal the verbs make themselves now
+carries, as its error's cause (in Python, also its `__cause__`), a `RefusalError` whose `reason` is a token from the conformance
+vocabulary: Go's `helpers.RefusalError` (added for the signed-URL refusals), and, new here, `fora_sdk.RefusalError`
+in Python and `RefusalError` from `@fora-protocol/sdk/refusal` in TypeScript. The new corpus `purchase-refusal-vectors.json`
+records refusals of the three verbs whose token the three SDKs share, one fault per row except
+`purchase-refusal#broker_execute_signature_agent_host_not_bare`, which pins a dependency (a Signature-Agent
+host that is not a bare domain is refused whatever `requester.domain` says), and the Python
+and TypeScript clients replay it.
+`VerifiedOffer` now holds its own deep copy of the offer it was minted from in the three SDKs:
+the verifier copies the offer first and checks the copy it keeps, and reading the offer (Go's
+`Offer()`, Python's and TypeScript's `offer`) returns a copy of that. Before, changing the offer an
+application passed to `Sort` or `Unsafe`, or the one it read back, changed what `Execute` sent
+and the acceptance it signed. In Python, `dataclasses.replace` and a reused construction token no
+longer build a `VerifiedOffer`; in TypeScript, one is a frozen instance of a class the core
+does not export, `isVerifiedOffer` accepts only a value that carries that class's private offer
+field, and the purchase verbs refuse any copy of one (a spread, `structuredClone`, or a clone that
+keeps its prototype) as `no_offer`. A TypeScript `VerifiedOffer`'s `offer` is now a getter on that
+class, not an own property, so `JSON.stringify` of one gives `{}` and a spread or `Object.keys` does
+not list it. Go's `VerifiedOffer` comment now states
+what the type guarantees, and the comments that called it unforgeable refer to it: a composite
+literal that sets the offer does not compile, while the zero value, which carries no offer, is
+refused by the purchase verbs before sending.
+
+**The SDKs read no environment variable: the SSRF guard is always on and https is the only
+scheme (SDK API additions, removals and behaviour changes; no wire change).** All three SDKs used to read
+`SKIP_SSRF`, which dropped the dial-time address guard for the whole process, and
+`ALLOW_INSECURE`, which let the guarded fetches and the offer-derived and delivery legs dial
+plaintext http. Neither is read any more, and a structural test in each SDK, which parses
+its library code with the language's own parser, fails if that code names one of the
+language's environment readers again. Every guarded fetch refuses a reserved or non-public address and accepts https only.
+Every leg also takes the caller's own client or transport and dials through it as given: the
+guard and the trust parameter apply only to the clients the SDK builds, and a client the
+caller supplies is the caller's responsibility, SSRF protection included. On the
+offer-derived RPC legs and the delivery fetch those are Go's `connect.WithPeerTransport` and
+`resolvers.ContentFetchOptions.Transport`, Python's `http=`, and TypeScript's `guardedSend`
+and `ClientOptions.contentDispatcher`. Go's `WithGuardedBaseTransport` and
+`ContentFetchOptions.BaseTransport` differ: they carry a base transport under the guard, and
+a supplied transport wins when both are set. The protocol's checks run above any supplied
+client or transport, because they are not SSRF protection: every leg that signs, the home
+Exchange, the Broker, a catalog and the operator plane included, and the delivery fetch
+refuse a URL that is not https, so a signature or a proof of possession never travels over
+plaintext, and every document read requires https on each hop and caps the redirects.
+
+Removed, in all three SDKs:
+
+- The `SKIP_SSRF` and `ALLOW_INSECURE` environment variables. A process that sets them gets the
+  guarded posture regardless. A sandbox serves its peers over TLS and injects a client that
+  trusts them.
+- The Python README example no longer reads `FORA_WELLKNOWN_SCHEME`.
+
+Changed:
+
+- TypeScript: the WBA key resolver's default fetch accepted plaintext http; it is now
+  https-only, like Go and Python.
+- TypeScript: a call of `createGuardedFetch()`, or of a resolver's default transport, that
+  does not ask for `redirect: "manual"` follows redirects with the policy of the document reads.
+  It follows a 301, 302, 303, 307 or 308, the statuses Go's and Python's guarded clients
+  follow, and answers any other 3xx, a 300 included, and a redirect with no `Location`, as
+  they do. It refuses, before dialling it, the redirect past the fifth, as Go and Python do,
+  and one whose `Location` does not parse, carries credentials, leaves http(s), or steps
+  from https to plaintext http. A `Location` that does not parse is refused with
+  `malformed_url`, the redirect past the fifth and credentials with `redirect_refused`, and
+  a scheme with `scheme_refused`. Before, undici's redirect handler followed a 300, a step
+  down to http and a `Location` with credentials, answered the one past the fifth with its
+  3xx, and threw a `TypeError` for a `Location` that does not parse.
+- Go and Python: the guarded clients and the well-known key resolver's default client
+  refuse a followed redirect whose `Location` carries credentials, with `redirect_refused`,
+  as TypeScript does, and Go's `SSRFCheckRedirect` refuses it too. Before, both followed
+  it, and Go sent the credentials as the hop's Basic authorization.
+- Go and Python: the well-known key resolver's default client, and Go's
+  `SSRFCheckRedirect`, refuse a followed redirect that steps down from https to plaintext
+  http, with `scheme_refused`, as TypeScript does. Python's also refuses a request or a
+  followed redirect whose scheme is not http or https, `ws` and `wss` included. Before, both
+  followed a step down, and Python dialled `ws` and `wss` as http.
+- Python: those clients answer a 3xx whose `Location` is empty, as Go and TypeScript do.
+  Before, httpx followed it to the same URL until the redirect cap.
+- Python: the guarded transports (`ssrf_guard`, `async_ssrf_guard`, and so
+  `guarded_client` and `guarded_async_client`) take the address classifier when they are
+  built. Before, they looked `blocked_address` up in its module at every dial, so
+  rebinding that module attribute turned the guard off for clients already built.
+- Python: `guarded_client` and `guarded_async_client` refuse, with a `TypeError`, every
+  keyword argument but those that shape a request: `auth`, `params`, `headers`, `cookies`,
+  `timeout`, `follow_redirects`, `event_hooks`, `base_url` and `default_encoding`. Before,
+  `proxy=` (or httpx 0.27's `proxies=`) and `mounts=` gave a client that sent requests
+  through a transport httpx built itself, around the address pin and the https-only check,
+  and `max_redirects=` raised the redirect cap. A deployment that needs a proxy passes its
+  own client as `http=`.
+
+Added:
+
+- The reader of a refusal's reason token in Python and TypeScript, beside Go's
+  `helpers.RefusalReason`: Python's `fora_sdk.refusal_reason`, which reads the token of the
+  first `RefusalError` in an exception's `__cause__` chain, and TypeScript's
+  `refusalReason`, which reads it from an error's `cause` chain (`./refusal`). The client errors' `ReasonOf()`,
+  `reason_of()` and `reasonOf()` methods answer as before, the peer's token or the failure
+  class, so a refusal the SDK made itself reads as its class there and as its token
+  through the new function. The guarded clients' address check reports
+  `address_refused`, one token for a host that does not resolve, an empty answer and a
+  reserved address alike, as its message is one. That message is
+  `refusing to dial "<host>" (SSRF guard)` in the three SDKs, after Go's package prefix,
+  with the host quoted alike; before, Python quoted it with single quotes, and
+  TypeScript's read `SSRF guard: refusing to dial <host>`. Their scheme check, for a
+  request and for every redirect hop, reports `scheme_refused`. A URL
+  that does not form a request reports `malformed_url`: a document read's URL in all three
+  SDKs, a redirect's `Location` on the clients the SDKs build that follow redirects, and in
+  TypeScript also a guarded fetch's request URL. The redirect past the fifth, and a followed
+  one whose `Location` carries credentials, report `redirect_refused` on those clients, and
+  in Go's `SSRFCheckRedirect`. In Python those refusals stay httpx's own errors
+  (`RemoteProtocolError`, `TooManyRedirects`, and `RequestError` for credentials), with the
+  refusal as their cause; the scheme refusal of a request or a redirect is an `SsrfError`
+  that is also a `RefusalError`, `scheme_refused`, on every client.
+  In TypeScript the guard's address and scheme refusals are `SsrfBlockedError`s, and every
+  refusal is the `RefusalError` in the thrown error's `cause` chain; in Python the address
+  and scheme refusals are `SsrfError`s that are also `RefusalError`s. A URL that does not
+  form a request is a plain `RefusalError` in all three SDKs, and a face that reports one
+  through its own error carries it as that error's cause.
+- Go: `resolvers.NewGuardedClient`, the guarded client; and `connect.WithPeerTransport` and
+  `resolvers.ContentFetchOptions.Transport`, the caller's own transport for the
+  offer-derived RPC legs and the delivery fetch.
+- TypeScript: `createGuardedFetch`, the guarded fetch factory (`./resolvers`), with the
+  overload `createGuardedFetch(trust)`; and `ClientOptions.contentDispatcher` (`./client`),
+  the caller's own dispatcher for the delivery fetch.
+
+Also removed; each SDK's changelog lists what to use instead:
+
+- Go: `resolvers.NewGuardedClientFromEnv`; use `resolvers.NewGuardedClient`.
+- TypeScript: `guardedFetchFromEnv`; use `createGuardedFetch`.
+- The scheme options of the document readers and well-known faces: Go's
+  `resolvers.ReadOptions.Scheme` and `resolvers.WellKnownOptions.Scheme`; Python's
+  `scheme=` on `read_manifest`, `read_wba_directory`, `WellKnownEndpointResolver` and
+  `WellKnownRequirementsReader`; TypeScript's `scheme` on `readManifest`,
+  `readWBADirectory`, `createWellKnownEndpointResolver` and
+  `createWellKnownRequirementsReader`. A URL a reader builds from a host is always https.
+- The offer-directory fetch, with its scheme and port arguments: Go's
+  `resolvers.NewWBADirectoryFetcher`, `resolvers.OfferDirectoryFetcher` and
+  `resolvers.WBADirectoryFetcherOptions`, Python's `create_wba_offer_directory_fetch`, and
+  TypeScript's `createWBAOfferDirectoryFetch`. The offer-key cache reads each exchange's
+  directory itself.
+
+The pure URL builders `WBADirectoryURL`, `wba_directory_url` and `wbaDirectoryURL` are
+unchanged.
+
+**Each SDK takes one trust parameter, and no SDK takes a proxy from the environment
+(SDK API additions; no wire change).** Go's `RootCAs` fields and `connect.WithRootCAs`,
+Python's `verify=` and TypeScript's `ca` replace the default certificate store (the
+runtime's in Go and TypeScript, certifi in Python) on every leg the SDK builds itself;
+without them Go and TypeScript use that default store, as before, and Python uses certifi.
+No transport the SDKs build takes a proxy from the environment, and the Python SDK no
+longer lets `SSL_CERT_FILE` or `SSL_CERT_DIR` replace the roots of any client it builds,
+its unguarded well-known key resolver included: a deployment with a private CA passes it
+through the trust parameter. A trust value that names no certificate is never read as the
+default store: Go and TypeScript refuse an empty pool or list, and a Python context with no
+roots refuses every peer at the handshake.
+
+In Go, `RootCAs *x509.CertPool` is added on `resolvers.ReadOptions`,
+`resolvers.WellKnownOptions`, `resolvers.WBAKeyResolverOptions`,
+`resolvers.CachedOfferKeyResolverConfig` and `resolvers.ContentFetchOptions`, with
+`connect.WithRootCAs`. The connect clients apply it to their home leg (when
+`WithHTTPClient` supplies no transport), and the exchange client also to its offer-derived
+leg, delivery fetch, and default endpoint resolver and registration-requirements reader. An
+injected client keeps its own trust. An empty pool fails every request on its leg with an
+error that names the empty pool, before any dial, because the constructors return no
+error. `resolvers.NewGuardedClientWithRootCAs(pool)` is the guarded client of
+`NewGuardedClient`, with `pool` as its only roots, and
+`resolvers.NewGuardedTransportWithRootCAs(base, pool)` is `NewGuardedTransport(base)` with
+`pool` as its only roots: one transport that composes the dial guard, the https-only scheme
+check and the pool. It has no Python or TypeScript counterpart. Those SDKs keep the dial
+guard (`ssrf_guard`, `ssrfGuard`, the counterparts of `SSRFGuard`) separate and add the
+scheme check in their guarded client. The fallbacks that were
+`http.DefaultTransport` or `http.DefaultClient` (the signing transport's nil base, the
+clients' home leg, `WellKnownKeyResolver`'s default client, and `NewGuardedTransport`'s nil
+base) are now the SDK's own transport: `Proxy` is nil, and the dial,
+connection-pool and timeout values are the ones net/http gives `http.DefaultTransport`,
+written out in the SDK instead of read from that global, `ForceAttemptHTTP2` included, so a
+guarded leg with no base of the caller's now offers HTTP/2 to a server that supports it, where it
+spoke HTTP/1.1 before. The one exception is the signing transport's nil base: it is one transport
+shared by every such caller, so they share a connection pool, and it is built in `core`
+without a dialer, so it has no dial timeout of its own beyond the caller's context. A change another package makes to
+`http.DefaultTransport` (an `InsecureSkipVerify`, a root set, a proxy) no longer reaches any
+leg the SDK builds. The SDK's guarded default clients and `NewGuardedTransport(nil)` start
+from the same transport. A `Proxy` set on `ContentFetchOptions.BaseTransport`, on
+`connect.WithGuardedBaseTransport`'s base or on a base passed to `NewGuardedTransport` is no
+longer honoured. `WellKnownKeyResolver`'s default client
+follows at most five redirects and gives up after ten seconds, the bounds the SDK's other
+default clients apply; it followed ten redirects and had no timeout.
+
+In Python, `verify=`, an `ssl.SSLContext` whose roots replace certifi's, is added on every
+client the SDK builds: `guarded_client`, `guarded_async_client`, `ssrf_guard`,
+`async_ssrf_guard`, `read_manifest`, `read_wba_directory`, `read_revocation_list`,
+`read_license_document`, `WellKnownKeyResolver`, `WellKnownEndpointResolver`,
+`WellKnownRequirementsReader`, `CachedOfferKeyResolver`, and the `Client`,
+`BrokerClient`, `CatalogClient` and `AdminClient` of `fora_sdk.client` and `fora_sdk.sync`,
+which apply it to their home leg, their guarded leg and their default
+registration-requirements reader. `WBAKeyResolverOptions` takes `http=guarded_client(verify=...)`.
+`verify=` replaces the roots and never turns verification off: a value that is not an
+`ssl.SSLContext`, `False` included, raises `TypeError`, and a context that is not
+`CERT_REQUIRED` with `check_hostname` on raises `ValueError`. A `capath` context works as
+given. Before, every guarded transport took its roots from `SSL_CERT_FILE` or
+`SSL_CERT_DIR` when one was set, and the well-known key resolver's default client took its
+roots from them too and also used the proxy variables. A deployment that set
+`SSL_CERT_FILE` passes `verify=` instead.
+
+In TypeScript, the Node transports gain `TrustOptions` and `TrustRoots` (`./resolvers`), the
+overloads `createGuardedFetch(trust)` and `ssrfGuard(trust)`, a `ca` member on the options
+of `readManifest`, `readWBADirectory`, `readRevocationList`, `readLicenseDocument`,
+`createWBAKeyResolver`, `createWellKnownKeyResolver`, `createWellKnownEndpointResolver`,
+`createWellKnownRequirementsReader` and `createCachedOfferKeyResolver`, and
+`ClientOptions.ca` (`./client`), which the client applies to its home send, its guarded
+send, its default registration-requirements reader and its delivery fetch. A `ca` that names
+no certificate (an empty string or list, or a string with no PEM certificate block) raises a
+`TypeError` when the transport or the client is built. `createWellKnownKeyResolver`'s
+default transport dials an undici `Agent` instead of Node's global `fetch`, which a Node
+release that supports `NODE_USE_ENV_PROXY` routes through `HTTP_PROXY` when that is set.
+Each of its requests now also gives up after ten seconds, the per-request timeout of the
+guarded transports; before, the 30-second deadline of the whole document read was its only
+time bound, so a JWKS endpoint that answers in 10 to 30 seconds now fails with
+`DirectoryUnavailable`.
+
 **Every SDK refuses a signed URL at its `exp`, and checks expiry last (SDK behaviour change; no wire
 change).** The Go verifier accepted a signed URL at exactly its `exp`; it now refuses it as
 `expired`, as the Python and TypeScript verifiers did. Expiry is now checked last in all three, so
@@ -183,11 +508,11 @@ The authentication page states the WG-01 profile, its departures, and the limita
 Cloudflare's hosted bot verification.
 
 **The TypeScript SDK exports the types its public signatures name (SDK API additions; no
-wire change).** Twelve hand-written types that public signatures name, directly or through
+wire change).** Eleven hand-written types that public signatures name, directly or through
 another type, and that no entry point exported, are exported now, each from at least one
 entry point of `@fora-protocol/sdk`: `ParsedSignature` from `./core/verify-request` and
 `./core/verify-multisig-request`; `Checked`, `ComponentParam`, `CoveredComponent` and
-`Refusal` from `./core/verify-request`; `VerifyDirectoryResponseOptions` from `./identity`;
+`Refusal` from `./core/verify-request`;
 `CallErrorInit` and `Request` from `./client`; `FetchBodyReader` from `./resolvers` and
 `./resolvers/edge`; `AnyZod` and `ZodDef` from `./core/wire-canon`; and `Obj` from
 `./licenseterm`.
@@ -215,7 +540,7 @@ simulated minute, a hundred requests in one second, a clock that steps back, a T
 exactly five minutes (`MaxSignatureLifetime`, `MAX_SIGNATURE_LIFETIME`), which signs, and a
 TTL of 301 seconds or 0, which is refused. A default row is signed by a transport built with
 no window option. For that, the Go signing transport gains `core.WithClock`, the clock its
-default window reads in place of `time.Now`, as Python's `SigningTransport` takes `now`; an
+default window reads in place of `time.Now`, as Python's `SigningTransportOptions` takes `now`; an
 application with its own clock passes `WithClock(clk.Now)`, and a window given with
 `WithWindow` keeps its own clock. TypeScript's default window reads `Date.now`, which its
 replay moves with fake timers. `sdk/go/core/testdata` is a new corpus home. The corpus
@@ -233,14 +558,15 @@ the application passed none, so they dialled a host that resolves to a loopback,
 link-local address, and followed a redirect into one. That host is an `Offer.exchange` domain,
 which another party chose, and Go's `NewWellKnownEndpointResolver` already defaults to the
 guarded client for that reason. Both ports now do the same: TypeScript defaults to
-`guardedFetchFromEnv()` and Python to `guarded_client()`, built once per resolver. A reserved
+`createGuardedFetch()` and Python to `guarded_client()`, built once per resolver. A reserved
 address is refused before any connection is made, on the first request and on every redirect,
 and the manifest is fetched over https only. A deployment whose Exchange sits on a private
-address or serves plaintext http, and that passed no transport, is now refused. It can pass
-its own transport (`fetch` in TypeScript, `http=` in Python), which the resolver uses as given,
-or set `SKIP_SSRF` or `ALLOW_INSECURE`, which the guarded transport reads.
-`WellKnownKeyResolver` keeps its plain default, because its JWKS URL is fixed and chosen by the
-operator.
+address, and that passed no transport, is now refused. It can pass its own transport (`fetch`
+in TypeScript, `http=` in Python), which the resolver dials as given; the manifest is still
+read over https on every hop, so an Exchange that serves plaintext http is refused whatever
+transport reads it. `WellKnownKeyResolver`'s default dials its configured origin with no
+address guard, because the operator chose that URL, and a redirect to another host or port
+through the guard, over https alone.
 
 **The protocol and manifest versions are written once in the proto and generated for every
 language (additive; no wire change).** `fora.proto` now carries the FORA protocol version and

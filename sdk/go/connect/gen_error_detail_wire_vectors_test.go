@@ -43,6 +43,11 @@ import (
 
 const errorDetailWireVectorsPath = "testdata/error-detail-wire-vectors.json"
 
+// retiredRestrictionDenial is DenialReason wire number 5,
+// RESTRICTION_NOT_SATISFIED, which the contract retired: never sent, and still part
+// of the wire format, so a decoder must read it. The corpus names it by number.
+const retiredRestrictionDenial = forav1.DenialReason(5)
+
 // wireField is one field of a message in the decoder table.
 type wireField struct {
 	Name   string `json:"name"`
@@ -65,6 +70,8 @@ type wireVector struct {
 	Value string `json:"value"`
 	// Detail is the canonical proto-JSON under the proto field names.
 	Detail any `json:"detail"`
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 // TestGenerateErrorDetailWireVectors emits the ErrorDetail binary-decoding corpus.
@@ -87,15 +94,7 @@ func TestGenerateErrorDetailWireVectors(t *testing.T) {
 // and requires the committed proto-JSON, so the corpus Go emits is one Go also reads.
 func TestErrorDetailWireCorpusReplay(t *testing.T) {
 	for _, v := range buildErrorDetailWireVectors(t) {
-		raw, err := base64.RawStdEncoding.DecodeString(v.Value)
-		if err != nil {
-			t.Fatalf("%s: value is not unpadded base64: %v", v.Name, err)
-		}
-		var detail forav1.ErrorDetail
-		if err := proto.Unmarshal(raw, &detail); err != nil {
-			t.Fatalf("%s: decode: %v", v.Name, err)
-		}
-		if got := protoJSONOf(&detail); !reflect.DeepEqual(got, v.Detail) {
+		if got := protoJSONOf(decodeWireVector(t, v)); !reflect.DeepEqual(got, v.Detail) {
 			t.Errorf("%s: detail = %v, want %v", v.Name, got, v.Detail)
 		}
 	}
@@ -158,6 +157,8 @@ func buildErrorDetailWireVectors(t *testing.T) []wireVector {
 			t.Fatalf("%s: the corpus value does not decode: %v", name, err)
 		}
 		out = append(out, wireVector{
+			Outcome: vectorio.Accepted,
+
 			Name: name, Value: base64.RawStdEncoding.EncodeToString(raw), Detail: protoJSONOf(&detail),
 		})
 	}
@@ -169,8 +170,11 @@ func buildErrorDetailWireVectors(t *testing.T) []wireVector {
 	// and a conforming decoder accepts both forms.
 	unpacked := deterministic(t, &forav1.ErrorDetail{Domain: exchangeDomain})
 	denial := protowire.AppendTag(nil, 1, protowire.VarintType)
-	denial = protowire.AppendVarint(denial, uint64(forav1.DenialReason_DENIAL_REASON_RESTRICTION_NOT_SATISFIED))
-	for _, k := range []forav1.RestrictionKind{forav1.RestrictionKind_RESTRICTION_KIND_USER_TYPE, forav1.RestrictionKind_RESTRICTION_KIND_OTHER} {
+	denial = protowire.AppendVarint(denial, uint64(retiredRestrictionDenial))
+	kinds := []forav1.RestrictionKind{
+		forav1.RestrictionKind_RESTRICTION_KIND_USER_TYPE, forav1.RestrictionKind_RESTRICTION_KIND_OTHER,
+	}
+	for _, k := range kinds {
 		denial = protowire.AppendTag(denial, 2, protowire.VarintType)
 		denial = protowire.AppendVarint(denial, uint64(k))
 	}
@@ -227,7 +231,7 @@ func everyFieldDetails() []detailCase {
 	offerID, exchange := "offer-7", "exchange.example:8443"
 	denial := base("restriction not satisfied")
 	denial.Reason = &forav1.ErrorDetail_TransactionDenial{TransactionDenial: &forav1.TransactionDenial{
-		Reason: forav1.DenialReason_DENIAL_REASON_RESTRICTION_NOT_SATISFIED,
+		Reason: retiredRestrictionDenial,
 		RestrictionMismatches: []forav1.RestrictionKind{
 			forav1.RestrictionKind_RESTRICTION_KIND_FUNCTION, forav1.RestrictionKind_RESTRICTION_KIND_GEOGRAPHY,
 		},
@@ -296,47 +300,60 @@ func deterministic(t *testing.T, m proto.Message) []byte {
 func requireEveryFieldSet(t *testing.T, vectors []wireVector) {
 	t.Helper()
 	seen := map[protoreflect.FullName]bool{}
-	var mark func(m protoreflect.Message)
-	mark = func(m protoreflect.Message) {
-		m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-			seen[fd.FullName()] = true
-			switch {
-			case fd.IsList() && fd.Kind() == protoreflect.MessageKind:
-				for i := 0; i < v.List().Len(); i++ {
-					mark(v.List().Get(i).Message())
-				}
-			case !fd.IsList() && !fd.IsMap() && fd.Kind() == protoreflect.MessageKind:
-				mark(v.Message())
-			}
-			return true
-		})
-	}
 	for _, v := range vectors {
-		raw, err := base64.RawStdEncoding.DecodeString(v.Value)
-		if err != nil {
-			t.Fatalf("%s: %v", v.Name, err)
-		}
-		var detail forav1.ErrorDetail
-		if err := proto.Unmarshal(raw, &detail); err != nil {
-			t.Fatalf("%s: %v", v.Name, err)
-		}
-		mark(detail.ProtoReflect())
+		markSet(decodeWireVector(t, v).ProtoReflect(), seen)
 	}
-	var check func(md protoreflect.MessageDescriptor, done map[protoreflect.FullName]bool)
-	check = func(md protoreflect.MessageDescriptor, done map[protoreflect.FullName]bool) {
-		if done[md.FullName()] {
-			return
+	requireSeen(t, (&forav1.ErrorDetail{}).ProtoReflect().Descriptor(), seen, map[protoreflect.FullName]bool{})
+}
+
+// decodeWireVector decodes a vector's value with the generated code.
+func decodeWireVector(t *testing.T, v wireVector) *forav1.ErrorDetail {
+	t.Helper()
+	raw, err := base64.RawStdEncoding.DecodeString(v.Value)
+	if err != nil {
+		t.Fatalf("%s: value is not unpadded base64: %v", v.Name, err)
+	}
+	detail := &forav1.ErrorDetail{}
+	if err := proto.Unmarshal(raw, detail); err != nil {
+		t.Fatalf("%s: decode: %v", v.Name, err)
+	}
+	return detail
+}
+
+// markSet records every field m populates, in m and in the messages under it.
+func markSet(m protoreflect.Message, seen map[protoreflect.FullName]bool) {
+	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		seen[fd.FullName()] = true
+		if fd.IsMap() || fd.Kind() != protoreflect.MessageKind {
+			return true
 		}
-		done[md.FullName()] = true
-		for i := 0; i < md.Fields().Len(); i++ {
-			fd := md.Fields().Get(i)
-			if !seen[fd.FullName()] {
-				t.Errorf("no vector sets %s; add one before the JSON decoders can be trusted with it", fd.FullName())
-			}
-			if fd.Kind() == protoreflect.MessageKind && !fd.IsMap() {
-				check(fd.Message(), done)
-			}
+		if !fd.IsList() {
+			markSet(v.Message(), seen)
+			return true
+		}
+		for i := 0; i < v.List().Len(); i++ {
+			markSet(v.List().Get(i).Message(), seen)
+		}
+		return true
+	})
+}
+
+// requireSeen fails for each field of md, and of the messages under it, that seen lacks.
+func requireSeen(
+	t *testing.T, md protoreflect.MessageDescriptor, seen, done map[protoreflect.FullName]bool,
+) {
+	t.Helper()
+	if done[md.FullName()] {
+		return
+	}
+	done[md.FullName()] = true
+	for i := 0; i < md.Fields().Len(); i++ {
+		fd := md.Fields().Get(i)
+		if !seen[fd.FullName()] {
+			t.Errorf("no vector sets %s; add one before the JSON decoders can be trusted with it", fd.FullName())
+		}
+		if fd.Kind() == protoreflect.MessageKind && !fd.IsMap() {
+			requireSeen(t, fd.Message(), seen, done)
 		}
 	}
-	check((&forav1.ErrorDetail{}).ProtoReflect().Descriptor(), map[protoreflect.FullName]bool{})
 }

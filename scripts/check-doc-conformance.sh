@@ -215,7 +215,7 @@ done
 # standardize on (the "Buyer's balance" class).
 #
 # This bans the PROSE word only. The boundary `(^|[^A-Za-z0-9._/-])…([^…]|$)`
-# (ERE, so it also works under BSD grep in ci-local) deliberately does NOT match
+# (ERE, so it also works under BSD grep on macOS) deliberately does NOT match
 # identifiers/URLs/tokens where the word is glued to `. _ / -`: the live CoMP
 # field `comp.seller`, code like `buyer_lid` / `QueryByBuyer`, `buyer.example.com`,
 # the `fora-ai-buyer` user-agent, or the ordinary word "re·seller". Those are

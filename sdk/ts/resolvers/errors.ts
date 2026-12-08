@@ -8,6 +8,8 @@
 // catchable class of that same verdict for consumers and composite stacks that
 // need the error-shaped face Go and Python expose.
 
+import { RefusalError } from "../src/refusal.ts";
+
 /** Base of every resolver verdict. */
 export class ResolverError extends Error {}
 
@@ -44,6 +46,8 @@ export class DirectoryUnavailable extends ResolverError {
  * way, so whether the absence is final is the caller's decision. Peer of Go
  * `ErrDocumentNotFound` / Python `DocumentNotFoundError`. */
 export class DocumentNotFound extends DirectoryUnavailable {
+	/** The shared reason token (sdk/parity/reasons.json) this error reports. */
+	readonly reasonToken = "document_not_found";
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);
 		this.name = "DocumentNotFound";
@@ -51,15 +55,18 @@ export class DocumentNotFound extends DirectoryUnavailable {
 }
 
 /** A key directory answered with a redirect: any 3xx status, or a response the
- * transport marks `redirected`. A directory answers 200 itself, because its address
- * is the origin its signer committed to and a redirect would hand key lookup to
- * another one. A VERDICT on what the party serves, like MediaTypeRefused, and it
- * extends DirectoryUnavailable because the directory still could not be read; the
- * message names the read, never the Location. Only a key directory read refuses a
- * redirect outright: a manifest or revocation list read follows up to five, and a hop
- * it will not follow is a plain DirectoryUnavailable. Peer of Go `ErrRedirectRefused`
- * / Python `RedirectRefusedError`. */
+ * transport marks `redirected`, except a redirect whose Location does not parse, which
+ * fails as a DirectoryUnavailable caused by the malformed_url refusal. A directory
+ * answers 200 itself, because its address is the origin its signer committed to and a
+ * redirect would hand key lookup to another one. A VERDICT on what the party serves,
+ * like MediaTypeRefused, and it extends DirectoryUnavailable because the directory still
+ * could not be read; the message names the read, never the Location. Only a key
+ * directory read refuses a redirect outright: a manifest or revocation list read follows
+ * up to five, and a hop it will not follow is a plain DirectoryUnavailable. Peer of Go
+ * `ErrRedirectRefused` / Python `RedirectRefusedError`. */
 export class RedirectRefused extends DirectoryUnavailable {
+	/** The shared reason token (sdk/parity/reasons.json) this error reports. */
+	readonly reasonToken = "redirect_refused";
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);
 		this.name = "RedirectRefused";
@@ -82,22 +89,23 @@ export class KeyExpired extends ResolverError {
 	}
 }
 
-/** The key resolved, but its directory declares a revocation_url whose snapshot
- * has never been fetched (unreachable or not host-anchored) — so revocation was
- * NEVER EVALUATED, DISTINCT from KeyRevoked ("evaluated and revoked"). Only
- * thrown when the resolver's `requireRevocation` option is set; the default
- * keeps the prior best-effort behavior (a declared-but-unreachable revocation
- * channel does not block resolution). It lets a caller that treats revocation as
- * mandatory fail closed instead of trusting an unevaluated key. */
+/** The key resolved, but its directory declares a revocation_url on its own host whose
+ * list has never been read (unreachable, or not served as a list), so revocation was NEVER
+ * EVALUATED. DISTINCT from KeyRevoked ("evaluated and revoked"). Every resolver that
+ * reads a directory throws it: no option turns the screening off. A revocation_url on
+ * another host names no channel, since a list named anywhere else revokes nothing, so it
+ * never causes this. Its cause is the RefusalError whose token is revocation_unevaluated. */
 export class RevocationUnevaluated extends ResolverError {
 	constructor(message: string, options?: { cause?: unknown }) {
-		super(message, options);
+		super(message, { cause: new RefusalError("revocation_unevaluated", message), ...options });
 		this.name = "RevocationUnevaluated";
 	}
 }
 
 /** A well-known manifest was fetched and decoded, but advertises no endpoint.
- * DISTINCT from DirectoryUnavailable: the manifest is reachable, simply inert. */
+ * DISTINCT from DirectoryUnavailable: the manifest is reachable, simply inert.
+ * createWellKnownEndpointResolver also throws it, before anything is dialled, for a host
+ * its allow overlay rejects. That is final, so the client reports it as not sent. */
 export class NoEndpoint extends ResolverError {
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);
@@ -114,14 +122,16 @@ export class NoEndpoint extends ResolverError {
  * retryability reads this as final rather than as something to try again in a
  * moment. */
 export class EndpointRefused extends ResolverError {
+	/** The shared reason token (sdk/parity/reasons.json) this error reports. */
+	readonly reasonToken = "endpoint_refused";
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);
 		this.name = "EndpointRefused";
 	}
 }
 
-/** The deployment's allow overlay excluded this Exchange domain, before anything
- * was dialled — the class face of Go `ErrExchangeNotPermitted` / Python
+/** The deployment's allow overlay excluded this Exchange domain before anything was
+ * dialled — the class face of Go `ErrExchangeNotPermitted` / Python
  * `ExchangeNotPermittedError`. It says nothing about whether the Exchange exists
  * or answers, only that this deployment declined to ask, so the remedy is a
  * configuration change rather than a retry. */
@@ -201,6 +211,8 @@ export class ManifestVersionRefused extends ResolverError {
  * report a wrong one as DirectoryUnavailable, carrying this as its cause. Peer of Go
  * `ErrMediaTypeRefused` / Python `MediaTypeRefusedError`. */
 export class MediaTypeRefused extends ResolverError {
+	/** The shared reason token (sdk/parity/reasons.json) this error reports. */
+	readonly reasonToken = "media_type_refused";
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);
 		this.name = "MediaTypeRefused";
@@ -213,6 +225,8 @@ export class MediaTypeRefused extends ResolverError {
  * VERDICT, never retried. Peer of Go `ErrDigestMismatch` / Python
  * `DigestMismatchError`. */
 export class DigestMismatch extends ResolverError {
+	/** The shared reason token (sdk/parity/reasons.json) this error reports. */
+	readonly reasonToken = "digest_mismatch";
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);
 		this.name = "DigestMismatch";

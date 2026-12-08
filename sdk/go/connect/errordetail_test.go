@@ -89,14 +89,8 @@ func TestErrorDetail_clientBranchesOnTypedReason(t *testing.T) {
 	cerr := foraserver.AsConnectError(connectrpc.CodeResourceExhausted, detail)
 
 	ed, _ := foraconnect.ErrorDetailFrom(cerr)
-	var handled bool
-	switch r := helpers.Reason(ed).(type) {
-	case forav1.DenialReason:
-		if r == forav1.DenialReason_DENIAL_REASON_RATE_LIMITED {
-			handled = true
-		}
-	}
-	if !handled {
+	r, isDenial := helpers.Reason(ed).(forav1.DenialReason)
+	if !isDenial || r != forav1.DenialReason_DENIAL_REASON_RATE_LIMITED {
 		t.Error("expected to branch on DenialReason_RATE_LIMITED")
 	}
 }

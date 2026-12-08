@@ -5,73 +5,38 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// requirementsManifest serves a manifest carrying the members the registration
-// reader looks at. A nil digest or schema omits the member entirely, which is how
-// "this Exchange publishes none" looks on the wire. It counts requests, because
-// the reader's central promise is that every read is a fresh fetch.
-func requirementsManifest(role string, digest *string, schema json.RawMessage, hits *int) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if hits != nil {
-			*hits++
-		}
-		doc := map[string]any{
-			"ver":      helpers.WellKnownManifestVersion,
-			"role":     role,
-			"endpoint": vectorio.ExchangeURL,
-		}
+// serveRequirementsManifest makes p answer every path with a manifest carrying the members
+// the registration reader looks at. A nil digest or schema omits the member entirely, which
+// is how "this Exchange publishes none" looks on the wire. The digest is read per request,
+// and the peer counts the requests, because the reader's central promise is that every
+// read is a fresh fetch.
+func serveRequirementsManifest(p *harness.Peer, role string, digest *string, schema json.RawMessage) {
+	p.AnswerFunc(func(harness.Request) harness.Answer {
+		doc := stack.ManifestDoc(vectorio.ExchangeURL, map[string]any{"role": role})
 		if digest != nil {
 			doc["terms_digest"] = *digest
 		}
 		if schema != nil {
 			doc["account_registration"] = map[string]any{"data_schema": schema}
 		}
-		_ = json.NewEncoder(w).Encode(doc)
+		return harness.JSON(doc)
 	})
 }
-
-// loopbackReader builds a reader against a loopback manifest server. The default
-// client is SSRF-guarded and would refuse the address, so the test injects an
-// unguarded one exactly as the endpoint-resolver tests do.
-func loopbackReader(allow func(string) bool) *resolvers.WellKnownRequirementsReader {
-	return resolvers.NewWellKnownRequirementsReader(resolvers.WellKnownOptions{
-		Scheme: "http",
-		HTTP:   http.DefaultClient,
-		Allow:  allow,
-	})
-}
-
-// requirementsServed is what loopbackReader answers for the host of a loopback
-// server running h.
-func requirementsServed(t *testing.T, h http.Handler) (resolvers.RegistrationRequirements, error) {
-	t.Helper()
-	srv := httptest.NewServer(h)
-	t.Cleanup(srv.Close)
-	return loopbackReader(nil).ResolveRegistrationRequirements(context.Background(), srv.Listener.Addr().String())
-}
-
-// writing is a handler that answers every request with body and no Content-Type.
-func writing(body string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(body))
-	})
-}
-
-const acceptedSchema = `{"type":"object","required":["legal_entity"],` +
-	`"properties":{"legal_entity":{"type":"string"}}}`
 
 func TestRequirements_readsDigestAndSchema(t *testing.T) {
 	digest := "sha256:" + repeat64("ab")
-	got, err := requirementsServed(t, requirementsManifest(
-		"ROLE_EXCHANGE", &digest, json.RawMessage(acceptedSchema), nil))
+	srv := harness.NewPeer(t)
+	serveRequirementsManifest(srv, "ROLE_EXCHANGE", &digest, json.RawMessage(acceptedSchema))
+	got, err := requirementsServed(srv)
 	if err != nil {
 		t.Fatalf("resolve requirements: %v", err)
 	}
@@ -95,11 +60,10 @@ func TestRequirements_readsDigestAndSchema(t *testing.T) {
 // not. Two reads must produce two fetches, and the second must see the new value.
 func TestRequirements_everyReadIsAFreshFetch(t *testing.T) {
 	digest := "sha256:" + repeat64("ab")
-	hits := 0
-	srv := httptest.NewServer(requirementsManifest("ROLE_EXCHANGE", &digest, nil, &hits))
-	defer srv.Close()
-	r := loopbackReader(nil)
-	host := srv.Listener.Addr().String()
+	srv := harness.NewPeer(t)
+	serveRequirementsManifest(srv, "ROLE_EXCHANGE", &digest, nil)
+	r := requirementsReader(srv, nil)
+	host := srv.Host
 
 	if _, err := r.ResolveRegistrationRequirements(context.Background(), host); err != nil {
 		t.Fatalf("first read: %v", err)
@@ -109,7 +73,7 @@ func TestRequirements_everyReadIsAFreshFetch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second read: %v", err)
 	}
-	if hits != 2 {
+	if hits := len(srv.Requests()); hits != 2 {
 		t.Fatalf("manifest fetches = %d, want 2; the digest was served from a cache", hits)
 	}
 	if got.TermsDigest == nil || *got.TermsDigest != digest {
@@ -118,7 +82,9 @@ func TestRequirements_everyReadIsAFreshFetch(t *testing.T) {
 }
 
 func TestRequirements_publishingNeitherIsANormalAnswer(t *testing.T) {
-	got, err := requirementsServed(t, requirementsManifest("ROLE_EXCHANGE", nil, nil, nil))
+	srv := harness.NewPeer(t)
+	serveRequirementsManifest(srv, "ROLE_EXCHANGE", nil, nil)
+	got, err := requirementsServed(srv)
 	if err != nil {
 		t.Fatalf("an Exchange publishing neither member is not an error: %v", err)
 	}
@@ -135,7 +101,9 @@ func TestRequirements_publishingNeitherIsANormalAnswer(t *testing.T) {
 func TestRequirements_aRefusedSchemaIsAVerdictNotAnError(t *testing.T) {
 	wrongDialect := json.RawMessage(
 		`{"$schema":"https://json-schema.org/draft/2019-09/schema","type":"object"}`)
-	got, err := requirementsServed(t, requirementsManifest("ROLE_EXCHANGE", nil, wrongDialect, nil))
+	srv := harness.NewPeer(t)
+	serveRequirementsManifest(srv, "ROLE_EXCHANGE", nil, wrongDialect)
+	got, err := requirementsServed(srv)
 	if err != nil {
 		t.Fatalf("a refused schema must not fail the read: %v", err)
 	}
@@ -152,15 +120,14 @@ func TestRequirements_aRefusedSchemaIsAVerdictNotAnError(t *testing.T) {
 }
 
 func TestRequirements_refusesBeforeDialling(t *testing.T) {
-	hits := 0
-	srv := httptest.NewServer(requirementsManifest("ROLE_EXCHANGE", nil, nil, &hits))
-	defer srv.Close()
-	host := srv.Listener.Addr().String()
+	srv := harness.NewPeer(t)
+	serveRequirementsManifest(srv, "ROLE_EXCHANGE", nil, nil)
+	host := srv.Host
 
 	t.Run("a value that is not a bare domain", func(t *testing.T) {
 		// A path smuggled into the domain would choose WHAT is fetched, because the
 		// URL is built by concatenation.
-		_, err := loopbackReader(nil).ResolveRegistrationRequirements(
+		_, err := requirementsReader(srv, nil).ResolveRegistrationRequirements(
 			context.Background(), host+"/evil")
 		if !errors.Is(err, helpers.ErrInvalidHost) {
 			t.Fatalf("err = %v, want ErrInvalidHost", err)
@@ -168,14 +135,14 @@ func TestRequirements_refusesBeforeDialling(t *testing.T) {
 	})
 
 	t.Run("a domain the deployment excludes", func(t *testing.T) {
-		_, err := loopbackReader(func(string) bool { return false }).
+		_, err := requirementsReader(srv, func(string) bool { return false }).
 			ResolveRegistrationRequirements(context.Background(), host)
 		if !errors.Is(err, resolvers.ErrExchangeNotPermitted) {
 			t.Fatalf("err = %v, want ErrExchangeNotPermitted", err)
 		}
 	})
 
-	if hits != 0 {
+	if hits := len(srv.Requests()); hits != 0 {
 		t.Fatalf("manifest fetches = %d, want 0; a refusal reached the network", hits)
 	}
 }
@@ -191,7 +158,9 @@ func TestRequirements_refusesAManifestThatIsNotAnExchange(t *testing.T) {
 			name = "no role at all"
 		}
 		t.Run(name, func(t *testing.T) {
-			_, err := requirementsServed(t, requirementsManifest(role, nil, nil, nil))
+			srv := harness.NewPeer(t)
+			serveRequirementsManifest(srv, role, nil, nil)
+			_, err := requirementsServed(srv)
 			if !errors.Is(err, resolvers.ErrManifestNotExchange) {
 				t.Fatalf("err = %v, want ErrManifestNotExchange", err)
 			}
@@ -223,7 +192,7 @@ func TestRequirements_theToleratedDisappointmentsAreNotVerdicts(t *testing.T) {
 		{"truncated mid-document", `{"role":"ROLE_EXCHANGE","terms_`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := requirementsServed(t, writing(tc.body))
+			_, err := requirementsServed(harness.AnsweringPeer(t, harness.Bytes([]byte(tc.body))))
 			if errors.Is(err, resolvers.ErrManifestUnusable) {
 				t.Fatalf("err = %v carries ErrManifestUnusable; this reader tolerates "+
 					"an off-spec member and retries an undecodable document", err)
@@ -235,10 +204,8 @@ func TestRequirements_theToleratedDisappointmentsAreNotVerdicts(t *testing.T) {
 // proto-JSON lets an enum travel as its number, so a manifest that spells the
 // role that way is the same manifest.
 func TestRequirements_acceptsTheRoleAsANumber(t *testing.T) {
-	if _, err := requirementsServed(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"ver":%q,"role":2,"endpoint":%q}`,
-			helpers.WellKnownManifestVersion, vectorio.ExchangeURL)
-	})); err != nil {
+	body := fmt.Sprintf(`{"ver":%q,"role":2,"endpoint":%q}`, helpers.WellKnownManifestVersion, vectorio.ExchangeURL)
+	if _, err := requirementsServed(harness.AnsweringPeer(t, harness.Bytes([]byte(body)))); err != nil {
 		t.Fatalf("numeric role refused: %v", err)
 	}
 }
@@ -265,7 +232,7 @@ func TestRequirements_refusesADocumentVersionItCannotClassify(t *testing.T) {
 		{"a bare null document", `null`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := requirementsServed(t, writing(tc.body))
+			_, err := requirementsServed(harness.AnsweringPeer(t, harness.Bytes([]byte(tc.body))))
 			if !errors.Is(err, resolvers.ErrManifestUnusable) {
 				t.Fatalf("err = %v, want it to carry ErrManifestUnusable", err)
 			}
@@ -280,13 +247,4 @@ func TestRequirements_refusesADocumentVersionItCannotClassify(t *testing.T) {
 			}
 		})
 	}
-}
-
-// repeat64 builds a 64-character hex body for a sha256 digest from a 2-char unit.
-func repeat64(unit string) string {
-	out := ""
-	for len(out) < 64 {
-		out += unit
-	}
-	return out[:64]
 }

@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import ACCEPTED, GO_TESTDATA, cases, expected_outcome, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, expected_outcome, load_json
 
 from fora_sdk.hashurl import hash_url
 
@@ -25,10 +25,10 @@ def test_hashurl_vector_set_nonempty() -> None:
     assert len(_VECTORS) > 0
 
 
-@pytest.mark.parametrize(("pointer", "vector"), cases("hashurl", _VECTORS))
-def test_hash_url_matches_go_oracle(pointer: str, vector: dict[str, Any]) -> None:
-    digest = hash_url(vector["url"])
+@pytest.mark.corpus("hashurl")
+def test_hash_url_matches_go_oracle(pointer: str, row: dict[str, Any]) -> None:
+    digest = hash_url(row["url"])
     # hash_url digests any string and refuses none: returning is its accepted outcome.
-    assert expected_outcome(pointer, vector["outcome"]) == ACCEPTED
+    assert expected_outcome(pointer, row["outcome"]) == ACCEPTED
     assert len(digest) == 32
-    assert digest.hex() == vector["sha256_hex"]
+    assert digest.hex() == row["sha256_hex"]

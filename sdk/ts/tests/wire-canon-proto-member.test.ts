@@ -11,9 +11,10 @@
 // any property the real offer did not own. That is the opposite of what this module's
 // header promises: an unknown member is kept verbatim so verification fails CLOSED.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { fromWireOffer } from "../core/wire-canon.ts";
 import { signedOffer, strictVerifier } from "./harness/client.ts";
+import { expect, test } from "./harness/test.ts";
 
 /** A signed offer's members as JSON text without the braces, so a test can append one,
  * and the raw public key that verifies it. */
@@ -23,14 +24,14 @@ async function signedMembers(): Promise<[string, Uint8Array<ArrayBuffer>]> {
 }
 
 describe("an appended member cannot ride a signed offer", () => {
-	it("the untouched offer still verifies", async () => {
+	test("the untouched offer still verifies", async () => {
 		const [body, pub] = await signedMembers();
 		const sorted = await strictVerifier(pub).sort([fromWireOffer(JSON.parse(`{${body}}`))]);
 		expect(sorted.verified).toHaveLength(1);
 	});
 
 	for (const key of ["__proto__", "constructor", "future_field"]) {
-		it(`an appended ${key} makes it fail verification`, async () => {
+		test(`an appended ${key} makes it fail verification`, async () => {
 			const [body, pub] = await signedMembers();
 			const wire = JSON.parse(`{${body},"${key}":{"pricing":{"model":"PRICING_MODEL_FREE"}}}`);
 			const sorted = await strictVerifier(pub).sort([fromWireOffer(wire)]);
@@ -39,7 +40,7 @@ describe("an appended member cannot ride a signed offer", () => {
 		});
 	}
 
-	it("and nothing the signature did not cover is readable off the result", async () => {
+	test("and nothing the signature did not cover is readable off the result", async () => {
 		const [body] = await signedMembers();
 		const wire = JSON.parse(`{${body},"__proto__":{"pricing":{"model":"PRICING_MODEL_FREE"},"isPaid":false}}`);
 		const canonical = fromWireOffer(wire) as Record<string, unknown>;

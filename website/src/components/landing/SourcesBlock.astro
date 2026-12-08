@@ -1,0 +1,41 @@
+---
+// The numbered sources at the foot of a resource page, inside the About FORA
+// band: a labelled section that the "#sources" link scrolls to, and the
+// SourceList with its entries numbered across the groups, as cite(N) counts them.
+import SourceList from "./SourceList.astro";
+
+interface Props {
+	groups: {
+		name: string;
+		items: { title: string; publisher: string; href?: string; where?: string; checked?: string }[];
+	}[];
+}
+const { groups } = Astro.props;
+---
+
+<section class="sources" id="sources" aria-labelledby="sources-label">
+	<h2 class="end-label" id="sources-label">Sources</h2>
+	<p class="note">Sources are checked on the date of publication.</p>
+	<SourceList groups={groups} compact numbered />
+</section>
+
+<style>
+.sources {
+	margin-top: 4rem;
+	scroll-margin-top: 5rem;
+}
+.end-label {
+	font-size: 0.875rem;
+	font-weight: 600;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+	color: var(--lp-label);
+	margin: 0 0 0.75rem;
+}
+.note {
+	max-width: 52rem;
+	color: var(--lp-muted);
+	font-size: 0.9375rem;
+	line-height: 1.6;
+}
+</style>

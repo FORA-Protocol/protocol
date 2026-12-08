@@ -18,8 +18,10 @@ extra='ignore' seam in Pydantic v2, so the unknown field raises ValidationError
 instead of being dropped.
 """
 
+from typing import Any
+
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from wire import models
 
 # A key no protocol version defines — stands in for "a field a newer version added".
@@ -40,7 +42,9 @@ DROP_CASES = [
     [(cls, base) for _, cls, base in DROP_CASES],
     ids=[cid for cid, *_ in DROP_CASES],
 )
-def test_unknown_top_level_field_accepted_and_dropped(cls, base):
+def test_unknown_top_level_field_accepted_and_dropped(
+    cls: type[BaseModel], base: dict[str, Any]
+) -> None:
     instance = {**base, UNKNOWN_KEY: "a value from the future"}
 
     # MUST NOT raise: an unknown top-level field is accepted (forward-compat).

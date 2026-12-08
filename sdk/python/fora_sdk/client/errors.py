@@ -12,6 +12,8 @@ bad" and "the address failed a security check". They call for opposite responses
 from __future__ import annotations
 
 import enum
+from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 import httpx
@@ -57,6 +59,20 @@ class CallErrorKind(enum.Enum):
     NOT_SIGNABLE = "not_signable"
 
 
+@dataclass(frozen=True)
+class CallErrorFields:
+    """What a :class:`CallError` says besides its class and its verb. Each field sets the
+    attribute of the same name, which documents it; ``headers`` is kept only for a
+    ``status`` of 400 or above."""
+
+    status: int | None = None
+    reason: str | None = None
+    detail: ErrorDetail | None = None
+    peer_message: str = ""
+    code: str | None = None
+    headers: Mapping[str, str] | None = None
+
+
 class CallError(Exception):
     """The client's typed failure.
 
@@ -70,15 +86,12 @@ class CallError(Exception):
         self,
         kind: CallErrorKind,
         op: str,
+        fields: CallErrorFields | None = None,
         *,
-        status: int | None = None,
-        reason: str | None = None,
-        detail: ErrorDetail | None = None,
-        peer_message: str = "",
         cause: BaseException | str | None = None,
-        code: str | None = None,
-        headers: Mapping[str, str] | None = None,
     ) -> None:
+        fields = fields or CallErrorFields()
+        status, reason, code = fields.status, fields.reason, fields.code
         self.kind = kind
         #: The verb that failed, in the SDK's own words ("discover", "fetch content").
         self.op = op
@@ -87,7 +100,7 @@ class CallError(Exception):
         #: The peer's own refusal token when it sent one (a Connect code, an edge reason).
         self.reason = reason
         #: The typed protocol reason when there is one.
-        self.detail = detail
+        self.detail = fields.detail
         #: The developer message the peer put on its TYPED reason, when it sent one;
         #: ``""`` otherwise.
         #:
@@ -111,7 +124,7 @@ class CallError(Exception):
         #: the edge's refusal token, and its message is this SDK's own sentence with the
         #: token quoted into it. Deriving from the field would put the SDK's words in the
         #: field that claims to hold a remote party's.
-        self.peer_message = peer_message
+        self.peer_message = fields.peer_message
         #: The Connect code of the peer's answer, set only where a Connect answer was
         #: decoded: an error envelope, or a non-JSON error status classified by its code.
         #: ``None`` for a local failure, a refused redirect, and the content leg, whose
@@ -131,13 +144,16 @@ class CallError(Exception):
         #:
         #: The rule is applied here, once: a call site passes the answer's fields and
         #: this constructor keeps them only for an error status.
-        self.headers: Mapping[str, str] = _refusal_headers(status, headers)
+        self.headers: Mapping[str, str] = _refusal_headers(status, fields.headers)
         self.cause = cause
         super().__init__(_render(kind, op, status, reason, cause))
 
     def reason_of(self) -> str:
-        """The most specific machine-readable reason available: the peer's own token when
-        it sent one, otherwise the failure class."""
+        """The peer's own token when it sent one, otherwise the failure class.
+
+        It reads only those two; a refusal the SDK made itself, such as a plaintext
+        address, answers the class here (``not_sent``), and
+        :func:`fora_sdk.refusal_reason` reads that refusal's token from the cause chain."""
         return self.reason or self.kind.value
 
 
@@ -195,26 +211,28 @@ def malformed(op: str, cause: BaseException | str) -> CallError:
 #: Not a rule invented here: it is connect-go's own table (protocol.go, httpToCode), and the
 #: transport-failure corpus is captured from a real client so a future change to it is
 #: reported rather than mirrored by hand.
-_STATUS_CODES = {
-    # A 3xx reached this client only because the send refused to follow it, and every leg
-    # refuses. That is a server that did not answer the call, not one that declined it —
-    # which is what all three failure taxonomies say a redirect is. connect-go maps these
-    # to CodeUnknown, but it never sees one: its transport follows redirects, so the row is
-    # unreachable there rather than decided.
-    301: "unavailable",
-    302: "unavailable",
-    303: "unavailable",
-    307: "unavailable",
-    308: "unavailable",
-    400: "internal",
-    401: "unauthenticated",
-    403: "permission_denied",
-    404: "unimplemented",
-    429: "unavailable",
-    502: "unavailable",
-    503: "unavailable",
-    504: "unavailable",
-}
+_STATUS_CODES = MappingProxyType(
+    {
+        # A 3xx reached this client only because the send refused to follow it, and every leg
+        # refuses. That is a server that did not answer the call, not one that declined it —
+        # which is what all three failure taxonomies say a redirect is. connect-go maps these
+        # to CodeUnknown, but it never sees one: its transport follows redirects, so the row is
+        # unreachable there rather than decided.
+        301: "unavailable",
+        302: "unavailable",
+        303: "unavailable",
+        307: "unavailable",
+        308: "unavailable",
+        400: "internal",
+        401: "unauthenticated",
+        403: "permission_denied",
+        404: "unimplemented",
+        429: "unavailable",
+        502: "unavailable",
+        503: "unavailable",
+        504: "unavailable",
+    }
+)
 
 
 def connect_code_from_status(status: int) -> str:

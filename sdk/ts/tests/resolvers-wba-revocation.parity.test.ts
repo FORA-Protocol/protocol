@@ -5,7 +5,7 @@
 // vector carries two served WBA directories, each with its keys, its own revocation
 // snapshot (as_of + revoked thumbprints) and a prime thumbprint resolved to load that
 // snapshot, and labelled (thumbprint, directory) cases with the expected verdict.
-// This test serves each directory on its own REAL origin (the shared harness),
+// This test serves each directory on its own origin on the peer network,
 // resolves every prime thumbprint in the order the vector lists them, then asserts
 // `revoked(tp, directory)` matches the oracle for EVERY case. Directory B lists no
 // key and its list names directory A's key, so the corpus pins the load-bearing rule:
@@ -14,19 +14,15 @@
 //
 // A directory is served signed by every key it lists, as the profile requires: the Go
 // emitter derives A's key from the fixed seed "present.v1" (zero-padded to 32 bytes),
-// so the harness registers the same seed. B lists no key, so it has nothing to sign.
-import { afterEach, describe, expect, it } from "vitest";
+// so the test takes the same seed from `keys.fromSeed`. B lists no key, so it has nothing to sign.
+import { describe } from "vitest";
 import vector from "../../go/resolvers/testdata/revocation-membership-vectors.json";
-import {
-	anchoredResolver,
-	type Origin,
-	registerSeed,
-	revocationJson,
-	startOrigin,
-	wbaFileJson,
-	wbaJwk,
-} from "./harness/origin.ts";
-import { fixedClock } from "./harness/requests.ts";
+import { createWBAKeyResolver } from "../resolvers/index.ts";
+import { utf8Bytes } from "../src/base64url.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
+import { bytesToHex } from "./harness/keys.ts";
+import { type Origin, REVOCATION_PATH, revocations, wbaDirectory, wbaJwk } from "./harness/origin.ts";
+import { expect, test } from "./harness/test.ts";
 
 interface RevMembershipDirectory {
 	directory: string;
@@ -41,59 +37,59 @@ interface RevMembershipCase {
 	directory: string;
 	form: "origin" | "bare";
 	expected_revoked: boolean;
+	outcome: string;
 }
 interface RevMembershipVector {
 	as_of: string;
-	directories: RevMembershipDirectory[];
+	setup: { directories: RevMembershipDirectory[] };
 	cases: RevMembershipCase[];
 }
 
 const vec = vector as RevMembershipVector;
 
 describe("sdk/ts revoked() matches the sdk/go revocation-membership oracle", () => {
-	const origins = new Map<string, Origin>();
-	afterEach(async () => {
-		for (const o of origins.values()) await o.close();
-		origins.clear();
-	});
-
-	it("has a non-empty case corpus over two directories", () => {
+	test("has a non-empty case corpus over two directories", () => {
 		expect(vec.cases.length).toBeGreaterThan(0);
-		expect(new Set(vec.directories.map((d) => d.directory))).toEqual(new Set(["A", "B"]));
+		expect(new Set(vec.setup.directories.map((d) => d.directory))).toEqual(new Set(["A", "B"]));
 	});
 
-	it("reproduces the oracle verdict for every labelled case", async () => {
+	test("reproduces the oracle verdict for every labelled case", async ({ keys, origins, clock }) => {
 		const seed = new Uint8Array(32);
-		seed.set(new TextEncoder().encode("present.v1"));
-		const present = await registerSeed(seed);
-		expect(vec.directories.flatMap((d) => d.directory_keys.map((k) => k.x))).toEqual([present.x]);
+		seed.set(utf8Bytes("present.v1"));
+		const present = await keys.fromSeed(bytesToHex(seed));
+		expect(vec.setup.directories.flatMap((d) => d.directory_keys.map((k) => k.x))).toEqual([present.jwk.x]);
 
-		for (const d of vec.directories) {
-			const origin = await startOrigin();
-			origins.set(d.directory, origin);
-			const keys = d.directory_keys.map((k) => wbaJwk(k.x, k.not_before, k.not_after));
-			origin.setWBA(wbaFileJson(keys, origin.revocationURL()));
-			origin.setRevocation(revocationJson(vec.as_of, d.revoked));
+		const served = new Map<string, Origin>();
+		for (const [i, d] of vec.setup.directories.entries()) {
+			const origin = await origins(i === 0 ? "publisher" : "exchange");
+			served.set(d.directory, origin);
+			const window = d.directory_keys[0];
+			const member = (x: string) => wbaJwk(x, window?.not_before ?? "", window?.not_after ?? "");
+			origin.directory(wbaDirectory(window === undefined ? [] : [present], origin.urlFor(REVOCATION_PATH), member));
+			origin.revocations(revocations(vec.as_of, d.revoked));
 		}
+		const first = served.values().next().value as Origin;
 
-		const r = anchoredResolver({ now: fixedClock(Date.parse(vec.as_of)) });
+		const r = createWBAKeyResolver({ ca: first.trust, now: clock(vec.as_of).now });
 		// Load every directory's list, in the vector's order, by resolving its prime
 		// thumbprint. A keyless directory resolves nothing, yet its list still loads.
-		for (const d of vec.directories) {
-			const origin = origins.get(d.directory) as Origin;
+		for (const d of vec.setup.directories) {
+			const origin = served.get(d.directory) as Origin;
 			const key = await r.resolve(d.prime_thumbprint, origin.url);
 			expect(key !== undefined, `prime ${d.directory}`).toBe(d.prime_resolves);
 		}
 
 		const reference = (c: RevMembershipCase): string => {
 			if (c.directory === "") return "";
-			const origin = origins.get(c.directory) as Origin;
+			const origin = served.get(c.directory) as Origin;
 			return c.form === "bare" ? origin.host : `https://${origin.host}`;
 		};
 		for (const c of vec.cases) {
+			// The membership answer is a boolean, never a refusal.
+			expect(c.outcome, c.label).toBe(ACCEPTED);
 			expect(r.revoked(c.thumbprint, reference(c)), c.label).toBe(c.expected_revoked);
 		}
 		// Empty keyId is never revoked (parity with the Go accessor guard).
-		expect(r.revoked("", `https://${(origins.get("A") as Origin).host}`)).toBe(false);
+		expect(r.revoked("", `https://${(served.get("A") as Origin).host}`)).toBe(false);
 	});
 });

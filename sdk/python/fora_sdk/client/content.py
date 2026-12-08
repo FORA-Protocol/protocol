@@ -11,18 +11,20 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import httpx
+from wire.models import RetrievalAuthFailureReason
 
-from fora_sdk._hostref import _BAD_ESCAPE
+from fora_sdk._hostref import _BAD_ESCAPE, MAX_PORT, MIN_PORT
 from fora_sdk._jsondepth import _MAX_BODY_DEPTH, _raw_nesting_depth
 from fora_sdk.errordetail import retrieval_auth_failure_detail
 from fora_sdk.wba import SignatureProfileError
 from fora_sdk.wire import RequestIDHeader
 
-from .errors import CallError, CallErrorKind
+from .errors import CallError, CallErrorFields, CallErrorKind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -78,11 +80,6 @@ _MEDIA_TYPE_SHAPE = re.compile(r"^[!#$%&'*+.^_`|~0-9a-z-]+/[!#$%&'*+.^_`|~0-9a-z
 
 _OP = "fetch content"
 
-# The range a TCP port has. A delivery URL naming one outside it names nothing reachable,
-# whatever a URL parser makes of the value.
-_MIN_PORT = 1
-_MAX_PORT = 65535
-
 
 def _bad_port() -> CallError:
     """The refusal for a delivery URL naming a port outside the range a port has."""
@@ -90,7 +87,7 @@ def _bad_port() -> CallError:
         CallErrorKind.MALFORMED,
         _OP,
         cause=(
-            f"url names a port outside {_MIN_PORT}-{_MAX_PORT} "
+            f"url names a port outside {MIN_PORT}-{MAX_PORT} "
             "(value withheld: it carries a live credential)"
         ),
     )
@@ -205,7 +202,7 @@ def vet_signed_url(signed_url: str) -> None:
         port = parsed.port
     except ValueError as exc:
         raise _bad_port() from exc
-    if port is not None and not _MIN_PORT <= port <= _MAX_PORT:
+    if port is not None and not MIN_PORT <= port <= MAX_PORT:
         # urlsplit admits 0, which is not a port anything listens on. Checked rather than
         # left to the parse, because the rule is the rule and not whatever this parser
         # happens to refuse.
@@ -249,16 +246,6 @@ def read_content(signed_url: str, response: httpx.Response, body: bytes) -> Cont
     )
 
 
-def too_large(max_bytes: int, status: int | None = None) -> CallError:
-    """The refusal for a delivery body past its cap."""
-    return CallError(
-        CallErrorKind.TOO_LARGE,
-        _OP,
-        status=status,
-        cause=f"body exceeds the {max_bytes} byte cap",
-    )
-
-
 #: What a refusal body is read up to. An edge that says no answers a small JSON object;
 #: anything past this is not a reason and is not worth holding.
 MAX_ERROR_BODY_BYTES = _MAX_ERROR_BODY_BYTES
@@ -279,10 +266,12 @@ def edge_refusal(response: httpx.Response, body: bytes) -> CallError:
     return CallError(
         CallErrorKind.REFUSED,
         _OP,
-        status=response.status_code,
-        reason=token or None,
-        detail=_typed_reason(token) if token else None,
-        headers=response.headers,
+        CallErrorFields(
+            status=response.status_code,
+            reason=token or None,
+            detail=_typed_reason(token) if token else None,
+            headers=response.headers,
+        ),
     )
 
 
@@ -302,20 +291,22 @@ def edge_refusal(response: httpx.Response, body: bytes) -> CallError:
 #: which ran. An unmapped token still reaches the caller as the raw refusal string; only
 #: the typed reason is withheld, which is the honest outcome when the wire cannot say
 #: which failure occurred. The edge's parse-level tokens have no enum value at all.
-_EDGE_REASON_TOKENS = {
-    # Signed-URL checks.
-    "expired": "RETRIEVAL_AUTH_FAILURE_REASON_URL_EXPIRED",
-    "missing_exp": "RETRIEVAL_AUTH_FAILURE_REASON_URL_EXPIRY_MISSING",
-    "signature_mismatch": "RETRIEVAL_AUTH_FAILURE_REASON_URL_SIGNATURE_MISMATCH",
-    # Proof-of-possession checks.
-    "missing_agent_key": "RETRIEVAL_AUTH_FAILURE_REASON_AGENT_KEY_MISSING",
-    "keyid_mismatch": "RETRIEVAL_AUTH_FAILURE_REASON_KEYID_MISMATCH",
-    "thumbprint_mismatch": "RETRIEVAL_AUTH_FAILURE_REASON_THUMBPRINT_MISMATCH",
-    "pop_missing_created": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_CREATED_MISSING",
-    "pop_missing_exp": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_EXPIRY_MISSING",
-    "pop_expired": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_EXPIRED",
-    "pop_sig_invalid": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_SIGNATURE_INVALID",
-}
+_EDGE_REASON_TOKENS = MappingProxyType(
+    {
+        # Signed-URL checks.
+        "expired": "RETRIEVAL_AUTH_FAILURE_REASON_URL_EXPIRED",
+        "missing_exp": "RETRIEVAL_AUTH_FAILURE_REASON_URL_EXPIRY_MISSING",
+        "signature_mismatch": "RETRIEVAL_AUTH_FAILURE_REASON_URL_SIGNATURE_MISMATCH",
+        # Proof-of-possession checks.
+        "missing_agent_key": "RETRIEVAL_AUTH_FAILURE_REASON_AGENT_KEY_MISSING",
+        "keyid_mismatch": "RETRIEVAL_AUTH_FAILURE_REASON_KEYID_MISMATCH",
+        "thumbprint_mismatch": "RETRIEVAL_AUTH_FAILURE_REASON_THUMBPRINT_MISMATCH",
+        "pop_missing_created": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_CREATED_MISSING",
+        "pop_missing_exp": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_EXPIRY_MISSING",
+        "pop_expired": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_EXPIRED",
+        "pop_sig_invalid": "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_SIGNATURE_INVALID",
+    }
+)
 
 
 def _typed_reason(token: str) -> Any:
@@ -329,7 +320,7 @@ def _typed_reason(token: str) -> Any:
         return retrieval_auth_failure_detail(
             _EDGE_ERROR_DOMAIN,
             f"delivery refused: {token}",
-            named,  # type: ignore[arg-type]
+            RetrievalAuthFailureReason(named),
         )
     except Exception:  # an unknown token is simply not one of ours
         return None

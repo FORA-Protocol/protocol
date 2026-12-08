@@ -3,14 +3,14 @@ package connect_test
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -19,29 +19,28 @@ import (
 // bound produces — because an assertion that an option set a field would pass
 // against a client that then dropped it, which is the defect these close.
 
+// sentSignatureInput sends one Discover from a client that signs as a fresh fixture, with
+// opts appended, to a peer that answers 500, and returns the Signature-Input the peer
+// received. The response is deliberately not a valid Connect reply: the request has
+// already been signed and sent by the time it is read, which is the only thing under
+// test.
+func sentSignatureInput(t *testing.T, opts ...foraconnect.ClientOption) string {
+	t.Helper()
+	srv := harness.AnsweringPeer(t, harness.Bytes(nil).WithStatus(http.StatusInternalServerError))
+	client := newSigningFixture(t).agentClient(srv, opts...)
+	// The call fails at the response; the signature was already on the wire.
+	_, _ = client.Discover(context.Background(), stack.ValidQueryFor("https://a.test/x"))
+	got, _ := srv.Only(t).Header("Signature-Input")
+	return got
+}
+
 // A supplied signing window reaches the emitted Signature-Input, so a deployment
 // with its own freshness policy gets the TTL it configured rather than the SDK's
-// five-minute default. The response is deliberately not a valid Connect reply:
-// the request has already been signed and sent by the time it is read, which is
-// the only thing under test.
+// five-minute default.
 func TestWithSignWindow_ReachesTheEmittedSignature(t *testing.T) {
 	const created, expires = 1_700_000_000, 1_700_000_030
 
-	var got string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get("Signature-Input")
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer srv.Close()
-
-	sig := newSigningFixture(t)
-	client := foraconnect.NewClient(srv.URL,
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithSignWindow(func() (int64, int64) { return created, expires }),
-	)
-	// The call fails at the response; the signature was already on the wire.
-	_, _ = client.Discover(context.Background(), &forav1.ResourceQuery{Uris: []string{"https://a.test/x"}})
-
+	got := sentSignatureInput(t, foraconnect.WithSignWindow(func() (int64, int64) { return created, expires }))
 	if got == "" {
 		t.Fatal("no Signature-Input reached the peer; the request was not signed")
 	}
@@ -55,21 +54,7 @@ func TestWithSignWindow_ReachesTheEmittedSignature(t *testing.T) {
 // Without the option the SDK's own default still applies, so the window is a
 // default and not a requirement.
 func TestSignWindow_DefaultsWhenUnset(t *testing.T) {
-	var got string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get("Signature-Input")
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer srv.Close()
-
-	sig := newSigningFixture(t)
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-	)
-	_, _ = client.Discover(context.Background(), &forav1.ResourceQuery{Uris: []string{"https://a.test/x"}})
-
+	got := sentSignatureInput(t)
 	if !strings.Contains(got, "created=") || !strings.Contains(got, "expires=") {
 		t.Errorf("Signature-Input = %q, want a stamped window from the default", got)
 	}
@@ -80,29 +65,18 @@ func TestSignWindow_DefaultsWhenUnset(t *testing.T) {
 // so a test cannot pass by reading back what it just set.
 func TestWithMaxContentBytes_BoundsTheFetchedBody(t *testing.T) {
 	body := strings.Repeat("x", 512)
-	content := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(body))
-	}))
-	defer content.Close()
+	content := harness.NewPeer(t, harness.Named("publisher"))
+	content.Answer(harness.Bytes([]byte(body)))
 
 	sig := newSigningFixture(t)
-	opts := append(allowLoopback(t),
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithAgentKey(sig.pub),
-		foraconnect.WithMaxContentBytes(16),
-	)
-	client := foraconnect.NewClient("http://home.invalid", opts...)
+	client := sig.fetchClient(content, foraconnect.WithMaxContentBytes(16))
 
 	_, err := client.Fetch(context.Background(), content.URL+"/doc")
 	wantCallError(t, err, foraconnect.CallTooLarge) // under a 16-byte cap
 
 	// The same body under the default cap succeeds, so the refusal above is the
 	// supplied bound rather than something else about the response.
-	relaxed := append(allowLoopback(t),
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		foraconnect.WithAgentKey(sig.pub),
-	)
-	if _, err := foraconnect.NewClient("http://home.invalid", relaxed...).
+	if _, err := sig.fetchClient(content).
 		Fetch(context.Background(), content.URL+"/doc"); err != nil {
 		t.Fatalf("the same body under the default cap must succeed: %v", err)
 	}
@@ -112,25 +86,13 @@ func TestWithMaxContentBytes_BoundsTheFetchedBody(t *testing.T) {
 // a client that ignored the option would block for the 30-second default and the
 // test would time out rather than fail.
 func TestWithContentTimeout_BoundsTheFetch(t *testing.T) {
-	release := make(chan struct{})
-	content := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
-	}))
-	defer content.Close()
-	defer close(release)
+	content := harness.NewPeer(t, harness.Named("publisher"))
+	content.Answer(harness.Bytes(nil).After(time.Hour))
 
 	sig := newSigningFixture(t)
-	opts := append(allowLoopback(t),
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		foraconnect.WithAgentKey(sig.pub),
-		foraconnect.WithContentTimeout(50*time.Millisecond),
-	)
-	client := foraconnect.NewClient("http://home.invalid", opts...)
+	client := sig.fetchClient(content, foraconnect.WithContentTimeout(50*time.Millisecond))
 
-	start := time.Now()
+	start := harness.Wall()
 	_, err := client.Fetch(context.Background(), content.URL+"/doc")
 	if err == nil {
 		t.Fatal("a fetch past its deadline must fail")
@@ -150,19 +112,12 @@ func TestWithContentTimeout_BoundsTheFetch(t *testing.T) {
 func TestReportUsage_KeepsAKeyTheCallerPutOnTheMessage(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &groupExchange{}
-	domain, _ := selfAdvertisingExchange(t, sig, origin)
-
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	ex := selfAdvertisingExchange(t, sig, origin)
+	client := sig.agentClient(ex.Peer)
 
 	const own = "app-owned-key-1"
 	report := &forav1.UsageReport{
-		Exchange:       domain,
+		Exchange:       ex.Host,
 		TransactionId:  "txn-1",
 		IdempotencyKey: own,
 	}
@@ -180,23 +135,15 @@ func TestReportUsage_KeepsAKeyTheCallerPutOnTheMessage(t *testing.T) {
 func TestWithProofWindow_ReachesTheFetchSignature(t *testing.T) {
 	const created, expires = 1_700_000_000, 1_700_000_045
 
-	var got string
-	content := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get("Signature-Input")
-		_, _ = w.Write([]byte("bytes"))
-	}))
-	defer content.Close()
+	content := harness.NewPeer(t, harness.Named("publisher"))
+	content.Answer(harness.Bytes([]byte("bytes")))
 
 	sig := newSigningFixture(t)
-	opts := append(allowLoopback(t),
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithAgentKey(sig.pub),
-		foraconnect.WithProofWindow(func() (int64, int64) { return created, expires }),
-	)
-	if _, err := foraconnect.NewClient("http://home.invalid", opts...).
-		Fetch(context.Background(), content.URL+"/doc"); err != nil {
+	client := sig.fetchClient(content, foraconnect.WithProofWindow(func() (int64, int64) { return created, expires }))
+	if _, err := client.Fetch(context.Background(), content.URL+"/doc"); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
+	got, _ := content.Only(t).Header("Signature-Input")
 	for _, want := range []string{"created=1700000000", "expires=1700000045"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("proof Signature-Input = %q, want it to carry %s", got, want)
@@ -207,26 +154,14 @@ func TestWithProofWindow_ReachesTheFetchSignature(t *testing.T) {
 // Without the option the proof still carries a window, so it is a default rather
 // than something a caller must supply to fetch at all.
 func TestProofWindow_DefaultsWhenUnset(t *testing.T) {
-	var got string
-	content := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get("Signature-Input")
-		_, _ = w.Write([]byte("bytes"))
-	}))
-	defer content.Close()
+	content := harness.NewPeer(t, harness.Named("publisher"))
+	content.Answer(harness.Bytes([]byte("bytes")))
 
 	sig := newSigningFixture(t)
-	opts := append(
-		allowLoopback(t),
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		foraconnect.WithAgentKey(sig.pub),
-	)
-	if _, err := foraconnect.NewClient("http://home.invalid", opts...).
-		Fetch(context.Background(), content.URL+"/doc"); err != nil {
+	if _, err := sig.fetchClient(content).Fetch(context.Background(), content.URL+"/doc"); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
+	got, _ := content.Only(t).Header("Signature-Input")
 	if !strings.Contains(got, "created=") || !strings.Contains(got, "expires=") {
 		t.Errorf("proof Signature-Input = %q, want a stamped window from the default", got)
 	}

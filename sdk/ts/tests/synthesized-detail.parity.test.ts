@@ -10,78 +10,22 @@
 // Field errors are compared by PATH and never by text. The constraint prose comes from a
 // different validator library in each language and the contract calls it
 // non-authoritative, so pinning it here would pin an accident.
-import { describe, expect, it } from "vitest";
-import vectorsFile from "../../go/connect/testdata/synthesized-detail-vectors.json";
-import { createClient, type ForaCallError } from "../client/index.ts";
+//
+// The content leg's rows are replayed in the second block, against a peer that plays the
+// edge; the rows and the check both blocks apply are in tests/harness/corpus.ts.
+import { describe } from "vitest";
+import { ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import {
-	agentOptions,
-	agentSigner,
-	callError,
-	EXCHANGE_HOST,
-	EXCHANGE_URL,
-	HOME_URL,
-	recordingClient,
-} from "./harness/client.ts";
-import { expectRecordedReason } from "./harness/corpus.ts";
-import { listenAnswering } from "./harness/loopback.ts";
-import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
-
-interface PrecheckVector {
-	name: string;
-	schema: string;
-	data: Record<string, unknown>;
-	domain: string;
-	message: string;
-	reason_field: string;
-	reason_enum: string;
-	field_error_paths: string[];
-	peer_message: string;
-}
-
-interface EdgeRefusalVector {
-	name: string;
-	reason_token: string;
-	domain: string;
-	message: string;
-	reason_field: string;
-	reason_enum: string;
-	peer_message: string;
-}
-
-const { registration_precheck: precheckVectors, edge_refusal: edgeVectors } = vectorsFile as unknown as {
-	registration_precheck: PrecheckVector[];
-	edge_refusal: EdgeRefusalVector[];
-};
-
-/** Assert the detail on `err` matches what the oracle recorded for `v`. */
-function expectsRecordedDetail(
-	err: ForaCallError,
-	v: {
-		domain: string;
-		message: string;
-		reason_field: string;
-		reason_enum: string;
-		peer_message: string;
-	},
-): void {
-	expect(err.detail).toBeDefined();
-	const detail = err.detail as NonNullable<typeof err.detail>;
-	expect(detail.domain ?? "").toBe(v.domain);
-	expect(detail.message ?? "").toBe(v.message);
-	expectRecordedReason(detail, v);
-	// Nothing this SDK wrote itself is attributed to a peer. Every detail in this corpus
-	// is one the SDK authored, so the recorded peer_message is empty on every row; this
-	// port once derived the field from whatever detail was at hand, including these.
-	expect(err.peerMessage ?? "").toBe(v.peer_message);
-}
+import { Answer } from "./harness/answers.ts";
+import { callError, endpointAt } from "./harness/client.ts";
+import { edgeVectors, expectsRecordedDetail, precheckVectors, rowRefusal } from "./harness/corpus.ts";
+import { fetchFails } from "./harness/peernet.ts";
+import { expect, test } from "./harness/test.ts";
 
 describe("the registration pre-check's synthesized detail", () => {
 	for (const v of precheckVectors) {
-		it(v.name, async () => {
+		test(v.name, async ({ peer, client }) => {
 			const { schema, verdict } = compileRegistrationSchema(v.schema);
 			expect(verdict, "the row's own schema does not compile").toBe("accepted");
 			const requirements: RegistrationRequirements = {
@@ -89,22 +33,17 @@ describe("the registration pre-check's synthesized detail", () => {
 				schema,
 				verdict,
 			};
-			const { client, seen, routed } = recordingClient(
-				{},
-				200,
-				{
-					endpointResolver: { resolveEndpoint: async () => EXCHANGE_URL },
-					registrationRequirements: {
-						resolveRegistrationRequirements: async () => requirements,
-					},
+			const account = client(peer, {
+				endpointResolver: endpointAt(peer.url),
+				registrationRequirements: {
+					resolveRegistrationRequirements: async () => requirements,
 				},
-				HOME_URL,
-			);
+			});
 
-			const err = await callError(client.register({ exchange: EXCHANGE_HOST, registration_data: v.data }));
+			const err = await callError(account.register({ exchange: peer.host, registration_data: v.data }));
 
 			expect(err.kind).toBe("malformed");
-			expect([...seen, ...routed], "the pre-check refusal must never reach the wire").toEqual([]);
+			expect(peer.requests, "the pre-check refusal must never reach the wire").toEqual([]);
 			expectsRecordedDetail(err, v);
 			const paths = (err.detail?.registration_failure?.field_errors ?? []).map((f) => f.path ?? "");
 			expect(paths).toEqual(v.field_error_paths);
@@ -113,31 +52,15 @@ describe("the registration pre-check's synthesized detail", () => {
 });
 
 describe("the content leg's synthesized detail", () => {
-	/** One loopback edge that refuses with whatever token the path asks for. A real
-	 * socket, because this port has no seam to inject the content fetch through — the
-	 * guard and the scheme gate both refuse loopback and plaintext by default, which is
-	 * what the two flags are for. */
-	async function refusedByTheEdge(token: string): Promise<ForaCallError> {
-		const { url, stop } = await listenAnswering(403, JSON.stringify({ error: "denied", reason: token }), {
-			"content-type": "application/json",
-		});
-		try {
-			return await withLoopback(async () => {
-				const client = createClient(EXCHANGE_URL, agentOptions(await agentSigner()));
-				return await callError(client.fetch(`${url}/doc`));
-			});
-		} finally {
-			await stop();
-		}
-	}
-
 	for (const v of edgeVectors) {
-		it(v.name, async () => {
-			const err = await refusedByTheEdge(v.reason_token);
+		test(v.name, async ({ peer, client }) => {
+			const err = await fetchFails(peer, client, Answer.json({ error: "denied", reason: v.reason_token }, 403));
 
+			expect(err).toBeInstanceOf(ForaCallError);
 			// The raw token reaches the caller either way; only the typed reason is at
 			// stake, so a row that records none must still carry the refusal.
 			expect(err.reasonOf()).toBe(v.reason_token);
+			expect(rowRefusal(v.outcome)).toBe(v.reason_token);
 
 			if (v.reason_field === "") {
 				// The protocol records no reason for this token, or records two and so

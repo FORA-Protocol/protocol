@@ -10,11 +10,12 @@
 //   - monotonicWindow(now, ttlSec): deprecated, identical to clockWindow (Go
 //     core.MonotonicWindow). It no longer moves created into the future during a
 //     burst; the per-signature nonce is what makes each signature unique.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { clockWindow, monotonicWindow } from "../core/window.ts";
+import { expect, test } from "./harness/test.ts";
 
 describe("sdk/ts clockWindow floors created and adds ttl to expires", () => {
-	it("created = floor(now), expires = floor(now)+ttl for a fractional now", () => {
+	test("created = floor(now), expires = floor(now)+ttl for a fractional now", () => {
 		// A fractional-second now (seconds domain, matching Go's now().Unix()).
 		const now = () => 1_700_000_000.987;
 		const w = clockWindow(now, 600);
@@ -25,7 +26,7 @@ describe("sdk/ts clockWindow floors created and adds ttl to expires", () => {
 		expect(Number.isInteger(expires)).toBe(true);
 	});
 
-	it("reads the clock on every invocation", () => {
+	test("reads the clock on every invocation", () => {
 		let t = 1_000.0;
 		const w = clockWindow(() => t, 60);
 		expect(w()).toEqual([1_000, 1_060]);
@@ -35,14 +36,14 @@ describe("sdk/ts clockWindow floors created and adds ttl to expires", () => {
 });
 
 describe("sdk/ts monotonicWindow signs at the clock's current time", () => {
-	it("returns (now, now+ttl) for every call of a 1000-call burst in one frozen second", () => {
+	test("returns (now, now+ttl) for every call of a 1000-call burst in one frozen second", () => {
 		const w = monotonicWindow(() => 1_700_000_000.4, 300);
 		for (let i = 0; i < 1000; i += 1) {
 			expect(w()).toEqual([1_700_000_000, 1_700_000_300]);
 		}
 	});
 
-	it("never stamps created ahead of the clock, and follows the clock as it moves", () => {
+	test("never stamps created ahead of the clock, and follows the clock as it moves", () => {
 		let t = 1_700_000_000;
 		const w = monotonicWindow(() => t, 60);
 		for (let i = 0; i < 5; i += 1) w();
@@ -52,7 +53,7 @@ describe("sdk/ts monotonicWindow signs at the clock's current time", () => {
 		expect(w()).toEqual([1_700_000_000, 1_700_000_060]);
 	});
 
-	it("matches clockWindow for the same clock and ttl", () => {
+	test("matches clockWindow for the same clock and ttl", () => {
 		const now = () => 1_700_000_123.9;
 		expect(monotonicWindow(now, 120)()).toEqual(clockWindow(now, 120)());
 	});

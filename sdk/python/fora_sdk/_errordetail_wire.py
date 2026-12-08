@@ -34,7 +34,11 @@ from __future__ import annotations
 import base64
 import binascii
 from dataclasses import dataclass
-from typing import Any
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 __all__ = ["ENUMS", "MESSAGES", "WireDecodeError", "decode_error_detail_value"]
 
@@ -66,170 +70,176 @@ def _reason(number: int, name: str, message: str) -> Field:
 
 
 #: The ErrorDetail subtree's messages, fields in number order.
-MESSAGES: dict[str, tuple[Field, ...]] = {
-    "fora.v1.ErrorDetail": (
-        Field("message", 1, "string"),
-        Field("domain", 2, "string"),
-        Field("metadata", 3, "map", map_key="string", map_value="string"),
-        _reason(10, "transaction_denial", "TransactionDenial"),
-        _reason(11, "catalog_rejection", "CatalogRejection"),
-        _reason(12, "registration_failure", "RegistrationFailure"),
-        _reason(13, "dispute_failure", "DisputeFailure"),
-        _reason(14, "domain_verification_failure", "DomainVerificationFailure"),
-        _reason(15, "retrieval_auth_failure", "RetrievalAuthFailure"),
-        _reason(16, "usage_report_rejection", "UsageReportRejection"),
-        _reason(17, "request_auth_failure", "RequestAuthFailure"),
-    ),
-    "fora.v1.TransactionDenial": (
-        Field("reason", 1, "enum", "fora.v1.DenialReason"),
-        Field("restriction_mismatches", 2, "enum", "fora.v1.RestrictionKind", repeated=True),
-        Field("offer_id", 3, "string"),
-        Field("exchange", 4, "string"),
-    ),
-    "fora.v1.CatalogRejection": (
-        Field("reason", 1, "enum", "fora.v1.CatalogRejectionReason"),
-        Field("rejected_paths", 2, "string", repeated=True),
-    ),
-    "fora.v1.RegistrationFailure": (
-        Field("reason", 1, "enum", "fora.v1.RegistrationFailureReason"),
-        Field("field_errors", 2, "message", "fora.v1.RegistrationFieldError", repeated=True),
-    ),
-    "fora.v1.RegistrationFieldError": (
-        Field("path", 1, "string"),
-        Field("error", 2, "string"),
-    ),
-    "fora.v1.DisputeFailure": (Field("reason", 1, "enum", "fora.v1.DisputeFailureReason"),),
-    "fora.v1.DomainVerificationFailure": (
-        Field("reason", 1, "enum", "fora.v1.DomainVerificationFailureReason"),
-    ),
-    "fora.v1.RetrievalAuthFailure": (
-        Field("reason", 1, "enum", "fora.v1.RetrievalAuthFailureReason"),
-    ),
-    "fora.v1.UsageReportRejection": (
-        Field("reason", 1, "enum", "fora.v1.UsageReportRejectionReason"),
-    ),
-    "fora.v1.RequestAuthFailure": (Field("reason", 1, "enum", "fora.v1.RequestAuthFailureReason"),),
-}
+MESSAGES: Mapping[str, tuple[Field, ...]] = MappingProxyType(
+    {
+        "fora.v1.ErrorDetail": (
+            Field("message", 1, "string"),
+            Field("domain", 2, "string"),
+            Field("metadata", 3, "map", map_key="string", map_value="string"),
+            _reason(10, "transaction_denial", "TransactionDenial"),
+            _reason(11, "catalog_rejection", "CatalogRejection"),
+            _reason(12, "registration_failure", "RegistrationFailure"),
+            _reason(13, "dispute_failure", "DisputeFailure"),
+            _reason(14, "domain_verification_failure", "DomainVerificationFailure"),
+            _reason(15, "retrieval_auth_failure", "RetrievalAuthFailure"),
+            _reason(16, "usage_report_rejection", "UsageReportRejection"),
+            _reason(17, "request_auth_failure", "RequestAuthFailure"),
+        ),
+        "fora.v1.TransactionDenial": (
+            Field("reason", 1, "enum", "fora.v1.DenialReason"),
+            Field("restriction_mismatches", 2, "enum", "fora.v1.RestrictionKind", repeated=True),
+            Field("offer_id", 3, "string"),
+            Field("exchange", 4, "string"),
+        ),
+        "fora.v1.CatalogRejection": (
+            Field("reason", 1, "enum", "fora.v1.CatalogRejectionReason"),
+            Field("rejected_paths", 2, "string", repeated=True),
+        ),
+        "fora.v1.RegistrationFailure": (
+            Field("reason", 1, "enum", "fora.v1.RegistrationFailureReason"),
+            Field("field_errors", 2, "message", "fora.v1.RegistrationFieldError", repeated=True),
+        ),
+        "fora.v1.RegistrationFieldError": (
+            Field("path", 1, "string"),
+            Field("error", 2, "string"),
+        ),
+        "fora.v1.DisputeFailure": (Field("reason", 1, "enum", "fora.v1.DisputeFailureReason"),),
+        "fora.v1.DomainVerificationFailure": (
+            Field("reason", 1, "enum", "fora.v1.DomainVerificationFailureReason"),
+        ),
+        "fora.v1.RetrievalAuthFailure": (
+            Field("reason", 1, "enum", "fora.v1.RetrievalAuthFailureReason"),
+        ),
+        "fora.v1.UsageReportRejection": (
+            Field("reason", 1, "enum", "fora.v1.UsageReportRejectionReason"),
+        ),
+        "fora.v1.RequestAuthFailure": (
+            Field("reason", 1, "enum", "fora.v1.RequestAuthFailureReason"),
+        ),
+    }
+)
 
 
-def _names(prefix: str, *names: str) -> dict[int, str]:
+def _names(prefix: str, *names: str) -> Mapping[int, str]:
     """An enum table whose values are numbered 0, 1, 2 ... in declaration order."""
-    return {i: f"{prefix}_{n}" for i, n in enumerate(names)}
+    return MappingProxyType({i: f"{prefix}_{n}" for i, n in enumerate(names)})
 
 
 #: The enums the subtree uses: number -> value name.
-ENUMS: dict[str, dict[int, str]] = {
-    "fora.v1.DenialReason": _names(
-        "DENIAL_REASON",
-        "UNSPECIFIED",
-        "ACCOUNT_INACTIVE",
-        "INSUFFICIENT_BALANCE",
-        "RATE_LIMITED",
-        "CONTENT_UNAVAILABLE",
-        "RESTRICTION_NOT_SATISFIED",
-        "REPORTING_OVERDUE",
-        "OFFER_EXPIRED",
-        "SIGNATURE_INVALID",
-        "QUOTA_EXCEEDED",
-        "DELEGATION_INVALID",
-        "SCOPE_INSUFFICIENT",
-        "ENTITLEMENT_MISSING",
-        "ENTITLEMENT_MALFORMED",
-        "ENTITLEMENT_EXPIRED",
-        "ENTITLEMENT_WRONG_BUYER",
-        "SUBSCRIPTION_LAPSED",
-        "ENTITLEMENT_NOT_GRANTED",
-        "ACCOUNT_NOT_REGISTERED",
-        "RELAY_NOT_ACCEPTED",
-        "UNKNOWN_CRITICAL_EXTENSION",
-        "ENTITLEMENT_INVALID",
-        "ENTITLEMENT_UNAVAILABLE",
-    ),
-    "fora.v1.RestrictionKind": _names(
-        "RESTRICTION_KIND", "UNSPECIFIED", "FUNCTION", "GEOGRAPHY", "USER_TYPE", "OTHER"
-    ),
-    "fora.v1.CatalogRejectionReason": _names(
-        "CATALOG_REJECTION_REASON",
-        "UNSPECIFIED",
-        "NOT_CATALOG_CONTRIBUTOR",
-        "TENANT_MISMATCH",
-        "DOMAIN_NOT_VERIFIED",
-        "SIGNATURE_INVALID",
-        "MALFORMED_ENTRY",
-        "UNKNOWN_VOCAB_TOKEN",
-        "QUOTA_EXCEEDED",
-        "TERMS_LIMIT_EXCEEDED",
-        "URI_UNAVAILABLE",
-        "UNKNOWN_CRITICAL_EXTENSION",
-        "EXCHANGE_NOT_LISTED",
-    ),
-    "fora.v1.RegistrationFailureReason": _names(
-        "REGISTRATION_FAILURE_REASON",
-        "UNSPECIFIED",
-        "DOMAIN_NOT_VERIFIED",
-        "INVALID_KEY",
-        "SIGNATURE_INVALID",
-        "ALREADY_REGISTERED",
-        "QUOTA_EXCEEDED",
-        "INVALID_REGISTRATION_DATA",
-        "TERMS_DIGEST_STALE",
-        "UNKNOWN_CRITICAL_EXTENSION",
-    ),
-    "fora.v1.DisputeFailureReason": _names(
-        "DISPUTE_FAILURE_REASON",
-        "UNSPECIFIED",
-        "TRANSACTION_NOT_FOUND",
-        "REPORT_NOT_FILED",
-        "WINDOW_EXPIRED",
-        "DUPLICATE",
-        "INELIGIBLE",
-        "UNKNOWN_CRITICAL_EXTENSION",
-    ),
-    "fora.v1.DomainVerificationFailureReason": _names(
-        "DOMAIN_VERIFICATION_FAILURE_REASON",
-        "UNSPECIFIED",
-        "CHALLENGE_NOT_FOUND",
-        "CHALLENGE_MISMATCH",
-        "CHALLENGE_EXPIRED",
-        "FETCH_FAILED",
-        "EXCHANGE_NOT_AUTHORIZED",
-        "KEY_REGISTRATION_FAILED",
-        "UNKNOWN_CRITICAL_EXTENSION",
-    ),
-    "fora.v1.RetrievalAuthFailureReason": _names(
-        "RETRIEVAL_AUTH_FAILURE_REASON",
-        "UNSPECIFIED",
-        "URL_EXPIRED",
-        "URL_SIGNATURE_MISSING",
-        "URL_EXPIRY_MISSING",
-        "URL_SIGNATURE_MISMATCH",
-        "AGENT_KEY_MISSING",
-        "PROOF_SIGNATURE_MISSING",
-        "KEYID_MISMATCH",
-        "THUMBPRINT_MISMATCH",
-        "PROOF_CREATED_MISSING",
-        "PROOF_EXPIRY_MISSING",
-        "PROOF_EXPIRED",
-        "PROOF_SIGNATURE_INVALID",
-    ),
-    "fora.v1.UsageReportRejectionReason": _names(
-        "USAGE_REPORT_REJECTION_REASON",
-        "UNSPECIFIED",
-        "TRANSACTION_NOT_FOUND",
-        "DUPLICATE",
-        "WINDOW_EXPIRED",
-        "MISSING_REQUIRED_FIELDS",
-        "MALFORMED",
-        "UNKNOWN_CRITICAL_EXTENSION",
-    ),
-    "fora.v1.RequestAuthFailureReason": _names(
-        "REQUEST_AUTH_FAILURE_REASON",
-        "UNSPECIFIED",
-        "SIGNATURE_MISSING",
-        "SIGNATURE_INVALID",
-        "SIGNATURE_STALE",
-    ),
-}
+ENUMS: Mapping[str, Mapping[int, str]] = MappingProxyType(
+    {
+        "fora.v1.DenialReason": _names(
+            "DENIAL_REASON",
+            "UNSPECIFIED",
+            "ACCOUNT_INACTIVE",
+            "INSUFFICIENT_BALANCE",
+            "RATE_LIMITED",
+            "CONTENT_UNAVAILABLE",
+            "RESTRICTION_NOT_SATISFIED",
+            "REPORTING_OVERDUE",
+            "OFFER_EXPIRED",
+            "SIGNATURE_INVALID",
+            "QUOTA_EXCEEDED",
+            "DELEGATION_INVALID",
+            "SCOPE_INSUFFICIENT",
+            "ENTITLEMENT_MISSING",
+            "ENTITLEMENT_MALFORMED",
+            "ENTITLEMENT_EXPIRED",
+            "ENTITLEMENT_WRONG_BUYER",
+            "SUBSCRIPTION_LAPSED",
+            "ENTITLEMENT_NOT_GRANTED",
+            "ACCOUNT_NOT_REGISTERED",
+            "RELAY_NOT_ACCEPTED",
+            "UNKNOWN_CRITICAL_EXTENSION",
+            "ENTITLEMENT_INVALID",
+            "ENTITLEMENT_UNAVAILABLE",
+        ),
+        "fora.v1.RestrictionKind": _names(
+            "RESTRICTION_KIND", "UNSPECIFIED", "FUNCTION", "GEOGRAPHY", "USER_TYPE", "OTHER"
+        ),
+        "fora.v1.CatalogRejectionReason": _names(
+            "CATALOG_REJECTION_REASON",
+            "UNSPECIFIED",
+            "NOT_CATALOG_CONTRIBUTOR",
+            "TENANT_MISMATCH",
+            "DOMAIN_NOT_VERIFIED",
+            "SIGNATURE_INVALID",
+            "MALFORMED_ENTRY",
+            "UNKNOWN_VOCAB_TOKEN",
+            "QUOTA_EXCEEDED",
+            "TERMS_LIMIT_EXCEEDED",
+            "URI_UNAVAILABLE",
+            "UNKNOWN_CRITICAL_EXTENSION",
+            "EXCHANGE_NOT_LISTED",
+        ),
+        "fora.v1.RegistrationFailureReason": _names(
+            "REGISTRATION_FAILURE_REASON",
+            "UNSPECIFIED",
+            "DOMAIN_NOT_VERIFIED",
+            "INVALID_KEY",
+            "SIGNATURE_INVALID",
+            "ALREADY_REGISTERED",
+            "QUOTA_EXCEEDED",
+            "INVALID_REGISTRATION_DATA",
+            "TERMS_DIGEST_STALE",
+            "UNKNOWN_CRITICAL_EXTENSION",
+        ),
+        "fora.v1.DisputeFailureReason": _names(
+            "DISPUTE_FAILURE_REASON",
+            "UNSPECIFIED",
+            "TRANSACTION_NOT_FOUND",
+            "REPORT_NOT_FILED",
+            "WINDOW_EXPIRED",
+            "DUPLICATE",
+            "INELIGIBLE",
+            "UNKNOWN_CRITICAL_EXTENSION",
+        ),
+        "fora.v1.DomainVerificationFailureReason": _names(
+            "DOMAIN_VERIFICATION_FAILURE_REASON",
+            "UNSPECIFIED",
+            "CHALLENGE_NOT_FOUND",
+            "CHALLENGE_MISMATCH",
+            "CHALLENGE_EXPIRED",
+            "FETCH_FAILED",
+            "EXCHANGE_NOT_AUTHORIZED",
+            "KEY_REGISTRATION_FAILED",
+            "UNKNOWN_CRITICAL_EXTENSION",
+        ),
+        "fora.v1.RetrievalAuthFailureReason": _names(
+            "RETRIEVAL_AUTH_FAILURE_REASON",
+            "UNSPECIFIED",
+            "URL_EXPIRED",
+            "URL_SIGNATURE_MISSING",
+            "URL_EXPIRY_MISSING",
+            "URL_SIGNATURE_MISMATCH",
+            "AGENT_KEY_MISSING",
+            "PROOF_SIGNATURE_MISSING",
+            "KEYID_MISMATCH",
+            "THUMBPRINT_MISMATCH",
+            "PROOF_CREATED_MISSING",
+            "PROOF_EXPIRY_MISSING",
+            "PROOF_EXPIRED",
+            "PROOF_SIGNATURE_INVALID",
+        ),
+        "fora.v1.UsageReportRejectionReason": _names(
+            "USAGE_REPORT_REJECTION_REASON",
+            "UNSPECIFIED",
+            "TRANSACTION_NOT_FOUND",
+            "DUPLICATE",
+            "WINDOW_EXPIRED",
+            "MISSING_REQUIRED_FIELDS",
+            "MALFORMED",
+            "UNKNOWN_CRITICAL_EXTENSION",
+        ),
+        "fora.v1.RequestAuthFailureReason": _names(
+            "REQUEST_AUTH_FAILURE_REASON",
+            "UNSPECIFIED",
+            "SIGNATURE_MISSING",
+            "SIGNATURE_INVALID",
+            "SIGNATURE_STALE",
+        ),
+    }
+)
 
 # Protobuf wire types.
 _VARINT, _FIXED64, _LEN, _GROUP_START, _GROUP_END, _FIXED32 = 0, 1, 2, 3, 4, 5

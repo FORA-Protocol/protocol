@@ -26,20 +26,36 @@ client that accepted one would be handed octets it then blamed the peer for.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
 
-import httpx
-
-from fora_sdk.resolvers._http import _allow_insecure, _require_scheme
+from fora_sdk.refusal import RefusalError
+from fora_sdk.resolvers._fetch import formed_request
 from fora_sdk.resolvers._ssrf import SsrfError as _SsrfError
+from fora_sdk.resolvers._ssrf import require_https as _require_https
 
-from .errors import CallError, CallErrorKind
+from ._call import as_call_error
+from .errors import CallError, CallErrorFields, CallErrorKind
 
 if TYPE_CHECKING:
-    from . import _verbs
+    from collections.abc import Mapping
+
+    import httpx
+
+    from . import _planning
 
 #: Asks the peer for no content coding. See the module docstring.
-IDENTITY_ENCODING = {"accept-encoding": "identity"}
+IDENTITY_ENCODING = MappingProxyType({"accept-encoding": "identity"})
+
+
+def refuse_if_closed(op: str, *transports: Any) -> None:
+    """A call on a client that has been closed is the caller's own mistake, and it is
+    still a call that did not happen, so it is reported the way every other one is: a
+    ``CallError`` that was not sent. httpx raises a bare RuntimeError here, which is not a
+    failure this package says it raises. ``transports`` are the httpx clients the call
+    could use, sync or async."""
+    if any(t.is_closed for t in transports):
+        raise CallError(CallErrorKind.NOT_SENT, op, cause="the client has been closed")
 
 
 def require_dialable_scheme(op: str, url: str) -> None:
@@ -52,26 +68,34 @@ def require_dialable_scheme(op: str, url: str) -> None:
     client sent a signed usage report to ``http://issuer.test`` with the signature header
     attached.
 
-    Applied to the legs whose host another party named — the offer-derived RPC legs and the
-    delivery fetch. The configured home Exchange keeps its latitude, which is the same split
-    TypeScript makes in ``unaryCall`` and Go makes with ``NewGuardedTransport``.
+    Applied to every leg, because every leg signs or presents a proof: the home Exchange, the
+    Broker, the catalog and the operator plane as well as the offer-derived RPC legs and the
+    delivery fetch. Only the scheme is held to https. The ADDRESS of a configured origin stays
+    the operator's, who chose it, and only the legs whose host another party named run over
+    the address-guarded transport.
 
-    One owner for the rule: the predicate and the ``ALLOW_INSECURE`` relax are the
-    resolvers' own, imported rather than restated.
+    One owner for the rule: the https-only predicate is the resolvers' own, imported
+    rather than restated, and nothing relaxes it.
 
     The refusal names the scheme and never the URL — a delivery URL's query IS a
     credential — and reports UNREACHABLE, matching what the guard's own refusal reports
     once it is typed, and what Go answers when the same check fires inside its
-    RoundTripper.
+    RoundTripper (``peerleg.RequireHTTPS``, under the signer).
+
+    The URL is built into a request first, as the send will build it, so a host httpx
+    cannot build (a malformed ``xn--`` A-label, an authority it cannot parse) is refused
+    here with ``malformed_url``, also UNREACHABLE, rather than escaping the send as a raw
+    ``ValueError``. Its message names the error's type and never the URL.
     """
     try:
-        _require_scheme(httpx.URL(url).scheme, allow_http=_allow_insecure())
+        scheme = formed_request(url).url.scheme
+    except RefusalError as refusal:
+        cause = f"url is unparseable: {type(refusal.__cause__).__name__}"
+        raise CallError(CallErrorKind.UNREACHABLE, op, cause=cause) from refusal
+    try:
+        _require_https(scheme)
     except _SsrfError as exc:
         raise CallError(CallErrorKind.UNREACHABLE, op, cause=str(exc)) from exc
-    except (ValueError, TypeError, httpx.InvalidURL) as exc:
-        raise CallError(
-            CallErrorKind.UNREACHABLE, op, cause=f"url is unparseable: {type(exc).__name__}"
-        ) from exc
 
 
 def over_cap(
@@ -84,9 +108,8 @@ def over_cap(
     return CallError(
         CallErrorKind.TOO_LARGE,
         op,
-        status=status,
+        CallErrorFields(status=status, headers=headers),
         cause=f"body exceeds the {max_bytes} byte cap",
-        headers=headers,
     )
 
 
@@ -107,12 +130,9 @@ def refuse_unrequested_encoding(op: str, response: httpx.Response) -> None:
     raise CallError(
         CallErrorKind.MALFORMED,
         op,
-        status=response.status_code,
-        cause=(
-            f"peer answered with content-encoding {coding!r} after being asked for "
-            "identity; a coding this client did not negotiate cannot be read under a bound"
-        ),
-        headers=response.headers,
+        CallErrorFields(status=response.status_code, headers=response.headers),
+        cause=f"peer answered with content-encoding {coding!r} after being asked for "
+        "identity; a coding this client did not negotiate cannot be read under a bound",
     )
 
 
@@ -121,12 +141,69 @@ def decode_body(chunks: list[bytes]) -> str:
     return b"".join(chunks).decode("utf-8", errors="replace")
 
 
-def rpc_headers(plan: _verbs.Plan) -> dict[str, str]:
+def rpc_stream_args(plan: _planning.Plan) -> dict[str, Any]:
+    """The keyword arguments of the streamed POST that sends one plan. Redirects are never
+    followed, and the body is the plan's own."""
+    return {
+        "content": plan.body,
+        "headers": rpc_headers(plan),
+        "timeout": plan.timeout,
+        "follow_redirects": False,
+    }
+
+
+def delivery_stream_args(headers: Mapping[str, str], timeout: float) -> dict[str, Any]:
+    """The keyword arguments of the streamed GET of a delivery URL.
+
+    Redirects are REFUSED. Following one would either replay a proof bound to the old URL,
+    which the edge's own check rejects, or hand a fresh proof of possession of the agent's
+    key to whatever host the first hop named.
+    """
+    return {
+        "headers": {**headers, **IDENTITY_ENCODING},
+        "timeout": timeout,
+        "follow_redirects": False,
+    }
+
+
+def refuse_redirect(response: httpx.Response, op: str) -> None:
+    """Refuse a 3xx on a delivery leg.
+
+    A 3xx reached this client only because the dial refused to follow it, so it is a server
+    that did not answer rather than one that declined — the class every failure taxonomy
+    here already documents for a redirect. Checked BEFORE the refusal reader, which would
+    otherwise promote a token out of the redirect body.
+    """
+    if response.is_redirect:
+        raise CallError(
+            CallErrorKind.UNREACHABLE,
+            op,
+            CallErrorFields(status=response.status_code, headers=response.headers),
+            cause="peer answered with a redirect, which this client does not follow",
+        )
+
+
+def rpc_failure(op: str, exc: httpx.HTTPError | _SsrfError) -> CallError:
+    """The typed failure of a transport error on an RPC leg.
+
+    The guard's refusal is an OSError, not an httpx error, so it would otherwise escape
+    untyped and break the contract this package states. It is UNREACHABLE, not NOT_SENT,
+    because that is what the oracle answers: in Go the same refusal comes out of the
+    RoundTripper, so the client reads it as a dial that did not happen — measured, not
+    assumed. Nothing was sent either way, and a caller who retries gets the identical
+    refusal.
+    """
+    if isinstance(exc, _SsrfError):
+        return CallError(CallErrorKind.UNREACHABLE, op, cause=str(exc))
+    return as_call_error(op, exc)
+
+
+def rpc_headers(plan: _planning.Plan) -> dict[str, str]:
     """The plan's own headers plus the encoding request every leg makes."""
     return {**plan.headers, **IDENTITY_ENCODING}
 
 
-def guarded_leg(plan: _verbs.Plan) -> bool:
+def guarded_leg(plan: _planning.Plan) -> bool:
     """Whether this plan dials a host another party named.
 
     Mirrors the Go client's split: a second, address-guarded transport carries the

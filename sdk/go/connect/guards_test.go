@@ -2,34 +2,26 @@ package connect_test
 
 import (
 	"context"
-	"crypto/tls"
+	"crypto/x509"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // The transport guarantees the offer-derived leg claims, driven end to end.
 //
-// These sit apart from the verb tests because the verb tests deliberately opt out
-// of the production dial posture to reach a loopback server. The point here is the
-// opposite: leave the guard installed and prove it bites.
-
-// fixedEndpoint is an EndpointResolver that answers with one endpoint, so a test
-// can drive the dial without standing up a manifest server. It is the seam's
-// stated purpose.
-type fixedEndpoint struct{ endpoint string }
-
-func (f fixedEndpoint) ResolveEndpoint(_ context.Context, _ string) (string, error) {
-	return f.endpoint, nil
-}
+// The verb tests reach their Exchanges as peers on the peer network, at addresses the
+// guard passes. These leave the guard to refuse what it exists to refuse, a loopback
+// or private address, and prove it bites.
 
 // A private address is refused at DIAL time even when it passes every routing
 // check — the endpoint is anchored to the domain that advertised it, so the
@@ -40,14 +32,13 @@ func (f fixedEndpoint) ResolveEndpoint(_ context.Context, _ string) (string, err
 // this test is what proves the leg is guarded at all.
 func TestReportUsage_GuardRefusesAPrivateEndpoint(t *testing.T) {
 	sig := newSigningFixture(t)
-	client := foraconnect.NewClient("https://home.invalid",
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+	client := sig.undialledClient(
 		// Anchored to the domain, so the check passes: localhost:1 advertises
 		// localhost:1. The PORT is named on both sides deliberately — anchoring
 		// compares it, so an endpoint on a port the exchange value does not carry
 		// would be refused by the routing check and this test would prove nothing
 		// about the guard. Only the dial-time address guard can refuse this.
-		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "https://localhost:1"}),
+		foraconnect.WithEndpointResolver(foraconnect.FixedEndpoint{Endpoint: "https://localhost:1"}),
 	)
 
 	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
@@ -57,48 +48,30 @@ func TestReportUsage_GuardRefusesAPrivateEndpoint(t *testing.T) {
 	if err == nil {
 		t.Fatal("a signed report to a private address must be refused")
 	}
-	if !strings.Contains(callErrorFrom(t, err).Error(), "SSRF guard") {
-		t.Errorf("error = %v, want the dial-time address guard to be the refusal", err)
-	}
+	stack.RequireGuardRefusal(t, callErrorFrom(t, err), nil, "address_refused")
 }
 
-// A caller-supplied transport goes UNDER the guard, never in place of it. Passing
-// one must not reopen the address guard — that coupling is the whole reason the
-// seam takes a base rather than a whole round-tripper.
+// A base supplied through WithGuardedBaseTransport goes UNDER the guard. Passing one
+// must not reopen the address guard: that is what tells it from WithPeerTransport,
+// which supplies a whole round-tripper in place of the guarded one.
 //
 // The TLS-dialer case is the one that matters: net/http prefers a transport's own
 // TLS dialer over DialContext on https, which is every FORA leg, so a base
 // carrying one would take the dial past the address pin entirely. An empty base
 // cannot express that, which is why it alone proved less than it appeared to.
 func TestReportUsage_GuardSurvivesACallerSuppliedTransport(t *testing.T) {
-	bases := map[string]*http.Transport{
-		"empty": {},
-		"custom TLS dialer": {
-			DialTLSContext: func(_ context.Context, network, addr string) (net.Conn, error) {
-				return tls.Dial(
-					network,
-					addr,
-					&tls.Config{InsecureSkipVerify: true},
-				) // the point is that this dial must never happen
-			},
-		},
-		"legacy TLS dialer": {
-			DialTLS: func(network, addr string) (net.Conn, error) {
-				return tls.Dial(
-					network,
-					addr,
-					&tls.Config{InsecureSkipVerify: true},
-				) // the point is that this dial must never happen
-			},
-		},
+	bases := map[string][]harness.BaseOption{
+		"empty":             nil,
+		"custom TLS dialer": {harness.BaseTLSDialer()}, // the point is that this dial must never happen
+		"legacy TLS dialer": {harness.BaseLegacyTLSDialer()},
 	}
-	for name, base := range bases {
+	for name, opts := range bases {
 		t.Run(name, func(t *testing.T) {
+			base := harness.GuardedBase(t, opts...)
 			sig := newSigningFixture(t)
-			client := foraconnect.NewClient("https://home.invalid",
-				foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+			client := sig.undialledClient(
 				foraconnect.WithGuardedBaseTransport(base),
-				foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "https://localhost:1"}),
+				foraconnect.WithEndpointResolver(foraconnect.FixedEndpoint{Endpoint: "https://localhost:1"}),
 			)
 
 			// Port named on both sides so the routing check passes and the dial is
@@ -107,9 +80,7 @@ func TestReportUsage_GuardSurvivesACallerSuppliedTransport(t *testing.T) {
 				Exchange:      "localhost:1",
 				TransactionId: "txn-1",
 			})
-			if err == nil || !strings.Contains(err.Error(), "SSRF guard") {
-				t.Fatalf("error = %v, want the guard still installed under the injected transport", err)
-			}
+			stack.RequireGuardRefusal(t, err, nil, "address_refused")
 		})
 	}
 }
@@ -121,29 +92,44 @@ func TestReportUsage_GuardSurvivesACallerSuppliedTransport(t *testing.T) {
 // this is the leg where a bypass costs the most.
 func TestFetch_GuardSurvivesACallerSuppliedTLSDialer(t *testing.T) {
 	sig := newSigningFixture(t)
-	content := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("internal bytes"))
-	}))
-	defer content.Close()
-	tlsCfg := content.Client().Transport.(*http.Transport).TLSClientConfig
+	content := harness.NewBlocked(t)
 
-	client := foraconnect.NewClient("https://home.invalid",
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		foraconnect.WithAgentKey(sig.pub),
-		foraconnect.WithGuardedBaseTransport(&http.Transport{
-			TLSClientConfig: tlsCfg,
-			DialTLSContext: func(_ context.Context, network, addr string) (net.Conn, error) {
-				return tls.Dial(network, addr, tlsCfg)
-			},
-		}),
+	client := sig.undialledClient(
+		foraconnect.WithGuardedBaseTransport(harness.GuardedBase(t,
+			harness.BaseRoots(content.Trust), harness.BaseTLSDialer())),
 	)
 
 	_, err := client.Fetch(context.Background(), content.URL+"/doc")
-	if err == nil {
-		t.Fatal("a bound fetch reached a loopback delivery host — the dial guard was bypassed")
+	stack.RequireGuardRefusal(t, err, content, "address_refused")
+}
+
+// The base a caller hands over is read, never written. Both legs that take it, the
+// offer-derived RPCs and the delivery fetch, build their transport from a copy:
+// dropping its proxy and replacing its root set with WithRootCAs's pool happen on
+// that copy, so the caller's own transport, which it may use elsewhere, keeps both.
+func TestNewClient_LeavesTheCallerSuppliedTransportUnchanged(t *testing.T) {
+	sig := newSigningFixture(t)
+	const proxy = "http://proxy.invalid:3128"
+	// WithRootCAs's pool holds a certificate: a pool that holds none is refused before
+	// any transport is built, so it would leave the base untouched for another reason.
+	callerRoots, sdkRoots := x509.NewCertPool(), harness.UnpresentedRoots(t)
+	base := harness.GuardedBase(t, harness.BaseRoots(callerRoots), harness.BaseProxy(proxy))
+	tlsCfg := base.TLSClientConfig
+
+	sig.undialledClient(
+		foraconnect.WithGuardedBaseTransport(base),
+		foraconnect.WithRootCAs(sdkRoots),
+	)
+
+	if base.TLSClientConfig != tlsCfg || tlsCfg.RootCAs != callerRoots {
+		t.Error("the caller's TLSClientConfig or its root set was replaced; the SDK must change only its copy")
 	}
-	if !strings.Contains(err.Error(), "SSRF guard") {
-		t.Errorf("error = %v, want the dial-time address guard to be the refusal", err)
+	if base.Proxy == nil {
+		t.Fatal("the caller's Proxy was cleared; the SDK must drop it only from its copy")
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, vectorio.ExchangeURL+"/", nil)
+	if got, err := base.Proxy(req); err != nil || got.String() != proxy {
+		t.Errorf("the caller's Proxy now answers %v, %v; want %v", got, err, proxy)
 	}
 }
 
@@ -157,11 +143,15 @@ func TestFetch_GuardSurvivesACallerSuppliedTLSDialer(t *testing.T) {
 // agent's own signature. The resolver refuses this; so must the client, because
 // the resolver is a seam a caller can replace.
 func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
-	err := reportUsage(context.Background(), t,
-		&forav1.UsageReport{Exchange: vectorio.ExchangeHost, TransactionId: "txn-1"},
+	client := newSigningFixture(t).undialledClient(
 		// Anchored to the domain, so only the userinfo arm can refuse it.
-		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "http://agent:s3cret@" + vectorio.ExchangeHost}),
+		foraconnect.WithEndpointResolver(foraconnect.FixedEndpoint{Endpoint: "http://agent:s3cret@" + vectorio.ExchangeHost}),
 	)
+
+	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
+		Exchange:      vectorio.ExchangeHost,
+		TransactionId: "txn-1",
+	})
 	if err == nil {
 		t.Fatal("a signed report to an endpoint carrying credentials must be refused")
 	}
@@ -180,26 +170,22 @@ func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
 // caller's request for a target the peer chose — after the endpoint check had
 // already passed, which is the window that check exists to close.
 func TestReportUsage_RefusesRedirectAndNeverContactsTheTarget(t *testing.T) {
-	var targetHits atomic.Int64
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		targetHits.Add(1)
-	}))
-	defer target.Close()
+	target := harness.NewPeer(t, harness.Named("publisher"))
 
 	// The Exchange answers the RPC with a redirect to somewhere else.
-	domain, _ := loopbackManifestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL+"/stolen", http.StatusFound)
-	}))
+	ex := stack.NewExchange(t)
+	ex.Answer(harness.Redirect(target.URL + "/stolen"))
 
-	err := reportUsage(context.Background(), t, &forav1.UsageReport{Exchange: domain, TransactionId: "txn-1"})
+	err := reportUsage(context.Background(), t,
+		&forav1.UsageReport{Exchange: ex.Host, TransactionId: "txn-1"}, foraconnect.WithRootCAs(ex.Trust))
 	if err == nil {
 		t.Fatal("expected the redirect to be refused")
 	}
 	if !strings.Contains(err.Error(), "never redirected") {
 		t.Errorf("error = %v, want the redirect refusal", err)
 	}
-	if n := targetHits.Load(); n != 0 {
-		t.Errorf("redirect target contacted %d times; a signed call must never follow one", n)
+	if n := target.Connections(); n != 0 {
+		t.Errorf("redirect target accepted %d connections; a signed call must never follow one", n)
 	}
 }
 
@@ -208,18 +194,45 @@ func TestReportUsage_RefusesRedirectAndNeverContactsTheTarget(t *testing.T) {
 // however it failed. Before this the same method returned two unrelated types
 // depending on where it failed.
 func TestReportUsage_PeerRefusalIsATypedCallError(t *testing.T) {
-	domain, _ := loopbackManifestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"code":"permission_denied","message":"no"}`))
-	}))
+	ex := stack.NewExchange(t)
+	ex.Answer(harness.Bytes([]byte(`{"code":"permission_denied","message":"no"}`)).
+		WithStatus(http.StatusForbidden).WithHeader("Content-Type", "application/json"))
 
-	cerr, _ := reportUsageError(context.Background(), t, domain)
+	cerr, _ := reportUsageError(context.Background(), t, ex.Peer)
 	if cerr.Kind != foraconnect.CallRefused {
 		t.Errorf("kind = %v, want CallRefused for a peer that answered", cerr.Kind)
 	}
 	if cerr.ReasonOf() == "" {
 		t.Error("a refusal must carry a machine-readable reason")
+	}
+}
+
+// A plaintext endpoint is refused before anything is dialed, by the https check of the
+// offer-derived leg: a report carries a signature, and that check stays above every
+// transport the leg can have, the guarded one the client builds and a WithPeerTransport
+// transport alike, so nothing a caller supplies can carry it over plaintext. The endpoint
+// is a plaintext listener anchored to the domain, which counts the connections it accepts,
+// so the test sees that nothing was dialed; the refusal carries the scheme check's token,
+// and the client reports the leg unreachable.
+func TestReportUsage_RefusesAPlaintextEndpointBeforeDialing(t *testing.T) {
+	origin := harness.NewBlocked(t, harness.Plain())
+	client := newSigningFixture(t).undialledClient(
+		foraconnect.WithEndpointResolver(foraconnect.FixedEndpoint{Endpoint: origin.URL}))
+
+	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
+		Exchange:      origin.Host,
+		TransactionId: "txn-1",
+	})
+	cerr := callErrorFrom(t, err)
+	if reason := helpers.RefusalReason(err); reason != "scheme_refused" {
+		t.Fatalf("error = %v (%q), want the https check of the guarded leg to refuse the plaintext endpoint",
+			err, reason)
+	}
+	if cerr.Kind != foraconnect.CallUnreachable {
+		t.Errorf("kind = %s, want unreachable", cerr.Kind)
+	}
+	if n := origin.Connections(); n != 0 {
+		t.Errorf("the plaintext endpoint accepted %d connections; the refusal comes before any dial", n)
 	}
 }
 

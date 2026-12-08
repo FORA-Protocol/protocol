@@ -7,20 +7,15 @@
 // @public
 export function canonicalMessage(rawUrl: string): Uint8Array<ArrayBuffer>;
 
-// @public
-export type Ed25519Verifier<K = CryptoKey> = (key: K, message: Uint8Array<ArrayBuffer>, sig: Uint8Array<ArrayBuffer>) => Promise<boolean> | boolean;
-
 // @public (undocumented)
-export interface VerifyDeps<K = CryptoKey> {
+export interface VerifyDeps {
     // (undocumented)
     now?: () => number;
-    // (undocumented)
-    resolveKey: (kid: string | undefined) => Promise<K | undefined>;
-    verify?: Ed25519Verifier<K>;
+    resolveKey: (kid: string | undefined) => Promise<Uint8Array<ArrayBuffer> | undefined>;
 }
 
 // @public (undocumented)
-export function verifyEd25519SignedUrl<K = CryptoKey>(rawUrl: string, deps: VerifyDeps<K>): Promise<VerifyResult>;
+export function verifyEd25519SignedUrl(rawUrl: string, deps: VerifyDeps): Promise<VerifyResult>;
 
 // @public (undocumented)
 export type VerifyFailure = "missing_sig" | "missing_exp" | "bad_sig_encoding" | "bad_exp_encoding" | "expired" | "bad_agent_encoding" | "signature_mismatch";

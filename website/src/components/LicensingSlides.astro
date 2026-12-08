@@ -1,0 +1,313 @@
+---
+// The five slides that explain the Universal Licensing Core on /protocol/.
+import Slide from "./landing/Slide.astro";
+import SlideDeck from "./landing/SlideDeck.astro";
+
+const SLIDES = [
+	{
+		title: "Every license answers the same questions",
+		text: "Who may use it, for what, where, how much, at what price, for how long, and what they owe afterwards. Each question has a field, so one model fits an article, a track, a dataset or a design file.",
+		kind: "questions",
+	},
+	{
+		title: "One resource, many terms, one offer each",
+		text: "Attach as many terms as you sell: free for search, per fetch for AI answers, a subscription for one company. The agent gets one signed offer per term and buys the one it can honor. A subscription term is shown only to the subscriber's agents.",
+		kind: "offers",
+	},
+	{
+		title: "Fields when they can say it all, the document when they can't",
+		text: "An ENUMERATED term is complete in its fields. A REFERENCE_ONLY term makes your license document the authority, for agreements too conditional to list. Either way the price is machine-readable, and every field you state binds.",
+		kind: "semantics",
+	},
+	{
+		title: "Shared words, open to new ones",
+		text: "Uses, places and buyers come from shared vocabularies, so every agent reads them the same way. Common synonyms fold into one token. Anything else gets your own namespaced token. A restriction binds by default: an agent that cannot evaluate it must decline the term.",
+		kind: "vocab",
+	},
+	{
+		title: "Signed, with your document pinned",
+		text: "The Exchange signs each whole offer: the term, the price and the expiry. A Broker that relays it cannot change any of them. The license document travels by address with a sha256 digest, so anyone can tell whether the text they fetched is the text the offer was signed with.",
+		kind: "signed",
+	},
+];
+
+const QUESTIONS = [
+	["Who may use it", "restrictions · USER_TYPE", "individual, academic, broadcaster…"],
+	["For what", "restrictions · FUNCTION", "ai-input, sync, editorial…"],
+	["Where", "restrictions · GEOGRAPHY", "*, EU, GB, US…"],
+	["How much of it", "quotas", "500,000 copies, 10 seats a month…"],
+	["Price and term", "pricing", "free, per unit, flat; months"],
+	["What they owe", "obligations", "attribution, notice, share-alike…"],
+];
+---
+
+<SlideDeck label="The Universal Licensing Core">
+	{SLIDES.map((sl) => (
+      <Slide title={sl.title} text={sl.text}>
+              {sl.kind === 'questions' && (
+                <div class="q-grid">
+                  {QUESTIONS.map(([q, f, ex]) => (
+                    <div class="q-card"><b>{q}</b><code>{f}</code><span>{ex}</span></div>
+                  ))}
+                </div>
+              )}
+              {sl.kind === 'offers' && (
+                <div class="fan">
+                  <div class="fan-node fan-res">One article</div>
+                  <div class="fan-cols">
+                    <div class="fan-col"><span class="fan-term">Term: search, free</span><span class="fan-arrow">↓</span><span class="fan-offer">Signed offer</span></div>
+                    <div class="fan-col"><span class="fan-term">Term: AI answers, per fetch</span><span class="fan-arrow">↓</span><span class="fan-offer">Signed offer</span></div>
+                    <div class="fan-col"><span class="fan-term fan-gated">Term: subscription<small>scope subscription:thistlecomb</small></span><span class="fan-arrow">↓</span><span class="fan-offer">Only for Thistlecomb's agents</span></div>
+                  </div>
+                </div>
+              )}
+              {sl.kind === 'semantics' && (
+                <div class="sem">
+                  <div class="sem-card"><code>ENUMERATED</code><p>The fields are the whole term. A link to your license text is optional.</p><span class="sem-bar"><i style="width:100%"></i></span><small>fields: complete</small></div>
+                  <div class="sem-card"><code>REFERENCE_ONLY</code><p>The document is the authority. Price required; other fields optional.</p><span class="sem-bar"><i style="width:30%"></i></span><small>fields: price, plus what you choose</small></div>
+                </div>
+              )}
+              {sl.kind === 'vocab' && (
+                <div class="vocab">
+                  <div><b>FUNCTION</b><span>ai-train</span><span>ai-input</span><span>search</span><span>sync</span><span>broadcast</span><span>editorial</span><span>manufacture</span><span class="v-more">+16</span></div>
+                  <div><b>GEOGRAPHY</b><span>*</span><span>EU</span><span>EEA</span><span>GB</span><span>US</span><span class="v-more">any ISO code</span></div>
+                  <div><b>USER_TYPE</b><span>individual</span><span>academic</span><span>non_profit</span><span>broadcaster</span><span class="v-more">+2</span></div>
+                  <div><b>Your own</b><span class="v-vendor">vendor:productions</span><span class="v-vendor">vendor:podcast-ad</span></div>
+                </div>
+              )}
+              {sl.kind === 'signed' && (
+                <div class="sig">
+                  <div class="sig-offer">
+                    <span class="sig-head">Signed offer</span>
+                    <span>term · restrictions, quotas, obligations</span>
+                    <span>pricing · EUR 450, flat</span>
+                    <span>expires_at · 2026-11-11T18:00Z</span>
+                    <span class="sig-doc">license · uri + sha256:bfab…</span>
+                    <span class="sig-by">signed by the Exchange ✓</span>
+                  </div>
+                </div>
+              )}
+      </Slide>
+    ))}
+</SlideDeck>
+
+<style>
+.q-grid {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 0.625rem;
+}
+.q-card {
+	display: grid;
+	gap: 0.3rem;
+	padding: 0.875rem 1rem;
+	border: 1px solid var(--mid);
+	border-radius: 10px;
+	background: var(--near-black);
+}
+.q-card b {
+	color: var(--white);
+	font-weight: 600;
+	font-size: 1.0625rem;
+}
+.q-card code {
+	font-family: var(--mono);
+	font-size: 0.8125rem;
+	color: var(--accent-text);
+}
+.q-card span {
+	font-size: 0.9375rem;
+	color: var(--light-gray);
+}
+
+.fan {
+	display: grid;
+	gap: 1rem;
+	justify-items: center;
+}
+.fan-node {
+	padding: 0.625rem 1.25rem;
+	border-radius: 999px;
+	background: var(--accent-dark);
+	color: #fff;
+	font-weight: 600;
+}
+.fan-cols {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 0.625rem;
+	width: 100%;
+}
+.fan-col {
+	display: grid;
+	gap: 0.5rem;
+	justify-items: center;
+	text-align: center;
+}
+.fan-term,
+.fan-offer {
+	width: 100%;
+	padding: 0.75rem 0.5rem;
+	border-radius: 10px;
+	font-size: 0.9375rem;
+	line-height: 1.4;
+}
+.fan-term {
+	display: grid;
+	align-content: center;
+	min-height: 5.25rem;
+	border: 1px solid var(--mid);
+	background: var(--near-black);
+	color: var(--off-white);
+}
+.fan-offer {
+	display: grid;
+	align-content: center;
+	min-height: 3.25rem;
+}
+.fan-term small {
+	display: block;
+	margin-top: 0.35rem;
+	font-family: var(--mono);
+	font-size: 0.8125rem;
+	color: var(--accent-text);
+}
+.fan-gated {
+	border-style: dashed;
+	border-color: var(--accent-text);
+}
+.fan-arrow {
+	color: var(--light-gray);
+	font-size: 1.125rem;
+}
+.fan-offer {
+	border: 1px solid var(--accent);
+	background: rgba(79, 109, 245, 0.14);
+	color: var(--white);
+	font-weight: 600;
+}
+
+.sem {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 0.75rem;
+}
+.sem-card {
+	display: grid;
+	gap: 0.625rem;
+	align-content: start;
+	padding: 1.25rem;
+	border: 1px solid var(--mid);
+	border-radius: 10px;
+	background: var(--near-black);
+}
+.sem-card code {
+	font-family: var(--mono);
+	color: var(--white);
+	font-size: 0.9375rem;
+}
+.sem-card p {
+	font-size: 1rem;
+	line-height: 1.5;
+	color: var(--light-gray);
+	max-width: none;
+}
+.sem-bar {
+	display: block;
+	height: 6px;
+	border-radius: 3px;
+	background: var(--mid);
+	overflow: hidden;
+}
+.sem-bar i {
+	display: block;
+	height: 100%;
+	background: var(--accent);
+}
+.sem-card small {
+	font-family: var(--mono);
+	font-size: 0.8125rem;
+	color: var(--light-gray);
+}
+
+.vocab {
+	display: grid;
+	gap: 0.75rem;
+}
+.vocab div {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.375rem;
+	align-items: center;
+}
+.vocab b {
+	width: 100%;
+	font-family: var(--mono);
+	font-size: 0.8125rem;
+	font-weight: 500;
+	letter-spacing: 0.06em;
+	color: var(--light-gray);
+}
+.vocab span {
+	font-family: var(--mono);
+	font-size: 0.9375rem;
+	padding: 0.3rem 0.6rem;
+	border-radius: 6px;
+	background: var(--near-black);
+	border: 1px solid var(--mid);
+	color: var(--off-white);
+}
+.vocab .v-more {
+	border-style: dashed;
+	color: var(--light-gray);
+}
+.vocab .v-vendor {
+	border-color: var(--accent-text);
+	color: var(--accent-text);
+}
+
+.sig {
+	display: grid;
+	place-items: center;
+}
+.sig-offer {
+	display: grid;
+	gap: 0.5rem;
+	width: min(100%, 420px);
+	padding: 1.25rem 1.5rem;
+	border: 1px solid var(--mid);
+	border-radius: 10px;
+	background: var(--near-black);
+	font-family: var(--mono);
+	font-size: 0.9375rem;
+	color: var(--off-white);
+}
+.sig-head {
+	padding-bottom: 0.625rem;
+	border-bottom: 1px solid var(--mid);
+	color: var(--gray);
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	font-size: 0.8125rem;
+}
+.sig-doc {
+	color: var(--accent-text);
+}
+.sig-by {
+	padding-top: 0.625rem;
+	border-top: 1px solid var(--mid);
+	color: var(--accent-text);
+}
+
+/* ---- explorer ---- */
+
+@media (max-width: 560px) {
+	.q-grid,
+	.sem {
+		grid-template-columns: 1fr;
+	}
+	.fan-cols {
+		grid-template-columns: 1fr;
+	}
+}
+</style>

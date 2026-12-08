@@ -28,13 +28,13 @@
 // Every fetch goes through the transport the caller passes as `fetch`. This module is
 // edge-safe and has no default: the edge entry (resolvers/edge.ts) exports these readers
 // as they are. The Node entry (resolvers/index.ts) defaults the transport to
-// guardedFetchFromEnv, the one the resolvers use for an address another party chose: the
+// createGuardedFetch, the one the resolvers use for an address another party chose: the
 // dial-time SSRF guard refuses loopback, private and metadata addresses, and the scheme
-// guard refuses anything but https. SKIP_SSRF and ALLOW_INSECURE relax them for a
-// sandbox. Whatever the transport, the read itself (fetchDocument in fetch.ts) caps a
-// body at 1 MiB and refuses it, never truncates it, past the cap; ends the whole read at
-// 30 seconds; and follows at most five redirects, refusing a hop out of http(s), from
-// https down to plaintext http, or carrying credentials.
+// guard refuses anything but https. Nothing relaxes either; a `fetch` the caller passes
+// is used as given and is the caller's responsibility. Whatever the transport, the read
+// (fetchDocument in fetch.ts) caps a body at 1 MiB and refuses it past the cap; ends the
+// whole read at 30 seconds; and follows at most five redirects, refusing a hop out of
+// http(s), from https down to plaintext http, or carrying credentials.
 
 import { strict as KEY_REVOCATION_LIST_STRICT } from "../../../gen/ts/strict/fora.v1.KeyRevocationList.ts";
 import { strict as LICENSE_STRICT } from "../../../gen/ts/strict/fora.v1.License.ts";
@@ -48,24 +48,27 @@ import {
 	WellKnownManifestSchema,
 } from "../../../gen/ts/wire/schemas.ts";
 import { verifyDirectoryResponse } from "../core/directory-response.ts";
-import { decodeBase64UrlStrict } from "../src/base64url.ts";
+import { requestAuthority } from "../core/sign-parts.ts";
 import { invalidHost } from "../src/host-ref.ts";
 import { isBareHost } from "../src/hosts.ts";
-import type { Ed25519Verify } from "../src/pop.ts";
-import { checkStrictOf, type StrictMessage, StrictViolation } from "../src/strict-core.ts";
+import { RefusalError } from "../src/refusal.ts";
+import { checkStrictOf, StrictViolation } from "../src/strict-core.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import { manifestVersionRefusal, WellKnownPath } from "../src/wire.ts";
-import {
-	DigestMismatch,
-	DirectoryResponseUnsigned,
-	DirectoryUnavailable,
-	ManifestVersionRefused,
-	MediaTypeRefused,
-} from "./errors.ts";
+import type { DirectoryReadOptions, Document, DocumentKind, LicenseDocument } from "./documents-types.ts";
+import { DirectoryResponseUnsigned, DirectoryUnavailable, ManifestVersionRefused, MediaTypeRefused } from "./errors.ts";
 import { decodeUtf8, type Fetched, type FetchLike, fetchDocument } from "./fetch.ts";
+import { verifyDigest } from "./license-digest.ts";
+import type { ReadDocumentOptions } from "./read-options.ts";
+import { wbaPublicKey } from "./wba-keys.ts";
+
+export type { DirectoryReadOptions, Document, DocumentKind, LicenseDocument } from "./documents-types.ts";
+export { verifyDigest } from "./license-digest.ts";
+export type { ReadDocumentOptions } from "./read-options.ts";
 
 /** The media type /.well-known/fora.json is served under. */
 export const MANIFEST_MEDIA_TYPE = "application/json";
+
 /** The media type a Web Bot Auth key directory is served under (WG-00 §5.5). Any other
  * label, the JWK Set type application/jwk-set+json included, is refused. */
 export const WBA_DIRECTORY_MEDIA_TYPE = "application/http-message-signatures-directory+json";
@@ -88,69 +91,16 @@ export function wbaDirectoryURL(scheme: string, host: string): string {
 }
 
 export type WellKnownManifest = ReturnType<typeof WellKnownManifestSchema.parse>;
+
 export type WBAFile = ReturnType<typeof WBAFileSchema.parse>;
+
 export type KeyRevocationList = ReturnType<typeof KeyRevocationListSchema.parse>;
+
 export type License = ReturnType<typeof LicenseSchema.parse>;
 
-/** One document a reader fetched and accepted. */
-export interface Document<T> {
-	/** The parsed generated model. */
-	message: T;
-	/** The Content-Type essence the document was served under, lowercased and without
-	 * parameters. For the manifest and the WBA directory it is the media type the
-	 * protocol names, since anything else is refused; for a revocation list, which the
-	 * protocol names none for, it is whatever was served, or undefined. */
-	mediaType: string | undefined;
-	/** The URL that was fetched. */
-	url: string;
-	/** The bytes as served. */
-	body: Uint8Array;
-}
-
-/** The document a License.uri names, verified against License.uri_digest. */
-export interface LicenseDocument {
-	/** The bytes as served. */
-	body: Uint8Array;
-	/** The digest of `body` in "method:hexdigest" form. Equal to the license's
-	 * uri_digest, since anything else is refused. */
-	digest: string;
-	/** The Content-Type essence the document was served under, or undefined. The protocol
-	 * names no media type for a license document, so it is not checked. */
-	mediaType: string | undefined;
-	/** The URL that was fetched. */
-	url: string;
-}
-
-/** How a document reader dials. */
-export interface ReadDocumentOptions {
-	/** The transport. Required here; the Node entry's readers default it to
-	 * guardedFetchFromEnv(), built for the call. */
-	fetch: FetchLike;
-	/** Used when a reader builds the URL from a domain. Defaults to https. */
-	scheme?: string;
-	/** The Ed25519 verify primitive readWBADirectory checks the directory's response
-	 * signatures with, for a runtime without WebCrypto Ed25519. Defaults to WebCrypto. */
-	verifyEd25519?: Ed25519Verify;
-	/** The clock, in epoch milliseconds, readWBADirectory judges the directory's response
-	 * signatures at. Defaults to Date.now. Only readWBADirectory reads it. */
-	now?: () => number;
-}
-
-/** How the resolvers' lenient directory read checks a response. */
-export interface DirectoryReadOptions {
-	/** The epoch-ms clock the response signatures' windows are judged against. Defaults
-	 * to Date.now(). */
-	now?: number | undefined;
-	/** The Ed25519 verify primitive the response signatures are checked with. Defaults to
-	 * WebCrypto. */
-	verifyEd25519?: Ed25519Verify | undefined;
-}
-
-// --- the shared reads: one fetch-and-decode per document --------------------------------
-
-/** The URL of `host`'s well-known manifest. An empty scheme means https. */
-export function manifestURL(scheme: string, host: string): string {
-	return `${scheme === "" ? "https" : scheme}://${host}${WellKnownPath}`;
+/** The URL of `host`'s well-known manifest, which is always read over https. */
+export function manifestURL(host: string): string {
+	return `https://${host}${WellKnownPath}`;
 }
 
 /** GET a manifest and decode it, leniently: no media type, no strict check. Resolves to
@@ -172,8 +122,8 @@ export async function fetchManifest(fetchFn: FetchLike, url: string): Promise<{ 
  * member is a newer minor version, not a reason to stop verifying. The media type must be
  * WBA_DIRECTORY_MEDIA_TYPE. The file returned lists only the keys that signed the
  * response (signedDirectoryKeys), so no caller can hand out a key the directory did not
- * sign for. `opts` carries the clock the response signatures' windows are judged against
- * and the Ed25519 primitive they are checked with. The one read of a directory the WBA key resolver and the offer-directory
+ * sign for. `opts` carries the clock the response signatures' windows are judged against.
+ * The one read of a directory the WBA key resolver and the offer-directory
  * fetch share, so the two never drift. Every failure throws DirectoryUnavailable: a 404
  * as its subclass DocumentNotFound, and any 3xx as its subclass RedirectRefused. */
 export async function fetchWBAFile(fetchFn: FetchLike, url: string, opts: DirectoryReadOptions = {}): Promise<WBAFile> {
@@ -185,7 +135,7 @@ export async function fetchWBAFile(fetchFn: FetchLike, url: string, opts: Direct
 	}
 	const file = lenient(fetched, WBAFileSchema, "wba directory decode");
 	try {
-		return await signedDirectoryKeys(fetched, file, opts.now ?? Date.now(), opts.verifyEd25519);
+		return await signedDirectoryKeys(fetched, file, opts.now ?? Date.now());
 	} catch (err) {
 		throw new DirectoryUnavailable(`wba directory signature ${url}`, { cause: err });
 	}
@@ -193,29 +143,24 @@ export async function fetchWBAFile(fetchFn: FetchLike, url: string, opts: Direct
 
 /**
  * signedDirectoryKeys returns a copy of `file` listing only the keys whose response
- * signature verifies, checked against the authority `fetched` was read from, through
- * `verifyEd25519` when one is given and WebCrypto otherwise. A key that
+ * signature verifies, checked against the authority `fetched` was read from. A key that
  * is not an Ed25519 key cannot sign and is dropped with the rest. It throws for a
  * response listing keys that cannot be checked at all: a Content-Digest that does not
  * match the body, or no response signature. A directory listing no key has nothing to
  * sign and is returned as it is.
  */
-export async function signedDirectoryKeys(
-	fetched: Fetched,
-	file: WBAFile,
-	now: number,
-	verifyEd25519?: Ed25519Verify,
-): Promise<WBAFile> {
+export async function signedDirectoryKeys(fetched: Fetched, file: WBAFile, now: number): Promise<WBAFile> {
 	const keys = file.keys ?? [];
 	if (keys.length === 0) return file;
 	const pubs = keys.map(wbaPublicKey);
 	const verified = await verifyDirectoryResponse(
-		requestAuthority(fetched.url),
-		{ get: (name) => fetched.header?.(name) ?? null },
-		fetched.body as Uint8Array<ArrayBuffer>,
+		{
+			authority: requestAuthority(fetched.url),
+			headers: { get: (name) => fetched.header?.(name) ?? null },
+			body: fetched.body as Uint8Array<ArrayBuffer>,
+		},
 		pubs.filter((p): p is Uint8Array<ArrayBuffer> => p !== undefined),
 		Math.floor(now / 1000),
-		{ verifyEd25519 },
 	);
 	const signed: typeof keys = [];
 	for (const [i, key] of keys.entries()) {
@@ -223,22 +168,6 @@ export async function signedDirectoryKeys(
 		if (pub !== undefined && verified.has(await thumbprint(pub))) signed.push(key);
 	}
 	return { ...file, keys: signed };
-}
-
-// wbaPublicKey decodes a listed key's Ed25519 public key, or undefined when the key is
-// not one. kty/crv are matched case-insensitively, the SDK convention the WBA resolver
-// applies when it selects a key.
-function wbaPublicKey(key: NonNullable<WBAFile["keys"]>[number]): Uint8Array<ArrayBuffer> | undefined {
-	if (key.kty.toUpperCase() !== "OKP" || key.crv.toLowerCase() !== "ed25519") return undefined;
-	const raw = decodeBase64UrlStrict(key.x);
-	return raw !== undefined && raw.length === 32 ? raw : undefined;
-}
-
-/** The RFC 9421 @authority of a fetch of `url`: the host, lowercased, with the port
- * only when it is not the scheme's default (the WHATWG URL host already omits it), and
- * an IPv6 literal in brackets. */
-export function requestAuthority(url: string): string {
-	return new URL(url).host.toLowerCase();
 }
 
 /** GET `url` and decode the body as a KeyRevocationList, leniently. Every failure throws
@@ -258,30 +187,20 @@ function lenient<T>(fetched: Fetched, schema: { parse(v: unknown): T }, what: st
 
 // --- the checks a public reader applies ------------------------------------------------
 
-/** What the contract says about one document: its message's strict check, compiled at
- * build time, and the media type it is served under when the protocol names one. */
-export interface DocumentKind<T> {
-	strict: StrictMessage;
-	schema: { safeParse: (v: unknown) => { success: boolean; data?: unknown } };
-	mediaType: string | undefined;
-	/** Whether `ver` is read before any other member (the manifest's rule). */
-	versionGate: boolean;
-	/** Carries the model type; never read. */
-	readonly model?: T;
-}
-
 export const MANIFEST: DocumentKind<WellKnownManifest> = {
 	strict: WELL_KNOWN_MANIFEST_STRICT,
 	schema: WellKnownManifestSchema,
 	mediaType: MANIFEST_MEDIA_TYPE,
 	versionGate: true,
 };
+
 export const WBA_DIRECTORY: DocumentKind<WBAFile> = {
 	strict: WBA_FILE_STRICT,
 	schema: WBAFileSchema,
 	mediaType: WBA_DIRECTORY_MEDIA_TYPE,
 	versionGate: false,
 };
+
 export const REVOCATION_LIST: DocumentKind<KeyRevocationList> = {
 	strict: KEY_REVOCATION_LIST_STRICT,
 	schema: KeyRevocationListSchema,
@@ -309,12 +228,14 @@ export function accept<T>(kind: DocumentKind<T>, fetched: Fetched): Document<T> 
 	try {
 		payload = JSON.parse(UTF8.decode(fetched.body));
 	} catch (err) {
-		throw new DirectoryUnavailable(`decode ${fetched.url}`, { cause: err });
+		throw new DirectoryUnavailable(`decode ${fetched.url}`, {
+			cause: new RefusalError("document_unavailable", `decode: ${String(err)}`, { cause: err }),
+		});
 	}
 	if (kind.versionGate) {
 		const ver = typeof payload === "object" && payload !== null ? (payload as { ver?: unknown }).ver : undefined;
 		const refusal = manifestVersionRefusal(ver);
-		if (refusal !== undefined) throw new ManifestVersionRefused(refusal);
+		if (refusal !== undefined) throw new ManifestVersionRefused(refusal.message, { cause: refusal });
 	}
 	checkStrictOf(payload, kind.strict);
 	const parsed = parseWire<T>(kind.schema, payload);
@@ -327,44 +248,6 @@ export function accept<T>(kind: DocumentKind<T>, fetched: Fetched): Document<T> 
 	}
 	return { message: parsed.data, mediaType: fetched.mediaType, url: fetched.url, body: fetched.body };
 }
-
-// The WebCrypto digest each uri_digest method names.
-const DIGEST_METHODS: Readonly<Record<string, string>> = { sha256: "SHA-256", sha384: "SHA-384", sha512: "SHA-512" };
-
-/** verifyDigest hashes the fetched bytes with `uriDigest`'s method and compares, or
- * throws. Pure apart from the WebCrypto digest, and replayed by the license-digest
- * corpus. `uriDigest` has passed the strict License check by the time a reader calls
- * this, so its method is one of the three the contract admits; a value that is not
- * throws a plain Error. */
-export async function verifyDigest(uriDigest: string, fetched: Fetched): Promise<LicenseDocument> {
-	const colon = uriDigest.indexOf(":");
-	const method = colon < 0 ? uriDigest : uriDigest.slice(0, colon);
-	const expected = colon < 0 ? "" : uriDigest.slice(colon + 1);
-	const algorithm = DIGEST_METHODS[method];
-	if (algorithm === undefined) throw new Error(`uri_digest names no supported method: ${JSON.stringify(method)}`);
-	const actual = hex(new Uint8Array(await crypto.subtle.digest(algorithm, fetched.body as Uint8Array<ArrayBuffer>)));
-	if (!constantTimeEqual(actual, expected)) {
-		throw new DigestMismatch(`document at ${fetched.url} hashes to ${method}:${actual}, the license pins ${uriDigest}`);
-	}
-	return { body: fetched.body, digest: `${method}:${actual}`, mediaType: fetched.mediaType, url: fetched.url };
-}
-
-// hex renders bytes as lowercase hexadecimal, the form uri_digest carries.
-function hex(bytes: Uint8Array): string {
-	return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-// constantTimeEqual compares two strings in time that depends only on their lengths, not
-// on where they first differ. Strings of different length are unequal at once: the
-// length of a digest is public, fixed by its method.
-function constantTimeEqual(a: string, b: string): boolean {
-	if (a.length !== b.length) return false;
-	let diff = 0;
-	for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-	return diff === 0;
-}
-
-// --- the public readers ----------------------------------------------------------------
 
 /**
  * readManifest fetches and checks `domain`'s /.well-known/fora.json.
@@ -381,20 +264,19 @@ function constantTimeEqual(a: string, b: string): boolean {
  */
 export async function readManifest(domain: string, opts: ReadDocumentOptions): Promise<Document<WellKnownManifest>> {
 	if (!isBareHost(domain)) throw invalidHost(domain, "not a bare host");
-	const fetched = await fetchDocument(opts.fetch, manifestURL(opts.scheme ?? "", domain));
+	const fetched = await fetchDocument(opts.fetch, manifestURL(domain));
 	return accept(MANIFEST, fetched);
 }
 
 /**
  * readWBADirectory fetches and checks a WBA key directory. `urlOrDomain` is the
  * directory's full URL, or a bare host whose directory is read from
- * scheme://host/.well-known/http-message-signatures-directory.
+ * https://host/.well-known/http-message-signatures-directory.
  *
  * The directory is fetched with no redirect: a redirect fails the fetch. The media type
  * must be application/http-message-signatures-directory+json, the body must pass the
  * strict WBAFile schema and the cross-field rules, and the response must carry a valid
- * response signature by every key it lists, checked through `opts.verifyEd25519` when one
- * is given and judged at `opts.now`, or the wall clock. Key validity windows and
+ * response signature by every key it lists, judged at `opts.now`, or the wall clock. Key validity windows and
  * revocation are not evaluated: that is the WBA key resolver's job, and a directory
  * listing an expired key is still a well-formed directory. Throws an Error for a value
  * that is neither a URL nor a bare host; DirectoryUnavailable (its subclasses
@@ -402,21 +284,21 @@ export async function readManifest(domain: string, opts: ReadDocumentOptions): P
  * StrictViolation; and DirectoryResponseUnsigned.
  *
  * It checks what a party publishes, so every listed key must have signed. A verifier
- * reads a directory through createWBAKeyResolver or createWBAOfferDirectoryFetch instead,
+ * reads a directory through createWBAKeyResolver or createCachedOfferKeyResolver instead,
  * which use only the keys whose response signature verifies, as WBAFile.keys requires.
  */
 export async function readWBADirectory(urlOrDomain: string, opts: ReadDocumentOptions): Promise<Document<WBAFile>> {
 	let url = urlOrDomain;
 	if (!urlOrDomain.includes("://")) {
 		if (!isBareHost(urlOrDomain)) throw invalidHost(urlOrDomain, "neither a URL nor a bare host");
-		url = wbaDirectoryURL(opts.scheme ?? "", urlOrDomain);
+		url = wbaDirectoryURL("", urlOrDomain);
 	}
 	const fetched = await fetchDocument(opts.fetch, url, { noRedirect: true });
 	const doc = accept(WBA_DIRECTORY, fetched);
 	const at = opts.now?.() ?? Date.now();
 	let signed: WBAFile;
 	try {
-		signed = await signedDirectoryKeys(fetched, doc.message, at, opts.verifyEd25519);
+		signed = await signedDirectoryKeys(fetched, doc.message, at);
 	} catch (err) {
 		throw new DirectoryResponseUnsigned(`${url}: ${(err as Error).message}`, { cause: err });
 	}

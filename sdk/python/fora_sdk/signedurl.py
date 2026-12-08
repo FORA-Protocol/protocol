@@ -209,13 +209,11 @@ def verify_ed25519_signed_url(
     _prefix, _sep, raw_query = raw_url.partition("?")
     params = dict(_parse_query_pairs(raw_query))
 
-    sig_b64 = params.get(_SIG_PARAM)
-    if not sig_b64:
-        return SignedUrlResult(valid=False, expired=False, reason="missing_sig")
+    sig_b64 = params.get(_SIG_PARAM) or ""
     exp_raw = params.get(_EXP_PARAM, "")
-    exp_refusal = _exp_refusal(exp_raw)
-    if exp_refusal is not None:
-        return SignedUrlResult(valid=False, expired=False, reason=exp_refusal)
+    param_refusal = "missing_sig" if not sig_b64 else _exp_refusal(exp_raw)
+    if param_refusal is not None:
+        return SignedUrlResult(valid=False, expired=False, reason=param_refusal)
     exp = int(exp_raw)
 
     kid = params.get(_KID_PARAM)

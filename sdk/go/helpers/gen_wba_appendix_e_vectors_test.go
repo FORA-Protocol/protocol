@@ -56,39 +56,12 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-const (
-	appendixEDraft    = "draft-ietf-webbotauth-httpsig-protocol-01"
-	appendixEDraftURL = "https://www.ietf.org/archive/id/draft-ietf-webbotauth-httpsig-protocol-01.txt"
-	// The Appendix F.3 file at the upstream commit it was copied from, and the
-	// SHA-256 of its bytes, so an edit to the vendored copy fails here.
-	appendixF3URL = "https://github.com/cloudflare/web-bot-auth/blob/" +
-		"ce5e54fd7e05dd8ae14fd56198cfcba7acb6082e/packages/web-bot-auth/test/test_data/web_bot_auth_architecture_v2.json"
-	appendixF3SHA256 = "d0c8dbb7631dcc22639d12318af2b1ac0a339e4fa5aa4ef6df67ca45b0094576"
-	appendixF3Path   = "testdata/third_party/web-bot-auth/web_bot_auth_architecture_v2.json"
-
-	// RFC 9421 Appendix B.2's test-request, the request the draft signs. Only its
-	// authority is covered.
-	appendixEMethod = http.MethodPost
-	appendixEURL    = "https://example.com/foo?param=Value&Pet=dog"
-	// The F.3 file names a target URL and no method; only the authority is covered.
-	appendixF3Method = http.MethodGet
-
-	// Inside every request vector's window, including the one-hour legacy ones.
-	appendixENow = int64(1735689700)
-)
-
 // The outcomes a vector pins.
 const (
-	appendixVerified         = "verified"
+	algEd25519               = "ed25519"
+	algRSAPSS                = "rsa-pss-sha512"
 	appendixUnsupportedAlg   = "unsupported_alg"
 	appendixMissingComponent = "missing_component"
-)
-
-// The keyids the draft's vectors name: the RFC 7638 thumbprints of the RFC 9421
-// Appendix B.1.2 RSA-PSS key and the Appendix B.1.4 Ed25519 key.
-const (
-	appendixRSAKeyID = "oD0HwocPBSfpNy5W3bpJeyFGY_IQ_YpqxSjQ3Yd-CLA"
-	appendixEdKeyID  = "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U"
 )
 
 // appendixERequestVector is one signed request.
@@ -107,17 +80,17 @@ type appendixERequestVector struct {
 	PubKeyB64URL string `json:"pubkey_b64url,omitempty"`
 	Now          int64  `json:"now"`
 	ExpectedBase string `json:"expected_base"`
-	// ExpectedSignature is "verified" (Ed25519, over expected_base, under the
-	// injected key) or "unsupported_alg" (the SDKs do not implement the alg).
-	ExpectedSignature string `json:"expected_signature"`
-	// ExpectedVerifyRequestRefusal is the FORA request verifier's refusal:
-	// "unsupported_alg", or "missing_component" with the component named. Go reports
-	// it as ErrUnsupportedAlgorithm or a MissingComponentError, Python as
-	// verify_request's reason and missing_component, and TypeScript as
-	// verifyRequestServer's refusal and missingComponent (its reason is "signature"
-	// for both).
-	ExpectedVerifyRequestRefusal string `json:"expected_verify_request_refusal"`
-	ExpectedMissingComponent     string `json:"expected_missing_component,omitempty"`
+	// Alg is the algorithm the signature is made with: "ed25519", which verifies over
+	// expected_base under the injected key, or "rsa-pss-sha512", which the SDKs do not
+	// implement.
+	Alg string `json:"alg"`
+	// Outcome is the FORA request verifier's refusal, which every vector earns:
+	// "refused:unsupported_alg", or "refused:missing_component" with the component named
+	// in ExpectedMissingComponent. Go reports it as ErrUnsupportedAlgorithm or a
+	// MissingComponentError, Python as verify_request's reason and missing_component, and
+	// TypeScript as verifyRequestServer's refusal and missingComponent.
+	Outcome                  string `json:"outcome"`
+	ExpectedMissingComponent string `json:"expected_missing_component,omitempty"`
 }
 
 type appendixESource struct {
@@ -130,18 +103,12 @@ type appendixESource struct {
 	Unwrapped string `json:"unwrapped"`
 }
 
-// appendixEdPub is the RFC 9421 Appendix B.1.4 Ed25519 public key, the key the
-// draft's Ed25519 vectors are signed with, base64url without padding.
-func appendixEdPub() string {
-	return seedPublicB64(vectorio.SeedBytes(vectorio.RFC9421SeedHex))
-}
-
 // withEd25519Outcome states what an Ed25519 request vector must reach: its
 // signature verifies under pub, and the FORA request verifier refuses it for want of
 // @method, since the vectors cover @authority and at most Signature-Agent.
 func (v appendixERequestVector) withEd25519Outcome(pub string) appendixERequestVector {
 	v.PubKeyB64URL = pub
-	v.ExpectedSignature, v.ExpectedVerifyRequestRefusal = appendixVerified, appendixMissingComponent
+	v.Alg, v.Outcome = algEd25519, vectorio.Outcome(appendixMissingComponent)
 	v.ExpectedMissingComponent = "@method"
 	return v
 }
@@ -149,7 +116,7 @@ func (v appendixERequestVector) withEd25519Outcome(pub string) appendixERequestV
 // withRSAOutcome states what an RSASSA-PSS request vector must reach: the SDKs and
 // the FORA request verifier both refuse it for its alg.
 func (v appendixERequestVector) withRSAOutcome() appendixERequestVector {
-	v.ExpectedSignature, v.ExpectedVerifyRequestRefusal = appendixUnsupportedAlg, appendixUnsupportedAlg
+	v.Alg, v.Outcome = algRSAPSS, vectorio.Outcome(appendixUnsupportedAlg)
 	return v
 }
 
@@ -210,37 +177,6 @@ func appendixERequests() []appendixERequestVector {
 			"CGokAoY/FrPpyuzTe1Fb2kLTAH9Idw6qSFd1+D77r1firsMRCxeuLu5e6O+ek3zQgDMAzjiXtLVfqE00xnABCQ=="),
 		edVector("e2_2_ed25519_legacy", "E.2.2", legacyAgent, e22, legacyBase,
 			"jdq0SqOwHdyHr9+r5jw3iYZH6aNGKijYp/EstF4RQTQdi5N5YYKrD+mCT1HA1nZDsi6nJKuHxUi/5Syp3rLWBA=="),
-	}
-}
-
-// appendixEDirectoryName names the E.2.3 vector in directory-response-vectors.json.
-const appendixEDirectoryName = "e2_3_signed_directory_response"
-
-// appendixEDirectory is Appendix E.2.3, the signed directory response, copied
-// from the draft, as a directory-response vector. Its signature carries no alg. The
-// signer's seed is the RFC 9421 Appendix B.1.4 key's; the verified keys are left to
-// the directory-response oracle.
-func appendixEDirectory() directoryResponseVector {
-	const (
-		inner = `("@authority";req "content-digest");created=1735689600;expires=4889289600;` +
-			`keyid="` + appendixEdKeyID + `";tag="http-message-signatures-directory"`
-		digest  = "sha-256=:CADMT2aBdV/rqQr/NIru64ERQkCobVvllA4V0fLFDu0=:"
-		created = int64(1735689600)
-		expires = int64(4889289600)
-	)
-	return directoryResponseVector{
-		Name: appendixEDirectoryName, Section: "E.2.3", Authority: "signature-agent.test",
-		Body: `{"keys":[{"kty":"OKP","crv":"Ed25519","kid":"` + appendixEdKeyID +
-			`","x":"JrQLj5P_89iXES9-vFgrIy29clF9CC_oPPsw3c5D0bs","use":"sig"}]}`,
-		ContentDigest:  digest,
-		SignatureInput: "binding=" + inner,
-		Signature:      "binding=:l6P8R67tm3kujAxbHWio7ll01qrEZ0dKD/WWlGhNYEmTnFZM8Wt0VQ9zqGfvo7T/UMkBxsigzChM1Gpz7gOVBg==:",
-		Keys:           []string{appendixEdPub()},
-		SignerSeedsHex: []string{vectorio.RFC9421SeedHex},
-		Created:        created, Expires: expires, Now: appendixENow,
-		ExpectedBase: `"@authority";req: signature-agent.test` + "\n" +
-			`"content-digest": ` + digest + "\n" +
-			`"@signature-params": ` + inner,
 	}
 }
 
@@ -381,14 +317,14 @@ func checkAppendixESignature(
 	t *testing.T, v appendixERequestVector, p sigParams, sig []byte, rsaKey *rsa.PublicKey,
 ) ed25519.PublicKey {
 	t.Helper()
-	switch v.ExpectedSignature {
-	case appendixVerified:
+	switch v.Alg {
+	case algEd25519:
 		pub := mustB64URL(v.PubKeyB64URL)
 		if !p.algAccepted() || !ed25519.Verify(pub, []byte(v.ExpectedBase), sig) {
 			t.Fatalf("%s: the Ed25519 signature does not verify over the base", v.Name)
 		}
 		return pub
-	case appendixUnsupportedAlg:
+	case algRSAPSS:
 		if p.algAccepted() {
 			t.Fatalf("%s: alg %q accepted", v.Name, p.Alg)
 		}
@@ -398,7 +334,7 @@ func checkAppendixESignature(
 		}
 		return make(ed25519.PublicKey, ed25519.PublicKeySize)
 	default:
-		t.Fatalf("%s: expected_signature %q", v.Name, v.ExpectedSignature)
+		t.Fatalf("%s: alg %q", v.Name, v.Alg)
 		return nil
 	}
 }
@@ -408,18 +344,18 @@ func checkAppendixERefusal(t *testing.T, v appendixERequestVector, req *http.Req
 	t.Helper()
 	_, err := VerifyRequest(req, nil, pub, VerifyOptions{Now: time.Unix(v.Now, 0)})
 	var missing *MissingComponentError
-	switch v.ExpectedVerifyRequestRefusal {
-	case appendixUnsupportedAlg:
+	switch v.Outcome {
+	case vectorio.Outcome(appendixUnsupportedAlg):
 		if errors.Is(err, ErrUnsupportedAlgorithm) {
 			return
 		}
-	case appendixMissingComponent:
+	case vectorio.Outcome(appendixMissingComponent):
 		if errors.As(err, &missing) && missing.Component == v.ExpectedMissingComponent {
 			return
 		}
 	}
 	t.Fatalf("%s: VerifyRequest answered %v, want %s %s", v.Name, err,
-		v.ExpectedVerifyRequestRefusal, v.ExpectedMissingComponent)
+		v.Outcome, v.ExpectedMissingComponent)
 }
 
 // TestGenerateWBAAppendixEVectors emits the Appendix E corpus: it only compares (it
@@ -437,7 +373,7 @@ func TestGenerateWBAAppendixEVectors(t *testing.T) {
 			Sections: "Appendix E.1.1, E.1.2, E.2.1 and E.2.2, and the Appendix F.3 JSON file. " +
 				"E.2.3, the signed directory response, is e2_3_signed_directory_response in directory-response-vectors.json.",
 			F3URL: appendixF3URL, F3SHA256: appendixF3SHA256,
-			Outcomes: "The draft states no verifier outcome. The expected_* fields are this corpus's: " +
+			Outcomes: "The draft states no verifier outcome. The expected_* fields and the outcome are this corpus's: " +
 				"the base rebuilt byte for byte, an Ed25519 signature verified under the injected key, " +
 				"an RSASSA-PSS signature refused for its alg, and the FORA request verifier's refusal.",
 			Unwrapped: "RFC 8792 line wrapping undone; the request vectors sign RFC 9421 Appendix B.2's " +

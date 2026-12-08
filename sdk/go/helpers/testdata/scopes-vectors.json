@@ -3,7 +3,8 @@
     {
       "name": "empty_input",
       "input": [],
-      "normalized": null
+      "normalized": null,
+      "outcome": "accepted"
     },
     {
       "name": "all_empty_strings",
@@ -12,7 +13,8 @@
         "",
         ""
       ],
-      "normalized": null
+      "normalized": null,
+      "outcome": "accepted"
     },
     {
       "name": "single",
@@ -21,7 +23,8 @@
       ],
       "normalized": [
         "read"
-      ]
+      ],
+      "outcome": "accepted"
     },
     {
       "name": "already_sorted",
@@ -32,7 +35,8 @@
       "normalized": [
         "read",
         "write"
-      ]
+      ],
+      "outcome": "accepted"
     },
     {
       "name": "unsorted",
@@ -45,7 +49,8 @@
         "admin",
         "read",
         "write"
-      ]
+      ],
+      "outcome": "accepted"
     },
     {
       "name": "duplicates",
@@ -58,7 +63,8 @@
       "normalized": [
         "read",
         "write"
-      ]
+      ],
+      "outcome": "accepted"
     },
     {
       "name": "drop_empty_entries",
@@ -71,7 +77,8 @@
       "normalized": [
         "read",
         "write"
-      ]
+      ],
+      "outcome": "accepted"
     },
     {
       "name": "dedup_then_sort",
@@ -85,7 +92,8 @@
         "alpha",
         "mid",
         "zeta"
-      ]
+      ],
+      "outcome": "accepted"
     },
     {
       "name": "case_sensitive_no_fold",
@@ -98,7 +106,8 @@
         "READ",
         "Read",
         "read"
-      ]
+      ],
+      "outcome": "accepted"
     }
   ],
   "subset": [
@@ -109,13 +118,15 @@
         "read",
         "write"
       ],
-      "expected": true
+      "expected": true,
+      "outcome": "accepted"
     },
     {
       "name": "empty_of_empty",
       "sub": null,
       "super": null,
-      "expected": true
+      "expected": true,
+      "outcome": "accepted"
     },
     {
       "name": "proper_subset",
@@ -126,7 +137,8 @@
         "read",
         "write"
       ],
-      "expected": true
+      "expected": true,
+      "outcome": "accepted"
     },
     {
       "name": "equal_sets",
@@ -138,7 +150,8 @@
         "write",
         "read"
       ],
-      "expected": true
+      "expected": true,
+      "outcome": "accepted"
     },
     {
       "name": "not_subset_missing_member",
@@ -149,7 +162,8 @@
         "read",
         "write"
       ],
-      "expected": false
+      "expected": false,
+      "outcome": "accepted"
     },
     {
       "name": "partial_overlap_not_subset",
@@ -161,7 +175,8 @@
         "read",
         "write"
       ],
-      "expected": false
+      "expected": false,
+      "outcome": "accepted"
     },
     {
       "name": "sub_nonempty_super_empty",
@@ -169,7 +184,8 @@
         "read"
       ],
       "super": null,
-      "expected": false
+      "expected": false,
+      "outcome": "accepted"
     },
     {
       "name": "case_sensitive_not_subset",
@@ -179,7 +195,8 @@
       "super": [
         "read"
       ],
-      "expected": false
+      "expected": false,
+      "outcome": "accepted"
     },
     {
       "name": "wildcard_super_covers_narrower_sub",
@@ -189,7 +206,8 @@
       "super": [
         "publisher:*:read"
       ],
-      "expected": true
+      "expected": true,
+      "outcome": "accepted"
     },
     {
       "name": "sub_wildcard_wider_than_super",
@@ -199,7 +217,8 @@
       "super": [
         "publisher:*:read"
       ],
-      "expected": false
+      "expected": false,
+      "outcome": "accepted"
     },
     {
       "name": "terminal_wildcard_super_covers_deeper_sub",
@@ -209,7 +228,8 @@
       "super": [
         "dist:*"
       ],
-      "expected": true
+      "expected": true,
+      "outcome": "accepted"
     },
     {
       "name": "sub_bare_star_not_covered_by_narrow_super",
@@ -219,7 +239,8 @@
       "super": [
         "read"
       ],
-      "expected": false
+      "expected": false,
+      "outcome": "accepted"
     },
     {
       "name": "no_implicit_prefix_in_subset",
@@ -229,7 +250,8 @@
       "super": [
         "dist"
       ],
-      "expected": false
+      "expected": false,
+      "outcome": "accepted"
     },
     {
       "name": "sub_longer_than_super_terminal_star",
@@ -239,7 +261,8 @@
       "super": [
         "dist:US:*"
       ],
-      "expected": false
+      "expected": false,
+      "outcome": "accepted"
     }
   ]
 }

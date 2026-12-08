@@ -14,28 +14,26 @@ site that builds the failure.
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from harness.client import (
-    EXCHANGE_HOST,
-    FACE_IDS,
-    FACES,
-    Face,
-    Recorder,
-    call_fails,
-    discover_fails,
-    fetch_fails,
-)
-from harness.signed_peer import unauthenticated
+from harness.answers import Answer
+from harness.clients import ClientFactory, discover_query
+from harness.exchange import EXCHANGE_HOST
+from harness.peers import unauthenticated
 from wire.models import ResourceResponse
 
-from fora_sdk import AcceptSignatureHeader, parse_discovery_hint
+from fora_sdk import AcceptSignatureHeader, CallErrorFields, parse_discovery_hint
 from fora_sdk.client import CallError, CallErrorKind
-from fora_sdk.client._call import decode
+from fora_sdk.client._answer import decode
 from fora_sdk.pop import POP_ACCEPT_SIGNATURE
 from fora_sdk.wba import accept_signature
 from fora_sdk.wire import ContentRulesHeader, ExchangeHeader, ProtocolVersion
+
+if TYPE_CHECKING:
+    from harness.faces import Face
+    from harness.peers import Peer
 
 _UNAUTHENTICATED = json.dumps(unauthenticated("the request is not signed")).encode()
 _JSON = {"content-type": "application/json"}
@@ -55,7 +53,9 @@ def _assert_not_rendered(err: CallError) -> None:
 
 @pytest.mark.parametrize("status", [None, 200, 204, 302, 304, 399])
 def test_no_error_status_carries_no_fields(status: int | None) -> None:
-    err = CallError(CallErrorKind.REFUSED, "op", status=status, headers={"X-Probe": _PROBE})
+    err = CallError(
+        CallErrorKind.REFUSED, "op", CallErrorFields(status=status, headers={"X-Probe": _PROBE})
+    )
 
     assert dict(err.headers) == {}
 
@@ -63,7 +63,7 @@ def test_no_error_status_carries_no_fields(status: int | None) -> None:
 @pytest.mark.parametrize("status", [400, 401, 403, 429, 503])
 def test_an_error_status_carries_a_copy_of_its_fields(status: int) -> None:
     fields = {"X-Probe": _PROBE}
-    err = CallError(CallErrorKind.REFUSED, "op", status=status, headers=fields)
+    err = CallError(CallErrorKind.REFUSED, "op", CallErrorFields(status=status, headers=fields))
     fields["X-Probe"] = "changed"
 
     assert err.headers["X-Probe"] == _PROBE
@@ -73,17 +73,19 @@ def test_an_error_status_carries_a_copy_of_its_fields(status: int) -> None:
 
 def test_a_field_sent_on_two_lines_reads_as_one_joined_value() -> None:
     lines = httpx.Headers([("X-Probe", f"{_PROBE}-first"), ("X-Probe", f"{_PROBE}-second")])
-    err = CallError(CallErrorKind.REFUSED, "op", status=400, headers=lines)
+    err = CallError(CallErrorKind.REFUSED, "op", CallErrorFields(status=400, headers=lines))
 
     assert err.headers["X-Probe"] == f"{_PROBE}-first, {_PROBE}-second"
 
 
 def test_no_fields_given_carries_none() -> None:
-    assert dict(CallError(CallErrorKind.REFUSED, "op", status=401).headers) == {}
+    assert dict(CallError(CallErrorKind.REFUSED, "op", CallErrorFields(status=401)).headers) == {}
 
 
 def test_the_fields_are_never_rendered() -> None:
-    err = CallError(CallErrorKind.REFUSED, "op", status=401, headers={"X-Probe": _PROBE})
+    err = CallError(
+        CallErrorKind.REFUSED, "op", CallErrorFields(status=401, headers={"X-Probe": _PROBE})
+    )
 
     _assert_not_rendered(err)
     assert _PROBE not in repr(err)
@@ -94,13 +96,16 @@ def test_the_fields_are_never_rendered() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_an_envelope_refusal_names_what_the_verifier_requires(face: Face) -> None:
-    answer = Recorder.raw(
-        401, _UNAUTHENTICATED, {**_JSON, AcceptSignatureHeader: accept_signature()}
+def test_an_envelope_refusal_names_what_the_verifier_requires(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    peer.answer(
+        Answer.bytes(_UNAUTHENTICATED, 401, {**_JSON, AcceptSignatureHeader: accept_signature()})
     )
 
-    failure = discover_fails(face, answer)
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).discover(discover_query()))
+    failure = caught.value
 
     assert failure.kind is CallErrorKind.REFUSED
     assert failure.status == 401
@@ -108,21 +113,29 @@ def test_an_envelope_refusal_names_what_the_verifier_requires(face: Face) -> Non
     _assert_not_rendered(failure)
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_draining_gateway_says_when_to_come_back(face: Face) -> None:
-    failure = discover_fails(face, Recorder.raw(503, b"draining", {"retry-after": "86400"}))
+def test_a_draining_gateway_says_when_to_come_back(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    peer.answer(Answer.bytes(b"draining", 503, {"retry-after": "86400"}))
+
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).discover(discover_query()))
+    failure = caught.value
 
     assert failure.kind is CallErrorKind.UNREACHABLE
     assert failure.status == 503
     assert failure.headers["Retry-After"] == "86400"
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_strictly_refused_envelope_keeps_its_fields(face: Face) -> None:
+def test_a_strictly_refused_envelope_keeps_its_fields(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
     envelope = json.dumps(unauthenticated("not signed", bogus=True)).encode()
-    answer = Recorder.raw(401, envelope, {**_JSON, AcceptSignatureHeader: accept_signature()})
+    peer.answer(Answer.bytes(envelope, 401, {**_JSON, AcceptSignatureHeader: accept_signature()}))
 
-    failure = discover_fails(face, answer, strict=True)
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer, strict=True).discover(discover_query()))
+    failure = caught.value
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert failure.code == "unauthenticated"
@@ -130,79 +143,108 @@ def test_a_strictly_refused_envelope_keeps_its_fields(face: Face) -> None:
     assert failure.headers[AcceptSignatureHeader] == accept_signature()
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_refusal_in_a_coding_it_was_not_asked_for_keeps_its_fields(face: Face) -> None:
-    answer = Recorder.raw(401, b"\x1f\x8b", {"content-encoding": "gzip", "x-probe": _PROBE})
+def _refused_discover(
+    face: Face, peer: Peer, client: ClientFactory, answer: Answer, **config: Any
+) -> CallError:
+    """Answer the peer with ``answer``, discover, and return the refusal it raised."""
+    peer.answer(answer)
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer, **config).discover(discover_query()))
+    return caught.value
 
-    failure = discover_fails(face, answer)
+
+def test_a_refusal_in_a_coding_it_was_not_asked_for_keeps_its_fields(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    failure = _refused_discover(
+        face,
+        peer,
+        client,
+        Answer.bytes(b"\x1f\x8b", 401, {"content-encoding": "gzip", "x-probe": _PROBE}),
+    )
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert failure.status == 401
     assert failure.headers["X-Probe"] == _PROBE
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_refusal_past_the_read_cap_keeps_its_fields(face: Face) -> None:
-    answer = Recorder.raw(401, b"x" * 64, {"x-probe": _PROBE})
-
-    failure = discover_fails(face, answer, max_rpc_read_bytes=8)
+def test_a_refusal_past_the_read_cap_keeps_its_fields(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    failure = _refused_discover(
+        face, peer, client, Answer.bytes(b"x" * 64, 401, {"x-probe": _PROBE}), max_rpc_read_bytes=8
+    )
 
     assert failure.kind is CallErrorKind.TOO_LARGE
     assert failure.status == 401
     assert failure.headers["X-Probe"] == _PROBE
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_refusal_nested_too_deep_keeps_its_fields(face: Face) -> None:
-    answer = Recorder.raw(400, b"[" * 40 + b"]" * 40, {**_JSON, "x-probe": _PROBE})
-
-    failure = discover_fails(face, answer)
+def test_a_refusal_nested_too_deep_keeps_its_fields(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    failure = _refused_discover(
+        face, peer, client, Answer.bytes(b"[" * 40 + b"]" * 40, 400, {**_JSON, "x-probe": _PROBE})
+    )
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert failure.status == 400
     assert failure.headers["X-Probe"] == _PROBE
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_refused_redirect_carries_no_fields(face: Face) -> None:
-    answer = Recorder.raw(
-        302, b"", {"location": f"https://elsewhere.test/next?token={_PROBE}", "x-probe": _PROBE}
+def test_a_refused_redirect_carries_no_fields(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    peer.answer(
+        Answer.bytes(
+            b"",
+            302,
+            {"location": f"https://elsewhere.test/next?token={_PROBE}", "x-probe": _PROBE},
+        )
     )
 
-    failure = discover_fails(face, answer)
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).discover(discover_query()))
+    failure = caught.value
 
     assert failure.kind is CallErrorKind.UNREACHABLE
     assert failure.status == 302
     assert dict(failure.headers) == {}
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_2xx_that_is_not_json_carries_no_fields(face: Face) -> None:
-    failure = discover_fails(face, Recorder.raw(200, b"<html></html>", {"x-probe": _PROBE}))
+def test_a_2xx_that_is_not_json_carries_no_fields(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
+    peer.answer(Answer.bytes(b"<html></html>", 200, {"x-probe": _PROBE}))
+
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).discover(discover_query()))
+    failure = caught.value
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert dict(failure.headers) == {}
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_strictly_refused_success_carries_no_fields(face: Face) -> None:
+def test_a_strictly_refused_success_carries_no_fields(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
     body = json.dumps({"ver": ProtocolVersion, "bogus": 1}).encode()
+    peer.answer(Answer.bytes(body, 200, {**_JSON, "x-probe": _PROBE}))
 
-    failure = discover_fails(
-        face, Recorder.raw(200, body, {**_JSON, "x-probe": _PROBE}), strict=True
-    )
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer, strict=True).discover(discover_query()))
+    failure = caught.value
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert dict(failure.headers) == {}
 
 
 def test_decode_still_takes_its_positional_arguments() -> None:
-    caught = call_fails(
-        lambda: decode("discover", 401, _UNAUTHENTICATED.decode(), ResourceResponse)
-    )
+    with pytest.raises(CallError) as caught:
+        decode("discover", 401, _UNAUTHENTICATED.decode(), ResourceResponse)
 
-    assert caught.status == 401
-    assert dict(caught.headers) == {}
+    assert caught.value.status == 401
+    assert dict(caught.value.headers) == {}
 
 
 # ---------------------------------------------------------------------------
@@ -210,48 +252,56 @@ def test_decode_still_takes_its_positional_arguments() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_refused_proof_is_asked_for_again(face: Face) -> None:
-    failure = fetch_fails(
-        face,
-        Recorder(
+def test_a_refused_proof_is_asked_for_again(face: Face, peer: Peer, client: ClientFactory) -> None:
+    peer.answer(
+        Answer.json(
             {"error": "unauthorized", "reason": "pop_sig_invalid"},
             401,
             {AcceptSignatureHeader: POP_ACCEPT_SIGNATURE},
-        ),
+        )
     )
+
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).fetch(peer.url_for("/doc")))
+    failure = caught.value
 
     assert failure.status == 401
     assert failure.headers[AcceptSignatureHeader] == POP_ACCEPT_SIGNATURE
     _assert_not_rendered(failure)
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_an_edge_403_names_where_the_terms_are(face: Face) -> None:
+def test_an_edge_403_names_where_the_terms_are(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
     rules = "https://publisher.test/.well-known/fora.json"
-    failure = fetch_fails(
-        face,
-        Recorder(
+    peer.answer(
+        Answer.json(
             {"error": "forbidden"},
             403,
             {ContentRulesHeader: rules, ExchangeHeader: EXCHANGE_HOST},
-        ),
+        )
     )
+
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).fetch(peer.url_for("/doc")))
+    failure = caught.value
 
     hint = parse_discovery_hint(failure.status or 0, failure.headers)
     assert (hint.content_rules, hint.content_rules_state) == (rules, "valid")
     assert (hint.exchange, hint.exchange_state) == (EXCHANGE_HOST, "valid")
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_an_edge_redirect_carries_no_fields(face: Face) -> None:
-    failure = fetch_fails(
-        face,
-        Recorder.raw(
-            302,
+def test_an_edge_redirect_carries_no_fields(face: Face, peer: Peer, client: ClientFactory) -> None:
+    peer.answer(
+        Answer.bytes(
             headers={"location": f"https://elsewhere.test/doc?token={_PROBE}", "x-probe": _PROBE},
-        ),
+            status=302,
+        )
     )
+
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer).fetch(peer.url_for("/doc")))
+    failure = caught.value
 
     assert failure.kind is CallErrorKind.UNREACHABLE
     assert dict(failure.headers) == {}

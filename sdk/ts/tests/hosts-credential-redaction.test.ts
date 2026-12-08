@@ -17,23 +17,32 @@
 // vector. The Go sibling is sdk/go/helpers/hosts_redaction_test.go; all three assert
 // the same property in their own words.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { createWellKnownEndpointResolver } from "../resolvers/index.ts";
 import { hostAnchored, hostOf } from "../src/hosts.ts";
-import { EXCHANGE_HOST, EXCHANGE_URL, rejection, thrown } from "./harness/client.ts";
-import { fetchAnswering } from "./harness/loopback.ts";
-import { manifestFetch } from "./harness/origin.ts";
+import { Answer } from "./harness/answers.ts";
+import { rejection, thrown } from "./harness/client.ts";
+import { MANIFEST_HEADERS, manifestJson, type Origin } from "./harness/origin.ts";
+import { expect, test } from "./harness/test.ts";
 
 const SECRET = "s3cr3t";
+/** The host the shapes below name, and the one their test titles show. */
+const HOST = "exchange.test";
+
+/** The resolver over `origin`, which serves a manifest advertising `endpoint`. */
+function resolverAdvertising(origin: Origin, endpoint: string) {
+	origin.manifest(Answer.bytes(manifestJson(endpoint), 200, MANIFEST_HEADERS));
+	return createWellKnownEndpointResolver({ ca: origin.trust });
+}
 
 // Every shape that refuses a credential-bearing reference. The first parses and is
 // refused BY THE RULE; the rest fail to parse, which is the path that leaked.
-const credentialRefs = [
-	`https://u:${SECRET}@${EXCHANGE_HOST}/v1`,
-	`https://u:${SECRET}@${EXCHANGE_HOST}\n/v1`,
+const credentialRefs = (host: string) => [
+	`https://u:${SECRET}@${host}/v1`,
+	`https://u:${SECRET}@${host}\n/v1`,
 	`https://u:${SECRET}\\@evil.example/v1`,
-	`https://u%zz:${SECRET}@${EXCHANGE_HOST}/v1`,
-	`u:${SECRET}@${EXCHANGE_HOST}`,
+	`https://u%zz:${SECRET}@${host}/v1`,
+	`u:${SECRET}@${host}`,
 	`https://u:${SECRET}@`,
 	// Every shape above carries a well-formed prefix, so none of them can reach a
 	// redactor that disagrees with the parse about where the authority starts. These
@@ -52,17 +61,18 @@ const credentialRefs = [
 ];
 
 describe("a refusal never names a credential", () => {
-	for (const ref of credentialRefs) {
-		it(`the endpoint rule keeps ${JSON.stringify(ref)} out of its message`, async () => {
-			const r = createWellKnownEndpointResolver({ fetch: manifestFetch(ref) });
-			const err = await rejection(r.resolveEndpoint(EXCHANGE_HOST), Error);
+	for (const [i, titled] of credentialRefs(HOST).entries()) {
+		test(`the endpoint rule keeps ${JSON.stringify(titled)} out of its message`, async ({ origin }) => {
+			const ref = credentialRefs(origin.host)[i] as string;
+			const r = resolverAdvertising(origin, ref);
+			const err = await rejection(r.resolveEndpoint(origin.host), Error);
 			expect(String(err)).not.toContain(SECRET);
 		});
 
 		// The rule is not the only caller: these are public faces of this SDK.
-		it(`the exported predicates keep ${JSON.stringify(ref)} out of theirs`, () => {
-			expect(String(thrown(() => hostOf(ref)) ?? "")).not.toContain(SECRET);
-			expect(String(thrown(() => hostAnchored(EXCHANGE_HOST, ref)) ?? "")).not.toContain(SECRET);
+		test(`the exported predicates keep ${JSON.stringify(titled)} out of theirs`, () => {
+			expect(String(thrown(() => hostOf(titled)) ?? "")).not.toContain(SECRET);
+			expect(String(thrown(() => hostAnchored(HOST, titled)) ?? "")).not.toContain(SECRET);
 		});
 	}
 
@@ -70,12 +80,10 @@ describe("a refusal never names a credential", () => {
 	// and carries userinfo is refused by the rule, and its message names the reason
 	// rather than the reference — which is what it did before, and what the
 	// parse-failure path was quietly bypassing.
-	it("a well-formed credential still gets the rule's own message", async () => {
-		const r = createWellKnownEndpointResolver({
-			fetch: manifestFetch(`https://u:${SECRET}@${EXCHANGE_HOST}/v1`),
-		});
-		const { message } = await rejection(r.resolveEndpoint(EXCHANGE_HOST), Error);
-		expect(message).toBe(`host="${EXCHANGE_HOST}" advertises an endpoint carrying userinfo`);
+	test("a well-formed credential still gets the rule's own message", async ({ origin }) => {
+		const r = resolverAdvertising(origin, `https://u:${SECRET}@${origin.host}/v1`);
+		const { message } = await rejection(r.resolveEndpoint(origin.host), Error);
+		expect(message).toBe(`host="${origin.host}" advertises an endpoint carrying userinfo`);
 	});
 
 	// The SERVING HOST, not the advertised endpoint. Every case above feeds the
@@ -83,19 +91,18 @@ describe("a refusal never names a credential", () => {
 	// a host carrying userinfo PARSES, so isBareHost answers false instead of
 	// throwing, and the refusal that names it is the resolver's own. That value is
 	// network-supplied in the real flow — it is the exchange domain an offer named.
-	for (const host of [`user:${SECRET}@${EXCHANGE_HOST}`, `u:${SECRET}@${EXCHANGE_HOST}:8443`]) {
-		it(`keeps a credential in the serving host ${JSON.stringify(host)} out of the refusal`, async () => {
-			const answer = fetchAnswering(200);
-			const r = createWellKnownEndpointResolver({ fetch: answer.fetch });
+	for (const host of [`user:${SECRET}@${HOST}`, `u:${SECRET}@${HOST}:8443`]) {
+		test(`keeps a credential in the serving host ${JSON.stringify(host)} out of the refusal`, async ({ origin }) => {
+			const r = resolverAdvertising(origin, `https://${origin.host}`);
 			const { message } = await rejection(r.resolveEndpoint(host), Error);
 			expect(message).not.toContain(SECRET);
 			expect(message).toContain("not a bare host");
-			expect(answer.seen, "refused before the network, so the fetch is never reached").toEqual([]);
+			expect(origin.requests, "refused before the network, so the fetch is never reached").toEqual([]);
 		});
 	}
 
 	// The redaction is conservative, not indiscriminate: a path is not a credential.
-	it("leaves an @ outside the authority alone", () => {
-		expect(String(thrown(() => hostOf(`${EXCHANGE_URL}/p%zz@x`), Error))).toContain("p%zz@x");
+	test("leaves an @ outside the authority alone", () => {
+		expect(String(thrown(() => hostOf(`https://${HOST}/p%zz@x`), Error))).toContain("p%zz@x");
 	});
 });

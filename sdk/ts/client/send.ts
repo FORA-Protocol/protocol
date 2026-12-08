@@ -8,16 +8,16 @@
 // fresh one for it. A 3xx is an answer to report, never a hop to take.
 //
 // The address pin is composed here rather than accepted already built: this factory takes
-// what sits UNDER it, never what replaces it. It matters most on the offer-derived leg,
-// where the caller names a domain, the manifest it serves names an endpoint, and a signed
-// call then goes there — without the pin one hop down, that is a signed request aimed at
-// an arbitrary internal address.
+// only the roots. It matters most on the offer-derived leg, where the caller names a
+// domain, the manifest it serves names an endpoint, and a signed call then goes there —
+// without the pin one hop down, that is a signed request aimed at an arbitrary internal
+// address.
 //
-// A caller CAN replace this whole factory, by passing their own UnarySend to the client.
-// That takes the address pin with it, which is the same latitude the Python client gives
-// an injected httpx client and more than Go gives at all. What it does NOT take is the
-// scheme gate: that lives in unaryCall, above the send, so no injected dial reaches a
-// plaintext endpoint carrying a signature.
+// A caller CAN replace this whole factory, by passing their own UnarySend to the client,
+// as the Python client takes an httpx client and the Go client a transport. A supplied
+// send is used as given, takes the address pin with it and is the caller's
+// responsibility; the scheme gate stays, in unaryCall above the send (AGENTS.md, "SDK
+// code").
 //
 // An edge runtime with no undici injects its own send. That is the same escape hatch the
 // resolver tier offers, and the same obligations come with it: no redirects, no reading
@@ -25,9 +25,10 @@
 // that walks away from an unread stream holds the socket open until the peer hangs up,
 // and a peer that never does is the case the guard exists for. See reclaim.
 
-import { Agent, type Dispatcher, request as undiciRequest } from "undici";
-
-import { skipSSRF, ssrfGuard } from "../resolvers/http.ts";
+import { type Dispatcher, request as undiciRequest } from "undici";
+import { dialAgent } from "../resolvers/http.ts";
+import { type TrustOptions, trustOf } from "../resolvers/trust.ts";
+import { readBoundedBody } from "../src/bounded-body.ts";
 import { ForaCallError } from "./errors.ts";
 import {
 	answerHeaders,
@@ -37,8 +38,9 @@ import {
 	type UnarySend,
 } from "./transport.ts";
 
-/** How the default send decides whether to dial through the SSRF guard. */
-export interface SendOptions {
+/** How the default send decides whether to dial through the SSRF guard, and the roots its
+ * dial trusts in place of Node's default store (TrustOptions). */
+export interface SendOptions extends TrustOptions {
 	/**
 	 * Whether the dial-time address guard is applied. It exists for the legs whose host
 	 * is chosen by a party on the network — the offer-derived Exchange and the delivery
@@ -56,10 +58,10 @@ export interface SendOptions {
  * an ordinary response this tier can classify.
  */
 export function createUnarySend(opts: SendOptions): UnarySend {
-	// The address guard, unless the deployment turned it off — the same SKIP_SSRF switch
-	// Go reads in NewGuardedTransport and Python in guarded_client. The scheme gate below
-	// is separate and is NOT covered by that flag; ALLOW_INSECURE is its own decision.
-	const dispatcher: Dispatcher = opts.guarded && !skipSSRF() ? new Agent({ connect: ssrfGuard() }) : new Agent();
+	// The address guard on every guarded send; nothing turns it off. A send the caller
+	// supplies is used as given and is the caller's responsibility. The https check is
+	// unaryCall's, above the send.
+	const dispatcher: Dispatcher = dialAgent(opts.guarded ? "guarded" : "plain", trustOf(opts));
 	return async (req: UnaryRequest): Promise<UnaryResponse> => {
 		const response = await undiciRequest(req.url, {
 			method: "POST",
@@ -100,20 +102,21 @@ export async function readBounded(
 	maxBytes: number,
 	op = "read response",
 ): Promise<string> {
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	for await (const chunk of body) {
-		total += chunk.length;
-		if (total > maxBytes) {
-			throw new ForaCallError({
-				kind: "too_large",
-				op,
-				cause: new Error(`body exceeds the ${maxBytes} byte cap`),
-			});
-		}
-		chunks.push(chunk);
-	}
-	return new TextDecoder().decode(concat(chunks, total));
+	return new TextDecoder().decode(await readBoundedBytes(body, maxBytes, op));
+}
+
+/** readBoundedBytes is readBounded's read, left as bytes: the delivery leg returns the content
+ * undecoded. */
+export async function readBoundedBytes(
+	body: AsyncIterable<Uint8Array>,
+	maxBytes: number,
+	op = "read response",
+): Promise<Uint8Array> {
+	return readBoundedBody(
+		body,
+		maxBytes,
+		() => new ForaCallError({ kind: "too_large", op, cause: new Error(`body exceeds the ${maxBytes} byte cap`) }),
+	);
 }
 
 /**
@@ -159,15 +162,4 @@ export function reclaim(body: {
 	// helper carries the same one for the same reason.
 	body.on("error", () => {});
 	body.destroy();
-}
-
-/** concat joins the read chunks into one buffer. */
-export function concat(chunks: Uint8Array[], total: number): Uint8Array {
-	const out = new Uint8Array(total);
-	let at = 0;
-	for (const chunk of chunks) {
-		out.set(chunk, at);
-		at += chunk.length;
-	}
-	return out;
 }

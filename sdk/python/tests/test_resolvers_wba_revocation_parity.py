@@ -25,21 +25,20 @@ signer. B lists no key, so it has nothing to sign.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
-from harness.loopback import loopback_client
-from harness.origin import (
-    MutableClock,
-    Origin,
-    make_key,
-    revocation_json,
-    wba_file_json,
-    wba_jwk,
-)
+from harness.corpus import ACCEPTED, GO_RESOLVERS_TESTDATA, load_json
+from harness.origin import revocations, wba_directory, wba_jwk, wba_resolver
 
-from fora_sdk.resolvers import UnknownKeyError, WBAKeyResolver
+from fora_sdk.resolvers import UnknownKeyError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from harness.clocks import Clock
+    from harness.keys import Keys
+    from harness.origin import Origin
 
 _VECTOR = load_json(GO_RESOLVERS_TESTDATA / "revocation-membership-vectors.json")
 
@@ -57,9 +56,9 @@ def _directory_keys(directory: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def _register_the_emitters_key() -> None:
-    key = make_key(b"present.v1".ljust(32, b"\0"))
-    listed = [k["x"] for d in _VECTOR["directories"] for k in d["directory_keys"]]
+def _register_the_emitters_key(keys: Keys) -> None:
+    key = keys.from_seed(b"present.v1".ljust(32, b"\0").hex())
+    listed = [k["x"] for d in _VECTOR["setup"]["directories"] for k in d["directory_keys"]]
     assert listed == [key.x]
 
 
@@ -68,12 +67,12 @@ def _reference(origins: dict[str, Origin], case: dict[str, Any]) -> str:
     if case["directory"] == "":
         return ""
     origin = origins[case["directory"]]
-    return origin.host if case["form"] == "bare" else origin.origin
+    return origin.host if case["form"] == "bare" else origin.url
 
 
 def test_revocation_membership_corpus_nonempty() -> None:
     assert len(_VECTOR["cases"]) > 0
-    assert {d["directory"] for d in _VECTOR["directories"]} == {"A", "B"}
+    assert {d["directory"] for d in _VECTOR["setup"]["directories"]} == {"A", "B"}
 
 
 @pytest.mark.parametrize(
@@ -81,30 +80,34 @@ def test_revocation_membership_corpus_nonempty() -> None:
     _VECTOR["cases"],
     ids=[c["label"] for c in _VECTOR["cases"]],
 )
-def test_revoked_matches_go_oracle(case: dict[str, Any]) -> None:
-    _register_the_emitters_key()
-    origins: dict[str, Origin] = {}
-    try:
-        for d in _VECTOR["directories"]:
-            origin = Origin(tls=True)
-            origins[d["directory"]] = origin
-            origin.set_wba(wba_file_json(_directory_keys(d), origin.revocation_url()))
-            origin.set_revocation(revocation_json(_as_of(), list(d["revoked"])))
+def test_revoked_matches_go_oracle(
+    case: dict[str, Any],
+    origins: Callable[..., Origin],
+    own_client: Callable[..., Any],
+    keys: Keys,
+    clock: Clock,
+) -> None:
+    assert case["outcome"] == ACCEPTED
+    _register_the_emitters_key(keys)
+    served: dict[str, Origin] = {}
+    for d in _VECTOR["setup"]["directories"]:
+        origin = origins()
+        served[d["directory"]] = origin
+        origin.directory(wba_directory(_directory_keys(d), origin.revocation_url()))
+        origin.revocations(revocations(_as_of(), list(d["revoked"])))
 
-        r = WBAKeyResolver(http=loopback_client(), now=MutableClock(_as_of()))
-        # Load every directory's list, in the vector's order, by resolving its prime
-        # thumbprint. A keyless directory resolves nothing, yet its list still loads.
-        for d in _VECTOR["directories"]:
-            origin = origins[d["directory"]]
-            if d["prime_resolves"]:
-                r.resolve(d["prime_thumbprint"], origin.origin)
-            else:
-                with pytest.raises(UnknownKeyError):
-                    r.resolve(d["prime_thumbprint"], origin.origin)
+    clock.set(_as_of())
+    r = wba_resolver(own_client(served["A"]), clock)
+    # Load every directory's list, in the vector's order, by resolving its prime
+    # thumbprint. A keyless directory resolves nothing, yet its list still loads.
+    for d in _VECTOR["setup"]["directories"]:
+        origin = served[d["directory"]]
+        if d["prime_resolves"]:
+            r.resolve(d["prime_thumbprint"], origin.url)
+        else:
+            with pytest.raises(UnknownKeyError):
+                r.resolve(d["prime_thumbprint"], origin.url)
 
-        assert r.revoked(case["thumbprint"], _reference(origins, case)) is case["expected_revoked"]
-        # Empty key_id is never revoked (parity with the Go accessor guard).
-        assert r.revoked("", origins["A"].origin) is False
-    finally:
-        for origin in origins.values():
-            origin.close()
+    assert r.revoked(case["thumbprint"], _reference(served, case)) is case["expected_revoked"]
+    # Empty key_id is never revoked (parity with the Go accessor guard).
+    assert r.revoked("", served["A"].url) is False

@@ -3,7 +3,7 @@
 ``fora.admin.v1.AdminService`` sets a tenant's fee rate and reporting policy. The two
 domain-verification RPCs live on ``fora.v1.ExchangeService`` but serve the same audience:
 the tooling that onboards a publisher, not an agent. Both faces of :class:`AdminClient`
-share these plans, the way every other client shares :mod:`._verbs`.
+share these plans, the way every other client shares :mod:`._planning`.
 
 Every call goes to the configured base URL over the plain transport. The operator chose
 that address, as a publisher chooses its catalog endpoint, so nothing here is routed by
@@ -31,8 +31,10 @@ from wire.models import (
     SetTenantFeeRateResponse,
 )
 
-from ._call import RawBody, validate_request
-from ._verbs import (
+from fora_sdk._wirevalue import str_field
+
+from ._call import validate_request
+from ._planning import (
     EXCHANGE_SERVICE,
     ClientConfig,
     Plan,
@@ -41,7 +43,6 @@ from ._verbs import (
     _require_recipient,
     _Route,
     _stamp_ver,
-    _str_field,
     decode_answer,
 )
 
@@ -61,7 +62,7 @@ def plan_set_tenant_fee_rate(cfg: ClientConfig, request: RequestMessage) -> Plan
 
 
 def finish_set_tenant_fee_rate(plan: Plan, answer: Answer) -> SetTenantFeeRateResponse:
-    return decode_answer(plan, answer, SetTenantFeeRateResponse)  # type: ignore[no-any-return]
+    return decode_answer(plan, answer, SetTenantFeeRateResponse)
 
 
 def plan_set_reporting_policy(cfg: ClientConfig, request: RequestMessage) -> Plan:
@@ -72,7 +73,7 @@ def plan_set_reporting_policy(cfg: ClientConfig, request: RequestMessage) -> Pla
 
 
 def finish_set_reporting_policy(plan: Plan, answer: Answer) -> SetReportingPolicyResponse:
-    return decode_answer(plan, answer, SetReportingPolicyResponse)  # type: ignore[no-any-return]
+    return decode_answer(plan, answer, SetReportingPolicyResponse)
 
 
 def plan_request_domain_verification(cfg: ClientConfig, request: RequestMessage) -> Plan:
@@ -87,7 +88,7 @@ def plan_request_domain_verification(cfg: ClientConfig, request: RequestMessage)
 
 
 def finish_request_domain_verification(plan: Plan, answer: Answer) -> DomainVerificationChallenge:
-    return decode_answer(plan, answer, DomainVerificationChallenge)  # type: ignore[no-any-return]
+    return decode_answer(plan, answer, DomainVerificationChallenge)
 
 
 def plan_confirm_domain_verification(cfg: ClientConfig, request: RequestMessage) -> Plan:
@@ -102,7 +103,7 @@ def plan_confirm_domain_verification(cfg: ClientConfig, request: RequestMessage)
 
 
 def finish_confirm_domain_verification(plan: Plan, answer: Answer) -> DomainVerificationResult:
-    return decode_answer(plan, answer, DomainVerificationResult)  # type: ignore[no-any-return]
+    return decode_answer(plan, answer, DomainVerificationResult)
 
 
 def _plan_admin(
@@ -114,10 +115,8 @@ def _plan_admin(
     not addressed by domain — so there is no recipient to require.
     """
     route = _Route(op, cfg.base_url, ADMIN_SERVICE, method)
-    if isinstance(request, RawBody):
-        return _plan(cfg, route, request)
     sent = _stamp_ver(op, request, model=model, strict_requests=cfg.strict_requests)
-    validate_request(op, sent, model, cfg.validation, strict_requests=cfg.strict_requests)
+    validate_request(op, sent, model, strict_requests=cfg.strict_requests)
     return _plan(cfg, route, sent)
 
 
@@ -132,9 +131,7 @@ def _plan_domain(
     rule every other addressed request follows.
     """
     route = _Route(op, cfg.base_url, EXCHANGE_SERVICE, method)
-    if isinstance(request, RawBody):
-        return _plan(cfg, route, request)
     sent: dict[str, Any] = _stamp_ver(op, request, model=model, strict_requests=cfg.strict_requests)
-    _require_recipient(op, _str_field(sent, "exchange"))
-    validate_request(op, sent, model, cfg.validation, strict_requests=cfg.strict_requests)
+    _require_recipient(op, str_field(sent, "exchange"))
+    validate_request(op, sent, model, strict_requests=cfg.strict_requests)
     return _plan(cfg, route, sent)

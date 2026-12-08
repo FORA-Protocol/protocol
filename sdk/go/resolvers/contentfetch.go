@@ -2,6 +2,7 @@ package resolvers
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,11 +11,12 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/failure"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/httpbody"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 )
 
 // The content leg: fetching the bytes a signed delivery URL names, presenting the
@@ -65,20 +67,34 @@ type ContentFetchOptions struct {
 	// connection pool, client certificates via TLSClientConfig — UNDERNEATH the
 	// SSRF guard. It is never a replacement for the guard: a delivery URL names a
 	// host chosen by another party, so the address pin and the https-only scheme
-	// check are applied in every case. Nil means a fresh transport under the guard.
+	// check are applied over it. Nil means a fresh transport under the guard.
 	//
 	// A custom TLS dialer on this base is dropped rather than honoured: net/http
 	// would prefer it over the pinned dialer on https and the address check would
-	// never run. Configure TLS through TLSClientConfig, which is kept.
+	// never run. Configure TLS through TLSClientConfig, which is kept. A proxy on
+	// this base is dropped too: it would tunnel the dial past the address check, and
+	// the SDK honours none.
 	//
 	// The redirect policy is likewise a property of this profile rather than a
-	// detail a caller supplies. A caller that could inject a whole client would be
-	// asserting against its own policy instead of the one production runs.
+	// detail a caller supplies: redirects are refused whichever transport dials.
 	//
-	// The only way to reach a private or plaintext endpoint is the deliberate,
-	// deployment-level SKIP_SSRF / ALLOW_INSECURE opt-out, which is one decision
-	// recorded in one place instead of a per-caller copy of it.
+	// Transport, when set, wins over BaseTransport, which is then unused.
 	BaseTransport *http.Transport
+	// Transport, when set, is the caller's own round-tripper, which the fetch dials
+	// through IN PLACE of the guarded one it builds; BaseTransport and RootCAs are
+	// then unused. It is used as given and is the caller's responsibility; the https
+	// check stays above it (AGENTS.md, "SDK code"), so a delivery URL that is not
+	// https is refused with scheme_refused before Transport sees it. Redirects are
+	// refused as on the default. Nil keeps the guarded transport. A nil pointer in the
+	// interface, such as a nil *http.Transport, is not nil: it is used as given, as
+	// http.Client uses one.
+	Transport http.RoundTripper
+	// RootCAs, when non-nil, is the only set of roots a delivery edge's certificate
+	// chain is verified against, in place of the system pool. It replaces the root
+	// set of BaseTransport's TLSClientConfig, whose other settings are kept. Nil
+	// leaves the root set as BaseTransport has it, the system pool by default. It
+	// applies to the guarded transport the fetcher builds, not to Transport.
+	RootCAs *x509.CertPool
 	// Timeout bounds one fetch, proof minting included. Defaults to
 	// DefaultContentTimeout.
 	Timeout time.Duration
@@ -169,15 +185,18 @@ type FetchError struct {
 }
 
 func (e *FetchError) Error() string {
-	return failure.Render("resolvers", e.Op, e.Failure.String(), e.Status, e.Reason, e.Err)
+	return failure.Render("resolvers", failure.Failure{
+		Op: e.Op, Kind: e.Failure.String(), Status: e.Status, Reason: e.Reason, Err: e.Err,
+	})
 }
 
 // Unwrap keeps the cause matchable, so a caller can still reach a custody
 // sentinel through errors.Is after the failure has been classified here.
 func (e *FetchError) Unwrap() error { return e.Err }
 
-// ReasonOf returns the most specific machine-readable reason available: the
-// edge's own token when it sent one, otherwise the failure class.
+// ReasonOf returns the edge's own token when it sent one, otherwise the failure
+// class. It reads only those two; helpers.RefusalReason reads the token of a refusal
+// the SDK made itself from the error chain.
 func (e *FetchError) ReasonOf() string { return failure.ReasonOr(e.Reason, e.Failure.String()) }
 
 // ContentFetcher fetches licensed content from a signed delivery URL. Build it
@@ -193,13 +212,14 @@ type ContentFetcher struct {
 // the SSRF-guarded transport, a 30-second bound, an 8 MiB body cap, and redirects
 // refused.
 func NewContentFetcher(opts ContentFetchOptions) *ContentFetcher {
-	// The guard is composed here and cannot be handed in already-built: a caller
-	// supplies what sits UNDER it, never what replaces it.
+	// The leg is the caller's Transport under the https check, or else the guard over
+	// BaseTransport (peerleg.New, the one rule the connect client's offer-derived legs
+	// use too).
 	//
 	// The redirect policy is this profile's own, which is why the guarded CLIENT
 	// is not reused: it follows up to five hops, which is right for a public
 	// well-known document and wrong for anything carrying a credential.
-	transport := NewGuardedTransport(opts.BaseTransport)
+	transport := peerleg.New(opts.Transport, opts.BaseTransport, opts.RootCAs, NewGuardedTransport)
 	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = DefaultContentTimeout
@@ -282,37 +302,8 @@ func (f *ContentFetcher) request(ctx context.Context, op, signedURL string, sign
 			Err: errors.New("delivery url is not parseable (value withheld: it carries a live credential)"),
 		}
 	}
-	// A value that PARSES and still names no scheme or no host. net/url accepts
-	// "edge.test/asset" and "/asset" as relative references, so nothing above catches
-	// them, and the transport would refuse them a layer later as a dial that did not
-	// happen — putting a value that can never work into the retryable class. Which
-	// side of the line a URL falls on is the VALUE's fault or the DIAL's, not a
-	// question of which parser the language ships: a URL naming no scheme or no host
-	// is the caller's to fix and will refuse identically forever.
-	//
-	// The value is NOT echoed, for the reason the branch above does not echo it.
-	if req.URL.Scheme == "" || req.URL.Host == "" {
-		return nil, &FetchError{
-			Failure: FetchMalformed, Op: op,
-			Err: errors.New("delivery url names no scheme or no host (value withheld: it carries a live credential)"),
-		}
-	}
-	// A port outside the range a port has. net/url checks only that it is digits, so
-	// ":99999999999" parses and is then refused a layer later as a dial that did not
-	// happen — the same misfiling as the branch above, on the same reasoning: no
-	// value with this port will ever reach anything. The HOST rule is deliberately
-	// left alone, because its own corpus pins what a bare host may say; this is the
-	// delivery leg vetting a value it is about to dial.
-	if port := req.URL.Port(); port != "" {
-		if n, convErr := strconv.Atoi(port); convErr != nil || n < 1 || n > maxPort {
-			return nil, &FetchError{
-				Failure: FetchMalformed,
-				Op:      op,
-				Err: errors.New(
-					"delivery url names a port outside 1-65535 (value withheld: it carries a live credential)",
-				),
-			}
-		}
+	if err := checkDeliveryAddress(req.URL, op); err != nil {
+		return nil, err
 	}
 	// The proof covers @target-uri as the VERBATIM string, while the request line
 	// carries whatever the URL value re-serializes to. The signed-URL contract
@@ -348,6 +339,44 @@ func (f *ContentFetcher) request(ctx context.Context, op, signedURL string, sign
 	return req, nil
 }
 
+// checkDeliveryAddress refuses a delivery URL that names no scheme, no host or a port out of
+// range. None of the messages echoes the value, which carries a live credential.
+func checkDeliveryAddress(u *url.URL, op string) error {
+	// A value that PARSES and still names no scheme or no host. net/url accepts
+	// "edge.test/asset" and "/asset" as relative references, so nothing above catches
+	// them, and the transport would refuse them a layer later as a dial that did not
+	// happen — putting a value that can never work into the retryable class. Which
+	// side of the line a URL falls on is the VALUE's fault or the DIAL's, not a
+	// question of which parser the language ships: a URL naming no scheme or no host
+	// is the caller's to fix and will refuse identically forever.
+	//
+	// The value is NOT echoed, for the reason request does not echo an unparseable one.
+	if u.Scheme == "" || u.Host == "" {
+		return &FetchError{
+			Failure: FetchMalformed, Op: op,
+			Err: errors.New("delivery url names no scheme or no host (value withheld: it carries a live credential)"),
+		}
+	}
+	// A port outside the range a port has. net/url checks only that it is digits, so
+	// ":99999999999" parses and is then refused a layer later as a dial that did not
+	// happen — the same misfiling as a URL naming no host, on the same reasoning: no
+	// value with this port will ever reach anything. The HOST rule is deliberately
+	// left alone, because its own corpus pins what a bare host may say; this is the
+	// delivery leg vetting a value it is about to dial.
+	if port := u.Port(); port != "" {
+		if n, convErr := strconv.Atoi(port); convErr != nil || n < 1 || n > maxPort {
+			return &FetchError{
+				Failure: FetchMalformed,
+				Op:      op,
+				Err: errors.New(
+					"delivery url names a port outside 1-65535 (value withheld: it carries a live credential)",
+				),
+			}
+		}
+	}
+	return nil
+}
+
 // redactTransportError strips the credential out of a transport failure.
 //
 // The HTTP client wraps every failure in a *url.Error carrying the full URL it
@@ -366,15 +395,15 @@ func redactTransportError(err error) error {
 
 // read consumes the body under the configured cap.
 //
-// It reads one byte past the cap so an oversized body is DETECTED rather than
-// silently truncated. Truncated content that looks whole is worse than a refusal:
-// the caller has paid for it and has no way to tell it is incomplete.
+// An oversized body is DETECTED rather than silently truncated (httpbody.ReadMax).
+// Truncated content that looks whole is worse than a refusal: the caller has paid for
+// it and has no way to tell it is incomplete.
 func (f *ContentFetcher) read(r io.Reader) ([]byte, error) {
-	body, err := io.ReadAll(io.LimitReader(r, f.maxBytes+1))
+	body, over, err := httpbody.ReadMax(r, f.maxBytes)
 	if err != nil {
 		return nil, &FetchError{Failure: FetchUnreachable, Op: "read content", Err: err}
 	}
-	if int64(len(body)) > f.maxBytes {
+	if over {
 		return nil, &FetchError{
 			Failure: FetchTooLarge, Op: "read content",
 			Err: fmt.Errorf("body exceeds the %d byte cap", f.maxBytes),
@@ -426,7 +455,7 @@ var mediaTypeShape = regexp.MustCompile(
 // artifacts of that parser rather than decisions, and neither is reproducible in another
 // language without reimplementing RFC 2045 parameter parsing to inherit its quirks.
 func mimeTypeOf(header string) string {
-	mediaType := strings.ToLower(strings.TrimSpace(strings.SplitN(header, ";", 2)[0]))
+	mediaType := mediaTypeEssence(header)
 	if !mediaTypeShape.MatchString(mediaType) {
 		return defaultContentMIMEType
 	}

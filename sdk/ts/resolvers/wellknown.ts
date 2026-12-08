@@ -11,18 +11,20 @@ import { endpointRefusal } from "../src/endpoint-rule.ts";
 import { invalidHost } from "../src/host-ref.ts";
 import { isBareHost } from "../src/hosts.ts";
 import { manifestVersionRefusal } from "../src/wire.ts";
+import { DEFAULT_KEY_TTL_MS, positiveOr } from "./cache-ttl.ts";
 import { fetchManifest, manifestURL } from "./documents.ts";
 import { DirectoryUnavailable, EndpointRefused, ManifestVersionRefused, NoEndpoint } from "./errors.ts";
 import { type FetchLike, fetchStrict } from "./fetch.ts";
 import { ed25519KeysFromJwks } from "./jwks.ts";
-
-const DEFAULT_TTL_MS = 300_000; // 5 minutes
+import { SingleFlight } from "./single-flight.ts";
 
 /** Options for the well-known fetching resolvers. `now` is epoch-ms; tests inject
  * it for deterministic TTL expiry. `fetch` is required here. The Node entry's
  * factories default it by the URL's provenance: the key resolver's fixed,
- * operator-chosen JWKS URL to the plain transport (defaultFetch), the endpoint
- * resolver's request-derived host to the SSRF-guarded guardedFetchFromEnv(). */
+ * operator-chosen JWKS URL to the configured-origin transport (configuredOriginFetch), the endpoint
+ * resolver's request-derived host to the SSRF-guarded createGuardedFetch(). A `fetch`
+ * supplied here is used as given; both reads still require https on every hop and cap
+ * the redirects. */
 export interface WellKnownOptions {
 	ttlMs?: number;
 	now?: () => number;
@@ -32,11 +34,8 @@ export interface WellKnownOptions {
 	allow?: (id: string) => boolean;
 }
 
-/** Options for the endpoint resolver; adds the URL scheme used to build
- * `{scheme}://{host}/.well-known/fora.json` (tests inject "http"). */
-export interface EndpointOptions extends WellKnownOptions {
-	scheme?: string;
-}
+/** Options for the endpoint resolver. The manifest is always read over https. */
+export type EndpointOptions = WellKnownOptions;
 
 /** The well-known JWKS key face. */
 export interface WellKnownKeyResolver {
@@ -58,23 +57,31 @@ export function createWellKnownEndpointResolver(opts: EndpointOptions): WellKnow
 	return new EndpointResolverImpl(opts);
 }
 
-class KeyResolverImpl implements WellKnownKeyResolver {
-	private readonly fetchFn: FetchLike;
-	private readonly ttlMs: number;
-	private readonly now: () => number;
-	private readonly allow: ((id: string) => boolean) | undefined;
+/** What both faces read of their options: the transport, the cache TTL, the clock and the allowlist. */
+abstract class WellKnownResolver {
+	protected readonly fetchFn: FetchLike;
+	protected readonly ttlMs: number;
+	protected readonly now: () => number;
+	protected readonly allow: ((id: string) => boolean) | undefined;
+
+	constructor(opts: WellKnownOptions) {
+		this.fetchFn = opts.fetch;
+		this.ttlMs = positiveOr(opts.ttlMs, DEFAULT_KEY_TTL_MS);
+		this.now = opts.now ?? Date.now;
+		this.allow = opts.allow;
+	}
+}
+
+class KeyResolverImpl extends WellKnownResolver implements WellKnownKeyResolver {
 	private cache = new Map<string, Uint8Array>();
 	private cacheExp = 0;
-	private inflight: Promise<void> | undefined;
+	private readonly refreshing = new SingleFlight<string, void>();
 
 	constructor(
 		private readonly url: string,
 		opts: WellKnownOptions,
 	) {
-		this.fetchFn = opts.fetch;
-		this.ttlMs = opts.ttlMs && opts.ttlMs > 0 ? opts.ttlMs : DEFAULT_TTL_MS;
-		this.now = opts.now ?? Date.now;
-		this.allow = opts.allow;
+		super(opts);
 	}
 
 	async resolve(keyid: string): Promise<Uint8Array | undefined> {
@@ -92,13 +99,7 @@ class KeyResolverImpl implements WellKnownKeyResolver {
 
 	private async refresh(): Promise<void> {
 		if (this.now() <= this.cacheExp) return; // another refresh won the race
-		if (this.inflight) return this.inflight;
-		this.inflight = this.doRefresh();
-		try {
-			await this.inflight;
-		} finally {
-			this.inflight = undefined;
-		}
+		await this.refreshing.run("", () => this.doRefresh());
 	}
 
 	private async doRefresh(): Promise<void> {
@@ -119,22 +120,9 @@ interface EndpointEntry {
 	exp: number;
 }
 
-class EndpointResolverImpl implements WellKnownEndpointResolver {
-	private readonly fetchFn: FetchLike;
-	private readonly ttlMs: number;
-	private readonly now: () => number;
-	private readonly scheme: string;
-	private readonly allow: ((id: string) => boolean) | undefined;
+class EndpointResolverImpl extends WellKnownResolver implements WellKnownEndpointResolver {
 	private readonly cache = new Map<string, EndpointEntry>();
-	private readonly flight = new Map<string, Promise<string>>();
-
-	constructor(opts: EndpointOptions) {
-		this.fetchFn = opts.fetch;
-		this.ttlMs = opts.ttlMs && opts.ttlMs > 0 ? opts.ttlMs : DEFAULT_TTL_MS;
-		this.now = opts.now ?? Date.now;
-		this.scheme = opts.scheme && opts.scheme !== "" ? opts.scheme : "https";
-		this.allow = opts.allow;
-	}
+	private readonly flight = new SingleFlight<string, string>();
 
 	async resolveEndpoint(host: string): Promise<string> {
 		// Checked BEFORE the allow overlay and before the cache. The fetch URL is
@@ -157,16 +145,7 @@ class EndpointResolverImpl implements WellKnownEndpointResolver {
 		if (this.allow && !this.allow(host)) throw new NoEndpoint(`host ${host} not allowed`);
 		const hit = this.cached(host);
 		if (hit !== undefined) return hit;
-		let flight = this.flight.get(host);
-		if (!flight) {
-			flight = this.fetchEndpoint(host);
-			this.flight.set(host, flight);
-		}
-		try {
-			return await flight;
-		} finally {
-			this.flight.delete(host);
-		}
+		return this.flight.run(host, () => this.fetchEndpoint(host));
 	}
 
 	private cached(host: string): string | undefined {
@@ -180,12 +159,12 @@ class EndpointResolverImpl implements WellKnownEndpointResolver {
 		if (hit !== undefined) return hit; // filled while we queued behind the flight lock
 		// The manifest is read where every reader of it reads it, leniently: an unknown
 		// member is a newer minor version, not a reason to stop routing.
-		const { doc } = await fetchManifest(this.fetchFn, manifestURL(this.scheme, host));
+		const { doc } = await fetchManifest(this.fetchFn, manifestURL(host));
 		// The document version gate runs before the endpoint is so much as looked
 		// at, and never caches: the next resolve fetches again.
 		const versionRefusal = manifestVersionRefusal((doc as { ver?: unknown } | null)?.ver);
 		if (versionRefusal !== undefined) {
-			throw new ManifestVersionRefused(versionRefusal);
+			throw new ManifestVersionRefused(versionRefusal.message, { cause: versionRefusal });
 		}
 		const endpoint = (doc as { endpoint?: unknown }).endpoint;
 		if (typeof endpoint !== "string" || endpoint === "") {
@@ -195,7 +174,7 @@ class EndpointResolverImpl implements WellKnownEndpointResolver {
 		// and then served to every later caller out of memory.
 		const refusal = endpointRefusal(host, endpoint);
 		if (refusal !== undefined) {
-			throw new EndpointRefused(refusal);
+			throw new EndpointRefused(refusal.message, { cause: refusal });
 		}
 		this.cache.set(host, { endpoint, exp: this.now() + this.ttlMs });
 		return endpoint;

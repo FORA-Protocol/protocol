@@ -1,0 +1,40 @@
+{
+  "vectors": [
+    {
+      "name": "https_to_https",
+      "from": "https",
+      "to": "https",
+      "outcome": "accepted"
+    },
+    {
+      "name": "http_to_http",
+      "from": "http",
+      "to": "http",
+      "outcome": "refused:scheme_refused"
+    },
+    {
+      "name": "http_to_https",
+      "from": "http",
+      "to": "https",
+      "outcome": "refused:scheme_refused"
+    },
+    {
+      "name": "https_to_http",
+      "from": "https",
+      "to": "http",
+      "outcome": "refused:scheme_refused"
+    },
+    {
+      "name": "https_to_ws",
+      "from": "https",
+      "to": "ws",
+      "outcome": "refused:scheme_refused"
+    },
+    {
+      "name": "http_to_ftp",
+      "from": "http",
+      "to": "ftp",
+      "outcome": "refused:scheme_refused"
+    }
+  ]
+}

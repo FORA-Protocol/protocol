@@ -29,7 +29,8 @@ set -uo pipefail
 jscpd=$1
 
 listed=$(python3 scripts/gates/scope.py files --language go --language python \
-  --language typescript --language javascript --language shell --language astro) || exit 2
+  --language typescript --language javascript --language shell --language astro \
+  --language make) || exit 2
 [ -n "$listed" ] || { echo "jscpd-report.sh: scope.py listed no file" >&2; exit 2; }
 files=()
 dirs=$'\n'

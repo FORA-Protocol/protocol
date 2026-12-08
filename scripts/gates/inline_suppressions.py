@@ -27,9 +27,10 @@ each written to the grammar of the tool that reads it:
   which ruff reads; the isort action comments (`# isort: skip` anywhere in a
   comment, `skip_file` and `off`), which ruff's import sorting reads;
   `# fmt: off`, `# fmt: skip` and `# yapf: disable`, which ruff's formatter
-  reads; and `# type: ignore`, a `# mypy:` inline config line, and
-  `no_type_check` on any line of code that names it, which takes in the
-  decorator under any name and the import that binds it, which mypy reads.
+  reads; and `# type: ignore` and `# ty: ignore`, which mypy and ty read, a
+  `# mypy:` inline config line, and `no_type_check` on any line of code that
+  names it, which takes in the decorator under any name and the import that
+  binds it, which mypy and ty read.
 - TypeScript and JavaScript: `biome-ignore`, which biome reads; `@ts-ignore`,
   `@ts-expect-error` and `@ts-nocheck` (in any letter case), which tsc reads;
   and `eslint-disable`. Each is found in a line or a block comment, and at the
@@ -41,7 +42,9 @@ each written to the grammar of the tool that reads it:
 - Astro: the TypeScript forms, in the frontmatter, a script, a template
   expression (`{/* ... */}`) or a style block, and `biome-ignore` in an HTML
   comment (`<!-- biome-ignore ... -->`), which biome reads in the template.
-- Every language, shell included: jscpd's two markers, `jscpd:ignore-` followed by
+- Make: none of its own. checkmake reads no suppression comment, only an ini file,
+  and gate-make-lint.sh gives it an empty one.
+- Every language, shell and Make included: jscpd's two markers, `jscpd:ignore-` followed by
   `start` or `end`, which hide the code between them from jscpd and so from the
   duplication gate. The scanner reads exactly the languages that gate reads (a
   test holds it). jscpd finds the markers as bare text, in their letter case,
@@ -49,11 +52,16 @@ each written to the grammar of the tool that reads it:
   quotes, so JSCPD_IGNORE finds a marker anywhere on a line, in a string too,
   where jscpd would not honor it; a file that names one builds it from parts.
 
-A comment marker of the other forms that follows a quote character is inside a
-string, such as a generator writing `// @ts-nocheck` into its output, and is not
-counted. A line of a multi-line string cannot be told apart that way, so a
-generator that writes a marker on a line of its own builds it from parts, as
-`${"@ts-"}nocheck`.
+Each form is read where its tool reads it. A comment form is matched only against
+the comments the file's own lexer finds (lexers.py: tokenize for Python, the Go
+scanner, the TypeScript parser), one line of a comment at a time, so a marker inside
+a string or other literal is never counted, and one in a comment is counted wherever
+the comment starts, right after a closing quote included. A code form is matched
+only against the code, with comments and literals blanked out. Text no reader reads,
+an Astro template and its styles, is matched against every form, so a form there is
+counted wherever it appears, and a component that names one there builds it from
+parts. The Astro compiler finds the frontmatter and the scripts, which the TypeScript
+parser reads.
 
 Usage: inline_suppressions.py   (prints the rows; exits 0)
 """
@@ -62,87 +70,120 @@ from __future__ import annotations
 
 import re
 import sys
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from formats import row
-from scope import lines, sources
+from lexers import lex
+from scan_formats import row
+from scope import ToolError, lines, sources
 
-NOT_IN_STRING = r"(?<![\"'`])"
+if TYPE_CHECKING:
+    from lexers import Lexed
+
+
+class Form(NamedTuple):
+    """A suppression form: its kind, its pattern, and whether it is read in comments or code."""
+
+    kind: str
+    pattern: re.Pattern[str]
+    reads: Literal["comment", "code"] = "comment"
+
+
 # A comment in the C family: `//`, `///`, `/*` or `/**`, or the start of a line
 # inside a block comment, after any `*`s or `/`s that open it.
-C_COMMENT = r"(?:" + NOT_IN_STRING + r"/[/*]+|^\s*[/*]*)\s*"
-HASH = NOT_IN_STRING + r"#\s*"
+C_COMMENT = r"(?:/[/*]+|^\s*[/*]*)\s*"
+HASH = r"#\s*"
 
-UNKNOWN_ASSERTION = re.compile(r"(?<![\w$.)\]])<\s*unknown\s*>\s*[\w$(<\[]")
-JS_KINDS = (
-    ("biome-ignore", re.compile(C_COMMENT + r"biome-ignore\b")),
-    ("ts-ignore", re.compile(C_COMMENT + r"@ts-ignore\b")),
-    ("ts-expect-error", re.compile(C_COMMENT + r"@ts-expect-error\b")),
-    ("ts-nocheck", re.compile(C_COMMENT + r"@ts-nocheck\b", re.IGNORECASE)),
-    ("eslint-disable", re.compile(C_COMMENT + r"eslint-disable")),
-    ("as-unknown-as", re.compile(r"\bas\s+unknown\s*\)*\s+as\b")),
+UNKNOWN_ASSERTION = Form(
+    "unknown-assertion", re.compile(r"(?<![\w$.)\]])<\s*unknown\s*>\s*[\w$(<\[]"), "code"
 )
-KINDS: dict[str, tuple[tuple[str, re.Pattern[str]], ...]] = {
+JS_KINDS = (
+    Form("biome-ignore", re.compile(C_COMMENT + r"biome-ignore\b")),
+    Form("ts-ignore", re.compile(C_COMMENT + r"@ts-ignore\b")),
+    Form("ts-expect-error", re.compile(C_COMMENT + r"@ts-expect-error\b")),
+    Form("ts-nocheck", re.compile(C_COMMENT + r"@ts-nocheck\b", re.IGNORECASE)),
+    Form("eslint-disable", re.compile(C_COMMENT + r"eslint-disable")),
+    Form("as-unknown-as", re.compile(r"\bas\s+unknown\s*\)*\s+as\b"), "code"),
+)
+KINDS: dict[str, tuple[Form, ...]] = {
     "go": (
-        ("nolint", re.compile(NOT_IN_STRING + r"//[/\s]*nolint\b")),
-        ("lint-ignore", re.compile(NOT_IN_STRING + r"//lint:ignore\b")),
-        ("lint-file-ignore", re.compile(NOT_IN_STRING + r"//lint:file-ignore\b")),
-        ("revive-disable", re.compile(NOT_IN_STRING + r"//\s*revive:disable\b")),
-        ("gocognit-ignore", re.compile(NOT_IN_STRING + r"//gocognit:ignore\b")),
-        ("gocyclo-ignore", re.compile(NOT_IN_STRING + r"//gocyclo:\s*ignore\b")),
-        ("nosec", re.compile(NOT_IN_STRING + r"/[/*].*#nosec\b")),
-        ("gosec-disable", re.compile(NOT_IN_STRING + r"//gosec:disable\b")),
+        Form("nolint", re.compile(r"//[/\s]*nolint\b")),
+        Form("lint-ignore", re.compile(r"//lint:ignore\b")),
+        Form("lint-file-ignore", re.compile(r"//lint:file-ignore\b")),
+        Form("revive-disable", re.compile(r"//\s*revive:disable\b")),
+        Form("gocognit-ignore", re.compile(r"//gocognit:ignore\b")),
+        Form("gocyclo-ignore", re.compile(r"//gocyclo:\s*ignore\b")),
+        Form("nosec", re.compile(r"#nosec\b")),
+        Form("gosec-disable", re.compile(r"//gosec:disable\b")),
     ),
     "python": (
-        ("noqa", re.compile(HASH + r"noqa\b", re.IGNORECASE)),
-        ("file-noqa", re.compile(HASH + r"(?:ruff|flake8)\s*:\s*noqa\b", re.IGNORECASE)),
-        ("ruff-ignore", re.compile(HASH + r"ruff\s*:\s*ignore\b")),
-        ("ruff-file-ignore", re.compile(HASH + r"ruff\s*:\s*file-ignore\b")),
-        ("ruff-disable", re.compile(HASH + r"ruff\s*:\s*disable\b")),
+        Form("noqa", re.compile(HASH + r"noqa\b", re.IGNORECASE)),
+        Form("file-noqa", re.compile(HASH + r"(?:ruff|flake8)\s*:\s*noqa\b", re.IGNORECASE)),
+        Form("ruff-ignore", re.compile(HASH + r"ruff\s*:\s*ignore\b")),
+        Form("ruff-file-ignore", re.compile(HASH + r"ruff\s*:\s*file-ignore\b")),
+        Form("ruff-disable", re.compile(HASH + r"ruff\s*:\s*disable\b")),
         # ruff's import sorting reads a skip comment anywhere in a comment, and the
         # skip_file and off comments only as written, so this also lists some it does not.
-        ("isort-skip", re.compile(NOT_IN_STRING + r"#.*isort:\s*(?:skip|off)")),
-        ("fmt-off", re.compile(HASH + r"fmt:\s*(?:off|skip)\b")),
-        ("yapf-disable", re.compile(HASH + r"yapf:\s*disable\b")),
-        ("type-ignore", re.compile(HASH + r"type:\s*ignore\b")),
-        ("mypy-config", re.compile(HASH + r"mypy:")),
-        ("no-type-check", re.compile(r"^[^#\"'`]*\bno_type_check\b")),
+        Form("isort-skip", re.compile(r"#.*isort:\s*(?:skip|off)")),
+        Form("fmt-off", re.compile(HASH + r"fmt:\s*(?:off|skip)\b")),
+        Form("yapf-disable", re.compile(HASH + r"yapf:\s*disable\b")),
+        Form("type-ignore", re.compile(HASH + r"type:\s*ignore\b")),
+        Form("mypy-config", re.compile(HASH + r"mypy:")),
+        Form("ty-ignore", re.compile(HASH + r"ty:\s*ignore\b")),
+        Form("no-type-check", re.compile(r"\bno_type_check\b"), "code"),
     ),
-    "typescript": (
-        *JS_KINDS,
-        ("unknown-assertion", UNKNOWN_ASSERTION),
-    ),
+    "typescript": (*JS_KINDS, UNKNOWN_ASSERTION),
     "javascript": JS_KINDS,
     "astro": (
         *JS_KINDS,
-        ("unknown-assertion", UNKNOWN_ASSERTION),
-        ("biome-ignore", re.compile(NOT_IN_STRING + r"<!--\s*biome-ignore\b")),
+        UNKNOWN_ASSERTION,
+        Form("biome-ignore", re.compile(r"<!--\s*biome-ignore\b")),
     ),
     # Shell has no tool that reads a suppression of its own; jscpd reads JSCPD_IGNORE.
     "shell": (),
+    "make": (),
 }
 # jscpd's markers, matched as jscpd matches them: the bare text, in its letter case,
 # with nothing asked of what comes before or after it.
-JSCPD_IGNORE = ("jscpd-ignore", re.compile(r"jscpd:ignore-(?:start|end)"))
+JSCPD_IGNORE = Form("jscpd-ignore", re.compile(r"jscpd:ignore-(?:start|end)"))
 
 
-def suppressions(language: str, text: str) -> list[tuple[str, int]]:
+def suppressions(language: str, text: str, lexed: Lexed) -> list[tuple[str, int]]:
     """Return the (kind, 1-based line number) of each suppression in `text`.
 
-    The kinds are the language's own (KINDS) and jscpd's markers (JSCPD_IGNORE).
+    `lexed` is the file's comments and code (lexers.py); each form of `language` is
+    matched against what it reads, and JSCPD_IGNORE against the raw lines.
     """
-    kinds = (*KINDS[language], JSCPD_IGNORE)
-    found = []
-    for number, line in enumerate(lines(text), start=1):
-        for kind, pattern in kinds:
-            if pattern.search(line):
-                found.append((kind, number))
-    return found
+    # Text no reader reads, such as an Astro template, is matched against every form,
+    # comment and code alike: a form there counts wherever it appears.
+    read = {
+        "comment": lexed.comments + lexed.unread,
+        "code": list(enumerate(lexed.code, start=1)) + lexed.unread,
+    }
+    found = {
+        (number, form.kind)
+        for form in KINDS[language]
+        for number, line in read[form.reads]
+        if form.pattern.search(line)
+    }
+    found |= {
+        (number, JSCPD_IGNORE.kind)
+        for number, line in enumerate(lines(text), start=1)
+        if JSCPD_IGNORE.pattern.search(line)
+    }
+    # In line order, and within a line by kind name: the ratchet counts the rows
+    # (baseline.State), so their order is only for a reader.
+    return [(kind, number) for number, kind in sorted(found)]
 
 
 def main() -> int:
     """Print one `path<TAB>line<TAB>kind<TAB>-<TAB>inline suppression` row per suppression."""
-    for source in sources("inline-suppressions"):
-        for kind, number in suppressions(source.language, source.text):
+    files = list(sources("inline-suppressions"))
+    try:
+        lexed = lex(files)
+    except ToolError as err:
+        raise SystemExit(f"inline_suppressions: {err}") from err
+    for source in files:
+        for kind, number in suppressions(source.language, source.text, lexed[source.path]):
             print(row(source.path, kind, "inline suppression", line=number))
     return 0
 

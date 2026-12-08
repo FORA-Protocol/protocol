@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 from harness.acceptance import request_input
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, row_refusal
+
+if TYPE_CHECKING:
+    from harness.refusals import RefusedMatcher
 
 from fora_sdk.core import (
     jcs_request_acceptance_payload,
@@ -16,6 +21,7 @@ _VECTORS = _DOC["vectors"]
 
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
 def test_request_acceptance_matches_go_oracle(vector: dict[str, object]) -> None:
+    assert vector["outcome"] == ACCEPTED
     kwargs = request_input(vector)
     assert jcs_request_acceptance_payload(**kwargs).decode() == vector["canonical_jcs"]
     signature, algorithm = sign_request_acceptance_jcs(
@@ -52,13 +58,13 @@ def test_refused_request_acceptance_vectors_cover_each_requester_field() -> None
 
 @pytest.mark.parametrize("vector", _REFUSED, ids=[v["name"] for v in _REFUSED])
 def test_request_acceptance_naming_an_empty_requester_is_refused(
-    vector: dict[str, object],
+    vector: dict[str, object], refused: RefusedMatcher
 ) -> None:
     assert vector[str(vector["empty"])] == ""
     kwargs = request_input(vector)
-    with pytest.raises(ValueError, match="empty requester"):
+    with refused(row_refusal(vector), error=ValueError):
         jcs_request_acceptance_payload(**kwargs)
-    with pytest.raises(ValueError, match="empty requester"):
+    with refused(row_refusal(vector), error=ValueError):
         sign_request_acceptance_jcs(seed=bytes.fromhex(str(vector["seed_hex"])), **kwargs)
     assert not verify_request_acceptance_jcs(
         pubkey_b64=str(vector["pubkey_b64"]),

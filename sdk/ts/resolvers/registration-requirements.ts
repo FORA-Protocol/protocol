@@ -62,22 +62,18 @@ export interface WellKnownRequirementsOptions {
 	 * SSRF-GUARDED one: the domain is caller-named — an agent registers at whichever
 	 * Exchange it means to transact with, and that domain routinely arrives at runtime
 	 * rather than from configuration — so this is request-derived provenance, which
-	 * takes the guarded default. A deployment that must reach a private or loopback
-	 * Exchange injects its own transport here, or opts out through the SKIP_SSRF /
-	 * ALLOW_INSECURE environment flags. */
+	 * takes the guarded default. A transport supplied here is used as given and is the
+	 * caller's responsibility; the manifest read over it still requires https on every hop
+	 * and caps the redirects, and nothing relaxes the guarded default. */
 	fetch: FetchLike;
 	/** Trust allowlist consulted BEFORE the fetch. A domain it rejects never
 	 * reaches the network. */
 	allow?: (domain: string) => boolean;
-	/** The URL scheme used to build `{scheme}://{domain}/.well-known/fora.json`
-	 * (tests inject "http"). */
-	scheme?: string;
 }
 
 /** Read registration requirements from an Exchange's own well-known manifest. */
 export function createWellKnownRequirementsReader(opts: WellKnownRequirementsOptions): WellKnownRequirementsReader {
 	const fetchFn: FetchLike = opts.fetch;
-	const scheme = opts.scheme && opts.scheme !== "" ? opts.scheme : "https";
 	const allow = opts.allow;
 
 	return {
@@ -100,7 +96,7 @@ export function createWellKnownRequirementsReader(opts: WellKnownRequirementsOpt
 			}
 			// Fetched and decoded where every reader of the manifest does that; `body` is the
 			// text the member below is sliced out of, decoded once.
-			const { text: body, doc } = await fetchManifest(fetchFn, manifestURL(scheme, exchange));
+			const { text: body, doc } = await fetchManifest(fetchFn, manifestURL(exchange));
 			// The document version gate, before any other member is read — the contract's own
 			// ordering, and the same call the sibling endpoint face makes. A document that is
 			// not an object carries no `ver`, so it is refused here as an absent one rather
@@ -114,7 +110,7 @@ export function createWellKnownRequirementsReader(opts: WellKnownRequirementsOpt
 			// read for what a registration owes.
 			const versionRefusal = manifestVersionRefusal((doc as { ver?: unknown } | null)?.ver);
 			if (versionRefusal !== undefined) {
-				throw new ManifestUnusable(versionRefusal);
+				throw new ManifestUnusable(versionRefusal.message, { cause: versionRefusal });
 			}
 			if (!describesExchange(doc)) {
 				throw new ManifestNotExchange(`host=${exchange}`);
@@ -228,28 +224,33 @@ function skipString(body: string, i: number): number {
 function skipValue(body: string, i: number): number | undefined {
 	const c = body[i];
 	if (c === '"') return skipString(body, i);
-	if (c === "{" || c === "[") {
-		const close = c === "{" ? "}" : "]";
-		let depth = 0;
-		while (i < body.length) {
-			const ch = body[i];
-			if (ch === '"') {
-				i = skipString(body, i);
-				continue;
-			}
-			if (ch === "{" || ch === "[") depth++;
-			else if (ch === "}" || ch === "]") {
-				depth--;
-				if (depth === 0) {
-					return body[i] === close ? i + 1 : undefined;
-				}
-			}
-			i++;
-		}
-		return undefined;
-	}
+	if (c === "{" || c === "[") return skipContainer(body, i, c === "{" ? "}" : "]");
 	// A number, or one of the three literals: everything up to the next structural
 	// character. The body has already parsed, so whatever lies here is well formed.
 	const end = /[\s,}\]]/.exec(body.slice(i));
 	return end === null ? body.length : i + end.index;
+}
+
+/** skipContainer returns the index just past the object or array opening at `i`, whose closing
+ * character is `close`, or `undefined` when it does not close. */
+function skipContainer(body: string, start: number, close: string): number | undefined {
+	let depth = 0;
+	let i = start;
+	while (i < body.length) {
+		const ch = body[i] as string;
+		if (ch === '"') {
+			i = skipString(body, i);
+			continue;
+		}
+		depth += nestingChange(ch);
+		if (depth === 0 && nestingChange(ch) < 0) return ch === close ? i + 1 : undefined;
+		i++;
+	}
+	return undefined;
+}
+
+/** How much `ch` changes the nesting depth: one deeper for an opening bracket, one shallower for a closing one. */
+function nestingChange(ch: string): number {
+	if (ch === "{" || ch === "[") return 1;
+	return ch === "}" || ch === "]" ? -1 : 0;
 }

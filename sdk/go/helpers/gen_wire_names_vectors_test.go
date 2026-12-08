@@ -31,48 +31,11 @@ package helpers_test
 
 import (
 	"encoding/hex"
-	"strings"
+	"fmt"
 	"testing"
-	"unicode"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-const wireNamesVectorsPath = "testdata/wire-names-vectors.json"
-
-type snakeCase struct {
-	Name string `json:"name"`
-	// JSONName is protojson's spelling, or a value chosen to separate the three rules.
-	JSONName string `json:"json_name"`
-	// Snake is what every language must recover from it.
-	Snake string `json:"snake"`
-}
-
-type hexCase struct {
-	Name string `json:"name"`
-	Hex  string `json:"hex"`
-	// Ok is whether this decodes at all. When false, Bytes is empty.
-	Ok bool `json:"ok"`
-	// Bytes is the decoding, lowercase hex of the result — trivially itself for a valid
-	// input, and present so a replay compares the VALUE rather than only the verdict.
-	Bytes string `json:"bytes"`
-}
-
-// snakeFromJSONName is the rule, stated once here and replayed everywhere.
-func snakeFromJSONName(jsonName string) string {
-	var b strings.Builder
-	for _, r := range jsonName {
-		// ASCII A-Z only. A Unicode uppercase predicate answers differently for characters
-		// protojson never emits, which is how the three copies drifted.
-		if r >= 'A' && r <= 'Z' {
-			b.WriteByte('_')
-			b.WriteRune(unicode.ToLower(r))
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
 
 var snakeCases = []struct{ name, jsonName string }{
 	{"single_word", "exchange"},
@@ -110,17 +73,22 @@ func buildWireNameVectors() ([]snakeCase, []hexCase) {
 	snakes := make([]snakeCase, 0, len(snakeCases))
 	for _, c := range snakeCases {
 		snakes = append(snakes, snakeCase{
-			Name: c.name, JSONName: c.jsonName, Snake: snakeFromJSONName(c.jsonName),
+			Outcome: vectorio.Accepted,
+			Name:    c.name, JSONName: c.jsonName, Snake: snakeFromJSONName(c.jsonName),
 		})
 	}
 	hexes := make([]hexCase, 0, len(hexCases))
 	for _, c := range hexCases {
 		decoded, err := hex.DecodeString(c.value)
+		outcome := hexOutcome(c.value)
+		if (outcome != vectorio.Accepted) != (err != nil) {
+			panic(fmt.Sprintf("hex vector %s: VerifyOffer outcome %s disagrees with the hex decoder (%v)", c.name, outcome, err))
+		}
 		hexes = append(hexes, hexCase{
-			Name:  c.name,
-			Hex:   c.value,
-			Ok:    err == nil,
-			Bytes: map[bool]string{true: hex.EncodeToString(decoded), false: ""}[err == nil],
+			Name:    c.name,
+			Hex:     c.value,
+			Outcome: outcome,
+			Bytes:   map[bool]string{true: hex.EncodeToString(decoded), false: ""}[err == nil],
 		})
 	}
 	return snakes, hexes

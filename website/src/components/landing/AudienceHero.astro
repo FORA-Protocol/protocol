@@ -1,9 +1,9 @@
 ---
+import type { LandingPageKey } from "../../consts";
 // The hero of a landing page (/publishers/, /music/, /resources/): the nav, a
 // badge, the heading, the lead and the buttons (default slot). With an `aside`
 // slot, the text moves left and the aside sits beside it.
 import SiteNav from "../SiteNav.astro";
-import type { LandingPageKey } from "../../consts";
 
 interface Props {
 	current: LandingPageKey;
@@ -13,7 +13,7 @@ interface Props {
 	title: string;
 	sub: string;
 	/** ISO date (YYYY-MM-DD) a resource page was last updated; shown under the lead. */
-	updated?: string;
+	updated?: string | undefined;
 }
 const { current, badge, title, sub, updated } = Astro.props;
 const fmt = (d: string) =>

@@ -9,89 +9,17 @@ package connectserver_test
 
 import (
 	"context"
-	"errors"
-	"net/http"
-	"net/http/httptest"
-	"sync"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/core"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
-
-// catalogEcho is a minimal CatalogServiceHandler that, like a real Exchange, refuses
-// a caller the seam did not prove and otherwise counts the pushes it applied.
-type catalogEcho struct {
-	forav1connect.UnimplementedCatalogServiceHandler
-	mu      sync.Mutex
-	hits    int
-	callers []string
-}
-
-func (c *catalogEcho) PushResources(
-	ctx context.Context, req *connectrpc.Request[forav1.PushResourcesRequest],
-) (*connectrpc.Response[forav1.PushResourcesResponse], error) {
-	sig := helpers.FromContext(ctx)
-	if sig == nil {
-		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
-	}
-	c.mu.Lock()
-	c.hits++
-	c.callers = append(c.callers, sig.KeyID)
-	c.mu.Unlock()
-	return connectrpc.NewResponse(&forav1.PushResourcesResponse{
-		Ver: helpers.ProtocolVersion, Accepted: int32(len(req.Msg.GetEntries())),
-	}), nil
-}
-
-func (c *catalogEcho) snapshot() (int, []string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.hits, append([]string(nil), c.callers...)
-}
-
-func mountCatalog(
-	t *testing.T,
-	origin forav1connect.CatalogServiceHandler,
-	opts ...foraserver.ServerOption,
-) *httptest.Server {
-	t.Helper()
-	path, h := foraserver.NewCatalogServiceHandler(origin, opts...)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
-}
-
-// catalogClient is a client that signs with f's key, followed by clientOpts, for a
-// catalog server answered by origin that verifies with f's resolver and a counting
-// replay store, followed by serverOpts.
-func (f serverFixture) catalogClient(
-	t *testing.T, origin *catalogEcho, serverOpts []foraserver.ServerOption, clientOpts ...foraconnect.ClientOption,
-) *foraconnect.CatalogClient {
-	t.Helper()
-	srv := mountCatalog(t, origin, append([]foraserver.ServerOption{
-		foraserver.WithKeyResolver(f.resolver), foraserver.WithReplayStore(newCountingReplayStore()),
-	}, serverOpts...)...)
-	return foraconnect.NewCatalogClient(srv.URL, f.clientOptions(clientOpts...)...)
-}
-
-func validPush() *forav1.PushResourcesRequest {
-	return &forav1.PushResourcesRequest{
-		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
-		Entries: []*forav1.ResourceEntry{{Domain: "publisher.test", Path: "/x", Terms: []*forav1.LicenseTerm{{
-			Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
-			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"},
-		}}}},
-	}
-}
 
 func TestServerVerify_CatalogHandlerRejectsUnsigned(t *testing.T) {
 	t.Parallel()
@@ -101,11 +29,11 @@ func TestServerVerify_CatalogHandlerRejectsUnsigned(t *testing.T) {
 		t,
 		origin,
 		foraserver.WithKeyResolver(f.resolver),
-		foraserver.WithReplayStore(alwaysReplayStore{}),
+		foraserver.WithReplayStore(harness.ReplayAll{}),
 	)
 
-	raw := forav1connect.NewCatalogServiceClient(&http.Client{}, srv.URL)
-	_, err := raw.PushResources(context.Background(), connectrpc.NewRequest(validPush()))
+	unsigned := foraconnect.NewCatalogClient(srv.URL, foraconnect.WithRootCAs(srv.Trust))
+	_, err := unsigned.PushResources(context.Background(), stack.ValidPush())
 	if err == nil {
 		t.Fatal("unsigned push must be rejected by the catalog server face")
 	}
@@ -122,7 +50,7 @@ func TestServerVerify_CatalogHandlerProvesTheSignerToTheOrigin(t *testing.T) {
 	f := newServerFixture(t)
 	origin := &catalogEcho{}
 	client := f.catalogClient(t, origin, nil)
-	resp, err := client.PushResources(context.Background(), validPush())
+	resp, err := client.PushResources(context.Background(), stack.ValidPush())
 	if err != nil {
 		t.Fatalf("PushResources: %v", err)
 	}
@@ -135,50 +63,32 @@ func TestServerVerify_CatalogHandlerProvesTheSignerToTheOrigin(t *testing.T) {
 	}
 }
 
-// With strict validation the binding refuses a malformed entry before the origin
-// runs, with the protovalidate violation on the InvalidArgument error — the wire
-// tier of the two-tier check, applied at the seam as the contract states.
+// The binding refuses a malformed entry before the origin runs, with the protovalidate
+// violation on the InvalidArgument error — the wire tier of the two-tier check, applied
+// at the seam as the contract states. No option turns it off.
 func TestServerVerify_CatalogHandlerValidatesTheEnvelope(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
 	origin := &catalogEcho{}
-	client := f.catalogClient(
-		t,
-		origin,
-		[]foraserver.ServerOption{foraserver.WithValidation(foraconnect.ValidationStrict)},
-	)
-	bad := validPush()
+	srv := mountCatalog(t, origin, foraserver.WithKeyResolver(f.resolver),
+		foraserver.WithReplayStore(harness.NewReplayStore()))
+	// The client's own validation would refuse a malformed entry before it is sent, so the
+	// push goes over the signing transport directly, as a client that sends what the
+	// contract forbids would.
+	client := forav1connect.NewCatalogServiceClient(
+		harness.ClientOver(t, core.NewSigningTransport(f.signer, harness.OwnTransport(t, srv.Target),
+			core.WithSignatureAgent(harness.AgentDirectory))),
+		srv.URL)
+	bad := stack.ValidPush()
 	bad.Entries[0].Path = "no-leading-slash"
-	_, err := client.PushResources(context.Background(), bad)
+	_, err := client.PushResources(context.Background(), connectrpc.NewRequest(bad))
 	if err == nil {
 		t.Fatal("a malformed entry must be refused")
 	}
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallRefused {
-		t.Fatalf("error = %v, want a CallRefused CallError from the validate interceptor", err)
+	if got := connectrpc.CodeOf(err); got != connectrpc.CodeInvalidArgument {
+		t.Fatalf("error = %v, want CodeInvalidArgument from the validate interceptor", err)
 	}
 	if hits, _ := origin.snapshot(); hits != 0 {
 		t.Fatalf("origin ran %d times on a malformed push; the validate interceptor must refuse first", hits)
-	}
-}
-
-// The mirror of the case above, and the one the documentation now rests on: with no
-// WithValidation the SAME malformed entry reaches the origin. ValidationOff is the
-// enum's zero value, so a mount that never names the option and one that explicitly
-// opts out are the same request, and neither runs the contract's boundary rules. A
-// change to that default belongs with a change to the package doc, which states it;
-// this is what makes the two move together.
-func TestServerVerify_CatalogHandlerDoesNotValidateByDefault(t *testing.T) {
-	t.Parallel()
-	f := newServerFixture(t)
-	origin := &catalogEcho{}
-	client := f.catalogClient(t, origin, nil)
-	bad := validPush()
-	bad.Entries[0].Path = "no-leading-slash"
-	if _, err := client.PushResources(context.Background(), bad); err != nil {
-		t.Fatalf("PushResources: %v — with validation off the entry must reach the origin", err)
-	}
-	if hits, _ := origin.snapshot(); hits != 1 {
-		t.Fatalf("origin ran %d times, want 1: without WithValidation nothing checks the envelope", hits)
 	}
 }

@@ -5,12 +5,13 @@
 // AdminService fails this suite until the client has a verb for it. Each verb is driven
 // through the injected send against a peer that verifies the signature.
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import { type AdminClient, createAdminClient, RawBody, type UnaryRequest } from "../client/index.ts";
+import { describe } from "vitest";
+import type { AdminClient } from "../client/index.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { ADMIN_URL, callError, EXCHANGE_HOST, EXCHANGE_URL, jsonAnswer, recordingFace } from "./harness/client.ts";
+import { Answer } from "./harness/answers.ts";
+import { callError, EXCHANGE_HOST, EXCHANGE_URL } from "./harness/client.ts";
 import { REPO_ROOT } from "./harness/paths.ts";
-import { agentPeer } from "./harness/signed-peer.ts";
+import { expect, type Fixtures, test } from "./harness/test.ts";
 
 const PROTO = `${REPO_ROOT}proto/`;
 
@@ -52,17 +53,31 @@ const CALLS: Record<string, { request: Record<string, unknown>; answer: Record<s
 	},
 };
 
-async function fixture() {
-	const { peer, signing } = await agentPeer((req: UnaryRequest) => {
-		const rpc = req.url.slice(req.url.lastIndexOf("/") + 1);
-		return jsonAnswer(CALLS[rpc]?.answer ?? {});
-	});
-	const client = createAdminClient(ADMIN_URL, { ...signing, send: peer.send });
-	return { peer, client };
+/** The operator client of `peer`, which verifies each request against the agent's key and
+ * answers it with its RPC's answer. */
+function fixture({ peer, agent, client }: Pick<Fixtures, "peer" | "agent" | "client">) {
+	agent.verifiedOn(peer);
+	peer.answer((req) => Answer.json(CALLS[req.path.slice(req.path.lastIndexOf("/") + 1)]?.answer ?? {}));
+	return client(peer, { role: "admin" });
+}
+
+/** Drives the verb of `rpc` with its fixture request, and checks what the peer received. */
+async function driveRpc(ctx: Pick<Fixtures, "peer" | "agent" | "client">, service: string, rpc: string) {
+	const call = CALLS[rpc];
+	if (call === undefined) throw new Error(`no fixture for ${rpc}: add one when the RPC is added`);
+	const admin = fixture(ctx);
+	const verb = admin[verbOf(rpc)];
+	expect(typeof verb, `AdminClient has no ${verbOf(rpc)}`).toBe("function");
+	const answer = await (verb as (r: unknown) => Promise<unknown>)(call.request);
+	const received = ctx.peer.only();
+	expect(received.path).toBe(`/${service}/${rpc}`);
+	expect(received.verdict?.valid).toBe(true);
+	expect(received.json()).toEqual({ ver: ProtocolVersion, ...call.request });
+	expect(answer).toMatchObject(call.answer);
 }
 
 describe("AdminClient", () => {
-	it("the proto declares the RPCs this suite covers", () => {
+	test("the proto declares the RPCs this suite covers", () => {
 		expect(ADMIN_RPCS.length).toBeGreaterThan(0);
 		expect(DOMAIN_RPCS).toEqual(["RequestDomainVerification", "ConfirmDomainVerification"]);
 	});
@@ -72,47 +87,11 @@ describe("AdminClient", () => {
 		["fora.v1.ExchangeService", DOMAIN_RPCS],
 	] as const) {
 		for (const rpc of rpcs) {
-			it(`${service}/${rpc}`, async () => {
-				const call = CALLS[rpc];
-				if (call === undefined) throw new Error(`no fixture for ${rpc}: add one when the RPC is added`);
-				const { peer, client } = await fixture();
-				const verb = client[verbOf(rpc)];
-				expect(typeof verb, `AdminClient has no ${verbOf(rpc)}`).toBe("function");
-				const answer = await (verb as (r: unknown) => Promise<unknown>)(call.request);
-				const received = peer.only();
-				expect(received.request.url).toBe(`${ADMIN_URL}/${service}/${rpc}`);
-				expect(received.valid).toBe(true);
-				expect(JSON.parse(received.body)).toEqual({ ver: ProtocolVersion, ...call.request });
-				expect(answer).toMatchObject(call.answer);
-			});
+			test(`${service}/${rpc}`, ({ peer, agent, client }) => driveRpc({ peer, agent, client }, service, rpc));
 		}
 	}
 
-	it("refuses a domain-verification request that names no recipient", async () => {
-		const { peer, client } = await fixture();
-		await expect(client.requestDomainVerification({ domain: "publisher.test" })).rejects.toMatchObject({
-			kind: "not_sent",
-		});
-		await expect(
-			client.confirmDomainVerification({ exchange: EXCHANGE_URL, domain: "p", token: "t" }),
-		).rejects.toMatchObject({ kind: "not_sent" });
-		expect(peer.seen).toHaveLength(0);
-	});
-
-	it("refuses a request its generated schema rejects, before signing it", async () => {
-		const { peer, client } = await fixture();
-		const f = await callError(client.setTenantFeeRate({ rate: { tenant_id: "t-1", fee_rate_bps: 10000 } }));
-		expect(f.kind).toBe("malformed");
-		expect(peer.seen).toHaveLength(0);
-	});
-
-	it("sends a RawBody as given", async () => {
-		const { peer, client } = await fixture();
-		await client.setReportingPolicy(new RawBody('{"policy":{}}'));
-		expect(peer.only().body).toBe('{"policy":{}}');
-	});
-
-	it("surfaces the Exchange's refusal as a typed failure", async () => {
+	test("surfaces the Exchange's refusal as a typed failure", async ({ peer, client }) => {
 		const refusal = {
 			code: "failed_precondition",
 			message: "challenge not found",
@@ -126,12 +105,52 @@ describe("AdminClient", () => {
 				},
 			],
 		};
-		const { client } = recordingFace(createAdminClient, ADMIN_URL, refusal, 412);
-		const f = await callError(client.confirmDomainVerification(CALLS.ConfirmDomainVerification?.request ?? {}));
+		peer.answer(Answer.json(refusal, 412));
+		const f = await callError(
+			client(peer, { role: "admin" }).confirmDomainVerification(CALLS.ConfirmDomainVerification?.request ?? {}),
+		);
 		expect(f.kind).toBe("refused");
 		expect(f.code).toBe("failed_precondition");
 		expect(f.detail?.domain_verification_failure?.reason).toBe(
 			"DOMAIN_VERIFICATION_FAILURE_REASON_CHALLENGE_NOT_FOUND",
 		);
+	});
+});
+
+// The client refuses these before signing and attaches no reason token to them, so each
+// test names the check that refused by its message.
+describe("AdminClient local refusals", () => {
+	test("refuses a domain-verification request that names no recipient", async ({ peer, agent, client }) => {
+		const admin = fixture({ peer, agent, client });
+		for (const call of [
+			() => admin.requestDomainVerification({ domain: "publisher.test" }),
+			() => admin.confirmDomainVerification({ domain: "p", token: "t" }),
+		]) {
+			const err = await callError(call());
+			expect(err.kind).toBe("not_sent");
+			expect(String(err.cause)).toContain("request names no recipient");
+		}
+		expect(peer.requests).toHaveLength(0);
+	});
+
+	test("refuses a domain-verification request whose exchange is not a bare domain", async ({ peer, agent, client }) => {
+		const admin = fixture({ peer, agent, client });
+		for (const call of [
+			() => admin.requestDomainVerification({ exchange: EXCHANGE_URL, domain: "publisher.test" }),
+			() => admin.confirmDomainVerification({ exchange: EXCHANGE_URL, domain: "p", token: "t" }),
+		]) {
+			const err = await callError(call());
+			expect(err.kind).toBe("not_sent");
+			expect(String(err.cause)).toContain("is not a bare domain");
+		}
+		expect(peer.requests).toHaveLength(0);
+	});
+
+	test("refuses a request its generated schema rejects, before signing it", async ({ peer, agent, client }) => {
+		const admin = fixture({ peer, agent, client });
+		const f = await callError(admin.setTenantFeeRate({ rate: { tenant_id: "t-1", fee_rate_bps: 10000 } }));
+		expect(f.kind).toBe("malformed");
+		expect(String(f.cause)).toContain("failed its generated schema");
+		expect(peer.requests).toHaveLength(0);
 	});
 });

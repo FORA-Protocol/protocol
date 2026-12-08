@@ -34,10 +34,16 @@ func hasCamelKey(v any) (string, bool) {
 			}
 		}
 	case []any:
-		for _, item := range t {
-			if bad, found := hasCamelKey(item); found {
-				return bad, true
-			}
+		return camelKeyInList(t)
+	}
+	return "", false
+}
+
+// camelKeyInList is hasCamelKey over the elements of an array.
+func camelKeyInList(items []any) (string, bool) {
+	for _, item := range items {
+		if bad, found := hasCamelKey(item); found {
+			return bad, true
 		}
 	}
 	return "", false
@@ -84,7 +90,8 @@ func TestWireIsSnakeCase(t *testing.T) {
 			v := loadJSONFile(t, path)
 			if bad, found := hasCamelKey(v); found {
 				t.Errorf(
-					"%s: found camelCase key %q — corpus must use snake_case proto-JSON field names (regenerate with UseProtoNames:true)",
+					"%s: found camelCase key %q — corpus must use snake_case proto-JSON field names (regenerate with "+
+						"UseProtoNames:true)",
 					path,
 					bad,
 				)

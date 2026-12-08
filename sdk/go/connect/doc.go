@@ -12,8 +12,7 @@
 //
 // A purchase returns its delivery URLs as the Exchange issued them; verifying one
 // is the delivery edge's job when Fetch presents it. The client carries what a
-// conformance harness needs to drive a service through it:
-// a pre-signing hook (WithBeforeSign), raw mode (WithRawBody), strict response
+// conformance harness needs to read a service's answers through it: strict response
 // decoding (WithStrictDecoding), the Connect code of every peer answer
 // (CallError.Code), and the status and header fields of every refusal
 // (CallError.Status, CallError.Header).
@@ -39,15 +38,16 @@
 // It depends one-directionally on core (Verifier, DiscoveryResult, VerifiedOffer
 // guard, signing transport, ReplayStore) and on resolvers for the one thing this
 // package must not do itself — dial. The content fetch and the offer-derived RPC
-// leg both run on the resolvers tier's guarded transport; core and helpers stay
-// Connect-free.
+// leg both run on the resolvers tier's guarded transport, or on the caller's own
+// (WithPeerTransport) under the https check, one rule for both legs
+// (internal/peerleg); core and helpers stay Connect-free.
 //
 // The SERVER binding is a SEPARATE package, sdk/go/connectserver
 // (NewExchangeServiceHandler + the verify http-seam + AsConnectError / reject→code).
 // Splitting client and server into two packages lets each expose BARE, symmetric
-// option names — both have their own WithKeyResolver, WithValidation,
-// WithRequestIDFunc, WithInterceptors — with no cross-face collision. connectserver
-// imports this package for the shared Validation enum and NewValidateInterceptor;
+// option names — both have their own WithKeyResolver, WithRequestIDFunc,
+// WithInterceptors — with no cross-face collision. connectserver
+// imports this package for NewValidateInterceptor;
 // the edge is one-directional (connectserver → connect → core), no cycle.
 //
 // # Import name clash (consumers: alias one)

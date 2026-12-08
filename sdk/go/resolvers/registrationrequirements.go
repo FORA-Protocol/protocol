@@ -11,10 +11,10 @@ import (
 )
 
 // ErrExchangeNotPermitted signals that the deployment's Allow overlay excluded
-// this domain. It is raised BEFORE anything is dialled, so it says nothing about
-// whether the Exchange exists or answers — only that this deployment declined to
-// ask. Distinct from a transport failure because the remedy is a configuration
-// change here, not a retry.
+// this domain. It is raised BEFORE anything is dialled, so it says nothing about whether the
+// Exchange exists or answers — only that this deployment declined to ask. Distinct
+// from a transport failure because the remedy is a configuration change here, not a
+// retry.
 var ErrExchangeNotPermitted = errors.New("resolvers: exchange domain not permitted by policy")
 
 // ErrManifestNotExchange signals that the document served at the domain's
@@ -125,34 +125,28 @@ type RegistrationRequirements struct {
 // of the served bytes) is a property of a deployment's threat model rather than
 // of the protocol. An application that wants it wraps this reader.
 type WellKnownRequirementsReader struct {
-	http   *http.Client
-	scheme string
-	allow  func(domain string) bool
+	http  *http.Client
+	allow func(domain string) bool
 }
 
 // NewWellKnownRequirementsReader returns a reader over WellKnownOptions. Zero-value
-// options are safe defaults: https scheme and the SSRF-GUARDED client.
+// options are safe defaults: the SSRF-GUARDED client. The manifest is always read
+// over https.
 //
 // The domain is CALLER-NAMED — an agent registers at whichever Exchange it means
 // to transact with, and that domain routinely arrives at runtime rather than from
 // configuration — so this is the same threat shape as the endpoint resolver's
-// fetch and takes the same guarded default, NOT http.DefaultClient. A deployment
-// that must reach a private or loopback Exchange injects its own client via
-// opts.HTTP or opts out through the SKIP_SSRF / ALLOW_INSECURE env flags.
+// fetch and takes the same guarded default, NOT http.DefaultClient. A client
+// supplied through opts.HTTP is used as given and is the caller's responsibility; the
+// manifest read still requires https on the first URL and every redirect, follows at
+// most five redirects and none that carries credentials.
 //
 // opts.TTL and opts.Now are accepted and ignored: this reader caches nothing, so
 // it has no freshness to compute. They are not errors, so one WellKnownOptions
 // value can build every face in this package.
 func NewWellKnownRequirementsReader(opts WellKnownOptions) *WellKnownRequirementsReader {
-	client := opts.HTTP
-	if client == nil {
-		client = NewGuardedClientFromEnv()
-	}
-	scheme := opts.Scheme
-	if scheme == "" {
-		scheme = "https"
-	}
-	return &WellKnownRequirementsReader{http: client, scheme: scheme, allow: opts.Allow}
+	client := clientOr(opts.HTTP, opts.RootCAs)
+	return &WellKnownRequirementsReader{http: client, allow: opts.Allow}
 }
 
 // ResolveRegistrationRequirements fetches exchange's manifest and reports what it
@@ -197,7 +191,7 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 	// is the endpoint resolver's, so both manifest fetches wait the same.
 	fetchCtx, cancel := context.WithTimeout(ctx, maxManifestFetch)
 	defer cancel()
-	url := r.scheme + "://" + exchange + helpers.WellKnownPath
+	url := "https://" + exchange + helpers.WellKnownPath
 	doc, err := fetchWellKnownDoc(fetchCtx, r.http, url)
 	if err != nil {
 		return RegistrationRequirements{}, fmt.Errorf(
@@ -215,7 +209,7 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 	// the operator, and ErrManifestVersionRefused stays unreachable through errors.Is
 	// on this seam, which is what stops a caller classifying against the wrong contract.
 	if verr := helpers.CheckWellKnownManifestVersion(manifestVer(doc.Ver)); verr != nil {
-		return RegistrationRequirements{}, fmt.Errorf("%w: %v", ErrManifestUnusable, verr)
+		return RegistrationRequirements{}, fmt.Errorf("%w: %s", ErrManifestUnusable, verr.Error())
 	}
 	if !doc.describesExchange() {
 		return RegistrationRequirements{}, fmt.Errorf("%w: host=%q", ErrManifestNotExchange, exchange)

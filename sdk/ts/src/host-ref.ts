@@ -11,6 +11,9 @@
 // Nothing here is public API. hosts.ts re-exports the predicates built on it;
 // this module's names are internal to the SDK.
 
+import { HTTP_DEFAULT_PORT, HTTPS_DEFAULT_PORT } from "./ports.ts";
+import { RefusalError } from "./refusal.ts";
+
 /** A reference that cannot be read as a host at all. The Go oracle exposes an
  * errors.Is sentinel here; this port throws, as the audience check above does,
  * because a sentinel is not how a caller in this language distinguishes causes.
@@ -19,8 +22,11 @@
  * through here, including the ones a credential-bearing value reaches — a control
  * character, a backslash in the userinfo, a malformed escape — so this is the one
  * place that has to do it. */
-export function invalidHost(ref: string, why: string): Error {
-	return new Error(`hosts: reference is not a usable host: ${why}: ${JSON.stringify(redactUserinfo(ref))}`);
+export function invalidHost(ref: string, why: string): RefusalError {
+	return new RefusalError(
+		"invalid_host",
+		`hosts: reference is not a usable host: ${why}: ${JSON.stringify(redactUserinfo(ref))}`,
+	);
 }
 
 /** Split what follows an authority's start into the authority and everything after.
@@ -167,7 +173,13 @@ export const escapePair = /%(?![0-9A-Fa-f]{2})/;
 // answers "not a host". The port is read textually below for the same kind of
 // reason — `new URL` folds a scheme's default port away at PARSE time, which is
 // earlier than this rule decides which scheme is even in play.
-const controlChar = /[\u0000-\u001F\u007F]/;
+/** Whether `text` holds a C0 control character or DEL. */
+function hasControlChar(text: string): boolean {
+	return Array.from(text).some((ch) => {
+		const code = ch.charCodeAt(0);
+		return code <= 0x1f || code === 0x7f;
+	});
+}
 const digitsOnly = /^[0-9]*$/;
 
 export interface ParsedRef {
@@ -198,9 +210,34 @@ export function parseRef(ref: string): ParsedRef {
 	if (ref.trim() === "") {
 		throw invalidHost(ref, "empty reference");
 	}
-	if (controlChar.test(ref)) {
+	if (hasControlChar(ref)) {
 		throw invalidHost(ref, "control character");
 	}
+	const { work, sep, scheme, hadScheme } = readScheme(ref);
+	const [authority, beyond] = splitAuthority(work.slice(sep + 3));
+	checkPathAndFragment(ref, beyond);
+
+	// Userinfo is split at the LAST "@", so an "@" inside a credential does not
+	// become part of the host.
+	const at = authority.lastIndexOf("@");
+	const hasUserinfo = at >= 0;
+	const userinfo = hasUserinfo ? authority.slice(0, at) : "";
+	const host = hasUserinfo ? authority.slice(at + 1) : authority;
+	if (host === "") {
+		throw invalidHost(ref, "no host");
+	}
+	checkUserinfo(ref, userinfo);
+	checkHostCharacters(ref, host);
+	const { hostname, port } = splitHostPort(ref, host);
+	if (!digitsOnly.test(port)) {
+		throw invalidHost(ref, `invalid port ${JSON.stringify(port)} after host`);
+	}
+	return { host, hostname, port, hadScheme, scheme, hasUserinfo };
+}
+
+/** The reference with its scheme made explicit: `work` carries "://" at `sep`, and `scheme` is the one
+ * written, or "https" for a reference that named none. */
+function readScheme(ref: string): { work: string; sep: number; scheme: string; hadScheme: boolean } {
 	// `://` is a separator only behind a valid scheme at the front. A reference that
 	// carries the sequence anywhere else is not schemeless — it is malformed, which
 	// is what the oracle answers, so treating it as schemeless and prepending https
@@ -212,9 +249,11 @@ export function parseRef(ref: string): ParsedRef {
 	const work = hadScheme ? ref : `https://${ref}`;
 	const sep = work.indexOf("://");
 	const scheme = hadScheme ? work.slice(0, sep).toLowerCase() : "https";
+	return { work, sep, scheme, hadScheme };
+}
 
-	const [authority, beyond] = splitAuthority(work.slice(sep + 3));
-
+/** Refuses a malformed percent-escape in the path or the fragment of what follows the authority. */
+function checkPathAndFragment(ref: string, beyond: string): void {
 	// Escapes are read PER COMPONENT, because the oracle reads them per component.
 	// A malformed escape is refused in a path and in a fragment, and admitted in a
 	// query, which is not unescaped at parse time. Checking the whole reference
@@ -235,16 +274,10 @@ export function parseRef(ref: string): ParsedRef {
 	if (escapePair.test(fragment)) {
 		throw invalidHost(ref, "malformed percent-escape in fragment");
 	}
+}
 
-	// Userinfo is split at the LAST "@", so an "@" inside a credential does not
-	// become part of the host.
-	const at = authority.lastIndexOf("@");
-	const hasUserinfo = at >= 0;
-	const userinfo = hasUserinfo ? authority.slice(0, at) : "";
-	const host = hasUserinfo ? authority.slice(at + 1) : authority;
-	if (host === "") {
-		throw invalidHost(ref, "no host");
-	}
+/** Refuses a character the userinfo may not carry, and a malformed percent-escape in it. */
+function checkUserinfo(ref: string, userinfo: string): void {
 	for (const ch of userinfo) {
 		const cp = ch.codePointAt(0) ?? 0;
 		// "%" and "@" are excluded from the set check on purpose: escapes are read
@@ -257,6 +290,10 @@ export function parseRef(ref: string): ParsedRef {
 	if (escapePair.test(userinfo)) {
 		throw invalidHost(ref, "malformed percent-escape in userinfo");
 	}
+}
+
+/** Refuses a percent-escape and any ASCII character a host may not carry. */
+function checkHostCharacters(ref: string, host: string): void {
 	for (const ch of host) {
 		const cp = ch.codePointAt(0) ?? 0;
 		// A percent-escape is refused in the HOST, and only there. The oracle admits
@@ -272,42 +309,38 @@ export function parseRef(ref: string): ParsedRef {
 			throw invalidHost(ref, `invalid character ${JSON.stringify(ch)} in host`);
 		}
 	}
+}
 
-	let hostname: string;
-	let port: string;
-	if (host.startsWith("[")) {
-		const close = host.indexOf("]");
-		if (close < 0) {
-			throw invalidHost(ref, "missing ']' in host");
-		}
-		hostname = host.slice(1, close);
-		vetIpLiteral(ref, hostname);
-		const after = host.slice(close + 1);
-		if (after === "") {
-			port = "";
-		} else if (after.startsWith(":")) {
-			port = after.slice(1);
-		} else {
-			throw invalidHost(ref, "trailing characters after ']' in host");
-		}
-	} else {
+/** Splits an authority's host from its port: a bracketed IP literal, or a name up to its first colon. */
+function splitHostPort(ref: string, host: string): { hostname: string; port: string } {
+	if (!host.startsWith("[")) {
 		if (host.includes("[")) {
 			throw invalidHost(ref, "missing ']' in host");
 		}
 		// From the FIRST colon onward, so a value that merely ENDS in digits does
 		// not pass as a port: "a.example::443" and "a.example:44:3" are refused.
 		const colon = host.indexOf(":");
-		hostname = colon < 0 ? host : host.slice(0, colon);
-		port = colon < 0 ? "" : host.slice(colon + 1);
+		return { hostname: colon < 0 ? host : host.slice(0, colon), port: colon < 0 ? "" : host.slice(colon + 1) };
 	}
-	if (!digitsOnly.test(port)) {
-		throw invalidHost(ref, `invalid port ${JSON.stringify(port)} after host`);
+	const close = host.indexOf("]");
+	if (close < 0) {
+		throw invalidHost(ref, "missing ']' in host");
 	}
-	return { host, hostname, port, hadScheme, scheme, hasUserinfo };
+	const hostname = host.slice(1, close);
+	vetIpLiteral(ref, hostname);
+	const after = host.slice(close + 1);
+	if (after === "") return { hostname, port: "" };
+	if (!after.startsWith(":")) {
+		throw invalidHost(ref, "trailing characters after ']' in host");
+	}
+	return { hostname, port: after.slice(1) };
 }
 
 // The port a scheme reaches when none is written.
-const defaultPorts: Record<string, string> = { http: "80", https: "443" };
+const defaultPorts: Record<string, string> = {
+	http: String(HTTP_DEFAULT_PORT),
+	https: String(HTTPS_DEFAULT_PORT),
+};
 
 /** canonicalPort renders "the same port" as one string, so a port written out in
  * full and the same port left implicit compare equal. An unknown scheme has no

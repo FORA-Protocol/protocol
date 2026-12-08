@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from wire import schemas
 
-from fora_sdk.strict import strict_violation
+from fora_sdk.strict import cross_field_violation, strict_violation
 
 from .errors import malformed
 
@@ -38,6 +38,19 @@ def refuse_unless_strict_request(op: str, model: type[BaseModel], payload: Any) 
     first failure the same way: an unknown member by its path, so a misspelled key cannot
     reach the wire unnoticed."""
     _refuse_unless_strict(op, model, payload, "strict_requests refused the request")
+
+
+def refuse_unless_cross_field(op: str, model: type[BaseModel], payload: Any, lead: str) -> None:
+    """Refuse ``payload`` when it breaks a cross-field rule of the ``model`` message.
+
+    The check every client applies to its own request and to the answer it reads, whatever
+    ``strict`` and ``strict_requests`` say: the generated models carry the field-level rules
+    only, and the proto's message-level rules would otherwise be left to the peer. Raises the
+    MALFORMED ``CallError`` that begins ``lead`` and names the violated rule ids.
+    """
+    problem = cross_field_violation(_schema_name(model), payload)
+    if problem is not None:
+        raise malformed(op, f"{lead}{problem}")
 
 
 def _refuse_unless_strict(op: str, model: type[BaseModel], payload: Any, lead: str) -> None:

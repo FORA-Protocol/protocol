@@ -27,23 +27,20 @@ from .acceptance import (
 from .b64 import b64url_decode, b64url_nopad
 from .client import (
     AdminClient,
-    BeforeSign,
     BrokerClient,
     CallError,
+    CallErrorFields,
     CallErrorKind,
     CatalogClient,
     Client,
     ClientConfig,
     Content,
     EndpointResolver,
-    RawBody,
-    Validation,
 )
 from .core import (
     ACCEPTANCE_SIGNATURE_ALGORITHM,
     OFFER_SIGNATURE_ALGORITHM,
     DiscoveryResult,
-    Mode,
     OfferGroupResult,
     RejectedOffer,
     Result,
@@ -58,9 +55,10 @@ from .core import (
     verify_offer_acceptance_jcs,
     verify_request_acceptance_jcs,
 )
-from .crossfield import cross_field_rule_ids
+from .crossfield import check_cross_field, cross_field_rule_ids
 from .directory_signature import (
     DirectoryResponseSignature,
+    DirectoryResponseWindow,
     sign_directory_response,
     verify_directory_response,
 )
@@ -97,10 +95,12 @@ from .hosts import (
     is_bare_domain,
     is_bare_host,
 )
+from .http_request import HttpRequest
 from .httpsig import (
     MultisigVerdict,
     RejectReason,
     ReplayStore,
+    SignOptions,
     append_signature,
     content_digest,
     sign_request,
@@ -121,7 +121,7 @@ from .licenseterm import (
     RULE_PRICING_UNIT_REGISTERED,
     RULE_QUOTA_METRIC_REGISTERED,
     RULE_RESTRICTION_CANONICAL_DISJOINT,
-    RULE_RESTRICTION_TOKEN_REGISTERED,
+    RULE_RESTRICTION_TOKENS_REGISTERED,
     EntryVerdict,
     RuleViolation,
     RuleWarning,
@@ -145,9 +145,11 @@ from .pop import (
     AGENT_KEY_HEADER,
     POP_ACCEPT_SIGNATURE,
     AgentBinding,
+    PoPOptions,
     sign_agent_binding,
     verify_agent_binding,
 )
+from .refusal import RefusalError, refusal_reason
 from .regschema import (
     MAX_REGISTRATION_DATA_BYTES,
     MAX_REGISTRATION_DATA_DEPTH,
@@ -181,13 +183,19 @@ from .resolvers import (
     ResolverError,
     UnknownKeyError,
     WBAKeyResolver,
+    WBAKeyResolverOptions,
     WellKnownEndpointResolver,
     WellKnownKeyResolver,
     wba_directory_url,
 )
 from .scopes import apply_scopes, normalize_scopes, scope_covers, scopes_cover, scopes_subset
 from .signedurl import sign_ed25519_signed_url, verify_ed25519_signed_url
-from .signing_transport import OutboundRequest, SignedOutbound, SignerSource, SigningTransport
+from .signing_transport import (
+    SignedOutbound,
+    SignerSource,
+    SigningTransport,
+    SigningTransportOptions,
+)
 from .strict import StrictViolationError, check_strict
 from .thumbprint import thumbprint
 from .wba import (
@@ -250,15 +258,15 @@ __all__ = [
     "RULE_PRICING_UNIT_REGISTERED",
     "RULE_QUOTA_METRIC_REGISTERED",
     "RULE_RESTRICTION_CANONICAL_DISJOINT",
-    "RULE_RESTRICTION_TOKEN_REGISTERED",
+    "RULE_RESTRICTION_TOKENS_REGISTERED",
     "WBA_DIRECTORY_PATH",
     "AcceptSignatureHeader",
     "AdminClient",
     "AgentBinding",
     "AudienceVerdict",
-    "BeforeSign",
     "BrokerClient",
     "CallError",
+    "CallErrorFields",
     "CallErrorKind",
     "CatalogClient",
     "Client",
@@ -272,6 +280,7 @@ __all__ = [
     "DirectoryResponseSignature",
     "DirectoryResponseTag",
     "DirectoryResponseUnsignedError",
+    "DirectoryResponseWindow",
     "DirectoryUnavailableError",
     "DiscoveryHint",
     "DiscoveryResult",
@@ -282,20 +291,20 @@ __all__ = [
     "ExchangeHeader",
     "HintAgreement",
     "HintState",
+    "HttpRequest",
     "InvalidNonceError",
     "KeyExpiredError",
     "KeyResolver",
     "KeyRevokedError",
     "ManifestVersionRefusedError",
     "MissingComponentError",
-    "Mode",
     "MultisigVerdict",
     "NoEndpointError",
     "OfferGroupResult",
-    "OutboundRequest",
+    "PoPOptions",
     "ProtocolVersion",
-    "RawBody",
     "RedirectRefusedError",
+    "RefusalError",
     "RegistrationDataVerdict",
     "RegistrationSchema",
     "RejectReason",
@@ -307,6 +316,7 @@ __all__ = [
     "RuleViolation",
     "RuleWarning",
     "SchemaVerdict",
+    "SignOptions",
     "SignatureAgentFormError",
     "SignatureAgentHeader",
     "SignatureAgentNotOriginError",
@@ -318,14 +328,15 @@ __all__ = [
     "SignedOutbound",
     "SignerSource",
     "SigningTransport",
+    "SigningTransportOptions",
     "StaticKeyResolver",
     "StrictViolationError",
     "TermVerdict",
     "UnknownKeyError",
-    "Validation",
     "VerifiedOffer",
     "Verifier",
     "WBAKeyResolver",
+    "WBAKeyResolverOptions",
     "WBATag",
     "WellKnownEndpointResolver",
     "WellKnownKeyResolver",
@@ -343,6 +354,7 @@ __all__ = [
     "canonicalize_money",
     "catalog_rejection_detail",
     "check_audience",
+    "check_cross_field",
     "check_https_origin",
     "check_metered_estimate",
     "check_offer_terms_unpriced",
@@ -379,6 +391,7 @@ __all__ = [
     "parse_money",
     "reason",
     "reconcile_discovery_hint",
+    "refusal_reason",
     "registration_failure_detail",
     "request_auth_failure_detail",
     "retrieval_auth_failure_detail",

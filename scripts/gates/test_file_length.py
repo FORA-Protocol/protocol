@@ -29,6 +29,8 @@ FILES = [
     ("website/plugins/f.test.mjs", 400),
     ("website/src/components/F.astro", 400),
     ("website/brand/source/f.py", 500),
+    ("Makefile", 400),
+    ("scripts/g.mk", 400),
 ]
 
 

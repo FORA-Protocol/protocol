@@ -9,30 +9,19 @@
 //
 // The constructor owns the rule, so every case below is the same rule seen from a different
 // site that builds the failure. Mirrors sdk/python/tests/test_call_error_headers.py.
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
 import { ForaCallError } from "../client/errors.ts";
 import { answerHeaders, decodeResponse, type UnaryResponse } from "../client/transport.ts";
 import { acceptSignature } from "../core/wba.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
-import { callError, deliveryAt, discoverAt, EXCHANGE_HOST, thrownCallError } from "./harness/client.ts";
-import { listenAnswering } from "./harness/loopback.ts";
+import { Answer } from "./harness/answers.ts";
+import { callError, expectNotRendered, PROBE, thrownCallError } from "./harness/client.ts";
 import { unauthenticated } from "./harness/signed-peer.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
+import { expect, test } from "./harness/test.ts";
 
 const UNAUTHENTICATED = JSON.stringify(unauthenticated("the request is not signed"));
-// A value no message carries by accident, so its absence from `message` is evidence.
-const PROBE = "probe-6c1f0e";
-
-function expectNotRendered(err: ForaCallError): void {
-	for (const [name, value] of err.headers) {
-		expect(err.message, `the message renders ${name}`).not.toContain(value);
-	}
-}
 
 function answer(status: number, body: string, fields: Record<string, string> = {}): UnaryResponse {
 	return { status, body, headers: new Headers(fields) };
@@ -40,7 +29,7 @@ function answer(status: number, body: string, fields: Record<string, string> = {
 
 describe("the rule, at the constructor", () => {
 	for (const status of [undefined, 200, 204, 302, 304, 399]) {
-		it(`status ${String(status)} carries no fields`, () => {
+		test(`status ${String(status)} carries no fields`, () => {
 			const err = new ForaCallError({
 				kind: "refused",
 				op: "op",
@@ -52,7 +41,7 @@ describe("the rule, at the constructor", () => {
 	}
 
 	for (const status of [400, 401, 403, 429, 503]) {
-		it(`status ${status} carries a copy of its fields`, () => {
+		test(`status ${status} carries a copy of its fields`, () => {
 			const fields = new Headers({ "X-Probe": PROBE });
 			const err = new ForaCallError({ kind: "refused", op: "op", status, headers: fields });
 			fields.set("X-Probe", "changed");
@@ -62,11 +51,11 @@ describe("the rule, at the constructor", () => {
 		});
 	}
 
-	it("no fields given carries none", () => {
+	test("no fields given carries none", () => {
 		expect([...new ForaCallError({ kind: "refused", op: "op", status: 401 }).headers]).toEqual([]);
 	});
 
-	it("the fields are never rendered", () => {
+	test("the fields are never rendered", () => {
 		const err = new ForaCallError({
 			kind: "refused",
 			op: "op",
@@ -78,12 +67,12 @@ describe("the rule, at the constructor", () => {
 });
 
 describe("answerHeaders", () => {
-	it("reads a field sent on several lines as one joined value", () => {
+	test("reads a field sent on several lines as one joined value", () => {
 		const headers = answerHeaders({ "x-probe": [`${PROBE}-first`, `${PROBE}-second`] });
 		expect(headers.get("X-Probe")).toBe(`${PROBE}-first, ${PROBE}-second`);
 	});
 
-	it("leaves out a value the Headers type cannot hold, and keeps the rest", () => {
+	test("leaves out a value the Headers type cannot hold, and keeps the rest", () => {
 		// undici decodes values as UTF-8; Headers refuses a character above U+00FF.
 		const headers = answerHeaders({ "x-euro": "price €", "x-probe": PROBE, "x-absent": undefined });
 		expect(headers.get("x-euro")).toBeNull();
@@ -93,7 +82,7 @@ describe("answerHeaders", () => {
 });
 
 describe("every site that builds a failure from an RPC answer", () => {
-	it("an envelope refusal names what the verifier requires", () => {
+	test("an envelope refusal names what the verifier requires", () => {
 		const err = thrownCallError(() =>
 			decodeResponse("discover", answer(401, UNAUTHENTICATED, { [AcceptSignatureHeader]: acceptSignature(false) })),
 		);
@@ -103,13 +92,13 @@ describe("every site that builds a failure from an RPC answer", () => {
 		expectNotRendered(err);
 	});
 
-	it("a draining gateway says when to come back", () => {
+	test("a draining gateway says when to come back", () => {
 		const err = thrownCallError(() => decodeResponse("discover", answer(503, "draining", { "retry-after": "86400" })));
 		expect(err.kind).toBe("unreachable");
 		expect(err.headers.get("Retry-After")).toBe("86400");
 	});
 
-	it("a strictly refused envelope keeps its fields", () => {
+	test("a strictly refused envelope keeps its fields", () => {
 		const envelope = JSON.stringify(unauthenticated("not signed", { bogus: true }));
 		const err = thrownCallError(() =>
 			decodeResponse("discover", answer(401, envelope, { [AcceptSignatureHeader]: acceptSignature(false) }), true),
@@ -120,7 +109,7 @@ describe("every site that builds a failure from an RPC answer", () => {
 		expect(err.headers.get(AcceptSignatureHeader)).toBe(acceptSignature(false));
 	});
 
-	it("a refusal nested too deep keeps its fields", () => {
+	test("a refusal nested too deep keeps its fields", () => {
 		const err = thrownCallError(() =>
 			decodeResponse("discover", answer(400, "[".repeat(40) + "]".repeat(40), { "x-probe": PROBE })),
 		);
@@ -129,7 +118,7 @@ describe("every site that builds a failure from an RPC answer", () => {
 		expect(err.headers.get("x-probe")).toBe(PROBE);
 	});
 
-	it("a refused redirect carries no fields", () => {
+	test("a refused redirect carries no fields", () => {
 		const err = thrownCallError(() =>
 			decodeResponse(
 				"discover",
@@ -141,13 +130,13 @@ describe("every site that builds a failure from an RPC answer", () => {
 		expect([...err.headers]).toEqual([]);
 	});
 
-	it("a 2xx that is not JSON carries no fields", () => {
+	test("a 2xx that is not JSON carries no fields", () => {
 		const err = thrownCallError(() => decodeResponse("discover", answer(200, "<html></html>", { "x-probe": PROBE })));
 		expect(err.kind).toBe("malformed");
 		expect([...err.headers]).toEqual([]);
 	});
 
-	it("a send that returns no fields yields a refusal carrying none", () => {
+	test("a send that returns no fields yields a refusal carrying none", () => {
 		const err = thrownCallError(() => decodeResponse("discover", { status: 401, body: UNAUTHENTICATED }));
 		expect(err.status).toBe(401);
 		expect([...err.headers]).toEqual([]);
@@ -159,31 +148,38 @@ describe("every site that builds a failure from an RPC answer", () => {
 // ---------------------------------------------------------------------------
 
 describe("the RPC leg, over a socket", () => {
-	it("a refusal carries its Accept-Signature", async () => {
-		const { url, stop } = await listenAnswering(401, UNAUTHENTICATED, {
-			"content-type": "application/json",
-			[AcceptSignatureHeader]: acceptSignature(false),
-		});
-		const err = await callError(discoverAt(url));
-		await stop();
+	test("a refusal carries its Accept-Signature", async ({ peer, client }) => {
+		peer.answer(
+			Answer.bytes(UNAUTHENTICATED, 401, {
+				"content-type": "application/json",
+				[AcceptSignatureHeader]: acceptSignature(false),
+			}),
+		);
+
+		const err = await callError(client(peer).discover({ exchange: peer.host }));
+
 		expect(err.status).toBe(401);
 		expect(err.headers.get(AcceptSignatureHeader)).toBe(acceptSignature(false));
 	});
 
-	it("a field sent on two lines reads as one joined value", async () => {
-		const { url, stop } = await listenAnswering(400, JSON.stringify({ code: "invalid_argument", message: "no" }), {
-			"content-type": "application/json",
-			"x-probe": [`${PROBE}-first`, `${PROBE}-second`],
-		});
-		const err = await callError(discoverAt(url));
-		await stop();
+	test("a field sent on two lines reads as one joined value", async ({ peer, client }) => {
+		peer.answer(
+			Answer.bytes(JSON.stringify({ code: "invalid_argument", message: "no" }), 400, {
+				"content-type": "application/json",
+				"x-probe": [`${PROBE}-first`, `${PROBE}-second`],
+			}),
+		);
+
+		const err = await callError(client(peer).discover({ exchange: peer.host }));
+
 		expect(err.headers.get("X-Probe")).toBe(`${PROBE}-first, ${PROBE}-second`);
 	});
 
-	it("a refusal in a coding it was not asked for keeps its fields", async () => {
-		const { url, stop } = await listenAnswering(401, "\u001f\u008b", { "content-encoding": "gzip", "x-probe": PROBE });
-		const err = await callError(discoverAt(url));
-		await stop();
+	test("a refusal in a coding it was not asked for keeps its fields", async ({ peer, client }) => {
+		peer.answer(Answer.bytes("\u001f\u008b", 401, { "content-encoding": "gzip", "x-probe": PROBE }));
+
+		const err = await callError(client(peer).discover({ exchange: peer.host }));
+
 		expect(err.kind).toBe("malformed");
 		expect(err.status).toBe(401);
 		expect(err.headers.get("x-probe")).toBe(PROBE);
@@ -191,43 +187,43 @@ describe("the RPC leg, over a socket", () => {
 });
 
 describe("the delivery fetch, over a socket", () => {
-	it("a refused proof is asked for again", async () => {
-		const { url, stop } = await listenAnswering(
-			401,
-			JSON.stringify({ error: "unauthorized", reason: "pop_sig_invalid" }),
-			{
+	test("a refused proof is asked for again", async ({ peer, client }) => {
+		peer.answer(
+			Answer.bytes(JSON.stringify({ error: "unauthorized", reason: "pop_sig_invalid" }), 401, {
 				"content-type": "application/json",
 				[AcceptSignatureHeader]: POP_ACCEPT_SIGNATURE,
-			},
+			}),
 		);
-		const err = await callError(deliveryAt(`${url}/doc`));
-		await stop();
+
+		const err = await callError(client(peer).fetch(peer.urlFor("/doc")));
+
 		expect(err.status).toBe(401);
 		expect(err.headers.get(AcceptSignatureHeader)).toBe(POP_ACCEPT_SIGNATURE);
 		expectNotRendered(err);
 	});
 
-	it("a 403 names where the terms are", async () => {
+	test("a 403 names where the terms are", async ({ peer, client }) => {
 		const rules = "https://publisher.test/.well-known/fora.json";
-		const { url, stop } = await listenAnswering(403, JSON.stringify({ error: "forbidden" }), {
-			"content-type": "application/json",
-			[ContentRulesHeader]: rules,
-			[ExchangeHeader]: EXCHANGE_HOST,
-		});
-		const err = await callError(deliveryAt(`${url}/doc`));
-		await stop();
+		peer.answer(
+			Answer.bytes(JSON.stringify({ error: "forbidden" }), 403, {
+				"content-type": "application/json",
+				[ContentRulesHeader]: rules,
+				[ExchangeHeader]: peer.host,
+			}),
+		);
+
+		const err = await callError(client(peer).fetch(peer.urlFor("/doc")));
+
 		const hint = parseDiscoveryHint(err.status ?? 0, err.headers);
 		expect([hint.contentRules, hint.contentRulesState]).toEqual([rules, "valid"]);
-		expect([hint.exchange, hint.exchangeState]).toEqual([EXCHANGE_HOST, "valid"]);
+		expect([hint.exchange, hint.exchangeState]).toEqual([peer.host, "valid"]);
 	});
 
-	it("a redirect carries no fields", async () => {
-		const { url, stop } = await listenAnswering(302, "", {
-			location: `https://elsewhere.test/doc?token=${PROBE}`,
-			"x-probe": PROBE,
-		});
-		const err = await callError(deliveryAt(`${url}/doc`));
-		await stop();
+	test("a redirect carries no fields", async ({ peer, client }) => {
+		peer.answer(Answer.bytes("", 302, { location: `https://elsewhere.test/doc?token=${PROBE}`, "x-probe": PROBE }));
+
+		const err = await callError(client(peer).fetch(peer.urlFor("/doc")));
+
 		expect(err.kind).toBe("unreachable");
 		expect([...err.headers]).toEqual([]);
 	});

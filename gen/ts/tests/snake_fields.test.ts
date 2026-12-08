@@ -14,7 +14,10 @@ function keysOf(schema: z.ZodTypeAny, seen: Set<unknown>, out: string[]): void {
 	seen.add(schema);
 	const def = (schema as { _def?: { innerType?: z.ZodTypeAny; schema?: z.ZodTypeAny } })._def;
 	const inner = def?.innerType ?? def?.schema; // unwrap default/optional/effects/etc.
-	if (inner) return keysOf(inner, seen, out);
+	if (inner) {
+		keysOf(inner, seen, out);
+		return;
+	}
 	if (schema instanceof z.ZodObject) {
 		for (const [k, v] of Object.entries(schema.shape)) {
 			out.push(k);

@@ -1,6 +1,7 @@
 package helpers
 
 import (
+	"errors"
 	"sync"
 
 	protovalidate "buf.build/go/protovalidate"
@@ -41,15 +42,22 @@ func Validate(msg proto.Message) error {
 	if err != nil {
 		return err
 	}
-	return v.Validate(msg)
+	if err := v.Validate(msg); err != nil {
+		var verr *protovalidate.ValidationError
+		if errors.As(err, &verr) {
+			return &RefusalError{Reason: "validation_failed", Err: err}
+		}
+		return err
+	}
+	return nil
 }
 
 // ValidationRuleIDs extracts the violated protovalidate rule ids from an error
 // returned by Validate (nil/empty when err is not a validation error). Callers
 // use it to branch on or log which constraint failed.
 func ValidationRuleIDs(err error) []string {
-	verr, ok := err.(*protovalidate.ValidationError)
-	if !ok {
+	var verr *protovalidate.ValidationError
+	if !errors.As(err, &verr) {
 		return nil
 	}
 	ids := make([]string, 0, len(verr.Violations))

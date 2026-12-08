@@ -6,6 +6,7 @@
 // key. The SDK never tracks keys — the server owns the dedup store.
 
 import { encodeBase64Url } from "./base64url.ts";
+import { RefusalError } from "./refusal.ts";
 
 // idempotencyKeyBytes is the entropy per key (128 bits -> 22 base64url chars).
 const idempotencyKeyBytes = 16;
@@ -26,6 +27,6 @@ export function generateIdempotencyKey(): string {
  */
 export function validateIdempotencyKey(key: string): void {
 	if (key === "") {
-		throw new Error("idempotency: idempotency_key must be non-empty");
+		throw new RefusalError("empty_idempotency_key", "idempotency: idempotency_key must be non-empty");
 	}
 }

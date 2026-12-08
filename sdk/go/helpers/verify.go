@@ -2,7 +2,6 @@ package helpers
 
 import (
 	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -10,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dunglas/httpsfv"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 )
 
 // Pure RFC 9421 request verification: given the request, its exact body bytes,
@@ -23,12 +22,15 @@ import (
 
 // Verifier-side error sentinels.
 var (
-	ErrMissingSignatureInput    = errors.New("helpers: missing Signature-Input header")
-	ErrMissingSignature         = errors.New("helpers: missing Signature header")
-	ErrMissingContentDigest     = errors.New("helpers: missing Content-Digest header")
-	ErrMalformedSignatureInput  = errors.New("helpers: malformed Signature-Input")
-	ErrUnsupportedAlgorithm     = errors.New("helpers: unsupported alg (ed25519 only)")
-	ErrDigestMismatch           = errors.New("helpers: content-digest mismatch")
+	ErrMissingSignatureInput         = errors.New("helpers: missing Signature-Input header")
+	ErrMissingSignature              = errors.New("helpers: missing Signature header")
+	ErrMissingContentDigest          = errors.New("helpers: missing Content-Digest header")
+	ErrMalformedSignatureInput       = errors.New("helpers: malformed Signature-Input")
+	ErrUnsupportedAlgorithm          = errors.New("helpers: unsupported alg (ed25519 only)")
+	ErrDigestMismatch          error = &RefusalError{
+		Reason: "digest_mismatch",
+		Err:    errors.New("helpers: content-digest mismatch"),
+	}
 	ErrSignatureVerify          = errors.New("helpers: signature verification failed")
 	ErrMissingRequiredComponent = errors.New("helpers: required covered component missing")
 	ErrExpired                  = errors.New("helpers: signature expired")
@@ -46,7 +48,8 @@ var (
 	// the verifier's configured MaxSignatures budget (Exchange hop bound).
 	ErrTooManyHops = errors.New("helpers: signature count exceeds hop budget")
 	// ErrSignatureLifetimeTooLong signals that a signature's declared window
-	// (expires − created) exceeds the verifier's MaxSignatureAge clamp.
+	// (expires − created) exceeds MaxAcceptedSignatureLifetime or the verifier's
+	// tighter MaxSignatureAge.
 	ErrSignatureLifetimeTooLong = errors.New("helpers: signature lifetime exceeds max age")
 )
 
@@ -60,14 +63,33 @@ func VerifyRequest(
 	pub ed25519.PublicKey,
 	opts VerifyOptions,
 ) (*VerifiedRequest, error) {
-	if len(pub) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("helpers: public key length %d != %d", len(pub), ed25519.PublicKeySize)
+	if err := checkVerifyKey(pub); err != nil {
+		return nil, err
 	}
+	return verifyFirstSignature(req, body, staticPub(pub), opts)
+}
+
+// checkVerifyKey refuses a request verification key of the wrong size.
+func checkVerifyKey(pub ed25519.PublicKey) error {
+	if len(pub) != ed25519.PublicKeySize {
+		return fmt.Errorf("helpers: public key length %d != %d", len(pub), ed25519.PublicKeySize)
+	}
+	return nil
+}
+
+// verifyFirstSignature verifies the first signature req carries, under the key resolve
+// answers for it.
+func verifyFirstSignature(
+	req *http.Request, body []byte, resolve resolveFunc, opts VerifyOptions,
+) (*VerifiedRequest, error) {
 	allParams, sigMap, err := parseAllSignatures(req.Header)
 	if err != nil {
 		return nil, err
 	}
-	return verifySingleSignature(req, allParams[0], sigMap, body, staticPub(pub), opts, len(allParams))
+	return verifySingleSignature(signatureCheck{
+		req: req, params: allParams[0], sigMap: sigMap, body: body,
+		resolve: resolve, opts: opts, sigCount: len(allParams),
+	})
 }
 
 // resolveFunc adapts a fixed public key or a KeyResolver to the lookup shape
@@ -79,6 +101,19 @@ func staticPub(pub ed25519.PublicKey) resolveFunc {
 	return func(string, string) (ed25519.PublicKey, error) { return pub, nil }
 }
 
+// signatureCheck is one signature to judge: the request, the signature's parsed
+// parameters, the raw signatures by label, the body, the key lookup, the caller's
+// options, and sigCount, the number of signatures on the request.
+type signatureCheck struct {
+	req      *http.Request
+	params   sigParams
+	sigMap   map[string][]byte
+	body     []byte
+	resolve  resolveFunc
+	opts     VerifyOptions
+	sigCount int
+}
+
 // verifySingleSignature runs the full per-signature validation chain (alg, which
 // when present must be ed25519; the Web Bot Auth tag; the FORA RPC components; the
 // signature's own Signature-Agent member; entitlement coverage; the created/expires
@@ -87,52 +122,70 @@ func staticPub(pub ed25519.PublicKey) resolveFunc {
 // paths so both judge a signature by identical rules. sigCount is the number of
 // signatures on the request: the legacy String form of Signature-Agent is accepted
 // only when it is one.
-func verifySingleSignature(
-	req *http.Request, params sigParams, sigMap map[string][]byte,
-	body []byte, resolve resolveFunc, opts VerifyOptions, sigCount int,
-) (*VerifiedRequest, error) {
-	now := opts.Now
-	if now.IsZero() {
-		now = time.Now()
-	}
-	maxSkew := opts.MaxFutureSkew
-	if maxSkew == 0 {
-		maxSkew = defaultMaxFutureSkew
-	}
-	if !params.algAccepted() {
-		return nil, fmt.Errorf("%w: alg=%q", ErrUnsupportedAlgorithm, params.Alg)
-	}
-	if params.Tag != WBATag {
-		return nil, fmt.Errorf("%w: tag=%q", ErrSignatureTag, params.Tag)
-	}
-	if err := enforceRequiredComponents(params.Covered); err != nil {
+func verifySingleSignature(c signatureCheck) (*VerifiedRequest, error) {
+	if err := c.checkParameters(); err != nil {
 		return nil, err
 	}
-	directory, err := signatureDirectory(req.Header, params, sigCount)
+	directory, err := c.checkRequest()
 	if err != nil {
 		return nil, err
 	}
-	if err := enforceEntitlementCoverage(req.Header, params.Covered); err != nil {
-		return nil, err
+	return c.checkSignature(directory)
+}
+
+// checkParameters judges the signature's own parameters: its algorithm, its tag and
+// the components it covers.
+func (c signatureCheck) checkParameters() error {
+	if !c.params.algAccepted() {
+		return fmt.Errorf("%w: alg=%q", ErrUnsupportedAlgorithm, c.params.Alg)
 	}
-	if err := enforceCreatedExpires(params, now, maxSkew, opts.MaxSignatureAge); err != nil {
-		return nil, err
+	if c.params.Tag != WBATag {
+		return fmt.Errorf("%w: tag=%q", ErrSignatureTag, c.params.Tag)
 	}
-	if err := verifyContentDigest(req.Header, body, params.Covered); err != nil {
-		return nil, err
+	return enforceRequiredComponents(c.params.Covered)
+}
+
+// checkRequest judges what the signature covers of the request: its Signature-Agent
+// member, which it returns, the entitlement header, the created/expires window and
+// the content digest.
+func (c signatureCheck) checkRequest() (string, error) {
+	now := clock.At(c.opts.Now)
+	directory, err := signatureDirectory(c.req.Header, c.params, c.sigCount)
+	if err != nil {
+		return "", err
 	}
-	pub, err := resolve(directory, params.KeyID)
+	if err := enforceEntitlementCoverage(c.req.Header, c.params.Covered); err != nil {
+		return "", err
+	}
+	limits := windowLimits{
+		skew: tighten(c.opts.MaxFutureSkew, maxFutureSkew),
+		age:  tighten(c.opts.MaxSignatureAge, MaxAcceptedSignatureLifetime),
+	}
+	if err := enforceCreatedExpires(c.params, now, limits); err != nil {
+		return "", err
+	}
+	if err := verifyContentDigest(c.req.Header, c.body, c.params.Covered); err != nil {
+		return "", err
+	}
+	return directory, nil
+}
+
+// checkSignature resolves the key the directory publishes for the signature's keyid and
+// checks the Ed25519 signature over the signature base.
+func (c signatureCheck) checkSignature(directory string) (*VerifiedRequest, error) {
+	params := c.params
+	pub, err := c.resolve(directory, params.KeyID)
 	if err != nil {
 		return nil, err
 	}
-	if len(pub) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("helpers: public key length %d != %d", len(pub), ed25519.PublicKeySize)
+	if err := checkVerifyKey(pub); err != nil {
+		return nil, err
 	}
-	base, err := buildSignatureBase(req, params)
+	base, err := buildSignatureBase(c.req, params)
 	if err != nil {
 		return nil, err
 	}
-	sigBytes, ok := sigMap[params.Label]
+	sigBytes, ok := c.sigMap[params.Label]
 	if !ok {
 		return nil, fmt.Errorf("%w: label %q not in Signature", ErrMalformedSignatureInput, params.Label)
 	}
@@ -188,7 +241,10 @@ func enforceEntitlementCoverage(h http.Header, covered []CoveredComponent) error
 	return &MissingComponentError{Component: entitlementHeaderLower}
 }
 
-func enforceCreatedExpires(p sigParams, now time.Time, maxSkew, maxAge time.Duration) error {
+// windowLimits are the effective limits on a signature's window.
+type windowLimits struct{ skew, age time.Duration }
+
+func enforceCreatedExpires(p sigParams, now time.Time, limits windowLimits) error {
 	if p.Created == 0 {
 		return ErrMissingCreated
 	}
@@ -199,21 +255,25 @@ func enforceCreatedExpires(p sigParams, now time.Time, maxSkew, maxAge time.Dura
 	if p.Expires < nowUnix {
 		return fmt.Errorf("%w: expires=%d now=%d", ErrExpired, p.Expires, nowUnix)
 	}
-	if p.Created > nowUnix+int64(maxSkew.Seconds()) {
+	if p.Created > nowUnix+int64(limits.skew.Seconds()) {
 		return fmt.Errorf("%w: created=%d now=%d", ErrFutureCreated, p.Created, nowUnix)
 	}
-	// Lifetime clamp: a signer-chosen far-future expires is a wide replay window
-	// (worst case when no replay store is wired). Reject a window longer than the
-	// verifier allows. 0 = unbounded (back-compat).
-	if maxAge > 0 && p.Expires-p.Created > int64(maxAge.Seconds()) {
+	// Lifetime clamp: a signer-chosen far-future expires is a wide replay window.
+	maxSec := int64(limits.age.Seconds())
+	if lifetimeExceeds(p.Created, p.Expires, maxSec) {
 		return fmt.Errorf(
-			"%w: window=%ds max=%ds",
-			ErrSignatureLifetimeTooLong,
-			p.Expires-p.Created,
-			int64(maxAge.Seconds()),
+			"%w: created=%d expires=%d max=%ds",
+			ErrSignatureLifetimeTooLong, p.Created, p.Expires, maxSec,
 		)
 	}
 	return nil
+}
+
+// lifetimeExceeds reports whether expires − created is more than maxSec. It
+// subtracts from expires, which the callers hold positive, so a created far in the
+// past cannot overflow the difference into an accepted one.
+func lifetimeExceeds(created, expires, maxSec int64) bool {
+	return created < expires-maxSec
 }
 
 func verifyContentDigest(h http.Header, body []byte, covered []CoveredComponent) error {
@@ -231,251 +291,17 @@ func verifyContentDigest(h http.Header, body []byte, covered []CoveredComponent)
 	if raw == "" {
 		return ErrMissingContentDigest
 	}
-	sum := sha256.Sum256(body)
-	expected := "sha-256=:" + base64.StdEncoding.EncodeToString(sum[:]) + ":"
-	if strings.TrimSpace(raw) != expected {
+	if strings.TrimSpace(raw) != ContentDigest(body) {
 		return ErrDigestMismatch
 	}
 	return nil
 }
 
-// --- Signature-Input / Signature structured-field parsing (RFC 9421 / RFC 8941) ---
-//
-// Parsing is delegated to dunglas/httpsfv (the RFC 8941 structured-field
-// library) rather than hand-rolled: httpsfv.UnmarshalDictionary tokenizes the
-// Signature-Input and Signature dictionaries, so quoting, inner-list, integer,
-// and byte-sequence edge cases are the library's contract, not this package's.
-// The signature BASE construction stays hand-built (sigbase.go) — it is the
-// cross-language byte contract (reference-implementation ADR-020 §8), a distinct concern from parsing.
-
-// parseAllSignatures extracts ALL signature labels from the Signature-Input and
-// Signature headers, returning one sigParams per label (in header order) and a
-// label→signature-bytes map. Handles 1 or N signatures uniformly; a single-sig
-// request is just the N=1 case.
-func parseAllSignatures(h http.Header) ([]sigParams, map[string][]byte, error) {
-	inputValues := h.Values("Signature-Input")
-	if len(inputValues) == 0 {
-		return nil, nil, ErrMissingSignatureInput
-	}
-	sigValues := h.Values("Signature")
-	if len(sigValues) == 0 {
-		return nil, nil, ErrMissingSignature
-	}
-	inputDict, err := httpsfv.UnmarshalDictionary(inputValues)
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: Signature-Input: %w", ErrMalformedSignatureInput, err)
-	}
-	sigDict, err := httpsfv.UnmarshalDictionary(sigValues)
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: Signature: %w", ErrMalformedSignatureInput, err)
-	}
-	names := inputDict.Names()
-	if len(names) == 0 {
-		return nil, nil, fmt.Errorf("%w: no labels found", ErrMalformedSignatureInput)
-	}
-	rawInner := rawInnerByLabel(inputValues)
-	allParams := make([]sigParams, 0, len(names))
-	sigMap := make(map[string][]byte, len(names))
-	for _, label := range names {
-		params, perr := parseInputLabel(inputDict, label)
-		if perr != nil {
-			return nil, nil, perr
-		}
-		params.RawInner = rawInner[label]
-		allParams = append(allParams, params)
-		sigBytes, serr := parseSigLabel(sigDict, label)
-		if serr != nil {
-			return nil, nil, serr
-		}
-		sigMap[label] = sigBytes
-	}
-	return allParams, sigMap, nil
-}
-
-// rawInnerByLabel extracts the VERBATIM member value (everything after
-// "label=") for each dictionary member across the Signature-Input header
-// values, so the verifier can rebuild the signature base with the exact inner
-// list the signer emitted (RFC 9421 §2.5). Splitting is quoted-string-aware
-// (a keyid may legally contain ',' or parens inside its quotes) and later
-// occurrences of a label overwrite earlier ones, matching SFV dictionary
-// last-wins semantics so the raw text corresponds to the member httpsfv parsed.
-func rawInnerByLabel(values []string) map[string]string {
-	out := make(map[string]string)
-	for _, v := range values {
-		for _, member := range splitTopLevelMembers(v) {
-			eq := strings.IndexByte(member, '=')
-			if eq <= 0 {
-				continue
-			}
-			label := strings.TrimSpace(member[:eq])
-			out[label] = strings.TrimSpace(member[eq+1:])
-		}
-	}
-	return out
-}
-
-// splitTopLevelMembers splits one SFV dictionary header value on top-level
-// commas, honoring quoted strings and their backslash escapes.
-func splitTopLevelMembers(s string) []string {
-	var parts []string
-	start := 0
-	inQuote := false
-	escaped := false
-	for i := range len(s) {
-		switch c := s[i]; {
-		case escaped:
-			escaped = false
-		case c == '\\' && inQuote:
-			escaped = true
-		case c == '"':
-			inQuote = !inQuote
-		case c == ',' && !inQuote:
-			parts = append(parts, s[start:i])
-			start = i + 1
-		}
-	}
-	return append(parts, s[start:])
-}
-
-// parseInputLabel converts one Signature-Input dictionary member (an inner list
-// of covered components plus the signature params) into a sigParams.
-func parseInputLabel(d *httpsfv.Dictionary, label string) (sigParams, error) {
-	member, ok := d.Get(label)
-	if !ok {
-		return sigParams{}, fmt.Errorf("%w: label %q absent", ErrMalformedSignatureInput, label)
-	}
-	list, ok := member.(httpsfv.InnerList)
-	if !ok {
-		return sigParams{}, fmt.Errorf("%w: label %q is not an inner list", ErrMalformedSignatureInput, label)
-	}
-	covered := make([]CoveredComponent, 0, len(list.Items))
-	for _, item := range list.Items {
-		comp, cerr := coveredFromItem(item)
-		if cerr != nil {
-			return sigParams{}, cerr
-		}
-		covered = append(covered, comp)
-	}
-	params := sigParams{Label: label, Covered: covered}
-	if err := applySignatureParams(&params, list.Params); err != nil {
-		return sigParams{}, err
-	}
-	if params.KeyID == "" {
-		return sigParams{}, fmt.Errorf("%w: keyid required", ErrMalformedSignatureInput)
-	}
-	return params, nil
-}
-
-// coveredFromItem converts one structured-field item (a covered-component
-// identifier such as "@method" or "signature-agent";key="sig1") into a
-// CoveredComponent. String-valued component params and Boolean flags are carried:
-// key= is the only one a request signature uses, and req the only one a directory
-// response signature uses.
-func coveredFromItem(item httpsfv.Item) (CoveredComponent, error) {
-	name, ok := item.Value.(string)
-	if !ok {
-		return CoveredComponent{}, fmt.Errorf("%w: component identifier not a string", ErrMalformedSignatureInput)
-	}
-	comp := CoveredComponent{Name: name}
-	if item.Params == nil {
-		return comp, nil
-	}
-	for _, k := range item.Params.Names() {
-		v, present := item.Params.Get(k)
-		if !present {
-			continue
-		}
-		if v == true {
-			comp.Params = append(comp.Params, ComponentParam{Key: k, Flag: true})
-			continue
-		}
-		sv, isStr := v.(string)
-		if !isStr {
-			return CoveredComponent{}, fmt.Errorf("%w: component param %q not a string", ErrMalformedSignatureInput, k)
-		}
-		comp.Params = append(comp.Params, ComponentParam{Key: k, Val: sv})
-	}
-	return comp, nil
-}
-
-// applySignatureParams reads the keyid/alg/created/expires/nonce/tag signature
-// parameters off the inner list's params into p, and records whether alg was
-// present at all.
-func applySignatureParams(p *sigParams, params *httpsfv.Params) error {
-	if params == nil {
-		p.AlgOmitted = true
-		return nil
-	}
-	if v, ok := params.Get("keyid"); ok {
-		s, isStr := v.(string)
-		if !isStr {
-			return fmt.Errorf("%w: keyid not a string", ErrMalformedSignatureInput)
-		}
-		p.KeyID = s
-	}
-	if v, ok := params.Get("alg"); ok {
-		s, isStr := v.(string)
-		if !isStr {
-			return fmt.Errorf("%w: alg not a string", ErrMalformedSignatureInput)
-		}
-		p.Alg = s
-	} else {
-		p.AlgOmitted = true
-	}
-	if v, ok := params.Get("created"); ok {
-		n, isInt := v.(int64)
-		if !isInt {
-			return fmt.Errorf("%w: created not an integer", ErrMalformedSignatureInput)
-		}
-		p.Created = n
-	}
-	if v, ok := params.Get("expires"); ok {
-		n, isInt := v.(int64)
-		if !isInt {
-			return fmt.Errorf("%w: expires not an integer", ErrMalformedSignatureInput)
-		}
-		p.Expires = n
-	}
-	if v, ok := params.Get("nonce"); ok {
-		s, isStr := v.(string)
-		if !isStr {
-			return fmt.Errorf("%w: nonce not a string", ErrMalformedSignatureInput)
-		}
-		p.Nonce = s
-	}
-	if v, ok := params.Get("tag"); ok {
-		s, isStr := v.(string)
-		if !isStr {
-			return fmt.Errorf("%w: tag not a string", ErrMalformedSignatureInput)
-		}
-		p.Tag = s
-	}
-	return nil
-}
-
-// parseSigLabel extracts the raw signature bytes for label from the Signature
-// dictionary. Each member is an item whose value is a byte sequence ([]byte),
-// which httpsfv base64-decodes from the `:…:` wire form.
-func parseSigLabel(d *httpsfv.Dictionary, label string) ([]byte, error) {
-	member, ok := d.Get(label)
-	if !ok {
-		return nil, fmt.Errorf("%w: Signature label %q not present", ErrMalformedSignatureInput, label)
-	}
-	item, ok := member.(httpsfv.Item)
-	if !ok {
-		return nil, fmt.Errorf("%w: Signature label %q is not an item", ErrMalformedSignatureInput, label)
-	}
-	raw, ok := item.Value.([]byte)
-	if !ok {
-		return nil, fmt.Errorf("%w: Signature value not a byte sequence", ErrMalformedSignatureInput)
-	}
-	return raw, nil
-}
-
 // VerifyMultisigRequest verifies EVERY signature on req, resolving each one's key
 // through resolve with the directory its own covered Signature-Agent member
 // names, and returns the VerifiedRequest list in header order. It rejects a
-// request carrying more than opts.MaxSignatures signatures before any crypto,
+// request carrying more signatures than the hop budget (VerifyOptions.MaxSignatures)
+// before any crypto,
 // then checks that every coverage of an earlier signature is complete (WG-01
 // §5.2.2), then verifies each signature independently. A request is refused if
 // any one signature fails. A signature need not cover another; one that does must
@@ -490,21 +316,33 @@ func VerifyMultisigRequest(
 	if err != nil {
 		return nil, err
 	}
-	if opts.MaxSignatures > 0 && len(allParams) > opts.MaxSignatures {
-		return nil, fmt.Errorf("%w: got %d max %d", ErrTooManyHops, len(allParams), opts.MaxSignatures)
+	if budget := hopBudget(opts.MaxSignatures); len(allParams) > budget {
+		return nil, fmt.Errorf("%w: got %d max %d", ErrTooManyHops, len(allParams), budget)
 	}
 	if err := enforceEarlierCoverage(allParams); err != nil {
 		return nil, err
 	}
 	verified := make([]VerifiedRequest, 0, len(allParams))
 	for _, params := range allParams {
-		v, verr := verifySingleSignature(req, params, sigMap, body, resolve, opts, len(allParams))
+		v, verr := verifySingleSignature(signatureCheck{
+			req: req, params: params, sigMap: sigMap, body: body,
+			resolve: resolve, opts: opts, sigCount: len(allParams),
+		})
 		if verr != nil {
 			return nil, verr
 		}
 		verified = append(verified, *v)
 	}
 	return verified, nil
+}
+
+// hopBudget is the number of signatures accepted: the caller's positive value, or
+// DefaultMaxSignatures.
+func hopBudget(maxSignatures int) int {
+	if maxSignatures <= 0 {
+		return DefaultMaxSignatures
+	}
+	return maxSignatures
 }
 
 // enforceEarlierCoverage applies WG-01 §5.2.2 to every signature that covers
@@ -520,22 +358,30 @@ func enforceEarlierCoverage(allParams []sigParams) error {
 	}
 	for i, p := range allParams {
 		for _, c := range p.Covered {
-			name := strings.ToLower(c.Name)
-			if name != "signature" && name != "signature-input" {
-				continue
-			}
-			key := componentParam(c, "key")
-			at, ok := position[key]
-			if key == "" || !ok || at >= i {
-				return fmt.Errorf("%w: %s covers %s;key=%q, which is not an earlier signature",
-					ErrBrokenSignatureChain, p.Label, name, key)
-			}
-			if name == "signature" {
-				if err := coversEarlierFully(p, allParams[at]); err != nil {
-					return err
-				}
+			if err := checkCoveredSignature(allParams, position, i, c); err != nil {
+				return err
 			}
 		}
+	}
+	return nil
+}
+
+// checkCoveredSignature applies enforceEarlierCoverage to one covered component c of
+// the signature at index i: nothing unless c is a "signature" or "signature-input" member.
+func checkCoveredSignature(allParams []sigParams, position map[string]int, i int, c CoveredComponent) error {
+	name := strings.ToLower(c.Name)
+	if name != "signature" && name != "signature-input" {
+		return nil
+	}
+	p := allParams[i]
+	key := componentParam(c, "key")
+	at, ok := position[key]
+	if key == "" || !ok || at >= i {
+		return fmt.Errorf("%w: %s covers %s;key=%q, which is not an earlier signature",
+			ErrBrokenSignatureChain, p.Label, name, key)
+	}
+	if name == "signature" {
+		return coversEarlierFully(p, allParams[at])
 	}
 	return nil
 }

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // TestWBAKeyResolver_JWKAlgIsNotRead pins what the resolver does with a key's
@@ -21,16 +20,12 @@ func TestWBAKeyResolver_JWKAlgIsNotRead(t *testing.T) {
 	for _, alg := range []string{"EdDSA", "ed25519", ""} {
 		priv, jwk := newSigningKey("alg-"+alg, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 		jwk.Alg = alg
-		origin := newWBAOrigin(nil)
+		origin := newWBAOrigin(t)
 		origin.setWBA(marshalWBA(jwk))
 
-		r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-			HTTP: origin.Client(),
-			Now:  func() time.Time { return wbaAnchor },
-		})
+		r := wbaResolver(origin.Trust)
 		ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
 		got, err := r.Resolve(ctx, mustThumbprint(t, priv.Public().(ed25519.PublicKey)))
-		origin.close()
 		if err != nil {
 			t.Fatalf("alg %q: Resolve: %v", alg, err)
 		}

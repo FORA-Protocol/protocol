@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/endpointrule"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/lrucache"
 )
@@ -28,6 +29,11 @@ const maxWellKnownDocBytes = 1 << 20 // 1 MiB
 // decode failure: the manifest exists, the Exchange simply has not closed the
 // "defined-but-inert endpoint" gap. Callers can tell "Exchange unreachable" from
 // "Exchange reachable but not self-advertising an endpoint".
+//
+// WellKnownEndpointResolver also returns it for the refusal this deployment's own
+// configuration decides before anything is dialled: a host the Allow overlay
+// rejects. It is final, so the client tier reports it as not sent rather than
+// retrying it.
 var ErrNoEndpoint = errors.New("resolvers: well-known manifest has no endpoint")
 
 // ErrEndpointRefused signals that a manifest WAS read and advertises an endpoint
@@ -38,7 +44,10 @@ var ErrNoEndpoint = errors.New("resolvers: well-known manifest has no endpoint")
 // VERDICT — the Exchange answered, and the answer is not usable. A caller that
 // classifies retryability reads this as final rather than as something to try
 // again in a moment.
-var ErrEndpointRefused = errors.New("resolvers: well-known manifest advertises an unusable endpoint")
+var ErrEndpointRefused error = &helpers.RefusalError{
+	Reason: "endpoint_refused",
+	Err:    errors.New("resolvers: well-known manifest advertises an unusable endpoint"),
+}
 
 // ErrManifestVersionRefused re-exports helpers.ErrManifestVersionRefused — the
 // verdict CheckWellKnownManifestVersion returns for a /.well-known/fora.json
@@ -178,13 +187,12 @@ const maxManifestFetch = 30 * time.Second
 // coalescing is a singleflight.Group, which drops a host's entry as soon as its
 // fetch completes and so holds nothing between calls.
 type WellKnownEndpointResolver struct {
-	http   *http.Client
-	ttl    time.Duration
-	now    func() time.Time
-	scheme string
-	allow  func(host string) bool
-	sf     singleflight.Group
-	cache  *lrucache.Cache[string, endpointEntry]
+	http  *http.Client
+	ttl   time.Duration
+	now   func() time.Time
+	allow func(host string) bool
+	sf    singleflight.Group
+	cache *lrucache.Cache[string, endpointEntry]
 }
 
 type endpointEntry struct {
@@ -193,42 +201,50 @@ type endpointEntry struct {
 }
 
 // NewWellKnownEndpointResolver returns a host-keyed resolver. Zero-value options
-// are safe defaults (https scheme, 5-minute TTL, real clock, SSRF-GUARDED client).
+// are safe defaults (5-minute TTL, real clock, SSRF-GUARDED client). The manifest is
+// always read over https.
 //
 // The endpoint host is REQUEST-DERIVED: a Broker resolves a per-request,
 // signature-covered Offer.exchange host and this resolver fetches that host's
 // /.well-known/fora.json. That is the same threat shape as the WBA directory
 // fetch — a caller-influenced host reached over the network — so the default
-// client is SSRF-guarded (NewGuardedClientFromEnv), NOT the unguarded
-// http.DefaultClient. (The fixed-URL WellKnownKeyResolver stays on
-// http.DefaultClient: its URL is an operator-chosen constant, not request-derived.)
-// A deployment that must reach a private/loopback exchange (tests, on-prem) injects
-// its own client via opts.HTTP or opts out via the SKIP_SSRF / ALLOW_INSECURE env flags.
+// client is SSRF-guarded (NewGuardedClient, with opts.RootCAs as its roots when
+// set), NOT an unguarded one. (The fixed-URL WellKnownKeyResolver keeps a default
+// with no address guard: its URL is an operator-chosen constant, not
+// request-derived.)
+// A client supplied through opts.HTTP is used as given and is the caller's
+// responsibility; the manifest read still requires https on the first URL and every
+// redirect, follows at most five redirects and none that carries credentials.
 func NewWellKnownEndpointResolver(opts WellKnownOptions) *WellKnownEndpointResolver {
-	client := opts.HTTP
-	if client == nil {
-		client = NewGuardedClientFromEnv()
-	}
+	client := clientOr(opts.HTTP, opts.RootCAs)
 	ttl := opts.TTL
 	if ttl <= 0 {
-		ttl = 5 * time.Minute
+		ttl = defaultWellKnownTTL
 	}
-	now := opts.Now
-	if now == nil {
-		now = time.Now
-	}
-	scheme := opts.Scheme
-	if scheme == "" {
-		scheme = "https"
-	}
+	now := clock.Or(opts.Now)
 	return &WellKnownEndpointResolver{
-		http:   client,
-		ttl:    ttl,
-		now:    now,
-		scheme: scheme,
-		allow:  opts.Allow,
-		cache:  lrucache.New[string, endpointEntry](maxCachedEndpoints),
+		http:  client,
+		ttl:   ttl,
+		now:   now,
+		allow: opts.Allow,
+		cache: lrucache.New[string, endpointEntry](maxCachedEndpoints),
 	}
+}
+
+// admit refuses, before any fetch, a host that is not a bare host and a host the
+// Allow overlay rejects.
+func (r *WellKnownEndpointResolver) admit(host string) error {
+	bare, err := helpers.IsBareHost(host)
+	if err != nil {
+		return fmt.Errorf("resolvers: resolve endpoint: %w", err)
+	}
+	if !bare {
+		return fmt.Errorf("resolvers: %w: %q is not a bare host", helpers.ErrInvalidHost, host)
+	}
+	if r.allow != nil && !r.allow(host) {
+		return fmt.Errorf("%w: host %q not allowed", ErrNoEndpoint, host)
+	}
+	return nil
 }
 
 // ResolveEndpoint returns the ExchangeService endpoint host advertises in its
@@ -245,15 +261,8 @@ func (r *WellKnownEndpointResolver) ResolveEndpoint(ctx context.Context, host st
 	// built by concatenation, so a value carrying a path or a query would choose
 	// WHAT gets fetched rather than merely where from — and the raw string is the
 	// cache key, so admitting one would also put it in a shared map.
-	bare, err := helpers.IsBareHost(host)
-	if err != nil {
-		return "", fmt.Errorf("resolvers: resolve endpoint: %w", err)
-	}
-	if !bare {
-		return "", fmt.Errorf("resolvers: %w: %q is not a bare host", helpers.ErrInvalidHost, host)
-	}
-	if r.allow != nil && !r.allow(host) {
-		return "", fmt.Errorf("%w: host %q not allowed", ErrNoEndpoint, host)
+	if err := r.admit(host); err != nil {
+		return "", err
 	}
 	if ep, ok := r.cached(host); ok {
 		return ep, nil
@@ -297,30 +306,12 @@ func (r *WellKnownEndpointResolver) ResolveEndpoint(ctx context.Context, host st
 				v, err = "", fmt.Errorf("resolvers: resolve endpoint for %q: panic: %v", host, p)
 			}
 		}()
-		if ep, ok := r.cached(host); ok {
-			return ep, nil // another goroutine fetched while we waited
-		}
-		url := r.scheme + "://" + host + helpers.WellKnownPath
-		doc, ferr := fetchWellKnownDoc(fetchCtx, r.http, url)
-		if ferr != nil {
-			return "", ferr
-		}
-		// The document version gate runs before the endpoint is so much as looked
-		// at, and only on this face: the key face reads a JWKS document that
-		// carries no manifest version.
-		if verr := helpers.CheckWellKnownManifestVersion(manifestVer(doc.Ver)); verr != nil {
-			return "", fmt.Errorf("resolvers: %w", verr)
-		}
-		if doc.Endpoint == "" {
-			return "", fmt.Errorf("%w: host=%q", ErrNoEndpoint, host)
-		}
-		if verr := vetAdvertisedEndpoint(host, doc.Endpoint); verr != nil {
-			return "", verr
-		}
-		r.store(host, doc.Endpoint)
-		return doc.Endpoint, nil
+		return r.fetchEndpoint(fetchCtx, host)
 	})
-	var v any
+	var (
+		v   any
+		err error
+	)
 	select {
 	case <-ctx.Done():
 		return "", fmt.Errorf("resolvers: resolve endpoint for %q: %w", host, ctx.Err())
@@ -331,6 +322,34 @@ func (r *WellKnownEndpointResolver) ResolveEndpoint(ctx context.Context, host st
 		return "", err
 	}
 	return v.(string), nil
+}
+
+// fetchEndpoint reads host's endpoint out of its manifest and caches it. It is the body of
+// the shared fetch, so it re-checks the cache first: another goroutine may have fetched
+// while this one waited.
+func (r *WellKnownEndpointResolver) fetchEndpoint(ctx context.Context, host string) (any, error) {
+	if ep, ok := r.cached(host); ok {
+		return ep, nil // another goroutine fetched while we waited
+	}
+	url := "https://" + host + helpers.WellKnownPath
+	doc, ferr := fetchWellKnownDoc(ctx, r.http, url)
+	if ferr != nil {
+		return "", ferr
+	}
+	// The document version gate runs before the endpoint is so much as looked
+	// at, and only on this face: the key face reads a JWKS document that
+	// carries no manifest version.
+	if verr := helpers.CheckWellKnownManifestVersion(manifestVer(doc.Ver)); verr != nil {
+		return "", fmt.Errorf("resolvers: %w", verr)
+	}
+	if doc.Endpoint == "" {
+		return "", fmt.Errorf("%w: host=%q", ErrNoEndpoint, host)
+	}
+	if verr := vetAdvertisedEndpoint(host, doc.Endpoint); verr != nil {
+		return "", verr
+	}
+	r.store(host, doc.Endpoint)
+	return doc.Endpoint, nil
 }
 
 // vetAdvertisedEndpoint decides whether an endpoint a manifest advertises may be

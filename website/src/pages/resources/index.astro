@@ -1,13 +1,16 @@
 ---
 // /resources/: one card per topic, from src/data/resources.ts. Topics without
 // a section first, then one band per section, with its heading and intro.
-import LandingLayout from "../../layouts/LandingLayout.astro";
+
 import AudienceHero from "../../components/landing/AudienceHero.astro";
 import Band from "../../components/landing/Band.astro";
 import ResourceCards from "../../components/landing/ResourceCards.astro";
-import ClosingCta from "../../components/landing/ClosingCta.astro";
+import TryWebsiteCta from "../../components/landing/TryWebsiteCta.astro";
 import { RESOURCES, SECTIONS } from "../../data/resources";
+import LandingLayout from "../../layouts/LandingLayout.astro";
+import { required } from "../../lib/required";
 
+const first = required(RESOURCES[0], "the first resource");
 const loose = RESOURCES.filter((r) => !r.section);
 const sections = SECTIONS.map((s) => ({ ...s, items: RESOURCES.filter((r) => r.section === s.name) })).filter(
 	(s) => s.items.length > 0,
@@ -24,7 +27,7 @@ const sections = SECTIONS.map((s) => ({ ...s, items: RESOURCES.filter((r) => r.s
 		title="What publishers ask about AI.<br><em>Answered.</em>"
 		sub="Guides, slides and live demos: what to do about AI crawlers today, how a license becomes something an agent can act on, and what a sale looks like."
 	>
-		<a href={RESOURCES[0].href} class="btn btn-primary">{RESOURCES[0].title}</a>
+		<a href={first.href} class="btn btn-primary">{first.title}</a>
 	</AudienceHero>
 
 	<Band label="Topics" title="Start here"> <ResourceCards items={loose} /> </Band>
@@ -35,11 +38,5 @@ const sections = SECTIONS.map((s) => ({ ...s, items: RESOURCES.filter((r) => r.s
     </Band>
   ))}
 
-	<ClosingCta
-		title="Every AI agent is a customer. <em>FORA is your storefront.</em>"
-		text="See what an AI agent gets for one of your pages."
-	>
-		<a href="/publishers/onboarding/" class="btn btn-primary">Try your website</a>
-		<a href="/publishers/" class="btn btn-ghost">FORA for publishers</a>
-	</ClosingCta>
+	<TryWebsiteCta />
 </LandingLayout>

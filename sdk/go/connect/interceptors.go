@@ -10,15 +10,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
-// requestIDInterceptor is a true connect.Interceptor (header-level, so it does not
-// need the marshaled body): on an outbound unary call it stamps X-Request-ID when
-// absent so downstream logs correlate. It is the client face's counterpart of the
-// server face's http-seam request-id wrapper (core.RequestIDMiddleware), which
-// mints an id through a core.RequestIDFunc when a request arrives without one.
-type requestIDInterceptor struct {
-	mint core.RequestIDFunc
-}
-
 // requestIDMint resolves the correlation-id source once, so every leg of a client
 // reads the same one.
 //
@@ -34,53 +25,29 @@ func requestIDMint(mint core.RequestIDFunc) core.RequestIDFunc {
 	return mint
 }
 
+// newRequestIDInterceptor is a true connect.Interceptor (header-level, so it does not
+// need the marshaled body): on an outbound unary call it stamps X-Request-ID when
+// absent so downstream logs correlate. It is the client face's counterpart of the
+// server face's http-seam request-id wrapper (core.RequestIDMiddleware), which mints
+// an id through a core.RequestIDFunc when a request arrives without one.
 func newRequestIDInterceptor(mint core.RequestIDFunc) connectrpc.Interceptor {
-	return &requestIDInterceptor{mint: requestIDMint(mint)}
-}
-
-func (i *requestIDInterceptor) WrapUnary(next connectrpc.UnaryFunc) connectrpc.UnaryFunc {
-	return func(ctx context.Context, req connectrpc.AnyRequest) (connectrpc.AnyResponse, error) {
-		if req.Spec().IsClient && req.Header().Get(core.RequestIDHeader) == "" {
-			req.Header().Set(core.RequestIDHeader, i.mint())
+	mint = requestIDMint(mint)
+	return connectrpc.UnaryInterceptorFunc(func(next connectrpc.UnaryFunc) connectrpc.UnaryFunc {
+		return func(ctx context.Context, req connectrpc.AnyRequest) (connectrpc.AnyResponse, error) {
+			if req.Spec().IsClient && req.Header().Get(core.RequestIDHeader) == "" {
+				req.Header().Set(core.RequestIDHeader, mint())
+			}
+			return next(ctx, req)
 		}
-		return next(ctx, req)
-	}
+	})
 }
-
-func (i *requestIDInterceptor) WrapStreamingClient(next connectrpc.StreamingClientFunc) connectrpc.StreamingClientFunc {
-	return next
-}
-
-func (i *requestIDInterceptor) WrapStreamingHandler(
-	next connectrpc.StreamingHandlerFunc,
-) connectrpc.StreamingHandlerFunc {
-	return next
-}
-
-// Validation selects protovalidate strictness for the SDK validate interceptor.
-// Strict wires the vetted connectrpc.com/validate interceptor BIDIRECTIONALLY —
-// requests, responses, AND error details are one SDK-validated contract
-// (reference-implementation ADR-019). Off omits the interceptor. It is a distinct
-// axis from WithVerification (offer authenticity): validation is proto-shape
-// conformance, verification is signature authenticity. This enum is SHARED by both
-// faces: the server binding (sdk/go/connectserver) references connect.Validation so
-// client and server select strictness with one type.
-type Validation int
-
-const (
-	// ValidationOff omits the protovalidate interceptor (the default). A caller
-	// opts into wire-shape enforcement with WithValidation(ValidationStrict).
-	ValidationOff Validation = iota
-	// ValidationStrict wires the bidirectional protovalidate interceptor.
-	ValidationStrict
-)
 
 // NewValidateInterceptor returns the bidirectional protovalidate interceptor built
 // on the vetted connectrpc.com/validate library. It validates requests, responses,
 // AND error details (WithValidateResponses) — the two-way SDK-validated contract of
 // reference-implementation ADR-019 — reusing the shared protovalidate engine
 // helpers.Validate wraps so the interceptor and the L1 pre-check share one engine
-// (zero rule drift). It is the SINGLE definition both the client (this package) and
+// (zero rule drift). Both faces always wire it. It is the SINGLE definition both the client (this package) and
 // the server binding (sdk/go/connectserver, which imports it) compose, so the two
 // faces share one validate interceptor with zero duplication.
 func NewValidateInterceptor() (connectrpc.Interceptor, error) {
@@ -92,4 +59,32 @@ func NewValidateInterceptor() (connectrpc.Interceptor, error) {
 		validate.WithValidator(v),
 		validate.WithValidateResponses(),
 	), nil
+}
+
+// invalidMessageError marks a failure of the client's own validation: a request it
+// refused to send, or an answer it refused to hand back.
+type invalidMessageError struct{ err error }
+
+func (e *invalidMessageError) Error() string { return e.err.Error() }
+func (e *invalidMessageError) Unwrap() error { return e.err }
+
+// localValidation wraps the validate interceptor so a client reports its own
+// refusal as CallMalformed. connect-go gives that refusal a Connect code, which
+// would otherwise read as the peer's verdict on a call the peer never judged. An
+// error the next layer returned passes through as it is.
+func localValidation(v connectrpc.Interceptor) connectrpc.Interceptor {
+	return connectrpc.UnaryInterceptorFunc(func(next connectrpc.UnaryFunc) connectrpc.UnaryFunc {
+		return func(ctx context.Context, req connectrpc.AnyRequest) (connectrpc.AnyResponse, error) {
+			var below error
+			resp, err := v.WrapUnary(func(ctx context.Context, req connectrpc.AnyRequest) (connectrpc.AnyResponse, error) {
+				resp, err := next(ctx, req)
+				below = err
+				return resp, err
+			})(ctx, req)
+			if err != nil && below == nil {
+				return nil, &invalidMessageError{err: err}
+			}
+			return resp, err
+		}
+	})
 }

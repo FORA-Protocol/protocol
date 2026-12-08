@@ -27,7 +27,7 @@
 // retrieval_auth_failure); the implement step adds the other 5 vectors + builders.
 // This suite iterates over ALL reason-carrying vectors present, so it is red now and
 // goes green covering every family the corpus exercises.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/error-detail-vectors.json";
 import {
 	catalogRejectionDetail,
@@ -41,6 +41,7 @@ import {
 	usageReportRejectionDetail,
 } from "../src/errordetail.ts";
 import type { ErrorDetailVectorsFile } from "./harness/corpus.ts";
+import { expect, test } from "./harness/test.ts";
 
 type Builder = (
 	domain: string,
@@ -68,11 +69,11 @@ const vectors = (vectorsFile as ErrorDetailVectorsFile).vectors;
 const reasonVectors = vectors.filter((v) => v.reason_field !== "");
 
 describe("sdk/ts ErrorDetail builders emit the sdk/go oracle wire", () => {
-	it("has at least one reason-carrying vector to replay", () => {
+	test("has at least one reason-carrying vector to replay", () => {
 		expect(reasonVectors.length).toBeGreaterThan(0);
 	});
 
-	it("exports a builder for every reason family", () => {
+	test("exports a builder for every reason family", () => {
 		// Pins the 5 families whose corpus vectors the implement step still adds;
 		// each must be a real function (missing export -> undefined -> fails here).
 		for (const build of Object.values(builders)) {
@@ -81,7 +82,7 @@ describe("sdk/ts ErrorDetail builders emit the sdk/go oracle wire", () => {
 	});
 
 	for (const v of reasonVectors) {
-		it(`builder emits the Go oracle wire for ${v.name}`, () => {
+		test(`builder emits the Go oracle wire for ${v.name}`, () => {
 			const build = builders[v.reason_field];
 			// A vector's reason_field MUST have a registered builder; a missing one is
 			// a real gap, not a silent skip (also narrows `build` off `| undefined`

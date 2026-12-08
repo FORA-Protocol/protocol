@@ -1,6 +1,6 @@
 package connectserver_test
 
-// WithOnReject observation hook: the verify gate hands a rejecting request +
+// WithOnReject observation hook: the verify seam hands a rejecting request +
 // error to the injected observer BEFORE writing the response, so a consumer can
 // audit-classify the rejection via errors.Is against the exported sentinels
 // (ErrReplayed distinct from a signature failure). Drives the real client→server
@@ -10,14 +10,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"sync"
 	"testing"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
-	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // capturedReject records the last (request, error) the gate observer received.
@@ -43,7 +42,7 @@ func (c *capturedReject) last() error {
 
 func serveWithOnReject(
 	t *testing.T, f serverFixture, replay core.ReplayStore, obs *capturedReject,
-) *httptest.Server {
+) *harness.Peer {
 	t.Helper()
 	path, h := foraserver.NewExchangeServiceHandler(
 		f.origin,
@@ -51,11 +50,7 @@ func serveWithOnReject(
 		foraserver.WithReplayStore(replay),
 		foraserver.WithOnReject(obs.observe),
 	)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
+	return harness.NewPeer(t, harness.ServingAt(path, h))
 }
 
 // TestOnReject_ReplayIsObservedAsErrReplayed pins that a replay rejection reaches
@@ -65,10 +60,9 @@ func TestOnReject_ReplayIsObservedAsErrReplayed(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
 	obs := &capturedReject{}
-	srv := serveWithOnReject(t, f, alwaysReplayStore{}, obs)
+	srv := serveWithOnReject(t, f, harness.ReplayAll{}, obs)
 
-	if _, err := foraconnect.NewClient(srv.URL, f.clientOptions()...).Discover(
-		context.Background(), &forav1.ResourceQuery{}); err == nil {
+	if _, err := f.client(srv).Discover(context.Background(), stack.ValidQuery()); err == nil {
 		t.Fatal("a replayed request must be rejected")
 	}
 
@@ -91,12 +85,11 @@ func TestOnReject_SignatureFailureIsObservedNotAsReplay(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
 	obs := &capturedReject{}
-	srv := serveWithOnReject(t, f, newCountingReplayStore(), obs)
+	srv := serveWithOnReject(t, f, harness.NewReplayStore(), obs)
 
 	// A client with NO signer: the request carries no RFC 9421 signature, so the
 	// verify face rejects it before any replay check.
-	client := foraconnect.NewClient(srv.URL)
-	if _, err := client.Discover(context.Background(), &forav1.ResourceQuery{}); err == nil {
+	if _, err := unsignedClient(srv).Discover(context.Background(), stack.ValidQuery()); err == nil {
 		t.Fatal("an unsigned request must be rejected")
 	}
 

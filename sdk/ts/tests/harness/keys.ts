@@ -3,19 +3,21 @@
 import { decodeBase64Url, utf8Bytes } from "@fora-protocol/sdk-l1/base64url";
 import { generateKey } from "@fora-protocol/sdk-l1/identity";
 import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint";
+import { bytesToHex, hexToBytes as decodeHex } from "../../src/hex.ts";
 
+/** A fixture's hex field decoded by the SDK's own decoder; a field that is not hex is a
+ * broken fixture, so it throws. */
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
-	const out = new Uint8Array(hex.length / 2);
-	for (let i = 0; i < out.length; i++) {
-		out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-	}
+	const out = decodeHex(hex);
+	if (out === undefined) throw new Error(`fixture field is not hex: ${JSON.stringify(hex)}`);
 	return out;
 }
 
-export function bytesToHex(bytes: Uint8Array): string {
-	let out = "";
-	for (let i = 0; i < bytes.length; i += 1) out += (bytes[i] as number).toString(16).padStart(2, "0");
-	return out;
+export { bytesToHex };
+
+/** The SHA-256 digest of `bytes`. */
+export async function sha256Bytes(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+	return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 }
 
 /** The sha256 digest of `text`, spelled `sha256:<hex>` as License.uri_digest carries it. */
@@ -45,6 +47,16 @@ export async function importSigningKey(seed: string | Uint8Array, extractable = 
 	pkcs8.set(PKCS8_ED25519_PREFIX, 0);
 	pkcs8.set(raw, PKCS8_ED25519_PREFIX.length);
 	return crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, extractable, ["sign"]);
+}
+
+/** Whether `signature` is a valid Ed25519 signature of `message` under the raw public key `pub`,
+ * by WebCrypto: the check a test makes of what a signer produced, with no SDK verifier in it. */
+export async function ed25519Verifies(
+	pub: Uint8Array<ArrayBuffer>,
+	signature: Uint8Array<ArrayBuffer>,
+	message: Uint8Array<ArrayBuffer>,
+): Promise<boolean> {
+	return crypto.subtle.verify("Ed25519", await importVerifyKey(pub), signature, message);
 }
 
 /** Import a raw 32-byte Ed25519 public key, given as bytes or as base64 or base64url
@@ -83,4 +95,57 @@ export function bytesEqual(a: Uint8Array | undefined, b: Uint8Array | undefined)
 	if (a.length !== b.length) return false;
 	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
 	return true;
+}
+
+/** An Ed25519 key a test signs with or verifies against (ADR-005 `keys`): the identity, the
+ * names the vocabulary gives its halves, its public JWK and the signer options a client
+ * takes. */
+export interface KeyPair extends Ed25519Identity {
+	/** The name the key was seeded from, or the seed's hex for `keys.fromSeed`. */
+	name: string;
+	private: CryptoKey;
+	public: CryptoKey;
+	jwk: JsonWebKey;
+	/** The 32-byte seed the key derives from, for a signer that takes the private JWK. */
+	seed: Uint8Array<ArrayBuffer>;
+	/** The `signer` option of a client or a signing transport, signing under `keyid`. */
+	signer(keyid: string): { privKey: CryptoKey; keyid: string };
+	/** The raw Ed25519 signature over `data`. */
+	sign(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>>;
+}
+
+async function keyPairOf(name: string, id: Ed25519Identity, seed: Uint8Array<ArrayBuffer>): Promise<KeyPair> {
+	return {
+		...id,
+		name,
+		seed,
+		private: id.keyPair.privateKey,
+		public: id.keyPair.publicKey,
+		jwk: await crypto.subtle.exportKey("jwk", id.keyPair.publicKey),
+		signer: (keyid) => ({ privKey: id.keyPair.privateKey, keyid }),
+		sign: async (data) => new Uint8Array(await crypto.subtle.sign("Ed25519", id.keyPair.privateKey, data)),
+	};
+}
+
+const named = new Map<string, Promise<KeyPair>>();
+
+/** The key `name` seeds: its seed is the SHA-256 of the name, so two names never share a
+ * key. Cached for the run. */
+export function namedKey(name: string): Promise<KeyPair> {
+	let key = named.get(name);
+	if (key === undefined) {
+		key = crypto.subtle.digest("SHA-256", utf8Bytes(name)).then((seed) => seedKey(name, new Uint8Array(seed)));
+		named.set(name, key);
+	}
+	return key;
+}
+
+async function seedKey(name: string, seed: Uint8Array): Promise<KeyPair> {
+	return keyPairOf(name, await ed25519Identity(seed), new Uint8Array(seed));
+}
+
+/** The key a 32-byte Ed25519 seed (hex) derives: the one place a seed becomes a key. A
+ * corpus row that pins a key uses it. */
+export async function keyFromSeed(seedHex: string): Promise<KeyPair> {
+	return keyPairOf(seedHex, await ed25519Identity(seedHex), hexToBytes(seedHex));
 }

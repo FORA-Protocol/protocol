@@ -13,41 +13,40 @@ local refusal would lose the purchase answer.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import (
-    EXCHANGE_A,
-    EXCHANGE_B,
-    FACE_IDS,
-    FACES,
-    Face,
-    Recorder,
-    agent_config,
-    broker_config,
-    signed_offer,
-    verified_offer,
-)
-from harness.origin import make_key
+from harness.answers import Answer
+from harness.exchange import EXCHANGE_A, EXCHANGE_B, issue, signed_offer, verified_offer
 
 from fora_sdk.pop import AGENT_KEY_HEADER
 from fora_sdk.signedurl import sign_ed25519_signed_url
 from fora_sdk.wire import ProtocolVersion
 
-#: Signed by a key no directory publishes, bound to an agent that is not this one, and
-#: long expired. The edge would refuse it; the client hands it back regardless.
-_UNVERIFIABLE = sign_ed25519_signed_url(
-    "https://edge.example/content/asset-1",
-    seed=make_key(register=False).seed,
-    kid="unknown-key",
-    agent_id="someone-else",
-    exp=1,
-)
-#: A CloudFront RSA signed URL: no kid, no agent_id, a signature no Ed25519 check reads.
-_CLOUDFRONT = (
-    "https://d111111abcdef8.cloudfront.net/content/asset-2"
-    "?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F"
-)
+if TYPE_CHECKING:
+    from harness.clients import ClientFactory
+    from harness.faces import Face
+    from harness.keys import Keys
+    from harness.peers import Peer
+
+#: A CloudFront RSA signed URL's query: no kid, no agent_id, a signature no Ed25519 check reads.
+_CLOUDFRONT_QUERY = "?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F"
+
+
+def _unverifiable(peer: Peer, keys: Keys) -> str:
+    """Signed by a key no directory publishes, bound to an agent that is not this one, and
+    long expired. The edge would refuse it; the client hands it back regardless."""
+    return sign_ed25519_signed_url(
+        peer.url_for("/content/asset-1"),
+        seed=keys("unlisted-delivery").seed,
+        kid="unknown-key",
+        agent_id="someone-else",
+        exp=1,
+    )
+
+
+def _cloudfront(peer: Peer) -> str:
+    return peer.url_for("/content/asset-2" + _CLOUDFRONT_QUERY)
 
 
 def _answer(*urls: str) -> dict[str, Any]:
@@ -61,52 +60,55 @@ def _answer(*urls: str) -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_execute_hands_back_every_url_as_issued(face: Face) -> None:
+def test_execute_hands_back_every_url_as_issued(
+    face: Face, peer: Peer, client: ClientFactory, keys: Keys
+) -> None:
     offer, public = signed_offer()
-    rec = Recorder(_answer(_UNVERIFIABLE, _CLOUDFRONT))
-    client = face.client(agent_config(), rec)
+    urls = [_unverifiable(peer, keys), _cloudfront(peer)]
+    peer.answer(Answer.json(_answer(*urls)))
+    sdk = client(peer)
 
-    result = face.run(client.execute(verified_offer(offer, public)))
+    result = face.run(sdk.execute(verified_offer(offer, public)))
 
-    assert [i.retrieval_endpoint for i in result.items] == [_UNVERIFIABLE, _CLOUDFRONT]
+    assert [i.retrieval_endpoint for i in result.items] == urls
     # One request: the purchase. No key directory is read.
-    rec.only()
+    peer.only()
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_the_broker_purchase_hands_back_every_url_as_issued(face: Face) -> None:
+def test_the_broker_purchase_hands_back_every_url_as_issued(
+    face: Face, peer: Peer, client: ClientFactory, keys: Keys
+) -> None:
+    urls = [_unverifiable(peer, keys), _cloudfront(peer)]
     answer = {
-        **_answer(_UNVERIFIABLE, _CLOUDFRONT),
+        **_answer(*urls),
         "exchanges": [
             {"exchange": EXCHANGE_A, "offer_ids": ["offer-0"]},
             {"exchange": EXCHANGE_B, "offer_ids": ["offer-1"]},
         ],
     }
-    rec = Recorder(answer)
-    broker = face.build("BrokerClient", broker_config(), rec)
-    offers = [
-        verified_offer(*signed_offer(EXCHANGE_A, "offer-0")),
-        verified_offer(*signed_offer(EXCHANGE_B, "offer-1")),
-    ]
+    peer.answer(Answer.json(answer))
+    broker = client(peer, role="broker")
+    offers = [issue("exchange-a", "offer-0").verified, issue("exchange-b", "offer-1").verified]
 
     result = face.run(broker.execute(offers))
 
-    assert [i.retrieval_endpoint for i in result.items] == [_UNVERIFIABLE, _CLOUDFRONT]
-    rec.only()
+    assert [i.retrieval_endpoint for i in result.items] == urls
+    peer.only()
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-@pytest.mark.parametrize("url", [_UNVERIFIABLE, _CLOUDFRONT], ids=["ed25519", "cloudfront"])
-def test_fetch_dials_the_url_as_given_with_the_agent_proof(face: Face, url: str) -> None:
-    edge = Recorder.raw(200, b"bytes", {"content-type": "text/plain"})
-    client = face.client(agent_config(), edge)
+@pytest.mark.parametrize("kind", ["ed25519", "cloudfront"])
+def test_fetch_dials_the_url_as_given_with_the_agent_proof(
+    face: Face, peer: Peer, client: ClientFactory, keys: Keys, kind: str
+) -> None:
+    url = _unverifiable(peer, keys) if kind == "ed25519" else _cloudfront(peer)
+    peer.answer(Answer.bytes(b"bytes", headers={"content-type": "text/plain"}))
+    sdk = client(peer)
 
-    content = face.run(client.fetch(url))
+    content = face.run(sdk.fetch(url))
 
     assert content.body == b"bytes"
-    (request,) = edge.seen
-    assert str(request.url) == url
+    (request,) = peer.requests
+    assert request.url == url
     # The proof of possession goes out whatever the URL looks like; the edge decides.
-    assert request.headers[AGENT_KEY_HEADER]
-    assert request.headers["signature"]
+    assert request.header(AGENT_KEY_HEADER)
+    assert request.header("signature")

@@ -27,30 +27,41 @@ func TestWireNamesCorpusReplay(t *testing.T) {
 			wireNamesVectorsPath, len(doc.Snake), len(doc.Hex))
 	}
 
-	for _, v := range doc.Snake {
+	replaySnakeNames(t, doc.Snake)
+	replayHexDecoding(t, doc.Hex)
+}
+
+func replaySnakeNames(t *testing.T, cases []snakeCase) {
+	t.Helper()
+	for _, v := range cases {
 		t.Run("snake/"+v.Name, func(t *testing.T) {
 			if got := snakeFromJSONName(v.JSONName); got != v.Snake {
 				t.Errorf("snakeFromJSONName(%q) = %q, want %q", v.JSONName, got, v.Snake)
 			}
 		})
 	}
+}
+
+func replayHexDecoding(t *testing.T, cases []hexCase) {
+	t.Helper()
 	var refused int
-	for _, v := range doc.Hex {
+	for _, v := range cases {
 		t.Run("hex/"+v.Name, func(t *testing.T) {
 			decoded, err := hex.DecodeString(v.Hex)
-			if (err == nil) != v.Ok {
-				t.Fatalf("hex.DecodeString(%q) ok = %v, want %v", v.Hex, err == nil, v.Ok)
+			got := hexOutcome(v.Hex)
+			if got != v.Outcome || (err == nil) != (v.Outcome == vectorio.Accepted) {
+				t.Fatalf("VerifyOffer(%q) outcome = %s (decoder err %v), want %s", v.Hex, got, err, v.Outcome)
 			}
-			if v.Ok && hex.EncodeToString(decoded) != v.Bytes {
+			if err == nil && hex.EncodeToString(decoded) != v.Bytes {
 				t.Errorf("hex.DecodeString(%q) = %x, want %s", v.Hex, decoded, v.Bytes)
 			}
 		})
-		if !v.Ok {
+		if v.Outcome != vectorio.Accepted {
 			refused++
 		}
 	}
 	// Both verdicts present, or the corpus asserts only half a rule.
-	if refused == 0 || refused == len(doc.Hex) {
-		t.Errorf("hex corpus refuses %d of %d — both outcomes are needed", refused, len(doc.Hex))
+	if refused == 0 || refused == len(cases) {
+		t.Errorf("hex corpus refuses %d of %d — both outcomes are needed", refused, len(cases))
 	}
 }

@@ -1,0 +1,385 @@
+{
+  "note": "Local refusals of the purchase verbs' own checks whose token the three SDKs share, one fault per row except for a dependency the emitter names, captured from the real Go client: nothing is sent, and the refusal carries the row's token. A null item is a VerifiedOffer that carries no offer. Every other item is an offer its exchange's fixed key signed, which a Verifier verified, and the row records the signature; every row is refused before anything is signed.",
+  "vectors": [
+    {
+      "name": "execute_no_signer",
+      "verb": "execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": false,
+      "signature_agent": "",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        }
+      ],
+      "kind": "not_signable",
+      "item": null,
+      "outcome": "refused:no_signer"
+    },
+    {
+      "name": "execute_no_requester",
+      "verb": "execute",
+      "requester": null,
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:no_requester"
+    },
+    {
+      "name": "execute_requester_no_id",
+      "verb": "execute",
+      "requester": {
+        "id": "",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:unnamed_requester"
+    },
+    {
+      "name": "execute_requester_no_domain",
+      "verb": "execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": ""
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:unnamed_requester"
+    },
+    {
+      "name": "execute_zero_offer",
+      "verb": "execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        null
+      ],
+      "kind": "malformed",
+      "item": 0,
+      "outcome": "refused:no_offer"
+    },
+    {
+      "name": "execute_batch_no_offers",
+      "verb": "execute_batch",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:no_offers"
+    },
+    {
+      "name": "execute_batch_zero_offer_between",
+      "verb": "execute_batch",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        },
+        null,
+        {
+          "offer_id": "offer-a2",
+          "exchange": "exchange-a.test",
+          "signature": "b9821503b4abf09707cd485a37f5cd29b0de7d871bd924d5da96814bf84cc6658c83d570053f81fe3f0e948f68929a505fb6ec90a5a8b412a016ac6977976f08"
+        }
+      ],
+      "kind": "malformed",
+      "item": 1,
+      "outcome": "refused:no_offer"
+    },
+    {
+      "name": "execute_batch_two_exchanges",
+      "verb": "execute_batch",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        },
+        {
+          "offer_id": "offer-b",
+          "exchange": "exchange-b.test",
+          "signature": "cf425a54e6d5b8debca8e7b3770ba9ec4254138573e2ad2a6b5ef075bd954bc0b66dd86e4d8c76454558d1db10851b99390ca0eeb9d3c32e46b498ccabfc9d07"
+        }
+      ],
+      "kind": "malformed",
+      "item": 1,
+      "outcome": "refused:mixed_exchanges"
+    },
+    {
+      "name": "broker_execute_no_signer",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": false,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        }
+      ],
+      "kind": "not_signable",
+      "item": null,
+      "outcome": "refused:no_signer"
+    },
+    {
+      "name": "broker_execute_no_requester",
+      "verb": "broker_execute",
+      "requester": null,
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:no_requester"
+    },
+    {
+      "name": "broker_execute_requester_no_id",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:unnamed_requester"
+    },
+    {
+      "name": "broker_execute_no_signature_agent",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:signature_agent_required"
+    },
+    {
+      "name": "broker_execute_signature_agent_no_host",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "broker_execute_signature_agent_host_not_bare",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent_x.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "broker_execute_signature_agent_not_https",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "http://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "broker_execute_requester_not_signer",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "someone-else.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:requester_not_signer"
+    },
+    {
+      "name": "broker_execute_no_offers",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:no_offers"
+    },
+    {
+      "name": "broker_execute_zero_offer_between",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        },
+        null,
+        {
+          "offer_id": "offer-b",
+          "exchange": "exchange-b.test",
+          "signature": "cf425a54e6d5b8debca8e7b3770ba9ec4254138573e2ad2a6b5ef075bd954bc0b66dd86e4d8c76454558d1db10851b99390ca0eeb9d3c32e46b498ccabfc9d07"
+        }
+      ],
+      "kind": "malformed",
+      "item": 1,
+      "outcome": "refused:no_offer"
+    },
+    {
+      "name": "broker_execute_offer_names_no_exchange",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "2208ad48b381af53c092f41aa4cf61790b603d2965e9234524c00920e9b3f275e66cf98343f587b15a8136557dceef5d6697b1948a2bf75d5b842ec322c54c02"
+        },
+        {
+          "offer_id": "offer-unaddressed",
+          "exchange": "",
+          "signature": "7a6ccf9a890e7e08b0971db103ff76a42cce8be33a7a9fa1f09de8a55fcfa9287dbcc16be091e92ab8e62e1340d12f88379a3e0aba99c0a8609e08c8f65a7f08"
+        }
+      ],
+      "kind": "malformed",
+      "item": 1,
+      "outcome": "refused:unaddressed_offer"
+    }
+  ]
+}

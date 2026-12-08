@@ -255,54 +255,69 @@ func assertJSONSemanticEqual(t *testing.T, name string, original, roundtripped [
 	// A MISSING spec key or a CHANGED value IS a fault and is reported with its
 	// path. This catches the "unmarshal succeeded but silently dropped/mutated a
 	// value" failure mode that a successful Unmarshal alone cannot.
-	if path, w, g, ok := firstMissingOrChanged("", want, got); ok {
+	if d := firstMissingOrChanged("", want, got); d != nil {
 		t.Fatalf("%s: round-trip lost or changed a spec value at %q: spec has %#v, proto round-trip produced %#v",
-			name, path, w, g)
+			name, d.path, d.want, d.got)
 	}
+}
+
+// divergence is the first place the proto round-trip differs from the spec example.
+type divergence struct {
+	path      string
+	want, got any
 }
 
 // firstMissingOrChanged walks the spec tree (want) and asserts each value is
 // present and equal in the proto round-trip tree (got). Extra keys in got are
-// ignored. Returns the first diverging path.
-func firstMissingOrChanged(path string, want, got any) (string, any, any, bool) {
+// ignored. Returns the first diverging path, or nil.
+func firstMissingOrChanged(path string, want, got any) *divergence {
 	switch w := want.(type) {
 	case map[string]any:
-		g, ok := got.(map[string]any)
-		if !ok {
-			return path, want, got, true
-		}
-		keys := make([]string, 0, len(w))
-		for k := range w {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			gv, gok := g[k]
-			if !gok {
-				return joinPath(path, k), w[k], nil, true
-			}
-			if p, a, b, ok := firstMissingOrChanged(joinPath(path, k), w[k], gv); ok {
-				return p, a, b, true
-			}
-		}
-		return "", nil, nil, false
+		return firstMissingInObject(path, w, got)
 	case []any:
-		g, ok := got.([]any)
-		if !ok || len(w) != len(g) {
-			return path, want, got, true
-		}
-		for i := range w {
-			if p, a, b, ok := firstMissingOrChanged(indexPath(path, i), w[i], g[i]); ok {
-				return p, a, b, true
-			}
-		}
-		return "", nil, nil, false
-	default:
-		if !numericEqual(want, got) && !reflect.DeepEqual(want, got) {
-			return path, want, got, true
-		}
-		return "", nil, nil, false
+		return firstMissingInArray(path, w, got)
 	}
+	if !numericEqual(want, got) && !reflect.DeepEqual(want, got) {
+		return &divergence{path, want, got}
+	}
+	return nil
+}
+
+// firstMissingInObject is firstMissingOrChanged for a spec object, visiting its keys in order.
+func firstMissingInObject(path string, want map[string]any, got any) *divergence {
+	g, ok := got.(map[string]any)
+	if !ok {
+		return &divergence{path, want, got}
+	}
+	keys := make([]string, 0, len(want))
+	for k := range want {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		gv, gok := g[k]
+		if !gok {
+			return &divergence{joinPath(path, k), want[k], nil}
+		}
+		if d := firstMissingOrChanged(joinPath(path, k), want[k], gv); d != nil {
+			return d
+		}
+	}
+	return nil
+}
+
+// firstMissingInArray is firstMissingOrChanged for a spec array, which must keep its length.
+func firstMissingInArray(path string, want []any, got any) *divergence {
+	g, ok := got.([]any)
+	if !ok || len(want) != len(g) {
+		return &divergence{path, want, got}
+	}
+	for i := range want {
+		if d := firstMissingOrChanged(indexPath(path, i), want[i], g[i]); d != nil {
+			return d
+		}
+	}
+	return nil
 }
 
 // numericEqual compares two decoded-JSON scalars treating all JSON numbers as
@@ -334,21 +349,10 @@ func indexPath(base string, i int) string {
 func lookupJSONPath(tree any, path string) (any, bool) {
 	cur := tree
 	for _, seg := range strings.Split(path, ".") {
-		key := seg
-		idx := -1
-		if lb := strings.IndexByte(seg, '['); lb >= 0 {
-			rb := strings.IndexByte(seg, ']')
-			if rb < lb+1 {
-				return nil, false
-			}
-			n, err := strconv.Atoi(seg[lb+1 : rb])
-			if err != nil {
-				return nil, false
-			}
-			key = seg[:lb]
-			idx = n
+		key, idx, ok := splitIndex(seg)
+		if !ok {
+			return nil, false
 		}
-
 		m, ok := cur.(map[string]any)
 		if !ok {
 			return nil, false
@@ -367,4 +371,22 @@ func lookupJSONPath(tree any, path string) (any, bool) {
 		cur = v
 	}
 	return cur, true
+}
+
+// splitIndex splits one path segment, "key" or "key[i]", into its key and index; the index is
+// -1 for a segment without one, and ok is false for a malformed index.
+func splitIndex(seg string) (key string, idx int, ok bool) {
+	lb := strings.IndexByte(seg, '[')
+	if lb < 0 {
+		return seg, -1, true
+	}
+	rb := strings.IndexByte(seg, ']')
+	if rb < lb+1 {
+		return "", 0, false
+	}
+	n, err := strconv.Atoi(seg[lb+1 : rb])
+	if err != nil {
+		return "", 0, false
+	}
+	return seg[:lb], n, true
 }

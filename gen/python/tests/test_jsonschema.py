@@ -21,6 +21,7 @@ Run:  PYTHONPATH=gen/python python3 -m pytest gen/python/tests/test_jsonschema.p
 import copy
 import json
 import pathlib
+from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -31,16 +32,16 @@ CASES = json.loads((ROOT / "conformance" / "corpus" / "cases.json").read_text())
 BY_BARE = {n.rsplit(".", 1)[1]: n for n in schemas.names()}
 
 OFFER = next(c["json"] for c in CASES if c["id"] == "Offer/valid")
-RESPONSE = {"exchange": "exchange.example", "offers": [OFFER]}
+RESPONSE: dict[str, Any] = {"exchange": "exchange.example", "offers": [OFFER]}
 
 
-def accepts(name, instance, strict):
+def accepts(name: str, instance: Any, strict: bool) -> bool:
     schema = schemas.load(name, strict=strict)
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema).is_valid(instance)
 
 
-def with_offer(**extra):
+def with_offer(**extra: Any) -> dict[str, Any]:
     body = copy.deepcopy(RESPONSE)
     body["offers"][0].update(extra)
     return body
@@ -81,7 +82,7 @@ def test_valid_message_passes_both_variants() -> None:
     ],
     ids=["top-level", "nested", "camelCase-alias"],
 )
-def test_strict_refuses_an_unknown_field_and_default_accepts_it(body):
+def test_strict_refuses_an_unknown_field_and_default_accepts_it(body: dict[str, Any]) -> None:
     assert not accepts("fora.v1.ResourceResponse", body, strict=True)
     assert accepts("fora.v1.ResourceResponse", body, strict=False)
 
@@ -94,7 +95,7 @@ def test_strict_keeps_struct_open_at_any_depth() -> None:
 
 
 @pytest.mark.parametrize("strict", [False, True], ids=["default", "strict"])
-def test_empty_required_string_fails(strict):
+def test_empty_required_string_fails(strict: bool) -> None:
     # exchange carries a non-empty pattern: Go protovalidate rejects "".
     assert not accepts("fora.v1.ResourceResponse", {"exchange": ""}, strict)
     # proto-JSON omits a zero value, so omission is the same "" and fails too.
@@ -115,7 +116,9 @@ def test_empty_required_string_fails(strict):
         ("one", False),
     ],
 )
-def test_int64_accepts_both_forms_and_enforces_the_bound_on_each(limit, valid, strict):
+def test_int64_accepts_both_forms_and_enforces_the_bound_on_each(
+    limit: Any, valid: bool, strict: bool
+) -> None:
     # Quota.limit is int64 with gte 1. Canonical proto-JSON emits it as a decimal string;
     # the SDKs send a JSON number.
     quota = {"limit": limit, "metric": "accesses", "window": "QUOTA_WINDOW_DAILY"}
@@ -123,7 +126,7 @@ def test_int64_accepts_both_forms_and_enforces_the_bound_on_each(limit, valid, s
 
 
 @pytest.mark.parametrize("strict", [False, True], ids=["default", "strict"])
-def test_bounded_double_has_no_string_bypass(strict):
+def test_bounded_double_has_no_string_bypass(strict: bool) -> None:
     # quantity_tolerance is a double bounded to [0, 1]; the string form is not accepted,
     # so "1000" cannot get past the bound.
     base = {"tenant_id": "t"}
@@ -136,7 +139,7 @@ def test_bounded_double_has_no_string_bypass(strict):
 
 @pytest.mark.parametrize("strict", [False, True], ids=["default", "strict"])
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
-def test_schema_matches_go_verdict(case, strict):
+def test_schema_matches_go_verdict(case: dict[str, Any], strict: bool) -> None:
     name = BY_BARE[case["message"]]
     accepted = accepts(name, case["json"], strict)
     assert accepted == case["valid"], (

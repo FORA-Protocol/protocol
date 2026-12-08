@@ -15,12 +15,14 @@ scheme/host/path — the ONLY permitted transform is deterministic query handlin
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
-from harness.corpus import ACCEPTED, GO_TESTDATA, cases_with_outcome, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, applying, load_rows
 
 from fora_sdk.signedurl import sign_ed25519_signed_url
 
-_SIGNEDURL_VECTORS = load_json(GO_TESTDATA / "signedurl-vectors.json")
+_SIGNEDURL_VECTORS = load_rows(GO_TESTDATA / "signedurl-vectors.json")
 
 # The tricky-URL vectors the corpus must carry — the cases that expose the
 # host-lowercasing / port-stripping / path-escaping divergence. The suite fails when
@@ -43,37 +45,35 @@ def test_tricky_url_vectors_that_expose_the_divergence_exist() -> None:
     assert names >= _REQUIRED_TRICKY_VECTORS
 
 
-_POSITIVE = cases_with_outcome("signedurl", _SIGNEDURL_VECTORS, ACCEPTED)
+_POSITIVE = applying("signedurl", lambda outcome: outcome == ACCEPTED)
 
 
-@pytest.mark.parametrize(("pointer", "vector"), _POSITIVE)
-def test_signedurl_sign_matches_go_oracle_string(pointer: str, vector: dict[str, object]) -> None:
+@pytest.mark.corpus("signedurl", where=_POSITIVE)
+def test_signedurl_sign_matches_go_oracle_string(pointer: str, row: dict[str, Any]) -> None:
     # POSITIVE parity: re-sign the vector's SOURCE under its signer seed; the
     # emitted STRING must be byte-identical to the oracle's signed_url.
-    seed = bytes.fromhex(str(vector["signer_seed_hex"]))
+    seed = bytes.fromhex(str(row["signer_seed_hex"]))
     emitted = sign_ed25519_signed_url(
-        str(vector["source_url"]),
+        str(row["source_url"]),
         seed=seed,
-        kid=str(vector["kid"]),
-        agent_id=str(vector["agent_id"]),
-        exp=int(vector["exp_unix"]),  # type: ignore[call-overload]
+        kid=str(row["kid"]),
+        agent_id=str(row["agent_id"]),
+        exp=int(row["exp_unix"]),
     )
-    assert emitted == str(vector["signed_url"]), pointer
+    assert emitted == str(row["signed_url"]), pointer
 
 
-@pytest.mark.parametrize(("pointer", "vector"), _POSITIVE)
-def test_signedurl_sign_under_wrong_seed_does_not_match(
-    pointer: str, vector: dict[str, object]
-) -> None:
+@pytest.mark.corpus("signedurl", where=_POSITIVE)
+def test_signedurl_sign_under_wrong_seed_does_not_match(pointer: str, row: dict[str, Any]) -> None:
     # NEGATIVE (Testing Doctrine point 10): re-signing the SAME source under the
     # WRONG seed MUST NOT reproduce the genuine signed_url — different key, different
     # deterministic signature, different string.
     wrong_seed = bytes([0] * 31 + [1])
     emitted = sign_ed25519_signed_url(
-        str(vector["source_url"]),
+        str(row["source_url"]),
         seed=wrong_seed,
-        kid=str(vector["kid"]),
-        agent_id=str(vector["agent_id"]),
-        exp=int(vector["exp_unix"]),  # type: ignore[call-overload]
+        kid=str(row["kid"]),
+        agent_id=str(row["agent_id"]),
+        exp=int(row["exp_unix"]),
     )
-    assert emitted != str(vector["signed_url"]), pointer
+    assert emitted != str(row["signed_url"]), pointer

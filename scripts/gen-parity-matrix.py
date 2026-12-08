@@ -23,7 +23,7 @@ rather than duplicating it.
 
 Regenerate:  python3 scripts/gen-parity-matrix.py         (writes docs/sdk-parity-matrix.md)
 Check drift: python3 scripts/gen-parity-matrix.py --check (nonzero exit if stale)
-Drift-gated in scripts/ci-local.sh, mirroring the gen/ and sdk-types drift gates.
+Drift-gated in `make proto`, mirroring the gen/ and sdk-types drift gates.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ import importlib
 import json
 import pathlib
 import sys
-from typing import Any
+from typing import Any, cast
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -52,7 +52,6 @@ _PKG_ORDER = [
     "connect",
     "connectserver",
     "profiles/music",
-    "helperstest",
 ]
 _PKG_TITLE = {
     "helpers": (
@@ -63,12 +62,11 @@ _PKG_TITLE = {
     "connect": "connect — Connect client + interceptors",
     "connectserver": "connectserver — server-verify handler binding",
     "profiles/music": "profiles/music — the fora-music-v1 extension profile type",
-    "helperstest": "helperstest — test support: acceptance signers that admit an empty requester",
 }
 
 
 def _load_map() -> dict[str, Any]:
-    return json.loads(_SYMBOL_MAP.read_text(encoding="utf8"))
+    return cast("dict[str, Any]", json.loads(_SYMBOL_MAP.read_text(encoding="utf8")))
 
 
 def _pkg_of(symbol: str) -> str:
@@ -81,13 +79,25 @@ def _cell(name: str | None) -> str:
 
 def _render(parity_map: dict[str, Any]) -> str:
     symbols: dict[str, dict[str, Any]] = parity_map["symbols"]
-    exclusions: dict[str, str] = parity_map["go_exclusions"]
+    exclusions = cast("dict[str, str]", parity_map["go_exclusions"])
 
     mapped = {k: v for k, v in symbols.items() if not v.get("allowlist_reason")}
     diverged = {k: v for k, v in symbols.items() if v.get("allowlist_reason")}
 
     corpora: list[str] = _corpora.load().files()
 
+    out = _render_header(len(mapped), len(diverged), len(exclusions), len(corpora))
+    out.extend(_render_parity(mapped))
+    out.extend(_render_decisions(diverged))
+    out.extend(_render_divergences(diverged))
+    out.extend(_render_exclusions(exclusions))
+    out.extend(_render_corpora(corpora))
+
+    return "\n".join(out) + "\n"
+
+
+def _render_header(n_mapped: int, n_diverged: int, n_exclusions: int, n_corpora: int) -> list[str]:
+    """Return the title, the generated-file notice and the at-a-glance counts."""
     out: list[str] = []
     w = out.append
 
@@ -98,14 +108,14 @@ def _render(parity_map: dict[str, Any]) -> str:
     w("       • API surface   — sdk/parity/symbol-map.json")
     w("                          (enforced against live exports by")
     w("                           sdk/python/tests/test_api_surface_parity.py)")
-    w("       • Vector replay  — the corpora sdk/parity/corpora.json lists")
-    w("                          (enforced by scripts/gates/gate-corpus-contract.sh)")
+    w("       • Vector replay  — the corpora sdk/parity/corpora.json lists (enforced by")
+    w("                          gate-corpus-contract.sh)")
     w("     Regenerate:  python3 scripts/gen-parity-matrix.py")
-    w("     Drift-gated in scripts/ci-local.sh. Narrative/rationale: docs/design-history.md. -->")
+    w("     Drift-gated by make proto. Narrative/rationale: docs/design-history.md. -->")
     w("")
     w(
         "Go is the oracle "
-        "(`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`); "
+        "(`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music}`); "
         "Python and TS mirror it. This document is **generated** from the same two "
         "artifacts CI already enforces against the code, so it cannot drift from the "
         "real surface — a mismatch fails the API-surface gate or the corpus-contract "
@@ -113,9 +123,9 @@ def _render(parity_map: dict[str, Any]) -> str:
     )
     w("")
     w(
-        f"**At a glance:** {len(mapped)} symbols at cross-language parity · "
-        f"{len(diverged)} documented divergences · {len(exclusions)} Go-idiomatic "
-        f"exclusions · {len(corpora)} conformance corpora, each tri-replayed."
+        f"**At a glance:** {n_mapped} symbols at cross-language parity · "
+        f"{n_diverged} documented divergences · {n_exclusions} Go-idiomatic "
+        f"exclusions · {n_corpora} conformance corpora, each tri-replayed."
     )
     w("")
     w(
@@ -124,8 +134,14 @@ def _render(parity_map: dict[str, Any]) -> str:
         "[`design-history.md`](./design-history.md)."
     )
     w("")
+    return out
 
-    # --- Section 1: per-symbol parity, grouped by package ---
+
+def _render_parity(mapped: dict[str, dict[str, Any]]) -> list[str]:
+    """Return section 1, the per-symbol parity tables grouped by Go package."""
+    out: list[str] = []
+    w = out.append
+
     w("## API surface — parity per Go public symbol")
     w("")
     w(
@@ -148,8 +164,14 @@ def _render(parity_map: dict[str, Any]) -> str:
             go_name = key.split(".", 1)[1]
             w(f"| `{go_name}` | {_cell(entry.get('python'))} | {_cell(entry.get('ts'))} |")
         w("")
+    return out
 
-    # --- Section 2: documented divergences & DECISIONs ---
+
+def _render_decisions(diverged: dict[str, dict[str, Any]]) -> list[str]:
+    """Return the section 2 introduction and one bullet per architectural DECISION."""
+    out: list[str] = []
+    w = out.append
+
     w("## Documented divergences & DECISIONs")
     w("")
     w(
@@ -177,6 +199,13 @@ def _render(parity_map: dict[str, Any]) -> str:
             syms = ", ".join(f"`{s}`" for s in anchors[anchor])
             w(f"- **DECISION — {anchor}.** {anchor_reason[anchor]} _(symbols: {syms})_")
         w("")
+    return out
+
+
+def _render_divergences(diverged: dict[str, dict[str, Any]]) -> list[str]:
+    """Return the table of mapped symbols that differ on purpose between languages."""
+    out: list[str] = []
+    w = out.append
 
     if diverged:
         w("### Mapped symbols with an intentional per-language gap")
@@ -187,6 +216,14 @@ def _render(parity_map: dict[str, Any]) -> str:
             reason = entry.get("allowlist_reason", "").replace("|", "\\|")
             w(f"| `{key}` | {_cell(entry.get('python'))} | {_cell(entry.get('ts'))} | {reason} |")
         w("")
+    return out
+
+
+def _render_exclusions(exclusions: dict[str, str]) -> list[str]:
+    """Return the table of Go symbols that have no Python or TypeScript face."""
+    out: list[str] = []
+    w = out.append
+
     w("### Go-idiomatic symbols with no cross-language face (by design)")
     w("")
     w(
@@ -200,10 +237,7 @@ def _render(parity_map: dict[str, Any]) -> str:
     for key, reason in sorted(exclusions.items()):
         w(f"| `{key}` | {reason.replace('|', chr(92) + '|')} |")
     w("")
-
-    out.extend(_render_corpora(corpora))
-
-    return "\n".join(out) + "\n"
+    return out
 
 
 def _render_corpora(corpora: list[str]) -> list[str]:

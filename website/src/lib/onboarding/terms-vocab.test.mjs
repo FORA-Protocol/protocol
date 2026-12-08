@@ -29,6 +29,7 @@ test("the labels cover the tokens an offer can come back with, not just the thre
 });
 
 test("every offered use lands in exactly one list", () => {
+	/** @type {[(token: string) => boolean, string[], string[]][]} */
 	const cases = [
 		[() => true, ["search", "ai-input", "ai-train"], []],
 		[() => false, [], ["search", "ai-input", "ai-train"]],

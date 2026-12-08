@@ -4,42 +4,25 @@ it is signed.
 The generated models ignore a member they do not declare, so a plain dict carrying a
 misspelled key passes the field-level check, is signed and sent, and the server drops the
 member. A negative test whose mutation is that key then passes while testing nothing.
-Under the switch a verb takes only its own generated model, or a RawBody that is sent
-exactly as given, and the message as stamped must pass the published strict JSON Schema of
-the request and the SDK's cross-field rules.
+Under the switch a verb takes only its own generated model, and the message as stamped
+must pass the published strict JSON Schema of the request and the SDK's cross-field rules.
 
 Pinned on both faces, for every verb that takes a request message: a plain dict, or a model
 of another message, is refused before anything is resolved, signed or sent; the verb's
-model sends the same bytes with the switch on as with it off; a RawBody is sent unchecked.
-Then what only the stamped message shows: a member the client adds itself (the configured
-requester, a reflected offer), a cross-field rule the model does not check, and
-``validation="off"``, which leaves the switch in force.
+model sends the same bytes with the switch on as with it off. Then what only the stamped
+message shows: a member the client adds itself (the configured requester, a reflected
+offer), and a cross-field rule the model does not check, which every client refuses.
 """
 
 from __future__ import annotations
 
-import json
-from functools import partial
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import pytest
-from harness.client import (
-    EXCHANGE_HOST,
-    EXCHANGE_URL,
-    FACE_IDS,
-    FACES,
-    REQUESTER,
-    Face,
-    FixedEndpoint,
-    FixedRequirements,
-    Recorder,
-    account_config,
-    agent_config,
-    call_fails,
-    discover_query,
-    signed_offer,
-    verified_offer,
-)
+from harness.agent import the_agent
+from harness.answers import Answer
+from harness.clients import FixedEndpoint, FixedRequirements, discover_query
+from harness.exchange import EXCHANGE_HOST, signed_offer, verified_offer
 from harness.verbs import (
     VERB_CASE_IDS,
     VERB_CASES,
@@ -55,15 +38,19 @@ from wire.models import (
     ResourceQuery,
 )
 
-from fora_sdk.client import CallErrorKind, ClientConfig, RawBody
+from fora_sdk.client import CallError, CallErrorKind, ClientConfig
 
 if TYPE_CHECKING:
-    import httpx
+    from harness.clients import ClientFactory
+    from harness.faces import Face
+    from harness.peers import Peer
     from pydantic import BaseModel
 
 _Message = TypeVar("_Message", bound="BaseModel")
+#: The requester the clients send as.
+_REQUESTER = the_agent().requester
 #: The configured requester with a misspelled key, and how the refusal names it.
-_MISSPELLED = {**REQUESTER, "domian": REQUESTER["domain"]}
+_MISSPELLED = {**_REQUESTER, "domian": _REQUESTER["domain"]}
 _NAMED = (
     "strict_requests refused the request at /requester: "
     "Additional properties are not allowed ('domian' was unexpected)"
@@ -71,39 +58,43 @@ _NAMED = (
 
 
 class _Probe:
-    """An endpoint resolver, a requirements reader and a pre-signing hook, each of which
-    records that it was reached. ``reached`` is false when a refusal came before all of
-    them: nothing was resolved, read or signed."""
+    """An endpoint resolver, a requirements reader and a request-id source, each of which
+    records that it was reached. The request id is minted as a request is prepared for
+    signing, so ``reached`` is false when a refusal came before all of them: nothing was
+    resolved, read or prepared."""
 
-    def __init__(self) -> None:
-        self.endpoint = FixedEndpoint(EXCHANGE_URL)
+    def __init__(self, peer: Peer) -> None:
+        self.endpoint = FixedEndpoint(peer.url)
         self.requirements = FixedRequirements()
-        self.signed: list[httpx.Request] = []
+        self.prepared: list[str] = []
 
-    def before_sign(self, request: httpx.Request) -> httpx.Request:
-        self.signed.append(request)
-        return request
+    def request_id(self) -> str:
+        self.prepared.append("minted")
+        return "probe-request-id"
 
     @property
     def reached(self) -> bool:
-        return bool(self.endpoint.asked or self.requirements.calls or self.signed)
+        return bool(self.endpoint.asked or self.requirements.calls or self.prepared)
 
-    def config(self, **overrides: Any) -> ClientConfig:
-        return account_config(
-            self.requirements,
-            endpoint_resolver=self.endpoint,
-            before_sign=self.before_sign,
+    def config(self, **overrides: Any) -> dict[str, Any]:
+        return {
+            "registration_requirements": self.requirements,
+            "endpoint_resolver": self.endpoint,
+            "request_id": self.request_id,
             **overrides,
-        )
+        }
 
 
-def _refused(face: Face, case: VerbCase, message: Any, config: ClientConfig) -> str:
+def _refused(
+    face: Face, peer: Peer, client: ClientFactory, case: VerbCase, message: Any, **config: Any
+) -> str:
     """The refusal's text, after checking it is MALFORMED and that nothing was sent."""
-    rec = case.recorder()
-    caught = call_fails(partial(case.send, face, config, message, rec))
-    assert caught.kind is CallErrorKind.MALFORMED
-    assert rec.seen == []
-    return str(caught)
+    sdk = client(peer, role=case.role, **config)
+    with pytest.raises(CallError) as caught:
+        case.send(face, sdk, message)
+    assert caught.value.kind is CallErrorKind.MALFORMED
+    assert peer.requests == []
+    return str(caught.value)
 
 
 def _another(model: type[BaseModel]) -> BaseModel:
@@ -112,64 +103,57 @@ def _another(model: type[BaseModel]) -> BaseModel:
     return other(exchange=EXCHANGE_HOST)
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
 def test_a_plain_dict_is_refused_before_anything_is_resolved_signed_or_sent(
-    face: Face, case: VerbCase
+    face: Face, peer: Peer, client: ClientFactory, case: VerbCase
 ) -> None:
-    probe = _Probe()
-    refusal = _refused(face, case, dict(case.message), probe.config(strict_requests=True))
+    peer.answer(case.answer())
+    message = case.at(peer).message
+    probe = _Probe(peer)
+    refusal = _refused(
+        face, peer, client, case, dict(message), **probe.config(strict_requests=True)
+    )
 
     assert refusal.endswith(
-        f"strict_requests refuses a plain dict; pass wire.models.{case.model.__name__}, "
-        "or RawBody to send a body exactly as given"
+        f"strict_requests refuses a plain dict; pass wire.models.{case.model.__name__}"
     )
     assert not probe.reached
-    # The same dict with the switch off is signed and sent, so the probe's silence above
+    # The same dict with the switch off is prepared and sent, so the probe's silence above
     # is the refusal's doing.
-    control = _Probe()
-    case.send(face, control.config(), dict(case.message)).only()
-    assert control.signed
+    control = _Probe(peer)
+    case.send(face, client(peer, role=case.role, **control.config()), dict(message))
+    peer.only()
+    assert control.prepared
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
-def test_a_model_of_another_message_is_refused_the_same_way(face: Face, case: VerbCase) -> None:
+def test_a_model_of_another_message_is_refused_the_same_way(
+    face: Face, peer: Peer, client: ClientFactory, case: VerbCase
+) -> None:
     other = _another(case.model)
-    probe = _Probe()
-    refusal = _refused(face, case, other, probe.config(strict_requests=True))
+    probe = _Probe(peer)
+    refusal = _refused(face, peer, client, case, other, **probe.config(strict_requests=True))
 
     assert refusal.endswith(
         f"strict_requests refuses a value of type {type(other).__name__}; "
-        f"pass wire.models.{case.model.__name__}, or RawBody to send a body exactly as given"
+        f"pass wire.models.{case.model.__name__}"
     )
     assert not probe.reached
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
 def test_the_model_sends_the_same_bytes_with_the_switch_on_as_off(
-    face: Face, case: VerbCase
+    face: Face, peer: Peer, client: ClientFactory, case: VerbCase
 ) -> None:
-    model = case.model.model_validate(case.message)
+    peer.answer(case.answer())
+    model = case.model.model_validate(case.at(peer).message)
 
-    on = case.send(face, account_config(strict_requests=True), model)
-    off = case.send(face, account_config(), model)
+    case.send(face, client(peer, role=case.role, strict_requests=True), model)
+    case.send(face, client(peer, role=case.role), model)
 
-    assert on.only().url == off.only().url
-    assert on.only().content == off.only().content
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-@pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
-def test_a_raw_body_is_sent_exactly_as_given(face: Face, case: VerbCase) -> None:
-    """Raw mode is how a test puts a message the SDK would never build on the wire, so the
-    switch does not reach it: no member is checked and none is added."""
-    body = json.dumps({**case.message, "not_a_member": True}).encode()
-
-    rec = case.send(face, account_config(strict_requests=True), RawBody(body))
-
-    assert [r.content for r in rec.seen] == [body]
+    on, off = peer.requests
+    assert on.url == off.url
+    assert on.body == off.body
 
 
 def _naming_no_requester(message: _Message) -> _Message:
@@ -180,50 +164,50 @@ def _naming_no_requester(message: _Message) -> _Message:
 
 def _query_naming_no_requester() -> ResourceQuery:
     return _naming_no_requester(
-        ResourceQuery(exchange=EXCHANGE_HOST, uris=discover_query()["uris"], requester=REQUESTER)
+        ResourceQuery(exchange=EXCHANGE_HOST, uris=discover_query()["uris"], requester=_REQUESTER)
     )
 
 
-def _call_naming_the_requester(face: Face, verb: str, config: ClientConfig, rec: Recorder) -> None:
+def _call_naming_the_requester(
+    face: Face, client: ClientFactory, peer: Peer, verb: str, **config: Any
+) -> None:
     """Run a verb that stamps the configured requester onto what it sends. A purchase
     always does. A query does when its message names none."""
     if verb == "discover":
-        face.run(face.client(config, rec).discover(_query_naming_no_requester()))
+        face.run(client(peer, **config).discover(_query_naming_no_requester()))
     elif verb == "resolve":
-        request = DiscoveryRequest(query="jazz", uris=discover_query()["uris"], requester=REQUESTER)
-        face.run(face.build("BrokerClient", config, rec).resolve(_naming_no_requester(request)))
+        request = DiscoveryRequest(
+            query="jazz", uris=discover_query()["uris"], requester=_REQUESTER
+        )
+        sdk = client(peer, role="broker", **config)
+        face.run(sdk.resolve(_naming_no_requester(request)))
     else:
         offer, public = signed_offer()
-        face.run(
-            face.client(config, rec).execute(verified_offer(offer, public), idempotency_key="i")
-        )
+        sdk = client(peer, **config)
+        face.run(sdk.execute(verified_offer(offer, public), idempotency_key="i"))
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("verb", ["discover", "resolve", "execute"])
 def test_an_unknown_member_of_the_configured_requester_is_refused_and_named(
-    face: Face, verb: str
+    face: Face, peer: Peer, client: ClientFactory, verb: str
 ) -> None:
     """The requester is configuration the client stamps, not a model the caller built, so
     only the check of the stamped message can see a key misspelled in it."""
-    rec = Recorder(verb_answer())
-    caught = call_fails(
-        lambda: _call_naming_the_requester(
-            face, verb, agent_config(requester=_MISSPELLED, strict_requests=True), rec
+    peer.answer(Answer.json(verb_answer()))
+    with pytest.raises(CallError) as caught:
+        _call_naming_the_requester(
+            face, client, peer, verb, requester=_MISSPELLED, strict_requests=True
         )
-    )
-    assert caught.kind is CallErrorKind.MALFORMED
-    assert str(caught).endswith(_NAMED)
-    assert rec.seen == []
+    assert caught.value.kind is CallErrorKind.MALFORMED
+    assert str(caught.value).endswith(_NAMED)
+    assert peer.requests == []
     # With the switch off the model ignores the key, and it goes out on the wire.
-    rec = Recorder(verb_answer())
-    _call_naming_the_requester(face, verb, agent_config(requester=_MISSPELLED), rec)
-    assert rec.body()["requester"]["domian"] == REQUESTER["domain"]
+    _call_naming_the_requester(face, client, peer, verb, requester=_MISSPELLED)
+    assert peer.only().json()["requester"]["domian"] == _REQUESTER["domain"]
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_reflected_offer_carrying_a_member_this_sdk_does_not_know_is_refused(
-    face: Face,
+    face: Face, peer: Peer, client: ClientFactory
 ) -> None:
     """A purchase reflects each offer exactly as discovery returned it, so an offer from a
     newer minor version carries its new member into the request. Its signature verifies;
@@ -231,31 +215,29 @@ def test_a_reflected_offer_carrying_a_member_this_sdk_does_not_know_is_refused(
     offer, public = signed_offer(future_member="x")
     verified = verified_offer(offer, public)
 
-    rec = Recorder(verb_answer())
-    caught = call_fails(
-        lambda: face.client(agent_config(strict_requests=True), rec).execute(
-            verified, idempotency_key="i"
-        ),
-        face,
-    )
-    assert caught.kind is CallErrorKind.MALFORMED
-    assert str(caught).endswith(
+    peer.answer(Answer.json(verb_answer()))
+    with pytest.raises(CallError) as caught:
+        face.run(client(peer, strict_requests=True).execute(verified, idempotency_key="i"))
+    assert caught.value.kind is CallErrorKind.MALFORMED
+    assert str(caught.value).endswith(
         "strict_requests refused the request at /items/0/offer: "
         "Additional properties are not allowed ('future_member' was unexpected)"
     )
-    assert rec.seen == []
+    assert peer.requests == []
     # With the switch off it is reflected as received, which is what a purchase does.
-    rec = Recorder(verb_answer())
-    face.run(face.client(agent_config(), rec).execute(verified, idempotency_key="i"))
-    assert rec.body()["items"][0]["offer"]["future_member"] == "x"
+    face.run(client(peer).execute(verified, idempotency_key="i"))
+    assert peer.only().json()["items"][0]["offer"]["future_member"] == "x"
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_a_cross_field_rule_the_model_does_not_check_is_refused(face: Face) -> None:
+def test_a_cross_field_rule_the_model_does_not_check_is_refused(
+    face: Face, peer: Peer, client: ClientFactory
+) -> None:
     """A catalog term carries its price (``resource_entry.terms.pricing_required``). The
-    generated model checks each field, not rules across them, so without the switch the
-    push is sent and only the server can refuse it."""
+    generated model checks each field, not rules across them, so the check of the contract
+    refuses it: under the switch with its own message, and without the switch as the
+    cross-field check every client makes, in both cases before anything is sent."""
     case = VerbCase("push_resources", "CatalogClient", PushResourcesRequest, {})
+    peer.answer(case.answer())
     message = PushResourcesRequest.model_validate(
         {
             "entries": [
@@ -270,38 +252,24 @@ def test_a_cross_field_rule_the_model_does_not_check_is_refused(face: Face) -> N
         }
     )
 
-    refusal = _refused(face, case, message, account_config(strict_requests=True))
+    refusal = _refused(face, peer, client, case, message, strict_requests=True)
 
     assert refusal.endswith(
         "strict_requests refused the request: cross-field rule(s) "
         "resource_entry.terms.pricing_required"
     )
-    assert len(case.send(face, account_config(), message).seen) == 1
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_validation_off_leaves_the_switch_in_force(face: Face) -> None:
-    """``validation`` governs the generated model's check and nothing else: turning it off
-    neither lets a plain dict through nor skips the check of the stamped message."""
-    case = VERB_CASES[0]
-    assert case.verb == "discover"
-
-    refusal = _refused(
-        face, case, dict(case.message), account_config(strict_requests=True, validation="off")
+    always = _refused(face, peer, client, case, message)
+    assert always.endswith(
+        "the request breaks the contract: cross-field rule(s) resource_entry.terms.pricing_required"
     )
-    assert "strict_requests refuses a plain dict" in refusal
-
-    config = account_config(strict_requests=True, validation="off", requester=_MISSPELLED)
-    assert _refused(face, case, _query_naming_no_requester(), config).endswith(_NAMED)
 
 
 def test_the_switch_is_off_by_default() -> None:
-    assert ClientConfig(base_url=EXCHANGE_URL).strict_requests is False
+    assert ClientConfig(base_url=f"https://{EXCHANGE_HOST}").strict_requests is False
 
 
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_keyword_the_model_does_not_declare_is_dropped_before_the_switch_sees_it(
-    face: Face,
+    face: Face, peer: Peer, client: ClientFactory
 ) -> None:
     """The generated models ignore an undeclared member, the forward-compatible choice for
     an answer, so a misspelled keyword never reaches the SDK and the request goes out
@@ -309,16 +277,20 @@ def test_a_keyword_the_model_does_not_declare_is_dropped_before_the_switch_sees_
     transforms; that is where this mistake is caught. Pinned so the documented gap stays
     the one described."""
     case = VerbCase("dispute", "Client", DisputeRequest, {})
+    peer.answer(case.answer())
     misspelled: dict[str, Any] = {
         "descripton": "never arrived",
-        "exchange": EXCHANGE_HOST,
+        "exchange": peer.host,
         "idempotency_key": "idem-2",
         "reason": "DISPUTE_REASON_DELIVERY_FAILED",
         "report_id": "r-1",
         "transaction_id": "t-1",
     }
 
-    sent = case.send(face, account_config(strict_requests=True), DisputeRequest(**misspelled))
+    case.send(
+        face, client(peer, role=case.role, strict_requests=True), DisputeRequest(**misspelled)
+    )
 
-    assert "descripton" not in sent.body()
-    assert "description" not in sent.body()
+    sent = peer.only().json()
+    assert "descripton" not in sent
+    assert "description" not in sent

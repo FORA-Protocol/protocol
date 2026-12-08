@@ -154,13 +154,7 @@ func zodTopLevelKeys(schema string) map[string]struct{} {
 	for i := open + len("z.object({"); i < len(schema); i++ {
 		switch schema[i] {
 		case '"':
-			end := i + 1
-			for end < len(schema) && schema[end] != '"' {
-				if schema[end] == '\\' {
-					end++ // an escaped byte, including an escaped quote
-				}
-				end++
-			}
+			end := endOfString(schema, i)
 			// A property key is a string at this object's own depth followed by a colon.
 			// An enum value or a describe() argument sits at the same depth and is not.
 			if depth == 1 && end+1 < len(schema) && schema[end+1] == ':' {
@@ -177,6 +171,19 @@ func zodTopLevelKeys(schema string) map[string]struct{} {
 		}
 	}
 	return out
+}
+
+// endOfString is the index of the quote that closes the string literal opened at index i, or
+// len(s) when it never closes.
+func endOfString(s string, i int) int {
+	end := i + 1
+	for end < len(s) && s[end] != '"' {
+		if s[end] == '\\' {
+			end++ // an escaped byte, including an escaped quote
+		}
+		end++
+	}
+	return end
 }
 
 // TestZodTopLevelKeysReadsOneMessage proves the scan above distinguishes a message's own

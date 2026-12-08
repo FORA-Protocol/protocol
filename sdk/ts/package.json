@@ -17,6 +17,7 @@
     "./pop": "./src/pop.ts",
     "./crossfield": "./src/crossfield.ts",
     "./errordetail": "./src/errordetail.ts",
+    "./refusal": "./src/refusal.ts",
     "./money": "./src/money.ts",
     "./idempotency": "./src/idempotency.ts",
     "./scopes": "./src/scopes.ts",
@@ -38,7 +39,6 @@
     "./identity": "./core/identity.ts",
     "./hono": "./hono/middleware.ts",
     "./acceptance": "./src/acceptance.ts",
-    "./testing": "./src/testing.ts",
     "./resolvers": "./resolvers/index.ts",
     "./resolvers/edge": "./resolvers/edge.ts",
     "./client": "./client/index.ts"
@@ -49,6 +49,7 @@
     "build": "node scripts/build.mjs"
   },
   "dependencies": {
+    "@noble/curves": "2.4.0",
     "ajv": "^8.20.0",
     "canonicalize": "^3.0.0",
     "undici": "^6.27.0"

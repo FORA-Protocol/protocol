@@ -14,43 +14,41 @@
 // Hex is how Offer.signature and the acceptance signature arrive. Go's hex.DecodeString
 // and Python's bytes.fromhex refuse a sign, whitespace and an odd length; parseInt
 // accepted all three, so this language read a signature where the other two read garbage.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/wire-names-vectors.json";
 import { signOfferAcceptance, verifyOfferAcceptance } from "../src/acceptance.ts";
 import { snakeFromJsonName } from "../src/wire-names.ts";
-import { REQUESTER, strictVerifier } from "./harness/client.ts";
-import { ed25519Identity } from "./harness/keys.ts";
+import { AGENT_REQUESTER } from "./harness/agent.ts";
+import { strictVerifier } from "./harness/client.ts";
+import { ACCEPTED, outcomeOf, rows } from "./harness/corpus.ts";
+import { expect, test } from "./harness/test.ts";
 
-type SnakeVector = { name: string; json_name: string; snake: string };
-type HexVector = { name: string; hex: string; ok: boolean; bytes: string };
+type SnakeVector = (typeof vectorsFile.snake_from_json_name)[number];
+type HexVector = (typeof vectorsFile.hex_decode)[number];
 
-const doc = vectorsFile as {
-	snake_from_json_name: SnakeVector[];
-	hex_decode: HexVector[];
-};
+const hexCases = rows<HexVector>("wire-names.hex_decode");
+const BAD_HEX = "refused:bad_signature_hex";
 
 describe("snake_from_json_name", () => {
-	it("the vector set is non-empty", () => {
-		expect(doc.snake_from_json_name.length).toBeGreaterThan(0);
+	test("the vector set is non-empty", () => {
+		expect(vectorsFile.snake_from_json_name.length).toBeGreaterThan(0);
 	});
 
-	for (const v of doc.snake_from_json_name) {
-		it(v.name, () => {
-			expect(snakeFromJsonName(v.json_name)).toBe(v.snake);
-		});
-	}
+	test.for(rows<SnakeVector>("wire-names.snake_from_json_name"))("$pointer", ({ row: v }) => {
+		expect(snakeFromJsonName(v.json_name)).toBe(v.snake);
+		expect(v.outcome).toBe(ACCEPTED);
+	});
 });
 
 describe("hex decoding refuses what the oracle refuses", () => {
-	it("the vector set asserts both outcomes", () => {
-		expect(doc.hex_decode.some((v) => v.ok)).toBe(true);
-		expect(doc.hex_decode.some((v) => !v.ok)).toBe(true);
+	test("the vector set asserts both outcomes", () => {
+		expect(hexCases.some(({ row }) => row.outcome === ACCEPTED)).toBe(true);
+		expect(hexCases.some(({ row }) => row.outcome === BAD_HEX)).toBe(true);
 	});
 
-	// Driven through the Verifier, whose REJECTION REASON distinguishes the two outcomes:
-	// "offer signature is not valid hex" means the decode refused the value, and "offer
-	// signature invalid" means it decoded and did not match. Both languages already word it
-	// that way, so the corpus is asserted through a public face and nothing new is exported.
+	// Driven through the Verifier, whose rejected offer's token distinguishes the two outcomes:
+	// bad_signature_hex means the decode refused the value, and any other token
+	// (offer_signature_invalid) means it decoded and did not match.
 	//
 	// The earlier version of this replay asserted only that verification returned false,
 	// which is true for every vector either way — reverting both hexToBytes copies to the
@@ -64,12 +62,12 @@ describe("hex decoding refuses what the oracle refuses", () => {
 	// reads " a" as 0x0a, exactly like "0a", so a genuine signature with one "0a" pair
 	// rewritten as " a" verifies under the lenient decoder and is refused by the strict
 	// one. That is the mutation this test exists to fail.
-	it("a value only a lenient decoder would accept does not verify", async () => {
-		const { keyPair: kp } = await ed25519Identity();
+	test("a value only a lenient decoder would accept does not verify", async ({ keys }) => {
+		const { keyPair: kp } = await keys("acceptance");
 		const base = {
 			offerSig: "abcd",
-			requesterId: REQUESTER.id,
-			requesterDomain: REQUESTER.domain,
+			requesterId: AGENT_REQUESTER.id,
+			requesterDomain: AGENT_REQUESTER.domain,
 		};
 
 		// Sign until the signature carries an "0a" pair at an even offset.
@@ -96,20 +94,15 @@ describe("hex decoding refuses what the oracle refuses", () => {
 		// parseInt(" a", 16) === 0x0a, so a lenient decoder rebuilds the exact signature.
 		expect(await verifyOfferAcceptance(input, lenientOnly, kp.publicKey)).toBe(false);
 	});
+});
 
-	for (const v of doc.hex_decode) {
-		it(`${v.name}: decodes = ${v.ok}`, async () => {
-			const verifier = strictVerifier(new Uint8Array(32) as Uint8Array<ArrayBuffer>);
-			const sorted = await verifier.sort([
-				{ exchange: "e.test", signature: v.hex, expires_at: "2099-01-01T00:00:00Z" },
-			]);
-			expect(sorted.verified).toHaveLength(0);
-			const reason = sorted.rejected[0]?.reason ?? "";
-			const refusedTheDecode = reason.includes("not valid hex");
-			expect(
-				refusedTheDecode,
-				`${v.name}: oracle says decodes=${v.ok}, this reader says decodes=${!refusedTheDecode} (${reason})`,
-			).toBe(!v.ok);
-		});
-	}
+describe("hex decoding refuses what the oracle refuses (part 2)", () => {
+	test.for(hexCases)("$pointer: the hex is read as the row's outcome", async ({ row: v }) => {
+		const verifier = strictVerifier(new Uint8Array(32) as Uint8Array<ArrayBuffer>);
+		const sorted = await verifier.sort([{ exchange: "e.test", signature: v.hex, expires_at: "2099-01-01T00:00:00Z" }]);
+		expect(sorted.verified).toHaveLength(0);
+		const token = sorted.rejected[0]?.token ?? "";
+		// A token other than bad_signature_hex means the hex decoded: the row's accepted.
+		expect(outcomeOf(token !== "bad_signature_hex", token), `${v.name}: ${token}`).toBe(v.outcome);
+	});
 });

@@ -407,14 +407,18 @@ deferred design pairs with the high-tier client does not exist. Writing an examp
 against it here would put an import on this page that nothing can resolve.
 
 What the SDKs' own suites do instead, and what works today: stand up a real
-in-process origin and point the client at it. The Exchange side is a plain HTTP
-server that serves `/.well-known/fora.json`, serves the Web Bot Auth directory,
+origin over https and point the client at it, trusting the origin's test certificate
+authority through the SDK's trust parameter (Go's `RootCAs` and `connect.WithRootCAs`,
+Python's `verify=`, TypeScript's `ca`): the SDK refuses a plaintext address. The
+Exchange side serves `/.well-known/fora.json`, serves the Web Bot Auth directory,
 answers the three RPC paths, and signs what it answers with the SDK's own
 primitives -- `sign_offer_jcs` for the offer and `sign_ed25519_signed_url` for the
-delivery URL in Python, `helpers.SignOffer` and `helpers.SignURLEd25519` in
-Go. Signing with the SDK rather than with a hand-written signature is what makes the
-test prove an Exchange would have been accepted, instead of proving the calls did
-not panic.
+delivery URL in Python, `helpers.SignOffer` and `helpers.SignURLEd25519` in Go. The
+SDKs' own suites run it on a network of public address space
+(`scripts/peer-suites.sh`), so the client reaches it the way it reaches a production
+Exchange, through a client the SDK builds. Signing with the SDK rather than with a
+hand-written signature is what makes the test prove an Exchange would have been
+accepted, instead of proving the calls did not panic.
 
 `sdk/python/tests/harness/exchange.py` is a worked example of exactly that, and it
 is what executes the Python README's agent example on every run. Its
@@ -422,5 +426,5 @@ directory publishes the key it signs delivery URLs with, and each URL names that
 thumbprint in `kid`, as the protocol says.
 
 Testing a FORA service rather than an agent works the other way round, and the clients
-support it directly: a pre-signing hook, raw mode, strict decoding, an admin client and
+support it directly: strict decoding, an admin client and
 identity helpers. See [Testing a FORA Service Through the SDK](/components/agent-sdk/overview/#testing-a-fora-service-through-the-sdk).

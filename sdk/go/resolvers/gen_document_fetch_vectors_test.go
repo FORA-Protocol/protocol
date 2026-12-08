@@ -21,9 +21,11 @@ package resolvers
 //
 // Only terminal answers are recorded: a read that follows a redirect needs a second
 // answer, and following is not this decision. A Location the HTTP client cannot parse
-// is left out too: Go's and Python's clients reject that answer before the read sees
-// its status, TypeScript's read sees the status first, and each SDK pins its own side
-// in its tests.
+// is left out too, because it never reaches this decision: the client each SDK builds
+// refuses that answer as malformed_url before the read sees its status, and a client
+// the caller supplies refuses it in its own way (net/http with an error that carries no
+// token). Go pins the refusal of the client it builds on a key-directory read in
+// TestPeerKeyDirectoryReadRefusesAnUnparseableLocation.
 //
 // The verdicts are emitted by RUNNING the shared GET against a server that answers each
 // case — Go is the oracle, never a hand-authored table. `go test` asserts the committed
@@ -31,29 +33,15 @@ package resolvers
 // (vectorio.Check).
 
 import (
-	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-// documentFetchVector is one answer to a document read and what the read reports.
-type documentFetchVector struct {
-	Name string `json:"name"`
-	// "key_directory" for a read that refuses every redirect, "document" for one
-	// that may follow them.
-	Read string `json:"read"`
-	// The status the server answered with.
-	Status int `json:"status"`
-	// The Location it answered with, "" when it sent none.
-	Location string `json:"location"`
-	// What the read reports: ok, not_found, redirect_refused or unavailable.
-	Verdict string `json:"verdict"`
-}
 
 // elsewhereDirectory is a Location naming another origin's key directory.
 const elsewhereDirectory = "https://elsewhere.example/.well-known/http-message-signatures-directory"
@@ -111,16 +99,16 @@ func documentFetchCases() []documentFetchVector {
 	}
 }
 
-// TestGenerateDocumentFetchVectors emits the document-fetch golden corpus.
-func TestGenerateDocumentFetchVectors(t *testing.T) {
+// TestPeerGenerateDocumentFetchVectors emits the document-fetch golden corpus.
+func TestPeerGenerateDocumentFetchVectors(t *testing.T) {
 	cases := documentFetchCases()
 	vectors := make([]documentFetchVector, 0, len(cases))
 	for _, c := range cases {
-		verdict, ok := documentFetchVerdict(readDocumentAnswer(t, c))
+		outcome, ok := documentFetchOutcome(readDocumentAnswer(t, c))
 		if !ok {
 			t.Fatalf("%s: the read failed with an error the corpus has no verdict for", c.Name)
 		}
-		c.Verdict = verdict
+		c.Outcome = outcome
 		vectors = append(vectors, c)
 	}
 	vectorio.Require(t, filepath.Join("testdata", "document-fetch-vectors.json"), map[string]any{
@@ -132,38 +120,16 @@ func TestGenerateDocumentFetchVectors(t *testing.T) {
 	})
 }
 
-// readDocumentAnswer serves v's answer and reads it as v's read does.
-func readDocumentAnswer(t *testing.T, v documentFetchVector) error {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if v.Location != "" {
-			w.Header().Set("Location", v.Location)
-		}
-		w.WriteHeader(v.Status)
-	}))
-	defer srv.Close()
-	read := fetchDocument
-	if v.Read == "key_directory" {
-		read = fetchDocumentNoRedirect
-	}
-	_, err := read(context.Background(), srv.Client(), srv.URL+"/document")
-	return err
-}
-
-// documentFetchVerdict names the verdict err carries, the most specific first. ok is
+// documentFetchOutcome names the outcome err carries, the most specific first. ok is
 // false for a failure that is not ErrDirectoryUnavailable, which the emitter refuses
 // to record rather than invent a word for.
-func documentFetchVerdict(err error) (verdict string, ok bool) {
+func documentFetchOutcome(err error) (outcome string, ok bool) {
 	switch {
 	case err == nil:
-		return "ok", true
+		return vectorio.Accepted, true
 	case !errors.Is(err, ErrDirectoryUnavailable):
 		return "", false
-	case errors.Is(err, ErrRedirectRefused):
-		return "redirect_refused", true
-	case errors.Is(err, ErrDocumentNotFound):
-		return "not_found", true
 	default:
-		return "unavailable", true
+		return vectorio.Outcome(helpers.RefusalReason(err)), true
 	}
 }

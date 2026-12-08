@@ -208,15 +208,8 @@ def _parse_key(r: _Reader) -> str:
     return r.text[start : r.pos]
 
 
-def _parse_number(r: _Reader) -> int | Decimal:
-    start = r.pos
-    sign = 1
-    if r.peek() == "-":
-        r.take()
-        sign = -1
-    if r.peek() == "" or r.peek() not in _DIGIT:
-        raise r.fail("a number needs a digit")
-    digits_start = r.pos
+def _scan_digits(r: _Reader, digits_start: int) -> bool:
+    """Consume the digits of a number, and the one ``.`` it may carry; whether it had one."""
     is_decimal = False
     while r.peek() != "":
         c = r.peek()
@@ -233,6 +226,19 @@ def _parse_number(r: _Reader) -> int | Decimal:
             raise r.fail("an integer is too long")
         if is_decimal and r.pos - digits_start > _MAX_DECIMAL_DIGITS:
             raise r.fail("a decimal is too long")
+    return is_decimal
+
+
+def _parse_number(r: _Reader) -> int | Decimal:
+    start = r.pos
+    sign = 1
+    if r.peek() == "-":
+        r.take()
+        sign = -1
+    if r.peek() == "" or r.peek() not in _DIGIT:
+        raise r.fail("a number needs a digit")
+    digits_start = r.pos
+    is_decimal = _scan_digits(r, digits_start)
     text = r.text[digits_start : r.pos]
     if not is_decimal:
         return sign * int(text)

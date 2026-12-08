@@ -38,7 +38,9 @@ const HEADER = [
 
 /** Every route the build emitted, as a sorted list of `/path/` strings. */
 export async function builtRoutes(dist = DIST) {
+	/** @type {string[]} */
 	const out = [];
+	/** @param {string} dir */
 	async function walk(dir) {
 		for (const entry of await readdir(dir, { withFileTypes: true })) {
 			const full = join(dir, entry.name);
@@ -53,7 +55,10 @@ export async function builtRoutes(dist = DIST) {
 	return [...new Set(out)].sort();
 }
 
-/** Manifest lines, minus comments and blanks. */
+/**
+ * Manifest lines, minus comments and blanks.
+ * @param {string} text
+ */
 export function parseManifest(text) {
 	return text
 		.split("\n")
@@ -62,7 +67,10 @@ export function parseManifest(text) {
 		.sort();
 }
 
-/** The `source` of every redirect rule, normalised without a trailing slash. */
+/**
+ * The `source` of every redirect rule, normalised without a trailing slash.
+ * @param {string} json
+ */
 export function redirectSources(json) {
 	const rules = JSON.parse(json);
 	if (!Array.isArray(rules)) throw new Error("redirects.json must be a JSON array of rules");
@@ -76,7 +84,12 @@ export function redirectSources(json) {
 	);
 }
 
-/** Routes present in `base` and gone from `current`, that no rule answers. */
+/**
+ * Routes present in `base` and gone from `current`, that no rule answers.
+ * @param {string[]} base
+ * @param {string[]} current
+ * @param {Set<string>} sources
+ */
 export function uncoveredRetirements(base, current, sources) {
 	const live = new Set(current);
 	return base.filter((r) => !live.has(r)).filter((r) => !sources.has(r.replace(/\/$/, "") || "/"));
@@ -106,7 +119,7 @@ function requireDist() {
 async function write() {
 	requireDist();
 	const routes = await builtRoutes();
-	writeFileSync(MANIFEST, [...HEADER, ...routes].join("\n") + "\n");
+	writeFileSync(MANIFEST, `${[...HEADER, ...routes].join("\n")}\n`);
 	console.log(`routes: wrote routes.txt (${routes.length} routes)`);
 }
 
@@ -140,9 +153,7 @@ async function check() {
 	const uncovered = uncoveredRetirements(base, current, sources);
 	if (uncovered.length) {
 		console.error(
-			"::error::these URLs answered on " +
-				BASE_REF +
-				" and answer nothing now. " +
+			`::error::these URLs answered on ${BASE_REF} and answer nothing now. ` +
 				"Add a rule to website/redirects.json for each, or keep the route:",
 		);
 		for (const r of uncovered) console.error(`  ${r}`);

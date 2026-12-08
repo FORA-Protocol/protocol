@@ -20,7 +20,7 @@ from datetime import datetime
 from typing import Any
 
 import pytest
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_RESOLVERS_TESTDATA, load_json
 
 from fora_sdk.resolvers.offer_key_cache import _clamp_expiry
 
@@ -41,3 +41,4 @@ def test_clamp_matches_go_oracle(vec: dict[str, Any]) -> None:
     not_after = datetime.fromisoformat(vec["not_after"]).timestamp()
     expected = datetime.fromisoformat(vec["expected_expiry"]).timestamp()
     assert _clamp_expiry(now, vec["ttl_seconds"], not_after) == expected
+    assert vec["outcome"] == ACCEPTED

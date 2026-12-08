@@ -16,11 +16,11 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
-import { afterAll, describe, expect, it } from "vitest";
-
+import { afterAll, describe } from "vitest";
 import cases from "../../../conformance/corpus/cases.json";
 import { EXCHANGE_HOST } from "./harness/client.ts";
 import { REPO_ROOT, repoJson } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 const pkgName = (repoJson("package.json") as { name: string }).name;
 
@@ -62,17 +62,17 @@ const response = { exchange: EXCHANGE_HOST, offers: [offer] };
 const RR = "fora.v1.ResourceResponse";
 
 describe("the published JSON Schemas", () => {
-	it("resolve through the package export path", () => {
+	test("resolve through the package export path", () => {
 		expect(resolveSchema(RR, true)).toBe(join(REPO_ROOT, "gen/jsonschema", `${RR}.schema.strict.json`));
 		expect(() => resolveSchema("fora.v1.NoSuchMessage", true)).toThrow();
 	});
 
-	it("accept a valid message in both variants", () => {
+	test("accept a valid message in both variants", () => {
 		expect(accepts(RR, response, false)).toBe(true);
 		expect(accepts(RR, response, true)).toBe(true);
 	});
 
-	it.each([
+	test.each([
 		["top-level", { ...response, unknown_field: 1 }],
 		["nested", { ...response, offers: [{ ...offer, unknown_field: 1 }] }],
 		["camelCase alias", { ...response, offerGroups: [] }],
@@ -81,12 +81,12 @@ describe("the published JSON Schemas", () => {
 		expect(accepts(RR, body, false)).toBe(true);
 	});
 
-	it("strict keeps google.protobuf.Struct open at any depth", () => {
+	test("strict keeps google.protobuf.Struct open at any depth", () => {
 		const ext = { vendor: { nested: { deeper: [1, "two"] } }, flag: true };
 		expect(accepts(RR, { ...response, ext, offers: [{ ...offer, ext }] }, true)).toBe(true);
 	});
 
-	it.each([false, true])("a buf.validate violation fails the schema (strict: %s)", (strict) => {
+	test.each([false, true])("a buf.validate violation fails the schema (strict: %s)", (strict) => {
 		expect(accepts(RR, { exchange: "" }, strict)).toBe(false);
 		expect(accepts(RR, {}, strict)).toBe(false);
 		const quota = { metric: "accesses", window: "QUOTA_WINDOW_DAILY" };
@@ -110,7 +110,7 @@ describe("the published JSON Schemas", () => {
 		}
 	}
 
-	it.each(
+	test.each(
 		corpus.flatMap((c) => [false, true].map((strict) => [c.id, strict, c] as const)),
 	)("%s (strict: %s) matches the Go verdict", (_, strict, c) => {
 		const name = names.get(c.message);

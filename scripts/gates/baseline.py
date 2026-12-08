@@ -1,7 +1,7 @@
 """A gate's baseline: its findings counted by identity, their sizes, and the comparisons.
 
 ratchet.py runs a gate's tool and reads and writes the baseline file; this module
-holds what it compares. A State counts findings by identity (formats.Finding) and
+holds what it compares. A State counts findings by identity (format_model.Finding) and
 keeps the sizes of each identity's findings. A baseline file is a State written as
 JSON, one entry per identity. `compare` reports a tool run against a baseline,
 `exceeds` what one State has above another, and `record` the baseline a run
@@ -17,7 +17,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from formats import Finding
+from format_model import Finding
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable

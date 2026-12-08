@@ -2,8 +2,10 @@ package helpers
 
 import "errors"
 
-// RefusalError reports why VerifyURLEd25519 or VerifyAgentBinding refused, as a
-// reason token; errors.As finds it in the chain of either.
+// RefusalError reports why an operation refused, as a token of the shared reason
+// vocabulary (sdk/parity/reasons.json in the protocol repository). Python and
+// TypeScript report the same token for the same refusal, so a conformance corpus
+// records it once and every SDK's replay compares it as it is.
 //
 // Err is the error the operation refused with. Unwrap returns it, and Error returns its
 // message unchanged.

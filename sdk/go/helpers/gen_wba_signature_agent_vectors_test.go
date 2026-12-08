@@ -35,10 +35,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
@@ -249,7 +249,7 @@ func buildWBASignerVectors(t *testing.T) []vectorio.WBASignerRow {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, signerPub := vectorio.KeyFromSeed(fixedSeed(0x77))
+	_, signerPub := harness.KeyFromSeedBytes(fixedSeed(0x77)).Pair()
 	cases := []struct{ name, configured, refusal string }{
 		{"origin_completed", negAgent, ""},
 		{"well_known_url_as_given", wbaWellKnown, ""},
@@ -290,16 +290,4 @@ func buildWBASignerVectors(t *testing.T) []vectorio.WBASignerRow {
 		out = append(out, v)
 	}
 	return out
-}
-
-// TestGenerateWBASignatureAgentVectors emits the -01 Signature-Agent corpus and is
-// its own drift gate.
-func TestGenerateWBASignatureAgentVectors(t *testing.T) {
-	doc := wbaSignatureAgentDoc{
-		Draft:   "draft-ietf-webbotauth-httpsig-protocol-01",
-		Vectors: buildWBASignatureAgentVectors(t),
-		Signer:  buildWBASignerVectors(t),
-	}
-	path := filepath.Join("testdata", wbaSignatureAgentVectorsFile)
-	vectorio.Require(t, path, doc)
 }

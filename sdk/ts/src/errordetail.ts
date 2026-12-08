@@ -1,83 +1,38 @@
-import type { z } from "zod";
-import type {
-	CatalogRejectionReasonSchema,
-	DenialReasonSchema,
-	DisputeFailureReasonSchema,
-	DomainVerificationFailureReasonSchema,
-	RegistrationFailureReasonSchema,
-	RequestAuthFailureReasonSchema,
-	RetrievalAuthFailureReasonSchema,
-	UsageReportRejectionReasonSchema,
-} from "../../../gen/ts/wire/schemas.ts";
 import { ErrorDetailSchema } from "../../../gen/ts/wire/schemas.ts";
+import { ERROR_DETAIL_TYPE, type ErrorDetail, REASON_FIELDS } from "./errordetail-build.ts";
 import { decodeErrorDetailValue } from "./errordetail-wire.ts";
 import { snakeFromJsonName } from "./wire-names.ts";
 
-// Reference-implementation ADR-019 ErrorDetail reader + typed detail builders (both halves of the contract).
-//
-// FORA's failure envelope is a typed ErrorDetail attached to the transport error:
-// the Connect/gRPC Code is the coarse class, the ErrorDetail oneof carries the
-// precise machine-readable reason. Clients branch on the typed reason, never on the
-// human `message` string.
-//
-// READ half — the edge worker is a CONSUMER of Connect error envelopes emitted by
-// the Broker / Exchange, so it extracts the ErrorDetail (domain, message, metadata,
-// and the typed reason if present) and branches on the reason enum. This is the TS
-// peer of the Go client binding's ErrorDetailFrom plus the transport-neutral
-// helpers.Reason accessor (sdk/go/connect + sdk/go/helpers).
-//
-// WRITE half — the eight typed *Detail builders below are the TS peers of the Go
-// helpers.*Detail constructors (sdk/go/helpers/errordetail.go). Each builds an
-// ErrorDetail carrying exactly one typed reason oneof block from
-// (domain, message, reason), mirroring Go one-for-one: the builder sets ONLY the
-// reason block and omits the reason message's extra sub-fields (offer_id,
-// rejected_paths, …) — a caller that needs them, or metadata, mutates the returned
-// object post-construction, exactly as the Go emitter does. A TS service
-// now emits the same typed envelope a Go service does; byte-parity of both halves is
-// gated by error-detail-vectors.json, replayed in Go + Python + TS.
-//
-// Construction goes through ErrorDetailSchema.parse (the same generated-schema
-// surface parseErrorDetail uses), so the generated schema owns field names, enum
-// NAME strings, and the proto3 omit-unpopulated shape — the builders never hand-roll
-// canonicalization.
-//
-// The ErrorDetail this module builds is canonical proto-JSON (snake_case field names,
-// enums as NAME strings) — the exact shape the generated ErrorDetailSchema parses. On the
-// read side a Connect envelope carries the detail's binary encoding as well, in
-// `details[].value`, and that copy is the one read: see errorDetailFrom.
+export type {
+	CatalogRejectionReason,
+	DenialReason,
+	DisputeFailureReason,
+	DomainVerificationFailureReason,
+	ErrorDetail,
+	ReasonField,
+	RegistrationFailureReason,
+	RegistrationFieldError,
+	RequestAuthFailureReason,
+	RetrievalAuthFailureReason,
+	TypedReason,
+	UsageReportRejectionReason,
+} from "./errordetail-build.ts";
+export {
+	catalogRejectionDetail,
+	disputeFailureDetail,
+	domainVerificationFailureDetail,
+	ERROR_DETAIL_TYPE,
+	REASON_FIELDS,
+	reason,
+	registrationFailureDetail,
+	requestAuthFailureDetail,
+	retrievalAuthFailureDetail,
+	transactionDenialDetail,
+	usageReportRejectionDetail,
+} from "./errordetail-build.ts";
 
-export type ErrorDetail = z.infer<typeof ErrorDetailSchema>;
-
-/** The fully-qualified proto name Connect stamps on an ErrorDetail transport detail. */
-export const ERROR_DETAIL_TYPE = "fora.v1.ErrorDetail";
-
-/**
- * The ErrorDetail `reason` oneof members, in proto field-number order (the same
- * order the Go helpers.Reason accessor walks). Exactly one is populated when a
- * typed reason is present; all are absent for a generic transport-class failure.
- */
-export const REASON_FIELDS = [
-	"transaction_denial",
-	"catalog_rejection",
-	"registration_failure",
-	"dispute_failure",
-	"domain_verification_failure",
-	"retrieval_auth_failure",
-	"usage_report_rejection",
-	"request_auth_failure",
-] as const;
-
-export type ReasonField = (typeof REASON_FIELDS)[number];
-
-/** The extracted typed reason: which oneof family fired, and its enum NAME. */
-export interface TypedReason {
-	field: ReasonField;
-	value: string;
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
-}
+import { MAX_BODY_DEPTH } from "./jsondepth.ts";
+import { isRecord } from "./loose-object.ts";
 
 /**
  * Parse a canonical proto-JSON ErrorDetail object into the generated model. The
@@ -87,22 +42,6 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  */
 export function parseErrorDetail(payload: unknown): ErrorDetail {
 	return ErrorDetailSchema.parse(payload);
-}
-
-/**
- * Return the active typed reason (oneof family + enum NAME), or null when no reason
- * is set. Mirrors the Go helpers.Reason accessor so callers branch on the family +
- * value, never on the human message string.
- */
-export function reason(detail: ErrorDetail): TypedReason | null {
-	const record = detail as Record<string, { reason?: string } | undefined>;
-	for (const field of REASON_FIELDS) {
-		const block = record[field];
-		if (block != null && block.reason != null) {
-			return { field, value: block.reason };
-		}
-	}
-	return null;
 }
 
 function detailsOf(err: unknown): unknown[] {
@@ -118,34 +57,7 @@ function detailsOf(err: unknown): unknown[] {
 // fact so a future map field cannot quietly widen what the walk below rewrites.
 const OPEN_MAP_MEMBERS = new Set(["metadata"]);
 
-/**
- * Rewrite a lowerCamelCase proto-JSON object into the proto's own field names.
- *
- * Connect's error-detail `debug` projection is the one place a FORA payload arrives in
- * lowerCamelCase, and no server option changes it: connect-go renders it with its own
- * protojson codec at default options, inside a method on an unexported type, so the
- * snake_case codec a FORA deployment registers reaches the response BODY and not the
- * error beside it. The generated ErrorDetailSchema accepts snake_case only — which is
- * the FORA wire — and strips unknown keys, so without this the reason block is silently
- * dropped and a refusal the Exchange named precisely reads back as no reason at all.
- *
- * Values under an open map keep their keys verbatim: those are the emitter's, not the
- * proto's. The rewrite is textual and depends on protojson's spelling being invertible,
- * which the conformance suite proves for every field in the contract.
- */
-/**
- * How deep a peer's error detail may nest.
- *
- * BOUNDED because the payload is a peer's and the reader runs on every non-2xx. Recursing
- * to the engine's own stack limit turns a nested object into a RangeError thrown out of a
- * library the caller never invoked, which is not one of the failures this package says it
- * throws. A real ErrorDetail nests two deep; the bound is the same 32 the protocol already
- * sets for a third party's JSON in AccountRegistration.data_schema, so one number covers
- * "how deep may a stranger's document be".
- */
-const MAX_DETAIL_DEPTH = 32;
-
-/** Thrown past MAX_DETAIL_DEPTH. Module-private: it never reaches a caller, because the
+/** Thrown past MAX_BODY_DEPTH. Module-private: it never reaches a caller, because the
  * reader answers "no detail" instead. */
 class TooDeep extends Error {}
 
@@ -163,7 +75,26 @@ export function toProtoNames(payload: unknown): unknown {
 	}
 }
 
-function protoNames(payload: unknown, budget = MAX_DETAIL_DEPTH): unknown {
+/**
+ * Rewrite a lowerCamelCase proto-JSON object into the proto's own field names.
+ *
+ * Connect's error-detail `debug` projection is the one place a FORA payload arrives in
+ * lowerCamelCase, and no server option changes it: connect-go renders it with its own
+ * protojson codec at default options, inside a method on an unexported type, so the
+ * snake_case codec a FORA deployment registers reaches the response BODY and not the
+ * error beside it. The generated ErrorDetailSchema accepts snake_case only — which is
+ * the FORA wire — and strips unknown keys, so without this the reason block is silently
+ * dropped and a refusal the Exchange named precisely reads back as no reason at all.
+ *
+ * Values under an open map keep their keys verbatim: those are the emitter's, not the
+ * proto's. The rewrite is textual and depends on protojson's spelling being invertible,
+ * which the conformance suite proves for every field in the contract.
+ *
+ * BOUNDED by MAX_BODY_DEPTH because the payload is a peer's and the reader runs on every
+ * non-2xx: recursing to the engine's own stack limit would turn a nested object into a
+ * RangeError thrown out of a library the caller never invoked.
+ */
+function protoNames(payload: unknown, budget = MAX_BODY_DEPTH): unknown {
 	if (budget <= 0) throw new TooDeep();
 	if (Array.isArray(payload)) return payload.map((v) => protoNames(v, budget - 1));
 	if (!isRecord(payload)) return payload;
@@ -233,171 +164,4 @@ function payloadOf(entry: Record<string, unknown>): Record<string, unknown> | un
 	}
 	const debug = entry.debug;
 	return isRecord(debug) ? debug : undefined;
-}
-
-/** ExecuteTransaction denial reason (the DenialReason enum NAME set). */
-export type DenialReason = z.infer<typeof DenialReasonSchema>;
-/** Signed-URL / proof-of-possession failure reason. */
-export type RetrievalAuthFailureReason = z.infer<typeof RetrievalAuthFailureReasonSchema>;
-/** CatalogService rejection reason. */
-export type CatalogRejectionReason = z.infer<typeof CatalogRejectionReasonSchema>;
-/** Agent/provider registration failure reason. */
-export type RegistrationFailureReason = z.infer<typeof RegistrationFailureReasonSchema>;
-/** DisputeTransaction filing failure reason. */
-export type DisputeFailureReason = z.infer<typeof DisputeFailureReasonSchema>;
-/** Domain-verification failure reason. */
-export type DomainVerificationFailureReason = z.infer<typeof DomainVerificationFailureReasonSchema>;
-/** ReportUsage rejection reason. */
-export type UsageReportRejectionReason = z.infer<typeof UsageReportRejectionReasonSchema>;
-/** RPC request-signature (RFC 9421) failure reason. */
-export type RequestAuthFailureReason = z.infer<typeof RequestAuthFailureReasonSchema>;
-
-/**
- * Build an ErrorDetail carrying a typed DenialReason (ExecuteTransaction denial).
- * TS peer of Go `helpers.TransactionDenialDetail`. Sets only the `transaction_denial`
- * reason block; the message's extra sub-fields (offer_id, restriction_mismatches) and
- * metadata are omitted — mutate the returned object post-construction if needed.
- */
-export function transactionDenialDetail(domain: string, message: string, reason: DenialReason): ErrorDetail {
-	return ErrorDetailSchema.parse({
-		domain,
-		message,
-		transaction_denial: { reason },
-	});
-}
-
-/**
- * Build an ErrorDetail carrying a typed RetrievalAuthFailureReason.
- * TS peer of Go `helpers.RetrievalAuthFailureDetail` (signed-URL / proof-of-possession
- * check failed).
- */
-export function retrievalAuthFailureDetail(
-	domain: string,
-	message: string,
-	reason: RetrievalAuthFailureReason,
-): ErrorDetail {
-	return ErrorDetailSchema.parse({
-		domain,
-		message,
-		retrieval_auth_failure: { reason },
-	});
-}
-
-/**
- * Build an ErrorDetail carrying a typed CatalogRejectionReason.
- * TS peer of Go `helpers.CatalogRejectionDetail`. Sets only the `catalog_rejection`
- * reason block; `rejected_paths` is omitted.
- */
-export function catalogRejectionDetail(domain: string, message: string, reason: CatalogRejectionReason): ErrorDetail {
-	return ErrorDetailSchema.parse({
-		domain,
-		message,
-		catalog_rejection: { reason },
-	});
-}
-
-/** One offending `registration_data` member on a schema-enforcement refusal. */
-export type RegistrationFieldError = {
-	/** RFC 6901 JSON Pointer relative to `registration_data`; "" is the whole object. */
-	path: string;
-	/** Non-authoritative description of what failed; states the constraint, never the value. */
-	error: string;
-};
-
-/**
- * Build an ErrorDetail carrying a typed RegistrationFailureReason.
- * TS peer of Go `helpers.RegistrationFailureDetail` (agent/provider registration
- * refused).
- *
- * `fieldErrors` carries the offending `registration_data` members when the reason
- * is `REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA`. It is optional
- * rather than positional so the six reasons that carry no per-member detail keep
- * the three-argument call, matching Go's variadic. Passing it with any other
- * reason is a caller error — the field's contract says the list is empty then.
- */
-export function registrationFailureDetail(
-	domain: string,
-	message: string,
-	reason: RegistrationFailureReason,
-	fieldErrors?: readonly RegistrationFieldError[],
-): ErrorDetail {
-	const detail = ErrorDetailSchema.parse({
-		domain,
-		message,
-		registration_failure: {
-			reason,
-			...(fieldErrors?.length ? { field_errors: [...fieldErrors] } : {}),
-		},
-	});
-	// An empty path is "the whole object", and canonical proto-JSON omits an empty
-	// scalar — so the wire form of a root-pointer entry carries no `path` key at
-	// all. The generated Zod schema declares `.default("")`, which materializes the
-	// member on parse, so it is dropped back off here. This is the exact inverse of
-	// the read side normalizing an absent path to "".
-	const rf = (detail as { registration_failure?: { field_errors?: { path?: string }[] } }).registration_failure;
-	for (const fe of rf?.field_errors ?? []) {
-		if (fe.path === "") delete fe.path;
-	}
-	return detail;
-}
-
-/**
- * Build an ErrorDetail carrying a typed DisputeFailureReason.
- * TS peer of Go `helpers.DisputeFailureDetail` (DisputeTransaction filing refused).
- */
-export function disputeFailureDetail(domain: string, message: string, reason: DisputeFailureReason): ErrorDetail {
-	return ErrorDetailSchema.parse({
-		domain,
-		message,
-		dispute_failure: { reason },
-	});
-}
-
-/**
- * Build an ErrorDetail carrying a typed DomainVerificationFailureReason.
- * TS peer of Go `helpers.DomainVerificationFailureDetail` (domain verification failed).
- */
-export function domainVerificationFailureDetail(
-	domain: string,
-	message: string,
-	reason: DomainVerificationFailureReason,
-): ErrorDetail {
-	return ErrorDetailSchema.parse({
-		domain,
-		message,
-		domain_verification_failure: { reason },
-	});
-}
-
-/**
- * Build an ErrorDetail carrying a typed UsageReportRejectionReason.
- * TS peer of Go `helpers.UsageReportRejectionDetail` (ReportUsage filing rejected).
- */
-export function usageReportRejectionDetail(
-	domain: string,
-	message: string,
-	reason: UsageReportRejectionReason,
-): ErrorDetail {
-	return ErrorDetailSchema.parse({
-		domain,
-		message,
-		usage_report_rejection: { reason },
-	});
-}
-
-/**
- * Build an ErrorDetail carrying a typed RequestAuthFailureReason.
- * TS peer of Go `helpers.RequestAuthFailureDetail` (the RFC 9421 HTTP message
- * signature on an RPC request failed verification).
- */
-export function requestAuthFailureDetail(
-	domain: string,
-	message: string,
-	reason: RequestAuthFailureReason,
-): ErrorDetail {
-	return ErrorDetailSchema.parse({
-		domain,
-		message,
-		request_auth_failure: { reason },
-	});
 }

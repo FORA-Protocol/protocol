@@ -8,7 +8,8 @@
       "ver": "1.1",
       "idempotency_key": "",
       "key_minted": false,
-      "requester_id": "agent-1"
+      "requester_id": "agent-1",
+      "outcome": "accepted"
     },
     {
       "name": "discover_caller_ver_wins",
@@ -17,7 +18,8 @@
       "ver": "9.9",
       "idempotency_key": "",
       "key_minted": false,
-      "requester_id": "agent-1"
+      "requester_id": "agent-1",
+      "outcome": "accepted"
     },
     {
       "name": "report_usage_key_minted",
@@ -26,7 +28,8 @@
       "ver": "1.1",
       "idempotency_key": "",
       "key_minted": true,
-      "requester_id": ""
+      "requester_id": "",
+      "outcome": "accepted"
     },
     {
       "name": "report_usage_caller_key_wins",
@@ -35,7 +38,8 @@
       "ver": "1.1",
       "idempotency_key": "idem-pinned-1",
       "key_minted": false,
-      "requester_id": ""
+      "requester_id": "",
+      "outcome": "accepted"
     },
     {
       "name": "dispute_key_pinned",
@@ -44,7 +48,8 @@
       "ver": "1.1",
       "idempotency_key": "idem-pinned-1",
       "key_minted": false,
-      "requester_id": ""
+      "requester_id": "",
+      "outcome": "accepted"
     },
     {
       "name": "register",
@@ -53,7 +58,8 @@
       "ver": "1.1",
       "idempotency_key": "",
       "key_minted": false,
-      "requester_id": ""
+      "requester_id": "",
+      "outcome": "accepted"
     },
     {
       "name": "register_caller_ver_wins",
@@ -62,7 +68,8 @@
       "ver": "9.9",
       "idempotency_key": "",
       "key_minted": false,
-      "requester_id": ""
+      "requester_id": "",
+      "outcome": "accepted"
     },
     {
       "name": "get_account_status",
@@ -71,7 +78,8 @@
       "ver": "1.1",
       "idempotency_key": "",
       "key_minted": false,
-      "requester_id": ""
+      "requester_id": "",
+      "outcome": "accepted"
     },
     {
       "name": "execute_key_pinned",
@@ -80,7 +88,8 @@
       "ver": "1.1",
       "idempotency_key": "idem-pinned-1",
       "key_minted": false,
-      "requester_id": "agent-1"
+      "requester_id": "agent-1",
+      "outcome": "accepted"
     },
     {
       "name": "resolve",
@@ -89,7 +98,8 @@
       "ver": "1.1",
       "idempotency_key": "",
       "key_minted": false,
-      "requester_id": "agent-1"
+      "requester_id": "agent-1",
+      "outcome": "accepted"
     },
     {
       "name": "broker_execute_key_pinned",
@@ -98,7 +108,8 @@
       "ver": "1.1",
       "idempotency_key": "idem-pinned-1",
       "key_minted": false,
-      "requester_id": "agent-1"
+      "requester_id": "agent-1",
+      "outcome": "accepted"
     },
     {
       "name": "push_resources",
@@ -107,7 +118,8 @@
       "ver": "1.1",
       "idempotency_key": "",
       "key_minted": false,
-      "requester_id": ""
+      "requester_id": "",
+      "outcome": "accepted"
     },
     {
       "name": "push_resources_caller_ver_wins",
@@ -116,7 +128,8 @@
       "ver": "9.9",
       "idempotency_key": "",
       "key_minted": false,
-      "requester_id": ""
+      "requester_id": "",
+      "outcome": "accepted"
     },
     {
       "name": "remove_resources",
@@ -125,7 +138,8 @@
       "ver": "1.1",
       "idempotency_key": "",
       "key_minted": false,
-      "requester_id": ""
+      "requester_id": "",
+      "outcome": "accepted"
     },
     {
       "name": "refresh_catalog",
@@ -134,7 +148,8 @@
       "ver": "1.1",
       "idempotency_key": "",
       "key_minted": false,
-      "requester_id": ""
+      "requester_id": "",
+      "outcome": "accepted"
     }
   ]
 }

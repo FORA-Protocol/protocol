@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# Run the gate tooling's own tests, then every quality gate, each through
-# scripts/gates/ratchet.py and its shrink-only baseline.
+# Run the self-tests of the gate tooling and of the other repository scripts CI
+# runs, then every quality gate, each through scripts/gates/ratchet.py and its
+# shrink-only baseline.
 #
 # A gate is one executable file named scripts/gates/gate-<name>.sh. This script
 # finds them; nothing lists them by hand. Each gate receives the arguments given

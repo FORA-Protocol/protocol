@@ -30,6 +30,7 @@ import re
 from typing import Literal
 
 from fora_sdk._hostref import _parse_ref, anchored_parsed
+from fora_sdk.refusal import TokenRefusalError
 
 # BARE_DOMAIN_PATTERN is the wire shape of a domain-valued field: a bare domain
 # with an optional ":port", never a URL. It carries the same bytes as the Go
@@ -94,6 +95,14 @@ def is_bare_domain(v: str) -> bool:
 AudienceVerdict = Literal["no_verdict", "accepted", "empty", "malformed", "mismatch"]
 
 
+class _InvalidIdentityError(TokenRefusalError, ValueError):
+    """The recipient's own configured identity is not a bare domain: a
+    :class:`~fora_sdk.RefusalError` with the token ``invalid_identity`` that is also a
+    ``ValueError``."""
+
+    fixed_reason = "invalid_identity"
+
+
 def check_audience(self_domain: str, *claimed: str) -> AudienceVerdict:
     """Report whether every claimed recipient names this Exchange.
 
@@ -130,7 +139,7 @@ def check_audience(self_domain: str, *claimed: str) -> AudienceVerdict:
     """
     if not is_bare_domain(self_domain):
         msg = f"hosts: configured Exchange identity is not a bare domain: {self_domain!r}"
-        raise ValueError(msg)
+        raise _InvalidIdentityError(msg)
     if not claimed:
         return "empty"
     want = _normalize_domain(self_domain)

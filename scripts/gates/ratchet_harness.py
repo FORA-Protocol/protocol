@@ -23,8 +23,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any, cast
 
-from formats import row
+from scan_formats import row
 from scope import REPO_ROOT, lines
 from toolfiles import declared
 
@@ -36,8 +37,12 @@ MODULES = (
     "baseline.py",
     "carry.py",
     "exclusions.py",
+    "format_model.py",
     "formats.py",
     "golangci_formats.py",
+    "python_formats.py",
+    "ts_formats.py",
+    "scan_formats.py",
     "history.py",
     "lockfiles.py",
     "api_diff.py",
@@ -46,6 +51,7 @@ MODULES = (
     "scope.py",
     "toolfiles.py",
     "inline_suppressions.py",
+    "lexers.py",
     "file_length.py",
 )
 
@@ -181,11 +187,15 @@ class GateRepo:
     def run_command(
         self, argv: list[str], env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
-        """Run `argv` from the root, with git kept out of the developer's config and `env`
-        added."""
+        """Run `argv` from the root, with git kept out of the developer's config and `env` added.
+
+        Its stdin is empty, so a script that reads stdin by mistake reads nothing at once instead
+        of waiting for input.
+        """
         return subprocess.run(
             argv,
             cwd=self.root,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             check=False,
@@ -294,9 +304,8 @@ class RatchetRepo(GateRepo):
         """
         return (TESTDATA / name).read_text().replace("{root}", str(self.root.resolve()))
 
-    def entries(self) -> list[dict[str, object]]:
-        findings: list[dict[str, object]] = json.loads(self.baseline.read_text())["findings"]
-        return findings
+    def entries(self) -> list[dict[str, Any]]:
+        return cast("list[dict[str, Any]]", json.loads(self.baseline.read_text())["findings"])
 
     def write_entries(self, entries: list[dict[str, object]]) -> None:
         self.baseline.parent.mkdir(parents=True, exist_ok=True)
@@ -304,6 +313,9 @@ class RatchetRepo(GateRepo):
 
 
 class ProcessTestCase(unittest.TestCase):
+    """A test case with a temporary directory per test (tempdir) that runs commands and
+    asserts how each one exited."""
+
     def tempdir(self) -> Path:
         """Return a new directory that is removed when the test ends."""
         return Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -315,6 +327,15 @@ class ProcessTestCase(unittest.TestCase):
         self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
         for text in expected:
             self.assertIn(text, proc.stdout + proc.stderr)
+
+    def assert_fails(
+        self, proc: subprocess.CompletedProcess[str], *expected: str, code: int = 1
+    ) -> None:
+        """Assert that `proc` exited `code` and printed each of `expected`."""
+        self.assert_exit(proc, code, *expected)
+
+    def assert_passes(self, proc: subprocess.CompletedProcess[str]) -> None:
+        self.assert_exit(proc, 0)
 
 
 class RepoTestCase(ProcessTestCase):
@@ -340,21 +361,15 @@ class RepoTestCase(ProcessTestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertTrue(self.repo.baseline.exists())
 
-    def assert_fails(
-        self, proc: subprocess.CompletedProcess[str], *expected: str, code: int = 1
-    ) -> None:
-        """Assert that `proc` exited `code` and printed each of `expected`."""
-        self.assert_exit(proc, code, *expected)
-
-    def assert_passes(self, proc: subprocess.CompletedProcess[str]) -> None:
-        self.assert_exit(proc, 0)
-
 
 # The tool-change tests (test_ratchet_tool_change.py and test_ratchet_lock_tools.py).
 CHANGED = "the gate's tool changed since main (tool.cfg)"
 NOT_REKEYED = "so nothing is re-keyed"
 NEW = "findings not in the baseline"
-FORMATS = "scripts/gates/formats.py"
+# The reader module of the `lines` format, which the tool-change tests gate on, and the
+# finding model it reads together with.
+FORMATS = "scripts/gates/scan_formats.py"
+MODEL = "scripts/gates/format_model.py"
 
 
 def names_tools(*tool_files: str) -> str:
@@ -440,6 +455,7 @@ class ToolChangeCase(RepoTestCase):
         self.repo.git("checkout", "-q", "topic")
         self.repo.git("merge", "-q", "main")
 
-    def edit_formats(self, old: str, new: str) -> None:
-        """Replace `old` by `new` in the copy of formats.py, which must hold it once."""
-        self.repo.replace(FORMATS, old, new)
+    def edit_formats(self, old: str, new: str, path: str = FORMATS) -> None:
+        """Replace `old` by `new` in the copy of the reader module `path` (the `lines`
+        format's by default), which must hold it once."""
+        self.repo.replace(path, old, new)

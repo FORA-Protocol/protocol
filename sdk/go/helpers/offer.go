@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 
+	"google.golang.org/protobuf/proto"
+
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
-	"google.golang.org/protobuf/proto"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/keylen"
 )
 
 // Offer authenticity (reference-implementation ADR-020 §4, fora.proto Offer.signature). An Exchange signs
@@ -26,6 +28,10 @@ const OfferSignatureAlgorithm = "EdDSA"
 // tampered payload — price, terms, expiry, …).
 var ErrOfferSignatureInvalid = errors.New("helpers: offer signature invalid")
 
+// reasonOfferSignatureInvalid is the reason token of an offer whose signature does not verify
+// under the key (see RefusalReason); a signature that is no hex at all reports bad_signature_hex.
+const reasonOfferSignatureInvalid = "offer_signature_invalid"
+
 // ErrOfferTermPriced signals an offer whose term carries pricing. An offer
 // states its price once, in Offer.pricing, and the term it sells carries none
 // (fora.proto Offer, the offer.terms.pricing_unset rule): a second copy could
@@ -42,7 +48,7 @@ func CheckOfferTermsUnpriced(offer *forav1.Offer) error {
 	}
 	for i, t := range offer.GetTerms() {
 		if t.GetPricing() != nil {
-			return fmt.Errorf("%w (terms[%d])", ErrOfferTermPriced, i)
+			return &RefusalError{Reason: "offer_term_priced", Err: fmt.Errorf("%w (terms[%d])", ErrOfferTermPriced, i)}
 		}
 	}
 	return nil
@@ -55,12 +61,8 @@ func CheckOfferTermsUnpriced(offer *forav1.Offer) error {
 // is an offer built wrong, and a signature over it would only be refused by
 // every verifier.
 func SignOffer(priv ed25519.PrivateKey, offer *forav1.Offer) (string, error) {
-	if len(priv) != ed25519.PrivateKeySize {
-		return "", fmt.Errorf(
-			"helpers: ed25519 private key must be %d bytes, got %d",
-			ed25519.PrivateKeySize,
-			len(priv),
-		)
+	if err := keylen.Private(priv); err != nil {
+		return "", err
 	}
 	if err := CheckOfferTermsUnpriced(offer); err != nil {
 		return "", err
@@ -77,15 +79,18 @@ func SignOffer(priv ed25519.PrivateKey, offer *forav1.Offer) (string, error) {
 // expires_at is in the past") is enforced by the caller's {verified, rejected}
 // selection layer, not here.
 func VerifyOffer(offer *forav1.Offer, signatureHex string, pub ed25519.PublicKey) error {
-	if len(pub) != ed25519.PublicKeySize {
-		return fmt.Errorf("helpers: ed25519 public key must be %d bytes, got %d", ed25519.PublicKeySize, len(pub))
+	if err := keylen.Public(pub); err != nil {
+		return err
 	}
 	sig, err := hex.DecodeString(signatureHex)
 	if err != nil {
 		// Malformed encoding is a signature-verification failure like any
 		// other: callers branch on the sentinel (errors.Is), and a garbage
 		// signature must land on the same rejected path as a forged one.
-		return fmt.Errorf("%w: decode hex: %v", ErrOfferSignatureInvalid, err)
+		return &RefusalError{
+			Reason: "bad_signature_hex",
+			Err:    fmt.Errorf("%w: decode hex: %s", ErrOfferSignatureInvalid, err.Error()),
+		}
 	}
 	payload, err := CanonicalOfferBytes(offer)
 	if err != nil {
@@ -96,12 +101,12 @@ func VerifyOffer(offer *forav1.Offer, signatureHex string, pub ed25519.PublicKey
 			// signed offer" is a signature failure, not an internal fault. BOTH
 			// sentinels are wrapped: the denial mapping resolves through the first,
 			// a caller wanting the specific reason gets the second.
-			return fmt.Errorf("%w: %w", ErrOfferSignatureInvalid, err)
+			return &RefusalError{Reason: reasonOfferSignatureInvalid, Err: fmt.Errorf("%w: %w", ErrOfferSignatureInvalid, err)}
 		}
 		return err
 	}
 	if !ed25519.Verify(pub, payload, sig) {
-		return ErrOfferSignatureInvalid
+		return &RefusalError{Reason: reasonOfferSignatureInvalid, Err: ErrOfferSignatureInvalid}
 	}
 	return nil
 }

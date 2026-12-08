@@ -2,26 +2,39 @@
 // per the SDK dependency policy (the resolvers accept an injected fetch-compatible
 // callable, whose contract is in fetch.ts) but the DEFAULT transport runs on a
 // maintained HTTP client (undici) instead of a hand-rolled node:http request. undici
-// owns the response state machine — status, redirects, 1xx, decompression — so this
-// module owns only the SSRF guard (an injectable connection-level connector) and the
-// bounded body read. It imports undici and node:dns, so only the Node entry
+// owns the response state machine — status, 1xx, decompression — so this module owns
+// only the SSRF guard (an injectable connection-level connector), the redirect policy
+// and the bounded body read. It imports undici and node:dns, so only the Node entry
 // (resolvers/index.ts) and the client reach it; the edge entry (resolvers/edge.ts) never
-// does. Integration tests / on-prem deployments that must reach a private origin inject
-// their own FetchLike (the escape hatch).
+// does. A FetchLike the caller supplies is used as given and is the caller's
+// responsibility; nothing relaxes the guarded transports themselves.
 //
 // A document read asks these transports not to follow redirects and follows them itself
 // (resolvers/fetch.ts), so the reader vets every hop's scheme and counts the chain
-// whatever transport it was given. The redirect-cap interceptor below still bounds a
-// caller that uses a transport directly.
+// whatever transport it was given. followRedirects below follows them for a caller that
+// uses one of these transports directly, through the read's own redirect step
+// (redirect.ts), one request per hop.
 
 import { lookup as dnsLookup } from "node:dns/promises";
 
-import { Agent, buildConnector, type Dispatcher, interceptors, request as undiciRequest } from "undici";
+import { Agent, buildConnector, type Dispatcher, request as undiciRequest } from "undici";
 
+import { readBoundedBody } from "../src/bounded-body.ts";
+import { HTTPS_DEFAULT_PORT } from "../src/ports.ts";
 import { type FetchLike, type FetchResponse, MAX_DOC_BYTES } from "./fetch.ts";
-import { allowedScheme, blockedAddress, MAX_REDIRECTS } from "./ssrf.ts";
+import { redirectStep } from "./redirect.ts";
+import {
+	addressRefusal,
+	blockedAddress,
+	malformedURLRefusal,
+	SsrfBlockedError,
+	schemeGuardAllows,
+	schemeRefusal,
+} from "./ssrf.ts";
+import { sharedUnlessRoots, type TrustOptions, tlsSettings } from "./trust.ts";
 
-// The transport contract and the document GET are edge-safe and live in fetch.ts; they
+// The transport contract and the document GET are edge-safe and live in fetch.ts, and
+// SsrfBlockedError in ssrf.ts, where the edge-safe faces build the scheme refusal; they
 // are re-exported here so every import of them through this module keeps working.
 export {
 	type Fetched,
@@ -33,38 +46,21 @@ export {
 	fetchStrict,
 	mediaTypeEssence,
 } from "./fetch.ts";
+export { SsrfBlockedError } from "./ssrf.ts";
 
-/** Bounds one GET of the guarded default transport so a slow origin cannot pin a
- * Resolve call or the poller (Go: defaultWBAHTTPTimeout). A document read also carries
- * its own whole-read deadline (fetch.ts), which arrives as the caller's signal. */
+/** Bounds one call of the default transports, guarded and plain, every redirect hop it
+ * follows and every body it reads included, so a slow origin cannot pin a Resolve call or
+ * the poller (Go: defaultWBAHTTPTimeout, an http.Client.Timeout, which covers the
+ * redirects and the body the same way). A document read follows its redirects itself,
+ * one call per hop, and also carries its own whole-read deadline (fetch.ts), which
+ * arrives as the caller's signal. */
 const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
 
-/** The signal one GET runs under: the per-request timeout, and the caller's signal when
+/** The signal one call runs under: the per-call timeout, and the caller's signal when
  * it passed one, whichever fires first. */
 function requestSignal(caller: AbortSignal | undefined): AbortSignal {
 	const timeout = AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS);
 	return caller === undefined ? timeout : AbortSignal.any([caller, timeout]);
-}
-
-/** An SSRF error surfaced when the guarded transport refuses to dial a target.
- * fetchStrict/fetchSoft see it as an ordinary transport failure (fail-closed
- * DirectoryUnavailable / best-effort undefined), so the guard never resolves a
- * blocked host as a valid — merely empty — directory. */
-export class SsrfBlockedError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = "SsrfBlockedError";
-	}
-}
-
-/** The GENERIC dial-refusal the guard raises for EVERY refuse reason — an
- * unresolvable host, an empty resolution, or a resolved-reserved address all yield
- * the SAME message. It names only the caller-supplied host (already known to the
- * caller), never the resolved IP, and does not distinguish an NXDOMAIN from a
- * resolved-private answer, so it cannot serve as a pre-auth DNS oracle against
- * internal networks. Identical wording across the three SDKs. */
-function ssrfRefusal(host: string): SsrfBlockedError {
-	return new SsrfBlockedError(`SSRF guard: refusing to dial ${host}`);
 }
 
 /** An SSRF-guarded undici connector, injectable into any undici Dispatcher.
@@ -74,12 +70,14 @@ function ssrfRefusal(host: string): SsrfBlockedError {
  * resolves the host, checks EVERY resolved address against blockedAddress, and
  * pins the dial to a checked IP literal (undici does not re-resolve it), while
  * the TLS `servername` keeps the original hostname so cert/SNI validation is
- * unaffected. Because undici re-dials every followed redirect through the same
- * connector, each redirect hop is re-vetted too (consistent with the Go and
- * Python guards); a redirect into a non-http(s) scheme is a WHATWG-fetch network
- * error, so the scheme allowlist is deny-by-default without a redirect handler. */
-export function ssrfGuard(): buildConnector.connector {
-	const base = buildConnector({});
+ * unaffected. Because followRedirects dials every followed redirect as its own
+ * request through the same connector, each redirect hop is re-vetted too (consistent
+ * with the Go and Python guards), and the scheme check runs on each hop as well. */
+export function ssrfGuard(): buildConnector.connector;
+/** ssrfGuard, its pinned TLS dial trusting `trust.ca` in place of Node's default roots. */
+export function ssrfGuard(trust: TrustOptions): buildConnector.connector;
+export function ssrfGuard(trust: TrustOptions = {}): buildConnector.connector {
+	const base = buildConnector(tlsSettings(trust));
 	return (opts, cb) => {
 		const originalHostname = opts.hostname;
 		dnsLookup(originalHostname, { all: true })
@@ -89,7 +87,7 @@ export function ssrfGuard(): buildConnector.connector {
 				// outright, so a rebinding/round-robin trick cannot land a later connect on
 				// the reserved member). Every refuse path raises the SAME generic error.
 				if (records.length === 0 || records.some(({ address }) => blockedAddress(address))) {
-					cb(ssrfRefusal(originalHostname), null);
+					cb(addressRefusal(originalHostname), null);
 					return;
 				}
 				// Every address passed; pin to the first (all public) checked IP literal
@@ -104,18 +102,42 @@ export function ssrfGuard(): buildConnector.connector {
 				);
 			})
 			.catch(() => {
-				cb(ssrfRefusal(originalHostname), null);
+				cb(addressRefusal(originalHostname), null);
 			});
 	};
 }
 
-/** The single guarded Dispatcher backing the default guarded transport. The SSRF
- * connector vets + pins every dial (initial and each followed redirect hop); the
- * composed redirect interceptor bounds the chain to the shared MAX_REDIRECTS cap so
- * undici does not inherit its ~20-hop default. Beyond the cap the interceptor stops
- * following and surfaces the 3xx as an ordinary non-2xx (fail-closed at fetchStrict). */
-const guardedBase = new Agent({ connect: ssrfGuard() });
-const guardedAgent = guardedBase.compose(interceptors.redirect({ maxRedirections: MAX_REDIRECTS }));
+/** How a leg's Agent treats the address guard: "guarded" composes it, and "plain" dials
+ * with no address guard. Nothing the SDK reads, the environment included, turns the
+ * guard off on a guarded leg. */
+export type DialMode = "plain" | "guarded";
+
+/**
+ * dialAgent is the undici Agent every leg this SDK builds dials through, so the address
+ * guard and the trust roots are decided in one place.
+ *
+ * A guarded leg composes the SSRF connector over `trust`'s roots; a plain leg connects
+ * with `trust`'s roots alone. The Agent follows no redirect. An undici Agent takes no
+ * proxy from the environment (only undici's EnvHttpProxyAgent reads HTTP_PROXY and its
+ * siblings), so no leg built here is tunnelled through one.
+ */
+export function dialAgent(mode: DialMode, trust: TrustOptions = {}): Agent {
+	return new Agent({ connect: mode === "guarded" ? ssrfGuard(trust) : tlsSettings(trust) });
+}
+
+/** A FetchLike over the Agents `pick` chooses between, none of which follows a redirect,
+ * gating every hop's scheme: https alone. A call that asks for `redirect: "manual"` is one
+ * hop, and its 3xx is the answer; any other call follows its redirects (followRedirects),
+ * each hop a fresh request through the same scheme check and the Agent `pick` names for
+ * it. One deadline covers the whole call: it starts here, above the hops, and every hop and
+ * body runs under it. */
+function transport(pick: (url: string) => Agent): FetchLike {
+	return (url, init) => {
+		const signal = requestSignal(init?.signal);
+		const hop = (target: string) => requestBounded(target, pick(target), signal);
+		return init?.redirect === "manual" ? hop(url) : followRedirects(hop, url);
+	};
+}
 
 /** Reads a response body, bounded to MAX_DOC_BYTES. Iterates the body stream
  * (async-iterable in Node) so a hostile origin cannot force an unbounded read, and
@@ -126,16 +148,7 @@ const guardedAgent = guardedBase.compose(interceptors.redirect({ maxRedirections
  * undefined, like every other failed read. */
 async function readBounded(body: AsyncIterable<Uint8Array> | null): Promise<Uint8Array> {
 	if (body === null) return new Uint8Array();
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	for await (const chunk of body) {
-		total += chunk.length;
-		if (total > MAX_DOC_BYTES) {
-			throw new Error(`document exceeds the ${MAX_DOC_BYTES} byte cap`);
-		}
-		chunks.push(chunk);
-	}
-	return new Uint8Array(Buffer.concat(chunks.map((c) => Buffer.from(c))));
+	return readBoundedBody(body, MAX_DOC_BYTES, () => new Error(`document exceeds the ${MAX_DOC_BYTES} byte cap`));
 }
 
 /** The FetchResponse a bounded read answers with: the bytes as read, their UTF-8
@@ -150,36 +163,18 @@ function boundedResponse(status: number, body: Uint8Array, header: (name: string
 	};
 }
 
-/** GET `url` through `dispatcher` (an undici Agent carrying the SSRF connector
- * and the redirect-cap interceptor), gating the initial scheme with `allowScheme`
- * and bounding the body to MAX_DOC_BYTES. undici owns status/redirect/1xx/decompress
- * and the interceptor bounds the redirect chain, so this owns only the scheme gate
- * and the body cap. A blocked target surfaces as the precise SsrfBlockedError (the
- * connector rejects directly or via `err.cause`); non-guard errors propagate. The
- * one request path both guarded faces share, so their wiring cannot drift. */
-async function requestBounded(
-	url: string,
-	dispatcher: Dispatcher,
-	allowScheme: (scheme: string) => boolean,
-	signal: AbortSignal | undefined,
-): Promise<FetchResponse> {
-	let parsed: URL;
-	try {
-		parsed = new URL(url);
-	} catch (err) {
-		throw new SsrfBlockedError(`SSRF guard: unparseable url ${url}: ${String(err)}`);
-	}
-	// Gate the scheme BEFORE any dial. URL.protocol carries a trailing colon ("https:").
-	const scheme = parsed.protocol.replace(/:$/, "");
-	if (!allowScheme(scheme)) {
-		throw new SsrfBlockedError(`SSRF guard: refusing disallowed scheme ${parsed.protocol}`);
-	}
+/** GET `url` through `dispatcher` (an Agent from dialAgent, which follows no
+ * redirect), under `signal`, gating the scheme (https alone) and bounding the body to
+ * MAX_DOC_BYTES. undici owns status/1xx/decompress, and followRedirects owns the
+ * redirect chain, so this owns only the scheme gate and the body cap. A blocked target
+ * surfaces as the precise SsrfBlockedError (the connector rejects directly or via
+ * `err.cause`); non-guard errors propagate. The one request path every transport here
+ * shares, so their wiring cannot drift. */
+async function requestBounded(url: string, dispatcher: Dispatcher, signal: AbortSignal): Promise<FetchResponse> {
+	requireScheme(url);
 	let resp: Awaited<ReturnType<typeof undiciRequest>>;
 	try {
-		resp = await undiciRequest(url, {
-			dispatcher,
-			signal: requestSignal(signal),
-		});
+		resp = await undiciRequest(url, { dispatcher, signal });
 	} catch (err) {
 		if (err instanceof SsrfBlockedError) throw err;
 		const cause = (err as { cause?: unknown }).cause;
@@ -206,49 +201,9 @@ export function undiciHeaderFields(record: Record<string, string | string[] | un
 	return fields;
 }
 
-/** The SSRF-guarded default transport. The directory host is derived from a
- * caller-supplied Signature-Agent and the fetch runs BEFORE the ed25519 check,
- * so an unguarded default would be a pre-auth SSRF lever. Runs on undici through
- * the guarded connector (see ssrfGuard): the initial URL's scheme is vetted
- * deny-by-default, every dial (initial + each redirect hop) is address-checked and
- * pinned, the redirect chain is bounded to MAX_REDIRECTS, and undici owns
- * status/redirect/1xx so a non-2xx is an ordinary response, never a crash. */
-export const guardedFetch: FetchLike = (url, init) =>
-	requestBounded(url, init?.redirect === "manual" ? guardedBase : guardedAgent, allowedScheme, init?.signal);
-
 // ---------------------------------------------------------------------------
-// The ONE env-driven, best-effort guarded fetch factory.
+// The ONE guarded fetch factory.
 // ---------------------------------------------------------------------------
-
-/** Read a boolean env flag: true iff the value is "true" (any case) or "1". Every
- * other value (including unset and "0") is false. */
-function envFlag(name: string): boolean {
-	return ["true", "1"].includes((process.env[name] ?? "").toLowerCase());
-}
-
-/** Whether the dial-time address guard is disabled (SKIP_SSRF). Default: off.
- *
- * Exported because the client tier builds its own dispatchers and has to honour the same
- * deployment flag this tier does — Go reads it in NewGuardedTransport and Python in
- * guarded_client, so a TypeScript client that ignored it would be the one place the
- * documented opt-out did nothing. */
-export function skipSSRF(): boolean {
-	return envFlag("SKIP_SSRF");
-}
-
-/** Whether plaintext http is permitted (ALLOW_INSECURE); else https-only. Default: off. */
-function allowInsecure(): boolean {
-	return envFlag("ALLOW_INSECURE");
-}
-
-/** The two-flag scheme decision: https always, http only under ALLOW_INSECURE,
- * everything else denied (a scheme denylist is unwinnable — ftp, telnet, gopher,
- * file, data, …). Case-insensitive. */
-export function schemeGuardAllows(scheme: string): boolean {
-	const s = scheme.toLowerCase();
-	if (s === "https") return true;
-	return s === "http" && allowInsecure();
-}
 
 /**
  * requireScheme refuses a URL this SDK will not dial, BEFORE any dial happens.
@@ -257,69 +212,135 @@ export function schemeGuardAllows(scheme: string): boolean {
  * allowed to resolve to, and it never sees the scheme, because by then the URL has already
  * been reduced to a host and a port. So a dispatcher built from it alone will happily carry
  * an RFC 9421 signature, or a proof of possession, over plaintext http. The scheme is a
- * separate decision and needs a separate gate: Go states it in schemeGuardRoundTripper and
+ * separate decision and needs a separate gate: Go states it in peerleg.RequireHTTPS and
  * Python in _SchemeGuardTransport, both wrapping the transport so it applies to whatever
  * base a caller injected. This is the same gate for the callers that dial undici directly.
  *
- * Raising SsrfBlockedError rather than a typed client failure is deliberate: the client
- * tier already classifies an unrecognised dial failure the way Go classifies this one,
- * which reaches it through the RoundTripper for the same reason.
+ * Raising the resolvers' own refusal rather than a typed client failure is deliberate:
+ * the client tier already classifies an unrecognised dial failure the way Go classifies
+ * this one, which reaches it through the RoundTripper for the same reason. A scheme it
+ * refuses raises the scheme refusal, an SsrfBlockedError whose cause carries
+ * scheme_refused; a URL that does not parse raises the RefusalError malformed_url.
  */
 export function requireScheme(url: string): void {
+	// A URL that does not parse is refused with malformed_url, and one whose scheme is not
+	// https with the scheme refusal. Neither message carries the URL, whose query may be a
+	// credential.
 	let parsed: URL;
 	try {
 		parsed = new URL(url);
 	} catch (err) {
-		throw new SsrfBlockedError(`SSRF guard: unparseable url: ${String(err)}`);
+		throw malformedURLRefusal(String(err));
 	}
 	// URL.protocol carries a trailing colon ("https:").
-	if (!schemeGuardAllows(parsed.protocol.replace(/:$/, ""))) {
-		throw new SsrfBlockedError(`SSRF guard: refusing disallowed scheme ${parsed.protocol}`);
+	const scheme = parsed.protocol.replace(/:$/, "");
+	if (!schemeGuardAllows(scheme)) {
+		throw schemeRefusal(scheme);
 	}
 }
 
-/** The ONE public env-driven best-effort guarded fetch factory — every consumer's
- * fetch for any third-party-influenceable request. Two orthogonal env flags drive
- * it: SKIP_SSRF toggles the dial-time address guard (default: on), ALLOW_INSECURE
- * toggles the scheme guard (default: https-only). There is no deployment-stack
- * allow-list and no config error. Both paths use a per-factory undici Agent that
- * ignores HTTP(S)_PROXY env, so a proxied CONNECT cannot tunnel a private target
- * past the (guarded) dial guard, and both carry the same request timeout. Returns
- * a FetchLike closing over one dispatcher. */
-export function guardedFetchFromEnv(): FetchLike {
-	// One dispatcher per factory: the SSRF connector (unless SKIP_SSRF) plus the
-	// redirect-cap interceptor, so a proxied CONNECT cannot tunnel past the (guarded)
-	// dial guard and the redirect chain is bounded to the shared MAX_REDIRECTS cap.
-	const base = skipSSRF() ? new Agent() : new Agent({ connect: ssrfGuard() });
-	const dispatcher = base.compose(interceptors.redirect({ maxRedirections: MAX_REDIRECTS }));
-	// A read that refuses redirects dials the base agent, which follows none: the 3xx
-	// comes back as the answer and the read fails on it.
-	return (url, init) =>
-		requestBounded(url, init?.redirect === "manual" ? base : dispatcher, schemeGuardAllows, init?.signal);
+/**
+ * followRedirects GETs `url` through `hop`, which follows nothing, and follows the
+ * answer's redirects with the document read's own step (redirectStep, redirect.ts): the
+ * same statuses, the same Location rules and the same MAX_REDIRECTS cap. Each hop is its
+ * own request through `hop`, so the scheme check and the address pin run on every hop. A
+ * redirect the step refuses, the one past the cap included, is never dialled. It raises
+ * the step's typed refusal: the RefusalError malformed_url for a Location that does not
+ * parse, the RefusalError redirect_refused for the hop past the cap or credentials in the
+ * Location, and an SsrfBlockedError whose cause carries scheme_refused for a hop refused
+ * for its scheme.
+ */
+async function followRedirects(hop: (url: string) => Promise<FetchResponse>, url: string): Promise<FetchResponse> {
+	let target = url;
+	for (let followed = 0; ; followed++) {
+		const resp = await hop(target);
+		// hop parsed `target` before it dialled, so it parses here.
+		const step = redirectStep(new URL(target), resp.status, resp.headers?.get("location"), followed);
+		if (step.kind === "answer") return resp;
+		if (step.kind === "refuse") throw step.refusal;
+		target = step.next.href;
+	}
+}
+
+/** The ONE public guarded fetch factory — every consumer's fetch for any
+ * third-party-influenceable request. Its policy has no switch: every dial is
+ * address-checked and pinned by the SSRF connector, and the scheme must be https.
+ * Nothing it reads, the environment included, relaxes either check; a fetch the
+ * caller supplies in its place is used as given and is the caller's responsibility. The
+ * per-factory undici Agent ignores HTTP(S)_PROXY env, so a proxied CONNECT cannot
+ * tunnel a private target past the dial guard, and every request carries the same
+ * timeout, one for the whole call, every redirect hop included. Returns a FetchLike
+ * closing over one dispatcher, which follows nothing: the redirect policy, the
+ * MAX_REDIRECTS cap included, is the document read's own step (redirect.ts), followed one
+ * layer up, so every followed hop is a fresh request through the same scheme check and
+ * the same connector. */
+export function createGuardedFetch(): FetchLike;
+/** createGuardedFetch, its pinned TLS dial trusting `trust.ca` in place of Node's
+ * default roots. The roots sit under the address guard and never relax it. */
+export function createGuardedFetch(trust: TrustOptions): FetchLike;
+export function createGuardedFetch(trust: TrustOptions = {}): FetchLike {
+	const agent = dialAgent("guarded", trust);
+	return transport(() => agent);
+}
+
+/** The guarded transport over `trust`'s roots, shared when it names none. */
+const sharedGuardedTransport = sharedUnlessRoots((trust) => createGuardedFetch(trust));
+
+/** The SSRF-guarded default transport of the WBA key resolver, with `trust`'s roots: a
+ * createGuardedFetch(trust) instance, so its policy is the factory's and nothing else. The
+ * directory host is derived from a caller-supplied Signature-Agent and the fetch runs
+ * BEFORE the ed25519 check, so an unguarded default would be a pre-auth SSRF lever. When
+ * `trust` names no roots, one Agent backs it, shared by every resolver that takes it; when
+ * it names roots, the transport is the caller's own, built for it and held by it. */
+export function guardedFetchFor(trust: TrustOptions): FetchLike {
+	return sharedGuardedTransport(trust)();
+}
+
+/** The unguarded Agent over `trust`'s roots, shared when it names none. */
+const sharedPlainAgent = sharedUnlessRoots((trust) => dialAgent("plain", trust));
+
+/** The guarded Agent over `trust`'s roots, shared when it names none. */
+const sharedGuardedAgent = sharedUnlessRoots((trust) => dialAgent("guarded", trust));
+
+/** A URL's authority as a dial reads it: the host lowercased, with https's port written out
+ * when the URL names none. Undefined for a URL that does not parse. */
+function authorityOf(url: string): string | undefined {
+	try {
+		const parsed = new URL(url);
+		return `${parsed.hostname.toLowerCase()}:${parsed.port === "" ? String(HTTPS_DEFAULT_PORT) : parsed.port}`;
+	} catch {
+		return undefined;
+	}
 }
 
 /** Default transport for a resolver whose URL is a FIXED, operator-chosen address
- * (the well-known JWKS): a plain fetch, NOT SSRF-guarded. An on-prem JWKS may
- * legitimately be private, and the operator rather than an attacker chose it.
+ * (the well-known JWKS), with `trust`'s roots. The operator chose `rawURL`'s address, so its
+ * host and port are dialled with no address guard (an on-prem JWKS may legitimately be
+ * private); a redirect to another host or port, which the server chose, is dialled through
+ * the guard, and every hop is https. A URL that does not parse names no origin, so every
+ * dial is guarded.
  *
  * Which default a resolver takes follows its URL's PROVENANCE, and that is the
  * whole rule — the Go oracle states it in the options struct these ports mirror.
- * A fixed operator-chosen URL takes this transport. A REQUEST-DERIVED host — the
+ * A fixed operator-chosen URL takes this transport for its own origin. A REQUEST-DERIVED host — the
  * WBA directory named by a Signature-Agent header, an Exchange domain read off an
- * offer or a registration — takes `guardedFetchFromEnv`, because the party
+ * offer or a registration — takes `createGuardedFetch`, because the party
  * choosing the address is not the party running the process.
  *
  * Do not reach for this transport for a new resolver without first asking where
- * its URL comes from. */
-export const defaultFetch: FetchLike = async (url, init) => {
-	const r = await fetch(url, {
-		...(init?.redirect === "manual" ? { redirect: "manual" as const } : {}),
-		...(init?.signal !== undefined ? { signal: init.signal } : {}),
-	});
-	// Bound the body read even on the unguarded path: a misconfigured / hostile
-	// well-known origin cannot force an unbounded read into the JSON decoder. The
-	// WHATWG Response body is async-iterable in Node, so it reuses readBounded (the
-	// same 1 MiB cap as the guarded transport and the Go/Python well-known paths).
-	const body = await readBounded(r.body as unknown as AsyncIterable<Uint8Array> | null);
-	return boundedResponse(r.status, body, (name) => r.headers.get(name));
-};
+ * its URL comes from.
+ *
+ * It runs on undici Agents rather than the global fetch, which a Node release that
+ * supports NODE_USE_ENV_PROXY (or --use-env-proxy) routes through the proxy HTTP_PROXY
+ * names when that is set; an Agent takes no proxy from the environment. Like the
+ * guarded transport, it bounds the body to MAX_DOC_BYTES, follows at most
+ * MAX_REDIRECTS redirects and gives up on a request after DEFAULT_HTTP_TIMEOUT_MS
+ * (10 seconds), inside the whole read's own deadline. When `trust` names no roots, the
+ * Agents are shared by every resolver that takes them; when it names roots, they are the
+ * caller's own, built for it and held by it. */
+export function configuredOriginFetch(rawURL: string, trust: TrustOptions): FetchLike {
+	const origin = authorityOf(rawURL);
+	const plain = sharedPlainAgent(trust);
+	const guarded = sharedGuardedAgent(trust);
+	return transport((url) => (origin !== undefined && authorityOf(url) === origin ? plain() : guarded()));
+}

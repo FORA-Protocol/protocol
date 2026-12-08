@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/keylen"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // AlgEd25519 is the RFC 9421 alg value for Ed25519 signatures.
@@ -48,12 +51,8 @@ func NewEd25519Signer(keyID string, priv ed25519.PrivateKey) (Signer, error) {
 	if keyID == "" {
 		return nil, fmt.Errorf("helpers: signer keyID is empty")
 	}
-	if len(priv) != ed25519.PrivateKeySize {
-		return nil, fmt.Errorf(
-			"helpers: ed25519 private key must be %d bytes, got %d",
-			ed25519.PrivateKeySize,
-			len(priv),
-		)
+	if err := keylen.Private(priv); err != nil {
+		return nil, err
 	}
 	return &ed25519Signer{keyID: keyID, priv: priv}, nil
 }
@@ -218,6 +217,13 @@ func addSignatureAgentMember(h http.Header, member string) {
 	h.Set(SignatureAgentHeader, member)
 }
 
+// signableLifetime reports whether a signer may stamp the window from created to
+// expires: it is positive and at most MaxSignatureLifetime.
+func signableLifetime(created, expires int64) bool {
+	life := expires - created
+	return life > 0 && life <= int64(MaxSignatureLifetime.Seconds())
+}
+
 // checkSignOptions refuses what no conformant signature can carry: a missing
 // Signature-Agent or one that names no key directory, an unusable label, or a
 // window that is not positive or longer than MaxSignatureLifetime. It returns the
@@ -231,8 +237,7 @@ func checkSignOptions(opts SignOptions, label string) (SignOptions, error) {
 	if !validLabel(label) {
 		return opts, fmt.Errorf("%w: %q", ErrSignatureLabel, label)
 	}
-	if life := opts.Expires - opts.Created; opts.Created <= 0 || life <= 0 ||
-		life > int64(MaxSignatureLifetime.Seconds()) {
+	if opts.Created <= 0 || !signableLifetime(opts.Created, opts.Expires) {
 		return opts, fmt.Errorf("%w: created=%d expires=%d", ErrSignatureLifetime, opts.Created, opts.Expires)
 	}
 	opts.SignatureAgent = agent
@@ -240,7 +245,7 @@ func checkSignOptions(opts SignOptions, label string) (SignOptions, error) {
 }
 
 // checkSignatureAgent refuses a signer's Signature-Agent value that is empty or
-// that a verifier would not read as a key directory (readKeyDirectory), and
+// that a verifier would not read as a key directory (wbadir.ReadKeyDirectory), and
 // returns the value the signer writes: the well-known key directory URL, a bare
 // origin completed to it. No signing path writes the bare origin, which a Web Bot
 // Auth -01 verifier outside FORA would fetch as the key set itself.
@@ -248,7 +253,7 @@ func checkSignatureAgent(value string) (string, error) {
 	if value == "" {
 		return "", ErrSignatureAgentRequired
 	}
-	origin, err := readKeyDirectory(value)
+	origin, err := wbadir.ReadKeyDirectory(value)
 	if err != nil {
 		return "", err
 	}
@@ -294,21 +299,11 @@ const (
 // a nonce that one SDK accepts is written as the same bytes by all three.
 var ErrInvalidNonce = errors.New("helpers: nonce must use only base64url characters")
 
-// validNonce reports whether n is empty or uses only base64url characters.
-func validNonce(n string) bool {
-	for _, c := range n {
-		if (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' && c != '_' {
-			return false
-		}
-	}
-	return true
-}
-
 // signWithParams builds the signature base for params, signs it via signer, and
 // writes the Signature-Input / Signature headers per mode. Shared by SignRequest
 // and AppendSignature so base construction and header emission live in one place.
 func signWithParams(ctx context.Context, req *http.Request, params sigParams, signer Signer, mode sigWriteMode) error {
-	if !validNonce(params.Nonce) {
+	if !isBase64URL(params.Nonce) {
 		return ErrInvalidNonce
 	}
 	base, err := buildSignatureBase(req, params)
@@ -320,7 +315,7 @@ func signWithParams(ctx context.Context, req *http.Request, params sigParams, si
 		return fmt.Errorf("helpers: signer.Sign: %w", err)
 	}
 	input := params.Label + "=" + signatureInputInner(params)
-	value := fmt.Sprintf("%s=:%s:", params.Label, base64.StdEncoding.EncodeToString(sig))
+	value := signatureValueMember(params.Label, sig)
 	if mode == sigWriteAppend {
 		if existing := joinedHeader(req.Header, "Signature-Input"); existing != "" {
 			input = existing + ", " + input
@@ -332,6 +327,12 @@ func signWithParams(ctx context.Context, req *http.Request, params sigParams, si
 	req.Header.Set("Signature-Input", input)
 	req.Header.Set("Signature", value)
 	return nil
+}
+
+// signatureValueMember is the Signature dictionary member of label: its signature as
+// an RFC 8941 Byte Sequence.
+func signatureValueMember(label string, sig []byte) string {
+	return label + "=:" + base64.StdEncoding.EncodeToString(sig) + ":"
 }
 
 // joinedHeader is every field line under name joined with ", " and trimmed, the

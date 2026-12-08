@@ -4,8 +4,9 @@
 // Mirror of the sdk/python sibling (sdk/python/tests/test_metered_offer_parity.py). A
 // PER_UNIT offer is metered; it may state an estimate, positive when stated, and the
 // term it sells carries no pricing.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { checkMeteredEstimate, checkOfferTermsUnpriced, isMeteredOffer } from "../src/money.ts";
+import { expect, test } from "./harness/test.ts";
 
 describe("sdk/ts metered helpers", () => {
 	const perUnit = { model: "PRICING_MODEL_PER_UNIT" };
@@ -26,7 +27,7 @@ describe("sdk/ts metered helpers", () => {
 		["no pricing", {}, false, false],
 	];
 	for (const [name, offer, metered, refused] of cases) {
-		it(`metered estimate check: ${name}`, () => {
+		test(`metered estimate check: ${name}`, () => {
 			expect(isMeteredOffer(offer)).toBe(metered);
 			if (refused) {
 				expect(() => checkMeteredEstimate(offer)).toThrow();
@@ -45,7 +46,7 @@ describe("sdk/ts metered helpers", () => {
 		["empty term pricing", { pricing: { ...flat }, terms: [{ pricing: {} }] }, true],
 	];
 	for (const [name, offer, refused] of unpricedCases) {
-		it(`offer terms unpriced check: ${name}`, () => {
+		test(`offer terms unpriced check: ${name}`, () => {
 			if (refused) {
 				expect(() => checkOfferTermsUnpriced(offer)).toThrow(/Offer\.pricing/);
 			} else {

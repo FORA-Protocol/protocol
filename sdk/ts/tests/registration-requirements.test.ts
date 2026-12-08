@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import {
 	createWellKnownRequirementsReader,
 	ExchangeNotPermitted,
@@ -7,33 +7,31 @@ import {
 	ManifestVersionRefused,
 } from "../resolvers/index.ts";
 import { WellKnownManifestVersion } from "../src/wire.ts";
-import { EXCHANGE_HOST, EXCHANGE_URL, EXCHANGE_WITH_PATH, rejection, TERMS_DIGEST } from "./harness/client.ts";
-import { fetchAnswering } from "./harness/loopback.ts";
-import { MANIFEST_HEADERS, manifestJson } from "./harness/origin.ts";
+import { Answer } from "./harness/answers.ts";
+import { rejection, TERMS_DIGEST } from "./harness/client.ts";
+import { MANIFEST_HEADERS, manifestJson, type Origin } from "./harness/origin.ts";
+import { expect, test } from "./harness/test.ts";
 
 const SCHEMA = `{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}`;
 
-function manifest(extra: Record<string, unknown> = {}, role: unknown = "ROLE_EXCHANGE"): string {
-	return manifestJson(EXCHANGE_URL, undefined, { ...extra, role });
+function manifest(origin: Origin, extra: Record<string, unknown> = {}, role: unknown = "ROLE_EXCHANGE"): string {
+	return manifestJson(origin.url, undefined, { ...extra, role });
 }
 
-const reader = (body: string, allow?: (d: string) => boolean) => {
-	const { fetch, seen } = fetchAnswering(200, body, MANIFEST_HEADERS);
+/** The reader over `origin`'s trust, with `origin` serving `body` as its manifest. */
+const reader = (origin: Origin, body: string, allow?: (d: string) => boolean) => {
+	origin.manifest(Answer.bytes(body, 200, MANIFEST_HEADERS));
 	return {
-		r: createWellKnownRequirementsReader({
-			fetch,
-			scheme: "http",
-			...(allow !== undefined ? { allow } : {}),
-		}),
-		hits: () => seen.length,
+		r: createWellKnownRequirementsReader({ ca: origin.trust, ...(allow !== undefined ? { allow } : {}) }),
+		hits: () => origin.requests.length,
 	};
 };
 
 describe("the registration-requirements reader", () => {
-	it("reads the digest and compiles the published schema", async () => {
+	test("reads the digest and compiles the published schema", async ({ origin }) => {
 		const registration = { data_schema: JSON.parse(SCHEMA) };
-		const { r } = reader(manifest({ terms_digest: TERMS_DIGEST, account_registration: registration }));
-		const got = await r.resolveRegistrationRequirements(EXCHANGE_HOST);
+		const { r } = reader(origin, manifest(origin, { terms_digest: TERMS_DIGEST, account_registration: registration }));
+		const got = await r.resolveRegistrationRequirements(origin.host);
 		expect(got.termsDigest).toBe(TERMS_DIGEST);
 		expect(got.verdict).toBe("accepted");
 		// The schema is the one that was served, not merely present.
@@ -41,30 +39,31 @@ describe("the registration-requirements reader", () => {
 		expect(got.schema?.validate({ legal_entity: "Thistlecomb" })).toEqual([]);
 	});
 
-	it("fetches afresh on every read", async () => {
-		const { r, hits } = reader(manifest({ terms_digest: TERMS_DIGEST }));
-		await r.resolveRegistrationRequirements(EXCHANGE_HOST);
-		await r.resolveRegistrationRequirements(EXCHANGE_HOST);
+	test("fetches afresh on every read", async ({ origin }) => {
+		const { r, hits } = reader(origin, manifest(origin, { terms_digest: TERMS_DIGEST }));
+		await r.resolveRegistrationRequirements(origin.host);
+		await r.resolveRegistrationRequirements(origin.host);
 		expect(hits()).toBe(2);
 	});
 
-	it("treats publishing neither member as a normal answer", async () => {
-		const { r } = reader(manifest());
-		const got = await r.resolveRegistrationRequirements(EXCHANGE_HOST);
+	test("treats publishing neither member as a normal answer", async ({ origin }) => {
+		const { r } = reader(origin, manifest(origin));
+		const got = await r.resolveRegistrationRequirements(origin.host);
 		expect(got.termsDigest).toBeUndefined();
 		expect(got.schema).toBeNull();
 		expect(got.verdict).toBe("not_published");
 	});
 
-	it("reports a refused schema as a verdict, never as a throw", async () => {
+	test("reports a refused schema as a verdict, never as a throw", async ({ origin }) => {
 		const { r } = reader(
-			manifest({
+			origin,
+			manifest(origin, {
 				account_registration: {
 					data_schema: { $schema: "https://json-schema.org/draft/2019-09/schema", type: "object" },
 				},
 			}),
 		);
-		const got = await r.resolveRegistrationRequirements(EXCHANGE_HOST);
+		const got = await r.resolveRegistrationRequirements(origin.host);
 		expect(got.verdict).toBe("wrong_dialect");
 		expect(got.schema).toBeNull();
 	});
@@ -72,44 +71,46 @@ describe("the registration-requirements reader", () => {
 	// The cap is defined over the bytes AS SERVED. A schema padded past the cap on
 	// the wire that would minify under it must be refused here exactly as the
 	// Exchange refuses it, or a client pre-checks against a schema nobody enforces.
-	it("measures the schema over the served bytes, not a re-encoding", async () => {
+	test("measures the schema over the served bytes, not a re-encoding", async ({ origin }) => {
 		const padded = `{"type":"object",${" ".repeat(20_000)}"title":"x"}`;
 		const body =
 			`{"ver":"${WellKnownManifestVersion}","role":"ROLE_EXCHANGE",` +
 			`"account_registration":{"data_schema":${padded}}}`;
-		const { r } = reader(body);
-		const got = await r.resolveRegistrationRequirements(EXCHANGE_HOST);
+		const { r } = reader(origin, body);
+		const got = await r.resolveRegistrationRequirements(origin.host);
 		expect(got.verdict).toBe("too_large");
 	});
 
-	it("refuses before dialling", async () => {
-		const bad = reader(manifest());
-		await expect(bad.r.resolveRegistrationRequirements(EXCHANGE_WITH_PATH)).rejects.toThrow();
+	test("refuses before dialling", async ({ origin }) => {
+		const bad = reader(origin, manifest(origin));
+		await expect(bad.r.resolveRegistrationRequirements(`${origin.host}/path`)).rejects.toThrow();
 		expect(bad.hits()).toBe(0);
 
-		const blocked = reader(manifest(), () => false);
-		await expect(blocked.r.resolveRegistrationRequirements(EXCHANGE_HOST)).rejects.toBeInstanceOf(ExchangeNotPermitted);
+		const blocked = reader(origin, manifest(origin), () => false);
+		await expect(blocked.r.resolveRegistrationRequirements(origin.host)).rejects.toBeInstanceOf(ExchangeNotPermitted);
 		expect(blocked.hits()).toBe(0);
 	});
+});
 
-	it("refuses a manifest that is not an Exchange", async () => {
+describe("the registration-requirements reader", () => {
+	test("refuses a manifest that is not an Exchange", async ({ origin }) => {
 		for (const body of [
-			manifest({}, "ROLE_BROKER"),
-			manifest({}, "ROLE_AGENT"),
-			manifest({}, "ROLE_PUBLISHER"),
+			manifest(origin, {}, "ROLE_BROKER"),
+			manifest(origin, {}, "ROLE_AGENT"),
+			manifest(origin, {}, "ROLE_PUBLISHER"),
 			// No role at all, on a well-versioned document: the version gate passes, so
 			// what refuses it is the role check. The contract makes the field required,
 			// so reading silence as assent would leave the check advisory.
-			`{"ver":"${WellKnownManifestVersion}","endpoint":"${EXCHANGE_URL}"}`,
+			`{"ver":"${WellKnownManifestVersion}","endpoint":"${origin.url}"}`,
 		]) {
-			const { r } = reader(body);
-			await expect(r.resolveRegistrationRequirements(EXCHANGE_HOST)).rejects.toBeInstanceOf(ManifestNotExchange);
+			const { r } = reader(origin, body);
+			await expect(r.resolveRegistrationRequirements(origin.host)).rejects.toBeInstanceOf(ManifestNotExchange);
 		}
 	});
 
-	it("accepts the role as a proto-JSON number", async () => {
-		const { r } = reader(manifest({}, 2));
-		await expect(r.resolveRegistrationRequirements(EXCHANGE_HOST)).resolves.toBeDefined();
+	test("accepts the role as a proto-JSON number", async ({ origin }) => {
+		const { r } = reader(origin, manifest(origin, {}, 2));
+		await expect(r.resolveRegistrationRequirements(origin.host)).resolves.toBeDefined();
 	});
 
 	// A document whose version this reader cannot classify is refused before any other
@@ -122,15 +123,15 @@ describe("the registration-requirements reader", () => {
 	// bytes were a final refusal in one language and a retry-forever in the other two.
 	describe("a document version it cannot classify", () => {
 		for (const [name, body] of [
-			["absent", `{"role":"ROLE_EXCHANGE","endpoint":"${EXCHANGE_URL}"}`],
-			["unrecognised major", `{"ver":"2.0","role":"ROLE_EXCHANGE"}`],
-			["not MAJOR.MINOR", `{"ver":"v1","role":"ROLE_EXCHANGE"}`],
-			["not a string", `{"ver":1,"role":"ROLE_EXCHANGE"}`],
-			["a bare null document", `null`],
+			["absent", (origin: Origin) => `{"role":"ROLE_EXCHANGE","endpoint":"${origin.url}"}`],
+			["unrecognised major", () => `{"ver":"2.0","role":"ROLE_EXCHANGE"}`],
+			["not MAJOR.MINOR", () => `{"ver":"v1","role":"ROLE_EXCHANGE"}`],
+			["not a string", () => `{"ver":1,"role":"ROLE_EXCHANGE"}`],
+			["a bare null document", () => `null`],
 		] as const) {
-			it(`is refused: ${name}`, async () => {
-				const { r } = reader(body);
-				const err = await rejection(r.resolveRegistrationRequirements(EXCHANGE_HOST), ManifestUnusable);
+			test(`is refused: ${name}`, async ({ origin }) => {
+				const { r } = reader(origin, body(origin));
+				const err = await rejection(r.resolveRegistrationRequirements(origin.host), ManifestUnusable);
 				// The seams' vocabularies are disjoint, and this is where that is kept true: a
 				// caller classifying against the ENDPOINT contract must not reach a registration
 				// verdict through its class.

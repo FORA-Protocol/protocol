@@ -4,8 +4,7 @@ A new version of a tool, or a new config, can word its findings differently, giv
 them new rule names or point at another line, and measure sizes differently, while
 the code stays the same. The --base-ref commands re-key the baseline when a tool
 file the gate's scripts declared at the merge base (--tool-file), or the reader
-of the gate's format in formats.py, golangci_formats.py or api_formats.py, changed
-since, and the change edits nothing
+of the gate's format in its reader module, changed since, and the change edits nothing
 else but baselines: no other file, and nothing of a file named in part beyond the
 part. Nothing else unlocks it, and a file may not gain findings. The lockfile
 parts are tested in test_ratchet_lock_tools.py.
@@ -15,16 +14,17 @@ Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 
 from __future__ import annotations
 
+import json
 import unittest
 from typing import TYPE_CHECKING
 
-from formats import row
 from ratchet_harness import (
     A_GO,
     BASELINE,
     CHANGED,
     FORMATS,
     GATE_SCRIPT,
+    MODEL,
     NAMES_TOOL,
     NEW,
     NOT_REKEYED,
@@ -35,6 +35,7 @@ from ratchet_harness import (
     entry,
     names_tools,
 )
+from scan_formats import row
 
 if TYPE_CHECKING:
     import subprocess
@@ -46,8 +47,8 @@ LOCK = (
     '[[package]]\nname = "app"\nversion = "{app}"\n'
     + '[[package]]\nname = "lint"\nversion = "{lint}"\n'
 )
-# An edit to another format's reader in formats.py, which leaves its behavior alone.
-OTHER_READER = ('if f["severity"] != "error":', 'if f["severity"] not in ("error",):')
+# An edit to another format's reader in the same module, which leaves its behavior alone.
+OTHER_READER = ("CLONE_DIGEST_CHARS = 16", "CLONE_DIGEST_CHARS = 8 + 8")
 
 
 class ToolChangeTest(ToolChangeCase):
@@ -124,7 +125,7 @@ class ToolChangeTest(ToolChangeCase):
 
 
 class ReaderChangeTest(ToolChangeCase):
-    """The reader of the gate's format in formats.py is a tool file of every gate."""
+    """The reader of the gate's format in its reader module is a tool file of every gate."""
 
     def test_an_edit_to_the_formats_reader_rekeys_the_baseline(self) -> None:
         self.edit_formats("LINE_FIELDS = 5\n", "LINE_FIELDS = 4 + 1\n")
@@ -134,12 +135,14 @@ class ReaderChangeTest(ToolChangeCase):
 
     def test_an_edit_to_measure_rekeys_the_baseline(self) -> None:
         # measure reads the messages of every format, so it is part of each format's reader.
-        self.edit_formats('LINE_REF.sub("line N", message)', 'LINE_REF.sub("line " + "N", message)')
+        self.edit_formats(
+            'LINE_REF.sub("line N", message)', 'LINE_REF.sub("line " + "N", message)', MODEL
+        )
         proc = self.base("record", self.reworded())
         self.assert_passes(proc)
         self.assertIn(f"({FORMATS}#lines)", proc.stderr)
 
-    def test_a_comment_in_formats_py_is_not_a_change_to_the_reader(self) -> None:
+    def test_a_comment_in_the_reader_module_is_not_a_change_to_the_reader(self) -> None:
         self.edit_formats("LINE_FIELDS = 5\n", "LINE_FIELDS = 5  # the fields of a row\n")
         self.assert_fails(self.base("record", self.reworded()), NEW, "[new-rule]")
 
@@ -147,11 +150,13 @@ class ReaderChangeTest(ToolChangeCase):
         self.edit_formats(*OTHER_READER)
         self.assert_fails(self.base("record", self.reworded()), NEW, "[new-rule]")
 
-    def with_reader_edit(self, old: str, new: str) -> subprocess.CompletedProcess[str]:
-        """Edit the reader of the gate's format and `old` to `new` elsewhere in formats.py,
-        then run `record --base-ref` on the reworded findings."""
+    def with_reader_edit(
+        self, old: str, new: str, path: str = FORMATS
+    ) -> subprocess.CompletedProcess[str]:
+        """Edit the reader of the gate's format and `old` to `new` elsewhere, in the module
+        `path`, then run `record --base-ref` on the reworded findings."""
         self.edit_formats("LINE_FIELDS = 5\n", "LINE_FIELDS = 4 + 1\n")
-        self.edit_formats(old, new)
+        self.edit_formats(old, new, path)
         return self.base("record", self.reworded())
 
     def test_an_edit_to_the_reader_and_to_another_reader_rekeys_nothing(self) -> None:
@@ -159,8 +164,8 @@ class ReaderChangeTest(ToolChangeCase):
         self.assert_fails(proc, NEW, NOT_REKEYED, f"edits {FORMATS} beyond the tool's part")
 
     def test_an_edit_to_the_reader_and_to_another_formats_entry_rekeys_nothing(self) -> None:
-        ruff = "found=frozenset({1}), sizes=(OVER_LIMIT,)),"
-        proc = self.with_reader_edit(ruff, ruff.replace("(OVER_LIMIT,)", "tuple([OVER_LIMIT])"))
+        jscpd = "ran=frozenset({0}), found=frozenset({1})),"
+        proc = self.with_reader_edit(jscpd, jscpd.replace("({1})", "([1])"))
         self.assert_fails(proc, NEW, NOT_REKEYED, f"edits {FORMATS} beyond the tool's part")
 
     def test_an_edit_to_the_reader_and_to_code_no_reader_runs_rekeys_nothing(self) -> None:
@@ -168,14 +173,14 @@ class ReaderChangeTest(ToolChangeCase):
         # what an edit to it breaks there.
         finding = '    message: str\n    source: str = ""\n'
         proc = self.with_reader_edit(
-            finding, f"{finding}\n    def unused(self) -> None:\n        pass\n"
+            finding, f"{finding}\n    def unused(self) -> None:\n        pass\n", MODEL
         )
         self.assert_fails(proc, NEW, NOT_REKEYED, f"edits {FORMATS} beyond the tool's part")
 
     def test_an_edit_to_the_reader_and_a_comment_elsewhere_rekeys_the_baseline(self) -> None:
         # A comment changes no finding in another file.
         old = "# `(N > M)`: the measured value"
-        self.assert_passes(self.with_reader_edit(old, "# `(N > M)`: the size measured"))
+        self.assert_passes(self.with_reader_edit(old, "# `(N > M)`: the size measured", MODEL))
 
     def test_a_reader_that_needs_a_new_import_changes_only_itself(self) -> None:
         self.edit_formats("import re\n", "import re\nimport string\n")
@@ -193,7 +198,7 @@ GOAPI_EDIT = ("f\"{row['path']}: {row['message']}\"", "f\"{row['path']} - {row['
 
 
 class ApiReaderChangeTest(RepoTestCase):
-    """An API gate's reader in api_formats.py is a tool file of the gate, as formats.py's are."""
+    """An API gate's reader in api_formats.py is a tool file of the gate, as the others are."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -226,6 +231,50 @@ class ApiReaderChangeTest(RepoTestCase):
         self.edit(*GOAPI_EDIT)
         proc = self.record_base()
         self.assert_fails(proc, NEW, NOT_REKEYED, f"edits {API_FORMATS} beyond the tool's part")
+
+
+PYTHON_FORMATS = "scripts/gates/python_formats.py"
+# One finding of mypy's, about a file of the tree, and the edits to mypy's reader and to
+# ty's reader in python_formats.py that each change the rule a finding holds.
+MYPY_ROW = json.dumps(
+    {"file": "pkg/mod.py", "line": 1, "message": "bad", "code": "misc", "severity": "error"}
+)
+MYPY_EDIT = ('relpath(f["file"]), f["code"],', 'relpath(f["file"]), f["code"].upper(),')
+TY_EDIT = (
+    'Reported(relpath(where["path"]), rule,',
+    'Reported(relpath(where["path"]), rule.upper(),',
+)
+
+
+class PythonReaderChangeTest(RepoTestCase):
+    """The type checkers' readers in python_formats.py are tool files of their gates."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.repo.introduce_gate()
+        self.repo.write("pkg/mod.py", "def kept() -> None: ...\n")
+        self.record("mypy", MYPY_ROW + "\n")
+        self.repo.branch_off_main("introduce the gate")
+
+    def edit(self, old: str, new: str) -> None:
+        self.repo.replace(PYTHON_FORMATS, old, new)
+
+    def record_base(self) -> subprocess.CompletedProcess[str]:
+        argv = ("--base-ref", "main", "--gate", GATE_SCRIPT)
+        return self.repo.run_output("record", "mypy", MYPY_ROW + "\n", *argv)
+
+    def test_an_edit_to_the_mypy_reader_rekeys_the_baseline(self) -> None:
+        self.edit(*MYPY_EDIT)
+        proc = self.record_base()
+        self.assert_passes(proc)
+        self.assertIn(f"({PYTHON_FORMATS}#mypy)", proc.stderr)
+        self.assertEqual(self.repo.entries()[0]["rule"], "MISC")
+
+    def test_an_edit_to_the_ty_reader_rekeys_nothing_for_mypy(self) -> None:
+        self.edit(*MYPY_EDIT)
+        self.edit(*TY_EDIT)
+        proc = self.record_base()
+        self.assert_fails(proc, NEW, NOT_REKEYED, f"edits {PYTHON_FORMATS} beyond the tool's part")
 
 
 GOLANGCI_FORMATS = "scripts/gates/golangci_formats.py"

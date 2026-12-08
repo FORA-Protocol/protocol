@@ -10,68 +10,13 @@ package resolvers_test
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
-
-// gatedJwksOrigin serves a single JWKS document and counts every fetch, with an
-// optional gate that holds each response in-flight until released (and an arrived
-// signal per blocked arrival) so a concurrent burst's single-flight coalescing is
-// observable — the JWKS analogue of the WBA countingOrigin (kept distinct so the
-// two live in the same test package without colliding).
-type gatedJwksOrigin struct {
-	*httptest.Server
-	doc     atomic.Pointer[[]byte]
-	hits    atomic.Int32
-	gate    chan struct{} // if non-nil, each response blocks until closed
-	arrived chan struct{} // if non-nil, receives one value per arrival
-}
-
-func newGatedJwksOrigin() *gatedJwksOrigin {
-	o := &gatedJwksOrigin{}
-	o.Server = httptest.NewServer(http.HandlerFunc(o.serve))
-	return o
-}
-
-func (o *gatedJwksOrigin) serve(w http.ResponseWriter, _ *http.Request) {
-	o.hits.Add(1)
-	if o.arrived != nil {
-		o.arrived <- struct{}{}
-	}
-	if o.gate != nil {
-		<-o.gate
-	}
-	p := o.doc.Load()
-	if p == nil {
-		w.WriteHeader(http.StatusNotFound)
-		return
-	}
-	w.Header().Set("Content-Type", "application/jwk-set+json")
-	_, _ = w.Write(*p)
-}
-
-func (o *gatedJwksOrigin) setKey(kid string, pub ed25519.PublicKey) {
-	doc := struct {
-		Keys []map[string]string `json:"keys"`
-	}{Keys: []map[string]string{{
-		"kid": kid,
-		"kty": "OKP",
-		"crv": "Ed25519",
-		"x":   base64.RawURLEncoding.EncodeToString(pub),
-	}}}
-	b, _ := json.Marshal(doc)
-	o.doc.Store(&b)
-}
-
-func (o *gatedJwksOrigin) count() int32 { return o.hits.Load() }
 
 // TestWellKnownKeyResolver_ConcurrentRefreshSingleflight pins the single-flight
 // bound: a concurrent burst of resolves whose JWKS cache is cold coalesces to
@@ -80,21 +25,16 @@ func (o *gatedJwksOrigin) count() int32 { return o.hits.Load() }
 // burst produces a single GET.
 func TestWellKnownKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 	t.Parallel()
-	pub, _, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate key: %v", err)
-	}
+	pub := harness.Key(t, "wellknown-singleflight").Public
 
-	origin := newGatedJwksOrigin()
-	defer origin.Close()
-	origin.setKey("ex.v1", pub)
+	origin := newJWKSOrigin(t, map[string]ed25519.PublicKey{"ex.v1": pub})
 	origin.gate = make(chan struct{})
 	origin.arrived = make(chan struct{}, 1)
 
 	r := resolvers.NewWellKnownKeyResolver(origin.URL, resolvers.WellKnownOptions{
-		HTTP: origin.Client(),
-		TTL:  time.Hour,
-		Now:  func() time.Time { return wbaAnchor },
+		RootCAs: origin.Trust,
+		TTL:     time.Hour,
+		Now:     func() time.Time { return wbaAnchor },
 	})
 
 	const burst = 12

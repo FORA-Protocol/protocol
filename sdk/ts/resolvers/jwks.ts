@@ -10,8 +10,7 @@
 // skipped, survivors are keyed by kid, and one bad key never fails the whole set.
 
 import { decodeBase64UrlStrict } from "../src/base64url.ts";
-
-const ED25519_PUBLIC_KEY_BYTES = 32;
+import { ED25519_PUBLIC_KEY_BYTES } from "../src/ed25519-key.ts";
 
 /** Extract the Ed25519 public keys (keyed by kid) from a parsed JWKS doc. */
 export function ed25519KeysFromJwks(doc: unknown): Map<string, Uint8Array> {

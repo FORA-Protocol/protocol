@@ -3,7 +3,7 @@ package resolvers_test
 // The cases of the active-Ed25519-key corpus, by edge: document order, the base64
 // forms of x, the JWK alg the selector does not read, the timestamp forms of the
 // bounds, the scan bound, and revocation. Each case names the index the oracle
-// must select; buildScreenedVector refuses a case where the oracle disagrees.
+// must select; buildVector refuses a case where the oracle disagrees.
 
 import (
 	"encoding/base64"
@@ -11,98 +11,116 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 func buildBasicVectors(t *testing.T) []activeKeyVector {
 	t.Helper()
 	return []activeKeyVector{
-		buildVector(t, "selects-first-active", "two active keys: the first in document order wins", nil,
-			[]kb{activeKB("a1"), activeKB("a2")}, 0),
-		buildVector(t, "skips-retired-then-active", "a retired key ahead of the active one is skipped", nil,
-			[]kb{expiredKB("dead"), activeKB("live")}, 1),
-		buildVector(t, "skips-future-then-active", "a not-yet-valid key ahead of the active one is skipped", nil,
-			[]kb{futureKB("early"), activeKB("live")}, 1),
-		buildVector(t, "empty-directory-none", "an empty directory selects nothing", nil,
-			[]kb{}, -1),
-		buildVector(t, "all-inactive-none", "a directory of only retired/future keys selects nothing", nil,
-			[]kb{expiredKB("x"), futureKB("y")}, -1),
+		buildVector(t, activeKeyCase{
+			label: "selects-first-active",
+			note:  "two active keys: the first in document order wins",
+			keys:  []kb{activeKB("a1"), activeKB("a2")},
+			want:  0,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "skips-retired-then-active",
+			note:  "a retired key ahead of the active one is skipped",
+			keys:  []kb{expiredKB("dead"), activeKB("live")},
+			want:  1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "skips-future-then-active",
+			note:  "a not-yet-valid key ahead of the active one is skipped",
+			keys:  []kb{futureKB("early"), activeKB("live")},
+			want:  1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "empty-directory-none",
+			note:  "an empty directory selects nothing",
+			keys:  []kb{},
+			want:  -1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "all-inactive-none",
+			note:  "a directory of only retired/future keys selects nothing",
+			keys:  []kb{expiredKB("x"), futureKB("y")},
+			want:  -1,
+		}),
 	}
 }
 
 func buildBase64Vectors(t *testing.T) []activeKeyVector {
 	t.Helper()
 	return []activeKeyVector{
-		buildVector(t, "valid-unpadded-x-selected", "a valid unpadded-urlsafe x decodes and is selected", nil,
-			[]kb{activeKB("valid")}, 0),
-		buildVector(
-			t,
-			"standard-alphabet-x-then-valid",
-			"an active key with a STANDARD-alphabet x (+//) is skipped; the next valid key wins",
-			nil,
-			[]kb{stdAlphaKB(), activeKB("valid")},
-			1,
-		),
-		buildVector(
-			t,
-			"standard-alphabet-x-only-none",
-			"the only key has a STANDARD-alphabet x; Go rejects it → none (py/ts once selected it)",
-			nil,
-			[]kb{stdAlphaKB()},
-			-1,
-		),
-		buildVector(
-			t,
-			"padded-x-then-valid",
-			"an active key with a '='-PADDED urlsafe x is skipped; the next valid key wins",
-			nil,
-			[]kb{paddedKB(), activeKB("valid")},
-			1,
-		),
-		buildVector(
-			t,
-			"padded-x-only-none",
-			"the only key has a '='-PADDED x; Go rejects it → none (py/ts once selected it)",
-			nil,
-			[]kb{paddedKB()},
-			-1,
-		),
-		buildVector(t, "non-okp-then-valid", "a window-active non-OKP key is skipped; the next valid key wins", nil,
-			[]kb{mutateActive("rsa", func(j *activeKeyJWK) { j.Kty = "RSA" }), activeKB("valid")}, 1),
-		buildVector(
-			t,
-			"wrong-crv-then-valid",
-			"a window-active non-Ed25519 key is skipped; the next valid key wins",
-			nil,
-			[]kb{mutateActive("p256", func(j *activeKeyJWK) { j.Crv = "P-256" }), activeKB("valid")},
-			1,
-		),
-		buildVector(
-			t,
-			"wrong-length-x-then-valid",
-			"a window-active key whose x decodes to 31 bytes is skipped",
-			nil,
-			[]kb{
+		buildVector(t, activeKeyCase{
+			label: "valid-unpadded-x-selected",
+			note:  "a valid unpadded-urlsafe x decodes and is selected",
+			keys:  []kb{activeKB("valid")},
+			want:  0,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "standard-alphabet-x-then-valid",
+			note:  "an active key with a STANDARD-alphabet x (+//) is skipped; the next valid key wins",
+			keys:  []kb{stdAlphaKB(), activeKB("valid")},
+			want:  1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "standard-alphabet-x-only-none",
+			note:  "the only key has a STANDARD-alphabet x; Go rejects it → none (py/ts once selected it)",
+			keys:  []kb{stdAlphaKB()},
+			want:  -1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "padded-x-then-valid",
+			note:  "an active key with a '='-PADDED urlsafe x is skipped; the next valid key wins",
+			keys:  []kb{paddedKB(), activeKB("valid")},
+			want:  1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "padded-x-only-none",
+			note:  "the only key has a '='-PADDED x; Go rejects it → none (py/ts once selected it)",
+			keys:  []kb{paddedKB()},
+			want:  -1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "non-okp-then-valid",
+			note:  "a window-active non-OKP key is skipped; the next valid key wins",
+			keys:  []kb{mutateActive("rsa", func(j *activeKeyJWK) { j.Kty = "RSA" }), activeKB("valid")},
+			want:  1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "wrong-crv-then-valid",
+			note:  "a window-active non-Ed25519 key is skipped; the next valid key wins",
+			keys:  []kb{mutateActive("p256", func(j *activeKeyJWK) { j.Crv = "P-256" }), activeKB("valid")},
+			want:  1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "wrong-length-x-then-valid",
+			note:  "a window-active key whose x decodes to 31 bytes is skipped",
+			keys: []kb{
 				mutateActive(
 					"short",
 					func(j *activeKeyJWK) { j.X = base64.RawURLEncoding.EncodeToString(make([]byte, 31)) },
 				),
 				activeKB("valid"),
 			},
-			1,
-		),
-		buildVector(t, "undecodable-x-then-valid", "a window-active key whose x is not base64url is skipped", nil,
-			[]kb{mutateActive("junk", func(j *activeKeyJWK) { j.X = "!!!!" }), activeKB("valid")}, 1),
-		buildVector(
-			t,
-			"mixed-case-kty-crv-selected",
-			"a window-active key with mixed-case kty/crv (oKp / ed25519) is ACCEPTED and selected — "+
-				"case-insensitive kty/crv is a deliberate lenient SDK convention (RFC 7517/8037 specify "+
+			want: 1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "undecodable-x-then-valid",
+			note:  "a window-active key whose x is not base64url is skipped",
+			keys:  []kb{mutateActive("junk", func(j *activeKeyJWK) { j.X = "!!!!" }), activeKB("valid")},
+			want:  1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "mixed-case-kty-crv-selected",
+			note: "a window-active key with mixed-case kty/crv (oKp / ed25519) is ACCEPTED and selected — " +
+				"case-insensitive kty/crv is a deliberate lenient SDK convention (RFC 7517/8037 specify " +
 				"exact-case OKP / Ed25519); all three SDKs accept it identically",
-			nil,
-			[]kb{mutateActiveSelectable("mixedcase", func(j *activeKeyJWK) { j.Kty = "oKp"; j.Crv = "ed25519" })},
-			0,
-		),
+			keys: []kb{mutateActiveSelectable("mixedcase", func(j *activeKeyJWK) { j.Kty = "oKp"; j.Crv = "ed25519" })},
+			want: 0,
+		}),
 	}
 }
 
@@ -116,16 +134,24 @@ func buildJWKAlgVectors(t *testing.T) []activeKeyVector {
 		return mutateActiveSelectable(seed, func(j *activeKeyJWK) { j.Alg = alg })
 	}
 	out := []activeKeyVector{
-		buildVector(t, "jwk-alg-eddsa-selected", "a key whose JWK alg is the JOSE name EdDSA is selected", nil,
-			[]kb{withAlg("alg-eddsa", "EdDSA")}, 0),
-		buildVector(t, "jwk-alg-ed25519-selected",
-			"a key whose JWK alg is ed25519, the WG-00 wording, is selected: the selector does not read alg", nil,
-			[]kb{withAlg("alg-ed25519", "ed25519")}, 0),
-		buildVector(t, "jwk-alg-absent-selected", "a key with no JWK alg is selected", nil,
-			[]kb{withAlg("alg-absent", "")}, 0),
-	}
-	for i := range out {
-		out[i].Outcome = vectorio.Outcome("")
+		buildVector(t, activeKeyCase{
+			label: "jwk-alg-eddsa-selected",
+			note:  "a key whose JWK alg is the JOSE name EdDSA is selected",
+			keys:  []kb{withAlg("alg-eddsa", "EdDSA")},
+			want:  0,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "jwk-alg-ed25519-selected",
+			note:  "a key whose JWK alg is ed25519, the WG-00 wording, is selected: the selector does not read alg",
+			keys:  []kb{withAlg("alg-ed25519", "ed25519")},
+			want:  0,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "jwk-alg-absent-selected",
+			note:  "a key with no JWK alg is selected",
+			keys:  []kb{withAlg("alg-absent", "")},
+			want:  0,
+		}),
 	}
 	return out
 }
@@ -139,61 +165,57 @@ func buildTimestampVectors(t *testing.T) []activeKeyVector {
 		return withBounds(activeKB(seed), "2026-05-01", "2026-05-02", false)
 	}
 	empty := func(seed string) kb { return withBounds(activeKB(seed), "", "", false) }
-	nbEqNow := withBounds(activeKB("nbnow"), rfc(wbaAnchor), rfc(wbaAnchor.Add(time.Hour)), true)
-	naEqNow := withBounds(activeKB("nanow"), rfc(wbaAnchor.Add(-time.Hour)), rfc(wbaAnchor), false)
+	nbEqNow := withBounds(activeKB("nbnow"), harness.Instant(wbaAnchor), harness.Instant(wbaAnchor.Add(time.Hour)), true)
+	naEqNow := withBounds(activeKB("nanow"), harness.Instant(wbaAnchor.Add(-time.Hour)), harness.Instant(wbaAnchor), false)
 	return []activeKeyVector{
-		buildVector(
-			t,
-			"offset-less-bound-then-valid",
-			"an offset-less (naive) window is inactive; the next valid key wins",
-			nil,
-			[]kb{naive("naive"), activeKB("valid")},
-			1,
-		),
-		buildVector(t, "offset-less-bound-only-none", "the only key has offset-less bounds → none", nil,
-			[]kb{naive("naive")}, -1),
-		buildVector(
-			t,
-			"date-only-bound-then-valid",
-			"a date-only (no time) bound is unparseable → inactive; the next valid key wins",
-			nil,
-			[]kb{dateOnly("dateonly"), activeKB("valid")},
-			1,
-		),
-		buildVector(t, "date-only-bound-only-none", "the only key has date-only bounds → none", nil,
-			[]kb{dateOnly("dateonly")}, -1),
-		buildVector(
-			t,
-			"empty-bounds-then-valid",
-			"empty/missing window bounds are inactive; the next valid key wins",
-			nil,
-			[]kb{empty("empty"), activeKB("valid")},
-			1,
-		),
-		buildVector(
-			t,
-			"boundary-not-before-equals-now",
-			"not_before==now is INSIDE the half-open window → selected",
-			nil,
-			[]kb{nbEqNow},
-			0,
-		),
-		buildVector(
-			t,
-			"boundary-not-after-equals-now-none",
-			"not_after==now is OUTSIDE the half-open window → none",
-			nil,
-			[]kb{naEqNow},
-			-1,
-		),
-		buildVector(
-			t,
-			"boundary-not-after-equals-now-then-valid",
-			"a not_after==now key is inactive; the next valid key wins",
-			nil,
-			[]kb{naEqNow, activeKB("valid")},
-			1,
-		),
+		buildVector(t, activeKeyCase{
+			label: "offset-less-bound-then-valid",
+			note:  "an offset-less (naive) window is inactive; the next valid key wins",
+			keys:  []kb{naive("naive"), activeKB("valid")},
+			want:  1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "offset-less-bound-only-none",
+			note:  "the only key has offset-less bounds → none",
+			keys:  []kb{naive("naive")},
+			want:  -1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "date-only-bound-then-valid",
+			note:  "a date-only (no time) bound is unparseable → inactive; the next valid key wins",
+			keys:  []kb{dateOnly("dateonly"), activeKB("valid")},
+			want:  1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "date-only-bound-only-none",
+			note:  "the only key has date-only bounds → none",
+			keys:  []kb{dateOnly("dateonly")},
+			want:  -1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "empty-bounds-then-valid",
+			note:  "empty/missing window bounds are inactive; the next valid key wins",
+			keys:  []kb{empty("empty"), activeKB("valid")},
+			want:  1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "boundary-not-before-equals-now",
+			note:  "not_before==now is INSIDE the half-open window → selected",
+			keys:  []kb{nbEqNow},
+			want:  0,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "boundary-not-after-equals-now-none",
+			note:  "not_after==now is OUTSIDE the half-open window → none",
+			keys:  []kb{naEqNow},
+			want:  -1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "boundary-not-after-equals-now-then-valid",
+			note:  "a not_after==now key is inactive; the next valid key wins",
+			keys:  []kb{naEqNow, activeKB("valid")},
+			want:  1,
+		}),
 	}
 }
 
@@ -212,36 +234,36 @@ func buildScanVectors(t *testing.T) []activeKeyVector {
 	}
 	winnerAt10 := append(fillers(10), activeKB("target")) // 11 keys; the active key is at index 10
 	return []activeKeyVector{
-		buildVector(
-			t,
-			"winner-at-index-10-selected-unbounded",
-			"with the cap dropped, a valid key at index 10 (the 11th) is reachable by DEFAULT → selected; "+
+		buildVector(t, activeKeyCase{
+			label: "winner-at-index-10-selected-unbounded",
+			note: "with the cap dropped, a valid key at index 10 (the 11th) is reachable by DEFAULT → selected; " +
 				"the old cap-of-10 would have hidden it",
-			nil,
-			winnerAt10,
-			10,
-		),
-		buildVector(t, "winner-reached-with-explicit-bound",
-			"an explicit max_scan of 11 examines index 10 → selected", intp(11),
-			winnerAt10, 10),
-		buildVector(
-			t,
-			"explicit-bound-exhausted-none",
-			"an explicit max_scan of 10 is exhausted over the 10 expired fillers before the index-10 key → none; "+
+			keys: winnerAt10,
+			want: 10,
+		}),
+		buildVector(t, activeKeyCase{
+			label:   "winner-reached-with-explicit-bound",
+			note:    "an explicit max_scan of 11 examines index 10 → selected",
+			maxScan: intp(11),
+			keys:    winnerAt10,
+			want:    10,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "explicit-bound-exhausted-none",
+			note: "an explicit max_scan of 10 is exhausted over the 10 expired fillers before the index-10 key → none; " +
 				"the exhaustion is logged (a valid key beyond the cap is unreachable), asserted per-language",
-			intp(10),
-			winnerAt10,
-			-1,
-		),
-		buildVector(
-			t,
-			"negative-bound-scans-none",
-			"a negative max_scan clamps to zero (scan none) → none even though an active key is present "+
+			maxScan: intp(10),
+			keys:    winnerAt10,
+			want:    -1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "negative-bound-scans-none",
+			note: "a negative max_scan clamps to zero (scan none) → none even though an active key is present " +
 				"(parity: py max(0,n) / ts Math.max(0,n) / Go clamp-to-zero)",
-			intp(-1),
-			[]kb{activeKB("present-but-unscanned")},
-			-1,
-		),
+			maxScan: intp(-1),
+			keys:    []kb{activeKB("present-but-unscanned")},
+			want:    -1,
+		}),
 	}
 }
 
@@ -255,17 +277,20 @@ func buildRevocationVectors(t *testing.T) []activeKeyVector {
 	r2 := activeKB("rev-2")
 	solo := activeKB("rev-solo")
 	return []activeKeyVector{
-		buildScreenedVector(
-			t,
-			"revoked-active-key-skipped-then-next",
-			"a window-active key whose thumbprint is in the revoked set is skipped; the next active non-revoked key wins",
-			nil,
-			[]kb{r1, r2},
-			revokedThumbprints(t, r1),
-			1,
-		),
-		buildScreenedVector(t, "revoked-only-active-key-none",
-			"the only window-active key is revoked → none qualifies",
-			nil, []kb{solo}, revokedThumbprints(t, solo), -1),
+		buildVector(t, activeKeyCase{
+			label: "revoked-active-key-skipped-then-next",
+			note: "a window-active key whose thumbprint is in the revoked set is skipped; " +
+				"the next active non-revoked key wins",
+			keys:    []kb{r1, r2},
+			revoked: revokedThumbprints(t, r1),
+			want:    1,
+		}),
+		buildVector(t, activeKeyCase{
+			label:   "revoked-only-active-key-none",
+			note:    "the only window-active key is revoked → none qualifies",
+			keys:    []kb{solo},
+			revoked: revokedThumbprints(t, solo),
+			want:    -1,
+		}),
 	}
 }

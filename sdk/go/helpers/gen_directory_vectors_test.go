@@ -10,156 +10,207 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
-	"errors"
-	"net/http"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-type directoryResponseVector struct {
-	Name string `json:"name"`
-	// Section is set on a vector copied from the Web Bot Auth draft: the appendix
-	// section it comes from.
-	Section string `json:"section,omitempty"`
-	// Authority is the host[:port] the directory was fetched from, the value of
-	// "@authority";req.
-	Authority      string `json:"authority"`
-	Body           string `json:"body"`
-	ContentDigest  string `json:"content_digest,omitempty"`
-	SignatureInput string `json:"signature_input,omitempty"`
-	Signature      string `json:"signature,omitempty"`
-	// Keys are the Ed25519 keys the body lists, base64url without padding.
-	Keys []string `json:"keys"`
-	// SignerSeedsHex are the seeds of the keys that signed, in label order, so a
-	// sign-face port can reproduce the headers.
-	SignerSeedsHex []string `json:"signer_seeds_hex,omitempty"`
-	Created        int64    `json:"created,omitempty"`
-	Expires        int64    `json:"expires,omitempty"`
-	Now            int64    `json:"now"`
-	// ExpectedBase is set on a vector whose source states the signature base: the
-	// base every SDK must rebuild byte for byte from the first signature.
-	ExpectedBase string `json:"expected_base,omitempty"`
-	// ExpectedVerified are the RFC 7638 thumbprints of the listed keys whose
-	// response signature verifies, sorted. ExpectedError is "digest_mismatch" or
-	// "unsigned" for a response that cannot be checked at all, "" otherwise.
-	ExpectedVerified []string `json:"expected_verified"`
-	ExpectedError    string   `json:"expected_error"`
+// The window and the clock the directory vectors are signed and judged at.
+const (
+	directoryCreated = int64(1790812200)
+	directoryExpires = int64(1790815800)
+	directoryNow     = int64(1790812300)
+)
+
+// directoryFixture holds the two keys the directory vectors are signed with.
+type directoryFixture struct {
+	t             *testing.T
+	agent, second []byte // seeds
+}
+
+// listed is the "keys" member of a vector whose body lists the seeds' keys.
+func (f directoryFixture) listed(seeds ...[]byte) []string {
+	out := make([]string, 0, len(seeds))
+	for _, seed := range seeds {
+		out = append(out, seedPublicB64(seed))
+	}
+	return out
+}
+
+// twoKeyBody is a directory listing both keys.
+func (f directoryFixture) twoKeyBody() string {
+	return `{"keys":[{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + seedPublicB64(f.agent) +
+		`"},{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + seedPublicB64(f.second) + `"}]}`
+}
+
+// directorySigning is one directory response the real signer signs.
+type directorySigning struct {
+	name, authority, body string
+	seeds                 [][]byte
+	keys                  []string
+	created, expires      int64
+}
+
+func (f directoryFixture) signed(s directorySigning) directoryResponseVector {
+	t := f.t
+	t.Helper()
+	signers := make([]Signer, 0, len(s.seeds))
+	hexSeeds := make([]string, 0, len(s.seeds))
+	for _, seed := range s.seeds {
+		signer, err := NewEd25519SignerFromSeed(seedThumbprint(t, seed), seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signers = append(signers, signer)
+		hexSeeds = append(hexSeeds, hexOf(seed))
+	}
+	d, err := SignDirectoryResponse(
+		context.Background(),
+		s.authority,
+		[]byte(s.body),
+		signers,
+		DirectoryResponseWindow{Created: s.created, Expires: s.expires},
+	)
+	if err != nil {
+		t.Fatalf("%s: %v", s.name, err)
+	}
+	return directoryResponseVector{
+		Name: s.name, Authority: s.authority, Body: s.body,
+		ContentDigest: d.ContentDigest, SignatureInput: d.SignatureInput, Signature: d.Signature,
+		Keys: s.keys, SignerSeedsHex: hexSeeds, Created: s.created, Expires: s.expires, Now: directoryNow,
+	}
 }
 
 func buildDirectoryResponseVectors(t *testing.T) []directoryResponseVector {
 	t.Helper()
-	const (
-		created = int64(1790812200)
-		expires = int64(1790815800)
-		now     = int64(1790812300)
-		docHost = vectorio.DocAgentHost
-		docBody = vectorio.DocDirectoryBody
+	f := directoryFixture{t: t, agent: harness.SeedBytes(vectorio.RFC8037SeedHex), second: fixedSeed(0xA1)}
+	// The order here is the corpus order. The last vector is the draft's own signed
+	// directory response, which carries no alg.
+	out := slices.Concat(
+		f.signedResponses(),
+		f.alteredResponses(),
+		f.handSignedResponses(),
+		[]directoryResponseVector{appendixEDirectory()},
 	)
-	agent := vectorio.SeedBytes(vectorio.RFC8037SeedHex)
-	second := fixedSeed(0xA1)
-	twoKeyBody := `{"keys":[{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + seedPublicB64(agent) +
-		`"},{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + seedPublicB64(second) + `"}]}`
-
-	signed := func(name, authority, body string, seeds [][]byte, keys []string, c, e int64) directoryResponseVector {
-		signers := make([]Signer, 0, len(seeds))
-		hexSeeds := make([]string, 0, len(seeds))
-		for _, seed := range seeds {
-			s, err := NewEd25519SignerFromSeed(seedThumbprint(t, seed), seed)
-			if err != nil {
-				t.Fatal(err)
-			}
-			signers = append(signers, s)
-			hexSeeds = append(hexSeeds, hexOf(seed))
-		}
-		d, err := SignDirectoryResponse(context.Background(), authority, []byte(body), signers, c, e)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		return directoryResponseVector{
-			Name: name, Authority: authority, Body: body,
-			ContentDigest: d.ContentDigest, SignatureInput: d.SignatureInput, Signature: d.Signature,
-			Keys: keys, SignerSeedsHex: hexSeeds, Created: c, Expires: e, Now: now,
-		}
-	}
-	one := []string{seedPublicB64(agent)}
-	both := []string{seedPublicB64(agent), seedPublicB64(second)}
-	out := []directoryResponseVector{
-		// The authentication page's Key Directory example, byte for byte.
-		signed("doc_directory_example", docHost, docBody, [][]byte{agent}, one, created, expires),
-		signed(
-			"two_keys_both_signed",
-			"agent.example:8443",
-			twoKeyBody,
-			[][]byte{agent, second},
-			both,
-			created,
-			expires,
-		),
-		signed("two_keys_one_signed", "agent.example:8443", twoKeyBody, [][]byte{agent}, both, created, expires),
-		signed("expired", docHost, docBody, [][]byte{agent}, one, created-20000, created-10000),
-		signed("created_in_the_future", docHost, docBody, [][]byte{agent}, one, created+10000, expires+10000),
-		signed("key_not_listed", docHost, docBody, [][]byte{second}, one, created, expires),
-	}
-	wrongHost := signed("signed_for_another_authority", "evil.example", docBody, [][]byte{agent}, one, created, expires)
-	wrongHost.Authority = docHost
-	changed := signed("body_changed", docHost, docBody, [][]byte{agent}, one, created, expires)
-	changed.Body = docBody + " "
-	unsigned := directoryResponseVector{
-		Name: "unsigned", Authority: docHost, Body: docBody,
-		ContentDigest: ContentDigest([]byte(docBody)), Keys: one, Now: now,
-	}
-	// Tag and covered set are checked per signature: signed by hand with another
-	// tag, and with a covered set lacking "@authority";req.
-	wrongTag := signedDirectoryByHand(
-		t,
-		"wrong_tag",
-		docHost,
-		docBody,
-		agent,
-		directoryResponseCovered,
-		"web-bot-auth",
-		one,
-		created,
-		expires,
-		now,
-		algShipped,
-	)
-	noAuthority := signedDirectoryByHand(t, "no_authority_covered", docHost, docBody, agent,
-		[]CoveredComponent{{Name: "content-digest"}}, DirectoryResponseTag, one, created, expires, now, algShipped)
-	out = append(out, wrongHost, changed, unsigned, wrongTag, noAuthority)
-	// A response signature with no alg verifies: the key, which is Ed25519, decides
-	// the algorithm. An alg that is present must name ed25519, so an empty one and
-	// another algorithm verify no key.
-	byAlg := func(name string, a sigAlg) directoryResponseVector {
-		return signedDirectoryByHand(t, name, docHost, docBody, agent, directoryResponseCovered,
-			DirectoryResponseTag, one, created, expires, now, a)
-	}
-	out = append(out, byAlg("no_alg", algOmitted), byAlg("empty_alg", algEmpty), byAlg("unsupported_alg", algOther))
-	// The draft's own signed directory response, which carries no alg.
-	out = append(out, appendixEDirectory())
-
 	for i := range out {
-		out[i].ExpectedVerified, out[i].ExpectedError = directoryOracle(t, out[i])
+		out[i].VerifiedKeys, out[i].Outcome = directoryOracle(t, out[i])
 	}
-	// The alg cases must not be absorbed by a regeneration: a missing alg verifies
-	// the one signing key, and a present alg that is not ed25519 verifies none.
-	for _, v := range out {
-		want := -1
-		switch v.Name {
-		case "no_alg", appendixEDirectoryName:
-			want = 1
-		case "empty_alg", "unsupported_alg":
-			want = 0
-		}
-		if want >= 0 && (len(v.ExpectedVerified) != want || v.ExpectedError != "") {
-			t.Fatalf("%s: verified %v (error %q), want %d key(s)", v.Name, v.ExpectedVerified, v.ExpectedError, want)
-		}
-	}
+	requireAlgVerdicts(t, out)
 	return out
+}
+
+// signedResponses are responses the real signer signs and nothing alters.
+func (f directoryFixture) signedResponses() []directoryResponseVector {
+	f.t.Helper()
+	return []directoryResponseVector{
+		// The authentication page's Key Directory example, byte for byte.
+		f.signed(directorySigning{
+			name: "doc_directory_example", authority: vectorio.DocAgentHost, body: vectorio.DocDirectoryBody,
+			seeds: [][]byte{f.agent}, keys: f.listed(f.agent), created: directoryCreated, expires: directoryExpires,
+		}),
+		f.signed(directorySigning{
+			name:      "two_keys_both_signed",
+			authority: "agent.example:8443",
+			body:      f.twoKeyBody(),
+			seeds: [][]byte{
+				f.agent,
+				f.second,
+			},
+			keys:    f.listed(f.agent, f.second),
+			created: directoryCreated,
+			expires: directoryExpires,
+		}),
+		f.signed(directorySigning{
+			name: "two_keys_one_signed", authority: "agent.example:8443", body: f.twoKeyBody(),
+			seeds: [][]byte{f.agent}, keys: f.listed(f.agent, f.second), created: directoryCreated, expires: directoryExpires,
+		}),
+		f.signed(directorySigning{
+			name:      "expired",
+			authority: vectorio.DocAgentHost,
+			body:      vectorio.DocDirectoryBody,
+			seeds: [][]byte{
+				f.agent,
+			},
+			keys:    f.listed(f.agent),
+			created: directoryCreated - 20000,
+			expires: directoryCreated - 10000,
+		}),
+		f.signed(directorySigning{
+			name:      "created_in_the_future",
+			authority: vectorio.DocAgentHost,
+			body:      vectorio.DocDirectoryBody,
+			seeds: [][]byte{
+				f.agent,
+			},
+			keys:    f.listed(f.agent),
+			created: directoryCreated + 10000,
+			expires: directoryExpires + 10000,
+		}),
+		f.signed(directorySigning{
+			name: "key_not_listed", authority: vectorio.DocAgentHost, body: vectorio.DocDirectoryBody,
+			seeds: [][]byte{f.second}, keys: f.listed(f.agent), created: directoryCreated, expires: directoryExpires,
+		}),
+	}
+}
+
+// alteredResponses are signed responses presented otherwise than they were signed, and
+// one with no signature.
+func (f directoryFixture) alteredResponses() []directoryResponseVector {
+	f.t.Helper()
+	wrongHost := f.signed(directorySigning{
+		name: "signed_for_another_authority", authority: "evil.example", body: vectorio.DocDirectoryBody,
+		seeds: [][]byte{f.agent}, keys: f.listed(f.agent), created: directoryCreated, expires: directoryExpires,
+	})
+	wrongHost.Authority = vectorio.DocAgentHost
+	changed := f.signed(directorySigning{
+		name: "body_changed", authority: vectorio.DocAgentHost, body: vectorio.DocDirectoryBody,
+		seeds: [][]byte{f.agent}, keys: f.listed(f.agent), created: directoryCreated, expires: directoryExpires,
+	})
+	changed.Body = vectorio.DocDirectoryBody + " "
+	unsigned := directoryResponseVector{
+		Name: "unsigned", Authority: vectorio.DocAgentHost, Body: vectorio.DocDirectoryBody,
+		ContentDigest: ContentDigest([]byte(vectorio.DocDirectoryBody)), Keys: f.listed(f.agent), Now: directoryNow,
+	}
+	return []directoryResponseVector{wrongHost, changed, unsigned}
+}
+
+// handSignedResponses are signed by hand: tag and covered set are checked per
+// signature. A response signature with no alg verifies: the key, which is Ed25519,
+// decides the algorithm. An alg that is present must name ed25519, so an empty one and
+// another algorithm verify no key.
+func (f directoryFixture) handSignedResponses() []directoryResponseVector {
+	f.t.Helper()
+	byHand := func(name string, covered []CoveredComponent, tag string, a sigAlg) directoryResponseVector {
+		return signedDirectoryByHand(f.t, f.agent, handDirectory{name: name, covered: covered, tag: tag, alg: a})
+	}
+	byAlg := func(name string, a sigAlg) directoryResponseVector {
+		return byHand(name, directoryResponseCovered, DirectoryResponseTag, a)
+	}
+	return []directoryResponseVector{
+		byHand("wrong_tag", directoryResponseCovered, "web-bot-auth", algShipped),
+		byHand("no_authority_covered", []CoveredComponent{{Name: "content-digest"}}, DirectoryResponseTag, algShipped),
+		byAlg("no_alg", algOmitted),
+		byAlg("empty_alg", algEmpty),
+		byAlg("unsupported_alg", algOther),
+	}
+}
+
+// requireAlgVerdicts keeps the alg cases from being absorbed by a regeneration: a
+// missing alg verifies the one signing key, and a present alg that is not ed25519
+// verifies none.
+func requireAlgVerdicts(t *testing.T, out []directoryResponseVector) {
+	t.Helper()
+	want := map[string]int{"no_alg": 1, appendixEDirectoryName: 1, "empty_alg": 0, "unsupported_alg": 0}
+	for _, v := range out {
+		keys, judged := want[v.Name]
+		if judged && (len(v.VerifiedKeys) != keys || v.Outcome != vectorio.Accepted) {
+			t.Fatalf("%s: verified %v (%s), want %d key(s)", v.Name, v.VerifiedKeys, v.Outcome, keys)
+		}
+	}
 }
 
 func hexOf(b []byte) string {
@@ -171,40 +222,34 @@ func hexOf(b []byte) string {
 	return string(out)
 }
 
-// signedDirectoryByHand signs a directory response with an arbitrary covered set,
-// tag and alg, as a nonconformant server, or one following the draft's minimum,
-// would.
-func signedDirectoryByHand(
-	t *testing.T, name, authority, body string, seed []byte, covered []CoveredComponent, tag string,
-	keys []string, created, expires, now int64, alg sigAlg,
-) directoryResponseVector {
+// handDirectory is what a hand-signed directory response differs in.
+type handDirectory struct {
+	name    string
+	covered []CoveredComponent
+	tag     string
+	alg     sigAlg
+}
+
+// signedDirectoryByHand signs the documented directory with seed over an arbitrary
+// covered set, tag and alg, as a nonconformant server, or one following the draft's
+// minimum, would.
+func signedDirectoryByHand(t *testing.T, seed []byte, h handDirectory) directoryResponseVector {
 	t.Helper()
-	priv, _ := vectorio.KeyFromSeed(seed)
+	const authority, body = vectorio.DocAgentHost, vectorio.DocDirectoryBody
+	priv, _ := harness.KeyFromSeedBytes(seed).Pair()
 	p := sigParams{
-		Label: "sig1", Covered: covered, KeyID: seedThumbprint(t, seed),
-		Created: created, Expires: expires, Tag: tag,
+		Label: "sig1", Covered: h.covered, KeyID: seedThumbprint(t, seed),
+		Created: directoryCreated, Expires: directoryExpires, Tag: h.tag,
 	}
-	p.RawInner = innerWithAlg(p, alg)
+	p.RawInner = innerWithAlg(p, h.alg)
 	digest := ContentDigest([]byte(body))
 	raw := ed25519.Sign(priv, []byte(directoryResponseBaseFor(authority, digest, p)))
 	return directoryResponseVector{
-		Name: name, Authority: authority, Body: body, ContentDigest: digest,
+		Name: h.name, Authority: authority, Body: body, ContentDigest: digest,
 		SignatureInput: "sig1=" + p.RawInner, Signature: "sig1=:" + base64.StdEncoding.EncodeToString(raw) + ":",
-		Keys: keys, SignerSeedsHex: []string{hexOf(seed)}, Created: created, Expires: expires, Now: now,
+		Keys: []string{seedPublicB64(seed)}, SignerSeedsHex: []string{hexOf(seed)},
+		Created: directoryCreated, Expires: directoryExpires, Now: directoryNow,
 	}
-}
-
-// header is the response headers the vector carries.
-func (v directoryResponseVector) header() http.Header {
-	h := http.Header{}
-	if v.ContentDigest != "" {
-		h.Set("Content-Digest", v.ContentDigest)
-	}
-	if v.SignatureInput != "" {
-		h.Set("Signature-Input", v.SignatureInput)
-		h.Set("Signature", v.Signature)
-	}
-	return h
 }
 
 // directoryOracle runs the REAL VerifyDirectoryResponse over the vector.
@@ -220,20 +265,15 @@ func directoryOracle(t *testing.T, v directoryResponseVector) ([]string, string)
 		keys = append(keys, ed25519.PublicKey(raw))
 	}
 	verified, err := VerifyDirectoryResponse(v.Authority, h, []byte(v.Body), keys, time.Unix(v.Now, 0))
-	switch {
-	case errors.Is(err, ErrDigestMismatch):
-		return []string{}, "digest_mismatch"
-	case errors.Is(err, ErrDirectoryResponseUnsigned):
-		return []string{}, "unsigned"
-	case err != nil:
-		t.Fatalf("%s: unexpected error class: %v", v.Name, err)
+	if err != nil {
+		return []string{}, corpusOutcome(t, "directory-response#"+v.Name, err)
 	}
 	out := make([]string, 0, len(verified))
 	for tp := range verified {
 		out = append(out, tp)
 	}
 	slices.Sort(out)
-	return out, ""
+	return out, vectorio.Accepted
 }
 
 // checkDirectoryBase holds directoryResponseBaseFor, the base the verifier builds,
@@ -260,8 +300,8 @@ func TestGenerateDirectoryResponseVectors(t *testing.T) {
 	for _, v := range vectors {
 		checkDirectoryBase(t, v)
 		got, gotErr := directoryOracle(t, v)
-		if gotErr != v.ExpectedError || !slices.Equal(got, v.ExpectedVerified) {
-			t.Fatalf("%s: oracle (%v, %q), recorded (%v, %q)", v.Name, got, gotErr, v.ExpectedVerified, v.ExpectedError)
+		if gotErr != v.Outcome || !slices.Equal(got, v.VerifiedKeys) {
+			t.Fatalf("%s: oracle (%v, %q), recorded (%v, %q)", v.Name, got, gotErr, v.VerifiedKeys, v.Outcome)
 		}
 	}
 	path := filepath.Join("testdata", "directory-response-vectors.json")

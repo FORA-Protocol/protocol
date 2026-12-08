@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -15,7 +14,8 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -64,11 +64,10 @@ func TestFailureTokens_AgreeAcrossTheTwoTiers(t *testing.T) {
 func TestReportUsage_TransientResolveFailureIsUnreachable(t *testing.T) {
 	// A closed port: the manifest fetch fails at the transport, which is exactly
 	// the shape of a DNS blip or a restarting Exchange.
-	dead := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	domain := dead.Listener.Addr().String()
+	dead := harness.NewPeer(t)
 	dead.Close()
 
-	cerr, _ := reportUsageError(context.Background(), t, domain)
+	cerr, _ := reportUsageError(context.Background(), t, dead)
 	if cerr.Kind != foraconnect.CallUnreachable {
 		t.Errorf("kind = %v, want CallUnreachable — a transport failure is retryable, "+
 			"and reporting it as a refusal tells a caller to give up", cerr.Kind)
@@ -79,12 +78,11 @@ func TestReportUsage_TransientResolveFailureIsUnreachable(t *testing.T) {
 // not a transport failure: it was reached, and it has nothing to offer. The
 // opposite branch of the same classification.
 func TestReportUsage_NoAdvertisedEndpointIsNotSent(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"ver":"` + helpers.WellKnownManifestVersion + `"}`)) // a manifest with no endpoint
-	}))
-	defer srv.Close()
+	srv := harness.NewPeer(t)
+	// A manifest with no endpoint.
+	srv.Route(helpers.WellKnownPath, harness.JSON(map[string]any{"ver": helpers.WellKnownManifestVersion}))
 
-	cerr, err := reportUsageError(context.Background(), t, srv.Listener.Addr().String())
+	cerr, err := reportUsageError(context.Background(), t, srv)
 	if cerr.Kind != foraconnect.CallNotSent {
 		t.Errorf("kind = %v, want CallNotSent — the Exchange answered and advertises nothing", cerr.Kind)
 	}
@@ -97,12 +95,10 @@ func TestReportUsage_NoAdvertisedEndpointIsNotSent(t *testing.T) {
 // accept is a VERDICT too: the manifest was fetched and parsed, and the reader
 // refuses to act on it. Nothing about a retry changes the version served.
 func TestReportUsage_UnacceptedManifestVersionIsNotSent(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"ver":"2.0","endpoint":"` + "http://" + "exchange.invalid" + `"}`))
-	}))
-	defer srv.Close()
+	srv := harness.NewPeer(t)
+	srv.Route(helpers.WellKnownPath, harness.JSON(map[string]any{"ver": "2.0", "endpoint": "https://exchange.invalid"}))
 
-	cerr, err := reportUsageError(context.Background(), t, srv.Listener.Addr().String())
+	cerr, err := reportUsageError(context.Background(), t, srv)
 	if cerr.Kind != foraconnect.CallNotSent {
 		t.Errorf("kind = %v, want CallNotSent — the manifest was read and its version refused", cerr.Kind)
 	}
@@ -115,13 +111,11 @@ func TestReportUsage_UnacceptedManifestVersionIsNotSent(t *testing.T) {
 // CallTooLarge rather than as a generic refusal, so a caller can tell "raise your
 // budget" from "the Exchange said no".
 func TestSendError_ResourceExhaustedIsTooLarge(t *testing.T) {
-	domain, _ := loopbackManifestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusTooManyRequests)
-		_, _ = w.Write([]byte(`{"code":"resource_exhausted","message":"too big"}`))
-	}))
+	ex := stack.NewExchange(t)
+	ex.Answer(harness.Bytes([]byte(`{"code":"resource_exhausted","message":"too big"}`)).
+		WithStatus(http.StatusTooManyRequests).WithHeader("Content-Type", "application/json"))
 
-	cerr, err := reportUsageError(context.Background(), t, domain)
+	cerr, err := reportUsageError(context.Background(), t, ex.Peer)
 	if cerr.Kind != foraconnect.CallTooLarge {
 		t.Errorf("kind = %v, want CallTooLarge for a resource-exhausted peer", cerr.Kind)
 	}
@@ -141,12 +135,11 @@ func TestSendError_ResourceExhaustedIsTooLarge(t *testing.T) {
 func TestSendError_CallerCancellationIsNotARefusal(t *testing.T) {
 	release, reached := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	domain, _ := loopbackManifestServer(t, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+	ex := stack.NewExchange(t, harness.Serving(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		once.Do(func() { close(reached) })
 		<-release
-	}))
-	// Registered AFTER the server's own cleanup so it runs BEFORE it: Close blocks
-	// on the in-flight handler, which is parked on release until this fires.
+	})))
+	// Released when the test ends, so the parked handler returns.
 	t.Cleanup(func() { close(release) })
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -155,7 +148,7 @@ func TestSendError_CallerCancellationIsNotARefusal(t *testing.T) {
 		cancel()
 	}()
 
-	cerr, _ := reportUsageError(ctx, t, domain)
+	cerr, _ := reportUsageError(ctx, t, ex.Peer)
 	if cerr.Kind != foraconnect.CallUnreachable {
 		t.Errorf("kind = %v, want CallUnreachable — the caller gave up; the peer did not refuse", cerr.Kind)
 	}
@@ -178,17 +171,10 @@ func TestCallError_CarriesThePeersSentence(t *testing.T) {
 			"fora.v1.ExchangeService", "the account is not active", nil)
 		refusal := foraserver.AttachDetail(connectrpc.NewError(
 			connectrpc.CodeFailedPrecondition, errors.New("envelope prose")), detail)
-		domain, _ := selfAdvertisingExchange(t, sig, &recordingAccount{refuse: refusal})
+		ex := selfAdvertisingExchange(t, sig, &recordingAccount{refuse: refusal})
 
-		client := foraconnect.NewClient(
-			"http://home.invalid",
-			append(
-				allowLoopback(t),
-				foraconnect.WithSigner(sig.signer),
-				foraconnect.WithSignatureAgent("https://agent.test"),
-			)...)
-		_, err := client.GetAccountStatus(context.Background(),
-			&forav1.GetAccountStatusRequest{Exchange: domain})
+		_, err := sig.agentClient(ex.Peer).GetAccountStatus(context.Background(),
+			&forav1.GetAccountStatusRequest{Exchange: ex.Host})
 
 		assertPeerMessage(t, err, "the account is not active")
 	})
@@ -200,22 +186,12 @@ func TestCallError_CarriesThePeersSentence(t *testing.T) {
 	// reachable through the cause, where it reads as what it is.
 	t.Run("no typed detail leaves it empty", func(t *testing.T) {
 		sig := newSigningFixture(t)
-		domain, _ := loopbackManifestServer(t, http.HandlerFunc(
-			func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusServiceUnavailable)
-				_, _ = w.Write([]byte(`{"code":"unavailable","message":"draining"}`))
-			}))
+		ex := stack.NewExchange(t)
+		ex.Answer(harness.Bytes([]byte(`{"code":"unavailable","message":"draining"}`)).
+			WithStatus(http.StatusServiceUnavailable).WithHeader("Content-Type", "application/json"))
 
-		client := foraconnect.NewClient(
-			"http://home.invalid",
-			append(
-				allowLoopback(t),
-				foraconnect.WithSigner(sig.signer),
-				foraconnect.WithSignatureAgent("https://agent.test"),
-			)...)
-		_, err := client.GetAccountStatus(context.Background(),
-			&forav1.GetAccountStatusRequest{Exchange: domain})
+		_, err := sig.agentClient(ex.Peer).GetAccountStatus(context.Background(),
+			&forav1.GetAccountStatusRequest{Exchange: ex.Host})
 
 		assertPeerMessage(t, err, "")
 		// The transport's own account is not lost, only kept out of the field that
@@ -231,13 +207,10 @@ func TestCallError_CarriesThePeersSentence(t *testing.T) {
 	// that separates "fill it from the detail" from "fill it where the peer's own
 	// answer was decoded", and the only one where the two differ.
 	t.Run("a detail this SDK synthesized leaves it empty", func(t *testing.T) {
-		edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"reason":"pop_expired"}`))
-		}))
-		defer edge.Close()
+		edge := harness.NewPeer(t, harness.Named("publisher"))
+		edge.Answer(harness.Bytes([]byte(`{"reason":"pop_expired"}`)).WithStatus(http.StatusForbidden))
 
-		_, err := signedContentClient(t).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
+		_, err := newSigningFixture(t).fetchClient(edge).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
 
 		// The typed reason still reaches the caller — this is not about losing it.
 		if _, ok := foraconnect.ErrorDetailFrom(err); !ok {
@@ -251,7 +224,7 @@ func TestCallError_CarriesThePeersSentence(t *testing.T) {
 	// field could hold. A detail is present because the schema failures are worth
 	// carrying; the sentence around them is ours.
 	t.Run("a detail the registration pre-check synthesized leaves it empty", func(t *testing.T) {
-		cerr, _ := refusedByTheSchema(t, legalEntitySchema, map[string]any{"trading_name": "Thistlecomb"})
+		cerr := refusedByTheSchema(t, legalEntitySchema, map[string]any{"trading_name": "Thistlecomb"})
 
 		if _, ok := foraconnect.ErrorDetailFrom(cerr); !ok {
 			t.Fatalf("no typed detail on a refused registration: %v", cerr)
@@ -271,16 +244,4 @@ func assertPeerMessage(t *testing.T, err error, want string) {
 	if strings.Contains(cerr.Reason, " ") {
 		t.Fatalf("reason %q is prose, not a machine token", cerr.Reason)
 	}
-}
-
-// signedContentClient is a client that signs its content fetches with a fresh signing
-// fixture as https://agent.test, under allowLoopback's posture.
-func signedContentClient(t *testing.T) *foraconnect.Client {
-	t.Helper()
-	sig := newSigningFixture(t)
-	return foraconnect.NewClient("http://home.invalid",
-		append(allowLoopback(t),
-			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-			foraconnect.WithAgentKey(sig.pub),
-		)...)
 }

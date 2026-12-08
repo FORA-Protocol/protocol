@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import inspect
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from wire.models import (
@@ -24,10 +24,13 @@ from wire.models import (
 
 from fora_sdk.wire import ProtocolVersion
 
-from .client import CLIENT_CLASSES, EXCHANGE_HOST, REQUESTER, Face, Recorder
+from .agent import the_agent
+from .answers import Answer
+from .exchange import EXCHANGE_HOST
+from .faces import CLIENT_CLASSES, Face
 
 if TYPE_CHECKING:
-    from fora_sdk.client import ClientConfig
+    from .peers import Peer
 
 
 def sample_push() -> dict[str, Any]:
@@ -50,6 +53,9 @@ def sample_push() -> dict[str, Any]:
     }
 
 
+#: The requester a client sends as.
+_REQUESTER = the_agent().requester
+
 _TAKES_AN_OFFER = "takes a VerifiedOffer and builds the TransactionRequest itself"
 #: The verbs, each as (client class, verb), that take a VerifiedOffer or a URL instead of
 #: a request message, and why.
@@ -57,6 +63,15 @@ NO_MESSAGE_VERBS = {
     ("Client", "execute"): _TAKES_AN_OFFER,
     ("BrokerClient", "execute"): _TAKES_AN_OFFER,
     ("Client", "fetch"): "takes a signed delivery URL",
+}
+
+
+#: The role of the ``client`` fixture that builds each client class a verb case names.
+CASE_ROLES = {
+    "Client": "account",
+    "BrokerClient": "broker",
+    "AdminClient": "admin",
+    "CatalogClient": "catalog",
 }
 
 
@@ -77,18 +92,26 @@ class VerbCase:
     message: dict[str, Any]
     reply: dict[str, Any] | None = None
 
-    def recorder(self) -> Recorder:
-        """A Recorder that answers this verb: ``reply``, or ``verb_answer()``."""
-        return Recorder(self.reply if self.reply is not None else verb_answer())
+    @property
+    def role(self) -> str:
+        """The ``client`` fixture's role for this verb's client class."""
+        return CASE_ROLES[self.face_class]
 
-    def send(
-        self, face: Face, config: ClientConfig, message: object, answer: Recorder | None = None
-    ) -> Recorder:
-        """``answer``, by default a fresh ``recorder()``, once this verb has sent ``message``
-        through it on ``face``'s ``face_class`` client built from ``config``."""
-        rec = answer if answer is not None else self.recorder()
-        face.run(getattr(face.build(self.face_class, config, rec), self.verb)(message))
-        return rec
+    def at(self, peer: Peer) -> VerbCase:
+        """This case addressed to ``peer``: a message that names an ``exchange`` names the
+        peer's host, the one the SDK routes a verb to."""
+        if "exchange" not in self.message:
+            return self
+        return replace(self, message={**self.message, "exchange": peer.host})
+
+    def answer(self) -> Answer:
+        """The answer a peer gives this verb: ``reply``, or ``verb_answer()``."""
+        return Answer.json(self.reply if self.reply is not None else verb_answer())
+
+    def send(self, face: Face, sdk: Any, message: object) -> None:
+        """Send ``message`` through this verb of ``sdk``, a client of ``face``'s
+        ``face_class``, and wait for it."""
+        face.run(getattr(sdk, self.verb)(message))
 
 
 def public_verbs(face: Face) -> set[tuple[str, str]]:
@@ -123,7 +146,7 @@ VERB_CASES = [
         ResourceQuery,
         {
             "exchange": EXCHANGE_HOST,
-            "requester": REQUESTER,
+            "requester": _REQUESTER,
             "uris": ["https://site.test/a"],
         },
     ),
@@ -133,7 +156,7 @@ VERB_CASES = [
         ResourceQuery,
         {
             "exchange": EXCHANGE_HOST,
-            "requester": REQUESTER,
+            "requester": _REQUESTER,
             "uris": ["https://site.test/a"],
             "ver": "9.9",
         },
@@ -142,7 +165,7 @@ VERB_CASES = [
         "resolve",
         "BrokerClient",
         DiscoveryRequest,
-        {"query": "jazz", "requester": REQUESTER, "uris": ["https://site.test/a"]},
+        {"query": "jazz", "requester": _REQUESTER, "uris": ["https://site.test/a"]},
     ),
     VerbCase(
         "report_usage",

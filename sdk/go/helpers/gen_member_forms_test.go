@@ -71,8 +71,6 @@ type memberForm struct {
 	suffix   string
 	signHops func(t *testing.T, req *http.Request, body []byte, hops []hopSpec) []multisigHop
 	member   func(origin string) string
-	// statesOutcome marks the form whose rows were added for WG-01.
-	statesOutcome bool
 }
 
 var (
@@ -81,7 +79,7 @@ var (
 	// keyDirectoryMembers writes each member as the well-known key directory URL,
 	// the form the Go signers send.
 	keyDirectoryMembers = memberForm{
-		suffix: "_key_directory_url", signHops: signHopsOn, member: keyDirectoryURL, statesOutcome: true,
+		suffix: "_key_directory_url", signHops: signHopsOn, member: keyDirectoryURL,
 	}
 )
 
@@ -100,7 +98,6 @@ func memberFormNegatives(t *testing.T, body []byte, agent, broker hopSpec, form 
 		req := msRequest(t, []string{authorization})
 		recs := form.signHops(t, req, body, hops)
 		v := mkMultisigVector(name+form.suffix, req, recs, body, 0)
-		v.statesOutcome = form.statesOutcome
 		return v
 	}
 	coveringBroker := broker
@@ -119,9 +116,10 @@ func memberFormNegatives(t *testing.T, body []byte, agent, broker hopSpec, form 
 	req := msRequest(t, []string{msAuth})
 	recs := form.signHops(t, req, body, []hopSpec{agent})
 	covered := append(plainComponents(requiredCoveredComponents...), signatureAgentComponent("sig1"))
-	recs = append(recs, signHopByHand(t, req, broker, "sig2", covered,
-		signatureAgentMember("sig2", form.member(broker.directory))))
+	recs = append(recs, signHopByHand(t, req, handHop{
+		signer: broker, label: "sig2", covered: covered,
+		memberHeader: signatureAgentMember("sig2", form.member(broker.directory)),
+	}))
 	wrong := mkMultisigVector("wrong_directory_member"+form.suffix, req, recs, body, 0)
-	wrong.statesOutcome = form.statesOutcome
 	return []multisigChainVector{tamperedIndep, tamperedCov, repointed, wrong, absent, dup}
 }

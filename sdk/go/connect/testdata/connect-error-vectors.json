@@ -1,5 +1,5 @@
 {
-  "note": "Connect JSON error envelopes captured from a real connect-go handler. details[].value is the base64 binary ErrorDetail and is the authoritative copy; details[].debug is a lowerCamelCase projection — connect-go builds it with its own protojson codec at default options, which no server codec replaces — read only when value is absent. Rows named *.value_only, value_wins_over_debug, undecodable_value_skipped, envelope_unknown_member and debug_projection_unknown_field are derived by editing a captured envelope. strict_malformed is how a client with strict decoding on reads the row: refused as malformed with the code kept and no detail, or read exactly as the lenient client reads it.",
+  "note": "Connect JSON error envelopes captured from a real connect-go handler. details[].value is the base64 binary ErrorDetail and is the authoritative copy; details[].debug is a lowerCamelCase projection — connect-go builds it with its own protojson codec at default options, which no server codec replaces — read only when value is absent. Rows named *.value_only, value_wins_over_debug, undecodable_value_skipped, envelope_unknown_member and debug_projection_unknown_field are derived by editing a captured envelope. malformed_when_strict is how a client with strict decoding on reads the row: refused as malformed with the code kept and no detail, or read exactly as the lenient client reads it.",
   "vectors": [
     {
       "name": "transaction_denial_insufficient_balance",
@@ -38,7 +38,8 @@
         }
       },
       "peer_message": "balance too low",
-      "strict_malformed": false
+      "outcome": "refused:permission_denied",
+      "malformed_when_strict": false
     },
     {
       "name": "retrieval_auth_failure_url_expired",
@@ -77,7 +78,8 @@
         }
       },
       "peer_message": "signed URL expired",
-      "strict_malformed": false
+      "outcome": "refused:unauthenticated",
+      "malformed_when_strict": false
     },
     {
       "name": "registration_failure_with_field_errors",
@@ -128,7 +130,8 @@
         }
       },
       "peer_message": "registration data rejected",
-      "strict_malformed": false
+      "outcome": "refused:invalid_argument",
+      "malformed_when_strict": false
     },
     {
       "name": "usage_report_rejection",
@@ -167,7 +170,8 @@
         }
       },
       "peer_message": "no such transaction",
-      "strict_malformed": false
+      "outcome": "refused:failed_precondition",
+      "malformed_when_strict": false
     },
     {
       "name": "dispute_failure",
@@ -206,7 +210,8 @@
         }
       },
       "peer_message": "dispute window closed",
-      "strict_malformed": false
+      "outcome": "refused:failed_precondition",
+      "malformed_when_strict": false
     },
     {
       "name": "catalog_rejection",
@@ -245,7 +250,8 @@
         }
       },
       "peer_message": "entry rejected",
-      "strict_malformed": false
+      "outcome": "refused:invalid_argument",
+      "malformed_when_strict": false
     },
     {
       "name": "domain_verification_failure",
@@ -284,7 +290,8 @@
         }
       },
       "peer_message": "challenge not found",
-      "strict_malformed": false
+      "outcome": "refused:failed_precondition",
+      "malformed_when_strict": false
     },
     {
       "name": "request_auth_failure_signature_stale",
@@ -321,7 +328,8 @@
         }
       },
       "peer_message": "helpers: signature expired",
-      "strict_malformed": false
+      "outcome": "refused:unauthenticated",
+      "malformed_when_strict": false
     },
     {
       "name": "registration_failure_field_errors_out_of_scope",
@@ -372,7 +380,8 @@
         }
       },
       "peer_message": "domain not verified",
-      "strict_malformed": true
+      "outcome": "refused:failed_precondition",
+      "malformed_when_strict": true
     },
     {
       "name": "generic_detail_no_reason",
@@ -405,7 +414,8 @@
         }
       },
       "peer_message": "internal error",
-      "strict_malformed": false
+      "outcome": "refused:internal",
+      "malformed_when_strict": false
     },
     {
       "name": "metadata_keys_are_caller_chosen",
@@ -452,7 +462,8 @@
         }
       },
       "peer_message": "slow down",
-      "strict_malformed": false
+      "outcome": "refused:resource_exhausted",
+      "malformed_when_strict": false
     },
     {
       "name": "no_detail_attached",
@@ -472,7 +483,8 @@
         "detail": null
       },
       "peer_message": "",
-      "strict_malformed": false
+      "outcome": "refused:unavailable",
+      "malformed_when_strict": false
     },
     {
       "name": "transaction_denial_insufficient_balance.value_only",
@@ -504,7 +516,8 @@
         }
       },
       "peer_message": "balance too low",
-      "strict_malformed": false
+      "outcome": "refused:permission_denied",
+      "malformed_when_strict": false
     },
     {
       "name": "retrieval_auth_failure_url_expired.value_only",
@@ -536,7 +549,8 @@
         }
       },
       "peer_message": "signed URL expired",
-      "strict_malformed": false
+      "outcome": "refused:unauthenticated",
+      "malformed_when_strict": false
     },
     {
       "name": "registration_failure_with_field_errors.value_only",
@@ -574,7 +588,8 @@
         }
       },
       "peer_message": "registration data rejected",
-      "strict_malformed": false
+      "outcome": "refused:invalid_argument",
+      "malformed_when_strict": false
     },
     {
       "name": "usage_report_rejection.value_only",
@@ -606,7 +621,8 @@
         }
       },
       "peer_message": "no such transaction",
-      "strict_malformed": false
+      "outcome": "refused:failed_precondition",
+      "malformed_when_strict": false
     },
     {
       "name": "dispute_failure.value_only",
@@ -638,7 +654,8 @@
         }
       },
       "peer_message": "dispute window closed",
-      "strict_malformed": false
+      "outcome": "refused:failed_precondition",
+      "malformed_when_strict": false
     },
     {
       "name": "catalog_rejection.value_only",
@@ -670,7 +687,8 @@
         }
       },
       "peer_message": "entry rejected",
-      "strict_malformed": false
+      "outcome": "refused:invalid_argument",
+      "malformed_when_strict": false
     },
     {
       "name": "domain_verification_failure.value_only",
@@ -702,7 +720,8 @@
         }
       },
       "peer_message": "challenge not found",
-      "strict_malformed": false
+      "outcome": "refused:failed_precondition",
+      "malformed_when_strict": false
     },
     {
       "name": "request_auth_failure_signature_stale.value_only",
@@ -733,7 +752,8 @@
         }
       },
       "peer_message": "helpers: signature expired",
-      "strict_malformed": false
+      "outcome": "refused:unauthenticated",
+      "malformed_when_strict": false
     },
     {
       "name": "registration_failure_field_errors_out_of_scope.value_only",
@@ -771,7 +791,8 @@
         }
       },
       "peer_message": "domain not verified",
-      "strict_malformed": true
+      "outcome": "refused:failed_precondition",
+      "malformed_when_strict": true
     },
     {
       "name": "generic_detail_no_reason.value_only",
@@ -800,7 +821,8 @@
         }
       },
       "peer_message": "internal error",
-      "strict_malformed": false
+      "outcome": "refused:internal",
+      "malformed_when_strict": false
     },
     {
       "name": "metadata_keys_are_caller_chosen.value_only",
@@ -837,7 +859,8 @@
         }
       },
       "peer_message": "slow down",
-      "strict_malformed": false
+      "outcome": "refused:resource_exhausted",
+      "malformed_when_strict": false
     },
     {
       "name": "value_wins_over_debug",
@@ -876,7 +899,8 @@
         }
       },
       "peer_message": "balance too low",
-      "strict_malformed": false
+      "outcome": "refused:permission_denied",
+      "malformed_when_strict": false
     },
     {
       "name": "undecodable_value_skipped",
@@ -909,7 +933,8 @@
         "detail": null
       },
       "peer_message": "",
-      "strict_malformed": true
+      "outcome": "refused:permission_denied",
+      "malformed_when_strict": true
     },
     {
       "name": "envelope_unknown_member",
@@ -949,7 +974,8 @@
         }
       },
       "peer_message": "balance too low",
-      "strict_malformed": true
+      "outcome": "refused:permission_denied",
+      "malformed_when_strict": true
     },
     {
       "name": "debug_projection_unknown_field",
@@ -989,7 +1015,8 @@
         }
       },
       "peer_message": "balance too low",
-      "strict_malformed": true
+      "outcome": "refused:permission_denied",
+      "malformed_when_strict": true
     }
   ]
 }

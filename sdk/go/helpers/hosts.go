@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/hostredact"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/urlref"
 )
 
 // Host and domain predicates: what a network party's value is allowed to be
@@ -27,6 +28,10 @@ import (
 
 // ErrInvalidHost signals a reference that cannot be read as a host at all.
 var ErrInvalidHost = errors.New("helpers: reference is not a usable host")
+
+// invalidHost reports err, a refusal of a reference that is no host, with the reason token
+// invalid_host (see RefusalReason).
+func invalidHost(err error) error { return &RefusalError{Reason: "invalid_host", Err: err} }
 
 // HostOf extracts the host (including any port) from a bare domain, a host:port
 // pair, or a full URL. A ref with no scheme is parsed as though it carried https,
@@ -51,13 +56,9 @@ func HostOf(ref string) (string, error) {
 // having named https.
 func parseRef(ref string) (parsed *url.URL, hadScheme bool, err error) {
 	if strings.TrimSpace(ref) == "" {
-		return nil, false, fmt.Errorf("%w: empty reference", ErrInvalidHost)
+		return nil, false, invalidHost(fmt.Errorf("%w: empty reference", ErrInvalidHost))
 	}
-	toParse := ref
-	hadScheme = strings.Contains(ref, "://")
-	if !hadScheme {
-		toParse = "https://" + ref
-	}
+	toParse, hadScheme := urlref.AssumeHTTPS(ref)
 	parsed, err = url.Parse(toParse)
 	if err != nil {
 		// url.Parse wraps its cause in a *url.Error carrying the reference it was
@@ -65,14 +66,11 @@ func parseRef(ref string) (parsed *url.URL, hadScheme bool, err error) {
 		// is redacted. Only the cause is kept: unlike the transport errors the
 		// resolvers tier rebuilds, where the URL is the sole place the value
 		// appears, here it is already named a few characters to the left.
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
-		return nil, false, fmt.Errorf("%w: %q: %w", ErrInvalidHost, hostredact.Userinfo(ref), err)
+		err = urlref.Cause(err)
+		return nil, false, invalidHost(fmt.Errorf("%w: %q: %w", ErrInvalidHost, hostredact.Userinfo(ref), err))
 	}
 	if parsed.Host == "" {
-		return nil, false, fmt.Errorf("%w: %q has no host", ErrInvalidHost, hostredact.Userinfo(ref))
+		return nil, false, invalidHost(fmt.Errorf("%w: %q has no host", ErrInvalidHost, hostredact.Userinfo(ref)))
 	}
 	// One colon separates a host from its port, and a second one means the value is
 	// not a host[:port] at all. Decided HERE rather than left to net/url, because
@@ -104,8 +102,8 @@ func parseRef(ref string) (parsed *url.URL, hadScheme bool, err error) {
 		authority = authority[bracket+1:]
 	}
 	if strings.Count(authority, ":") > 1 {
-		return nil, false, fmt.Errorf(
-			"%w: %q: more than one colon after the host", ErrInvalidHost, hostredact.Userinfo(ref))
+		return nil, false, invalidHost(fmt.Errorf(
+			"%w: %q: more than one colon after the host", ErrInvalidHost, hostredact.Userinfo(ref)))
 	}
 	return parsed, hadScheme, nil
 }
@@ -162,7 +160,8 @@ func IsBareHost(ref string) (bool, error) {
 // exactly the values a digit count waves through: :0, :65536 and :99999 name no
 // port at all, and :0443 is not a spelling of 443 but a different string that
 // would compare unequal to it.
-const BareDomainPattern = `^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$`
+const BareDomainPattern = `^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*` +
+	`(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$`
 
 // MaxBareDomainLen is the length bound belonging to the same rule — the
 // protovalidate `string.max_len` those fields carry. Without it a client would
@@ -257,17 +256,11 @@ func HostAnchored(anchor, candidate string) (bool, error) {
 			canonicalPort(candidateScheme, candidateURL.Port()), nil
 }
 
-// defaultPorts is the port a scheme reaches when none is written.
-var defaultPorts = map[string]string{"http": "80", "https": "443"}
-
 // canonicalPort renders "the same port" as one string, so a port written out in
 // full and the same port left implicit compare equal. An unknown scheme has no
 // default to fold, so its port is kept verbatim.
 func canonicalPort(scheme, port string) string {
-	if port == "" {
-		return ""
-	}
-	if def, ok := defaultPorts[strings.ToLower(scheme)]; ok && port == def {
+	if urlref.DefaultPort(scheme, port) {
 		return ""
 	}
 	return port

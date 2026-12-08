@@ -34,6 +34,7 @@ package helpers
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -41,33 +42,6 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-// errorDetailVector is one ErrorDetail case: the field projection a reader MUST
-// extract (domain, message, metadata, and the typed reason as its oneof json key
-// + enum NAME), plus wire_json — the canonical proto-JSON object all three SDKs
-// parse. metadata is null when the detail carries none; reason_field/reason_enum
-// are "" when no typed reason is set.
-type errorDetailVector struct {
-	Name        string            `json:"name"`
-	Domain      string            `json:"domain"`
-	Message     string            `json:"message"`
-	Metadata    map[string]string `json:"metadata"`
-	ReasonField string            `json:"reason_field"`
-	ReasonEnum  string            `json:"reason_enum"`
-	// FieldErrors is the RegistrationFailure per-member detail, null on every
-	// vector that carries none. It is projected separately from wire_json because
-	// the construct-side replays feed it BACK to the builder (the one builder that
-	// takes more than a reason), and the read-side replays assert a reader
-	// extracts it — the same double duty metadata already does.
-	FieldErrors []errorDetailFieldError `json:"field_errors"`
-	WireJSON    any                     `json:"wire_json"`
-}
-
-// errorDetailFieldError is the projection of one RegistrationFieldError.
-type errorDetailFieldError struct {
-	Path  string `json:"path"`
-	Error string `json:"error"`
-}
 
 // fieldErrorProjection reads the per-member detail back off d through the real
 // getters, so the projection cannot drift from what the builder set. Returns nil
@@ -96,17 +70,6 @@ var errorDetailJSONOptions = protojson.MarshalOptions{
 	EmitUnpopulated: false,
 }
 
-// reasonProjection reads the active typed reason from d via the REAL
-// helpers.Reason accessor and returns its proto-JSON oneof key and enum NAME
-// string. Returns ("", "") when no reason is set.
-func reasonProjection(d *forav1.ErrorDetail) (field, enum string) {
-	field, enum, err := vectorio.ReasonProjection(d, Reason(d))
-	if err != nil {
-		panic("reasonProjection: " + err.Error())
-	}
-	return field, enum
-}
-
 // wireOf renders d to the canonical proto-JSON object (the shared wire form). It
 // decodes the protojson output into a generic value so the committed corpus is
 // deterministic — encoding/json sorts object keys on re-marshal, and protojson's
@@ -132,6 +95,7 @@ func vectorFrom(t *testing.T, name string, d *forav1.ErrorDetail) errorDetailVec
 	t.Helper()
 	field, enum := reasonProjection(d)
 	return errorDetailVector{
+		Outcome:     vectorio.Accepted,
 		Name:        name,
 		Domain:      d.GetDomain(),
 		Message:     d.GetMessage(),
@@ -143,6 +107,11 @@ func vectorFrom(t *testing.T, name string, d *forav1.ErrorDetail) errorDetailVec
 	}
 }
 
+type errorDetailCase struct {
+	name string
+	d    *forav1.ErrorDetail
+}
+
 // buildErrorDetailVectors emits the ErrorDetail corpus, covering: domain+message
 // only; a single metadata pair; an explicitly-empty metadata map (proto3 omits it
 // on the wire); multi-key metadata combined with a typed reason (the ordering case
@@ -151,7 +120,22 @@ func vectorFrom(t *testing.T, name string, d *forav1.ErrorDetail) errorDetailVec
 // the corpus proves the CONSTRUCT half in every language, not just the read half.
 func buildErrorDetailVectors(t *testing.T) []errorDetailVector {
 	t.Helper()
+	cases := slices.Concat(
+		plainErrorDetailCases(),
+		denialErrorDetailCases(),
+		registrationErrorDetailCases(),
+		familyErrorDetailCases(),
+		requestAuthErrorDetailCases(),
+	)
+	out := make([]errorDetailVector, 0, len(cases))
+	for _, c := range cases {
+		out = append(out, vectorFrom(t, c.name, c.d))
+	}
+	return out
+}
 
+// plainErrorDetailCases carry a domain, a message and metadata, with no typed reason.
+func plainErrorDetailCases() []errorDetailCase {
 	domainOnly := &forav1.ErrorDetail{
 		Domain:  "fora.v1.ExchangeService",
 		Message: "internal error",
@@ -170,7 +154,15 @@ func buildErrorDetailVectors(t *testing.T) []errorDetailVector {
 		Message:  "no metadata here",
 		Metadata: map[string]string{},
 	}
+	return []errorDetailCase{
+		{"domain_message_only", domainOnly},
+		{"with_single_metadata", withMetadata},
+		{"empty_metadata_omitted", emptyMetadata},
+	}
+}
 
+// denialErrorDetailCases are denials, a retrieval refusal, and metadata beside a reason.
+func denialErrorDetailCases() []errorDetailCase {
 	denial := TransactionDenialDetail(
 		"fora.v1.ExchangeService", "balance too low",
 		forav1.DenialReason_DENIAL_REASON_INSUFFICIENT_BALANCE)
@@ -197,7 +189,16 @@ func buildErrorDetailVectors(t *testing.T) []errorDetailVector {
 		"fora.v1.ExchangeService", "rate limited",
 		forav1.DenialReason_DENIAL_REASON_RATE_LIMITED)
 	multiKey.Metadata = map[string]string{"zeta": "3", "alpha": "1", "mid": "2"}
+	return []errorDetailCase{
+		{"transaction_denial_reason", denial},
+		{"transaction_denial_account_not_registered", denialNotRegistered},
+		{"retrieval_auth_failure_reason", retrievalAuth},
+		{"multi_key_metadata_with_reason", multiKey},
+	}
+}
 
+// registrationErrorDetailCases are the catalog and registration refusals.
+func registrationErrorDetailCases() []errorDetailCase {
 	// The remaining six reason families, each built via its REAL typed *Detail
 	// builder so the corpus exercises the construct half of all eight families
 	// (transaction_denial + retrieval_auth_failure above complete the set).
@@ -232,7 +233,16 @@ func buildErrorDetailVectors(t *testing.T) []errorDetailVector {
 		"fora.v1.ExchangeService", "terms_digest does not match the currently published terms",
 		forav1.RegistrationFailureReason_REGISTRATION_FAILURE_REASON_TERMS_DIGEST_STALE,
 	)
+	return []errorDetailCase{
+		{"catalog_rejection_reason", catalogRejection},
+		{"registration_failure_reason", registrationFailure},
+		{"registration_failure_field_errors", registrationInvalidData},
+		{"registration_failure_terms_digest_stale", registrationStaleTerms},
+	}
+}
 
+// familyErrorDetailCases are the dispute, domain-verification and usage-report refusals.
+func familyErrorDetailCases() []errorDetailCase {
 	disputeFailure := DisputeFailureDetail(
 		"fora.v1.ExchangeService", "no such transaction",
 		forav1.DisputeFailureReason_DISPUTE_FAILURE_REASON_TRANSACTION_NOT_FOUND)
@@ -244,7 +254,15 @@ func buildErrorDetailVectors(t *testing.T) []errorDetailVector {
 	usageReportRejection := UsageReportRejectionDetail(
 		"fora.v1.ExchangeService", "duplicate report",
 		forav1.UsageReportRejectionReason_USAGE_REPORT_REJECTION_REASON_DUPLICATE)
+	return []errorDetailCase{
+		{"dispute_failure_reason", disputeFailure},
+		{"domain_verification_failure_reason", domainVerificationFailure},
+		{"usage_report_rejection_reason", usageReportRejection},
+	}
+}
 
+// requestAuthErrorDetailCases are the request-signature refusals.
+func requestAuthErrorDetailCases() []errorDetailCase {
 	// The request-signature refusal: one vector per reason, because the three
 	// values are the whole vocabulary and each asks the caller for a different
 	// remedy. A reader that decodes only the first would stay green on a corpus
@@ -261,34 +279,11 @@ func buildErrorDetailVectors(t *testing.T) []errorDetailVector {
 	requestAuthStale := RequestAuthFailureDetail(
 		"fora.v1.ExchangeService", "helpers: signature expired",
 		forav1.RequestAuthFailureReason_REQUEST_AUTH_FAILURE_REASON_SIGNATURE_STALE)
-
-	cases := []struct {
-		name string
-		d    *forav1.ErrorDetail
-	}{
-		{"domain_message_only", domainOnly},
-		{"with_single_metadata", withMetadata},
-		{"empty_metadata_omitted", emptyMetadata},
-		{"transaction_denial_reason", denial},
-		{"transaction_denial_account_not_registered", denialNotRegistered},
-		{"retrieval_auth_failure_reason", retrievalAuth},
-		{"multi_key_metadata_with_reason", multiKey},
-		{"catalog_rejection_reason", catalogRejection},
-		{"registration_failure_reason", registrationFailure},
-		{"registration_failure_field_errors", registrationInvalidData},
-		{"registration_failure_terms_digest_stale", registrationStaleTerms},
-		{"dispute_failure_reason", disputeFailure},
-		{"domain_verification_failure_reason", domainVerificationFailure},
-		{"usage_report_rejection_reason", usageReportRejection},
+	return []errorDetailCase{
 		{"request_auth_failure_signature_missing", requestAuthMissing},
 		{"request_auth_failure_signature_invalid", requestAuthInvalid},
 		{"request_auth_failure_signature_stale", requestAuthStale},
 	}
-	out := make([]errorDetailVector, 0, len(cases))
-	for _, c := range cases {
-		out = append(out, vectorFrom(t, c.name, c.d))
-	}
-	return out
 }
 
 // TestGenerateErrorDetailVectors emits the ErrorDetail golden corpus. It only compares (it

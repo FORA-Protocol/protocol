@@ -1,5 +1,7 @@
 // The SSRF address guard for the fetching resolvers' DEFAULT transport. Ports
-// sdk/go/helpers/wbakeyresolver.go (ssrfBlockedPrefixes / ssrfBlocked) 1:1.
+// sdk/go/resolvers/wbakeyresolver.go (ssrfBlockedPrefixes / ssrfBlocked) 1:1. It also
+// holds the guard's refusals (guardRefusal and the scheme and address refusals built
+// with it) and the refusal of a URL that does not parse.
 //
 // A WBA/well-known resolver fetches a directory from a caller-supplied
 // Signature-Agent host BEFORE the ed25519 signature check, so an unguarded
@@ -12,22 +14,90 @@
 // forms are unwrapped and their embedded v4 re-checked, so an IPv6 literal
 // cannot smuggle a private v4 past a v6-form-only test.
 
-/** The scheme allowlist the SSRF guard enforces: deny-by-default, only http and
- * https may be dialed (mirrors the Go oracle's allowedScheme). Blocks
- * file/data/gopher/dict/ftp/ldap and every other exotic scheme that would let a
- * caller-supplied URL reach the local filesystem or unintended protocols. The
- * comparison is case-insensitive (HTTPS ≡ https). */
-export function allowedScheme(scheme: string): boolean {
-	const s = scheme.toLowerCase();
-	return s === "http" || s === "https";
+import { RefusalError } from "../src/refusal.ts";
+
+/** The error of the two checks this SDK applies before a dial: the address check, on the
+ * guarded transports only, and the scheme check, on every transport, the document read
+ * and above a supplied send. fetchStrict/fetchSoft see it as an ordinary transport failure
+ * (fail-closed DirectoryUnavailable / best-effort undefined), so a refused host never
+ * resolves as a valid, merely empty, directory. Its cause is the RefusalError carrying the
+ * token. The edge entry does not export this class: read the token with refusalReason, from
+ * the package's ./refusal entry. */
+export class SsrfBlockedError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "SsrfBlockedError";
+	}
+}
+
+/** The scheme decision of every read and every dial this SDK makes: https, and nothing else
+ * (a scheme denylist is unwinnable: http, ftp, telnet, gopher, file, data, …).
+ * Case-insensitive. Nothing relaxes it, the environment included; a transport the caller
+ * supplies carries the request, and the https check runs above it. */
+export function schemeGuardAllows(scheme: string): boolean {
+	return scheme.toLowerCase() === "https";
+}
+
+// The reason tokens of the refusals the guard's two checks, the URL parse and the redirect
+// step report (sdk/parity/reasons.json); refusalReason reads them from an error's cause chain.
+export const SCHEME_REFUSED = "scheme_refused";
+const ADDRESS_REFUSED = "address_refused";
+const MALFORMED_URL = "malformed_url";
+const REDIRECT_REFUSED = "redirect_refused";
+
+/** A guard refusal: an SsrfBlockedError whose cause is the RefusalError carrying `reason`,
+ * so refusalReason reads the token from it. The one shape every guard refusal takes. */
+export function guardRefusal(reason: string, message: string): SsrfBlockedError {
+	const refusal = new SsrfBlockedError(message);
+	refusal.cause = new RefusalError(reason, message);
+	return refusal;
+}
+
+/** The one refusal of a scheme a check does not allow (`scheme` without its colon). The
+ * https check throws it on every fetch the SDK builds and on the document read, for a request
+ * and for every redirect hop, in requireScheme above a supplied send or dispatcher, and in
+ * the redirect step for a hop that leaves https. Each reports the token scheme_refused
+ * through the RefusalError in its cause chain. Its message is the same
+ * wherever it is thrown, and does not name the SSRF guard. Mirrors Go's
+ * peerleg.SchemeRefusal. */
+export function schemeRefusal(scheme: string): SsrfBlockedError {
+	return guardRefusal(SCHEME_REFUSED, `refusing to dial disallowed scheme ${JSON.stringify(scheme)}`);
+}
+
+/** The one refusal of a redirect the redirect step does not follow, token redirect_refused:
+ * the hop past MAX_REDIRECTS, or one whose Location carries credentials, which would send
+ * a different request from the one the URL names. `reason` names which. Nothing is
+ * dialled. It is a plain RefusalError, not a guard refusal: the step is a redirect rule,
+ * which the document read and the unguarded transports take too, as Go's redirectRefusal
+ * and Python's redirect_refusal are. */
+export function redirectRefusal(reason: string): RefusalError {
+	return new RefusalError(REDIRECT_REFUSED, `refusing ${reason}`);
+}
+
+/** The one refusal of a URL that does not parse, so does not form a request, token
+ * malformed_url. `detail` is the parser's complaint; neither carries the URL, whose query
+ * may be a credential. Nothing is dialled and no guard check runs, so it is a plain
+ * RefusalError, as Go's malformedURL and Python's malformed_url are. */
+export function malformedURLRefusal(detail: string): RefusalError {
+	return new RefusalError(MALFORMED_URL, `the URL does not form a request: ${detail}`);
+}
+
+/** The one refusal of the dial-time address check, token address_refused. It is the same
+ * error for every reason the check refuses (a host that does not resolve, an empty answer,
+ * a reserved address), and it names only the host the caller supplied, so neither the
+ * token nor the message can serve as a DNS oracle against internal networks. Mirrors Go's
+ * addressRefusal. */
+export function addressRefusal(host: string): SsrfBlockedError {
+	return guardRefusal(ADDRESS_REFUSED, `refusing to dial ${JSON.stringify(host)} (SSRF guard)`);
 }
 
 /** The shared redirect-depth cap. Deny-by-default and IDENTICAL across the three
  * SDKs (Go maxWBARedirects / httpx max_redirects): the guarded transport follows at
  * most this many redirect hops and refuses the next, so no SDK inherits its HTTP
- * library's looser default (undici/fetch follow ~20). The real transport enforces
- * it via undici's `interceptors.redirect({ maxRedirections })`; the corpus pins the
- * predicate below. */
+ * library's looser default (undici/fetch follow ~20). The document read and the Node
+ * transports enforce it through redirectStep (resolvers/redirect.ts). The shared redirect
+ * corpus is replayed through createGuardedFetch by its token, and pins the predicate
+ * below. */
 export const MAX_REDIRECTS = 5;
 
 /** Report whether a chain of `hops` redirects must be refused — the shared
@@ -178,6 +248,35 @@ function parseV4(ip: string): Uint8Array | undefined {
 	return out;
 }
 
+// writeGroup writes the bytes of one IPv6 group at `pos` and answers the position after it, or
+// answers undefined when the group is malformed or does not fit. A trailing IPv4 (e.g.
+// ::ffff:1.2.3.4 or 64:ff9b::a.b.c.d) is allowed in the last group only.
+function writeGroup(out: Uint8Array, grp: string, pos: number, isLast: boolean): number | undefined {
+	if (grp.includes(".")) {
+		if (!isLast) return undefined;
+		const v4 = parseV4(grp);
+		if (!v4 || pos + 4 > 16) return undefined;
+		out.set(v4, pos);
+		return pos + 4;
+	}
+	if (!/^[0-9a-fA-F]{1,4}$/.test(grp) || pos + 2 > 16) return undefined;
+	const val = parseInt(grp, 16);
+	out[pos] = (val >> 8) & 0xff;
+	out[pos + 1] = val & 0xff;
+	return pos + 2;
+}
+
+// writeGroups writes `groups` into `out` from `start`; false when one of them is refused.
+function writeGroups(out: Uint8Array, groups: string[], start: number): boolean {
+	let pos = start;
+	for (const [g, grp] of groups.entries()) {
+		const next = writeGroup(out, grp, pos, g === groups.length - 1);
+		if (next === undefined) return false;
+		pos = next;
+	}
+	return true;
+}
+
 function parseV6(ip: string): Uint8Array | undefined {
 	// Strip a zone id (fe80::1%eth0) — irrelevant to the prefix check.
 	const zone = ip.indexOf("%");
@@ -193,44 +292,20 @@ function parseV6(ip: string): Uint8Array | undefined {
 	const out = new Uint8Array(16);
 	let idx = 0;
 
-	const writeGroups = (groups: string[], start: number): boolean => {
-		let pos = start;
-		for (let g = 0; g < groups.length; g++) {
-			const grp = groups[g] as string;
-			// A trailing IPv4 in the last group (e.g. ::ffff:1.2.3.4 or 64:ff9b::a.b.c.d).
-			if (grp.includes(".")) {
-				if (g !== groups.length - 1) return false;
-				const v4 = parseV4(grp);
-				if (!v4) return false;
-				if (pos + 4 > 16) return false;
-				out.set(v4, pos);
-				pos += 4;
-				continue;
-			}
-			if (!/^[0-9a-fA-F]{1,4}$/.test(grp)) return false;
-			if (pos + 2 > 16) return false;
-			const val = parseInt(grp, 16);
-			out[pos] = (val >> 8) & 0xff;
-			out[pos + 1] = val & 0xff;
-			pos += 2;
-		}
-		return true;
-	};
-
 	// Count the bytes each side occupies (an embedded v4 counts as 4, not 2).
 	const byteLen = (groups: string[]): number => groups.reduce((n, g) => n + (g.includes(".") ? 4 : 2), 0);
 
 	if (halves.length === 1) {
 		// No "::" — must be a full address.
 		if (byteLen(head) !== 16) return undefined;
-		return writeGroups(head, 0) ? out : undefined;
+		return writeGroups(out, head, 0) ? out : undefined;
 	}
 
 	const headBytes = byteLen(head);
 	const tailBytes = byteLen(tail);
 	if (headBytes + tailBytes > 16) return undefined;
-	if (!writeGroups(head, 0)) return undefined;
+	if (!writeGroups(out, head, 0)) return undefined;
 	idx = 16 - tailBytes;
-	if (!writeGroups(tail, idx)) return undefined;
+	if (!writeGroups(out, tail, idx)) return undefined;
 	return out;
 }

@@ -11,40 +11,91 @@ party and never borrows the list. Port of the Go
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from harness.answers import Answer
+from harness.clocks import ANCHOR
+from harness.origin import REVOCATION_PATH, active_jwk, revocations, signed_directory, wba_directory
 
-from fora_sdk.resolvers import WBAKeyResolver
-from fora_sdk.resolvers.wba import _RevSet
+from fora_sdk import WBAKeyResolverOptions
+from fora_sdk.resolvers import WBA_DIRECTORY_PATH, KeyRevokedError, WBAKeyResolver
 
-_AS_OF = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from harness.answers import Request
+    from harness.clocks import Clock
+    from harness.keys import Keys
+    from harness.origin import Origin
+
+#: The two directories the resolver reads, by the host they are served under: each lists both
+#: keys and revokes one of them, so a list that answered for the wrong directory would show.
+_NAMED = "exchange.example"
+_ADDRESS = "127.0.0.1:8443"
 
 
-def _resolver() -> WBAKeyResolver:
-    r = WBAKeyResolver()
-    r._revoked["exchange.example"] = _RevSet(thumbprints={"tp"}, as_of=_AS_OF)
-    r._revoked["127.0.0.1:8443"] = _RevSet(thumbprints={"ip"}, as_of=_AS_OF)
-    return r
+def _resolver(
+    origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
+) -> WBAKeyResolver:
+    """A resolver that has read both directories, through a client that routes any host to
+    the origin, as a user's own does; the snapshots are stored under the host each read
+    spelled."""
+    named, address = keys("named"), keys("address")
+    revoked = {_NAMED: named.thumbprint, _ADDRESS: address.thumbprint}
+
+    def host_of(request: Request) -> str:
+        return (request.header("host") or "").lower()
+
+    def directory(request: Request) -> Answer:
+        host = host_of(request)
+        document = wba_directory(
+            [active_jwk(named.x), active_jwk(address.x)],
+            revocation_url=f"https://{host}{REVOCATION_PATH}",
+        )
+        return signed_directory(document)(request)
+
+    def revocation(request: Request) -> Answer:
+        return Answer.json(revocations(ANCHOR, [revoked[host_of(request)]]))
+
+    origin.route(WBA_DIRECTORY_PATH, directory)
+    origin.route(REVOCATION_PATH, revocation)
+    resolver = WBAKeyResolver(
+        WBAKeyResolverOptions(http=own_client(origin, anywhere=True), now=clock.now)
+    )
+    for host, key in ((_NAMED, named), (_ADDRESS, address)):
+        # The key the directory's own list revokes is refused: the list has been read.
+        with pytest.raises(KeyRevokedError):
+            resolver.resolve(key.thumbprint, f"https://{host}")
+    return resolver
 
 
 @pytest.mark.parametrize(
-    ("key_id", "directory", "want"),
+    "case",
     [
-        ("tp", "https://exchange.example", True),
-        ("tp", "exchange.example", True),
-        ("tp", "https://Exchange.EXAMPLE", True),
-        ("tp", "https://exchange.example:443", True),
-        ("tp", "exchange.example:443", True),
-        ("tp", "https://sub.exchange.example", False),
-        ("tp", "https://example", False),
-        ("tp", "https://exchange.example:8443", False),
+        ("named", "https://exchange.example", True),
+        ("named", "exchange.example", True),
+        ("named", "https://Exchange.EXAMPLE", True),
+        ("named", "https://exchange.example:443", True),
+        ("named", "exchange.example:443", True),
+        ("named", "https://sub.exchange.example", False),
+        ("named", "https://example", False),
+        ("named", "https://exchange.example:8443", False),
         ("other", "https://exchange.example", False),
-        ("ip", "https://127.0.0.1:8443", True),
-        ("ip", "https://127.0.0.1:9443", False),
-        ("tp", "", False),
+        ("address", "https://127.0.0.1:8443", True),
+        ("address", "https://127.0.0.1:9443", False),
+        ("named", "", False),
         ("", "https://exchange.example", False),
     ],
 )
-def test_revoked_matches_the_directory_identity(key_id: str, directory: str, want: bool) -> None:
-    assert _resolver().revoked(key_id, directory) is want
+def test_revoked_matches_the_directory_identity(
+    case: tuple[str, str, bool],
+    origin: Origin,
+    own_client: Callable[..., Any],
+    keys: Keys,
+    clock: Clock,
+) -> None:
+    key, directory, want = case
+    resolver = _resolver(origin, own_client, keys, clock)
+    key_id = keys(key).thumbprint if key else ""
+    assert resolver.revoked(key_id, directory) is want

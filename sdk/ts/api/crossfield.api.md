@@ -7,6 +7,9 @@
 import { z } from 'zod';
 
 // @public
+export function checkCrossField(message: string, json: unknown): void;
+
+// @public
 export type CrossField<T extends z.ZodTypeAny> = ReturnType<T["superRefine"]>;
 
 // @public

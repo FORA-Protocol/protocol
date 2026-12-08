@@ -18,6 +18,8 @@
 // the caller supplies the imported CryptoKey, exactly as core/sign.ts does.
 
 import { renderAcceptance, renderRequestAcceptance, signPayload } from "./acceptance-render.ts";
+import { hexToBytes } from "./hex.ts";
+import { RefusalError } from "./refusal.ts";
 
 /** The JOSE/JWA algorithm identifier advertised on AgentAcceptance.signature. Always EdDSA for Ed25519
  * (mirror helpers.AcceptanceSignatureAlgorithm). */
@@ -35,25 +37,6 @@ export interface AcceptanceInput {
 	idempotencyKey: string;
 }
 
-// Strict about what a hex digit is, and about the length. Number.parseInt accepts a sign,
-// leading whitespace and a trailing tail — "-1", "+f" and " a" all produce a number — so a
-// signature carrying any of them would decode to bytes rather than being refused, where
-// Go's hex.DecodeString and Python's bytes.fromhex refuse it. An odd length used to
-// truncate silently. The value comes from a peer, so the three languages have to agree on
-// what is a signature and what is garbage.
-const HEX_PAIR = /^[0-9a-fA-F]{2}$/;
-
-function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | undefined {
-	if (hex.length % 2 !== 0) return undefined;
-	const out = new Uint8Array(hex.length / 2);
-	for (let i = 0; i < out.length; i += 1) {
-		const pair = hex.slice(i * 2, i * 2 + 2);
-		if (!HEX_PAIR.test(pair)) return undefined;
-		out[i] = Number.parseInt(pair, 16);
-	}
-	return out;
-}
-
 /**
  * requireNamedRequester refuses an acceptance whose canonical bytes would name an empty
  * requester. Requester.id and Requester.domain are both REQUIRED, and bytes naming an
@@ -61,14 +44,21 @@ function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | undefined {
  * acceptance is the only agent signature the Exchange sees, and the Exchange resolves the
  * verification key from the requester domain. Both acceptances (offer and request) run
  * this before rendering, so neither signing nor verifying accepts such bytes (mirror Go
- * ErrAcceptanceRequesterEmpty / Python ValueError).
+ * ErrAcceptanceRequesterEmpty / Python ValueError); the error is a RefusalError with the
+ * token unnamed_requester.
  */
 function requireNamedRequester(requesterId: string, requesterDomain: string): void {
 	if (requesterId === "") {
-		throw new Error("fora/acceptance: acceptance names an empty requester: requesterId is empty");
+		throw new RefusalError(
+			"unnamed_requester",
+			"fora/acceptance: acceptance names an empty requester: requesterId is empty",
+		);
 	}
 	if (requesterDomain === "") {
-		throw new Error("fora/acceptance: acceptance names an empty requester: requesterDomain is empty");
+		throw new RefusalError(
+			"unnamed_requester",
+			"fora/acceptance: acceptance names an empty requester: requesterDomain is empty",
+		);
 	}
 }
 
@@ -90,6 +80,29 @@ export async function signOfferAcceptance(input: AcceptanceInput, privateKey: Cr
 	return signPayload(acceptancePayload(input), privateKey);
 }
 
+/** Whether `signatureHex` is `publicKey`'s Ed25519 signature over the payload `payloadOf` builds.
+ * A payload that cannot be built, a signature that is not hex and a verification that throws
+ * are each a refusal, never an exception. */
+async function verifyHexSignature(
+	payloadOf: () => Uint8Array<ArrayBuffer>,
+	signatureHex: string,
+	publicKey: CryptoKey,
+): Promise<boolean> {
+	let payload: Uint8Array<ArrayBuffer>;
+	try {
+		payload = payloadOf();
+	} catch {
+		return false;
+	}
+	const signature = hexToBytes(signatureHex);
+	if (signature === undefined) return false;
+	try {
+		return await crypto.subtle.verify("Ed25519", publicKey, signature, payload);
+	} catch {
+		return false;
+	}
+}
+
 /**
  * verifyOfferAcceptance verifies a hex acceptance signature over the canonical
  * payload with the agent's Ed25519 public key. Returns false (never throws) on a
@@ -101,19 +114,7 @@ export async function verifyOfferAcceptance(
 	signatureHex: string,
 	publicKey: CryptoKey,
 ): Promise<boolean> {
-	let payload: Uint8Array<ArrayBuffer>;
-	try {
-		payload = acceptancePayload(input);
-	} catch {
-		return false;
-	}
-	const signature = hexToBytes(signatureHex);
-	if (signature === undefined) return false;
-	try {
-		return await crypto.subtle.verify("Ed25519", publicKey, signature, payload);
-	} catch {
-		return false;
-	}
+	return verifyHexSignature(() => acceptancePayload(input), signatureHex, publicKey);
 }
 
 export interface RequestAcceptanceItemInput {
@@ -144,17 +145,5 @@ export async function verifyRequestAcceptance(
 	signatureHex: string,
 	publicKey: CryptoKey,
 ): Promise<boolean> {
-	let payload: Uint8Array<ArrayBuffer>;
-	try {
-		payload = requestAcceptancePayload(input);
-	} catch {
-		return false;
-	}
-	const signature = hexToBytes(signatureHex);
-	if (signature === undefined) return false;
-	try {
-		return await crypto.subtle.verify("Ed25519", publicKey, signature, payload);
-	} catch {
-		return false;
-	}
+	return verifyHexSignature(() => requestAcceptancePayload(input), signatureHex, publicKey);
 }

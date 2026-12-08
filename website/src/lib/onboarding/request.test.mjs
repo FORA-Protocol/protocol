@@ -13,6 +13,20 @@ import {
 	normalizeDomain,
 } from "./request.mjs";
 
+/**
+ * The terms of a built request that succeeded.
+ * @param {request.BuiltRequest} built
+ */
+function termsOf(built) {
+	assert.equal(built.ok, true);
+	assert.ok(built.ok && built.body.terms);
+	return built.body.terms;
+}
+
+/**
+ * @param {unknown} [url]
+ * @param {request.Controls | null} [controls]
+ */
 const pageInput = (url = "https://example.com/News/Story?x=One%2FTwo&x=3#Details", controls = null) => ({
 	url,
 	controls,
@@ -206,9 +220,9 @@ test("page controls reject excess price precision and recover with all selected 
 	assert.equal(invalid.field, "rate");
 	assert.match(invalid.message, /six decimal places/);
 	const valid = buildPagePreviewRequest({ url: "https://example.com/", controls: { ...controls, rate: "0.021111" } });
-	assert.equal(valid.body.terms.rate, "0.021111");
-	assert.deepEqual(valid.body.terms.permitted_functions, ["ai-input", "ai-train"]);
-	assert.deepEqual(valid.body.terms.prohibited_functions, ["search"]);
+	assert.equal(termsOf(valid).rate, "0.021111");
+	assert.deepEqual(termsOf(valid).permitted_functions, ["ai-input", "ai-train"]);
+	assert.deepEqual(termsOf(valid).prohibited_functions, ["search"]);
 });
 
 test("isZeroRate recognises zero in every spelling formatRate can produce", () => {
@@ -238,7 +252,7 @@ test("the body carries only fields the service accepts", () => {
 	});
 	assert.equal(built.ok, true);
 	assert.deepEqual(Object.keys(built.body).sort(), ["article_url", "domain", "terms"]);
-	assert.deepEqual(Object.keys(built.body.terms).sort(), [
+	assert.deepEqual(Object.keys(termsOf(built)).sort(), [
 		"attribution_required",
 		"permitted_functions",
 		"pricing_model",
@@ -258,8 +272,8 @@ test("free omits the rate entirely", () => {
 		},
 	});
 	assert.equal(built.ok, true);
-	assert.equal("rate" in built.body.terms, false);
-	assert.equal(built.body.terms.pricing_model, "free");
+	assert.equal("rate" in termsOf(built), false);
+	assert.equal(termsOf(built).pricing_model, "free");
 });
 
 test("a paid term without a price is refused before the request is sent", () => {
@@ -281,8 +295,8 @@ test("every offered use lands in exactly one list", () => {
 			controls: { pricingModel: "free", offeredFunctions: offered, permittedFunctions },
 		});
 		assert.equal(built.ok, true);
-		const permitted = built.body.terms.permitted_functions ?? [];
-		const prohibited = built.body.terms.prohibited_functions ?? [];
+		const permitted = termsOf(built).permitted_functions ?? [];
+		const prohibited = termsOf(built).prohibited_functions ?? [];
 		assert.deepEqual([...permitted, ...prohibited].sort(), [...offered].sort());
 		assert.deepEqual(
 			permitted.filter((token) => prohibited.includes(token)),
@@ -296,13 +310,13 @@ test("attribution is sent only when it is required", () => {
 		domain: "example.com",
 		controls: { pricingModel: "free", offeredFunctions: [], permittedFunctions: [], attributionRequired: false },
 	});
-	assert.equal("attribution_required" in off.body.terms, false);
+	assert.equal("attribution_required" in termsOf(off), false);
 
 	const on = buildPreviewRequest({
 		domain: "example.com",
 		controls: { pricingModel: "free", offeredFunctions: [], permittedFunctions: [], attributionRequired: true },
 	});
-	assert.equal(on.body.terms.attribution_required, true);
+	assert.equal(termsOf(on).attribution_required, true);
 });
 
 test("a blank article address is dropped, a malformed one is reported", () => {

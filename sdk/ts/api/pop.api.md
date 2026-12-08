@@ -8,13 +8,10 @@
 export const AGENT_KEY_HEADER: string;
 
 // @public
-export type Ed25519Verify = (publicKey: Uint8Array<ArrayBuffer>, signature: Uint8Array<ArrayBuffer>, message: Uint8Array<ArrayBuffer>) => Promise<boolean>;
-
-// @public
 export const POP_ACCEPT_SIGNATURE: string;
 
 // @public (undocumented)
-export type PopFailure = "missing_agent_key" | "bad_agent_key" | "missing_sig" | "malformed_sig_input" | "unsupported_alg" | "bad_tag" | "bad_covered_components" | "bad_signature_agent" | "keyid_mismatch" | "thumbprint_mismatch" | "pop_missing_created" | "pop_future_created" | "pop_missing_exp" | "pop_expired" | "pop_sig_invalid";
+export type PopFailure = "missing_agent_key" | "bad_agent_key" | "missing_sig" | "malformed_sig_input" | "unsupported_alg" | "bad_tag" | "bad_covered_components" | "bad_signature_agent" | "keyid_mismatch" | "thumbprint_mismatch" | "pop_missing_created" | "pop_future_created" | "pop_missing_exp" | "pop_expired" | "pop_lifetime" | "pop_sig_invalid";
 
 // @public (undocumented)
 export interface PopInput {
@@ -24,7 +21,6 @@ export interface PopInput {
     method: string;
     now?: () => number;
     url: string;
-    verifyEd25519?: Ed25519Verify;
 }
 
 // @public (undocumented)
@@ -32,6 +28,11 @@ export interface PopResult {
     acceptSignature?: string;
     // (undocumented)
     ok: boolean;
+    proof?: {
+        keyid: string;
+        signature: Uint8Array<ArrayBuffer>;
+        expires: number;
+    };
     // (undocumented)
     reason?: PopFailure;
     signatureAgent?: string;

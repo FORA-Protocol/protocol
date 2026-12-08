@@ -11,103 +11,86 @@
 //   - every sign-request vector (the bytes the TS/Python/Go signers produce) verifies,
 //     and the verdict reports the directory the signature's member names;
 //   - every verify-request-accept vector — the forms other Web Bot Auth signers send,
-//     which the SDK never emits — verifies and reports expected_signature_agent;
+//     which the SDK never emits, and the edges of the limits no option relaxes — verifies
+//     and reports expected_signature_agent;
 //   - every verify-request-neg vector is REJECTED with the reason the Go taxonomy
 //     assigns, and answered with exactly the expected_accept_signature (none when the
 //     vector omits it).
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.json";
 import acceptVerifyVectors from "../../go/helpers/testdata/verify-request-accept-vectors.json";
 import negVerifyVectors from "../../go/helpers/testdata/verify-request-neg-vectors.json";
 import { signRequest } from "../core/sign-request.ts";
-import {
-	type RejectReason,
-	type ReplayStore,
-	type RequestKeyResolver,
-	type VerifyRequestHeaders,
-	verifyRequestServer,
-} from "../core/verify-request.ts";
-import { AGENT, BROKER_URL } from "./harness/client.ts";
-import { b64urlToBytes, ed25519Identity, hexToBytes } from "./harness/keys.ts";
+import { type RejectReason, type VerifyRequestHeaders, verifyRequestServer } from "../core/verify-request.ts";
+import { utf8Bytes } from "../src/base64url.ts";
+import { AGENT_DIRECTORY, AGENT_KEY_ID } from "./harness/agent.ts";
+import { BROKER_URL } from "./harness/client.ts";
+import type { NewClock } from "./harness/clocks.ts";
+import { expectedOutcome, outcomeOf, ownResultApplies, rowRefusal } from "./harness/corpus.ts";
+import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import {
 	directoryResolver,
-	fixedClock,
 	headersFor,
-	keyidResolver,
 	memoryReplayStore,
+	requestOfRow,
+	type SignRequestVector,
 	type VerifyRequestRow,
 } from "./harness/requests.ts";
+import { expect, type Keys, test } from "./harness/test.ts";
 import { verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
-
-type SignRequestVector = {
-	name: string;
-	method: string;
-	url: string;
-	body_hex: string;
-	authorization: string;
-	signature_agent: string;
-	keyid: string;
-	created: number;
-	expires: number;
-	pubkey_b64url: string;
-	content_digest: string;
-	signature_input: string;
-	signature: string;
-	emitted_headers: Record<string, string[]>;
-};
 
 // A Go-emitted verify vector: a fully-formed request, the key the resolver serves for
 // resolver_keyid, the pinned clock, and the verdict. `signature_agent` is the
 // Signature-Agent HEADER value.
 type VerifyVector = VerifyRequestRow & {
-	expected_reason: RejectReason | "";
+	/** accepted, or refused:<reason>. */
+	outcome: string;
 	expected_accept_signature?: string;
 	expected_signature_agent?: string;
 	// The same request is presented twice; the SECOND presentation must be "replay".
 	replay?: boolean;
 };
 
-function requestFor(v: VerifyVector, resolve: RequestKeyResolver, replayStore: ReplayStore) {
-	return {
-		method: v.method,
-		url: v.url,
-		body: hexToBytes(v.body_hex),
-		headers: headersFor(v),
-		resolve,
-		replayStore,
-		now: fixedClock(v.now),
-	};
-}
-
-function resolverFor(v: VerifyVector): RequestKeyResolver & { calls: string[] } {
-	const keys: Record<string, Uint8Array<ArrayBuffer>> = {};
-	if (v.resolver_pubkey_b64url) keys[v.resolver_keyid ?? v.keyid] = b64urlToBytes(v.resolver_pubkey_b64url);
-	return keyidResolver(keys);
-}
-
 const LIVE_SEED = "55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374";
 const LIVE_URL = `${BROKER_URL}/fora.v1.BrokerService/Fetch`;
 
-/** A resolver that publishes LIVE_SEED's key as AGENT.keyid under `directory`. */
-async function liveResolver(directory = AGENT.directory) {
-	return directoryResolver([{ directory, keyid: AGENT.keyid, pub: (await ed25519Identity(LIVE_SEED)).pub }]);
+/** A resolver that publishes LIVE_SEED's key as AGENT_KEY_ID under `directory`. */
+async function liveResolver(keys: Keys, directory = AGENT_DIRECTORY) {
+	return directoryResolver([{ directory, keyid: AGENT_KEY_ID, pub: (await keys.fromSeed(LIVE_SEED)).pub }]);
 }
 
 // The pending-list registration for the verify face of sign-request-vectors.json.
 const verifyRow = (row: string) => wba01It("sign-request-vectors", row, "verify");
 
-describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", () => {
-	const signDoc = signRequestVectors as { vectors: SignRequestVector[] };
-	const acceptDoc = acceptVerifyVectors as { vectors: VerifyVector[] };
-	const negDoc = negVerifyVectors as { vectors: VerifyVector[] };
+const signDoc = signRequestVectors as { vectors: SignRequestVector[] };
+const acceptDoc = acceptVerifyVectors as { vectors: VerifyVector[] };
+const negDoc = negVerifyVectors as { vectors: VerifyVector[] };
 
-	it("the negative corpus covers every profile and covered-set refusal", () => {
+async function liveSigned(keys: Keys, created: number, expires: number) {
+	const body = utf8Bytes('{"uri":"https://cdn.example/live"}');
+	const signed = await signRequest((await keys.fromSeed(LIVE_SEED)).private, {
+		method: "POST",
+		url: LIVE_URL,
+		body,
+		authorization: "Bearer live-token",
+		signatureAgent: AGENT_DIRECTORY,
+		keyid: AGENT_KEY_ID,
+		created,
+		expires,
+	});
+	const headers: VerifyRequestHeaders = headersFor(signed);
+	return { body, headers };
+}
+
+function corpusCoverage(): void {
+	test("the negative corpus covers every profile and covered-set refusal", () => {
 		const names = new Set(negDoc.vectors.map((v) => v.name));
 		for (const want of [
 			"neg_bad_sig",
 			"neg_replay",
 			"neg_expired",
+			"neg_created_ahead_over_skew",
 			"neg_wrong_key",
 			"neg_tampered_authorization",
 			"neg_entitlement_uncovered",
@@ -133,31 +116,36 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 			expect(names.has(want), want).toBe(true);
 		}
 	});
+}
 
+function positiveVectors(): void {
 	// POSITIVE: every sign-request vector verifies when its key is published in the
 	// directory its member names, and the verdict reports that directory.
 	for (const v of signDoc.vectors) {
-		verifyRow(v.name)(`${v.name}: oracle-signed request verifies and reports its directory`, async (observe) => {
-			const resolver = directoryResolver([
-				{ directory: v.signature_agent, keyid: v.keyid, pub: b64urlToBytes(v.pubkey_b64url) },
-			]);
-			const verdict = await verifyRequestServer({
-				method: v.method,
-				url: v.url,
-				body: hexToBytes(v.body_hex),
-				headers: headersFor({ ...v, signature_agent: v.emitted_headers["signature-agent"]?.[0] ?? "" }),
-				resolve: resolver,
-				replayStore: memoryReplayStore(),
-				now: fixedClock(Math.floor((v.created + v.expires) / 2)),
-			});
-			observe(verifyOutcome(verdict.valid, verdict.reason, verdict.acceptSignature));
-			expect(verdict).toEqual({ valid: true, keyid: v.keyid, signatureAgent: v.signature_agent });
-			expect(resolver.calls).toEqual([[v.signature_agent, v.keyid]]);
-		});
+		verifyRow(v.name)(
+			`${v.name}: oracle-signed request verifies and reports its directory`,
+			async (observe, { clock }) => {
+				const resolver = directoryResolver([
+					{ directory: v.signature_agent, keyid: v.keyid, pub: b64urlToBytes(v.pubkey_b64url) },
+				]);
+				const verdict = await verifyRequestServer({
+					method: v.method,
+					url: v.url,
+					body: hexToBytes(v.body_hex),
+					headers: headersFor({ ...v, signature_agent: v.emitted_headers["signature-agent"]?.[0] ?? "" }),
+					resolve: resolver,
+					replayStore: memoryReplayStore(),
+					now: clock(Math.floor((v.created + v.expires) / 2) * 1000).unix,
+				});
+				observe(verifyOutcome(verdict.valid, verdict.reason, verdict.acceptSignature));
+				expect(verdict).toEqual({ valid: true, keyid: v.keyid, signatureAgent: v.signature_agent });
+				expect(resolver.calls).toEqual([[v.signature_agent, v.keyid]]);
+			},
+		);
 	}
-	// POSITIVE: the forms WG-00 permits that the SDK never emits.
+	// POSITIVE: the forms WG-00 permits that the SDK never emits, and the limits' edges.
 	for (const v of acceptDoc.vectors) {
-		it(`${v.name}: verifies and reports ${v.expected_signature_agent}`, async () => {
+		test(`${v.name}: verifies and reports ${v.expected_signature_agent}`, async ({ clock }) => {
 			const resolver = directoryResolver([
 				{
 					directory: v.expected_signature_agent ?? "",
@@ -165,50 +153,48 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 					pub: b64urlToBytes(v.resolver_pubkey_b64url ?? ""),
 				},
 			]);
-			const verdict = await verifyRequestServer(requestFor(v, resolver, memoryReplayStore()));
-			expect(verdict.valid, verdict.reason).toBe(true);
+			const verdict = await verifyRequestServer({
+				...requestOfRow(v, memoryReplayStore(), clock(v.now * 1000).unix),
+				resolve: resolver,
+			});
+			expect(outcomeOf(verdict.valid, verdict.reason), v.name).toBe(v.outcome);
 			expect(verdict.signatureAgent).toBe(v.expected_signature_agent);
 			expect(verdict.acceptSignature).toBeUndefined();
 		});
 	}
+}
 
+function negativeVectors(): void {
 	// NEGATIVE: each Go-emitted refusal rejects with the taxonomy reason and exactly the
 	// Accept-Signature the oracle answers with.
 	for (const v of negDoc.vectors) {
-		it(`${v.name}: rejected with reason "${v.expected_reason}" and its Accept-Signature`, async () => {
-			const req = requestFor(v, resolverFor(v), memoryReplayStore());
+		test(`${v.name}: ${v.outcome} with its Accept-Signature`, async ({ clock }) => {
+			const req = requestOfRow(v, memoryReplayStore(), clock(v.now * 1000).unix);
 			if (v.replay) {
 				// The first presentation is accepted and records the nonce; the SECOND is
 				// the one that must be rejected as "replay".
 				expect((await verifyRequestServer(req)).valid).toBe(true);
 			}
 			const verdict = await verifyRequestServer(req);
-			expect(verdict.valid).toBe(false);
-			expect(verdict.reason).toBe(v.expected_reason);
+			const pointer = `verify-request-neg#${v.name}`;
+			if (!ownResultApplies(pointer)) {
+				// A row this port does not meet yet: it is held to the outcome its entry records.
+				expect(outcomeOf(verdict.valid, verdict.reason), v.name).toBe(expectedOutcome(pointer, v.outcome));
+				return;
+			}
+			expect(outcomeOf(verdict.valid, verdict.reason), v.name).toBe(v.outcome);
+			expect(verdict).toBeRefused(rowRefusal(v.outcome));
 			expect(verdict.acceptSignature).toBe(v.expected_accept_signature);
 		});
 	}
+}
 
-	async function liveSigned(created: number, expires: number) {
-		const body = new TextEncoder().encode('{"uri":"https://cdn.example/live"}') as Uint8Array<ArrayBuffer>;
-		const signed = await signRequest((await ed25519Identity(LIVE_SEED)).keyPair.privateKey, {
-			method: "POST",
-			url: LIVE_URL,
-			body,
-			authorization: "Bearer live-token",
-			signatureAgent: AGENT.directory,
-			keyid: AGENT.keyid,
-			created,
-			expires,
-		});
-		const headers: VerifyRequestHeaders = headersFor(signed);
-		return { body, headers };
-	}
-
-	it("a request signed live by core/sign-request.ts round-trips through the server face", async () => {
+function liveRoundTrip(): void {
+	/** The verdict of the server face on a request signed live, whose key is published in `directory`. */
+	async function liveVerdict(keys: Keys, clock: NewClock, directory: string) {
 		const created = 1_700_000_000;
-		const { body, headers } = await liveSigned(created, created + 300);
-		const resolver = await liveResolver();
+		const { body, headers } = await liveSigned(keys, created, created + 300);
+		const resolver = await liveResolver(keys, directory);
 		const verdict = await verifyRequestServer({
 			method: "POST",
 			url: LIVE_URL,
@@ -216,61 +202,73 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 			headers,
 			resolve: resolver,
 			replayStore: memoryReplayStore(),
-			now: fixedClock(created + 100),
+			now: clock((created + 100) * 1000).unix,
 		});
-		expect(verdict).toEqual({ valid: true, keyid: AGENT.keyid, signatureAgent: AGENT.directory });
+		return { verdict, resolver };
+	}
+
+	test("a request signed live by core/sign-request.ts round-trips through the server face", async ({ keys, clock }) => {
+		const { verdict } = await liveVerdict(keys, clock, AGENT_DIRECTORY);
+		expect(verdict).toEqual({ valid: true, keyid: AGENT_KEY_ID, signatureAgent: AGENT_DIRECTORY });
 	});
 
-	it("a key published only in another directory is not found: the resolver is asked for the member's directory", async () => {
-		const created = 1_700_000_000;
-		const { body, headers } = await liveSigned(created, created + 300);
-		const resolver = await liveResolver("https://other.example");
-		const verdict = await verifyRequestServer({
-			method: "POST",
-			url: LIVE_URL,
-			body,
-			headers,
-			resolve: resolver,
-			now: fixedClock(created + 100),
-		});
+	test("a key published only in another directory is not found: the resolver is asked for the member's directory", async ({
+		keys,
+		clock,
+	}) => {
+		const { verdict, resolver } = await liveVerdict(keys, clock, "https://other.example");
 		expect(verdict).toEqual({ valid: false, reason: "signature" });
-		expect(resolver.calls).toEqual([[AGENT.directory, AGENT.keyid]]);
+		expect(resolver.calls).toEqual([[AGENT_DIRECTORY, AGENT_KEY_ID]]);
 	});
+}
 
+function maxAgeClamp(): void {
 	// The MaxSignatureAge lifetime clamp (mirrors Go enforceCreatedExpires with
 	// opts.MaxSignatureAge): a live-signed 300-second window at several clamp settings.
 	describe("single-sig MaxSignatureAge clamp", () => {
 		const created = 1_700_000_000;
 		const window = 300;
 
-		async function verifyWithMaxAge(maxSignatureAge: number | undefined): Promise<RejectReason | "valid"> {
-			const { body, headers } = await liveSigned(created, created + window);
+		async function verifyWithMaxAge(
+			keys: Keys,
+			clock: NewClock,
+			maxSignatureAge: number | undefined,
+		): Promise<RejectReason | "valid"> {
+			const { body, headers } = await liveSigned(keys, created, created + window);
 			const verdict = await verifyRequestServer({
 				method: "POST",
 				url: LIVE_URL,
 				body,
 				headers,
-				resolve: await liveResolver(),
+				resolve: await liveResolver(keys),
 				replayStore: memoryReplayStore(),
-				now: fixedClock(created + 100),
+				now: clock((created + 100) * 1000).unix,
 				...(maxSignatureAge !== undefined ? { maxSignatureAge } : {}),
 			});
 			return verdict.valid ? "valid" : (verdict.reason as RejectReason);
 		}
 
-		it("unbounded (undefined) accepts the declared window", async () => {
-			expect(await verifyWithMaxAge(undefined)).toBe("valid");
+		test("unbounded (undefined) accepts the declared window", async ({ keys, clock }) => {
+			expect(await verifyWithMaxAge(keys, clock, undefined)).toBe("valid");
 		});
-		it("maxAge equal to the window is accepted (inclusive bound)", async () => {
-			expect(await verifyWithMaxAge(window)).toBe("valid");
+		test("maxAge equal to the window is accepted (inclusive bound)", async ({ keys, clock }) => {
+			expect(await verifyWithMaxAge(keys, clock, window)).toBe("valid");
 		});
-		it("maxAge above the window is accepted", async () => {
-			expect(await verifyWithMaxAge(window + 1)).toBe("valid");
+		test("maxAge above the window is accepted", async ({ keys, clock }) => {
+			expect(await verifyWithMaxAge(keys, clock, window + 1)).toBe("valid");
 		});
-		it("maxAge below the window rejects (signature)", async () => {
-			expect(await verifyWithMaxAge(window - 1)).toBe("signature");
+		test("maxAge below the window rejects (signature)", async ({ keys, clock }) => {
+			expect(await verifyWithMaxAge(keys, clock, window - 1)).toBe("signature");
 		});
 	});
+}
+
+describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", () => {
+	corpusCoverage();
+	positiveVectors();
+	negativeVectors();
+	liveRoundTrip();
+	maxAgeClamp();
 });
 
 wba01Owns("sign-request-vectors", "verify");

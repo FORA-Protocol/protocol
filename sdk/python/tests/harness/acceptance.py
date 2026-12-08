@@ -5,6 +5,9 @@ from __future__ import annotations
 import base64
 from typing import TYPE_CHECKING, Any
 
+import rfc8785
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
 from .origin import ed25519_verifies
 
 if TYPE_CHECKING:
@@ -38,3 +41,23 @@ def assert_recorded_signature_verifies(row: Mapping[str, Any]) -> None:
         bytes.fromhex(str(row["signature_hex"])),
         str(row["canonical_jcs"]).encode(),
     )
+
+
+def acceptance_payload_any_requester(**fields: str) -> bytes:
+    """The canonical bytes of an offer acceptance with any requester, an empty one included:
+    what the SDK's signer refuses to render. Built here from RFC 8785 alone, so the SDK
+    carries no way to skip its refusal."""
+    return rfc8785.dumps({k: v for k, v in fields.items() if v != ""})
+
+
+def request_acceptance_payload_any_requester(
+    *, items: list[tuple[str, str]], **fields: str
+) -> bytes:
+    """The canonical bytes of a request acceptance with any requester, as above."""
+    refs = [{"offer_sig": offer_sig, "exchange": exchange} for offer_sig, exchange in items]
+    return rfc8785.dumps({"items": refs, **{k: v for k, v in fields.items() if v != ""}})
+
+
+def sign_any_requester(seed: bytes, payload: bytes) -> tuple[str, str]:
+    """Sign canonical acceptance bytes; return ``(hex_signature, "EdDSA")``."""
+    return Ed25519PrivateKey.from_private_bytes(seed).sign(payload).hex(), "EdDSA"

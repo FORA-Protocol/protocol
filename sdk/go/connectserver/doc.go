@@ -21,23 +21,18 @@
 // package cannot know about answers that one case itself and defers the rest to
 // RejectCode, rather than keeping a second copy of the mapping.
 //
-// # Validation is opt-in, on every one of the three handlers
+// # Validation always runs
 //
-// The `validate` step named in that stack is composed ONLY when the application
-// passes WithValidation(connect.ValidationStrict). ValidationOff is the enum's zero
-// value, so a handler built with no options serves without protovalidate in either
-// direction — and a deleted WithValidation line is indistinguishable from an
-// explicit opt-out. Anything the contract describes as refused "at the boundary" —
-// the ResourceEntry envelope rules, the LicenseTerm rules and the caps the catalog
-// rejection reasons were retired against — arrives with that option and not
-// otherwise. A deployment that wants the contract's own wire tier passes it on
-// every mount; the reference implementation does, on all of them.
+// Every handler this package builds composes the `validate` step: the contract's
+// boundary rules — the ResourceEntry envelope rules, the LicenseTerm rules and the
+// caps the catalog rejection reasons were retired against — run on every request
+// and response. No option turns it off.
 //
 // It is a SEPARATE package from the client binding sdk/go/connect so that each face
 // exposes BARE, symmetric option names — this package's WithKeyResolver,
-// WithValidation, WithRequestIDFunc, WithInterceptors do not collide with the
+// WithRequestIDFunc, WithInterceptors do not collide with the
 // client's identically-named options because they live in different packages. It
-// imports sdk/go/connect for the shared Validation enum and NewValidateInterceptor
+// imports sdk/go/connect for NewValidateInterceptor
 // (one validate engine for both faces, zero duplication) and sdk/go/core for the
 // ReplayStore interface and the request-id middleware. The dependency edge is
 // one-directional (connectserver → connect → core); core and helpers stay

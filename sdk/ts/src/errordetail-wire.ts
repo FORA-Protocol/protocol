@@ -25,205 +25,23 @@
 // does, because it refuses an ErrorDetail carrying a field the contract does not define,
 // which is what Go's decoder reports for the same bytes.
 
-/** One field of a message, in the shape the shared corpus records it. */
-export interface WireField {
-	name: string;
-	number: number;
-	kind: string;
-	type?: string;
-	repeated?: boolean;
-	map_key?: string;
-	map_value?: string;
-}
+import { decodeBase64Url } from "./base64url.ts";
+import { ERROR_DETAIL_WIRE_ENUMS, ERROR_DETAIL_WIRE_MESSAGES, type WireField } from "./errordetail-wire-tables.ts";
+import { isRecord } from "./loose-object.ts";
 
-const reasonEnum = (number: number, name: string, type: string): WireField => ({
-	name,
-	number,
-	kind: "enum",
-	type,
-});
-
-/** The ErrorDetail subtree's messages, keyed by fully-qualified name. */
-export const ERROR_DETAIL_WIRE_MESSAGES: Readonly<Record<string, readonly WireField[]>> = {
-	"fora.v1.CatalogRejection": [
-		reasonEnum(1, "reason", "fora.v1.CatalogRejectionReason"),
-		{ name: "rejected_paths", number: 2, kind: "string", repeated: true },
-	],
-	"fora.v1.DisputeFailure": [reasonEnum(1, "reason", "fora.v1.DisputeFailureReason")],
-	"fora.v1.DomainVerificationFailure": [reasonEnum(1, "reason", "fora.v1.DomainVerificationFailureReason")],
-	"fora.v1.ErrorDetail": [
-		{ name: "message", number: 1, kind: "string" },
-		{ name: "domain", number: 2, kind: "string" },
-		{ name: "metadata", number: 3, kind: "map", map_key: "string", map_value: "string" },
-		{ name: "transaction_denial", number: 10, kind: "message", type: "fora.v1.TransactionDenial" },
-		{ name: "catalog_rejection", number: 11, kind: "message", type: "fora.v1.CatalogRejection" },
-		{ name: "registration_failure", number: 12, kind: "message", type: "fora.v1.RegistrationFailure" },
-		{ name: "dispute_failure", number: 13, kind: "message", type: "fora.v1.DisputeFailure" },
-		{
-			name: "domain_verification_failure",
-			number: 14,
-			kind: "message",
-			type: "fora.v1.DomainVerificationFailure",
-		},
-		{ name: "retrieval_auth_failure", number: 15, kind: "message", type: "fora.v1.RetrievalAuthFailure" },
-		{ name: "usage_report_rejection", number: 16, kind: "message", type: "fora.v1.UsageReportRejection" },
-		{ name: "request_auth_failure", number: 17, kind: "message", type: "fora.v1.RequestAuthFailure" },
-	],
-	"fora.v1.RegistrationFailure": [
-		reasonEnum(1, "reason", "fora.v1.RegistrationFailureReason"),
-		{
-			name: "field_errors",
-			number: 2,
-			kind: "message",
-			type: "fora.v1.RegistrationFieldError",
-			repeated: true,
-		},
-	],
-	"fora.v1.RegistrationFieldError": [
-		{ name: "path", number: 1, kind: "string" },
-		{ name: "error", number: 2, kind: "string" },
-	],
-	"fora.v1.RequestAuthFailure": [reasonEnum(1, "reason", "fora.v1.RequestAuthFailureReason")],
-	"fora.v1.RetrievalAuthFailure": [reasonEnum(1, "reason", "fora.v1.RetrievalAuthFailureReason")],
-	"fora.v1.TransactionDenial": [
-		reasonEnum(1, "reason", "fora.v1.DenialReason"),
-		{
-			name: "restriction_mismatches",
-			number: 2,
-			kind: "enum",
-			type: "fora.v1.RestrictionKind",
-			repeated: true,
-		},
-		{ name: "offer_id", number: 3, kind: "string" },
-		{ name: "exchange", number: 4, kind: "string" },
-	],
-	"fora.v1.UsageReportRejection": [reasonEnum(1, "reason", "fora.v1.UsageReportRejectionReason")],
-};
-
-/** Value names from 0, in number order: the tables are contiguous from zero. */
-function enumOf(names: readonly string[]): Record<string, string> {
-	return Object.fromEntries(names.map((name, i) => [String(i), name]));
-}
-
-const prefixed = (prefix: string, names: readonly string[]) => enumOf(names.map((n) => `${prefix}_${n}`));
-
-/** The ErrorDetail subtree's enums: number (as a decimal string) to value name. */
-export const ERROR_DETAIL_WIRE_ENUMS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-	"fora.v1.CatalogRejectionReason": prefixed("CATALOG_REJECTION_REASON", [
-		"UNSPECIFIED",
-		"NOT_CATALOG_CONTRIBUTOR",
-		"TENANT_MISMATCH",
-		"DOMAIN_NOT_VERIFIED",
-		"SIGNATURE_INVALID",
-		"MALFORMED_ENTRY",
-		"UNKNOWN_VOCAB_TOKEN",
-		"QUOTA_EXCEEDED",
-		"TERMS_LIMIT_EXCEEDED",
-		"URI_UNAVAILABLE",
-		"UNKNOWN_CRITICAL_EXTENSION",
-		"EXCHANGE_NOT_LISTED",
-	]),
-	"fora.v1.DenialReason": prefixed("DENIAL_REASON", [
-		"UNSPECIFIED",
-		"ACCOUNT_INACTIVE",
-		"INSUFFICIENT_BALANCE",
-		"RATE_LIMITED",
-		"CONTENT_UNAVAILABLE",
-		"RESTRICTION_NOT_SATISFIED",
-		"REPORTING_OVERDUE",
-		"OFFER_EXPIRED",
-		"SIGNATURE_INVALID",
-		"QUOTA_EXCEEDED",
-		"DELEGATION_INVALID",
-		"SCOPE_INSUFFICIENT",
-		"ENTITLEMENT_MISSING",
-		"ENTITLEMENT_MALFORMED",
-		"ENTITLEMENT_EXPIRED",
-		"ENTITLEMENT_WRONG_BUYER",
-		"SUBSCRIPTION_LAPSED",
-		"ENTITLEMENT_NOT_GRANTED",
-		"ACCOUNT_NOT_REGISTERED",
-		"RELAY_NOT_ACCEPTED",
-		"UNKNOWN_CRITICAL_EXTENSION",
-		"ENTITLEMENT_INVALID",
-		"ENTITLEMENT_UNAVAILABLE",
-	]),
-	"fora.v1.DisputeFailureReason": prefixed("DISPUTE_FAILURE_REASON", [
-		"UNSPECIFIED",
-		"TRANSACTION_NOT_FOUND",
-		"REPORT_NOT_FILED",
-		"WINDOW_EXPIRED",
-		"DUPLICATE",
-		"INELIGIBLE",
-		"UNKNOWN_CRITICAL_EXTENSION",
-	]),
-	"fora.v1.DomainVerificationFailureReason": prefixed("DOMAIN_VERIFICATION_FAILURE_REASON", [
-		"UNSPECIFIED",
-		"CHALLENGE_NOT_FOUND",
-		"CHALLENGE_MISMATCH",
-		"CHALLENGE_EXPIRED",
-		"FETCH_FAILED",
-		"EXCHANGE_NOT_AUTHORIZED",
-		"KEY_REGISTRATION_FAILED",
-		"UNKNOWN_CRITICAL_EXTENSION",
-	]),
-	"fora.v1.RegistrationFailureReason": prefixed("REGISTRATION_FAILURE_REASON", [
-		"UNSPECIFIED",
-		"DOMAIN_NOT_VERIFIED",
-		"INVALID_KEY",
-		"SIGNATURE_INVALID",
-		"ALREADY_REGISTERED",
-		"QUOTA_EXCEEDED",
-		"INVALID_REGISTRATION_DATA",
-		"TERMS_DIGEST_STALE",
-		"UNKNOWN_CRITICAL_EXTENSION",
-	]),
-	"fora.v1.RequestAuthFailureReason": prefixed("REQUEST_AUTH_FAILURE_REASON", [
-		"UNSPECIFIED",
-		"SIGNATURE_MISSING",
-		"SIGNATURE_INVALID",
-		"SIGNATURE_STALE",
-	]),
-	"fora.v1.RestrictionKind": prefixed("RESTRICTION_KIND", [
-		"UNSPECIFIED",
-		"FUNCTION",
-		"GEOGRAPHY",
-		"USER_TYPE",
-		"OTHER",
-	]),
-	"fora.v1.RetrievalAuthFailureReason": prefixed("RETRIEVAL_AUTH_FAILURE_REASON", [
-		"UNSPECIFIED",
-		"URL_EXPIRED",
-		"URL_SIGNATURE_MISSING",
-		"URL_EXPIRY_MISSING",
-		"URL_SIGNATURE_MISMATCH",
-		"AGENT_KEY_MISSING",
-		"PROOF_SIGNATURE_MISSING",
-		"KEYID_MISMATCH",
-		"THUMBPRINT_MISMATCH",
-		"PROOF_CREATED_MISSING",
-		"PROOF_EXPIRY_MISSING",
-		"PROOF_EXPIRED",
-		"PROOF_SIGNATURE_INVALID",
-	]),
-	"fora.v1.UsageReportRejectionReason": prefixed("USAGE_REPORT_REJECTION_REASON", [
-		"UNSPECIFIED",
-		"TRANSACTION_NOT_FOUND",
-		"DUPLICATE",
-		"WINDOW_EXPIRED",
-		"MISSING_REQUIRED_FIELDS",
-		"MALFORMED",
-		"UNKNOWN_CRITICAL_EXTENSION",
-	]),
-};
+export type { WireField } from "./errordetail-wire-tables.ts";
+export { ERROR_DETAIL_WIRE_ENUMS, ERROR_DETAIL_WIRE_MESSAGES } from "./errordetail-wire-tables.ts";
 
 /** Thrown for a value that is not a decodable ErrorDetail. Module-private: the reader
  * turns it into "no detail from this entry". */
 class Undecodable extends Error {}
 
 const VARINT = 0;
+
 const FIXED64 = 1;
+
 const LEN = 2;
+
 const FIXED32 = 5;
 
 /** The wire type each kind is written with when it is not packed. */
@@ -310,6 +128,17 @@ function defineMember(target: Message, name: string, value: unknown): void {
 	Object.defineProperty(target, name, { value, enumerable: true, writable: true, configurable: true });
 }
 
+/** Whether a field carries the wire type this decoder reads it by: its own, or a packed run of enums. */
+function readable(field: WireField, wireType: number, packed: boolean): boolean {
+	return packed || wireType === wireTypeOf(field);
+}
+
+/** Setting one member of a oneof unsets the others. */
+function dropOneofSiblings(target: Message, oneof: ReadonlySet<string>, name: string): void {
+	if (!oneof.has(name)) return;
+	for (const member of oneof) if (member !== name) delete target[member];
+}
+
 function decodeInto(
 	buf: Uint8Array,
 	type: string,
@@ -327,14 +156,12 @@ function decodeInto(
 		if (number === 0) throw new Undecodable("field number zero");
 		const field = fields.find((f) => f.number === number);
 		const packed = field?.kind === "enum" && field.repeated === true && wireType === LEN;
-		if (field === undefined || (!packed && wireType !== wireTypeOf(field))) {
+		if (field === undefined || !readable(field, wireType, packed)) {
 			reader.skip(wireType);
 			unknown?.push(`${type} field ${number}`);
 			continue;
 		}
-		if (oneof.has(field.name)) {
-			for (const member of oneof) if (member !== field.name) delete target[member];
-		}
+		dropOneofSiblings(target, oneof, field.name);
 		readField(reader, field, target, packed, unknown);
 	}
 }
@@ -347,65 +174,75 @@ function readField(
 	unknown: string[] | undefined,
 ): void {
 	switch (field.kind) {
-		case "string": {
-			const value = decodeString(reader.bytes());
-			if (field.repeated) appendTo(target, field.name, value);
-			else defineMember(target, field.name, value);
+		case "string":
+			store(target, field, decodeString(reader.bytes()));
 			return;
-		}
-		case "enum": {
-			const type = field.type ?? "";
-			if (packed) {
-				const inner = new Reader(reader.bytes());
-				while (!inner.done()) appendTo(target, field.name, enumName(type, inner.varint()));
-				return;
-			}
-			const value = enumName(type, reader.varint());
-			if (field.repeated) appendTo(target, field.name, value);
-			else defineMember(target, field.name, value);
+		case "enum":
+			readEnum(reader, field, target, packed);
 			return;
-		}
-		case "message": {
-			const bytes = reader.bytes();
-			const type = field.type ?? "";
-			if (field.repeated) {
-				const item: Message = {};
-				decodeInto(bytes, type, item, NO_ONEOF, unknown);
-				appendTo(target, field.name, finish(item, type));
-				return;
-			}
-			// A singular message written twice merges: decode the second occurrence onto the
-			// first rather than replacing it.
-			const existing = target[field.name];
-			const into: Message = isMessage(existing) ? existing : {};
-			decodeInto(bytes, type, into, NO_ONEOF, unknown);
-			defineMember(target, field.name, finish(into, type));
+		case "message":
+			readMessage(reader, field, target, unknown);
 			return;
-		}
-		case "map": {
-			const entry = new Reader(reader.bytes());
-			let key = "";
-			let value = "";
-			while (!entry.done()) {
-				const tag = entry.varint();
-				const number = Number(tag >> 3n);
-				const wireType = Number(tag & 7n);
-				if ((number === 1 || number === 2) && wireType === LEN) {
-					const s = decodeString(entry.bytes());
-					if (number === 1) key = s;
-					else value = s;
-				} else {
-					entry.skip(wireType);
-				}
-			}
-			const map = isMessage(target[field.name]) ? (target[field.name] as Message) : {};
-			defineMember(map, key, value);
-			defineMember(target, field.name, map);
+		case "map":
+			readMapEntry(reader, field, target);
 			return;
-		}
 		default:
 			throw new Undecodable(`kind ${field.kind} is not in this decoder`);
 	}
+}
+
+/** Records a decoded value: appended for a repeated field, set for a singular one. */
+function store(target: Message, field: WireField, value: unknown): void {
+	if (field.repeated) appendTo(target, field.name, value);
+	else defineMember(target, field.name, value);
+}
+
+function readEnum(reader: Reader, field: WireField, target: Message, packed: boolean): void {
+	const type = field.type ?? "";
+	if (packed) {
+		const inner = new Reader(reader.bytes());
+		while (!inner.done()) appendTo(target, field.name, enumName(type, inner.varint()));
+		return;
+	}
+	store(target, field, enumName(type, reader.varint()));
+}
+
+function readMessage(reader: Reader, field: WireField, target: Message, unknown: string[] | undefined): void {
+	const bytes = reader.bytes();
+	const type = field.type ?? "";
+	if (field.repeated) {
+		const item: Message = {};
+		decodeInto(bytes, type, item, NO_ONEOF, unknown);
+		appendTo(target, field.name, finish(item, type));
+		return;
+	}
+	// A singular message written twice merges: decode the second occurrence onto the
+	// first rather than replacing it.
+	const existing = target[field.name];
+	const into: Message = isRecord(existing) ? existing : {};
+	decodeInto(bytes, type, into, NO_ONEOF, unknown);
+	defineMember(target, field.name, finish(into, type));
+}
+
+function readMapEntry(reader: Reader, field: WireField, target: Message): void {
+	const entry = new Reader(reader.bytes());
+	let key = "";
+	let value = "";
+	while (!entry.done()) {
+		const tag = entry.varint();
+		const number = Number(tag >> 3n);
+		const wireType = Number(tag & 7n);
+		if ((number === 1 || number === 2) && wireType === LEN) {
+			const s = decodeString(entry.bytes());
+			if (number === 1) key = s;
+			else value = s;
+		} else {
+			entry.skip(wireType);
+		}
+	}
+	const map = isRecord(target[field.name]) ? (target[field.name] as Message) : {};
+	defineMember(map, key, value);
+	defineMember(target, field.name, map);
 }
 
 const NO_ONEOF: ReadonlySet<string> = new Set();
@@ -414,10 +251,6 @@ function appendTo(target: Message, name: string, value: unknown): void {
 	const list = Array.isArray(target[name]) ? (target[name] as unknown[]) : [];
 	list.push(value);
 	defineMember(target, name, list);
-}
-
-function isMessage(v: unknown): v is Message {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 /** Drop the singular scalars at their zero value, which proto-JSON leaves out. */
@@ -435,14 +268,7 @@ function decodeBase64(value: string): Uint8Array | undefined {
 	const normalized = value.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
 	if (!/^[A-Za-z0-9+/]*$/.test(normalized) || normalized.length % 4 === 1) return undefined;
 	const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-	try {
-		const binary = atob(padded);
-		const out = new Uint8Array(binary.length);
-		for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
-		return out;
-	} catch {
-		return undefined;
-	}
+	return decodeBase64Url(padded);
 }
 
 /**

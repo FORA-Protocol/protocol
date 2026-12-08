@@ -3,7 +3,7 @@
 // Node only: it reads the committed descriptor through the same loader the
 // remark-proto guard uses, so it must not be imported by the page. It runs from
 // terms-vocab.test.mjs, which npm test executes ahead of the build in
-// ci-local.sh and in docs-ci.yml.
+// `make docs`.
 
 import { loadSchema } from "../../../plugins/proto-schema.mjs";
 import { OFFERED_USES, USE_LABELS } from "./terms-vocab.mjs";

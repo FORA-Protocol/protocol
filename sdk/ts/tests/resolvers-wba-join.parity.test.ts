@@ -1,46 +1,39 @@
-// Cross-language fetcher-level host+port join parity (TypeScript side).
+// Cross-language directory-read parity (TypeScript side).
 //
-// The pure URL builder is already pinned by wba-url-vectors.json, but that corpus
-// takes an ALREADY-JOINED host. The join that produces the host lives in each
-// language's directory fetcher, and it was hand-written three times: Go used
-// net.JoinHostPort, TypeScript interpolated without bracketing, and Python
-// bracketed only an unbracketed literal. The three disagreed on an IPv6 host, so
-// one exchange domain resolved to different URLs depending on the SDK.
+// The pure URL builder is already pinned by wba-url-vectors.json, which takes the host
+// as it is. sdk/go/resolvers/testdata/wba-join-vectors.json pins what the offer-directory
+// read builds its URL from: the domain an offer names, its own port included, over https
+// alone, and refuses a reference that names another scheme. The Go emitter writes each row by
+// driving its CachedOfferKeyResolver, and this suite replays it. Each vector is
+// {label, domain, expected_host, outcome}.
 //
-// sdk/go/resolvers/testdata/wba-join-vectors.json is what ends that. It is emitted
-// by RUNNING the Go joinDirectoryHost oracle, and this suite replays it. Each
-// vector is {label, domain, port, expected_host, dialable}.
+// Asserted through createCachedOfferKeyResolver, never through the join helper itself, which
+// stays module-private so it cannot become a TypeScript-only public symbol. The resolver runs
+// against the `peer`, reached through `ownClient`, a client a user supplies, which dials the
+// peer for any URL whatever host it names. The corpus fixes each domain, and its domains are
+// not the cast's names (`exchange.example`, `::1`), so the peer cannot be given the vector's
+// name: the resolver is handed the corpus's own values, and the peer reports the authority it
+// received (the Host header the join produced) in `request.url`. The resolver really builds its
+// URL from the shared wbaDirectoryURL builder rather than from a string of its own.
 //
-// Asserted through createWBAOfferDirectoryFetch with an injected FetchLike that
-// records the URL it is handed, never through the join helper itself, which stays
-// module-private so it cannot become a TypeScript-only public symbol. Two things
-// are proved that way instead of one: the join agrees with Go, AND the fetch really
-// builds its URL from the shared wbaDirectoryURL builder rather than from a string
-// of its own.
-//
-// Three of the oracle's answers do not form a URL at all, and for those the
-// contract is that NOTHING is dialled and the failure is contained as undefined.
-// Two things make that assertable here. The injected fetch parses the URL with
-// `new URL()` and throws a TypeError before recording, which is what globalThis
-// fetch does with an unformable URL — a recorder that only appended the string
-// could never reach the refusal it is supposed to prove. And which vectors those
-// are comes from the corpus's `dialable` field rather than from a check written in
-// this file, so all three replays branch on one value. Before that, this suite
-// asserted the malformed string IS dialled while the Python suite asserted it is
-// not, and the corpus written to end a three-way split held two answers.
-import { describe, expect, it } from "vitest";
-
+// Which rows the resolver dials comes from the corpus's `outcome` column. A row whose domain
+// does not form a URL or names plaintext is refused with its token, a DirectoryUnavailable
+// whose cause carries it, before anything is dialled: the document read parses the URL before it
+// calls the transport. The positive control of that absence is the test that the same path does
+// reach the peer for a domain it can be given.
+import { describe } from "vitest";
 import corpus from "../../go/resolvers/testdata/wba-join-vectors.json";
-import { createWBAOfferDirectoryFetch, wbaDirectoryURL } from "../resolvers/index.ts";
-import { missingLabels } from "./harness/corpus.ts";
-import { fetchAnswering } from "./harness/loopback.ts";
+import { createCachedOfferKeyResolver, DirectoryUnavailable, wbaDirectoryURL } from "../resolvers/index.ts";
+import { Answer } from "./harness/answers.ts";
+import { rejection } from "./harness/client.ts";
+import { ACCEPTED, cases, expectedOutcome, refusalOutcome } from "./harness/corpus.ts";
+import { expect, test } from "./harness/test.ts";
 
 interface WbaJoinVector {
 	label: string;
 	domain: string;
-	port: string;
 	expected_host: string;
-	dialable: boolean;
+	outcome: string;
 }
 interface WbaJoinCorpus {
 	note: string;
@@ -49,61 +42,42 @@ interface WbaJoinCorpus {
 
 const c = corpus as WbaJoinCorpus;
 
-// The corpus MUST cover exactly these behaviors (stated here as the contract so a
-// thinner corpus fails this suite, not just the corpus-contract gate):
-//   - empty-port           : the domain passes through so the scheme default applies
-//   - plain-domain         : an ordinary domain gains :port
-//   - bare-ipv6            : an unbracketed IPv6 literal gains brackets before the port
-//   - bracketed-ipv6       : an already-bracketed literal is bracketed AGAIN, as
-//                            net.JoinHostPort does
-//   - domain-with-port     : a domain already carrying a port is treated as a
-//                            colon-bearing host and bracketed
-//   - empty-port-bare-ipv6 : an empty port wins over the colon rule
-// Each vector also carries `dialable`: whether that joined authority forms a URL a
-// transport accepts. Three of the six do not, and the contract for those is that the
-// fetch dials nothing and returns undefined.
-const REQUIRED_LABELS = [
-	"empty-port",
-	"plain-domain",
-	"bare-ipv6",
-	"bracketed-ipv6",
-	"domain-with-port",
-	"empty-port-bare-ipv6",
-];
+// Each vector carries `outcome`: the read's decision. An accepted row dials
+// https://expected_host; a refused one dials nothing. Which behaviors
+// the corpus must cover is the Go oracle's list (requiredJoinLabels in
+// sdk/go/resolvers/wba_join_corpus_test.go): all three replays read this one file, so a
+// thinner corpus fails Go's suite.
 
-describe("WBA fetcher host+port join parity with the Go oracle", () => {
-	it("the corpus is non-empty", () => {
+describe("WBA directory read host parity with the Go oracle", () => {
+	test("the corpus is non-empty", () => {
 		expect(c.vectors.length).toBeGreaterThan(0);
 	});
 
-	it("the corpus covers every required behavior", () => {
-		expect(missingLabels(c.vectors, REQUIRED_LABELS)).toEqual([]);
+	test("a domain the peer can be given reaches it, through the same path", async ({ peer, ownClient }) => {
+		peer.answer(Answer.bytes("", 200));
+		await rejection(createCachedOfferKeyResolver({ fetch: ownClient(peer).fetch }).resolve(peer.host));
+		expect(peer.only().url).toBe(wbaDirectoryURL("https", peer.host));
 	});
 
-	for (const vec of c.vectors) {
-		it(`dials the host the Go oracle joins: ${vec.label}`, async () => {
-			// An empty body is enough: the fetch's decode arm turns it into undefined, and this
-			// suite asserts on the URL rather than on the decoded directory.
-			const { fetch: recordingFetch, seen: dialled } = fetchAnswering(200);
+	test.for(cases("wba-join", c.vectors))("dials the host the Go oracle dials: $pointer", async ({ pointer, row }, {
+		peer,
+		ownClient,
+	}) => {
+		// An empty body is enough: the read refuses it as no directory, and this suite asserts on
+		// the URL rather than on the decoded directory.
+		peer.answer(Answer.bytes("", 200));
+		const want = expectedOutcome(pointer, row.outcome);
 
-			const fetch = createWBAOfferDirectoryFetch({
-				fetch: recordingFetch,
-				scheme: "https",
-				port: vec.port,
-			});
-			const result = await fetch(vec.domain);
+		const err = await rejection(createCachedOfferKeyResolver({ fetch: ownClient(peer).fetch }).resolve(row.domain));
 
-			if (!vec.dialable) {
-				expect(
-					dialled,
-					`${vec.label}: the Go oracle joins domain=${vec.domain} port=${vec.port} to ` +
-						`${vec.expected_host}, which is not a valid authority — the fetch must dial nothing`,
-				).toEqual([]);
-				expect(result, `${vec.label}: an unformable URL must be contained as undefined`).toBeUndefined();
-				return;
-			}
-
-			expect(dialled).toEqual([wbaDirectoryURL("https", vec.expected_host)]);
-		});
-	}
+		if (want === ACCEPTED) {
+			expect(peer.only().url, pointer).toBe(wbaDirectoryURL("https", row.expected_host));
+			return;
+		}
+		expect(err, `${pointer}: a refused domain is refused as an unavailable directory`).toBeInstanceOf(
+			DirectoryUnavailable,
+		);
+		expect(refusalOutcome(err), pointer).toBe(want);
+		expect(peer.connections, `${pointer}: domain=${row.domain} is ${want} — the read must dial nothing`).toBe(0);
+	});
 });

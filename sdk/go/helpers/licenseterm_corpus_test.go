@@ -11,12 +11,14 @@ package helpers_test
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -46,19 +48,20 @@ type licenseTermCorpus struct {
 		Known bool   `json:"known"`
 	} `json:"known"`
 	Validate []struct {
-		Name      string          `json:"name"`
-		Term      json.RawMessage `json:"term"`
-		Violation *corpusFinding  `json:"violation"`
-		Warnings  []corpusFinding `json:"warnings"`
+		Name     string          `json:"name"`
+		Term     json.RawMessage `json:"term"`
+		Outcome  string          `json:"outcome"`
+		Finding  *corpusFinding  `json:"finding"`
+		Warnings []corpusFinding `json:"warnings"`
 	} `json:"validate"`
 	Entry []struct {
-		Name            string          `json:"name"`
-		Entry           json.RawMessage `json:"entry"`
-		OK              bool            `json:"ok"`
-		Structural      bool            `json:"structural"`
-		CrossFieldRules []string        `json:"cross_field_rules"`
-		TermRules       []corpusFinding `json:"term_rules"`
-		Warnings        []corpusFinding `json:"warnings"`
+		Name                string          `json:"name"`
+		Entry               json.RawMessage `json:"entry"`
+		Outcome             string          `json:"outcome"`
+		StructuralViolation bool            `json:"structural_violation"`
+		CrossFieldRules     []string        `json:"cross_field_rules"`
+		TermRules           []corpusFinding `json:"term_rules"`
+		Warnings            []corpusFinding `json:"warnings"`
 	} `json:"entry"`
 }
 
@@ -91,30 +94,6 @@ func findingsOf(ws []helpers.RuleWarning) []corpusFinding {
 	return out
 }
 
-func sameFindings(a, b []corpusFinding) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func sameStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func TestLicenseTermCorpus_Fold(t *testing.T) {
 	for _, v := range loadLicenseTermCorpus(t).Fold {
 		if got := helpers.CanonicalRestrictionToken(kindOf(t, v.Kind), v.Token); got != v.Canonical {
@@ -133,8 +112,7 @@ func TestLicenseTermCorpus_Normalize(t *testing.T) {
 			t.Fatalf("%s: decode normalized: %v", v.Name, err)
 		}
 		helpers.NormalizeLicenseTerm(&term)
-		got, _ := protojson.MarshalOptions{UseProtoNames: true}.Marshal(&term)
-		wantJSON, _ := protojson.MarshalOptions{UseProtoNames: true}.Marshal(&want)
+		got, wantJSON := harness.ProtoJSON(&term), harness.ProtoJSON(&want)
 		if string(got) != string(wantJSON) {
 			t.Errorf("%s: normalized = %s, want %s", v.Name, got, wantJSON)
 		}
@@ -156,24 +134,34 @@ func TestLicenseTermCorpus_Validate(t *testing.T) {
 			t.Fatalf("%s: decode term: %v", v.Name, err)
 		}
 		warnings, err := helpers.ValidateLicenseTerm(&term)
-		if v.Violation == nil {
-			if err != nil {
-				t.Errorf("%s: unexpected violation %v", v.Name, err)
-			}
-		} else {
-			var rv *helpers.RuleViolation
-			if !errors.As(err, &rv) {
-				t.Errorf("%s: want violation %+v, got err=%v", v.Name, *v.Violation, err)
-				continue
-			}
-			got := corpusFinding{Rule: rv.Rule, Path: rv.Path, Token: rv.Token, Message: rv.Message}
-			if got != *v.Violation {
-				t.Errorf("%s: violation = %+v, want %+v", v.Name, got, *v.Violation)
-			}
+		if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
+			t.Errorf("%s: outcome = %s, want %s", v.Name, got, v.Outcome)
 		}
-		if got := findingsOf(warnings); !sameFindings(got, v.Warnings) {
+		assertTermFinding(t, v.Name, v.Finding, err)
+		if got := findingsOf(warnings); !slices.Equal(got, v.Warnings) {
 			t.Errorf("%s: warnings = %+v, want %+v", v.Name, got, v.Warnings)
 		}
+	}
+}
+
+// assertTermFinding holds the violation err carries to the finding the row records, and no
+// violation to none.
+func assertTermFinding(t *testing.T, name string, want *corpusFinding, err error) {
+	t.Helper()
+	if want == nil {
+		if err != nil {
+			t.Errorf("%s: unexpected violation %v", name, err)
+		}
+		return
+	}
+	var rv *helpers.RuleViolation
+	if !errors.As(err, &rv) {
+		t.Errorf("%s: want violation %+v, got err=%v", name, *want, err)
+		return
+	}
+	got := corpusFinding{Rule: rv.Rule, Path: rv.Path, Token: rv.Token, Message: rv.Message}
+	if got != *want {
+		t.Errorf("%s: violation = %+v, want %+v", name, got, *want)
 	}
 }
 
@@ -186,8 +174,8 @@ func corpusTermRuleIDs(t *testing.T, c licenseTermCorpus) map[string]bool {
 	t.Helper()
 	ids := map[string]bool{}
 	for _, v := range c.Validate {
-		if v.Violation != nil {
-			ids[v.Violation.Rule] = true
+		if v.Finding != nil {
+			ids[v.Finding.Rule] = true
 		}
 	}
 	// Guard the guard. A derivation that stopped reading the column would leave an
@@ -204,47 +192,59 @@ func corpusTermRuleIDs(t *testing.T, c licenseTermCorpus) map[string]bool {
 
 func TestLicenseTermCorpus_Entry(t *testing.T) {
 	corpus := loadLicenseTermCorpus(t)
-	celIDs := helpers.CrossFieldRuleIDsForTest(t)
-	termRuleIDs := corpusTermRuleIDs(t, corpus)
+	ids := entryRuleIDs{crossField: helpers.CrossFieldRuleIDsForTest(t), term: corpusTermRuleIDs(t, corpus)}
 	for _, v := range corpus.Entry {
 		var entry forav1.ResourceEntry
 		if err := protojson.Unmarshal(v.Entry, &entry); err != nil {
 			t.Fatalf("%s: decode entry: %v", v.Name, err)
 		}
 		verdict := helpers.ValidateResourceEntry(&entry)
-		if verdict.OK() != v.OK {
-			t.Errorf("%s: ok = %v, want %v (violations %+v)", v.Name, verdict.OK(), v.OK, verdict.Violations)
+		if got := vectorio.Outcome(verdict.Reason()); got != v.Outcome {
+			t.Errorf("%s: outcome = %s, want %s (violations %+v)", v.Name, got, v.Outcome, verdict.Violations)
 		}
-		// Classify the way the emitter does, at the three strengths the corpus
-		// records: cross-field ids come from the descriptor, term rules are whole
-		// findings, and what is left is field-level and only counted.
-		var structural bool
-		crossField := []string{}
-		termRules := []corpusFinding{}
-		for _, viol := range verdict.Violations {
-			switch {
-			case termRuleIDs[viol.Rule]:
-				termRules = append(
-					termRules,
-					corpusFinding{Rule: viol.Rule, Path: viol.Path, Token: viol.Token, Message: viol.Message},
-				)
-			case celIDs[viol.Rule]:
-				crossField = append(crossField, viol.Rule)
-			default:
-				structural = true
-			}
+		got := ids.classify(verdict.Violations)
+		if got.structural != v.StructuralViolation {
+			t.Errorf("%s: structural = %v, want %v", v.Name, got.structural, v.StructuralViolation)
 		}
-		if structural != v.Structural {
-			t.Errorf("%s: structural = %v, want %v", v.Name, structural, v.Structural)
+		if !slices.Equal(got.crossField, v.CrossFieldRules) {
+			t.Errorf("%s: cross_field_rules = %v, want %v", v.Name, got.crossField, v.CrossFieldRules)
 		}
-		if !sameStrings(crossField, v.CrossFieldRules) {
-			t.Errorf("%s: cross_field_rules = %v, want %v", v.Name, crossField, v.CrossFieldRules)
+		if !slices.Equal(got.termRules, v.TermRules) {
+			t.Errorf("%s: term_rules = %+v, want %+v", v.Name, got.termRules, v.TermRules)
 		}
-		if !sameFindings(termRules, v.TermRules) {
-			t.Errorf("%s: term_rules = %+v, want %+v", v.Name, termRules, v.TermRules)
-		}
-		if got := findingsOf(verdict.Warnings); !sameFindings(got, v.Warnings) {
-			t.Errorf("%s: warnings = %+v, want %+v", v.Name, got, v.Warnings)
+		if warnings := findingsOf(verdict.Warnings); !slices.Equal(warnings, v.Warnings) {
+			t.Errorf("%s: warnings = %+v, want %+v", v.Name, warnings, v.Warnings)
 		}
 	}
+}
+
+// entryRuleIDs are the ids that tell a violation's tier.
+type entryRuleIDs struct{ crossField, term map[string]bool }
+
+// entryViolations are an entry's violations at the three strengths the corpus records.
+type entryViolations struct {
+	structural bool
+	crossField []string
+	termRules  []corpusFinding
+}
+
+// classify classifies the way the emitter does: cross-field ids come from the
+// descriptor, term rules are whole findings, and what is left is field-level and only
+// counted.
+func (ids entryRuleIDs) classify(violations []helpers.RuleViolation) entryViolations {
+	out := entryViolations{crossField: []string{}, termRules: []corpusFinding{}}
+	for _, viol := range violations {
+		switch {
+		case ids.term[viol.Rule]:
+			out.termRules = append(
+				out.termRules,
+				corpusFinding{Rule: viol.Rule, Path: viol.Path, Token: viol.Token, Message: viol.Message},
+			)
+		case ids.crossField[viol.Rule]:
+			out.crossField = append(out.crossField, viol.Rule)
+		default:
+			out.structural = true
+		}
+	}
+	return out
 }

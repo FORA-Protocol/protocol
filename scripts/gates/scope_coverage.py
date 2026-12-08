@@ -15,7 +15,8 @@ gate runs it, and prints one problem per line:
 How each tool's files are found:
 - go-lint and go-format: golangci-lint reads the packages of `./...` in each Go
   module that `go-tools.sh modules` lists, which `go list` names there with every
-  file of each package, minus the paths that the
+  file of each package (built under the `run.build-tags` of .golangci.yml, as the
+  linters build it), minus the paths that the
   `exclusions` of the linters and of the formatters in .golangci.yml remove.
   golangci-lint has no file listing, so this is derived from its config.
 - python-lint: `ruff check --show-files` over the files the Python gates pass,
@@ -23,6 +24,7 @@ How each tool's files are found:
   has no listing; it reads the same files, because ruff.toml has no format-only
   exclusion (checked here).
 - python-types: the sources `mypy -v` reports it found among the same files.
+- python-ty: the files `ty check -vv` reports it checked among the same files.
 - ts-format and ts-lint: the files biome reports processing (`--verbose`), run
   with the command the gate runs.
 - ts-types: the root files of each tsc project gate-ts-types.sh passes to
@@ -36,6 +38,9 @@ How each tool's files are found:
   jscpd leaves a one-line file out of its report; a file shorter than the
   smallest clone .jscpd.json reports (minLines) cannot hold one, so such a file
   is not required there.
+- make-lint: checkmake has no listing; it reads the files `go-tools.sh
+  ratchet-make` appends to its command, which are `scope.py files --language
+  make`, when gate-make-lint.sh runs that step (checked here).
 - file-length and inline-suppressions: their scanners read scope.sources(), so
   they read exactly the scope by construction and are not asked.
 
@@ -48,24 +53,25 @@ import json
 import re
 import sys
 import tomllib
-from pathlib import Path
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, NoReturn
 
 import scope
 from scope import (
     GATES,
-    LANGUAGES,
     REPO_ROOT,
     check_generated,
     gated_files,
     generated_by,
     hand_written,
+    language_of,
     read,
 )
-from toolfiles import tool_args
+from toolfiles import tool_args, words
 
 if TYPE_CHECKING:
     import subprocess
+    from pathlib import Path
 
 VENV = "sdk/python/.venv/bin"
 NODE = "sdk/ts/node_modules/.bin"
@@ -88,44 +94,116 @@ def rel(path: str, base: Path = REPO_ROOT) -> str:
         return p.as_posix()
 
 
-def golangci_exclusions() -> dict[str, list[re.Pattern[str]]]:
-    """Return the `exclusions.paths` regexes of the linters and of the formatters.
+GOLANGCI = REPO_ROOT / ".golangci.yml"
+# `key:` and its value, on a line indented under a top-level section.
+_YAML_KEY = re.compile(r"^\s+([\w-]+):(.*)$")
+# A block-list item this reader can read whole: plain, 'single' or "double" quoted, with no
+# comment after it, no escape inside double quotes and no anchor, tag, flow or mapping.
+_YAML_ITEM = re.compile(r"""^\s+- (?:'([^']*)'|"([^"\\]*)"|([^\s'"#&*!|>\[{][^\s#]*))\s*$""")
+_YAML_SKIP = re.compile(r"^\s*(#|$)")
 
-    The config is read line by line: a `paths:` key under a top-level section,
-    followed by its list items, or by an alias (`*name`) of a list anchored
-    (`&name`) earlier.
-    """
-    found: dict[str, list[re.Pattern[str]]] = {"linters": [], "formatters": []}
-    anchors: dict[str, list[re.Pattern[str]]] = {}
-    section, current = "", None
-    for line in (REPO_ROOT / ".golangci.yml").read_text().splitlines():
-        if re.match(r"^\w", line):
-            section, current = line.split(":")[0], None
-        m = re.match(r"^\s+paths:\s*(?:&(\S+)|\*(\S+))?\s*$", line)
-        if m and section in found:
-            current = found[section] if m[2] is None else None
-            if m[2] is not None:
-                found[section].extend(anchors[m[2]])
-            if m[1]:
-                anchors[m[1]] = found[section]
+
+@dataclass
+class _YamlKey:
+    """An indented key of a YAML file, and the other lines up to the next key (its list
+    items, when it has a block list), by line number."""
+
+    number: int
+    section: str
+    name: str
+    value: str
+    items: list[tuple[int, str]] = field(default_factory=list)
+
+
+def _yaml_keys(config: Path) -> list[_YamlKey]:
+    """Every indented key of `config`, with the lines that follow it up to the next key."""
+    keys: list[_YamlKey] = []
+    section, last = "", None
+    for number, line in enumerate(config.read_text().splitlines(), 1):
+        if _YAML_SKIP.match(line):
             continue
-        item = re.match(r"^\s+- ['\"](.*)['\"]\s*$", line)
-        if item and current is not None:
-            current.append(re.compile(item[1]))
-        elif not re.match(r"^\s*(#|$)", line):
-            current = None
-    return found
+        if re.match(r"^\w", line):
+            section, last = line.split(":")[0], None
+        elif m := _YAML_KEY.match(line):
+            last = _YamlKey(number, section, m[1], m[2].strip())
+            keys.append(last)
+        elif last is not None:
+            last.items.append((number, line))
+    return keys
+
+
+def golangci_list(section: str, key: str, config: Path = GOLANGCI) -> list[str]:
+    """Return the items of the block list at `key` under the top-level `section` of a
+    golangci-lint config, or [] when the section has no such key.
+
+    The config is read line by line, in the forms .golangci.yml uses: `key:` followed by
+    `- item` lines, each plain, 'single' or "double" quoted; `key: &name`, which also
+    anchors that list; and `key: *name`, which reads a list anchored before it. Every
+    other form of that key exits with the line and the reason: a flow list (`[a]`), a
+    scalar, an item with a comment after it, an item this reader cannot unquote or that
+    is not a scalar, an alias of no anchored list, a key with no items, and the key
+    written twice. So a config this reader misreads fails the gate at the config line,
+    instead of handing the gate a wrong list that it would then blame on the files.
+    """
+
+    def refuse(number: int, reason: str) -> NoReturn:
+        raise SystemExit(f"scope_coverage: {config.name}:{number}: {reason}; cannot read it")
+
+    keys = _yaml_keys(config)
+    found = [k for k in keys if k.section == section and k.name == key]
+    if not found:
+        return []
+    if len(found) > 1:
+        refuse(found[1].number, f"`{key}:` is written twice under `{section}:`")
+    target = found[0]
+    if alias := re.fullmatch(r"\*(\S+)", target.value):
+        anchored = [k for k in keys[: keys.index(target)] if k.value == f"&{alias[1]}"]
+        if not anchored:
+            refuse(target.number, f"`*{alias[1]}` aliases no list anchored before it")
+        target = anchored[-1]
+    elif target.value and not re.fullmatch(r"&\S+", target.value):
+        refuse(target.number, f"`{key}: {target.value}` is not a block list")
+    if not target.items:
+        refuse(target.number, f"`{target.name}:` has no list items")
+    items: list[str] = []
+    for number, line in target.items:
+        item = _YAML_ITEM.match(line)
+        if item is None:
+            refuse(number, f"the list item `{line.strip()}`")
+        items.append(next(g for g in item.groups() if g is not None))
+    return items
+
+
+def golangci_exclusions(config: Path = GOLANGCI) -> dict[str, list[re.Pattern[str]]]:
+    """Return the `exclusions.paths` regexes of the linters and of the formatters."""
+    return {
+        section: [re.compile(p) for p in golangci_list(section, "paths", config)]
+        for section in ("linters", "formatters")
+    }
+
+
+def golangci_build_tags(config: Path = GOLANGCI) -> list[str]:
+    """Return the `run.build-tags` of a golangci-lint config, the tags its build selects."""
+    return golangci_list("run", "build-tags", config)
 
 
 def go_files() -> dict[str, set[str]]:
     """Return the files the linters and the formatters read.
 
-    The linters type-check packages, so they read the files the build selects.
-    The formatters read every Go file of a package directory, those a build
+    The linters type-check packages, so they read the files the build selects
+    under the build tags .golangci.yml gives them (`run.build-tags`). The
+    formatters read every Go file of a package directory, those a build
     constraint leaves out (IgnoredGoFiles) too.
     """
     built = "{{.GoFiles}}{{.CgoFiles}}{{.TestGoFiles}}{{.XTestGoFiles}}"
-    listing = ["list", "-f", "{{.Dir}}\t" + built + "\t{{.IgnoredGoFiles}}", "./..."]
+    tags = golangci_build_tags()
+    listing = [
+        "list",
+        *(["-tags", ",".join(tags)] if tags else []),
+        "-f",
+        "{{.Dir}}\t" + built + "\t{{.IgnoredGoFiles}}",
+        "./...",
+    ]
     modules = run(["scripts/gates/go-tools.sh", "modules"], ok=(0,)).stdout.split()
     # The lint gate reads every module only when its command runs golangci-lint in
     # each (go-tools.sh each-module); otherwise only the root's `./...`.
@@ -163,7 +241,20 @@ def python_files() -> dict[str, set[str]]:
     ruff = {rel(line.strip()) for line in shown.splitlines() if line.strip()}
     log = run([f"{VENV}/mypy", "--config-file", "mypy.ini", "-v", *given]).stderr
     mypy = {rel(p) for p in re.findall(r"Found source:\s+BuildSource\(path='([^']+)'", log)}
-    return {"python-lint": ruff, "python-format": ruff, "python-types": mypy}
+    log = run([f"{VENV}/ty", "check", "--config-file", "ty.toml", "-vv", *given]).stderr
+    ty = {rel(p) for p in re.findall(r"DEBUG Checking file '([^']+)'", log)}
+    return {"python-lint": ruff, "python-format": ruff, "python-types": mypy, "python-ty": ty}
+
+
+def make_files() -> set[str]:
+    helper = (REPO_ROOT / "scripts/gates/go-tools.sh").read_text()
+    gate = (REPO_ROOT / "scripts/gates/gate-make-lint.sh").read_text()
+    if "scope.py files --language make" not in helper or "ratchet-make" not in words(gate):
+        raise SystemExit(
+            "scope_coverage: gate-make-lint.sh does not run `go-tools.sh ratchet-make`, or that "
+            "does not pass `scope.py files --language make`, so what checkmake reads is not known"
+        )
+    return set(hand_written(["make"]))
 
 
 def biome_files(argv: list[str]) -> set[str]:
@@ -211,12 +302,13 @@ def gate_files() -> dict[str, set[str]]:
     files["ts-types"] = tsc_files()
     files["astro-types"] = astro_files()
     files["duplication"] = jscpd_files()
+    files["make-lint"] = make_files()
     return files
 
 
 def problems(read: dict[str, set[str]]) -> list[str]:
     """Return each file a gate misses or reads that it should not, against the scope."""
-    out = []
+    out: list[str] = []
     languages = dict(gated_files())
     for path, language in sorted(languages.items()):
         listed = generated_by(path)
@@ -229,7 +321,8 @@ def problems(read: dict[str, set[str]]) -> list[str]:
         out += [
             f"{path}: {gate} reads it, but it is not a tracked file in scope"
             for path in sorted(files - languages.keys())
-            if Path(path).suffix in LANGUAGES
+            # jscpd reads only the formats .jscpd.json maps, a file with no suffix as Make.
+            if gate == "duplication" or language_of(path)
         ]
     return out
 

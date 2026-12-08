@@ -4,40 +4,22 @@ package resolvers_test
 // resolution, revocation poller, ErrKeyRevoked/ErrKeyExpired,
 // host-anchored revocation_url). All 14 tests drive through Resolve(ctx, keyID).
 //
-// Test-local fixtures (newWBAOrigin, newSigningKey, marshalWBA,
-// marshalRevocation, pollClock, pollSignals) are defined at the bottom of this
-// file — no shared testutil package.
+// The poll signals (pollSignals) are in wbakeyresolver_fixtures_test.go and the poll
+// clock is harness.Clock; the origin and documents it serves are in wba_origin_test.go,
+// and the signing keys in wba_keys_test.go.
 
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"errors"
 	"net/http"
-	"net/http/httptest"
-	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
-
-// wbaAnchor is the reference instant all tests use, chosen well within the
-// validity windows emitted by newSigningKey.
-var wbaAnchor = time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
-
-// wbaRevocationPath is the conventional path the test origin serves revocations.
-const wbaRevocationPath = "/.well-known/fora-key-revocations.json"
-
-// wbaDirPath is the WBA directory well-known path.
-const wbaDirPath = "/.well-known/http-message-signatures-directory"
 
 // ── Test 1 ─────────────────────────────────────────────────────────────────
 
@@ -46,23 +28,14 @@ const wbaDirPath = "/.well-known/http-message-signatures-directory"
 // validity window, and Resolve returns the correct ed25519.PublicKey.
 func TestWBAKeyResolver_Active(t *testing.T) {
 	t.Parallel()
-	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
-	origin.setWBA(marshalWBA(jwk))
+	fx := newWBAFixture(t, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 
-	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
-
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: origin.Client(),
-		Now:  func() time.Time { return wbaAnchor },
-	})
-	got, err := r.Resolve(ctx, tp)
+	r := wbaResolver(fx.origin.Trust)
+	got, err := r.Resolve(fx.ctx(), fx.tp)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if !got.Equal(priv.Public()) {
+	if !got.Equal(fx.priv.Public()) {
 		t.Fatal("resolved key mismatch")
 	}
 }
@@ -73,19 +46,10 @@ func TestWBAKeyResolver_Active(t *testing.T) {
 // window returns ErrKeyExpired from Resolve.
 func TestWBAKeyResolver_ErrKeyExpired(t *testing.T) {
 	t.Parallel()
-	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-2*time.Hour), wbaAnchor.Add(-time.Hour))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
-	origin.setWBA(marshalWBA(jwk))
+	fx := newWBAFixture(t, wbaAnchor.Add(-2*time.Hour), wbaAnchor.Add(-time.Hour))
 
-	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
-
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: origin.Client(),
-		Now:  func() time.Time { return wbaAnchor },
-	})
-	_, err := r.Resolve(ctx, tp)
+	r := wbaResolver(fx.origin.Trust)
+	_, err := r.Resolve(fx.ctx(), fx.tp)
 	if !errors.Is(err, resolvers.ErrKeyExpired) {
 		t.Fatalf("want ErrKeyExpired, got %v", err)
 	}
@@ -99,15 +63,11 @@ func TestWBAKeyResolver_ErrKeyExpired(t *testing.T) {
 func TestWBAKeyResolver_ErrUnknownKey(t *testing.T) {
 	t.Parallel()
 	_, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin(t)
 	origin.setWBA(marshalWBA(jwk))
 
 	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: origin.Client(),
-		Now:  func() time.Time { return wbaAnchor },
-	})
+	r := wbaResolver(origin.Trust)
 	_, err := r.Resolve(ctx, "absent-thumbprint")
 	if !errors.Is(err, helpers.ErrUnknownKey) {
 		t.Fatalf("want ErrUnknownKey, got %v", err)
@@ -120,19 +80,11 @@ func TestWBAKeyResolver_ErrUnknownKey(t *testing.T) {
 // revocation snapshot returns ErrKeyRevoked.
 func TestWBAKeyResolver_ErrKeyRevoked(t *testing.T) {
 	t.Parallel()
-	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
-	origin.setWBA(marshalWBAWithRevocation(jwk, origin.revocationURL()))
-	origin.setRevocation(marshalRevocation(wbaAnchor, tp))
+	fx := newWBAFixture(t, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
+	fx.revoke(wbaAnchor, fx.tp)
 
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: origin.Client(),
-		Now:  func() time.Time { return wbaAnchor },
-	})
-	_, err := r.Resolve(ctx, tp)
+	r := wbaResolver(fx.origin.Trust)
+	_, err := r.Resolve(fx.ctx(), fx.tp)
 	if !errors.Is(err, resolvers.ErrKeyRevoked) {
 		t.Fatalf("want ErrKeyRevoked, got %v", err)
 	}
@@ -148,17 +100,12 @@ func TestWBAKeyResolver_RotationSelfHeal(t *testing.T) {
 	priv2, k2 := newSigningKey("k2", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	tp2 := mustThumbprint(t, priv2.Public().(ed25519.PublicKey))
 
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin(t)
 	origin.setWBA(marshalWBA(k1)) // prime: only k1
 
 	now := wbaAnchor
 	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: origin.Client(),
-		TTL:  time.Hour,
-		Now:  func() time.Time { return now },
-	})
+	r := wbaResolverTTL(origin.Trust, time.Hour, func() time.Time { return now })
 
 	// Prime the cache with k1-only (same seed ⇒ same key as k1 above).
 	k1priv, _ := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
@@ -185,29 +132,15 @@ func TestWBAKeyResolver_RotationSelfHeal(t *testing.T) {
 // the monotonic guard must not un-revoke a key.
 func TestWBAKeyResolver_RevocationRollbackIgnored(t *testing.T) {
 	t.Parallel()
-	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
-	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
-	origin.setWBA(marshalWBAWithRevocation(jwk, origin.revocationURL()))
+	fx := newWBAFixture(t, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 	// Newer snapshot revokes the key.
-	origin.setRevocation(marshalRevocation(wbaAnchor, tp))
-
 	now := wbaAnchor
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: origin.Client(),
-		TTL:  time.Hour,
-		Now:  func() time.Time { return now },
-	})
-	if _, err := r.Resolve(ctx, tp); !errors.Is(err, resolvers.ErrKeyRevoked) {
-		t.Fatalf("precondition: want ErrKeyRevoked, got %v", err)
-	}
+	r := fx.revokedResolver(t, &now)
 	// Publish a rolled-back (older as_of) snapshot that does not revoke the key.
-	origin.setRevocation(marshalRevocation(wbaAnchor.Add(-time.Hour)))
+	fx.origin.setRevocation(marshalRevocation(wbaAnchor.Add(-time.Hour)))
 	// Expire the TTL so the directory is re-fetched and revocation is refreshed.
 	now = wbaAnchor.Add(2 * time.Hour)
-	if _, err := r.Resolve(ctx, tp); !errors.Is(err, resolvers.ErrKeyRevoked) {
+	if _, err := r.Resolve(fx.ctx(), fx.tp); !errors.Is(err, resolvers.ErrKeyRevoked) {
 		t.Fatalf("rollback list (older as_of) must not un-revoke; got %v", err)
 	}
 }
@@ -219,31 +152,18 @@ func TestWBAKeyResolver_RevocationRollbackIgnored(t *testing.T) {
 // the key — forward progress on the as_of must apply.
 func TestWBAKeyResolver_RevocationForwardProgressApplied(t *testing.T) {
 	t.Parallel()
-	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
-	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
-	origin.setWBA(marshalWBAWithRevocation(jwk, origin.revocationURL()))
-	origin.setRevocation(marshalRevocation(wbaAnchor, tp))
+	fx := newWBAFixture(t, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 
 	now := wbaAnchor
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: origin.Client(),
-		TTL:  time.Hour,
-		Now:  func() time.Time { return now },
-	})
-	if _, err := r.Resolve(ctx, tp); !errors.Is(err, resolvers.ErrKeyRevoked) {
-		t.Fatalf("precondition: want ErrKeyRevoked, got %v", err)
-	}
+	r := fx.revokedResolver(t, &now)
 	// Strictly-newer snapshot that drops the thumbprint legitimately un-revokes.
-	origin.setRevocation(marshalRevocation(wbaAnchor.Add(time.Hour)))
+	fx.origin.setRevocation(marshalRevocation(wbaAnchor.Add(time.Hour)))
 	now = wbaAnchor.Add(2 * time.Hour) // expire TTL
-	got, err := r.Resolve(ctx, tp)
+	got, err := r.Resolve(fx.ctx(), fx.tp)
 	if err != nil {
 		t.Fatalf("newer empty snapshot should un-revoke; got %v", err)
 	}
-	if !got.Equal(priv.Public()) {
+	if !got.Equal(fx.priv.Public()) {
 		t.Fatal("resolved key mismatch after un-revocation")
 	}
 }
@@ -256,29 +176,21 @@ func TestWBAKeyResolver_RevocationForwardProgressApplied(t *testing.T) {
 // out by the monotonic guard.
 func TestWBAKeyResolver_FirstPollFarFutureAsOfClamp(t *testing.T) {
 	t.Parallel()
-	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
-	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
-	origin.setWBA(marshalWBAWithRevocation(jwk, origin.revocationURL()))
+	fx := newWBAFixture(t, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 	// First snapshot: far-future as_of, nothing revoked.
-	origin.setRevocation(marshalRevocation(wbaAnchor.Add(10000 * time.Hour)))
+	fx.revoke(wbaAnchor.Add(10000 * time.Hour))
 
 	now := wbaAnchor
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: origin.Client(),
-		TTL:  time.Hour,
-		Now:  func() time.Time { return now },
-	})
+	ctx := fx.ctx()
+	r := wbaResolverTTL(fx.origin.Trust, time.Hour, func() time.Time { return now })
 	// Prime: far-future as_of must be clamped, not stored at the far-future value.
-	if _, err := r.Resolve(ctx, tp); err != nil {
+	if _, err := r.Resolve(ctx, fx.tp); err != nil {
 		t.Fatalf("prime: %v", err)
 	}
 	// Advance past TTL; publish a real revocation snapshot.
 	now = wbaAnchor.Add(2 * time.Hour)
-	origin.setRevocation(marshalRevocation(wbaAnchor.Add(2*time.Hour), tp))
-	if _, err := r.Resolve(ctx, tp); !errors.Is(err, resolvers.ErrKeyRevoked) {
+	fx.origin.setRevocation(marshalRevocation(wbaAnchor.Add(2*time.Hour), fx.tp))
+	if _, err := r.Resolve(ctx, fx.tp); !errors.Is(err, resolvers.ErrKeyRevoked) {
 		t.Fatalf("far-future first as_of must not freeze later revocations; got %v", err)
 	}
 }
@@ -293,17 +205,12 @@ func TestWBAKeyResolver_RemovalIsNotRevocation(t *testing.T) {
 	priv1, k1 := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 	tp1 := mustThumbprint(t, priv1.Public().(ed25519.PublicKey))
 	_, k2 := newSigningKey("k2", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin(t)
 	origin.setWBA(marshalWBA(k1))
 
 	now := wbaAnchor
 	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: origin.Client(),
-		TTL:  time.Hour,
-		Now:  func() time.Time { return now },
-	})
+	r := wbaResolverTTL(origin.Trust, time.Hour, func() time.Time { return now })
 	if _, err := r.Resolve(ctx, tp1); err != nil {
 		t.Fatalf("prime: %v", err)
 	}
@@ -327,25 +234,11 @@ func TestWBAKeyResolver_RemovalIsNotRevocation(t *testing.T) {
 // never polled.
 func TestWBAKeyResolver_RevocationURLHostNotAnchored(t *testing.T) {
 	t.Parallel()
-	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
+	fx := newWBAFixture(t, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
+	fx.revokeFromOtherHost(t)
 
-	// An evil origin that would revoke the key if polled.
-	evilOrigin := newWBAOrigin(nil)
-	defer evilOrigin.close()
-	evilOrigin.setRevocation(marshalRevocation(wbaAnchor, tp))
-
-	// Directory host points revocation_url at evilOrigin (different host).
-	dirOrigin := newWBAOrigin(nil)
-	defer dirOrigin.close()
-	dirOrigin.setWBA(marshalWBAWithRevocation(jwk, evilOrigin.revocationURL()))
-
-	ctx := helpers.WithSignatureAgent(context.Background(), dirOrigin.url)
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: dirOrigin.Client(),
-		Now:  func() time.Time { return wbaAnchor },
-	})
-	got, err := r.Resolve(ctx, tp)
+	r := wbaResolver(fx.origin.Trust)
+	got, err := r.Resolve(fx.ctx(), fx.tp)
 	if err != nil {
 		t.Fatalf("cross-host revocation_url must be skipped; key stays valid: %v", err)
 	}
@@ -354,46 +247,30 @@ func TestWBAKeyResolver_RevocationURLHostNotAnchored(t *testing.T) {
 	}
 }
 
-// TestWBAKeyResolver_RequireRevocationUnevaluated: a directory that
-// declares a revocation_url whose snapshot never lands (here: cross-host, so the
-// poll is refused) leaves revocation UNEVALUATED. The default best-effort mode
-// still resolves the key; RequireRevocation makes Resolve fail closed with
-// ErrRevocationUnevaluated — distinct from ErrKeyRevoked ("evaluated, revoked").
-func TestWBAKeyResolver_RequireRevocationUnevaluated(t *testing.T) {
+// TestWBAKeyResolver_AnAnchoredListThatCannotBeReadFailsClosed: a directory that
+// declares a revocation_url on its own host whose list never lands (the host answers
+// 404) leaves revocation UNEVALUATED, and Resolve fails closed with
+// ErrRevocationUnevaluated and its refusal token, distinct from ErrKeyRevoked
+// ("evaluated, revoked"). Once the list is readable, the next read serves the key.
+func TestWBAKeyResolver_AnAnchoredListThatCannotBeReadFailsClosed(t *testing.T) {
 	t.Parallel()
-	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
+	fx := newWBAFixture(t, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
+	fx.origin.setWBA(marshalWBAWithRevocation(fx.jwk, fx.origin.revocationURL()))
 
-	evilOrigin := newWBAOrigin(nil) // a revocation host the resolver must not follow
-	defer evilOrigin.close()
-	evilOrigin.setRevocation(marshalRevocation(wbaAnchor, tp))
-
-	dirOrigin := newWBAOrigin(nil)
-	defer dirOrigin.close()
-	dirOrigin.setWBA(marshalWBAWithRevocation(jwk, evilOrigin.revocationURL()))
-	ctx := helpers.WithSignatureAgent(context.Background(), dirOrigin.url)
-
-	// Default (best-effort): resolves despite the unevaluated revocation channel.
-	best := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: dirOrigin.Client(),
-		Now:  func() time.Time { return wbaAnchor },
-	})
-	if _, err := best.Resolve(ctx, tp); err != nil {
-		t.Fatalf("best-effort default must resolve; got %v", err)
-	}
-
-	// RequireRevocation: fail closed — revocation_url declared, no snapshot.
-	strict := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP:              dirOrigin.Client(),
-		RequireRevocation: true,
-		Now:               func() time.Time { return wbaAnchor },
-	})
-	_, err := strict.Resolve(ctx, tp)
+	_, err := wbaResolver(fx.origin.Trust).Resolve(fx.ctx(), fx.tp)
 	if !errors.Is(err, resolvers.ErrRevocationUnevaluated) {
-		t.Fatalf("RequireRevocation must fail closed with ErrRevocationUnevaluated; got %v", err)
+		t.Fatalf("an unread anchored list must fail closed with ErrRevocationUnevaluated; got %v", err)
 	}
 	if errors.Is(err, resolvers.ErrKeyRevoked) {
 		t.Fatal("unevaluated must be distinct from revoked")
+	}
+	if got := helpers.RefusalReason(err); got != "revocation_unevaluated" {
+		t.Fatalf("refusal token = %q, want revocation_unevaluated", got)
+	}
+
+	fx.origin.setRevocation(marshalRevocation(wbaAnchor))
+	if _, err := wbaResolver(fx.origin.Trust).Resolve(fx.ctx(), fx.tp); err != nil {
+		t.Fatalf("with the list readable the key resolves: %v", err)
 	}
 }
 
@@ -401,29 +278,26 @@ func TestWBAKeyResolver_RequireRevocationUnevaluated(t *testing.T) {
 
 // TestWBAKeyResolver_Run_PollerAppliesRevocation verifies that the background
 // poller (Run) picks up a newly-published revocation without a directory
-// re-fetch. The test uses the OnPollArmed/OnPollCycle determinism seams and a
-// test-local pollClock to advance time without sleeping.
+// re-fetch. The test observes the poller through the timer source it takes and
+// advances a harness.Clock, without sleeping.
 func TestWBAKeyResolver_Run_PollerAppliesRevocation(t *testing.T) {
 	t.Parallel()
 	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin(t)
 	origin.setWBA(marshalWBAWithRevocation(jwk, origin.revocationURL()))
 	origin.setRevocation(marshalRevocation(wbaAnchor.Add(-time.Hour))) // nothing revoked yet
 
 	const pollInterval = 10 * time.Second
-	clk := newPollClock(wbaAnchor)
-	poll := newPollSignals()
+	clk := harness.NewClock(t, wbaAnchor)
+	poll := newPollSignals(clk)
 
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP:         origin.Client(),
+		RootCAs:      origin.Trust,
 		TTL:          100 * time.Hour, // never expires during the test → isolate poller
 		PollInterval: pollInterval,
 		Now:          clk.Now,
-		After:        clk.After,
-		OnPollArmed:  poll.armed,
-		OnPollCycle:  poll.cycled,
+		After:        poll.after,
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -437,11 +311,11 @@ func TestWBAKeyResolver_Run_PollerAppliesRevocation(t *testing.T) {
 		t.Fatalf("prime: %v", err)
 	}
 
-	// Publish a newer snapshot revoking the key, then cross one poll boundary
-	// via the determinism seams: wait for armed, advance past interval, wait
-	// for cycle — no sleeps, no wall-clock deadline.
+	// Publish a newer snapshot revoking the key, then cross one poll boundary:
+	// wait for the poller to arm its tick, advance past the interval, wait for it
+	// to arm the next one — no sleeps, no wall-clock deadline.
 	origin.setRevocation(marshalRevocation(wbaAnchor, tp))
-	poll.crossOne(t, clk, 2*pollInterval)
+	poll.crossOne(2 * pollInterval)
 
 	if _, err := r.Resolve(ctxDir, tp); !errors.Is(err, resolvers.ErrKeyRevoked) {
 		t.Fatalf("running poller did not apply the revocation; got %v", err)
@@ -470,26 +344,17 @@ func TestWBAKeyResolver_NoSignatureAgent(t *testing.T) {
 // origin does not prevent successful resolution (the cached directory is used).
 func TestWBAKeyResolver_TTLCacheHit(t *testing.T) {
 	t.Parallel()
-	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(10*time.Hour))
-	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
-	origin.setWBA(marshalWBA(jwk))
+	fx := newWBAFixture(t, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(10*time.Hour))
 
 	now := wbaAnchor
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: origin.Client(),
-		TTL:  time.Hour,
-		Now:  func() time.Time { return now },
-	})
+	r := wbaResolverTTL(fx.origin.Trust, time.Hour, func() time.Time { return now })
 
-	if _, err := r.Resolve(ctx, tp); err != nil {
+	if _, err := r.Resolve(fx.ctx(), fx.tp); err != nil {
 		t.Fatalf("first lookup: %v", err)
 	}
 	// Origin now fails; a cache hit must still succeed within TTL.
-	origin.setWBAStatus(http.StatusInternalServerError)
-	if _, err := r.Resolve(ctx, tp); err != nil {
+	fx.origin.setWBAStatus(http.StatusInternalServerError)
+	if _, err := r.Resolve(fx.ctx(), fx.tp); err != nil {
 		t.Fatalf("cached lookup should not hit origin: %v", err)
 	}
 }
@@ -516,15 +381,11 @@ func TestWBAKeyResolver_FetchError(t *testing.T) {
 	} {
 		t.Run(http.StatusText(tc.status), func(t *testing.T) {
 			t.Parallel()
-			origin := newWBAOrigin(nil)
-			defer origin.close()
+			origin := newWBAOrigin(t)
 			origin.setWBAStatus(tc.status)
 
 			ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
-			r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-				HTTP: origin.Client(),
-				Now:  func() time.Time { return wbaAnchor },
-			})
+			r := wbaResolver(origin.Trust)
 			_, err := r.Resolve(ctx, "any-thumbprint")
 			if err == nil {
 				t.Fatalf("want error from a %d origin, got nil", tc.status)
@@ -540,351 +401,10 @@ func TestWBAKeyResolver_FetchError(t *testing.T) {
 			// composite resolver must halt (fail closed), not fall through.
 			if errors.Is(err, helpers.ErrUnknownKey) {
 				t.Fatal(
-					"fetch/parse failure must be errors.Is-DISTINCT from ErrUnknownKey to preserve broker composite fail-closed semantics",
+					"fetch/parse failure must be errors.Is-DISTINCT from ErrUnknownKey to preserve broker composite fail-closed " +
+						"semantics",
 				)
 			}
 		})
-	}
-}
-
-// ── Test 15 ────────────────────────────────────────────────────────────────
-
-// TestWBAKeyResolver_Revoked verifies the revocation-set-membership accessor:
-// after the snapshot is primed, Revoked reports true for a thumbprint present in
-// the directory's own revocation list even when the directory never listed it
-// (directory-absent-but-revoked), false for a directory-listed key that is not
-// revoked, and false for a thumbprint unknown to both. The accessor is
-// INDEPENDENT of directory membership — it is the fail-closed hook a composite
-// resolver uses to reject a static-bootstrap copy of a key its owner has revoked.
-func TestWBAKeyResolver_Revoked(t *testing.T) {
-	t.Parallel()
-	presentPriv, presentJWK := newSigningKey("present.v1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
-	tpPresent := mustThumbprint(t, presentPriv.Public().(ed25519.PublicKey))
-	absentPriv, _ := newSigningKey("absent-revoked.v1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
-	tpAbsentRevoked := mustThumbprint(t, absentPriv.Public().(ed25519.PublicKey))
-	unknownPriv, _ := newSigningKey("unknown.v1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
-	tpUnknown := mustThumbprint(t, unknownPriv.Public().(ed25519.PublicKey))
-
-	origin := newWBAOrigin(nil)
-	defer origin.close()
-	// The directory lists only the present key; the revocation snapshot revokes
-	// the directory-ABSENT thumbprint.
-	origin.setWBA(marshalWBAWithRevocation(presentJWK, origin.revocationURL()))
-	origin.setRevocation(marshalRevocation(wbaAnchor, tpAbsentRevoked))
-
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: origin.Client(),
-		Now:  func() time.Time { return wbaAnchor },
-	})
-
-	// Before any fetch the snapshot is unavailable → membership is false.
-	if r.Revoked(tpAbsentRevoked, origin.url) {
-		t.Fatal("Revoked before priming must be false (no snapshot)")
-	}
-	// Prime the snapshot by resolving the directory-present key.
-	if _, err := r.Resolve(ctx, tpPresent); err != nil {
-		t.Fatalf("prime resolve: %v", err)
-	}
-
-	if !r.Revoked(tpAbsentRevoked, origin.url) {
-		t.Fatal("directory-absent-but-revoked thumbprint must report Revoked=true")
-	}
-	if !r.Revoked(tpAbsentRevoked, strings.TrimPrefix(origin.url, "https://")) {
-		t.Fatal("the bare-host spelling of the directory must name the same list")
-	}
-	if r.Revoked(tpPresent, origin.url) {
-		t.Fatal("directory-present, not-revoked thumbprint must report Revoked=false")
-	}
-	if r.Revoked(tpUnknown, origin.url) {
-		t.Fatal("thumbprint unknown to directory and revocation must report Revoked=false")
-	}
-	if r.Revoked("", origin.url) {
-		t.Fatal("empty keyID must report Revoked=false")
-	}
-	if r.Revoked(tpAbsentRevoked, "") {
-		t.Fatal("an empty directory must report Revoked=false")
-	}
-	if r.Revoked(tpAbsentRevoked, "data:application/json,{}") {
-		t.Fatal("a reference that names no fetchable directory must report Revoked=false")
-	}
-}
-
-// TestWBAKeyResolver_RevokedIsScopedToItsDirectory pins that a revocation list
-// answers only for its own directory's keys. Directory B lists no key and its list
-// names directory A's key — exactly what a party could publish to revoke another
-// party's key. Once B's list has loaded, A's key must still resolve against A and
-// must not be reported revoked for A; it is a member of B's list only.
-func TestWBAKeyResolver_RevokedIsScopedToItsDirectory(t *testing.T) {
-	t.Parallel()
-	window := func(seed string) (ed25519.PrivateKey, *forav1.JsonWebKey) {
-		return newSigningKey(seed, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
-	}
-	aPriv, aJWK := window("present.v1")
-	tpA := mustThumbprint(t, aPriv.Public().(ed25519.PublicKey))
-	absentPriv, _ := window("absent-revoked.v1")
-	tpAbsent := mustThumbprint(t, absentPriv.Public().(ed25519.PublicKey))
-	unknownPriv, _ := window("unknown.v1")
-	tpUnknown := mustThumbprint(t, unknownPriv.Public().(ed25519.PublicKey))
-
-	originA := newWBAOrigin(nil)
-	defer originA.close()
-	originA.setWBA(marshalWBAWithRevocation(aJWK, originA.revocationURL()))
-	originA.setRevocation(marshalRevocation(wbaAnchor, tpAbsent))
-
-	originB := newWBAOrigin(nil)
-	defer originB.close()
-	revB := originB.revocationURL()
-	rawB, _ := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(&forav1.WBAFile{RevocationUrl: &revB})
-	originB.setWBA(rawB)
-	originB.setRevocation(marshalRevocation(wbaAnchor, tpA))
-
-	// Every httptest TLS server presents the same certificate, so one client
-	// trusts both origins.
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: originA.Client(),
-		Now:  func() time.Time { return wbaAnchor },
-	})
-	// Loading B's list: the keyless directory resolves no key, but its list loads.
-	if _, err := r.Resolve(
-		helpers.WithSignatureAgent(context.Background(), originB.url),
-		tpUnknown,
-	); !errors.Is(
-		err,
-		resolvers.ErrUnknownKey,
-	) {
-		t.Fatalf("resolve against keyless B: want ErrUnknownKey, got %v", err)
-	}
-	if _, err := r.Resolve(helpers.WithSignatureAgent(context.Background(), originA.url), tpA); err != nil {
-		t.Fatalf("A's key must resolve against A although B's list names it: %v", err)
-	}
-
-	if r.Revoked(tpA, originA.url) {
-		t.Fatal("B's list must never revoke A's key")
-	}
-	if !r.Revoked(tpA, originB.url) {
-		t.Fatal("membership in B's own list must still answer for B")
-	}
-	if r.Revoked(tpAbsent, originB.url) {
-		t.Fatal("A's list must never answer for B")
-	}
-	if !r.Revoked(tpAbsent, originA.url) {
-		t.Fatal("A's own list must still answer for A")
-	}
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-// Test-local fixtures
-// ════════════════════════════════════════════════════════════════════════════
-
-// newSigningKey returns a deterministic Ed25519 private key plus its proto JWK,
-// valid over [notBefore, notAfter). The key bytes are derived from the seed
-// string so the same seed always yields the same key across test runs. Keys
-// carry no kid — they are identified by RFC 7638 thumbprint.
-func newSigningKey(seed string, notBefore, notAfter time.Time) (ed25519.PrivateKey, *forav1.JsonWebKey) {
-	raw := make([]byte, ed25519.SeedSize)
-	copy(raw, []byte(seed))
-	priv, pub := vectorio.KeyFromSeed(raw)
-	registerDirectoryKey(priv)
-	jwk := &forav1.JsonWebKey{
-		Kty:       "OKP",
-		Crv:       "Ed25519",
-		Use:       "sig",
-		Alg:       "EdDSA",
-		X:         base64.RawURLEncoding.EncodeToString(pub),
-		NotBefore: notBefore.UTC().Format(time.RFC3339),
-		NotAfter:  notAfter.UTC().Format(time.RFC3339),
-	}
-	return priv, jwk
-}
-
-// mustThumbprint returns the RFC 7638 thumbprint of pub, failing the test on
-// error.
-func mustThumbprint(t *testing.T, pub ed25519.PublicKey) string {
-	t.Helper()
-	tp, err := helpers.Thumbprint(pub)
-	if err != nil {
-		t.Fatalf("thumbprint: %v", err)
-	}
-	return tp
-}
-
-// marshalWBA serializes a WBAFile (carrying keys) as canonical protojson.
-func marshalWBA(keys ...*forav1.JsonWebKey) []byte {
-	f := &forav1.WBAFile{Keys: keys}
-	raw, _ := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(f)
-	return raw
-}
-
-// marshalWBAWithRevocation serializes a WBAFile carrying keys and a
-// revocation_url pointing at revURL.
-func marshalWBAWithRevocation(jwk *forav1.JsonWebKey, revURL string) []byte {
-	f := &forav1.WBAFile{
-		Keys:          []*forav1.JsonWebKey{jwk},
-		RevocationUrl: &revURL,
-	}
-	raw, _ := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(f)
-	return raw
-}
-
-// marshalRevocation serializes a KeyRevocationList as canonical protojson.
-func marshalRevocation(asOf time.Time, revoked ...string) []byte {
-	list := &forav1.KeyRevocationList{
-		AsOf:    timestamppb.New(asOf.UTC()),
-		Revoked: revoked,
-	}
-	raw, _ := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(list)
-	return raw
-}
-
-// ── wbaOrigin ──────────────────────────────────────────────────────────────
-
-// wbaOrigin is a minimal httptest server serving a WBA directory and
-// revocation list at their conventional paths.
-type wbaOrigin struct {
-	*httptest.Server
-	url       string
-	wbaDoc    atomic.Pointer[[]byte]
-	wbaStatus atomic.Int32
-	revDoc    atomic.Pointer[[]byte]
-}
-
-func newWBAOrigin(_ []byte) *wbaOrigin {
-	o := &wbaOrigin{}
-	mux := http.NewServeMux()
-	mux.HandleFunc(wbaDirPath, o.serveWBA)
-	mux.HandleFunc(wbaRevocationPath, o.serveRevocation)
-	o.Server = httptest.NewTLSServer(mux)
-	o.url = o.URL
-	return o
-}
-
-func (o *wbaOrigin) close()                 { o.Close() }
-func (o *wbaOrigin) setWBA(b []byte)        { o.wbaDoc.Store(&b) }
-func (o *wbaOrigin) setRevocation(b []byte) { o.revDoc.Store(&b) }
-func (o *wbaOrigin) revocationURL() string  { return o.url + wbaRevocationPath }
-func (o *wbaOrigin) setWBAStatus(code int) {
-	o.wbaStatus.Store(int32(code)) // small status code
-}
-
-func (o *wbaOrigin) serveWBA(w http.ResponseWriter, r *http.Request) {
-	if code := o.wbaStatus.Load(); code != 0 {
-		w.WriteHeader(int(code))
-		return
-	}
-	p := o.wbaDoc.Load()
-	if p == nil {
-		w.WriteHeader(http.StatusNotFound)
-		return
-	}
-	writeSignedDirectory(w, r, *p)
-}
-
-func (o *wbaOrigin) serveRevocation(w http.ResponseWriter, _ *http.Request) {
-	p := o.revDoc.Load()
-	if p == nil {
-		w.WriteHeader(http.StatusNotFound)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(*p)
-}
-
-// ── pollClock ──────────────────────────────────────────────────────────────
-
-// pollClock is a test-local deterministic clock: Now returns the mutable
-// current instant; After returns a channel that fires when Advance moves the
-// clock to or past the scheduled instant. It provides the same seam as the
-// app's DeterministicClock, using the func() time.Time / func(time.Duration)
-// <-chan time.Time API the SDK expects.
-type pollClock struct {
-	mu      sync.Mutex
-	now     time.Time
-	pending []clockTimer
-}
-
-type clockTimer struct {
-	fireAt time.Time
-	ch     chan time.Time
-}
-
-func newPollClock(start time.Time) *pollClock {
-	return &pollClock{now: start.UTC()}
-}
-
-func (c *pollClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *pollClock) After(d time.Duration) <-chan time.Time {
-	ch := make(chan time.Time, 1)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if d <= 0 {
-		ch <- c.now
-		close(ch)
-		return ch
-	}
-	c.pending = append(c.pending, clockTimer{fireAt: c.now.Add(d), ch: ch})
-	return ch
-}
-
-func (c *pollClock) Advance(d time.Duration) {
-	if d < 0 {
-		d = 0
-	}
-	c.mu.Lock()
-	c.now = c.now.Add(d)
-	due := c.now
-	remaining := c.pending[:0]
-	for _, t := range c.pending {
-		if !t.fireAt.After(due) {
-			t.ch <- due
-			close(t.ch)
-			continue
-		}
-		remaining = append(remaining, t)
-	}
-	c.pending = remaining
-	c.mu.Unlock()
-}
-
-// ── pollSignals ────────────────────────────────────────────────────────────
-
-// pollSignals bridges the WBAKeyResolver's OnPollArmed / OnPollCycle
-// determinism seams to a deterministic-clock test, letting it cross exactly
-// one revocation-poll boundary without sleeping. Wire armed and cycled into
-// WBAKeyResolverOptions, then call crossOne.
-type pollSignals struct {
-	armedCh  chan struct{}
-	cycledCh chan struct{}
-}
-
-func newPollSignals() *pollSignals {
-	return &pollSignals{
-		armedCh:  make(chan struct{}, 1),
-		cycledCh: make(chan struct{}, 1),
-	}
-}
-
-func (p *pollSignals) armed()  { nonBlockingSendW(p.armedCh) }
-func (p *pollSignals) cycled() { nonBlockingSendW(p.cycledCh) }
-
-// crossOne waits for the poller to arm its tick timer, advances clk by adv to
-// fire it, then waits for the resulting refresh to complete. adv MUST exceed
-// the jittered poll interval. No sleeps.
-func (p *pollSignals) crossOne(t *testing.T, clk *pollClock, adv time.Duration) {
-	t.Helper()
-	<-p.armedCh
-	clk.Advance(adv)
-	<-p.cycledCh
-}
-
-func nonBlockingSendW(ch chan struct{}) {
-	select {
-	case ch <- struct{}{}:
-	default:
 	}
 }

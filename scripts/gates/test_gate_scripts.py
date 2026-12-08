@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from script_harness import ToolRepo, ToolTestCase
+from script_harness import SYSTEM_TOOLS, ToolRepo, ToolTestCase
 
 if TYPE_CHECKING:
     import subprocess
@@ -31,22 +31,6 @@ SCRIPTS = (
     "tsc-projects.sh",
     "jscpd-report.sh",
     "npm_installed.py",
-)
-
-# The system tools the scripts run. Nothing else is on PATH.
-SYSTEM_TOOLS = (
-    "bash",
-    "cat",
-    "cksum",
-    "cut",
-    "dirname",
-    "env",
-    "git",
-    "grep",
-    "mktemp",
-    "python3",
-    "rm",
-    "sh",
 )
 
 
@@ -122,6 +106,34 @@ class GoToolsTest(ScriptTestCase):
         )
         self.assertNotIn("golangci-lint is not installed", proc.stderr)
         self.assertIn("ratchet.py", proc.stderr)
+
+    def stub_checkmake(self, version: str) -> None:
+        """Stub checkmake, and a go command that reads `version` from its binary."""
+        self.repo.stub("checkmake", "exit 0")
+        built = f"\\tmod\\tgithub.com/checkmake/checkmake\\t{version}\\th1:x\\n"
+        self.repo.stub("go", f'printf "{built}"')
+
+    def make_ratchet(self, *command: str) -> subprocess.CompletedProcess[str]:
+        ratchet = ("ratchet-make", "scripts/gates/gate-x.sh", "lines", "b.json", *command)
+        tool = ["--", "sh", "-c", 'echo "$@" >ran.txt', "checkmake"]
+        return self.repo.sh("go-tools.sh", *ratchet, *tool)
+
+    def test_a_missing_or_other_checkmake_is_refused_before_the_tool_runs(self) -> None:
+        pins = "the Make gate pins 0.3.2. Install it with: scripts/gates/go-tools.sh install"
+        self.assert_exit(self.make_ratchet(), 1, f"checkmake is not installed, {pins}")
+        self.stub_checkmake("v0.3.1")
+        self.assert_exit(self.make_ratchet(), 1, f"checkmake is 0.3.1, {pins}")
+        self.assertFalse((self.repo.root / "ran.txt").exists())
+
+    def test_ratchet_make_appends_the_make_files_and_refuses_to_run_with_none(self) -> None:
+        self.stub_checkmake("v0.3.2")
+        self.assert_exit(self.make_ratchet(), 1, "go-tools.sh: scope.py listed no Make file")
+        self.assertFalse((self.repo.root / "ran.txt").exists())
+        self.repo.write("Makefile", "all:\n")
+        self.repo.write("a/b.mk", "x:\n")
+        self.repo.write("scripts/gates/gate-x.sh", "exec scripts/gates/go-tools.sh\n")
+        self.assert_exit(self.make_ratchet("record"), 0)
+        self.assertEqual((self.repo.root / "ran.txt").read_text(), "Makefile a/b.mk\n")
 
     def test_ratchet_without_its_arguments_is_a_usage_error(self) -> None:
         self.repo.stub("golangci-lint", "echo 2.12.2")
@@ -208,6 +220,18 @@ class NodeToolsTest(ScriptTestCase):
             "Install it with: scripts/gates/node-tools.sh install",
         )
         self.assertEqual(proc.stdout, "")
+
+    def test_check_with_a_directory_checks_only_that_directory(self) -> None:
+        self.repo.stub("npm", "exit 0")
+        for pkg in ("sdk/ts", "scripts/gates"):
+            self.repo.write(f"{pkg}/package-lock.json", json.dumps({"packages": {"": {}}}))
+        proc = self.repo.sh("node-tools.sh", "check", "scripts/gates")
+        self.assert_exit(proc, 1, "scripts/gates")
+        self.assertNotIn("sdk/ts", proc.stderr)
+
+    def test_check_refuses_a_directory_the_gates_do_not_install(self) -> None:
+        proc = self.repo.sh("node-tools.sh", "check", "docs")
+        self.assert_exit(proc, 2, "node-tools.sh: docs is not a package directory of the gates")
 
 
 # What `tsc --showConfig` prints for a project that checks JavaScript under strict.

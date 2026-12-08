@@ -39,18 +39,14 @@ extend = "../../ruff.toml"
 # function in the same module is held to the limits.
 "fora_sdk/resolvers/wba.py" = ["S311"]
 
-# A test module never imports another test module: shared test code is in tests/harness.
-# Ruff bans a module by its exact name and has no pattern form, so each test module the
-# suite has imported helpers from is listed.
-[tool.ruff.lint.flake8-tidy-imports.extend-banned-api]
-"test_account".msg = "Import shared test code from tests/harness, not from a test module."
-"test_broker_execute".msg = "Import shared test code from tests/harness, not from a test module."
-"test_call_error_code".msg = "Import shared test code from tests/harness, not from a test module."
-"test_client".msg = "Import shared test code from tests/harness, not from a test module."
-"test_typed_inputs".msg = "Import shared test code from tests/harness, not from a test module."
-
 # mypy: the repository's mypy.ini (../../mypy.ini) holds fora_sdk, its tests, the
 # hand-written code of gen/python and the scripts to --strict; the types gate runs it.
+# ty: the same files, by ty.toml (../../ty.toml); the ty gate runs it.
+
+# pytest: the API parity test runs `go doc` through the repository's one command runner,
+# run() in scripts/gates/scope.py, imported by the name mypy and ty resolve it under.
+[tool.pytest.ini_options]
+pythonpath = ["../../scripts/gates"]
 
 [build-system]
 requires = ["setuptools>=77"] # license-files (PEP 639)
@@ -121,16 +117,17 @@ test = [
 gates = [
   "ruff==0.17.4",
   "mypy==2.4.1",
+  "ty==1.0.0",
   # The Python SDK API gate's tool (scripts/gates/gate-api-python.sh), which
   # compares fora_sdk's public API with the last release.
   "griffe==2.4.1",
-  # The protobuf stubs, so mypy checks the descriptor_pb2 calls of the schema
+  # The protobuf stubs, so mypy and ty check the descriptor_pb2 calls of the schema
   # generators under scripts/sdk-types instead of reading them as Any.
   "types-protobuf==7.35.1.20260906",
   # shapely and its stubs, which the documentation site's brand-kit generators
-  # (website/brand/source) import, so mypy checks those calls instead of reading
-  # them as Any. Their other import, fontTools, ships no types and has no stubs
-  # package, so installing it would change nothing mypy reports.
+  # (website/brand/source) import, so the checkers check those calls instead of reading
+  # them as Any. Their other import, fontTools, ships no types and has no stubs package,
+  # so website/brand/stubs holds stubs of the part the generators use.
   "shapely==2.1.2",
   "types-shapely==2.1.0.20261030",
 ]
@@ -143,7 +140,7 @@ Source = "https://github.com/FORA-Protocol/protocol"
 where = ["."]
 include = ["fora_sdk*"]
 
-# The inline-types marker, in the wheel and the sdist: without it mypy reports
+# The inline-types marker, in the wheel and the sdist: without it mypy and ty report
 # "missing library stubs or py.typed marker" and every symbol becomes Any.
 [tool.setuptools.package-data]
 fora_sdk = ["py.typed"]

@@ -66,6 +66,7 @@ export type RegistrationFieldError = {
 // @public
 export class RegistrationSchema {
     constructor(validate: ValidateFunction);
+    check(data: unknown): void;
     validate(data: unknown): RegistrationFieldError[];
     violations(data: unknown): SchemaViolation[];
 }

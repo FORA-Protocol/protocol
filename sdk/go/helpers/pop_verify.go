@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 )
 
 // The VERIFY face of the agent-binding proof of possession, the one a delivery
@@ -42,13 +44,15 @@ const (
 	PoPFutureCreated        PoPFailure = "pop_future_created"
 	PoPMissingExpires       PoPFailure = "pop_missing_exp"
 	PoPExpired              PoPFailure = "pop_expired"
+	PoPLifetime             PoPFailure = "pop_lifetime"
 	PoPSignatureInvalid     PoPFailure = "pop_sig_invalid"
 )
 
 // PoPAcceptSignature is the Accept-Signature value a refused delivery proof is
 // answered with: the components a proof must cover at least, the dictionary form
 // of Signature-Agent, and the created, expires and tag parameters.
-const PoPAcceptSignature = `sig1=("@method" "@target-uri" "signature-agent";key="sig1");created;expires;tag="` + WBATag + `"`
+const PoPAcceptSignature = `sig1=("@method" "@target-uri" "signature-agent";key="sig1");` +
+	`created;expires;tag="` + WBATag + `"`
 
 // PoPError is the refusal of a delivery proof. AcceptSignature is
 // PoPAcceptSignature when the fetcher can fix the refusal by signing again as the
@@ -70,8 +74,9 @@ func (e *PoPError) Error() string {
 func (e *PoPError) Unwrap() error { return e.Err }
 
 // PoPVerifyOptions tune VerifyAgentBinding. Now is the verifier's clock (zero
-// means time.Now); MaxFutureSkew bounds how far created may lead it (zero means
-// 300 seconds).
+// means time.Now); MaxFutureSkew tightens how far created may lead it (0, a
+// negative value and a value above 300 seconds all mean 300 seconds). A proof's
+// window is held to MaxAcceptedSignatureLifetime.
 type PoPVerifyOptions struct {
 	Now           time.Time
 	MaxFutureSkew time.Duration
@@ -104,30 +109,9 @@ func VerifyAgentBinding(
 	if perr != nil {
 		return nil, perr
 	}
-	all, sigs, err := parseAllSignatures(h)
-	switch {
-	case errors.Is(err, ErrMissingSignatureInput), errors.Is(err, ErrMissingSignature):
-		return nil, popRefusal(PoPMissingSignature, true, err)
-	case err != nil:
-		return nil, popRefusal(PoPMalformedSignature, false, err)
-	}
-	p := all[0]
-	if !p.algAccepted() {
-		return nil, popRefusal(PoPUnsupportedAlg, false, nil)
-	}
-	if p.Tag != WBATag {
-		return nil, popRefusal(PoPBadTag, true, nil)
-	}
-	if !coversPoPProfile(p.Covered) {
-		return nil, popRefusal(PoPBadCoveredComponents, true, nil)
-	}
-	directory, err := signatureDirectory(h, p, len(all))
+	p, sigs, directory, err := readPoPSignature(h)
 	if err != nil {
-		var missing *MissingComponentError
-		if errors.As(err, &missing) {
-			return nil, popRefusal(PoPBadCoveredComponents, true, err)
-		}
-		return nil, popRefusal(PoPBadSignatureAgent, true, err)
+		return nil, err
 	}
 	if p.KeyID != agentID {
 		return nil, popRefusal(PoPKeyIDMismatch, false, nil)
@@ -149,6 +133,39 @@ func VerifyAgentBinding(
 		KeyID: p.KeyID, SignatureAgent: directory, KeyDirectory: keyDirectoryURL(directory),
 		Created: p.Created, Expires: p.Expires,
 	}, nil
+}
+
+// readPoPSignature reads the one signature a proof carries and judges its parameters, the
+// components it covers and the Signature-Agent member it names, in that order. It returns
+// the signature, the raw signatures by label and the key directory the member names. Every
+// refusal is a *RefusalError.
+func readPoPSignature(h http.Header) (sigParams, map[string][]byte, string, error) {
+	all, sigs, err := parseAllSignatures(h)
+	switch {
+	case errors.Is(err, ErrMissingSignatureInput), errors.Is(err, ErrMissingSignature):
+		return sigParams{}, nil, "", popRefusal(PoPMissingSignature, true, err)
+	case err != nil:
+		return sigParams{}, nil, "", popRefusal(PoPMalformedSignature, false, err)
+	}
+	p := all[0]
+	if !p.algAccepted() {
+		return sigParams{}, nil, "", popRefusal(PoPUnsupportedAlg, false, nil)
+	}
+	if p.Tag != WBATag {
+		return sigParams{}, nil, "", popRefusal(PoPBadTag, true, nil)
+	}
+	if !coversPoPProfile(p.Covered) {
+		return sigParams{}, nil, "", popRefusal(PoPBadCoveredComponents, true, nil)
+	}
+	directory, err := signatureDirectory(h, p, len(all))
+	if err != nil {
+		var missing *MissingComponentError
+		if errors.As(err, &missing) {
+			return sigParams{}, nil, "", popRefusal(PoPBadCoveredComponents, true, err)
+		}
+		return sigParams{}, nil, "", popRefusal(PoPBadSignatureAgent, true, err)
+	}
+	return p, sigs, directory, nil
 }
 
 func popRefusal(reason PoPFailure, accept bool, err error) error {
@@ -191,23 +208,19 @@ func coversPoPProfile(covered []CoveredComponent) bool {
 }
 
 func popFreshness(p sigParams, opts PoPVerifyOptions) PoPFailure {
-	now := opts.Now
-	if now.IsZero() {
-		now = time.Now()
-	}
-	skew := opts.MaxFutureSkew
-	if skew == 0 {
-		skew = defaultMaxFutureSkew
-	}
+	now := clock.At(opts.Now).Unix()
+	skew := tighten(opts.MaxFutureSkew, maxFutureSkew)
 	switch {
 	case p.Created == 0:
 		return PoPMissingCreated
-	case p.Created > now.Unix()+int64(skew.Seconds()):
+	case p.Created > now+int64(skew.Seconds()):
 		return PoPFutureCreated
 	case p.Expires == 0:
 		return PoPMissingExpires
-	case now.Unix() >= p.Expires:
+	case now >= p.Expires:
 		return PoPExpired
+	case lifetimeExceeds(p.Created, p.Expires, int64(MaxAcceptedSignatureLifetime.Seconds())):
+		return PoPLifetime
 	}
 	return ""
 }

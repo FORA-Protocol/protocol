@@ -5,7 +5,8 @@
 //
 //	L0  generated wire types          gen/go/fora/v1, gen/go/vocab/*   (consumed, never rebuilt)
 //	L1  stateless protocol helpers    THIS PACKAGE                     (no IO, no state, no transport)
-//	L2  transport-neutral core + Connect bindings  sdk/go/core; sdk/go/connect (client), sdk/go/connectserver (server)  (state injected)
+//	L2  transport-neutral core + Connect bindings  (state injected)
+//	                                  sdk/go/core; sdk/go/connect (client), sdk/go/connectserver (server)
 //	L3  framework adapters            separate packages                (convert, never replace)
 //
 // L1 owns exactly the protocol mechanics that are defined by the spec, are
@@ -16,7 +17,9 @@
 // mapping, idempotency-key minting, scope/subscription plumbing, the cross-field
 // CEL validation rules, license-term canonicalisation with the ingest-tier
 // registry-membership and coherence checks a publisher runs before pushing, and
-// the KeyResolver abstraction with a well-known default.
+// the KeyResolver abstraction with a well-known default. A shared error vocabulary
+// qualifies too: RefusalError carries a reason token of sdk/parity/reasons.json,
+// which the tiers above report their refusals with and the three SDKs share.
 //
 // # What L1 never does
 //

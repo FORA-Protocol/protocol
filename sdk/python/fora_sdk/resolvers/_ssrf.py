@@ -18,46 +18,113 @@ three SDKs classify identically.
 from __future__ import annotations
 
 import ipaddress
+import json
+
+from fora_sdk.refusal import RefusalError
+
+#: The reason token of :class:`SchemeRefusedError` (``sdk/parity/reasons.json``).
+SCHEME_REFUSED = "scheme_refused"
+#: The reason token of :class:`AddressRefusedError` (``sdk/parity/reasons.json``).
+ADDRESS_REFUSED = "address_refused"
+#: The reason token of :func:`malformed_url` (``sdk/parity/reasons.json``).
+MALFORMED_URL = "malformed_url"
+#: The reason token of :func:`redirect_refusal` (``sdk/parity/reasons.json``).
+REDIRECT_REFUSED = "redirect_refused"
 
 
 class SsrfError(OSError):
     """Raised when the guarded transport refuses to dial a non-public target.
 
     Subclasses :class:`OSError` so it flows through the transport-failure arms of
-    :func:`fora_sdk.resolvers._http.fetch_strict` / ``fetch_soft`` exactly like
+    :func:`fora_sdk.resolvers._fetch.fetch_strict` / ``fetch_soft`` exactly like
     any other dial failure (mapping to ``DirectoryUnavailableError`` / a dropped
     best-effort refresh) rather than surfacing as an uncaught exception.
     """
 
 
+class SchemeRefusedError(SsrfError, RefusalError):
+    """The one refusal of a scheme a check does not allow, token ``scheme_refused``.
+
+    Two checks raise it. The https check, on the decision :func:`https_allowed`, refuses
+    anything but https: on the guarded clients, for a request and for every redirect hop,
+    on every document read, whatever client is supplied, and, through :func:`require_https`,
+    above a supplied client on the offer-derived legs and the delivery fetch, as the cause
+    of its ``CallError``. The redirect policy of the plain clients
+    (:mod:`fora_sdk.resolvers._redirects`) refuses a redirect target that is not https the
+    same way. Each reports the same token and the same message, which does not name the
+    SSRF guard. An :class:`SsrfError` too, so a fetch handles it as it handles every guard
+    refusal. Port of the Go oracle's ``peerleg.SchemeRefusal``.
+    """
+
+    def __init__(self, scheme: str) -> None:
+        # The scheme in double quotes, as Go's %q and TypeScript's JSON.stringify quote it.
+        quoted = json.dumps(scheme, ensure_ascii=False)
+        SsrfError.__init__(self, f"refusing to dial disallowed scheme {quoted}")
+        self.reason = SCHEME_REFUSED
+
+
+def malformed_url(exc: Exception) -> RefusalError:
+    """The one refusal of a URL that does not form a request (its authority is not one
+    httpx accepts), token ``malformed_url``, caused by the parser's ``exc``. Nothing is
+    dialled. Port of the Go oracle's ``malformedURL``."""
+    refusal = RefusalError(MALFORMED_URL, f"the URL does not form a request: {exc}")
+    refusal.__cause__ = exc
+    return refusal
+
+
+def redirect_refusal(why: str) -> RefusalError:
+    """The one refusal of a redirect the clients the resolvers build do not follow,
+    token ``redirect_refused``: the hop past :data:`MAX_REDIRECTS`, or a followed one
+    whose ``Location`` carries credentials. ``why`` names which. Nothing is dialled. Those
+    clients (:mod:`fora_sdk.resolvers._redirects`) raise it as the cause of the httpx
+    error they refuse the redirect with. Port of the Go oracle's ``redirectRefusal``."""
+    return RefusalError(REDIRECT_REFUSED, f"refusing {why}")
+
+
+def https_allowed(scheme: str) -> bool:
+    """The scheme decision of every guarded request: https, in any letter case, and
+    nothing else, plaintext http included. Port of the Go oracle's ``peerleg.Allows``."""
+    return scheme.lower() == "https"
+
+
+def require_https(scheme: str) -> None:
+    """Raise :class:`SchemeRefusedError` for a scheme :func:`https_allowed` refuses."""
+    if not https_allowed(scheme):
+        raise SchemeRefusedError(scheme)
+
+
 # The shared redirect-depth cap. Deny-by-default and IDENTICAL across the three
-# SDKs (Go maxWBARedirects / undici maxRedirections): the guarded client follows
+# SDKs (Go maxWBARedirects / TypeScript MAX_REDIRECTS): the guarded client follows
 # at most this many redirect hops and refuses the next, so no SDK inherits its
 # HTTP library's looser default (httpx's default is 20). httpx enforces it via the
-# guarded client's ``max_redirects`` kwarg; the corpus pins the predicate below.
+# guarded client's ``max_redirects`` kwarg, and the shared redirect corpus is replayed
+# through the guarded clients by its token.
 MAX_REDIRECTS = 5
 
 
-def redirect_chain_refused(hops: int) -> bool:
-    """Report whether a chain of ``hops`` redirects must be refused.
+class AddressRefusedError(SsrfError, RefusalError):
+    """The one refusal of the dial-time address check, token ``address_refused``.
 
-    The shared redirect-depth policy: a chain is refused iff it EXCEEDS
-    :data:`MAX_REDIRECTS`. Corpus-tested identically against the Go oracle's
-    ``redirectChainRefused`` so the three SDKs agree on the boundary; the real
-    httpx client is configured to the same cap (``max_redirects=MAX_REDIRECTS``).
+    An :class:`SsrfError` too, so a fetch handles it as it handles every guard refusal.
+    Port of the Go oracle's ``addressRefusal``.
     """
-    return hops > MAX_REDIRECTS
+
+    def __init__(self, host: str) -> None:
+        # The host in double quotes, as Go's %q and TypeScript's JSON.stringify quote it.
+        quoted = json.dumps(host, ensure_ascii=False)
+        SsrfError.__init__(self, f"refusing to dial {quoted} (SSRF guard)")
+        self.reason = ADDRESS_REFUSED
 
 
-def refusal(host: str) -> SsrfError:
+def refusal(host: str) -> AddressRefusedError:
     """Build the GENERIC dial-refusal error the guard raises for EVERY refuse
     reason — an unresolvable host, an empty resolution, or a resolved-reserved
-    address all yield the SAME message. It names only the caller-supplied host
-    (already known to the caller), never the resolved IP, and does not distinguish
-    an NXDOMAIN from a resolved-private answer, so it cannot serve as a pre-auth
-    DNS oracle against internal networks. Identical wording across the three SDKs.
+    address all yield the SAME message and the same token, ``address_refused``. It
+    names only the caller-supplied host (already known to the caller), never the
+    resolved IP, and does not distinguish an NXDOMAIN from a resolved-private answer,
+    so it cannot serve as a pre-auth DNS oracle against internal networks.
     """
-    return SsrfError(f"refusing to dial {host!r} (SSRF guard)")
+    return AddressRefusedError(host)
 
 
 # The reserved / non-public address set the WBA SSRF guard rejects. Mirrors the
@@ -163,15 +230,3 @@ def blocked_address(ip: str | ipaddress._BaseAddress) -> bool:
             return True
 
     return any(addr in prefix for prefix in _BLOCKED_PREFIXES)
-
-
-def allowed_scheme(scheme: str) -> bool:
-    """Report whether ``scheme`` may be dialed by the guarded transport.
-
-    Deny-by-default allowlist: only http/https, enforced on the initial request
-    AND every redirect target. A scheme denylist is unwinnable (ftp, ftps,
-    telnet, gopher, file, data, dict, …), so the policy is an allowlist.
-    Case-insensitive per RFC 3986. Mirrors the Go oracle's ``allowedScheme`` and
-    is corpus-tested identically across the three SDKs.
-    """
-    return scheme.lower() in ("http", "https")
