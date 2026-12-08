@@ -359,6 +359,12 @@ installs_with_constraint() { # installs_with_constraint <version>: the SDK reque
   [ "$(grep -c '^uv constraint ' "$LOG")" = 1 ] || { echo "FAIL: expected exactly one constraint"; cat "$LOG"; exit 1; }
   not_called "^uv pip install .* fora-protocol==$1"
 }
+waits_once_then_installs() { # waits_once_then_installs: one 30-second wait, then the one install of the SDK
+  local install="^uv pip install .* fora-protocol-sdk=="
+  [ "$(grep -c '^sleep 30$' "$LOG")" = 1 ] && [ "$(grep -c "$install" "$LOG")" = 1 ] \
+    && [ "$(grep -n '^sleep 30$' "$LOG" | cut -d: -f1)" -lt "$(grep -n "$install" "$LOG" | cut -d: -f1)" ] \
+    || { echo "FAIL: expected one wait, then one install"; cat "$LOG"; exit 1; }
+}
 smoke="$here/smoke-python.sh"
 run "smoke-python: --constraint -> a constraints file, not a requirement" 0 "$smoke" --constraint "fora-protocol==$bpy" "fora-protocol-sdk==$bpy"
 installs_with_constraint "$bpy"
@@ -403,10 +409,23 @@ called "^uv asked PyPI for fora-protocol-sdk$"; installs_with_constraint "$v"
 STUB_PYPI_LATE=$PYPI PYPI="$work/pypi-late" UVCACHE="$work/uv-late" run \
   "verify-pypi: the wheels reach the index after the first lookup -> installed once, after the wait" 0 \
   "$here/verify-pypi.sh" "$tag"
-install="^uv pip install .* fora-protocol-sdk=="
-[ "$(grep -c '^sleep 30$' "$LOG")" = 1 ] && [ "$(grep -c "$install" "$LOG")" = 1 ] \
-  && [ "$(grep -n '^sleep 30$' "$LOG" | cut -d: -f1)" -lt "$(grep -n "$install" "$LOG" | cut -d: -f1)" ] \
-  || { echo "FAIL: expected one wait, then one install"; cat "$LOG"; exit 1; }
+waits_once_then_installs
+# One wheel on PyPI's index at the first lookup and the other only at the second, in
+# either order: the wait asks for the missing page again, then installs once.
+one_wheel_first() { # one_wheel_first <listed> <late>: only <listed>'s wheel on the index at the first lookup
+  local part="$work/pypi-only-$1" listed="${1//-/_}-$v-py3-none-any.whl" late="${2//-/_}-$v-py3-none-any.whl"
+  [ ! -e "$part" ] && [ -e "$PYPI/$1/$listed" ] && [ -e "$PYPI/$2/$late" ] \
+    || { echo "FAIL: precondition: no partial registry yet, both wheels on the stub PyPI"; exit 1; }
+  mkdir -p "$part"; cp -R "$PYPI/$1" "$part/"
+  [ -e "$part/$1/$listed" ] && [ ! -e "$part/$2" ] || { echo "FAIL: precondition: only $1 on the partial registry"; exit 1; }
+  STUB_PYPI_LATE=$PYPI PYPI="$part" UVCACHE="$work/uv-only-$1" run \
+    "verify-pypi: only $1's wheel on the index at the first lookup -> the wait asks again, then installs once" 0 \
+    "$here/verify-pypi.sh" "$tag"
+  waits_once_then_installs
+  [ "$(grep -c "$index/$2/$" "$LOG")" = 2 ] || { echo "FAIL: expected $2's index page asked at both lookups"; cat "$LOG"; exit 1; }
+}
+one_wheel_first fora-protocol fora-protocol-sdk
+one_wheel_first fora-protocol-sdk fora-protocol
 STUB_UV_INSTALL_FAIL=1 run "verify-pypi: on the index, the install fails -> failure at once, no retry" 1 \
   "$here/verify-pypi.sh" "$tag"
 said "::error::fora-protocol-sdk $v is on PyPI's index but does not install and import"; one_error
