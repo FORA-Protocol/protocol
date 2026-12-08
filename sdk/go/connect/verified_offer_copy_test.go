@@ -1,8 +1,8 @@
 package connect_test
 
 // A VerifiedOffer holds its own copy of the offer it was minted from. Neither the
-// offer the caller passed to Verifier.Sort or RejectedOffer.Unsafe, nor the offer
-// Offer() hands out, can change it afterwards, nested fields included, and a change
+// offer the caller passed to Verifier.Sort, nor the offer Offer() hands out, can
+// change it afterwards, nested fields included, and a change
 // the caller makes while Sort checks the offer does not reach what was verified. So
 // Execute sends the offer exactly as it was minted.
 
