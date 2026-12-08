@@ -3867,8 +3867,8 @@ func (x *License) GetUriDigest() string {
 // matched to the request, never an enforcement verdict. When an Exchange does
 // drop offers this way it MAY signal it via OfferAbsenceReason.RESTRICTION_FILTERED
 // (with the axes in OfferGroup.restriction_filters). Term visibility is otherwise
-// gated only by resource_id/URI and by the scopes in the requester's signed
-// request — see LicenseTerm.scopes.
+// gated only by resource_id/URI and by the verified entitlements in the
+// requester's delegation — see LicenseTerm.scopes.
 //
 // Reading a restriction:
 //

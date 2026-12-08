@@ -127,9 +127,8 @@ import "fora/v1/vocab.proto";
 // signature no other signature on the request covers. On a request with one
 // signature, the caller is its signer. A request on which more than one
 // signature is left uncovered names no caller, so a presentation on it counts
-// for no one. Every rule that names "the party that
-// signed the request", such as the recipient rule for a presentation (see
-// Delegation), means the caller.
+// for no one. Every rule that names the caller of a request, such as the
+// recipient rule for a presentation (see Delegation), means this party.
 //
 // Signed delivery URLs carry an Ed25519 signature made by the Exchange over
 // "GET\n<canonical URL>"; the delivery endpoint verifies it with the Exchange's
@@ -1670,8 +1669,8 @@ message License {
 // matched to the request, never an enforcement verdict. When an Exchange does
 // drop offers this way it MAY signal it via OfferAbsenceReason.RESTRICTION_FILTERED
 // (with the axes in OfferGroup.restriction_filters). Term visibility is otherwise
-// gated only by resource_id/URI and by the scopes in the requester's signed
-// request — see LicenseTerm.scopes.
+// gated only by resource_id/URI and by the verified entitlements in the
+// requester's delegation — see LicenseTerm.scopes.
 //
 // Reading a restriction:
 //   A value is in-scope when it matches at least one permitted[] token

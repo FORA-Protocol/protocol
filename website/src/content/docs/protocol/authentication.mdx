@@ -170,7 +170,7 @@ Every token is a JWT ([RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)) in com
 | `jti` | Yes | Unique per token. |
 | `scope` | Yes | The granted scopes, space-separated ([RFC 8693 §4.2](https://www.rfc-editor.org/rfc/rfc8693#section-4.2)), such as `s:premium` or a wildcard grant such as `s:eu:*`. |
 | `fora_quotas` | No | An allowance (see [Periods, quotas, and the end of the rights](#periods-quotas-and-the-end-of-the-rights)). |
-| `fora_period_start`, `fora_period_end` | No | A paid period: both claims or neither. The start is inclusive and the end exclusive, both with the 60-second leeway that applies to `exp`, and the entitlement counts only inside the period. |
+| `fora_period_start`, `fora_period_end` | No | A paid period: both claims or neither, and an entitlement with only one fails Format. The start is inclusive and the end exclusive, both with the 60-second leeway that applies to `exp`, and the entitlement counts only inside the period. |
 
 An entitlement has no `aud`. Any Exchange that hosts a site that authorizes its issuer may verify it. Its `typ`, the issuer rule ([Who may issue, and which scopes unlock a term](#who-may-issue-and-which-scopes-unlock-a-term)) and its `sub` binding constrain it instead. The `sub` binding names no key: any key that the agent lists in its WBA directory can present the entitlement, so a key rotation needs no new entitlement.
 
@@ -296,7 +296,7 @@ The following table lists what must hold before the Exchange uses an entitlement
 | Format: presentation and links | Token types, header rules, strict claim lists and lifetimes hold for the presentation and each link, and none has duplicate members. The presentation is within its [packing limits](#presentation-claims). | The delegation is ignored |
 | Format: entitlement | The entitlement's token type, header rules, [required and forbidden claims](#entitlement-claims), [scope limits](#who-may-issue-and-which-scopes-unlock-a-term) and lifetime hold, and it has no duplicate members. | That entitlement is skipped |
 | Recipient | The [recipient rule](#addressing) holds for the last JWT in the chain. | The delegation is ignored |
-| Links | Each link verifies against its Broker's WBA directory and holds the [link claims](#link-claims), no Broker signs two links in one chain, and the links are within [the link limit](#broker-to-broker-links). | The delegation is ignored |
+| Links | Each link verifies against its Broker's WBA directory and holds the [link claims](#link-claims), no signer repeats, and the links are within [the link limit](#broker-to-broker-links). | The delegation is ignored |
 | Agent | The presentation's [`iss`](#presentation-claims) holds, and its signature verifies against a key that host's WBA directory lists. | The delegation is ignored |
 | Issuer | The entitlement's `iss` passes the [issuer rule](#who-may-issue-and-which-scopes-unlock-a-term) for the site of at least one gated term relevant to the request. Match applies the rule per term. | That entitlement is skipped, without a key fetch |
 | Entitlement signature | It verifies against the issuer's [entitlement key directory](#entitlement-key-directory), with the key inside its `not_before` and `not_after` and not revoked. | That entitlement is skipped |
@@ -328,7 +328,7 @@ At execution, a gated item with no [covering entitlement](#scope-based-access) i
 | `DENIAL_REASON_ENTITLEMENT_EXPIRED` | Format: entitlement fails because the entitlement's `exp` plus 60 seconds has passed |
 | `DENIAL_REASON_ENTITLEMENT_WRONG_BUYER` | Holder fails |
 | `DENIAL_REASON_ENTITLEMENT_INVALID` | Issuer, Entitlement signature or Period fails, or Match fails because no packed entitlement's scopes cover the term |
-| `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE` | A discovery failure for the issuer: its key directory or revocation list, or the publisher's `fora.json` that lists it, cannot be read. The issuer's gated terms are hidden at discovery, and the agent retries. |
+| `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE` | A discovery failure for the issuer: its key directory or revocation list, or the publisher's `fora.json` that lists it, cannot be read, so the agent retries. |
 | `DENIAL_REASON_OFFER_EXPIRED` | The offer's own `expires_at` has passed ([End](#periods-quotas-and-the-end-of-the-rights)) |
 
 Profile 1.1 deprecates `DENIAL_REASON_SUBSCRIPTION_LAPSED` and `DENIAL_REASON_ENTITLEMENT_NOT_GRANTED`, which are never sent.

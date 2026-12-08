@@ -28,20 +28,20 @@ verifier ignores one it finds. Five fetch rules are new in 1.1 and bind WBA dire
 revocation list sits on its directory's origin, where 1.0 also admitted a subdomain of its host;
 it is fetched with no redirect; a key counts only after its list has been read once; a failed
 poll leaves the last list in force; and a consumer re-checks a cached verification against the
-current list at every use. A directory that names an invalid `revocation_url` is
-a discovery failure. A verifier keeps every key directory for one hour, refetches it once for an
-unknown key ID (at most once every 5 seconds per host), and stops counting a removed key when
-the copy that held it expires. A publisher serves its `fora.json` with a freshness lifetime of
-at most one hour for every cache in front of it, or with `no-cache` or `no-store`, and the
-Exchange keeps its copy only while it is fresh, with its age computed in RFC 9111's conservative
-form, and never longer than one hour, reads an expired copy again before use, and keeps no last
-good list: a failed read refuses the push, and a `404` erases the cached list for five minutes; at
-discovery and execution an entitlement whose `iss`
-is not the site's publisher is then a discovery failure for that site, and the publisher's own
-entitlements are unaffected. No read of `/.well-known/fora.json` follows a redirect, which
-replaces the five-redirect allowance. The authentication page gains an "Entitlement key
-directory" section and states these rules under Keeping and refetching key directories,
-Emergency Revocation, Fetching directories and Who may issue.
+current list at every use. A directory that names an invalid `revocation_url` is a discovery
+failure. A verifier keeps every key directory for one hour, refetches it once for an unknown key
+ID (at most once every 5 seconds per host), and stops counting a removed key when the copy that
+held it expires. A publisher serves its `fora.json` with a freshness lifetime of at most one
+hour for every cache in front of it, or with `no-cache` or `no-store`, and the Exchange keeps
+its copy only while it is fresh, with its age computed in RFC 9111's conservative form, and
+never longer than one hour, reads an expired copy again before use, and keeps no last good list:
+a failed read refuses the push, and a `404` erases the cached list for five minutes. At
+discovery and execution a failed read leaves the contributor list unknown, so an entitlement
+whose `iss` is not the site's publisher is a discovery failure for that site, and the
+publisher's own entitlements are unaffected. No read of `/.well-known/fora.json` follows a
+redirect, which replaces the five-redirect allowance. The authentication page gains an
+"Entitlement key directory" section and states these rules under Keeping and refetching key
+directories, Emergency Revocation, Fetching directories and Who may issue.
 
 **Profile 1.1: one verified entitlement that covers any one of a term's scopes unlocks it (rule
 change; one new field constraint).** The `LicenseTerm.scopes` comment states the change. In 1.0,
