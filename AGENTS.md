@@ -581,5 +581,17 @@ languages.
   and carries a scope tag, for example `(SDK API additions; no wire change)`.
   List what a major release breaks in that SDK's `CHANGELOG.md`
   ([SDK code](#sdk-code)).
+- State each rule once on each surface. In the proto, a field's content is on
+  its field comment, and a message comment lists its parts and points to them;
+  a rule that spans several fields is on the message comment. On a protocol
+  page, a table row (a claim table, a check table, a denial table) is the home
+  of the rule it states: the prose around it explains and links to the row. A
+  rule that no table states has one prose home, and the rows link to it.
+  Reviewers enforce these two rules. The reference pages render each message's,
+  enum's and service's proto comment above its table
+  (`website/plugins/proto-section.mjs`), and the site build fails on a
+  reference-page section that adds prose beside it other than a "See ..."
+  pointer. A section whose directive carries `nodoc` keeps prose written before
+  that rule; the set of such sections only shrinks.
 - Cite an external specification by its published name and section, at the
   version this repository implements.
