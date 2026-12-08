@@ -158,6 +158,7 @@ the entitlements that pass `helpers.CheckReceivedEntitlement`, and renews at `re
 80 percent of the lifetime with jitter. `permission_denied` deletes the issuer's entitlements,
 `unavailable` and `resource_exhausted` keep them and back off by `Retry-After`, `unauthenticated` is
 refused as `signing_fault`, and a purchase denied `ENTITLEMENT_INVALID` renews.
+`connect.WithCallRequester` sets the requester of one purchase, so each carries a fresh delegation.
 The Python and TypeScript SDKs follow with their entitlement helpers.
 
 **The Go SDK offers no way to relax a check, and holds limits no option can raise (SDK API

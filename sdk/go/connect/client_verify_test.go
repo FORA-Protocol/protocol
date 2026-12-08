@@ -255,24 +255,8 @@ func TestExecute_AcceptsVerifiedOffer(t *testing.T) {
 // field; only observing the request at the origin can catch that.
 func TestExecute_StampsProtocolVersion(t *testing.T) {
 	t.Parallel()
-	sig := newSigningFixture(t)
-	off := newOfferFixture(t)
-	srv, origin := newVerifyingServerStub(t, sig, harness.NewReplayStore(), []*forav1.Offer{off.good})
-
-	client := sig.agentClient(srv, foraconnect.WithOfferKey(vectorio.ExchangeHost, off.exchangePub))
-
-	// Discover sends the caller's query unmodified, so this test is the sender for
-	// the discovery leg and stamps ver from the constant, as the contract requires.
-	query := stack.ValidQuery()
-	query.Ver = helpers.ProtocolVersion
-	res, err := client.Discover(context.Background(), query)
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
-	if len(res.Verified()) != 1 {
-		t.Fatalf("want 1 verified offer, got %d", len(res.Verified()))
-	}
-	if _, err := client.Execute(context.Background(), res.Verified()[0]); err != nil {
+	client, offer, origin := servedVerifiedOffer(t)
+	if _, err := client.Execute(context.Background(), offer); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 

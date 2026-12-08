@@ -306,6 +306,7 @@ type ExecuteOption = CallOption
 
 type callConfig struct {
 	idempotencyKey string
+	requester      *forav1.Requester
 }
 
 // resolveCall applies a call's options.
@@ -328,6 +329,16 @@ func resolveCall(opts []CallOption) callConfig {
 // dispute.
 func WithIdempotencyKey(key string) CallOption {
 	return func(e *callConfig) { e.idempotencyKey = key }
+}
+
+// WithCallRequester sets the requester of one purchase, Execute or ExecuteBatch on
+// either client, in place of the one the client was built with (WithRequester). An
+// agent uses it to send each purchase with a fresh Requester.delegation, since a
+// presentation lives at most 300 seconds. The purchase checks it as it checks the
+// client's: its id and domain must be set, and through a Broker its domain must name
+// the directory the client signs as.
+func WithCallRequester(r *forav1.Requester) CallOption {
+	return func(e *callConfig) { e.requester = r }
 }
 
 // idempotencyKeyFor resolves the key for one call, in precedence order: the key

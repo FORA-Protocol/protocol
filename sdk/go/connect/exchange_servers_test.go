@@ -15,6 +15,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
+	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -194,4 +195,24 @@ func newVerifyingServerStub(
 	t.Helper()
 	origin := &stubExchange{offers: offers}
 	return serveExchange(t, sig, origin, foraserver.WithReplayStore(replay)), origin
+}
+
+// servedVerifiedOffer starts a verifying Exchange stub that offers one good offer, and
+// returns the agent's client of it, the offer discovered and verified through it, and
+// the stub, which records the purchase. Discover sends the caller's query unmodified,
+// so the query it sends is stamped with the version from the constant, as the contract
+// requires of a sender.
+func servedVerifiedOffer(t *testing.T) (*foraconnect.Client, core.VerifiedOffer, *stubExchange) {
+	t.Helper()
+	sig := newSigningFixture(t)
+	off := newOfferFixture(t)
+	srv, origin := newVerifyingServerStub(t, sig, harness.NewReplayStore(), []*forav1.Offer{off.good})
+	client := sig.agentClient(srv, foraconnect.WithOfferKey(vectorio.ExchangeHost, off.exchangePub))
+	query := stack.ValidQuery()
+	query.Ver = helpers.ProtocolVersion
+	res, err := client.Discover(context.Background(), query)
+	if err != nil || len(res.Verified()) != 1 {
+		t.Fatalf("Discover: %v, %d verified; want one", err, len(res.Verified()))
+	}
+	return client, res.Verified()[0], origin
 }
