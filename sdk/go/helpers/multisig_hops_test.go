@@ -65,3 +65,16 @@ func verifyAll(
 	return helpers.VerifyMultisigRequestResolved(context.Background(), req, body, r,
 		helpers.VerifyOptions{Now: tNow, MaxSignatures: max})
 }
+
+// callerOf signs one request with hops, verifies it and names its caller.
+func callerOf(t *testing.T, cover bool, hops ...hop) (helpers.VerifiedRequest, bool) {
+	t.Helper()
+	body := []byte(`{"q":1}`)
+	req := profileRequest(t, body, "")
+	signHops(t, req, body, cover, hops...)
+	verified, err := verifyAll(t, req, body, resolverFor(hops...), 0)
+	if err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	return helpers.OutermostSigner(req.Header, verified)
+}

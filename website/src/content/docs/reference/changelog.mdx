@@ -119,7 +119,9 @@ lowercases it and counts an absent port as 443, and two hosts name the same part
 equal. `helpers.CheckAudience` and the 1.0 delegation verifier compare hosts through it.
 `helpers.TermCovered` applies the 1.1 term rule to the scopes one entitlement grants: a term with
 no scopes is public, and a gated term is covered when one grant covers any one of its scopes
-under `helpers.ScopeCovers`. The Python and TypeScript SDKs follow with their entitlement
+under `helpers.ScopeCovers`. `helpers.OutermostSigner` names the caller of a request with several
+RFC 9421 signatures, the one no other signature covers, and `VerifiedRequest.SignerHost` reads
+that caller's host from its key directory's origin. The Python and TypeScript SDKs follow with their entitlement
 helpers.
 
 **The Go SDK offers no way to relax a check, and holds limits no option can raise (SDK API
