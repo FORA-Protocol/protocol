@@ -138,8 +138,7 @@ type WellKnownRequirementsReader struct {
 // configuration — so this is the same threat shape as the endpoint resolver's
 // fetch and takes the same guarded default, NOT http.DefaultClient. A client
 // supplied through opts.HTTP is used as given and is the caller's responsibility; the
-// manifest read still requires https on the first URL and every redirect, follows at
-// most five redirects and none that carries credentials.
+// manifest read still requires https and follows no redirect.
 //
 // opts.TTL and opts.Now are accepted and ignored: this reader caches nothing, so
 // it has no freshness to compute. They are not errors, so one WellKnownOptions
@@ -192,7 +191,7 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 	fetchCtx, cancel := context.WithTimeout(ctx, maxManifestFetch)
 	defer cancel()
 	url := "https://" + exchange + helpers.WellKnownPath
-	doc, err := fetchWellKnownDoc(fetchCtx, r.http, url)
+	doc, err := fetchManifestDoc(fetchCtx, r.http, url)
 	if err != nil {
 		return RegistrationRequirements{}, fmt.Errorf(
 			"resolvers: registration requirements for %q: %w", exchange, err)

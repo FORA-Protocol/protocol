@@ -40,7 +40,9 @@ import (
 // application/http-message-signatures-directory+json, and its response must be
 // signed by the keys it lists (helpers.VerifyDirectoryResponse). A key the
 // response carries no valid signature by is never handed out. A revocation list is
-// fetched with no redirect too, and the manifest may follow up to five redirects.
+// fetched with no redirect too, and so is the manifest: profile 1.1 reads no
+// /.well-known/fora.json through a redirect. Only a license document read may follow
+// up to five.
 // Every failed read is
 // ErrDirectoryUnavailable, and a 404 on any of them is also ErrDocumentNotFound.
 
@@ -90,14 +92,15 @@ var ErrDocumentNotFound error = &helpers.RefusalError{
 }
 
 // ErrRedirectRefused is returned, wrapped with ErrDirectoryUnavailable, when a key
-// directory answers with a redirect: any 3xx status. A directory answers 200
-// itself, because its address is the origin its signer committed to and a redirect
-// would hand key lookup to another one. A verdict on what the party serves, like
-// ErrMediaTypeRefused; the error names the read and its status, never the Location.
-// A key directory read and a revocation list read refuse a redirect outright: a
-// manifest read follows them, and a hop it will not follow is ErrDirectoryUnavailable
-// alone, as is a Location the HTTP client cannot parse. Peer of Python
-// RedirectRefusedError and TypeScript RedirectRefused.
+// directory, a revocation list or a /.well-known/fora.json answers with a redirect:
+// any 3xx status. A directory answers 200 itself, because its address is the origin
+// its signer committed to and a redirect would hand key lookup to another one, and
+// profile 1.1 reads a revocation list and a manifest the same way. A verdict on what
+// the party serves, like ErrMediaTypeRefused; the error names the read and its status,
+// never the Location. A license document read follows redirects, and a hop it will not
+// follow is ErrDirectoryUnavailable alone, as is a Location the HTTP client cannot
+// parse. Its message, which names the key directory, is the one the Python
+// RedirectRefusedError and TypeScript RedirectRefused peers carry.
 var ErrRedirectRefused error = &helpers.RefusalError{
 	Reason: "redirect_refused",
 	Err:    errors.New("resolvers: a key directory is never fetched through a redirect"),
@@ -146,15 +149,16 @@ type LicenseDocument struct {
 // helpers.CheckStrict as a WellKnownManifest.
 //
 // A domain that is not a bare host (a port is allowed) wraps
-// helpers.ErrInvalidHost and is refused before anything is dialled. Otherwise a
-// failure wraps ErrDirectoryUnavailable (the fetch failed, or the body is not
-// JSON; a 404 also wraps ErrDocumentNotFound), ErrMediaTypeRefused,
+// helpers.ErrInvalidHost and is refused before anything is dialled. The manifest is
+// fetched with no redirect. Otherwise a failure wraps ErrDirectoryUnavailable (the
+// fetch failed, or the body is not JSON; a 404 also wraps ErrDocumentNotFound, and
+// any 3xx ErrRedirectRefused), ErrMediaTypeRefused,
 // ErrManifestVersionRefused, or helpers.ErrStrictViolation.
 func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Document[*forav1.WellKnownManifest], error) {
 	if bare, err := helpers.IsBareHost(domain); err != nil || !bare {
 		return nil, fmt.Errorf("resolvers: read manifest: %w: %q is not a bare host", helpers.ErrInvalidHost, domain)
 	}
-	f, err := fetchDocument(ctx, opts.client(), "https://"+domain+helpers.WellKnownPath)
+	f, err := fetchDocumentNoRedirect(ctx, opts.client(), "https://"+domain+helpers.WellKnownPath)
 	if err != nil {
 		return nil, err
 	}

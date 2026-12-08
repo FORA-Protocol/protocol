@@ -128,7 +128,10 @@ token is read and signed through go-jose with one token profile, and each refusa
 helper counts it. The Go key resolvers (`resolvers.WBAKeyResolver`, `resolvers.CachedOfferKeyResolver`)
 apply the 1.1 revocation rules: a revocation list sits on its directory's origin, is read with no
 redirect, and must be read once before a key counts, so a `revocation_url` off the origin is
-refused as `revocation_unevaluated`; `resolvers.ReadRevocationList` follows no redirect either.
+refused as `revocation_unevaluated`; `resolvers.ReadRevocationList` follows no redirect either. No Go read of
+`/.well-known/fora.json` follows a redirect (`resolvers.ReadManifest`, the endpoint resolver and the
+registration-requirements reader), which replaces the five-redirect allowance; a license document is
+the one read that still follows redirects.
 `resolvers.EntitlementKeyResolver` is a `helpers.KeySource` over each issuer's entitlement key
 directory at `/.well-known/fora-entitlement-keys`, on the WBA resolver's code with the directory
 read as an input: served as `application/jwk-set+json`, not signed, naming a `revocation_url`,

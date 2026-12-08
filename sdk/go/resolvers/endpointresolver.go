@@ -139,16 +139,32 @@ type accountRegistration struct {
 	DataSchema json.RawMessage `json:"data_schema"`
 }
 
-// fetchWellKnownDoc GETs url and decodes the well-known projection. It is the one
-// HTTP+decode path the key, endpoint and registration-requirements faces share, so
-// the request/status/decode handling cannot drift between them; the GET itself is
-// fetchDocument, the one every document read shares. Lenient by design: the
-// projection reads only its own members, and no media type is checked.
+// fetchWellKnownDoc GETs url and decodes the well-known projection: the read of the
+// key face, whose JWK Set may follow redirects within the document reads' rules
+// (fetchDocument). Lenient by design: the projection reads only its own members, and no
+// media type is checked.
 func fetchWellKnownDoc(ctx context.Context, client *http.Client, url string) (*wellKnownDoc, error) {
 	f, err := fetchDocument(ctx, client, url)
 	if err != nil {
 		return nil, fmt.Errorf("resolvers: well-known: %w", err)
 	}
+	return decodeWellKnownDoc(f)
+}
+
+// fetchManifestDoc is fetchWellKnownDoc for a /.well-known/fora.json, the read the
+// endpoint and registration-requirements faces share: profile 1.1 reads no fora.json
+// through a redirect, so any 3xx is ErrRedirectRefused.
+func fetchManifestDoc(ctx context.Context, client *http.Client, url string) (*wellKnownDoc, error) {
+	f, err := fetchDocumentNoRedirect(ctx, client, url)
+	if err != nil {
+		return nil, fmt.Errorf("resolvers: well-known: %w", err)
+	}
+	return decodeWellKnownDoc(f)
+}
+
+// decodeWellKnownDoc decodes a fetched document as the well-known projection, so the
+// decode handling cannot drift between the faces.
+func decodeWellKnownDoc(f fetchedDocument) (*wellKnownDoc, error) {
 	var doc wellKnownDoc
 	if decErr := json.Unmarshal(f.body, &doc); decErr != nil {
 		return nil, fmt.Errorf("resolvers: well-known decode: %w: %w", ErrDirectoryUnavailable, decErr)
@@ -213,8 +229,7 @@ type endpointEntry struct {
 // with no address guard: its URL is an operator-chosen constant, not
 // request-derived.)
 // A client supplied through opts.HTTP is used as given and is the caller's
-// responsibility; the manifest read still requires https on the first URL and every
-// redirect, follows at most five redirects and none that carries credentials.
+// responsibility; the manifest read still requires https and follows no redirect.
 func NewWellKnownEndpointResolver(opts WellKnownOptions) *WellKnownEndpointResolver {
 	client := clientOr(opts.HTTP, opts.RootCAs)
 	ttl := opts.TTL
@@ -332,7 +347,7 @@ func (r *WellKnownEndpointResolver) fetchEndpoint(ctx context.Context, host stri
 		return ep, nil // another goroutine fetched while we waited
 	}
 	url := "https://" + host + helpers.WellKnownPath
-	doc, ferr := fetchWellKnownDoc(ctx, r.http, url)
+	doc, ferr := fetchManifestDoc(ctx, r.http, url)
 	if ferr != nil {
 		return "", ferr
 	}
