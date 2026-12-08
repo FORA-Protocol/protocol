@@ -286,13 +286,27 @@ it does to a comment.
   `WithPeerTransport` and `ContentFetchOptions.Transport`; in Python `http=`; in
   TypeScript `fetch`, `send`, `guardedSend` and `contentDispatcher`. The guard
   and the trust parameter apply to the clients the SDK builds. A client the
-  caller supplies is used as given and is the caller's responsibility, and each
-  option's documentation says so. The checks the protocol requires stay above any
-  supplied client, because they are not SSRF protection: on the offer-derived RPC
-  calls and the delivery fetch a URL must be https, because those calls carry a
-  signature or a proof of possession, which never travels over plaintext,
-  whatever client dials it; a face that builds a URL from a host builds an https
-  one; and a key-directory read follows no redirect.
+  caller supplies is used as given for the dial, so its address check and its
+  TLS trust are the caller's responsibility, and each option's documentation
+  says so. The checks the protocol requires stay above any supplied client,
+  because they are not SSRF protection:
+  - Every leg a client builds that carries a signature or a proof of possession
+    (the home Exchange, the Broker, a catalog, the operator plane and the
+    offer-derived RPC calls), and the delivery fetch, refuses a URL that is not
+    https, because a signature never travels over plaintext, whatever client
+    dials it. In Go and Python those legs also refuse to follow a redirect; in
+    TypeScript a supplied `send` or dispatcher must not follow one, and the
+    client fails a 3xx answer.
+  - Every document read requires https on the first URL and on every redirect,
+    follows at most five redirects and none that carries credentials, and a
+    key-directory read follows no redirect.
+  - A face that builds a URL from a host builds an https one.
+
+  In Go, a transport the SDK builds over a caller's base transport
+  (`WithGuardedBaseTransport`, `ContentFetchOptions.BaseTransport`,
+  `NewGuardedTransport`) also resets the TLS settings that would turn
+  verification off. The low-level signing transports carry no https check: they
+  are the documented way to send a message the SDK would refuse to build.
   A test of that option builds its client with the `own_client` concept
   (ADR-005 rule 2); no other test supplies a client.
 - Route every outbound fetch through the SSRF-guarded transport by default.
