@@ -195,16 +195,18 @@ linters:
           deny:
             - pkg: github.com/FORA-Protocol/protocol/sdk/go/internal/harness
               desc: the harness is test support; production code never imports it
-        core-dials-nothing:
-          # The L1 trust core never dials and builds no transport (AGENTS.md, SDK code).
+        core-builds-no-trust:
+          # sdk/go/core sets no TLS or trust of its own: a signing transport sends through
+          # the base it is given, or the shared pooled transport; TLS, trust and dialers
+          # belong to the I/O tier (AGENTS.md, SDK code).
           files:
             - '**/sdk/go/core/**'
             - '!$test'
           deny:
             - pkg: crypto/tls
-              desc: sdk/go/core is the dial-free trust core; transports and TLS belong to the I/O tier
+              desc: sdk/go/core sets no TLS of its own; TLS and dialers belong to the I/O tier
             - pkg: github.com/FORA-Protocol/protocol/sdk/go/internal/trust
-              desc: sdk/go/core is the dial-free trust core; the trust transport belongs to the I/O tier
+              desc: sdk/go/core sets no trust of its own; the trust transport belongs to the I/O tier
     gosec:
       excludes:
         - G104 # handled by errcheck
