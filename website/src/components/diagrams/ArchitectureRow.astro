@@ -1,0 +1,35 @@
+---
+// One call of the architecture diagram: the numbered step with the parties it connects, its
+// name and text (and RPC, where it has one), and the arrow between the two columns. A row of
+// the setup has no number; a step of the sale has one. The styles are architecture.css.
+import { nameOf, type PlacedRow, RELAY } from "./architecture";
+
+interface Props {
+	row: PlacedRow;
+	/** The step's number; left out for a call before any sale. */
+	n?: number;
+}
+const { row: r, n } = Astro.props;
+const setup = n === undefined;
+---
+
+<li class:list={['row', { 'is-setup': setup, rtl: r.rtl, 'is-optional': !setup && r.optional }]} style={r.style}>
+	<span class="num" aria-hidden="true">{n}</span>
+	<p class="route">
+		<span class="party">{nameOf(r.from)}</span>
+		<span class="sr-only"> to </span><span class="route-arrow" aria-hidden="true">→</span>
+		<span class:list={['party', { 'party-spine': r.to === 'exchange' }]}>{nameOf(r.to)}</span>
+	</p>
+	<p class="label">
+		<span class="box">
+			<strong>{r.name}{r.qualifier && <span class="qualifier">, {r.qualifier}</span>}.</strong> {r.text}
+			{r.wire && <><br /><code class="wire">{r.wire}</code></>}
+		</span>
+	</p>
+	{r.relay && <p class="relay"><span class="relay-mark" aria-hidden="true" />{RELAY}</p>}
+	<span class="arrow" aria-hidden="true">
+		{r.passes.map((p) => <span class:list={['pass', { 'under-text': p.underText }]} style={`left: ${p.at}%`} />)}
+		<span class="line" />
+		{r.relay && <span class="ring" />}
+	</span>
+</li>

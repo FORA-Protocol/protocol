@@ -16,7 +16,7 @@
 # renamed or copied file, and across a change of the gate's tool alone: a file passed
 # with --tool-file below (the runner, the site's project and what it extends, and
 # the pins of the checker, its TypeScript and Astro), a pin that node-tools.sh
-# passes, or the reader in formats.py.
+# passes, or its format's reader (see formats.py).
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."

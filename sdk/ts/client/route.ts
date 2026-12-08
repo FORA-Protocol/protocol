@@ -106,7 +106,8 @@ export async function vetExchangeEndpoint(
 			new Error(
 				`refusing to send a signed call to the endpoint exchange ${redactUserinfo(
 					exchangeDomain,
-				)} advertises: ${refusal}`,
+				)} advertises: ${refusal.message}`,
+				{ cause: refusal },
 			),
 		);
 	}

@@ -21,10 +21,10 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.client import FixedEndpoint, call_fails
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
+from harness.clients import FixedEndpoint
+from harness.corpus import ACCEPTED, GO_RESOLVERS_TESTDATA, load_json
 
-from fora_sdk.client import CallErrorKind
+from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.client.route import vet_exchange_endpoint
 
 _VECTORS: list[dict[str, Any]] = load_json(GO_RESOLVERS_TESTDATA / "endpoint-vet-vectors.json")[
@@ -38,7 +38,7 @@ _DRIVEN = [v for v in _VECTORS if v["host"]]
 
 def test_endpoint_vet_vector_set_is_non_empty() -> None:
     assert _DRIVEN
-    assert any(v["refused"] for v in _DRIVEN)
+    assert any(v["outcome"] != ACCEPTED for v in _DRIVEN)
 
 
 @pytest.mark.parametrize("vector", _DRIVEN, ids=[v["name"] for v in _DRIVEN])
@@ -46,13 +46,18 @@ def test_the_client_applies_the_rule_to_an_injected_resolvers_answer(
     vector: dict[str, Any],
 ) -> None:
     resolver = FixedEndpoint(vector["endpoint"])
-    if not vector["refused"]:
+    if vector["outcome"] == ACCEPTED:
         assert (
             vet_exchange_endpoint(resolver, vector["host"], "report usage") == (vector["endpoint"])
         )
         return
 
-    caught = call_fails(lambda: vet_exchange_endpoint(resolver, vector["host"], "report usage"))
+    with pytest.raises(CallError) as info:
+        vet_exchange_endpoint(resolver, vector["host"], "report usage")
+    caught = info.value
+    # The client reports the refusal as a not-sent failure; it carries no reason token of
+    # its own, so the row is held to being a refusal (see the report of this port).
+    assert vector["outcome"] != ACCEPTED
     assert caught.kind is CallErrorKind.NOT_SENT, (
         f"{vector['name']} must be a verdict, not a transport failure"
     )

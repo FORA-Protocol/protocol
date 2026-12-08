@@ -22,6 +22,7 @@
 
 import { ERROR_DETAIL_TYPE, REASON_FIELDS, toProtoNames } from "../src/errordetail.ts";
 import { decodeErrorDetailValue, isDetailValueBase64 } from "../src/errordetail-wire.ts";
+import { isRecord } from "../src/loose-object.ts";
 import { strictViolation } from "../src/strict.ts";
 import { ForaCallError } from "./errors.ts";
 
@@ -49,10 +50,6 @@ export const CONNECT_CODES: ReadonlySet<string> = new Set([
 ]);
 
 type Obj = Record<string, unknown>;
-
-function isObj(v: unknown): v is Obj {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 
 /** A member, with null read as absent. */
 function member(obj: Obj, name: string): unknown {
@@ -94,7 +91,7 @@ export function checkStrictEnvelope(
 
 /** Why `payload` is not a Connect error envelope the contract accepts; undefined if it is. */
 export function envelopeViolation(payload: unknown): string | undefined {
-	if (!isObj(payload)) return "error body is JSON but not a Connect error envelope object";
+	if (!isRecord(payload)) return "error body is JSON but not a Connect error envelope object";
 	const name = firstUnknown(payload, ENVELOPE_MEMBERS);
 	if (name !== undefined) {
 		return `error envelope carries ${JSON.stringify(name)}, a member the Connect protocol does not define`;
@@ -130,7 +127,7 @@ function detailsViolation(envelope: Obj): string | undefined {
 }
 
 function entryViolation(i: number, entry: unknown): string | undefined {
-	if (!isObj(entry)) return `details[${i}] is not an object`;
+	if (!isRecord(entry)) return `details[${i}] is not an object`;
 	const problem = entryShapeViolation(i, entry);
 	if (problem !== undefined || entry.type !== ERROR_DETAIL_TYPE) return problem;
 	return valueViolation(i, member(entry, "value")) ?? debugViolation(i, member(entry, "debug"));
@@ -171,9 +168,9 @@ function valueViolation(i: number, value: unknown): string | undefined {
 /** The debug projection, read under the proto field names like the lenient reader. */
 function debugViolation(i: number, debug: unknown): string | undefined {
 	if (debug === undefined) return undefined;
-	if (!isObj(debug)) return `details[${i}].debug is not an object`;
+	if (!isRecord(debug)) return `details[${i}].debug is not an object`;
 	const normalized = toProtoNames(debug);
-	if (!isObj(normalized)) return `details[${i}].debug nests too deep`;
+	if (!isRecord(normalized)) return `details[${i}].debug nests too deep`;
 	const problem = detailViolation(normalized);
 	return problem === undefined ? undefined : `details[${i}].debug: ${problem}`;
 }

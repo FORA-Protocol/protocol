@@ -18,7 +18,8 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -36,8 +37,9 @@ func TestSigningTransport_ReplaysTheWBASignerCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, _, _, pub := vectorio.FreshSigner(t, vectorio.KeyUnder(vectorio.AgentKeyID), helpers.NewEd25519Signer)
-	created := time.Now().Unix()
+	agent := harness.TheAgent(t)
+	signer, pub := stack.AgentSigner(t), agent.Keys.Public
+	created := harness.NewClock(t).Unix()
 	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{signer.KeyID(): pub})
 	for _, r := range rows {
 		t.Run(r.Name, func(t *testing.T) { replayWBASignerRow(t, signer, resolver, created, r) })
@@ -54,10 +56,10 @@ func replayWBASignerRow(
 	r vectorio.WBASignerRow,
 ) {
 	t.Helper()
-	cap := &recorder.Transport{}
-	tr := core.NewSigningTransport(signer, cap, core.WithSignatureAgent(r.Configured),
+	peer := harness.NewPeer(t)
+	tr := newTransport(t, peer, signer, core.WithSignatureAgent(r.Configured),
 		core.WithWindow(fixedWindow(created, created+60)))
-	err := roundTrip(tr, bodiedRequest(t, "/fora.v1.ExchangeService/DiscoverResources"))
+	err := sendBodied(t, tr, peer, "/fora.v1.ExchangeService/DiscoverResources")
 	token, perr := vectorio.RefusalOf(r.Outcome)
 	if perr != nil {
 		t.Fatal(perr)
@@ -66,28 +68,13 @@ func replayWBASignerRow(
 		if err != nil {
 			t.Fatalf("RoundTrip: %v", err)
 		}
-		sent := cap.Last()
-		if sent == nil {
-			t.Fatal("the request did not reach the base transport")
-		}
-		assertSentKeyDirectory(t, sent.Request, resolver, created, r)
+		assertSentKeyDirectory(t, peer.Only(t).Replay(t, peer.URL), resolver, created, r)
 		return
 	}
 	if want := wbaSignerRefusals[token]; want == nil || !errors.Is(err, want) {
 		t.Fatalf("RoundTrip error = %v, want %q", err, r.Outcome)
 	}
-	if cap.Last() != nil {
-		t.Error("a refused request reached the base transport")
-	}
-}
-
-// roundTrip sends req through tr and closes any response body.
-func roundTrip(tr http.RoundTripper, req *http.Request) error {
-	resp, err := tr.RoundTrip(req)
-	if resp != nil {
-		_ = resp.Body.Close()
-	}
-	return err
+	assertNothingSent(t, peer)
 }
 
 // assertSentKeyDirectory holds the request the transport sent to the row's
@@ -100,9 +87,6 @@ func assertSentKeyDirectory(
 	r vectorio.WBASignerRow,
 ) {
 	t.Helper()
-	if sent == nil {
-		t.Fatal("the transport sent nothing")
-	}
 	if got := sent.Header.Get(helpers.SignatureAgentHeader); got != r.SignatureAgent {
 		t.Fatalf("Signature-Agent = %q, want %q", got, r.SignatureAgent)
 	}

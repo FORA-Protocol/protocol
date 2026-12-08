@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/hostredact"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/urlref"
 )
 
 var (
@@ -105,7 +106,7 @@ func checkOriginPort(s, rest, port string) error {
 	if err != nil || n == 0 || port[0] == '0' {
 		return notOrigin(s, "carries an invalid port")
 	}
-	if n == 443 {
+	if port == urlref.HTTPSPort {
 		return notOrigin(s, "spells out the default port")
 	}
 	return nil

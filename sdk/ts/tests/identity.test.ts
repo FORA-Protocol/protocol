@@ -4,14 +4,13 @@
 //
 // The verifier side is the SDK's own: verifyRequestServer resolves each signature's key
 // through the WBA resolver, in the directory the signature's covered Signature-Agent
-// member names (served here through the resolver's injected fetch, signed by the keys it
-// lists and under the profile's media type).
+// member names (served by an origin peer, signed by the keys it lists and under the profile's
+// media type).
 
 import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint";
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { parseWire } from "../../../gen/ts/wire/base.ts";
 import { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
-import type { UnaryRequest } from "../client/index.ts";
 import {
 	DEFAULT_KEY_VALIDITY_MS,
 	type DirectoryResponseSigner,
@@ -21,36 +20,46 @@ import {
 	verifyDirectoryResponse,
 	type WBAFile,
 } from "../core/identity.ts";
-import type { OutboundInit } from "../core/signing-transport.ts";
 import { createWBAKeyResolver } from "../resolvers/index.ts";
 import { WBA_DIRECTORY_PATH } from "../resolvers/wba.ts";
+import { utf8Bytes } from "../src/base64url.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { AGENT, agentOptions, EXCHANGE_HOST, EXCHANGE_URL, recordingClient } from "./harness/client.ts";
-import { b64urlToBytes, ed25519Identity } from "./harness/keys.ts";
-import { fetchServing } from "./harness/loopback.ts";
-import { signedDirectoryHeaders } from "./harness/origin.ts";
+import { Answer } from "./harness/answers.ts";
+import { endpointAt } from "./harness/client.ts";
+import { b64urlToBytes } from "./harness/keys.ts";
+import { type Origin, signedDirectoryHeaders } from "./harness/origin.ts";
 import { serverVerdict } from "./harness/signed-peer.ts";
+import { expect, test } from "./harness/test.ts";
 
-const DIRECTORY_URL = `${AGENT.directory}${WBA_DIRECTORY_PATH}`;
-const AUTHORITY = new URL(AGENT.directory).host;
-const created = () => Math.floor(Date.now() / 1000) - 60;
+const AUTHORITY = "agent.fora.test";
 
-/** One served directory: the document, signed by `signers` for the directory's host. */
+/** One served directory: the document, signed by `signers` for `authority`, in a window
+ * around `wallMs`. */
 async function served(
 	doc: WBAFile,
 	signers: DirectoryResponseSigner[],
+	authority: string,
+	wallMs: number,
 ): Promise<{ body: string; headers: Record<string, string> }> {
 	const body = JSON.stringify(doc);
-	const window = { created: created(), expires: created() + 3600 };
-	return { body, headers: await signedDirectoryHeaders(AUTHORITY, body, signers, window) };
+	const created = Math.floor(wallMs / 1000) - 60;
+	const headers = await signedDirectoryHeaders(authority, body, signers, { created, expires: created + 3600 });
+	return { body, headers };
 }
 
-/** A verifier that resolves the caller's key from the directory its signature names. */
+/** Makes `origin` serve `doc`, signed by `signers` for the origin's own authority. */
+async function serves(origin: Origin, doc: WBAFile, signers: DirectoryResponseSigner[], wallMs: number) {
+	const { body, headers } = await served(doc, signers, origin.host, wallMs);
+	origin.route(WBA_DIRECTORY_PATH, Answer.bytes(body, 200, headers));
+}
+
+/** A verifier that resolves the caller's key from the directory its signature names, which
+ * `origin` serves. */
 async function verifies(
-	documents: Record<string, { body: string; headers: Record<string, string> }>,
+	origin: Origin,
 	req: { url: string; body: Uint8Array<ArrayBuffer>; headers: Record<string, string> },
 ): Promise<boolean> {
-	const resolver = createWBAKeyResolver({ fetch: fetchServing(documents).fetch });
+	const resolver = createWBAKeyResolver({ ca: origin.trust });
 	const verdict = await serverVerdict(req, {
 		resolve: async (keyid, directory) => {
 			const key = await resolver.resolve(keyid, directory);
@@ -61,73 +70,88 @@ async function verifies(
 }
 
 describe("identity helpers", () => {
-	it("mint a fresh agent whose signed request a directory-resolving verifier accepts", async () => {
+	test("mint a fresh agent whose signed request a directory-resolving verifier accepts", async ({
+		peer,
+		origin,
+		ownClient,
+		keys,
+		clock,
+	}) => {
+		const wallMs = clock().wall();
 		const { keyPair, thumbprint: keyid } = await generateKey();
 		const raw = await exportRawPublicKey(keyPair.publicKey);
 		expect(keyid).toBe(await thumbprint(raw));
 
 		const document = await directoryDocument([keyPair.publicKey]);
-		const documents = { [DIRECTORY_URL]: await served(document, [{ privKey: keyPair.privateKey, keyid }]) };
+		await serves(origin, document, [{ privKey: keyPair.privateKey, keyid }], wallMs);
 
-		const sent: { url: string; init: OutboundInit }[] = [];
-		const signing = await signingTransportFor(keyPair, AGENT.directory, async (url: string, init: OutboundInit) => {
-			sent.push({ url, init });
-		});
-		const url = `${EXCHANGE_URL}/fora.v1.ExchangeService/GetAccountStatus`;
-		const body = new TextEncoder().encode(JSON.stringify({ exchange: EXCHANGE_HOST })) as Uint8Array<ArrayBuffer>;
+		const signing = await signingTransportFor(keyPair, origin.url, ownClient(peer).outbound);
+		const url = peer.urlFor("/fora.v1.ExchangeService/GetAccountStatus");
+		const body = utf8Bytes(JSON.stringify({ exchange: peer.host }));
 		await signing(url, { method: "POST", body });
 
-		const out = sent[0];
-		if (out === undefined) throw new Error("nothing was sent");
-		expect(out.init.headers?.["signature-agent"]).toBe(`sig1="${AGENT.directory}"`);
-		expect(out.init.headers?.["signature-input"]).toContain(`keyid="${keyid}"`);
-		expect(await verifies(documents, { url, body, headers: out.init.headers ?? {} })).toBe(true);
+		const out = peer.only().fields();
+		expect(out["signature-agent"]).toBe(`sig1="${origin.url}"`);
+		expect(out["signature-input"]).toContain(`keyid="${keyid}"`);
+		expect(await verifies(origin, { url, body, headers: out })).toBe(true);
 
 		// A directory that does not publish the key: the same request no longer verifies.
-		const stranger = await ed25519Identity();
-		const otherDocs = {
-			[DIRECTORY_URL]: await served(await directoryDocument([stranger.keyPair.publicKey]), [
-				{ privKey: stranger.keyPair.privateKey, keyid: stranger.thumbprint },
-			]),
-		};
-		expect(await verifies(otherDocs, { url, body, headers: out.init.headers ?? {} })).toBe(false);
+		const stranger = await keys("stranger");
+		await serves(
+			origin,
+			await directoryDocument([stranger.keyPair.publicKey]),
+			[{ privKey: stranger.keyPair.privateKey, keyid: stranger.thumbprint }],
+			wallMs,
+		);
+		expect(await verifies(origin, { url, body, headers: out })).toBe(false);
 
 		// A directory that lists the key without the key's own response signature: the
 		// resolver does not hand the key out, so the request does not verify either.
-		const unsignedByIt = {
-			[DIRECTORY_URL]: await served(document, [{ privKey: stranger.keyPair.privateKey, keyid: stranger.thumbprint }]),
-		};
-		expect(await verifies(unsignedByIt, { url, body, headers: out.init.headers ?? {} })).toBe(false);
+		await serves(origin, document, [{ privKey: stranger.keyPair.privateKey, keyid: stranger.thumbprint }], wallMs);
+		expect(await verifies(origin, { url, body, headers: out })).toBe(false);
 	});
 
-	it("sign a directory response that verifyDirectoryResponse accepts for the served authority only", async () => {
-		const { keyPair, thumbprint: keyid } = await ed25519Identity();
-		const doc = await served(await directoryDocument([keyPair.publicKey]), [{ privKey: keyPair.privateKey, keyid }]);
-		const body = new TextEncoder().encode(doc.body) as Uint8Array<ArrayBuffer>;
+	test("sign a directory response that verifyDirectoryResponse accepts for the served authority only", async ({
+		keys,
+		clock,
+	}) => {
+		const wallMs = clock().wall();
+		const { keyPair, thumbprint: keyid } = await keys("directory-signer");
+		const doc = await served(
+			await directoryDocument([keyPair.publicKey]),
+			[{ privKey: keyPair.privateKey, keyid }],
+			AUTHORITY,
+			wallMs,
+		);
+		const body = utf8Bytes(doc.body);
 		const x = (JSON.parse(doc.body) as WBAFile).keys?.[0]?.x ?? "";
 		const pub = b64urlToBytes(x);
-		const now = Math.floor(Date.now() / 1000);
-		expect(await verifyDirectoryResponse(AUTHORITY, doc.headers, body, [pub], now)).toEqual(new Set([keyid]));
-		expect(await verifyDirectoryResponse("other.example", doc.headers, body, [pub], now)).toEqual(new Set());
+		const now = Math.floor(wallMs / 1000);
+		expect(await verifyDirectoryResponse({ authority: AUTHORITY, headers: doc.headers, body }, [pub], now)).toEqual(
+			new Set([keyid]),
+		);
+		expect(
+			await verifyDirectoryResponse({ authority: "other.example", headers: doc.headers, body }, [pub], now),
+		).toEqual(new Set());
 	});
+});
 
-	it("drive the client as the minted agent", async () => {
-		const { keyPair, thumbprint: keyid } = await ed25519Identity();
-		const documents = {
-			[DIRECTORY_URL]: await served(await directoryDocument([keyPair.publicKey]), [
-				{ privKey: keyPair.privateKey, keyid },
-			]),
-		};
-		const { client, routed } = recordingClient({ ver: ProtocolVersion }, 200, {
-			...agentOptions({ keyPair, keyid, signatureAgent: AGENT.directory }),
-			endpointResolver: { resolveEndpoint: async (host: string) => `https://${host}` },
+describe("identity helpers", () => {
+	test("drive the client as the minted agent", async ({ peer, origin, client, agent }) => {
+		peer.answer(Answer.json({ ver: ProtocolVersion }));
+		const directory = agent.directoryOn(origin);
+		const account = client(peer, {
+			signatureAgent: directory,
+			endpointResolver: endpointAt(peer.url),
 		});
-		await client.getAccountStatus({ exchange: EXCHANGE_HOST });
-		expect(routed).toHaveLength(1);
-		expect(await verifies(documents, routed[0] as UnaryRequest)).toBe(true);
+		await account.getAccountStatus({ exchange: peer.host });
+		expect(peer.requests).toHaveLength(1);
+		const [req] = peer.requests;
+		if (req === undefined) throw new Error("nothing was sent");
+		expect(await verifies(origin, { url: req.url, body: req.body, headers: req.fields() })).toBe(true);
 	});
 
-	it("build the directory document the WBA schema describes", async () => {
+	test("build the directory document the WBA schema describes", async () => {
 		const a = await generateKey();
 		const b = await generateKey();
 		const now = new Date("2026-01-01T00:00:00Z");

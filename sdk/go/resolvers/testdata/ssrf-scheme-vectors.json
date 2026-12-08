@@ -4,7 +4,7 @@
       "name": "http",
       "scheme": "http",
       "port": true,
-      "outcome": "accepted"
+      "outcome": "refused:scheme_refused"
     },
     {
       "name": "https",

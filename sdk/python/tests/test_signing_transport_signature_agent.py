@@ -21,32 +21,36 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from harness.client import AGENT, BROKER_URL, agent_signer
 
 from fora_sdk.wba import SignatureAgentNotOriginError, SignatureAgentRequiredError
 
 if TYPE_CHECKING:
+    from harness.agent import Agent
+
     from fora_sdk.signing_transport import SigningTransport
 
 
-def _make_transport(*, signature_agent: str = "") -> SigningTransport:
-    """AGENT's signing transport at a fixed clock, signing from ``signature_agent``."""
-    return agent_signer(signature_agent, now=lambda: 1_700_000_000.0)
+def _make_transport(agent: Agent, *, signature_agent: str = "") -> SigningTransport:
+    """The agent's signing transport at a fixed clock, signing from ``signature_agent``."""
+    return agent.signer(signature_agent, now=lambda: 1_700_000_000.0)
 
 
 def _sign(transport: SigningTransport) -> dict[str, str]:
     """The headers ``transport`` emits for one Broker request."""
     return transport.sign_outbound(
-        method="POST", url=f"{BROKER_URL}/fora.v1/Discover", body=b'{"query":"x"}', authorization=""
+        method="POST",
+        url="https://broker.fora.test/fora.v1/Discover",
+        body=b'{"query":"x"}',
+        authorization="",
     ).headers
 
 
 # ---- (a) signature_agent configured → header present + covered ------------
 
 
-def test_signature_agent_header_present_when_configured() -> None:
+def test_signature_agent_header_present_when_configured(agent: Agent) -> None:
     """When signature_agent is set, the headers carry 'Signature-Agent'."""
-    transport = _make_transport(signature_agent=AGENT.directory)
+    transport = _make_transport(agent, signature_agent=agent.directory_url)
     headers = _sign(transport)
     header_keys_lower = {k.lower() for k in headers}
     assert "signature-agent" in header_keys_lower, (
@@ -54,9 +58,9 @@ def test_signature_agent_header_present_when_configured() -> None:
     )
 
 
-def test_signature_agent_covered_in_signature_input_when_configured() -> None:
+def test_signature_agent_covered_in_signature_input_when_configured(agent: Agent) -> None:
     """When signature_agent is set, the Signature-Input covered list includes it."""
-    transport = _make_transport(signature_agent=AGENT.directory)
+    transport = _make_transport(agent, signature_agent=agent.directory_url)
     headers = _sign(transport)
     sig_input = headers.get("signature-input") or headers.get("Signature-Input") or ""
     assert '"signature-agent";key="sig1"' in sig_input, (
@@ -78,16 +82,16 @@ def test_signature_agent_covered_in_signature_input_when_configured() -> None:
     ids=["empty", "bare_host", "with_path", "default_port"],
 )
 def test_a_transport_without_an_origin_signs_nothing(
-    signature_agent: str, error: type[Exception]
+    signature_agent: str, error: type[Exception], agent: Agent
 ) -> None:
-    transport = _make_transport(signature_agent=signature_agent)
+    transport = _make_transport(agent, signature_agent=signature_agent)
     with pytest.raises(error):
         _sign(transport)
 
 
-def test_the_emitted_member_is_the_one_the_signature_covers() -> None:
+def test_the_emitted_member_is_the_one_the_signature_covers(agent: Agent) -> None:
     """The header is the one-member dictionary, and Authorization is carried empty."""
-    transport = _make_transport(signature_agent=AGENT.directory)
+    transport = _make_transport(agent, signature_agent=agent.directory_url)
     headers = _sign(transport)
-    assert headers["signature-agent"] == f'sig1="{AGENT.directory}"'
+    assert headers["signature-agent"] == f'sig1="{agent.directory_url}"'
     assert headers["authorization"] == ""

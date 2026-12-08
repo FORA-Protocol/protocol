@@ -164,7 +164,7 @@ func TestTheExemptionsCoverOnlyTheirPaths(t *testing.T) {
 		"resolvers/guardedclient_test.go": true,
 		"resolvers/guardedclient.go":      false,
 		"resolvers/test.go":               false,
-		"internal/peernet/proxy.go":       false,
+		"internal/harness/proxy.go":       false,
 	} {
 		if got := guardscan.New(exemptions...).Covers(path); got != want {
 			t.Errorf("exempt(%q) = %v, want %v", path, got, want)

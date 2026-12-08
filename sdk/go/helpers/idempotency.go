@@ -17,7 +17,8 @@ import (
 // idempotencyKeyBytes is the entropy per key (128 bits → 22 base64url chars).
 const idempotencyKeyBytes = 16
 
-// ErrEmptyIdempotencyKey is returned by ValidateIdempotencyKey for an empty key.
+// ErrEmptyIdempotencyKey is returned by ValidateIdempotencyKey for an empty key. It is
+// wrapped in a RefusalError whose reason token is empty_idempotency_key.
 var ErrEmptyIdempotencyKey = errors.New("helpers: idempotency_key must be non-empty")
 
 // NewIdempotencyKey returns a fresh cryptographically-random, URL-safe
@@ -35,7 +36,7 @@ func NewIdempotencyKey() (string, error) {
 // SDK rejects an empty key before the server does.
 func ValidateIdempotencyKey(key string) error {
 	if key == "" {
-		return ErrEmptyIdempotencyKey
+		return &RefusalError{Reason: "empty_idempotency_key", Err: ErrEmptyIdempotencyKey}
 	}
 	return nil
 }

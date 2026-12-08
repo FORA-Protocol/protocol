@@ -6,9 +6,11 @@
 // interface gains or loses a field that the list does not. The test then checks the
 // same list against the shared cases, so the interface and the Go type cannot drift
 // apart without a failure.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import casesFile from "../../go/profiles/music/testdata/music-cases.json";
 import { type Contributor, type Music, ProfileID, type Publisher } from "../src/music.ts";
+import { expect, test } from "./harness/test.ts";
+import { present } from "./harness/view.ts";
 
 const MUSIC_FIELDS: Record<keyof Music, true> = {
 	"music.artist": true,
@@ -69,27 +71,29 @@ type Case = { name: string; input: Record<string, unknown>; output: Record<strin
 function allFields(): Case {
 	const all = (casesFile.cases as Case[]).find((c) => c.name === "all_fields");
 	expect(all).toBeDefined();
-	return all!;
+	return present(all, "the all_fields case");
 }
 
 describe("sdk/ts Music matches the sdk/go type", () => {
-	it("has exactly the fields of the shared all_fields case", () => {
+	test("has exactly the fields of the shared all_fields case", () => {
 		expect(Object.keys(MUSIC_FIELDS).sort()).toEqual(Object.keys(allFields().input).sort());
 	});
 
-	it("has exactly the contributor keys of the shared all_fields case", () => {
+	test("has exactly the contributor keys of the shared all_fields case", () => {
 		const contributors = allFields().input["music.contributors"] as Record<string, unknown>[];
 		expect(contributors).toHaveLength(1);
-		expect(Object.keys(CONTRIBUTOR_FIELDS).sort()).toEqual(Object.keys(contributors[0]!).sort());
+		expect(Object.keys(CONTRIBUTOR_FIELDS).sort()).toEqual(
+			Object.keys(present(contributors[0], "the contributor")).sort(),
+		);
 	});
 
-	it("has exactly the publisher keys of the shared all_fields case", () => {
+	test("has exactly the publisher keys of the shared all_fields case", () => {
 		const publishers = allFields().input["music.publishers"] as Record<string, unknown>[];
 		expect(publishers).toHaveLength(1);
-		expect(Object.keys(PUBLISHER_FIELDS).sort()).toEqual(Object.keys(publishers[0]!).sort());
+		expect(Object.keys(PUBLISHER_FIELDS).sort()).toEqual(Object.keys(present(publishers[0], "the publisher")).sort());
 	});
 
-	it("uses the profile id fora-music-v1", () => {
+	test("uses the profile id fora-music-v1", () => {
 		expect(ProfileID).toBe("fora-music-v1");
 	});
 });

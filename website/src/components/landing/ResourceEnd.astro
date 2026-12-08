@@ -1,0 +1,66 @@
+---
+// The end of a resource page, inside its last band: the numbered sources in a closed
+// disclosure, then, when `more` is given, the links to the other resources, then the
+// default slot (the series navigation). A citation marker cite(N) in the page's copy
+// (src/lib/resource-markup.ts) links to entry N, and src/scripts/open-sources.ts opens
+// the disclosure for it.
+import type { ComponentProps } from "astro/types";
+import LinkRow from "./LinkRow.astro";
+import SourceList from "./SourceList.astro";
+
+interface Props {
+	groups: ComponentProps<typeof SourceList>["groups"];
+	more?: { href: string; text: string }[];
+}
+const { groups, more } = Astro.props;
+---
+
+<section class="sources" id="sources" aria-labelledby="sources-label">
+	<h2 class="end-label" id="sources-label">Sources</h2>
+	<details class="all-sources" id="all-sources">
+		<summary>All sources</summary>
+		<SourceList groups={groups} compact numbered />
+	</details>
+	<p class="note">Sources are checked on the date of publication.</p>
+</section>
+{more && (
+		<section class="more-in" aria-labelledby="more-label">
+			<h2 class="end-label" id="more-label">More in Resources</h2>
+			<LinkRow links={more} stacked />
+		</section>
+	)}
+<slot />
+
+<script>
+import "../../scripts/open-sources";
+</script>
+
+<style>
+.sources {
+	margin-top: 4rem;
+	scroll-margin-top: 5rem;
+}
+.more-in {
+	margin-top: 3rem;
+}
+.end-label {
+	font-size: 0.875rem;
+	font-weight: 600;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+	color: var(--lp-label);
+	margin: 0 0 0.75rem;
+}
+.all-sources > summary {
+	cursor: pointer;
+	color: var(--lp-link);
+	font-weight: 600;
+}
+.note {
+	max-width: 52rem;
+	margin-top: 1.25rem;
+	color: var(--lp-muted);
+	font-size: 0.9375rem;
+	line-height: 1.6;
+}
+</style>

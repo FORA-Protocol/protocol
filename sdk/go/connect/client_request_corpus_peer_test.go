@@ -1,5 +1,3 @@
-//go:build peernet
-
 package connect_test
 
 // Go replay of the client-request corpus (client-request-vectors.json).

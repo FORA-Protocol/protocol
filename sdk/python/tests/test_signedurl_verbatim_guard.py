@@ -28,12 +28,16 @@ RED now for reasons that are ALL intended:
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
-from harness.origin import make_key
 from harness.replay import verify_signedurl_under
 
 # RED: sdk/python/fora_sdk/signedurl.py has no sign face yet (TDD red).
 from fora_sdk.signedurl import sign_ed25519_signed_url
+
+if TYPE_CHECKING:
+    from harness.keys import Keys
 
 # TRICKY URLs — mixed-case host, explicit :443, space and percent in the PATH.
 # These are exactly the inputs a urlsplit/urlunsplit-normalizing canonicalizer
@@ -44,14 +48,15 @@ _TRICKY_SOURCE_URLS = [
     "https://Origin.EXAMPLE.com:443/deep/a b/c",
 ]
 
-_SEED = bytes.fromhex("1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30")
+_SEED_HEX = "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30"
+_SEED = bytes.fromhex(_SEED_HEX)
 _NOW_UNIX = 1_700_000_100
 _EXP_UNIX = 1_700_000_300
 
 
 @pytest.mark.parametrize("source", _TRICKY_SOURCE_URLS)
-def test_self_signed_tricky_url_verifies_verbatim(source: str) -> None:
-    pub = make_key(_SEED, register=False).raw_pub
+def test_self_signed_tricky_url_verifies_verbatim(source: str, keys: Keys) -> None:
+    pub = keys.from_seed(_SEED_HEX).public
 
     signed = sign_ed25519_signed_url(source, seed=_SEED, kid="ex.v1", agent_id="", exp=_EXP_UNIX)
 

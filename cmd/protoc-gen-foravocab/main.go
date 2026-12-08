@@ -26,8 +26,6 @@ package main
 
 import (
 	"fmt"
-	"sort"
-	"strings"
 
 	"google.golang.org/protobuf/compiler/protogen"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -60,702 +58,167 @@ const (
 )
 
 func main() {
-	protogen.Options{}.Run(func(gen *protogen.Plugin) error {
-		gen.SupportedFeatures = uint64(pluginpb.CodeGeneratorResponse_FEATURE_PROTO3_OPTIONAL)
-
-		resolver, err := protoopts.BuildResolver(gen.Request.GetProtoFile())
-		if err != nil {
-			return fmt.Errorf("build extension resolver: %w", err)
-		}
-		fieldExt := protoopts.FindExtension(resolver, vocabFieldExtName, vocabFieldExtNumber)
-		fieldPkgExt := protoopts.FindExtension(resolver, vocabFieldPkgExtName, vocabFieldPkgExtNumber)
-		enumExt := protoopts.FindExtension(resolver, vocabEnumExtName, vocabEnumExtNumber)
-		enumPkgExt := protoopts.FindExtension(resolver, vocabEnumPkgExtName, vocabEnumPkgExtNumber)
-		enumAliasExt := protoopts.FindExtension(resolver, vocabEnumAliasExtName, vocabEnumAliasExtNumber)
-		if fieldExt == nil && enumExt == nil {
-			// This request carries neither vocab extension descriptor (e.g. a
-			// sibling module split with no vocab-bearing descriptor). Nothing
-			// to generate.
-			return nil
-		}
-
-		for _, f := range gen.Files {
-			if !f.Generate {
-				continue
-			}
-			if fieldExt != nil {
-				for _, msg := range f.Messages {
-					if err := genMessage(gen, fieldExt, fieldPkgExt, msg); err != nil {
-						return err
-					}
-				}
-			}
-			if enumExt != nil {
-				for _, enum := range f.Enums {
-					if err := genEnum(gen, enumExt, enumPkgExt, enumAliasExt, enum); err != nil {
-						return err
-					}
-				}
-				// Enums nested in messages.
-				for _, msg := range f.Messages {
-					if err := genNestedEnums(gen, enumExt, enumPkgExt, enumAliasExt, msg); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		return nil
-	})
+	protogen.Options{}.Run(generate)
 }
 
-func genMessage(
-	gen *protogen.Plugin,
-	tokensExt, pkgExt protoreflect.ExtensionTypeDescriptor,
-	msg *protogen.Message,
-) error {
+// generate emits the vocab packages of every file the request asks to generate.
+func generate(gen *protogen.Plugin) error {
+	gen.SupportedFeatures = uint64(pluginpb.CodeGeneratorResponse_FEATURE_PROTO3_OPTIONAL)
+
+	exts, err := findVocabExts(gen)
+	if err != nil {
+		return err
+	}
+	if exts.field == nil && exts.enum == nil {
+		// This request carries neither vocab extension descriptor (e.g. a
+		// sibling module split with no vocab-bearing descriptor). Nothing
+		// to generate.
+		return nil
+	}
+	for _, f := range gen.Files {
+		if !f.Generate {
+			continue
+		}
+		if err := exts.genFile(gen, f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// vocabExts are the vocab extension descriptors the request carries. A nil member
+// is an extension the request does not declare.
+type vocabExts struct {
+	field, fieldPkg          protoreflect.ExtensionTypeDescriptor
+	enum, enumPkg, enumAlias protoreflect.ExtensionTypeDescriptor
+}
+
+func findVocabExts(gen *protogen.Plugin) (vocabExts, error) {
+	resolver, err := protoopts.BuildResolver(gen.Request.GetProtoFile())
+	if err != nil {
+		return vocabExts{}, fmt.Errorf("build extension resolver: %w", err)
+	}
+	return vocabExts{
+		field:     protoopts.FindExtension(resolver, vocabFieldExtName, vocabFieldExtNumber),
+		fieldPkg:  protoopts.FindExtension(resolver, vocabFieldPkgExtName, vocabFieldPkgExtNumber),
+		enum:      protoopts.FindExtension(resolver, vocabEnumExtName, vocabEnumExtNumber),
+		enumPkg:   protoopts.FindExtension(resolver, vocabEnumPkgExtName, vocabEnumPkgExtNumber),
+		enumAlias: protoopts.FindExtension(resolver, vocabEnumAliasExtName, vocabEnumAliasExtNumber),
+	}, nil
+}
+
+// genFile emits the field axes of f's messages, then the enum axes of its
+// top-level enums and of the enums nested in its messages.
+func (x vocabExts) genFile(gen *protogen.Plugin, f *protogen.File) error {
+	if x.field != nil {
+		for _, msg := range f.Messages {
+			if err := x.genMessage(gen, msg); err != nil {
+				return err
+			}
+		}
+	}
+	if x.enum == nil {
+		return nil
+	}
+	for _, enum := range f.Enums {
+		if err := x.genEnum(gen, enum); err != nil {
+			return err
+		}
+	}
+	for _, msg := range f.Messages {
+		if err := x.genNestedEnums(gen, msg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (x vocabExts) genMessage(gen *protogen.Plugin, msg *protogen.Message) error {
 	for _, nested := range msg.Messages {
-		if err := genMessage(gen, tokensExt, pkgExt, nested); err != nil {
+		if err := x.genMessage(gen, nested); err != nil {
 			return err
 		}
 	}
 	for _, field := range msg.Fields {
-		tokens, err := protoopts.ReadStringList(tokensExt, field.Desc.Options())
-		if err != nil {
-			return fmt.Errorf("read (fora.v1.vocab) on %s: %w", field.Desc.FullName(), err)
-		}
-		if len(tokens) == 0 {
-			continue
-		}
-		pkg, err := protoopts.ReadString(pkgExt, field.Desc.Options())
-		if err != nil {
-			return fmt.Errorf("read (fora.v1.vocab_package) on %s: %w", field.Desc.FullName(), err)
-		}
-		if pkg == "" {
-			return fmt.Errorf(
-				"field %s carries (fora.v1.vocab) but no (fora.v1.vocab_package); add the package name on the field",
-				field.Desc.FullName(),
-			)
-		}
-		// A field axis carries no alias option today; it still emits the alias
-		// face (empty) so every axis package has the same shape.
-		if err := emit(gen, pkg, string(field.Desc.FullName()), tokens, nil); err != nil {
+		if err := x.genField(gen, field); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func genNestedEnums(
-	gen *protogen.Plugin,
-	tokensExt, pkgExt, aliasExt protoreflect.ExtensionTypeDescriptor,
-	msg *protogen.Message,
-) error {
+func (x vocabExts) genField(gen *protogen.Plugin, field *protogen.Field) error {
+	tokens, err := protoopts.ReadStringList(x.field, field.Desc.Options())
+	if err != nil {
+		return fmt.Errorf("read (fora.v1.vocab) on %s: %w", field.Desc.FullName(), err)
+	}
+	if len(tokens) == 0 {
+		return nil
+	}
+	pkg, err := protoopts.ReadString(x.fieldPkg, field.Desc.Options())
+	if err != nil {
+		return fmt.Errorf("read (fora.v1.vocab_package) on %s: %w", field.Desc.FullName(), err)
+	}
+	if pkg == "" {
+		return fmt.Errorf(
+			"field %s carries (fora.v1.vocab) but no (fora.v1.vocab_package); add the package name on the field",
+			field.Desc.FullName(),
+		)
+	}
+	// A field axis carries no alias option today; it still emits the alias
+	// face (empty) so every axis package has the same shape.
+	return emit(gen, pkg, string(field.Desc.FullName()), tokens, nil)
+}
+
+func (x vocabExts) genNestedEnums(gen *protogen.Plugin, msg *protogen.Message) error {
 	for _, enum := range msg.Enums {
-		if err := genEnum(gen, tokensExt, pkgExt, aliasExt, enum); err != nil {
+		if err := x.genEnum(gen, enum); err != nil {
 			return err
 		}
 	}
 	for _, nested := range msg.Messages {
-		if err := genNestedEnums(gen, tokensExt, pkgExt, aliasExt, nested); err != nil {
+		if err := x.genNestedEnums(gen, nested); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func genEnum(
-	gen *protogen.Plugin,
-	tokensExt, pkgExt, aliasExt protoreflect.ExtensionTypeDescriptor,
-	enum *protogen.Enum,
-) error {
+func (x vocabExts) genEnum(gen *protogen.Plugin, enum *protogen.Enum) error {
 	for _, val := range enum.Values {
-		tokens, err := protoopts.ReadStringList(tokensExt, val.Desc.Options())
-		if err != nil {
-			return fmt.Errorf("read (fora.v1.vocab_enum) on %s: %w", val.Desc.FullName(), err)
-		}
-		if len(tokens) == 0 {
-			continue
-		}
-		pkg, err := protoopts.ReadString(pkgExt, val.Desc.Options())
-		if err != nil {
-			return fmt.Errorf("read (fora.v1.vocab_enum_package) on %s: %w", val.Desc.FullName(), err)
-		}
-		if pkg == "" {
-			return fmt.Errorf(
-				"enum value %s carries (fora.v1.vocab_enum) but no (fora.v1.vocab_enum_package); add the package name on the value",
-				val.Desc.FullName(),
-			)
-		}
-		rawAliases, err := protoopts.ReadStringList(aliasExt, val.Desc.Options())
-		if err != nil {
-			return fmt.Errorf("read (fora.v1.vocab_enum_alias) on %s: %w", val.Desc.FullName(), err)
-		}
-		aliases, err := parseAliases(tokens, rawAliases)
-		if err != nil {
-			return fmt.Errorf("(fora.v1.vocab_enum_alias) on %s: %w", val.Desc.FullName(), err)
-		}
-		if err := emit(gen, pkg, string(val.Desc.FullName()), tokens, aliases); err != nil {
+		if err := x.genEnumValue(gen, val); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// aliasEntry is one accepted spelling and the registered token it canonicalises
-// to. Emitted alias-sorted so the generated files are stable.
-type aliasEntry struct {
-	alias     string
-	canonical string
-}
-
-// asciiFold is the direction an axis's tokens are folded to before they are looked
-// up. It is DERIVED from the registered tokens rather than declared, because the
-// token list is the only authored source and a second declaration could disagree
-// with it. An axis whose lettered tokens are all lowercase folds lower; all
-// uppercase folds upper; a caseless axis (no letters at all) accepts either.
-type asciiFold int
-
-const (
-	foldEither asciiFold = iota
-	foldLower
-	foldUpper
-)
-
-func (f asciiFold) String() string {
-	switch f {
-	case foldLower:
-		return "lowercase"
-	case foldUpper:
-		return "uppercase"
-	}
-	return "either case"
-}
-
-// axisFold reports which way this axis folds, or an error when its own tokens
-// disagree. A mixed-case token list has no fold that leaves every token unchanged,
-// so Canonical could not be a fixed point on it and the axis is unusable — which is
-// worth refusing at codegen whether or not the axis carries aliases.
-func axisFold(tokens []string) (asciiFold, error) {
-	seen := foldEither
-	for _, t := range tokens {
-		var f asciiFold
-		switch {
-		case t == asciiLowerASCII(t) && t == asciiUpperASCII(t):
-			continue // caseless (e.g. "*"), decides nothing
-		case t == asciiLowerASCII(t):
-			f = foldLower
-		case t == asciiUpperASCII(t):
-			f = foldUpper
-		default:
-			return foldEither, fmt.Errorf(
-				"token %q is neither all-lowercase nor all-uppercase, so no fold leaves it unchanged and Canonical cannot be a fixed point on this axis",
-				t,
-			)
-		}
-		if seen != foldEither && seen != f {
-			return foldEither, fmt.Errorf(
-				"token %q is %s while another token on this axis is not; an axis folds one way, so its tokens must agree",
-				t,
-				f,
-			)
-		}
-		seen = f
-	}
-	return seen, nil
-}
-
-// asciiLowerASCII and asciiUpperASCII case-fold ASCII letters only, matching the
-// SDK's fold: a Unicode fold would turn U+212A into "k".
-func asciiLowerASCII(s string) string {
-	b := []byte(s)
-	for i := range b {
-		if b[i] >= 'A' && b[i] <= 'Z' {
-			b[i] += 'a' - 'A'
-		}
-	}
-	return string(b)
-}
-
-func asciiUpperASCII(s string) string {
-	b := []byte(s)
-	for i := range b {
-		if b[i] >= 'a' && b[i] <= 'z' {
-			b[i] -= 'a' - 'A'
-		}
-	}
-	return string(b)
-}
-
-// foldToken applies the axis's fold. foldEither leaves the value alone: the axis
-// has no letters to fold, so nothing about case can make an alias unreachable.
-func foldToken(f asciiFold, s string) string {
-	switch f {
-	case foldLower:
-		return asciiLowerASCII(s)
-	case foldUpper:
-		return asciiUpperASCII(s)
-	}
-	return s
-}
-
-// parseAliases reads "alias=canonical" entries against the axis's registered
-// tokens and refuses anything the generated Canonical face could not honour:
-// an alias that is itself a token (it would shadow a registration), a canonical
-// that is not a token (it would canonicalise INTO an unregistered value), a
-// duplicate alias, and an alias the axis's own fold could never produce (the SDK
-// folds before it looks up, so such an alias is dead on arrival).
-//
-// The fold direction comes from the axis's registered tokens, never from an
-// assumption: FUNCTION and USER_TYPE fold lower, GEOGRAPHY folds upper, and an
-// alias is required to be a fixed point of whichever this axis uses. Reading it as
-// "lowercase" would pass a geography alias that can never match — exactly the class
-// this check exists to catch.
-// Codegen fails loudly here rather than emitting a map that quietly misroutes.
-func parseAliases(tokens []string, raw []string) ([]aliasEntry, error) {
-	registered := make(map[string]bool, len(tokens))
-	for _, t := range tokens {
-		registered[t] = true
-	}
-	fold, err := axisFold(tokens)
+func (x vocabExts) genEnumValue(gen *protogen.Plugin, val *protogen.EnumValue) error {
+	tokens, err := protoopts.ReadStringList(x.enum, val.Desc.Options())
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("read (fora.v1.vocab_enum) on %s: %w", val.Desc.FullName(), err)
 	}
-	seen := make(map[string]bool, len(raw))
-	out := make([]aliasEntry, 0, len(raw))
-	for _, entry := range raw {
-		alias, canonical, ok := strings.Cut(entry, "=")
-		if !ok || alias == "" || canonical == "" {
-			return nil, fmt.Errorf("alias entry %q is not \"alias=canonical\"", entry)
-		}
-		if strings.Contains(canonical, "=") {
-			return nil, fmt.Errorf("alias entry %q carries more than one '='", entry)
-		}
-		if alias != strings.TrimSpace(alias) {
-			return nil, fmt.Errorf(
-				"alias %q must be authored trimmed — the SDK trims a token before it looks it up, so this spelling could never match",
-				alias,
-			)
-		}
-		if folded := foldToken(fold, alias); folded != alias {
-			return nil, fmt.Errorf(
-				"alias %q must be authored %s on this axis — its tokens fold that way, and the SDK folds a token before it looks it up, so this spelling could never match (did you mean %q?)",
-				alias,
-				fold,
-				folded,
-			)
-		}
-		if registered[alias] {
-			return nil, fmt.Errorf(
-				"alias %q is itself a registered token; an alias cannot shadow a registration",
-				alias,
-			)
-		}
-		if !registered[canonical] {
-			return nil, fmt.Errorf(
-				"alias %q canonicalises to %q, which is not a registered token on this axis",
-				alias,
-				canonical,
-			)
-		}
-		if seen[alias] {
-			return nil, fmt.Errorf("alias %q is declared twice", alias)
-		}
-		seen[alias] = true
-		out = append(out, aliasEntry{alias: alias, canonical: canonical})
+	if len(tokens) == 0 {
+		return nil
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].alias < out[j].alias })
-	return out, nil
-}
-
-// langSpec describes how one target language renders a vocab axis. The shared
-// core — resolver, option reading, axis maps, token extraction, collision
-// detection — is language-agnostic; only these per-language bits differ.
-// Emitting every language from ONE plugin pass over ONE option set is what makes
-// the three SDKs unable to drift from each other (no cross-language parity check
-// is needed: all are produced from the same tokens in the same pass).
-type langSpec struct {
-	name      string
-	filename  func(pkg string) string // path relative to the plugin out dir (../gen)
-	identName func(token string) (string, error)
-	render    func(g *protogen.GeneratedFile, pkg, source string, entries []constEntry, aliases []aliasEntry)
-}
-
-var langs = []langSpec{
-	{
-		name:      "go",
-		filename:  func(p string) string { return "go/vocab/" + p + "/" + p + ".go" },
-		identName: constName,
-		render:    renderGo,
-	},
-	{
-		name:      "ts",
-		filename:  func(p string) string { return "ts/vocab/" + p + ".ts" },
-		identName: constName,
-		render:    renderTS,
-	},
-	{
-		name:      "python",
-		filename:  func(p string) string { return "python/vocab/" + p + ".py" },
-		identName: pyConstName,
-		render:    renderPy,
-	},
-}
-
-// emit writes the vocab package for one axis in every target language. Paths are
-// relative to the plugin's out dir (../gen), so files land in gen/go/vocab,
-// gen/ts/vocab, and gen/python/vocab respectively.
-func emit(gen *protogen.Plugin, pkg, source string, tokens []string, aliases []aliasEntry) error {
-	for _, l := range langs {
-		entries, err := constEntriesFor(tokens, l.identName)
-		if err != nil {
-			return fmt.Errorf("%s vocab package %s (%s): %w", l.name, pkg, source, err)
-		}
-		g := gen.NewGeneratedFile(l.filename(pkg), protogen.GoImportPath(""))
-		l.render(g, pkg, source, entries, aliases)
+	pkg, err := protoopts.ReadString(x.enumPkg, val.Desc.Options())
+	if err != nil {
+		return fmt.Errorf("read (fora.v1.vocab_enum_package) on %s: %w", val.Desc.FullName(), err)
 	}
-	return nil
-}
-
-// identFor returns the generated identifier for a registered token, so an alias
-// map names its canonical target through the constant rather than restating the
-// string. parseAliases has already proven the target is registered.
-func identFor(entries []constEntry, token string) string {
-	for _, e := range entries {
-		if e.token == token {
-			return e.ident
-		}
-	}
-	return fmt.Sprintf("%q", token) // unreachable after parseAliases; keeps output valid
-}
-
-// sortedByToken returns entries token-sorted, for stable membership-set output.
-func sortedByToken(entries []constEntry) []constEntry {
-	sorted := append([]constEntry(nil), entries...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].token < sorted[j].token })
-	return sorted
-}
-
-func renderGo(g *protogen.GeneratedFile, pkg, source string, entries []constEntry, aliases []aliasEntry) {
-	g.P("// Code generated by protoc-gen-foravocab. DO NOT EDIT.")
-	g.P("//")
-	g.P("// Source vocabulary: on ", source, ".")
-	g.P("// The token list is authored solely in that option; these")
-	g.P("// constants, IsRegistered, Aliases and Canonical derive from it and cannot drift.")
-	g.P()
-	g.P("package ", pkg)
-	g.P()
-	g.P("const (")
-	for _, e := range entries {
-		g.P("\t", e.ident, " = ", fmt.Sprintf("%q", e.token))
-	}
-	g.P(")")
-	g.P()
-	g.P("// All lists every registered token in registration order.")
-	g.P("var All = []string{")
-	for _, e := range entries {
-		g.P("\t", e.ident, ",")
-	}
-	g.P("}")
-	g.P()
-	g.P("var registered = map[string]struct{}{")
-	for _, e := range sortedByToken(entries) {
-		g.P("\t", e.ident, ": {},")
-	}
-	g.P("}")
-	g.P()
-	g.P("// IsRegistered reports whether s is a registered bare token. Namespaced")
-	g.P("// (vendor:token) values are NOT registered tokens and return false.")
-	g.P("func IsRegistered(s string) bool {")
-	g.P("\t_, ok := registered[s]")
-	g.P("\treturn ok")
-	g.P("}")
-	g.P()
-	g.P("// Aliases maps an accepted alias spelling to the registered token it")
-	g.P("// canonicalises to. Authored beside the tokens; an axis without aliases")
-	g.P("// carries an empty map so every axis has the same face.")
-	g.P("var Aliases = map[string]string{")
-	for _, a := range aliases {
-		g.P("\t", fmt.Sprintf("%q", a.alias), ": ", identFor(entries, a.canonical), ",")
-	}
-	g.P("}")
-	g.P()
-	g.P("// Canonical returns the registered token s is an alias of, or s unchanged")
-	g.P("// when it is not an alias. It neither trims nor case-folds: the SDK folds a")
-	g.P("// token before it looks it up here.")
-	g.P("func Canonical(s string) string {")
-	g.P("\tif c, ok := Aliases[s]; ok {")
-	g.P("\t\treturn c")
-	g.P("\t}")
-	g.P("\treturn s")
-	g.P("}")
-}
-
-func renderTS(g *protogen.GeneratedFile, pkg, source string, entries []constEntry, aliases []aliasEntry) {
-	g.P("// Code generated by protoc-gen-foravocab. DO NOT EDIT.")
-	g.P("//")
-	g.P("// Source vocabulary: on ", source, ".")
-	g.P("// The token list is authored solely in that option; these constants,")
-	g.P("// isRegistered, Aliases and canonical derive from it and cannot drift.")
-	g.P()
-	for _, e := range entries {
-		g.P("export const ", e.ident, " = ", fmt.Sprintf("%q", e.token), ";")
-	}
-	g.P()
-	g.P("// All lists every registered token in registration order.")
-	g.P("export const All = [")
-	for _, e := range entries {
-		g.P("  ", e.ident, ",")
-	}
-	g.P("] as const;")
-	g.P()
-	g.P("const registered: ReadonlySet<string> = new Set(All);")
-	g.P()
-	g.P("// isRegistered reports whether s is a registered bare token. Namespaced")
-	g.P("// (vendor:token) values are NOT registered tokens and return false.")
-	g.P("export function isRegistered(s: string): boolean {")
-	g.P("  return registered.has(s);")
-	g.P("}")
-	g.P()
-	g.P("// Aliases maps an accepted alias spelling to the registered token it")
-	g.P("// canonicalises to. Authored beside the tokens; an axis without aliases")
-	g.P("// carries an empty map so every axis has the same face.")
-	g.P("export const Aliases: ReadonlyMap<string, string> = new Map<string, string>([")
-	for _, a := range aliases {
-		g.P("  [", fmt.Sprintf("%q", a.alias), ", ", identFor(entries, a.canonical), "],")
-	}
-	g.P("]);")
-	g.P()
-	g.P("// canonical returns the registered token s is an alias of, or s unchanged")
-	g.P("// when it is not an alias. It neither trims nor case-folds: the SDK folds a")
-	g.P("// token before it looks it up here.")
-	g.P("export function canonical(s: string): string {")
-	g.P("  return Aliases.get(s) ?? s;")
-	g.P("}")
-}
-
-func renderPy(g *protogen.GeneratedFile, pkg, source string, entries []constEntry, aliases []aliasEntry) {
-	g.P("# Code generated by protoc-gen-foravocab. DO NOT EDIT.")
-	g.P("#")
-	g.P("# Source vocabulary: on ", source, ".")
-	g.P("# The token list is authored solely in that option; these constants,")
-	g.P("# is_registered, ALIASES and canonical derive from it and cannot drift.")
-	g.P()
-	g.P("from collections.abc import Mapping")
-	g.P("from types import MappingProxyType")
-	g.P()
-	for _, e := range entries {
-		g.P(e.ident, " = ", fmt.Sprintf("%q", e.token))
-	}
-	g.P()
-	g.P("# ALL lists every registered token in registration order.")
-	g.P("ALL = (")
-	for _, e := range entries {
-		g.P("    ", e.ident, ",")
-	}
-	g.P(")")
-	g.P()
-	g.P("_REGISTERED = frozenset(ALL)")
-	g.P()
-	g.P()
-	g.P("def is_registered(s: str) -> bool:")
-	g.P(`    """Return True if s is a registered bare token (namespaced vendor:token values return False)."""`)
-	g.P("    return s in _REGISTERED")
-	g.P()
-	g.P()
-	g.P("# ALIASES maps an accepted alias spelling to the registered token it")
-	g.P("# canonicalises to. Authored beside the tokens; an axis without aliases")
-	g.P("# carries an empty mapping so every axis has the same face.")
-	g.P("ALIASES: Mapping[str, str] = MappingProxyType({")
-	for _, a := range aliases {
-		g.P("    ", fmt.Sprintf("%q", a.alias), ": ", identFor(entries, a.canonical), ",")
-	}
-	g.P("})")
-	g.P()
-	g.P()
-	g.P("def canonical(s: str) -> str:")
-	g.P(
-		`    """Return the registered token s is an alias of, or s unchanged (no trimming or case folding: the SDK folds first)."""`,
-	)
-	g.P("    return ALIASES.get(s, s)")
-}
-
-// constEntry pairs a generated identifier with its source token.
-type constEntry struct {
-	ident string
-	token string
-}
-
-// constEntriesFor converts tokens to (ident, token) pairs in declaration order
-// using identName, erroring if any token does not yield a valid identifier or if
-// two tokens map to the same one. Codegen fails loudly rather than emitting a
-// broken or silently-shadowed constant. Collision detection is per-language: two
-// tokens may collide in one language's identifier scheme but not another's.
-func constEntriesFor(tokens []string, identName func(string) (string, error)) ([]constEntry, error) {
-	entries := make([]constEntry, 0, len(tokens))
-	byIdent := make(map[string]string, len(tokens))
-	for _, tok := range tokens {
-		id, err := identName(tok)
-		if err != nil {
-			return nil, err
-		}
-		if prev, dup := byIdent[id]; dup {
-			return nil, fmt.Errorf("tokens %q and %q both map to identifier %q", prev, tok, id)
-		}
-		byIdent[id] = tok
-		entries = append(entries, constEntry{ident: id, token: tok})
-	}
-	return entries, nil
-}
-
-// constEntries builds Go-identifier entries (used by the Go emitter and tests);
-// other languages call constEntriesFor with their own identName.
-func constEntries(tokens []string) ([]constEntry, error) {
-	return constEntriesFor(tokens, constName)
-}
-
-// reservedIdents are identifiers the emitted package already defines; a token
-// must not map onto one of them.
-var reservedIdents = map[string]bool{
-	"All":          true,
-	"IsRegistered": true,
-	"Aliases":      true,
-	"Canonical":    true,
-}
-
-// constNameSpecial maps tokens that do not yield a valid, non-colliding exported
-// identifier to an explicit one.
-var constNameSpecial = map[string]string{
-	"*":   "Worldwide", // "*" is not a legal Go identifier
-	"all": "AllUses",   // bare "All" would shadow the emitted All slice
-}
-
-// constName converts a vocabulary token to an exported PascalCase Go identifier.
-// "accesses" → "Accesses", "units-manufactured" → "UnitsManufactured",
-// "sq-km" → "SqKm", "news_publisher" → "NewsPublisher", "*" → "Worldwide".
-//
-// It returns an error (rather than emitting a broken constant) when a token does
-// not yield a valid exported identifier — e.g. a leading digit — or collides
-// with one the package reserves; the fix is to add a constNameSpecial mapping.
-func constName(token string) (string, error) {
-	if s, ok := constNameSpecial[token]; ok {
-		// A special-case mapping must itself be a valid, non-reserved identifier;
-		// otherwise a bad entry would emit broken Go silently.
-		if !isExportedIdent(s) {
-			return "", fmt.Errorf("constNameSpecial[%q] = %q is not a valid exported Go identifier", token, s)
-		}
-		if reservedIdents[s] {
-			return "", fmt.Errorf("constNameSpecial[%q] = %q collides with a reserved identifier", token, s)
-		}
-		return s, nil
-	}
-	parts := strings.FieldsFunc(token, func(r rune) bool {
-		return r == '-' || r == '_' || r == '.'
-	})
-	var b strings.Builder
-	for _, p := range parts {
-		if p == "" {
-			continue
-		}
-		b.WriteString(strings.ToUpper(p[:1]))
-		b.WriteString(p[1:])
-	}
-	id := b.String()
-	if !isExportedIdent(id) {
-		return "", fmt.Errorf(
-			"token %q does not yield a valid exported Go identifier (got %q); add a constNameSpecial mapping",
-			token,
-			id,
+	if pkg == "" {
+		return fmt.Errorf(
+			"enum value %s carries (fora.v1.vocab_enum) but no (fora.v1.vocab_enum_package); "+
+				"add the package name on the value",
+			val.Desc.FullName(),
 		)
 	}
-	if reservedIdents[id] {
-		return "", fmt.Errorf("token %q maps to reserved identifier %q; add a constNameSpecial mapping", token, id)
+	rawAliases, err := protoopts.ReadStringList(x.enumAlias, val.Desc.Options())
+	if err != nil {
+		return fmt.Errorf("read (fora.v1.vocab_enum_alias) on %s: %w", val.Desc.FullName(), err)
 	}
-	return id, nil
-}
-
-// isExportedIdent reports whether s is a legal exported Go identifier over the
-// ASCII token alphabet: an uppercase first letter, then letters/digits. The same
-// rule applies to the TypeScript const names (TS uses the same PascalCase).
-func isExportedIdent(s string) bool {
-	if s == "" {
-		return false
+	aliases, err := parseAliases(tokens, rawAliases)
+	if err != nil {
+		return fmt.Errorf("(fora.v1.vocab_enum_alias) on %s: %w", val.Desc.FullName(), err)
 	}
-	if s[0] < 'A' || s[0] > 'Z' {
-		return false
-	}
-	for i := 1; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c >= '0' && c <= '9':
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-// pyConstNameSpecial / pyReservedIdents are the Python (UPPER_SNAKE) twins of
-// constNameSpecial / reservedIdents above. ALL is the emitted tuple; the
-// is_registered function is lowercase, so it never collides with an UPPER_SNAKE
-// constant and need not be reserved.
-var pyConstNameSpecial = map[string]string{
-	"*":   "WORLDWIDE",
-	"all": "ALL_USES", // bare "ALL" would shadow the emitted ALL tuple
-}
-var pyReservedIdents = map[string]bool{"ALL": true, "ALIASES": true}
-
-// pyConstName converts a vocabulary token to an UPPER_SNAKE_CASE Python constant:
-// "accesses" → "ACCESSES", "units-manufactured" → "UNITS_MANUFACTURED",
-// "sq-km" → "SQ_KM", "*" → "WORLDWIDE". It errors (rather than emitting broken
-// Python) on a token that cannot form a valid constant — e.g. a leading digit —
-// or that collides with a reserved name; the fix is a pyConstNameSpecial mapping.
-func pyConstName(token string) (string, error) {
-	if s, ok := pyConstNameSpecial[token]; ok {
-		if !isUpperSnakeIdent(s) {
-			return "", fmt.Errorf("pyConstNameSpecial[%q] = %q is not a valid UPPER_SNAKE identifier", token, s)
-		}
-		if pyReservedIdents[s] {
-			return "", fmt.Errorf("pyConstNameSpecial[%q] = %q collides with a reserved identifier", token, s)
-		}
-		return s, nil
-	}
-	parts := strings.FieldsFunc(token, func(r rune) bool {
-		return r == '-' || r == '_' || r == '.'
-	})
-	for i, p := range parts {
-		parts[i] = strings.ToUpper(p)
-	}
-	id := strings.Join(parts, "_")
-	if !isUpperSnakeIdent(id) {
-		return "", fmt.Errorf(
-			"token %q does not yield a valid Python constant (got %q); add a pyConstNameSpecial mapping",
-			token,
-			id,
-		)
-	}
-	if pyReservedIdents[id] {
-		return "", fmt.Errorf("token %q maps to reserved identifier %q; add a pyConstNameSpecial mapping", token, id)
-	}
-	return id, nil
-}
-
-// isUpperSnakeIdent reports whether s is a legal UPPER_SNAKE Python identifier
-// over the ASCII token alphabet: an uppercase first letter, then uppercase
-// letters / digits / underscores.
-func isUpperSnakeIdent(s string) bool {
-	if s == "" {
-		return false
-	}
-	if s[0] < 'A' || s[0] > 'Z' {
-		return false
-	}
-	for i := 1; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '_':
-		default:
-			return false
-		}
-	}
-	return true
+	return emit(gen, pkg, string(val.Desc.FullName()), tokens, aliases)
 }

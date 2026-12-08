@@ -29,13 +29,11 @@ import (
 )
 
 // knownKeyOrigin starts a wbaOrigin serving a directory that holds one key, valid
-// from an hour before wbaAnchor on, closes it when the test ends, and returns it with
-// that key's thumbprint.
+// from an hour before wbaAnchor on, and returns it with that key's thumbprint.
 func knownKeyOrigin(t *testing.T) (*wbaOrigin, string) {
 	t.Helper()
 	priv, jwk := newSigningKey("known.v1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
-	origin := newWBAOrigin(nil)
-	t.Cleanup(origin.Close)
+	origin := newWBAOrigin(t)
 	origin.setWBA(marshalWBA(jwk))
 	return origin, mustThumbprint(t, priv.Public().(ed25519.PublicKey))
 }
@@ -56,7 +54,7 @@ func TestWBAKeyResolver_UnknownThumbprintBurstDebounced(t *testing.T) {
 	now := wbaAnchor
 	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP:         origin.Client(),
+		RootCAs:      origin.Trust,
 		TTL:          time.Hour,
 		SyncDebounce: 5 * time.Second,
 		Now:          func() time.Time { return now },
@@ -106,11 +104,7 @@ func TestWBAKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 	origin.arrived = make(chan struct{}, 1)
 
 	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
-	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
-		HTTP: origin.Client(),
-		TTL:  time.Hour,
-		Now:  func() time.Time { return wbaAnchor },
-	})
+	r := wbaResolverTTL(origin.Trust, time.Hour, func() time.Time { return wbaAnchor })
 
 	const burst = 12
 	var wg sync.WaitGroup

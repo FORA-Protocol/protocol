@@ -11,31 +11,17 @@
 // are produced and parsed by the generated Zod schemas, which is the same path the
 // canonical proto-JSON round-trip gate already proves loss-free against Go protojson.
 
-import { parseWire, WireNamingError } from "../../../gen/ts/wire/base.ts";
 import { signOutbound } from "../core/signing-transport.ts";
 import { WebBotAuthError } from "../core/wba.ts";
 import type { Window } from "../core/window.ts";
-import { requireScheme, undiciHeaderFields } from "../resolvers/http.ts";
-import { errorDetailFrom } from "../src/errordetail.ts";
-import { MAX_BODY_DEPTH, rawNestingDepth } from "../src/jsondepth.ts";
+import { requireScheme } from "../resolvers/http.ts";
+import { utf8Bytes } from "../src/base64url.ts";
 import { ConnectProtocolVersion, ConnectProtocolVersionHeader, ContentTypeJSON, RequestIDHeader } from "../src/wire.ts";
-import { connectCodeFromStatus, ForaCallError, kindOfConnectCode, malformed } from "./errors.ts";
-import { RawBody, rawBytes } from "./raw.ts";
-import { checkStrictEnvelope } from "./strict-envelope.ts";
+import { ForaCallError, malformed } from "./errors.ts";
+import { decodeResponse, IDENTITY_ENCODING, refuseUnrequestedEncoding } from "./transport-answer.ts";
 
-/**
- * The pre-signing hook: receives every RPC request just before it is signed, as a Fetch
- * API `Request`, and returns the request to sign and send instead.
- *
- * For a test that must send a deliberately altered message through the SDK's own signer
- * and decoder: the returned request's body bytes and headers are what get signed and
- * sent, and the reply is decoded as usual. The method and URL must not change (the address
- * checks already ran against the planned URL), and a header the signer emits must not be
- * set; either refuses the call as `malformed` with nothing sent. A `host` or
- * `content-length` on the returned request is dropped, so a patched body never travels
- * with a stale length.
- */
-export type BeforeSign = (request: Request) => Request | Promise<Request>;
+export { answerHeaders, decodeResponse, IDENTITY_ENCODING, refuseUnrequestedEncoding } from "./transport-answer.ts";
+export { NOT_CANONICAL_WIRE_NAMING, parseMessage, refuseCrossField, validateRequest } from "./transport-validate.ts";
 
 /**
  * DEFAULT_MAX_RPC_READ_BYTES caps the response body a single FORA call will read.
@@ -120,17 +106,11 @@ export interface CallSigner {
 export interface UnaryCallOptions {
 	target: UnaryTarget;
 	op: string;
-	/** The request message, already validated by its generated schema, or a RawBody whose
-	 * bytes are sent as given. */
+	/** The request message, already validated by its generated schema. */
 	message: unknown;
 	send: UnarySend;
-	/** Whether this leg dials a host another party named — an offer-derived Exchange. The
-	 * scheme is gated here rather than inside the send, so replacing the send cannot
-	 * remove it. */
-	guarded?: boolean;
 	signer?: CallSigner;
 	requestId?: () => string;
-	beforeSign?: BeforeSign;
 	maxBytes?: number;
 	timeoutMs?: number;
 	/** Check an error answer's envelope and ErrorDetails strictly (ClientOptions.strict).
@@ -172,11 +152,13 @@ export function rpcURL(target: UnaryTarget): string {
  */
 export async function unaryCall(opts: UnaryCallOptions): Promise<unknown> {
 	const url = rpcURL(opts.target);
-	// The scheme, before anything is built for this call. It sits ABOVE the send because
-	// `send` is an injectable option: a caller that supplies one replaces the dial, and a
-	// gate living inside the default send would leave with it. Go keeps the same check
-	// above a supplied transport (sdk/go/internal/peerleg), and the delivery leg gates
-	// before its dispatcher for the same reason.
+	// The scheme, before anything is built for this call, on every leg: a signature never
+	// goes out over plaintext, whichever send carries it and whichever address the leg dials
+	// (the address of the configured legs stays the operator's; the scheme is not). It sits
+	// ABOVE the send because `send` is an injectable option: a caller that supplies one
+	// replaces the dial, and a gate living inside the default send would leave with it. Go
+	// keeps the same check above a supplied transport (sdk/go/internal/peerleg), and the
+	// delivery leg gates before its dispatcher for the same reason.
 	//
 	// Converted HERE rather than left to the catch below, because it runs before the try:
 	// refusing early is the point — a URL this client will not dial should cost no body
@@ -184,17 +166,15 @@ export async function unaryCall(opts: UnaryCallOptions): Promise<unknown> {
 	// refusal, which is deliberate, and this tier is what gives it a class. Every
 	// verb throws ForaCallError and nothing else; an untyped throw here is one a caller
 	// branching on that contract drops silently.
-	if (opts.guarded === true) {
-		try {
-			requireScheme(url);
-		} catch (cause) {
-			// Unreachable, matching what the delivery leg answers for the identical refusal
-			// and what Go answers when the same check fires inside its RoundTripper.
-			throw new ForaCallError({ kind: "unreachable", op: opts.op, cause });
-		}
+	try {
+		requireScheme(url);
+	} catch (cause) {
+		// Unreachable, matching what the delivery leg answers for the identical refusal
+		// and what Go answers when the same check fires inside its RoundTripper.
+		throw new ForaCallError({ kind: "unreachable", op: opts.op, cause });
 	}
-	let body = opts.message instanceof RawBody ? rawBytes(opts.message) : encodeBody(opts.op, opts.message);
-	let headers: Record<string, string> = {
+	const body = encodeBody(opts.op, opts.message);
+	const headers: Record<string, string> = {
 		"content-type": ContentTypeJSON,
 		[ConnectProtocolVersionHeader]: ConnectProtocolVersion,
 		...IDENTITY_ENCODING,
@@ -214,24 +194,14 @@ export async function unaryCall(opts: UnaryCallOptions): Promise<unknown> {
 	// same way, and Go pins that with a test of its own.
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS);
+	const maxBytes = opts.maxBytes ?? DEFAULT_MAX_RPC_READ_BYTES;
 	let response: UnaryResponse;
 	try {
-		if (opts.beforeSign !== undefined) {
-			({ body, headers } = await applyBeforeSign(opts.op, url, body, headers, opts.beforeSign));
-		}
 		if (opts.signer !== undefined) {
-			const signed = await signCall(opts.op, url, body, opts.signer);
-			if (opts.beforeSign !== undefined) refuseSignerHeaders(opts.op, headers, signed);
-			Object.assign(headers, signed);
+			Object.assign(headers, await signCall(opts.op, url, body, opts.signer));
 		}
-		response = await opts.send({
-			url,
-			headers,
-			body,
-			signal: controller.signal,
-			maxBytes: opts.maxBytes ?? DEFAULT_MAX_RPC_READ_BYTES,
-			op: opts.op,
-		});
+		response = await opts.send({ url, headers, body, signal: controller.signal, maxBytes, op: opts.op });
+		checkAnswer(opts.op, response, maxBytes);
 	} catch (cause) {
 		throw asCallError(opts.op, cause);
 	} finally {
@@ -240,53 +210,21 @@ export async function unaryCall(opts: UnaryCallOptions): Promise<unknown> {
 	return decodeResponse(opts.op, response, opts.strict === true);
 }
 
-// Headers the runtime computes from the request itself. A hook's request carries them,
-// and a patched body would otherwise travel with a stale length.
-const TRANSPORT_HEADERS = new Set(["host", "content-length"]);
-
-// applyBeforeSign hands the request to the caller's hook and returns the body and headers
-// it chose. The Request exists only for this call; the method and URL stay the ones the
-// client planned, because the address checks and the routing were decided on them.
-async function applyBeforeSign(
-	op: string,
-	url: string,
-	body: Uint8Array<ArrayBuffer>,
-	headers: Record<string, string>,
-	hook: BeforeSign,
-): Promise<{ body: Uint8Array<ArrayBuffer>; headers: Record<string, string> }> {
-	let returned: unknown;
-	let patched: Uint8Array<ArrayBuffer>;
-	try {
-		returned = await hook(new Request(url, { method: "POST", headers, body }));
-		if (!(returned instanceof Request)) {
-			throw malformed(op, new Error("beforeSign must return a Request"));
-		}
-		// Read inside the guard: a body that cannot be read is a hook failure, refused like
-		// the others rather than escaping as the runtime's own error.
-		patched = new Uint8Array(await returned.arrayBuffer()) as Uint8Array<ArrayBuffer>;
-	} catch (cause) {
-		if (cause instanceof ForaCallError) throw cause;
-		throw malformed(op, cause);
-	}
-	if (returned.method !== "POST" || returned.url !== new Request(url).url) {
-		throw malformed(op, new Error("beforeSign must not change the request method or URL"));
-	}
-	const kept: Record<string, string> = {};
-	returned.headers.forEach((value, name) => {
-		if (!TRANSPORT_HEADERS.has(name.toLowerCase())) kept[name] = value;
+// checkAnswer holds the answer a send returned to the two bounds every send owes, so that
+// a send the caller supplies cannot hand back what the shipped one would refuse: a body
+// past the cap (`too_large`) and a content coding nobody asked for (the shipped send
+// negotiates identity, and a send that decompresses leaves its header on the answer).
+function checkAnswer(op: string, response: UnaryResponse, maxBytes: number): void {
+	refuseUnrequestedEncoding(op, response.status, {
+		"content-encoding": response.headers?.get("content-encoding") ?? undefined,
 	});
-	return { body: patched, headers: kept };
-}
-
-// refuseSignerHeaders refuses a hook that set a header the signer owns. Derived from what
-// the signer emitted, not listed, so the refused set cannot drift from the signer.
-function refuseSignerHeaders(op: string, headers: Record<string, string>, signed: Record<string, string>): void {
-	const owned = new Set(Object.keys(signed).map((name) => name.toLowerCase()));
-	const clash = Object.keys(headers)
-		.filter((name) => owned.has(name.toLowerCase()))
-		.sort();
-	if (clash.length > 0) {
-		throw malformed(op, new Error(`beforeSign set headers the signer owns: ${clash.join(", ")}`));
+	if (utf8Bytes(response.body).length > maxBytes) {
+		throw new ForaCallError({
+			kind: "too_large",
+			op,
+			status: response.status,
+			cause: new Error(`body exceeds the ${maxBytes} byte cap`),
+		});
 	}
 }
 
@@ -300,7 +238,7 @@ function encodeBody(op: string, message: unknown): Uint8Array<ArrayBuffer> {
 	} catch (cause) {
 		throw malformed(op, cause);
 	}
-	return new TextEncoder().encode(text) as Uint8Array<ArrayBuffer>;
+	return utf8Bytes(text);
 }
 
 // signCall produces the RFC 9421 headers for this request. A request the profile will
@@ -340,292 +278,4 @@ async function signCall(
 function asCallError(op: string, cause: unknown): ForaCallError {
 	if (cause instanceof ForaCallError) return cause;
 	return new ForaCallError({ kind: "unreachable", op, cause });
-}
-
-/**
- * IDENTITY_ENCODING asks the peer for no content coding.
- *
- * Sending nothing is not the same thing: per RFC 9110 §12.5.3 an absent Accept-Encoding
- * means ANY coding is acceptable, and undici does not decode one — so a gzipped answer
- * would arrive as raw octets, fail to parse, and be reported as the peer's fault for
- * something the peer was entitled to do.
- */
-export const IDENTITY_ENCODING = { "accept-encoding": "identity" } as const;
-
-/**
- * refuseUnrequestedEncoding refuses a response carrying a content coding we did not ask for.
- *
- * Every leg negotiates identity, so a coding here is the peer answering that negotiation
- * and then ignoring it. It is refused BEFORE the body is read, which is the only bound
- * that holds at any chunk size — a decoder expands a whole raw read at once, so a running
- * total over decoded chunks can be overshot by however much one chunk inflates to. The
- * same check, for the same reason, is what bounds the Python client.
- *
- * `identity` itself is not a coding, and neither is an absent header.
- */
-export function refuseUnrequestedEncoding(
-	op: string,
-	status: number,
-	headers: Record<string, string | string[] | undefined>,
-): void {
-	const raw = headers["content-encoding"];
-	const coding = (Array.isArray(raw) ? raw.join(",") : (raw ?? "")).trim().toLowerCase();
-	if (coding === "" || coding === "identity") return;
-	throw new ForaCallError({
-		kind: "malformed",
-		op,
-		status,
-		headers: answerHeaders(headers),
-		cause: new Error(
-			`peer answered with content-encoding "${coding}" after being asked for identity; ` +
-				"a coding this client did not negotiate cannot be read under a bound",
-		),
-	});
-}
-
-/**
- * answerHeaders turns undici's raw response headers into the Fetch `Headers` a failure
- * carries. A field whose value `Headers` cannot hold — undici decodes values as UTF-8, and
- * `Headers` refuses a character above U+00FF — is left out rather than thrown on, because
- * building the description of a failure must never become a second failure.
- */
-export function answerHeaders(record: Record<string, string | string[] | undefined>): Headers {
-	const out = new Headers();
-	for (const [name, value] of undiciHeaderFields(record)) {
-		try {
-			out.append(name, value);
-		} catch {
-			// A value outside the ByteString range: left out, as documented above.
-		}
-	}
-	return out;
-}
-
-/**
- * decodeResponse turns one answer into a parsed message, or throws the typed failure.
- *
- * A non-2xx is the Connect error envelope: `{code, message, details}`. The typed reason
- * rides in `details`, which errorDetailFrom reads — the binary `value` first, and the
- * lowerCamelCase `debug` projection connect-go emits beside it only when `value` is
- * absent. The envelope's Connect code lands on the failure's `code`.
- *
- * With `strict`, an error answer's envelope and every ErrorDetail in it are checked
- * first (see checkStrictEnvelope), and a refusal is `malformed` keeping the code the
- * lenient read reports. An empty body is not an envelope — the lenient read takes it as
- * one naming no code — so it is classified by its status in either mode, like a body
- * that is not JSON.
- */
-export function decodeResponse(op: string, response: UnaryResponse, strict = false): unknown {
-	// A 3xx before anything is read out of the body. Every leg refuses to follow a
-	// redirect, so one reaching here is a server that did not answer rather than one that
-	// declined — and there is nothing in a redirect body to interpret. Unconditional on
-	// purpose: a 302 carrying a Connect envelope would otherwise be read as the peer's own
-	// verdict, and connect-go has no answer to mirror here because its transport follows
-	// redirects and never surfaces one.
-	if (response.status >= 300 && response.status < 400) {
-		throw new ForaCallError({
-			kind: "unreachable",
-			op,
-			status: response.status,
-			headers: response.headers,
-			cause: new Error("peer answered with a redirect, which this client does not follow"),
-		});
-	}
-	const payload = parseJSON(op, response);
-	if (response.status < 200 || response.status >= 300) {
-		const error = connectEnvelopeError(op, response.status, payload, response.headers);
-		if (strict && response.body.trim() !== "") {
-			checkStrictEnvelope(op, response.status, payload, error.code, response.headers);
-		}
-		throw error;
-	}
-	return payload;
-}
-
-function parseJSON(op: string, response: UnaryResponse): unknown {
-	// Depth BEFORE the parse, and the bound is a CONTRACT rather than a property of this
-	// runtime. V8's JSON parser is iterative, so nothing here overflows a stack the way
-	// Python's reader does — but "how deep may a document this client did not write be" has
-	// to be one answer for both JSON clients, or a peer's answer is readable in one and
-	// refused in the other, and nothing says which is right. Go is not bounded here and
-	// deliberately so; docs/design-history.md records the difference.
-	//
-	// The scan is lexical and shared with the registration-schema compiler, which reaches
-	// for it against a runtime that does overflow. Counting needs no recursion.
-	if (rawNestingDepth(response.body) > MAX_BODY_DEPTH) {
-		throw new ForaCallError({
-			kind: "malformed",
-			op,
-			status: response.status,
-			headers: response.headers,
-			cause: new Error(`answer nests deeper than ${MAX_BODY_DEPTH} containers`),
-		});
-	}
-	try {
-		return JSON.parse(response.body === "" ? "{}" : response.body);
-	} catch (cause) {
-		// A non-2xx body that is not JSON did not come from the service: it is a gateway, a
-		// proxy or a load balancer answering for it. The STATUS is then the only thing that
-		// classifies it, which is what connect-go does with the same answer — and calling a
-		// momentary 502 malformed would put a retryable outage in the "this peer is broken"
-		// class. A 2xx that is not JSON is a different thing: the service claimed to answer
-		// and did not, which IS malformed.
-		if (response.status < 200 || response.status >= 300) {
-			const code = connectCodeFromStatus(response.status);
-			throw new ForaCallError({
-				kind: kindOfConnectCode(code),
-				op,
-				status: response.status,
-				headers: response.headers,
-				reason: code,
-				code,
-				cause,
-			});
-		}
-		throw new ForaCallError({
-			kind: "malformed",
-			op,
-			status: response.status,
-			headers: response.headers,
-			cause,
-		});
-	}
-}
-
-function connectEnvelopeError(
-	op: string,
-	status: number,
-	payload: unknown,
-	headers: Headers | undefined,
-): ForaCallError {
-	const envelope = isRecord(payload) ? payload : {};
-	// An envelope carrying no code is not a verdict the peer reached, so the STATUS decides
-	// the class — which is what connect-go does with the same answer. Reporting a draining
-	// gateway's 503 as a refusal tells a caller not to retry a usage report that would
-	// succeed a moment later.
-	const named = typeof envelope.code === "string" ? envelope.code : "";
-	const code = named === "" ? connectCodeFromStatus(status) : named;
-	const detail = errorDetailFrom(envelope);
-	return new ForaCallError({
-		kind: kindOfConnectCode(code),
-		op,
-		status,
-		// The peer's own token, which is the Connect code here. A caller that wants more
-		// than the class reads the typed detail.
-		reason: code,
-		...(detail !== null ? { detail } : {}),
-		// The one site that fills peerMessage, because this is the one site holding a
-		// detail the PEER emitted. Every other CallError leaves it empty — including
-		// the content leg, whose detail this SDK writes itself.
-		...(detail?.message !== undefined && detail.message !== "" ? { peerMessage: detail.message } : {}),
-		cause: typeof envelope.message === "string" ? envelope.message : undefined,
-		code,
-		headers,
-	});
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-/**
- * NOT_CANONICAL_WIRE_NAMING is the reason a peer's answer is refused for spelling its
- * field names the wrong way.
- *
- * It is the SDK's own verdict rather than a token the peer sent, which is the one place
- * that happens: the peer's failure IS that it did not speak the contract, so there is no
- * refusal of its own to carry. Go never produces it — it speaks binary proto, and
- * protojson accepts both spellings on the way in — so this is a value only the JSON
- * clients can observe, not a divergence in the shared failure taxonomy.
- */
-export const NOT_CANONICAL_WIRE_NAMING = "not_canonical_wire_naming";
-
-/**
- * Whether a request is checked against its generated schema before it is signed and sent.
- * "strict" is the default; a caller that means to probe a server with a deliberately
- * invalid message turns it off.
- *
- * DELIBERATELY STRICTER THAN GO, which defaults to ValidationOff. These two SDKs are the
- * ones handed to external partners, so catching a missing recipient or idempotency key
- * before anything is signed is worth more here than matching the oracle's default. It
- * costs nothing in safety: the Exchange enforces the same rules whatever this says, and
- * the answer coming back is validated either way.
- *
- * And it is a SMALLER check than the Go client's, not an equal one: the generated schema
- * carries field-level rules, while the cross-field CEL rules stay server-authoritative.
- * "Strict" does not mean the same thing in the two places.
- */
-export type Validation = "strict" | "off";
-
-/**
- * validateRequest refuses a request the protocol would reject anyway, before it costs a
- * signature and a round trip.
- *
- * The check is FIELD-level, which is what the generated schema carries: the cross-field
- * CEL rules stay server-authoritative, so this is a smaller check than the Go client's
- * protovalidate interceptor, not an equal one. What it does catch is the common case — a
- * required recipient or idempotency key left unset — where the server's only possible
- * answer is a refusal.
- *
- * The validated value is DISCARDED and the caller's own object is what gets sent: a parse
- * fills declared defaults, and sending those would put fields on the wire the caller never
- * set.
- */
-export function validateRequest(
-	op: string,
-	message: unknown,
-	schema: { safeParse: (v: unknown) => { success: boolean; data?: unknown } },
-	validation: Validation,
-): void {
-	if (validation === "off") return;
-	if (!parseUnderWirePolicy(op, message, schema).success) {
-		throw malformed(op, new Error("request failed its generated schema; the server could only refuse it"));
-	}
-}
-
-/**
- * parseMessage validates one answer against its generated schema, after refusing a
- * non-canonical spelling. The schema owns the field names, the enum NAME strings and the
- * proto3 omit-unpopulated shape; nothing about the message is decided here.
- */
-export function parseMessage<T>(
-	op: string,
-	raw: unknown,
-	schema: { safeParse: (v: unknown) => { success: boolean; data?: unknown } },
-): T {
-	const parsed = parseUnderWirePolicy<T>(op, raw, schema);
-	if (!parsed.success) {
-		throw malformed(op, new Error("peer answer failed its generated schema"));
-	}
-	return parsed.data;
-}
-
-/**
- * parseUnderWirePolicy runs the generated schema seam and turns its one refusal into this
- * tier's typed failure.
- *
- * The wire policy — a null means the field has no value, and the lowerCamelCase
- * json_name alias is refused at every depth — belongs to the schemas, so it lives with
- * them in gen/ts/wire/base.ts and this tier only names what a refusal MEANS to a caller.
- * Every parse of a generated schema in this SDK goes through here; a bare `safeParse`
- * would skip the policy, which the no-direct-parse guard is there to catch.
- */
-function parseUnderWirePolicy<T>(
-	op: string,
-	raw: unknown,
-	schema: { safeParse: (v: unknown) => { success: boolean; data?: unknown } },
-): { success: true; data: T } | { success: false } {
-	try {
-		return parseWire<T>(schema, raw);
-	} catch (cause) {
-		if (cause instanceof WireNamingError) {
-			throw new ForaCallError({
-				kind: "malformed",
-				op,
-				reason: NOT_CANONICAL_WIRE_NAMING,
-				cause,
-			});
-		}
-		throw cause;
-	}
 }

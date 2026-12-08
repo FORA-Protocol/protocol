@@ -22,120 +22,65 @@ package connect_test
 // The Python client keeps the Signature-Agent on its signer, so it configures none for a
 // row without a signer; such a row's one fault is the missing signer in all three.
 //
-// The offers carry placeholder signatures: no purchase verb verifies an offer, which
-// is the Verifier's job, and every row is refused before anything is signed. An item
-// recorded as null is a VerifiedOffer that carries no offer: in Go the zero value
-// core.VerifiedOffer{}, in the ports the escape a VerifiedOffer with no offer comes
-// from.
+// A VerifiedOffer comes only from a Verifier, so each offer is signed by a fixed key of
+// its exchange and verified, and the row records the signature that resulted. Every row
+// is refused before anything is signed or sent. An item recorded as null is a
+// VerifiedOffer that carries no offer: in Go the zero value core.VerifiedOffer{}, in the
+// ports the escape a VerifiedOffer with no offer comes from.
 //
 // It only compares; a mismatch leaves a .got file beside the corpus (vectorio.Check). TEST
 // INFRASTRUCTURE.
 
 import (
 	"context"
-	"errors"
-	"regexp"
-	"strconv"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
-	"github.com/FORA-Protocol/protocol/sdk/go/core"
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-const purchaseRefusalVectorsPath = "testdata/purchase-refusal-vectors.json"
-
-// purchaseOffer is one item's offer: the fields the purchase verbs read.
-type purchaseOffer struct {
-	OfferID   string `json:"offer_id"`
-	Exchange  string `json:"exchange"`
-	Signature string `json:"signature"`
-}
-
-// purchaseRequester is the requester the client is configured with.
-type purchaseRequester struct {
-	ID     string `json:"id"`
-	Domain string `json:"domain"`
-}
-
-// purchaseRefusalVector is one refused purchase.
-type purchaseRefusalVector struct {
-	Name string `json:"name"`
-	// The verb: execute, execute_batch (Go's ExecuteBatch, the ports' execute with a
-	// list) or broker_execute.
-	Verb string `json:"verb"`
-	// The configured requester; null when none is configured.
-	Requester *purchaseRequester `json:"requester"`
-	// Whether the client has a signer.
-	Signer bool `json:"signer"`
-	// The configured Signature-Agent origin, "" when none is configured.
-	SignatureAgent string `json:"signature_agent"`
-	// The items, in order; null is an item that carries no offer. execute takes
-	// exactly one.
-	Offers []*purchaseOffer `json:"offers"`
-	// The failure class the refusal reports.
-	Kind string `json:"kind"`
-	// The index of the item the refusal names, null when it names none. The error
-	// message says "item <n>".
-	Item *int `json:"item"`
-	// refused:<token>, the token the refusal carries.
-	Outcome string `json:"outcome"`
-}
-
-// TestGeneratePurchaseRefusalVectors emits the purchase-refusal corpus.
-func TestGeneratePurchaseRefusalVectors(t *testing.T) {
+// TestPeerGeneratePurchaseRefusalVectors emits the purchase-refusal corpus.
+func TestPeerGeneratePurchaseRefusalVectors(t *testing.T) {
 	doc := map[string]any{
 		"note": "Local refusals of the purchase verbs' own checks whose token the three SDKs " +
 			"share, one fault per row except for a dependency the emitter names, captured from " +
 			"the real Go client: nothing is sent, and the refusal carries the row's token. " +
-			"A null item is a VerifiedOffer that carries no offer. Offer signatures are " +
-			"placeholders: no purchase verb verifies an offer, and every row is refused " +
-			"before anything is signed.",
+			"A null item is a VerifiedOffer that carries no offer. Every other item is an " +
+			"offer its exchange's fixed key signed, which a Verifier verified, and the row " +
+			"records the signature; every row is refused before anything is signed.",
 		"vectors": buildPurchaseRefusalVectors(t),
 	}
 	vectorio.Require(t, purchaseRefusalVectorsPath, doc)
 }
 
-// purchaseRefusalCase is a row's input; the emitter fills in what the client did.
-type purchaseRefusalCase struct {
-	name, verb     string
-	requester      *purchaseRequester
-	signer         bool
-	signatureAgent string
-	offers         []*purchaseOffer
-}
-
 func purchaseRefusalCases() []purchaseRefusalCase {
-	agent := &purchaseRequester{ID: vectorio.AgentRequesterID, Domain: vectorio.AgentHost}
-	unnamed := &purchaseRequester{Domain: vectorio.AgentHost}
-	noDomain := &purchaseRequester{ID: vectorio.AgentRequesterID}
-	elsewhere := &purchaseRequester{ID: vectorio.AgentRequesterID, Domain: "someone-else.test"}
-	offerA := &purchaseOffer{OfferID: "offer-a", Exchange: "exchange-a.test", Signature: "sig-offer-a"}
-	offerA2 := &purchaseOffer{OfferID: "offer-a2", Exchange: "exchange-a.test", Signature: "sig-offer-a2"}
-	offerB := &purchaseOffer{OfferID: "offer-b", Exchange: "exchange-b.test", Signature: "sig-offer-b"}
-	unsigned := &purchaseOffer{OfferID: "offer-unsigned", Exchange: "exchange-a.test"}
-	unaddressed := &purchaseOffer{OfferID: "offer-unaddressed", Signature: "sig-offer-unaddressed"}
+	agent := &purchaseRequester{ID: harness.AgentRequesterID, Domain: harness.AgentHost}
+	unnamed := &purchaseRequester{Domain: harness.AgentHost}
+	noDomain := &purchaseRequester{ID: harness.AgentRequesterID}
+	elsewhere := &purchaseRequester{ID: harness.AgentRequesterID, Domain: "someone-else.test"}
+	offerA := &purchaseOffer{OfferID: "offer-a", Exchange: "exchange-a.test"}
+	offerA2 := &purchaseOffer{OfferID: "offer-a2", Exchange: "exchange-a.test"}
+	offerB := &purchaseOffer{OfferID: "offer-b", Exchange: "exchange-b.test"}
+	unaddressed := &purchaseOffer{OfferID: "offer-unaddressed"}
 	one := []*purchaseOffer{offerA}
 	ok := func(name, verb string, offers []*purchaseOffer) purchaseRefusalCase {
-		return purchaseRefusalCase{name, verb, agent, true, vectorio.AgentDirectory, offers}
+		return purchaseRefusalCase{name, verb, agent, true, harness.AgentDirectory, offers}
 	}
 	return []purchaseRefusalCase{
 		// One fault each, except the row that pins a dependency.
 		{"execute_no_signer", "execute", agent, false, "", one},
-		{"execute_no_requester", "execute", nil, true, vectorio.AgentDirectory, one},
-		{"execute_requester_no_id", "execute", unnamed, true, vectorio.AgentDirectory, one},
-		{"execute_requester_no_domain", "execute", noDomain, true, vectorio.AgentDirectory, one},
+		{"execute_no_requester", "execute", nil, true, harness.AgentDirectory, one},
+		{"execute_requester_no_id", "execute", unnamed, true, harness.AgentDirectory, one},
+		{"execute_requester_no_domain", "execute", noDomain, true, harness.AgentDirectory, one},
 		ok("execute_zero_offer", "execute", []*purchaseOffer{nil}),
-		ok("execute_unsigned_offer", "execute", []*purchaseOffer{unsigned}),
 		ok("execute_batch_no_offers", "execute_batch", []*purchaseOffer{}),
 		ok("execute_batch_zero_offer_between", "execute_batch", []*purchaseOffer{offerA, nil, offerA2}),
 		ok("execute_batch_two_exchanges", "execute_batch", []*purchaseOffer{offerA, offerB}),
-		ok("execute_batch_unsigned_offer", "execute_batch", []*purchaseOffer{offerA, unsigned}),
-		{"broker_execute_no_signer", "broker_execute", agent, false, vectorio.AgentDirectory, one},
-		{"broker_execute_no_requester", "broker_execute", nil, true, vectorio.AgentDirectory, one},
-		{"broker_execute_requester_no_id", "broker_execute", unnamed, true, vectorio.AgentDirectory, one},
+		{"broker_execute_no_signer", "broker_execute", agent, false, harness.AgentDirectory, one},
+		{"broker_execute_no_requester", "broker_execute", nil, true, harness.AgentDirectory, one},
+		{"broker_execute_requester_no_id", "broker_execute", unnamed, true, harness.AgentDirectory, one},
 		{"broker_execute_no_signature_agent", "broker_execute", agent, true, "", one},
 		{"broker_execute_signature_agent_no_host", "broker_execute", agent, true, "https://", one},
 		// Two faults, pinning a dependency: requester.domain is not this host either, but
@@ -143,11 +88,10 @@ func purchaseRefusalCases() []purchaseRefusalCase {
 		// domain, so the host is refused whatever requester.domain says.
 		{"broker_execute_signature_agent_host_not_bare", "broker_execute", agent, true, "https://agent_x.test", one},
 		{"broker_execute_signature_agent_not_https", "broker_execute", agent, true, "http://agent.test", one},
-		{"broker_execute_requester_not_signer", "broker_execute", elsewhere, true, vectorio.AgentDirectory, one},
+		{"broker_execute_requester_not_signer", "broker_execute", elsewhere, true, harness.AgentDirectory, one},
 		ok("broker_execute_no_offers", "broker_execute", []*purchaseOffer{}),
 		ok("broker_execute_zero_offer_between", "broker_execute", []*purchaseOffer{offerA, nil, offerB}),
 		ok("broker_execute_offer_names_no_exchange", "broker_execute", []*purchaseOffer{offerA, unaddressed}),
-		ok("broker_execute_unsigned_offer", "broker_execute", []*purchaseOffer{offerA, unsigned}),
 	}
 }
 
@@ -163,7 +107,7 @@ func buildPurchaseRefusalVectors(t *testing.T) []purchaseRefusalVector {
 	vectors := make([]purchaseRefusalVector, 0, len(cases))
 	for _, c := range cases {
 		opts := purchaseClientOptions(sig, c)
-		offers := purchaseVerifiedOffers(c.offers)
+		offers := purchaseVerifiedOffers(t, c.offers)
 		var err error
 		switch c.verb {
 		case "execute":
@@ -181,71 +125,4 @@ func buildPurchaseRefusalVectors(t *testing.T) []purchaseRefusalVector {
 		vectors = append(vectors, purchaseRefusalOf(t, c, err))
 	}
 	return vectors
-}
-
-func purchaseClientOptions(sig signingFixture, c purchaseRefusalCase) []foraconnect.ClientOption {
-	var opts []foraconnect.ClientOption
-	if c.requester != nil {
-		requester := vectorio.Requester()
-		requester.Id, requester.Domain = c.requester.ID, c.requester.Domain
-		opts = append(opts, foraconnect.WithRequester(requester))
-	}
-	if c.signer {
-		opts = append(opts, foraconnect.WithSigner(sig.signer))
-	}
-	if c.signatureAgent != "" {
-		opts = append(opts, foraconnect.WithSignatureAgent(c.signatureAgent))
-	}
-	return opts
-}
-
-// purchaseVerifiedOffers mints each item through the public escape, the way an
-// application holding an unverified offer would; a null item is the zero value.
-func purchaseVerifiedOffers(items []*purchaseOffer) []core.VerifiedOffer {
-	offers := make([]core.VerifiedOffer, 0, len(items))
-	for _, item := range items {
-		if item == nil {
-			offers = append(offers, core.VerifiedOffer{})
-			continue
-		}
-		offers = append(offers, core.RejectedOffer{Offer: &forav1.Offer{
-			OfferId: item.OfferID, Exchange: item.Exchange, Signature: item.Signature,
-		}}.Unsafe())
-	}
-	return offers
-}
-
-var itemNamed = regexp.MustCompile(`\bitem (\d+)\b`)
-
-// purchaseRefusalSentinels binds the tokens whose refusal wraps a Go sentinel to
-// that sentinel: a caller that matches it with errors.Is must still reach it
-// through the helpers.RefusalError the refusal carries.
-var purchaseRefusalSentinels = map[string]error{
-	"unnamed_requester":          helpers.ErrAcceptanceRequesterEmpty,
-	"signature_agent_required":   helpers.ErrSignatureAgentRequired,
-	"signature_agent_not_origin": helpers.ErrSignatureAgentNotOrigin,
-}
-
-// purchaseRefusalOf records what the client did with c: the failure class, the
-// reason token and the item its message names.
-func purchaseRefusalOf(t *testing.T, c purchaseRefusalCase, err error) purchaseRefusalVector {
-	t.Helper()
-	cerr := callErrorFrom(t, err)
-	var refusal *helpers.RefusalError
-	if !errors.As(err, &refusal) {
-		t.Fatalf("%s: error = %v, want it to carry a helpers.RefusalError", c.name, err)
-	}
-	if sentinel, ok := purchaseRefusalSentinels[refusal.Reason]; ok && !errors.Is(err, sentinel) {
-		t.Errorf("%s: error = %v, want it to match %v with errors.Is", c.name, err, sentinel)
-	}
-	v := purchaseRefusalVector{
-		Name: c.name, Verb: c.verb, Requester: c.requester, Signer: c.signer,
-		SignatureAgent: c.signatureAgent, Offers: c.offers,
-		Kind: cerr.Kind.String(), Outcome: vectorio.Outcome(refusal.Reason),
-	}
-	if m := itemNamed.FindStringSubmatch(refusal.Error()); m != nil {
-		n, _ := strconv.Atoi(m[1])
-		v.Item = &n
-	}
-	return v
 }

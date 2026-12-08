@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"slices"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 )
@@ -75,22 +76,23 @@ type DiscoveryResult struct {
 // reads only this cannot tell a refusal from a resource it never asked about.
 // That is exactly the information Groups exists to keep.
 func (d DiscoveryResult) Verified() []VerifiedOffer {
-	var out []VerifiedOffer
-	for _, g := range d.Groups {
-		out = append(out, g.Verified...)
-	}
-	return out
+	return flatten(d.Groups, func(g OfferGroupResult) []VerifiedOffer { return g.Verified })
 }
 
 // Rejected flattens every rejected offer across all groups, with the reason each
 // failed. The same caveat as Verified applies: a URI that yielded no offers at
 // all is not a rejection and appears only in Groups.
 func (d DiscoveryResult) Rejected() []RejectedOffer {
-	var out []RejectedOffer
-	for _, g := range d.Groups {
-		out = append(out, g.Rejected...)
+	return flatten(d.Groups, func(g OfferGroupResult) []RejectedOffer { return g.Rejected })
+}
+
+// flatten concatenates one side of every group's split; nil when no group has any.
+func flatten[T any](groups []OfferGroupResult, side func(OfferGroupResult) []T) []T {
+	sides := make([][]T, 0, len(groups))
+	for _, g := range groups {
+		sides = append(sides, side(g))
 	}
-	return out
+	return slices.Concat(sides...)
 }
 
 // SortGroups verifies every group's offers through this one Verifier and returns

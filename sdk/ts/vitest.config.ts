@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { configDefaults, defineConfig } from "vitest/config";
+import { defineConfig } from "vitest/config";
 
 // gen/ts keeps its own node_modules for its own test run. Without this alias a test
 // process here loads THAT copy of zod for the generated schemas and this package's copy
@@ -10,16 +10,11 @@ const resolve = {
 	alias: [{ find: /^zod$/, replacement: fileURLToPath(new URL("./node_modules/zod", import.meta.url)) }],
 };
 
-/** The peer tests: they need a live TLS peer on public address space, so only
- * scripts/peer-suites.sh runs them, with `vitest run --mode peer`. Every other run leaves
- * them out rather than skipping them. The peer run's global setup is the proxy listener
- * that no leg may reach (tests/harness/peernet-proxy.ts). */
-const PEER_TESTS = "tests/**/*.peer.test.ts";
-
-export default defineConfig(({ mode }) => ({
+/** A test that sends a request needs a live TLS peer on public address space, so it runs only
+ * under scripts/peer-suites.sh, which runs the whole suite. Every run has the global setup that
+ * is the proxy listener no leg may reach (tests/harness/peernet-proxy.ts); where the peer
+ * network is absent it starts none, and a test that asks for a peer fails with the command to run. */
+export default defineConfig({
 	resolve,
-	test:
-		mode === "peer"
-			? { include: [PEER_TESTS], globalSetup: ["tests/harness/peernet-proxy.ts"] }
-			: { exclude: [...configDefaults.exclude, PEER_TESTS] },
-}));
+	test: { globalSetup: ["tests/harness/peernet-proxy.ts"] },
+});

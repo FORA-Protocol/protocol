@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { sourceText } from "./harness/paths.ts";
+import { describe } from "vitest";
+import { type SiteGuard, siteViolations, sourceText } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
+import { present } from "./harness/view.ts";
 
 // Structural guard for the raw-URL runtime-shape divergence, so a future edit
 // cannot silently re-introduce what the fix removed: a URL-consuming
@@ -11,7 +13,7 @@ import { sourceText } from "./harness/paths.ts";
 //
 // SCOPE — every URL-consuming SDK face: the verify faces (src/verify.ts,
 // src/pop.ts), the sign faces (src/signurl.ts, core/sign.ts), and the shared
-// @target-uri sink of the signature base (core/sign-request.ts requestComponentValue,
+// @target-uri sink of the signature base (core/sign-parts.ts requestComponentValue,
 // used by every signer and verifier). signurl.ts:53 canonicalUrl(unsigned) is
 // intentionally NOT guarded: `unsigned` is canonicalUrl's own output, always a
 // primitive string.
@@ -26,28 +28,11 @@ import { sourceText } from "./harness/paths.ts";
 // slip. The "would-be-missed" meta-test below feeds exactly that reformatted
 // variant and asserts the guard still catches it.
 
-interface SiteGuard {
-	/** Path relative to sdk/ts (e.g. "src/verify.ts", "core/sign.ts"). */
-	file: string;
-	/** RAW-input-reaches-sink forms that MUST be absent (the disease). */
-	forbidden: RegExp[];
-	/** Boundary-coercion markers that MUST be present (the fix). */
-	required: RegExp[];
-}
-
-// evalSite is the pure predicate (extracted so the meta-tests can exercise the
-// guard logic against synthetic source without touching the real files). It
-// returns one message per violation.
-function evalSite(source: string, guard: SiteGuard): string[] {
-	const out: string[] = [];
-	for (const re of guard.forbidden) {
-		if (re.test(source)) out.push(`${guard.file}: forbidden raw-url sink ${re}`);
-	}
-	for (const re of guard.required) {
-		if (!re.test(source)) out.push(`${guard.file}: missing boundary coercion ${re}`);
-	}
-	return out;
-}
+// evalSite is the pure predicate (`siteViolations`), so the meta-tests can exercise the guard
+// logic against synthetic source without touching the real files. It returns one message per
+// violation.
+const evalSite = (source: string, guard: SiteGuard): string[] =>
+	siteViolations(source, guard, { forbidden: "raw-url sink", required: "boundary coercion" });
 
 const GUARDS: SiteGuard[] = [
 	{
@@ -79,7 +64,7 @@ const GUARDS: SiteGuard[] = [
 		required: [/\bopaqueUrl\(\s*url\s*\)/],
 	},
 	{
-		file: "core/sign-request.ts",
+		file: "core/sign-parts.ts",
 		// The shared @target-uri sink (requestComponentValue, used by every signer and
 		// verifier) must coerce req.url, never return it raw.
 		forbidden: [/\breturn\s+req\.url\b/],
@@ -89,20 +74,23 @@ const GUARDS: SiteGuard[] = [
 
 describe("raw-URL runtime-shape structural guard", () => {
 	for (const guard of GUARDS) {
-		it(`${guard.file} coerces its URL input at the boundary`, () => {
+		test(`${guard.file} coerces its URL input at the boundary`, () => {
 			expect(evalSite(sourceText(guard.file), guard)).toEqual([]);
 		});
 	}
 
 	// --- meta-tests: exercise the detector against synthetic source ----------
-	const popGuard = GUARDS.find((g) => g.file === "src/pop.ts")!;
+	const popGuard = present(
+		GUARDS.find((g) => g.file === "src/pop.ts"),
+		"the guard for src/pop.ts",
+	);
 
-	it("[meta positive] catches the raw input.url disease", () => {
+	test("[meta positive] catches the raw input.url disease", () => {
 		const bad = "requestComponentValue({ method: input.method, url: input.url, header })";
 		expect(evalSite(bad, popGuard).length).toBeGreaterThan(0);
 	});
 
-	it("[meta negative] passes the coerced-boundary form", () => {
+	test("[meta negative] passes the coerced-boundary form", () => {
 		const good = [
 			"const url = opaqueUrl(input.url);",
 			"requestComponentValue({ method: input.method, url, header })",
@@ -110,7 +98,7 @@ describe("raw-URL runtime-shape structural guard", () => {
 		expect(evalSite(good, popGuard)).toEqual([]);
 	});
 
-	it("[meta would-be-missed] catches the reformatted (multiline / no-space) variant a substring guard would slip", () => {
+	test("[meta would-be-missed] catches the reformatted (multiline / no-space) variant a substring guard would slip", () => {
 		const reformatted = [
 			"requestComponentValue({",
 			"  method: input.method,",

@@ -13,14 +13,14 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
-
-from fora_sdk.resolvers import (
-    DigestMismatchError,
-    DirectoryUnavailableError,
-    ManifestVersionRefusedError,
-    MediaTypeRefusedError,
+from harness.corpus import (
+    ACCEPTED,
+    GO_RESOLVERS_TESTDATA,
+    load_json,
+    refusal_outcome,
 )
+
+from fora_sdk.resolvers import DigestMismatchError
 from fora_sdk.resolvers._fetch import Fetched, media_type_essence
 from fora_sdk.resolvers.documents import (
     MANIFEST,
@@ -29,22 +29,18 @@ from fora_sdk.resolvers.documents import (
     accept,
     verify_digest,
 )
-from fora_sdk.strict import StrictViolationError
 
 _DOCUMENTS = load_json(GO_RESOLVERS_TESTDATA / "document-check-vectors.json")["vectors"]
 _DIGESTS = load_json(GO_RESOLVERS_TESTDATA / "license-digest-vectors.json")["vectors"]
 
-_KINDS = {"manifest": MANIFEST, "wba_directory": WBA_DIRECTORY, "revocation_list": REVOCATION_LIST}
-
-_VERDICTS: list[tuple[type[Exception], str]] = [
-    (MediaTypeRefusedError, "media_type"),
-    (DirectoryUnavailableError, "undecodable"),
-    (ManifestVersionRefusedError, "version"),
-    (StrictViolationError, "strict"),
-]
+_KINDS: dict[str, Any] = {
+    "manifest": MANIFEST,
+    "wba_directory": WBA_DIRECTORY,
+    "revocation_list": REVOCATION_LIST,
+}
 
 
-def _verdict(vector: dict[str, Any]) -> str:
+def _outcome(vector: dict[str, Any]) -> str:
     content_type = vector["content_type"] or None  # "" means the header was absent
     fetched = Fetched(
         url="https://party.example/doc",
@@ -54,11 +50,8 @@ def _verdict(vector: dict[str, Any]) -> str:
     try:
         accept(_KINDS[vector["document"]], fetched)
     except Exception as exc:
-        for kind, name in _VERDICTS:
-            if isinstance(exc, kind):
-                return name
-        raise
-    return "ok"
+        return refusal_outcome(exc)
+    return ACCEPTED
 
 
 def test_corpora_are_not_empty() -> None:
@@ -68,7 +61,7 @@ def test_corpora_are_not_empty() -> None:
 
 @pytest.mark.parametrize("vector", _DOCUMENTS, ids=lambda v: v["label"])
 def test_document_check_vector(vector: dict[str, Any]) -> None:
-    assert _verdict(vector) == vector["verdict"]
+    assert _outcome(vector) == vector["outcome"]
 
 
 @pytest.mark.parametrize("vector", _DIGESTS, ids=lambda v: v["label"])
@@ -76,9 +69,9 @@ def test_license_digest_vector(vector: dict[str, Any]) -> None:
     fetched = Fetched(
         url="https://publisher.example/terms", body=vector["body"].encode("utf-8"), media_type=None
     )
-    if vector["verdict"] == "mismatch":
-        with pytest.raises(DigestMismatchError):
+    if vector["outcome"] != ACCEPTED:
+        with pytest.raises(DigestMismatchError) as caught:
             verify_digest(vector["uri_digest"], fetched)
+        assert refusal_outcome(caught.value) == vector["outcome"]
         return
-    assert vector["verdict"] == "ok"
     assert verify_digest(vector["uri_digest"], fetched).digest == vector["digest"]

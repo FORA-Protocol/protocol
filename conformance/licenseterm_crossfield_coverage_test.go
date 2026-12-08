@@ -53,7 +53,7 @@ func crossFieldRulesReachableFromEntry(t *testing.T) map[string]string {
 
 	rules := map[string]string{}
 	walkOnce(root, func(md protoreflect.MessageDescriptor) []protoreflect.MessageDescriptor {
-		if opts, ok := md.Options().(proto.Message); ok && proto.HasExtension(opts, validate.E_Message) {
+		if opts := md.Options(); opts != nil && proto.HasExtension(opts, validate.E_Message) {
 			mr, _ := proto.GetExtension(opts, validate.E_Message).(*validate.MessageRules)
 			for _, c := range mr.GetCel() {
 				rules[c.GetId()] = string(md.Name())

@@ -1,60 +1,21 @@
 package music_test
 
 import (
-	"bytes"
-	"os"
-	"regexp"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// The profile page is the only copy of music-v1.schema.json: the schema is the
-// ```json block of its "JSON Schema" section. These tests read it from there, so the
-// published schema is the one that is checked.
-const specPage = "../../../../website/src/content/docs/protocol/ext-music.mdx"
-
 const schemaID = "https://fora-protocol.org/schemas/music/v1/music-v1.schema.json"
-
-var schemaFenceRe = regexp.MustCompile("(?s)\n## JSON Schema\n.*?```json[ \t]*\n(.*?)```")
 
 func compileSchema(t *testing.T) *jsonschema.Schema {
 	t.Helper()
-	page, err := os.ReadFile(specPage)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := schemaFenceRe.FindSubmatch(page)
-	if m == nil {
-		t.Fatalf("no ```json block under \"## JSON Schema\" in %s", specPage)
-	}
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(m[1]))
-	if err != nil {
-		t.Fatalf("the schema block is not JSON: %v", err)
-	}
 	c := jsonschema.NewCompiler()
 	// Draft 2020-12 treats "format" as an annotation unless the validator asserts
 	// it. Assert it here, so music.artwork_url's "format": "uri" is checked.
 	c.AssertFormat()
-	if err := c.AddResource(schemaID, doc); err != nil {
-		t.Fatal(err)
-	}
-	sch, err := c.Compile(schemaID)
-	if err != nil {
-		t.Fatalf("compile: %v", err)
-	}
-	return sch
-}
-
-func validate(t *testing.T, sch *jsonschema.Schema, raw string) error {
-	t.Helper()
-	v, err := jsonschema.UnmarshalJSON(strings.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return sch.Validate(v)
+	return compileAt(t, c, schemaID, schemaBlock(t))
 }
 
 // Every shared case is a valid Offer.ext: all_fields has every key, and
@@ -152,30 +113,10 @@ func TestSchemaRejectsInvalidValuesAtTheKey(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			err := validate(t, sch, c.in)
-			if err == nil {
-				t.Fatal("valid, want an error")
-			}
-			verr, ok := err.(*jsonschema.ValidationError)
-			if !ok {
-				t.Fatalf("got %T, want *jsonschema.ValidationError: %v", err, err)
-			}
+			verr := requireInvalid(t, sch, c.in)
 			if !locatedAt(verr, c.at) {
-				t.Errorf("no error at %s:\n%v", c.at, err)
+				t.Errorf("no error at %s:\n%v", c.at, verr)
 			}
 		})
 	}
-}
-
-// locatedAt reports whether e or one of its causes is at the JSON pointer at.
-func locatedAt(e *jsonschema.ValidationError, at string) bool {
-	if "/"+strings.Join(e.InstanceLocation, "/") == at {
-		return true
-	}
-	for _, cause := range e.Causes {
-		if locatedAt(cause, at) {
-			return true
-		}
-	}
-	return false
 }

@@ -14,20 +14,15 @@
 package main
 
 import (
-	"encoding/json"
-	"os"
-
 	protovalidate "buf.build/go/protovalidate"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/FORA-Protocol/protocol/conformance"
+	"github.com/FORA-Protocol/protocol/conformance/genio"
 )
 
 func main() {
-	out := "bytes_max_len.json"
-	if len(os.Args) > 1 {
-		out = os.Args[1]
-	}
+	out := genio.OutputPath("bytes_max_len.json")
 	limits := map[string]map[string]uint64{}
 	conformance.EachMessage(func(md protoreflect.MessageDescriptor) {
 		for i := 0; i < md.Fields().Len(); i++ {
@@ -40,11 +35,7 @@ func main() {
 			}
 		}
 	})
-	b, err := json.MarshalIndent(limits, "", "  ")
-	if err != nil {
-		panic(err)
-	}
-	if err := os.WriteFile(out, append(b, '\n'), 0o644); err != nil {
+	if err := genio.WriteJSON(out, limits); err != nil {
 		panic(err)
 	}
 }

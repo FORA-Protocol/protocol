@@ -13,6 +13,7 @@
 // use); the caller supplies the imported CryptoKey, exactly as acceptance.ts does.
 
 import { canonicalOfferPayload, OFFER_SIGNATURE_ALGORITHM } from "../core/verifier.ts";
+import { bytesToHex } from "./hex.ts";
 import { checkOfferTermsUnpriced } from "./money.ts";
 
 export { OFFER_SIGNATURE_ALGORITHM };
@@ -33,7 +34,5 @@ export async function signOffer(offer: Record<string, unknown>, privateKey: Cryp
 	checkOfferTermsUnpriced(offer);
 	const payload = canonicalOfferPayload(offer);
 	const sig = new Uint8Array(await crypto.subtle.sign("Ed25519", privateKey, payload));
-	let hex = "";
-	for (const b of sig) hex += b.toString(16).padStart(2, "0");
-	return hex;
+	return bytesToHex(sig);
 }

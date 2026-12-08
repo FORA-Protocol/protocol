@@ -12,10 +12,11 @@
 // "./resolvers/edge" instead, and passes its own fetch.
 
 export * from "./edge.ts";
-export { createGuardedFetch, guardedFetchFromEnv, SsrfBlockedError, ssrfGuard } from "./http.ts";
+export { createGuardedFetch, SsrfBlockedError, ssrfGuard } from "./http.ts";
 export {
+	type CachedOfferKeyResolverOptions,
+	createCachedOfferKeyResolver,
 	createWBAKeyResolver,
-	createWBAOfferDirectoryFetch,
 	createWellKnownEndpointResolver,
 	createWellKnownKeyResolver,
 	createWellKnownRequirementsReader,
@@ -26,7 +27,6 @@ export {
 	readRevocationList,
 	readWBADirectory,
 	type WBAKeyResolverOptions,
-	type WBAOfferDirectoryFetchOptions,
 	type WellKnownOptions,
 	type WellKnownRequirementsOptions,
 } from "./node-defaults.ts";

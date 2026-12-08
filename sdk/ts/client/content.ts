@@ -6,20 +6,18 @@
 // to contain. The transport-neutral tiers above stay free of any dialing surface.
 
 import { type Dispatcher, request as undiciRequest } from "undici";
-
-import { signInbound } from "../core/sign.ts";
-import { newNonce } from "../core/signing-transport.ts";
 import type { Window } from "../core/window.ts";
-import { dialAgent, requireScheme } from "../resolvers/http.ts";
+import { mediaTypeEssence } from "../resolvers/fetch.ts";
+import { dialAgent } from "../resolvers/http.ts";
 import { sharedUnlessRoots, type TrustOptions } from "../resolvers/trust.ts";
-import { escapePair } from "../src/host-ref.ts";
-import { AGENT_KEY_HEADER } from "../src/pop.ts";
-import { RequestIDHeader, SignatureAgentHeader } from "../src/wire.ts";
+import { isRedirectClass, isSuccessClass } from "../src/http-status.ts";
+import { vetDialable } from "./content-dial.ts";
+import { mintProof, proofHeaders } from "./content-proof.ts";
 import { edgeRefusal } from "./edge-refusal.ts";
 import { ForaCallError } from "./errors.ts";
-import { dialFailure, redact } from "./redaction.ts";
-import { concat, reclaim } from "./send.ts";
-import { answerHeaders, IDENTITY_ENCODING, refuseUnrequestedEncoding } from "./transport.ts";
+import { dialFailure } from "./redaction.ts";
+import { readBoundedBytes, reclaim } from "./send.ts";
+import { answerHeaders, refuseUnrequestedEncoding } from "./transport.ts";
 
 /**
  * DEFAULT_CONTENT_TIMEOUT_MS bounds one content fetch. An agent is blocked on the call
@@ -39,11 +37,6 @@ export const DEFAULT_MAX_CONTENT_BYTES = 8 << 20;
  * worse: the caller is told what the publisher said, and "unknown" is a true answer where
  * a sniffed guess might not be. */
 const DEFAULT_CONTENT_MIME_TYPE = "application/octet-stream";
-
-/** The range a TCP port has. A delivery URL naming one outside it names nothing
- * reachable, whatever a URL parser makes of the value. */
-const MIN_PORT = 1;
-const MAX_PORT = 65535;
 
 /** type "/" subtype over RFC 9110's token characters, lowercased. */
 const MEDIA_TYPE_SHAPE = /^[!#$%&'*+.^_`|~0-9a-z-]+\/[!#$%&'*+.^_`|~0-9a-z-]+$/;
@@ -103,9 +96,6 @@ export function createContentFetch(trust: TrustOptions): ContentFetch {
 	return (signedURL, opts) => deliver(signedURL, opts, opts.dispatcher ?? dispatcher());
 }
 
-/** The delivery fetch of a client that names no roots: see deliver. */
-export const fetchContent: ContentFetch = createContentFetch({});
-
 /**
  * deliver retrieves the content at signedURL through `dispatcher`, presenting the proof of
  * possession minted for it.
@@ -151,7 +141,7 @@ async function deliver(signedURL: string, opts: ContentFetchOptions, dispatcher:
 			// the refusal reader, which would otherwise promote a token out of the redirect
 			// body: a 302 carrying {"reason":"moved"} surfaced as though the edge had named
 			// a typed refusal.
-			if (response.statusCode >= 300 && response.statusCode < 400) {
+			if (isRedirectClass(response.statusCode)) {
 				throw new ForaCallError({
 					kind: "unreachable",
 					op,
@@ -160,10 +150,10 @@ async function deliver(signedURL: string, opts: ContentFetchOptions, dispatcher:
 					cause: new Error("peer answered with a redirect, which this client does not follow"),
 				});
 			}
-			if (response.statusCode < 200 || response.statusCode >= 300) {
+			if (!isSuccessClass(response.statusCode)) {
 				throw await edgeRefusal(op, response.statusCode, response.body, answerHeaders(response.headers));
 			}
-			const body = await readBody(op, response.body, maxBytes);
+			const body = await readBoundedBytes(response.body, maxBytes, op);
 			return {
 				url: signedURL,
 				mimeType: mimeTypeOf(headerValue(response.headers, "content-type")),
@@ -188,165 +178,6 @@ async function deliver(signedURL: string, opts: ContentFetchOptions, dispatcher:
 	}
 }
 
-/** The headers one delivery GET carries: the proof, the identity coding, and the
- * correlation id when the client mints one. */
-function proofHeaders(proof: Proof, requestId: (() => string) | undefined): Record<string, string> {
-	const headers: Record<string, string> = {
-		[AGENT_KEY_HEADER]: proof.agentKey,
-		[SignatureAgentHeader.toLowerCase()]: proof.signatureAgent,
-		"signature-input": proof.signatureInput,
-		signature: proof.signature,
-		...IDENTITY_ENCODING,
-	};
-	// Stamped BESIDE the proof rather than covered by it: the correlation id identifies the
-	// request in two sets of logs, it authorises nothing. It matters on THIS leg in
-	// particular — the RPC legs correlate through the transport, which a plain GET never
-	// traverses, so without it the delivery fetch is the one leg carrying no id and an edge
-	// that mints its own logs a refusal under a value nothing else knows.
-	if (requestId !== undefined) headers[RequestIDHeader] = requestId();
-	return headers;
-}
-
-/**
- * vetDialable refuses a delivery URL this SDK will not dial, before anything is spent on
- * it — which is what makes mintProof's "after the URL has been accepted as dialable" true.
- *
- * THE VALUE'S OWN FAULTS ARE MALFORMED; the dial's refusals are unreachable. That split is
- * the rule all three languages state, and it is stated rather than delegated to whichever
- * URL parser the language ships — the three parsers disagree about what "unparseable" even
- * means, and a class that changes with the parser is not a contract. Measured before this:
- * every refusal here answered unreachable, so a URL that can never parse sat in the
- * retryable class, and it wore the address guard's own reason while doing it.
- *
- * A value fault is: the URL does not parse, it names no scheme or no host, it names a port
- * outside the range a port has, it carries a malformed percent-escape where a parse would
- * unescape one, or it does not re-serialize to itself (mintProof's check, which runs next).
- * Each will refuse identically forever, so a caller must fix the value.
- *
- * The dial's are the rest. The dispatcher's guard is the CONNECTOR: it decides what a
- * hostname may resolve to and never sees a scheme, because by then the URL is already a
- * host and a port. A delivery URL names a host another party chose, carries a live
- * credential in its query and presents a proof of possession of the agent's key in a
- * header, so plaintext here hands both to anyone on the path. Reported as unreachable,
- * matching Go: there the same refusal comes out of the transport, where Fetch reads it as
- * a dial that did not happen.
- *
- * The URL is never echoed, on either side: it carries a live credential in its query.
- */
-function vetDialable(op: string, signedURL: string): void {
-	let parsed: URL;
-	try {
-		// WHATWG `new URL` with no base rejects a value naming no scheme, and one naming no
-		// host, in the same throw — which is the rule's first two clauses together rather
-		// than a parser quirk being inherited.
-		parsed = new URL(signedURL);
-	} catch {
-		throw malformedURL(op, "url is unparseable, or names no scheme or no host");
-	}
-	// A port outside the range a port has. WHATWG rejects a non-numeric one and one past
-	// 65535, and admits 0 — which is a port nothing listens on. Checked rather than left to
-	// the parse, because the rule is the rule and not whatever each language's parser
-	// happens to refuse; Go and Python check the same range over their own parsers.
-	if (parsed.port !== "") {
-		const port = Number(parsed.port);
-		if (!Number.isInteger(port) || port < MIN_PORT || port > MAX_PORT) {
-			throw malformedURL(op, `url names a port outside ${MIN_PORT}-${MAX_PORT}`);
-		}
-	}
-	// Read PER COMPONENT, the way the host rule already reads it: a malformed escape is
-	// refused in a path and in a fragment, and admitted in a query, which a parse does not
-	// unescape — and a delivery URL's query is exactly where a credential lives. The
-	// predicate is the host rule's own, imported rather than restated.
-	if (escapePair.test(parsed.pathname) || escapePair.test(parsed.hash)) {
-		throw malformedURL(op, "url carries a malformed percent-escape");
-	}
-	try {
-		requireScheme(signedURL);
-	} catch (cause) {
-		throw dialFailure(op, cause);
-	}
-}
-
-// malformedURL names a fault in the VALUE without naming the value: a delivery URL's query
-// is a live credential, and this reaches a log.
-function malformedURL(op: string, what: string): ForaCallError {
-	return new ForaCallError({
-		kind: "malformed",
-		op,
-		cause: new Error(`${what} (value withheld: it carries a live credential)`),
-	});
-}
-
-/** The four proof header values one bound fetch presents. */
-interface Proof {
-	agentKey: string;
-	signatureAgent: string;
-	signatureInput: string;
-	signature: string;
-}
-
-// mintProof signs a GET of the target through the shipped Web Bot Auth
-// proof-of-possession signer, with a fresh 64-byte nonce. It reuses core/sign.ts rather
-// than restating the covered-component set, so the bytes stay identical to what the
-// edge's verifier reconstructs.
-//
-// The proof is minted AFTER the URL has been accepted as dialable and BEFORE anything is
-// sent, so a URL that cannot be used never costs a signing operation.
-async function mintProof(op: string, signedURL: string, opts: ContentFetchOptions): Promise<Proof> {
-	let request: Request;
-	try {
-		request = await signInbound(opts.keyPair, signedURL, {
-			signatureAgent: opts.signatureAgent,
-			nonce: newNonce(),
-			...(opts.window !== undefined ? { window: opts.window } : {}),
-		});
-	} catch (cause) {
-		// The given URL is deliberately NOT echoed: this error reaches a log, and a
-		// delivery URL carries a live credential in its query.
-		throw new ForaCallError({ kind: "not_signable", op, cause: redact(cause) });
-	}
-	// The proof covers @target-uri as the VERBATIM string, while the request line carries
-	// whatever the URL re-serializes to. The signed-URL contract treats scheme/host/path
-	// as opaque bytes, so an Exchange can legitimately mint a URL those two disagree on —
-	// a raw space in the path is the reachable case. The signature then cannot verify and
-	// the edge reports only an undifferentiated 403, so refusing here names the cause.
-	if (request.url !== signedURL) {
-		throw new ForaCallError({
-			kind: "malformed",
-			op,
-			cause: new Error(
-				"url is not round-trip stable: it re-serializes to a different value (value withheld: it carries a live credential)",
-			),
-		});
-	}
-	return {
-		agentKey: request.headers.get(AGENT_KEY_HEADER) ?? "",
-		signatureAgent: request.headers.get(SignatureAgentHeader) ?? "",
-		signatureInput: request.headers.get("signature-input") ?? "",
-		signature: request.headers.get("signature") ?? "",
-	};
-}
-
-// readBody consumes the content under the configured cap, one byte past it so an
-// oversized body is DETECTED rather than silently truncated. Truncated content that looks
-// whole is worse than a refusal: the caller has paid for it and has no way to tell.
-async function readBody(op: string, body: AsyncIterable<Uint8Array>, maxBytes: number): Promise<Uint8Array> {
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	for await (const chunk of body) {
-		total += chunk.length;
-		if (total > maxBytes) {
-			throw new ForaCallError({
-				kind: "too_large",
-				op,
-				cause: new Error(`body exceeds the ${maxBytes} byte cap`),
-			});
-		}
-		chunks.push(chunk);
-	}
-	return concat(chunks, total);
-}
-
 /**
  * mimeTypeOf reduces a Content-Type to its media type, dropping parameters such as
  * charset. The charset belongs to whoever decodes the bytes; the content carries the
@@ -363,7 +194,7 @@ async function readBody(op: string, body: AsyncIterable<Uint8Array>, maxBytes: n
  */
 export function mimeTypeOf(header: string | undefined): string {
 	if (header === undefined || header === "") return DEFAULT_CONTENT_MIME_TYPE;
-	const mediaType = header.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+	const mediaType = mediaTypeEssence(header) ?? "";
 	return MEDIA_TYPE_SHAPE.test(mediaType) ? mediaType : DEFAULT_CONTENT_MIME_TYPE;
 }
 

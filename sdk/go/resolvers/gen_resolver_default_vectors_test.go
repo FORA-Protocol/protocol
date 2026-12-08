@@ -12,6 +12,12 @@ package resolvers_test
 // listener and records what happened, and fails if that differs from the intended
 // outcome in the table below.
 //
+// Every document read is https alone, whatever client it runs on: a row whose target is
+// plaintext http is refused with scheme_refused before any connection, on the face's
+// default client and on one the caller injects. The well-known key resolver's default
+// dials the URL its operator configured with no address guard, so its loopback-https row
+// reaches the listener, and the same plaintext row is refused.
+//
 // A row's outcome is in the one corpus format: accepted when a connection reached the
 // listener, or refused:<token> with the token of the face's refusal, so a face refused
 // for the wrong reason (a host check, a decode) does not pass as guarded.
@@ -33,8 +39,8 @@ package resolvers_test
 // a guarded face reaching anything; each refusal row is its contract. The plain key
 // resolver gets no private or link-local row either: a plain transport would dial the
 // real address, so the row would wait on the network instead of observing anything.
-// Its plain-http and loopback-https rows show that its default is the plain client, and
-// that the listener sees a connection on each listener target.
+// Its loopback-https row shows that its default is the plain client, and that the
+// listener sees a connection on it.
 //
 // Redirect re-vetting is a property of the guarded transport, not of a face, and is
 // pinned at that level. The peer suites of all three SDKs
@@ -56,7 +62,6 @@ package resolvers_test
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -65,7 +70,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -139,13 +144,24 @@ var targets = map[string]targetSpec{
 	targetLoopbackHTTPS: {"https", ""},
 }
 
+// startDefaultsListener starts the plaintext origin on the reserved address. It counts
+// accepted connections, which is the observable that separates a refusal before the dial
+// from everything else. It serves nothing: no row's outcome depends on a body. A row of
+// the plain transport dials it by design, so the test says so.
+func startDefaultsListener(t *testing.T) *harness.Blocked {
+	t.Helper()
+	l := harness.NewBlocked(t, harness.Plain())
+	l.Dialled()
+	return l
+}
+
 // exerciseFace runs one face against scheme://host, the way a caller would: with its
-// default transport when client is nil, else with client injected. A face that builds
-// its URL from a host reads it over https and is not given the scheme; the deprecated
-// scheme options are deprecated-option-vectors.json's subject.
-func exerciseFace(ctx context.Context, face, scheme, host string, client *http.Client) error {
+// default transport when own supplies no client, else with its client injected. A face that builds
+// its URL from a host reads it over https, and no option names the scheme.
+func exerciseFace(ctx context.Context, face, scheme, host string, own harness.Supplied) error {
+	client := own.Client()
 	if read, ok := hostFaces[face]; ok {
-		return read(ctx, host, faceOptions{client: client})
+		return read(ctx, host, faceOptions{own: own})
 	}
 	base := scheme + "://" + host
 	switch face {
@@ -174,10 +190,10 @@ func exerciseFace(ctx context.Context, face, scheme, host string, client *http.C
 // the token of the face's refusal, or, when err carries none, a description that matches
 // no outcome.
 func refusalOutcome(err error) string {
-	if helpers.RefusalReason(err) == "" {
+	if resolvers.RefusalBeforeDial(err) == "" {
 		return fmt.Sprintf("not reached, refused with no token: %v", err)
 	}
-	return vectorio.Outcome(helpers.RefusalReason(err))
+	return vectorio.Outcome(resolvers.RefusalBeforeDial(err))
 }
 
 // runDefaultsRow drives one row and returns the outcome the Go face produced.
@@ -187,19 +203,16 @@ func runDefaultsRow(t *testing.T, v resolverDefaultVector) string {
 	// proxied. The guarded transports drop the proxy, and the plain rows dial 127.0.0.1,
 	// which ProxyFromEnvironment never proxies (it also reads the variables only once per
 	// process).
-	var client *http.Client
-	if v.Transport == transportPlain {
-		client = &http.Client{}
-	}
+	own := harness.Supply(t, harness.Target{}, v.Transport == transportPlain)
 	ctx := context.Background()
 	if v.Host != "" {
-		return refusalOutcome(exerciseFace(ctx, v.Face, v.Scheme, v.Host, client))
+		return refusalOutcome(exerciseFace(ctx, v.Face, v.Scheme, v.Host, own))
 	}
 	// The loopback origin counts accepted connections, which is the observable that
 	// separates a refusal before the dial from everything else.
-	l := loopback.Serve(t)
-	err := exerciseFace(ctx, v.Face, v.Scheme, l.Listener.Addr().String(), client)
-	if l.Accepted() > 0 {
+	l := startDefaultsListener(t)
+	err := exerciseFace(ctx, v.Face, v.Scheme, l.Host, own)
+	if l.Connections() > 0 {
 		return outcomeAccepted
 	}
 	return refusalOutcome(err)
@@ -215,11 +228,13 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 	urlFaces := []string{faceRevocationReader, faceLicenseReader}
 	// Two key-resolver rows, three per host face, four per URL face, four Web Bot Auth
 	// rows.
-	rows := make([]row, 0, 2+3*len(hostFaceNames)+4*len(urlFaces)+4)
+	rows := make([]row, 0, 3+3*len(hostFaceNames)+5*len(urlFaces)+6)
 	// The plain key resolver gets only the targets a plain transport can reach without
-	// the network.
+	// the network, and a plaintext target on an injected client, which a read refuses
+	// all the same.
 	rows = append(rows,
-		row{faceKeyResolver, targetPlainHTTP, transportDefault, outcomeAccepted},
+		row{faceKeyResolver, targetPlainHTTP, transportDefault, outcomeRefusedScheme},
+		row{faceKeyResolver, targetPlainHTTP, transportPlain, outcomeRefusedScheme},
 		row{faceKeyResolver, targetLoopbackHTTPS, transportDefault, outcomeAccepted},
 	)
 	// Every guarded face gets every https target. A face that builds an https URL from
@@ -231,7 +246,10 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 			row{face, targetLinkLocal, transportDefault, outcomeRefusedAddress},
 		)
 		if slices.Contains(urlFaces, face) {
-			rows = append(rows, row{face, targetPlainHTTP, transportDefault, outcomeRefusedScheme})
+			rows = append(rows,
+				row{face, targetPlainHTTP, transportDefault, outcomeRefusedScheme},
+				row{face, targetPlainHTTP, transportPlain, outcomeRefusedScheme},
+			)
 		}
 		rows = append(rows, row{face, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress})
 	}
@@ -241,6 +259,8 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 	// refused before any connection. The offer-directory fetch's control row injects a
 	// plain client to show the same input reaches the listener.
 	rows = append(rows,
+		row{faceWBAKeyResolver, targetPlainHTTP, transportDefault, outcomeRefusedScheme},
+		row{faceWBAKeyResolver, targetPlainHTTP, transportPlain, outcomeRefusedScheme},
 		row{faceWBAKeyResolver, targetPrivate, transportDefault, outcomeRefusedAddress},
 		row{faceWBAKeyResolver, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress},
 		row{faceOfferDirectory, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress},

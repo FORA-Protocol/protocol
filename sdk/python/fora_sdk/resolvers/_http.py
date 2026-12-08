@@ -26,10 +26,12 @@ the original name, so cert/SNI validation is unaffected. Every redirect hop goes
 through the same guarded transport: a hop out of https is refused with ``scheme_refused``,
 and an https hop re-pins through the same guarded backend. The clients built here take the
 redirect policy of :mod:`fora_sdk.resolvers._redirects`.
-A client a caller passes as ``http`` is used as given and is the
-caller's responsibility (AGENTS.md, "SDK code"). As in the Go oracle, every request-derived host
-defaults to :func:`guarded_client`; only the well-known key resolver, whose JWKS URL the
-operator fixes, defaults to the plain :func:`default_client`.
+A client a caller passes as ``http`` is used as given, for its address check and its TLS
+trust, which are the caller's responsibility (AGENTS.md, "SDK code"); every read still requires
+https and caps the redirects (:mod:`fora_sdk.resolvers._fetch`). As in the Go oracle, every
+request-derived host defaults to :func:`guarded_client`; only the well-known key resolver,
+whose JWKS URL the operator fixes, defaults to :func:`configured_origin_client`, which dials
+that URL's own host and port with no address guard and anything else through the guard.
 """
 
 from __future__ import annotations
@@ -41,9 +43,15 @@ from typing import TYPE_CHECKING, Any
 import httpcore
 import httpx
 
+# Not httpcore.AnyIOBackend: httpcore defines that name twice, as the real class and as a
+# stub for a missing anyio, so a type checker cannot tell which one a subclass extends.
+# anyio is an httpx dependency, so the real class is always there.
+from httpcore._backends.anyio import AnyIOBackend
+
+from fora_sdk._hostref import HTTPS_PORT
+from fora_sdk._trust import tls_async_transport, tls_transport
 from fora_sdk.resolvers import _fetch, _ssrf
 from fora_sdk.resolvers._redirects import AsyncPolicyClient, PolicyClient
-from fora_sdk.resolvers._trust import plain_client, tls_async_transport, tls_transport
 
 if TYPE_CHECKING:
     import ssl
@@ -119,6 +127,7 @@ class _AddressCheck:
     def __init__(self) -> None:
         super().__init__()
         self._blocked = _ssrf.blocked_address
+        self._resolve_deadline_s = _fetch._TOTAL_FETCH_DEADLINE_S
 
     def _pinned(self, host: str, infos: list[Any]) -> str:
         """The checked address of ``host`` to dial, from its ``getaddrinfo`` answer
@@ -261,7 +270,9 @@ def guarded_client(*, verify: ssl.SSLContext | None = None, **httpx_kwargs: Any)
     for any third-party-influenceable fetch. It has no switch: the dial-time address
     guard is always on and https is the only scheme, and nothing it reads or takes, the
     environment included, relaxes either. A client a caller passes to a fetch instead is
-    used as given and is the caller's responsibility (AGENTS.md, "SDK code"). httpx consults no
+    used as given and is the caller's responsibility (AGENTS.md, "SDK code"), and a document
+    read still holds its own rules over it, https on every hop and the redirect cap among
+    them (:func:`~fora_sdk.resolvers._fetch.fetch_document`). httpx consults no
     HTTP(S)_PROXY for a client given its own transport, and the client and its transport
     both take ``trust_env=False``, so a set proxy cannot tunnel a private target past the
     dial guard. ``verify`` is as for :func:`ssrf_guard`. The keyword arguments that shape a
@@ -274,7 +285,7 @@ def guarded_client(*, verify: ssl.SSLContext | None = None, **httpx_kwargs: Any)
     return PolicyClient(transport=_SchemeGuardTransport(ssrf_guard(verify=verify)), **kwargs)
 
 
-class _AsyncGuardedBackend(_AddressCheck, httpcore.AnyIOBackend):
+class _AsyncGuardedBackend(_AddressCheck, AnyIOBackend):
     """Async twin of :class:`_GuardedBackend` — pins each dial to an SSRF-checked
     address on the asyncio event loop.
 
@@ -291,15 +302,14 @@ class _AsyncGuardedBackend(_AddressCheck, httpcore.AnyIOBackend):
     lacked, bringing it to parity with the Go dialer's dial-time check.
     """
 
-    # timeout is httpcore's AsyncNetworkBackend.connect_tcp override contract, not
-    # a knob of ours to redesign as asyncio.timeout — hence the ASYNC109 waiver.
+    # What follows the port is httpcore's AsyncNetworkBackend.connect_tcp contract (the
+    # timeout, the local address and the socket options), passed to it as it arrives.
     async def connect_tcp(
         self,
         host: str,
         port: int,
-        timeout: float | None = None,  # noqa: ASYNC109
-        local_address: str | None = None,
-        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
+        *args: Any,
+        **kwargs: Any,
     ) -> httpcore.AsyncNetworkStream:
         loop = asyncio.get_running_loop()
         # Bound the resolution: httpx's per-phase timeout does not cover our
@@ -310,12 +320,12 @@ class _AsyncGuardedBackend(_AddressCheck, httpcore.AnyIOBackend):
         try:
             infos = await asyncio.wait_for(
                 loop.getaddrinfo(host, port, proto=socket.IPPROTO_TCP),
-                timeout=_fetch._TOTAL_FETCH_DEADLINE_S,
+                timeout=self._resolve_deadline_s,
             )
         except self._UNRESOLVABLE:
             infos = []  # a name the guard cannot resolve: refused as one with no address
         pinned = self._pinned(host, infos)
-        return await super().connect_tcp(pinned, port, timeout, local_address, socket_options)
+        return await super().connect_tcp(pinned, port, *args, **kwargs)
 
 
 def async_ssrf_guard(*, verify: ssl.SSLContext | None = None) -> httpx.AsyncHTTPTransport:
@@ -362,25 +372,59 @@ def guarded_async_client(
     )
 
 
-def default_client(*, verify: ssl.SSLContext | None = None) -> httpx.Client:
-    """The default for a resolver whose URL is FIXED and operator-chosen: a plain
-    (UNGUARDED) client. ``verify`` is as for :func:`ssrf_guard`.
+def _authority(url: httpx.URL) -> str:
+    """The host and port a dial of ``url`` reads: lower case, with https's port written out."""
+    return f"{url.host.lower()}:{url.port or HTTPS_PORT}"
+
+
+class _OriginTransport(httpx.BaseTransport):
+    """Sends a request to the configured origin over the plain transport and every other
+    request over the guarded one: the operator chose the origin's address, and a redirect
+    to another host or port is the server's choice."""
+
+    def __init__(
+        self, origin: str, plain: httpx.BaseTransport, guarded: httpx.BaseTransport
+    ) -> None:
+        self._origin = origin
+        self._plain = plain
+        self._guarded = guarded
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        inner = self._plain if _authority(request.url) == self._origin else self._guarded
+        return inner.handle_request(request)
+
+    def close(self) -> None:
+        self._plain.close()
+        self._guarded.close()
+
+
+def configured_origin_client(url: str, *, verify: ssl.SSLContext | None = None) -> httpx.Client:
+    """The default for a resolver whose URL is FIXED and operator-chosen: a client that
+    dials ``url``'s host and port with no address guard, over https alone, and dials a
+    redirect to any other host or port through the SSRF guard. A URL that does not parse
+    names no origin, so every dial is guarded. ``verify`` is as for :func:`ssrf_guard`.
 
     Which default a resolver takes follows its URL's PROVENANCE, and that is the whole
-    rule — the Go oracle states it in the options struct these ports mirror. A fixed
-    operator-chosen address (the well-known JWKS) takes this client; an on-prem JWKS
-    may legitimately be private, and the operator rather than an attacker chose it. A
-    REQUEST-DERIVED host — the WBA directory named by a Signature-Agent header, an
-    Exchange domain read off an offer or a registration — takes ``guarded_client``,
-    because the party choosing the address is not the party running the process.
+    rule: the Go oracle states it in the options struct these ports mirror. A fixed
+    operator-chosen address (the well-known JWKS) takes this client; an on-prem JWKS may
+    legitimately be private, and the operator rather than an attacker chose it. A
+    REQUEST-DERIVED host, the WBA directory named by a Signature-Agent header or an
+    Exchange domain read off an offer or a registration, takes ``guarded_client``, because
+    the party choosing the address is not the party running the process. The operator's
+    choice covers the configured address and nothing the server answers with.
 
     Do not reach for this client for a new resolver without first asking where its URL
     comes from.
     """
-    return plain_client(
-        verify,
-        cls=PolicyClient,
+    try:
+        origin = _authority(httpx.URL(url))
+    except httpx.InvalidURL:
+        origin = ""
+    transport = _OriginTransport(origin, tls_transport(verify), ssrf_guard(verify=verify))
+    return PolicyClient(
+        transport=_SchemeGuardTransport(transport),
         follow_redirects=True,
         max_redirects=_ssrf.MAX_REDIRECTS,
         timeout=_TIMEOUT_S,
+        trust_env=False,
     )

@@ -1,8 +1,8 @@
 package connect_test
 
 // A VerifiedOffer holds its own copy of the offer it was minted from. Neither the
-// offer the caller passed to Verifier.Sort or RejectedOffer.Unsafe, nor the offer
-// Offer() hands out, can change it afterwards, nested fields included, and a change
+// offer the caller passed to Verifier.Sort, nor the offer Offer() hands out, can
+// change it afterwards, nested fields included, and a change
 // the caller makes while Sort checks the offer does not reach what was verified. So
 // Execute sends the offer exactly as it was minted.
 
@@ -30,21 +30,15 @@ func (r changingResolver) Resolve(context.Context, string) (ed25519.PublicKey, e
 func TestVerifiedOffer_IsNotChangedThroughTheOffersItWasMintedFromOrHandsOut(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingExecute{}
-	client := sig.agentClient(serveExchange(t, sig, origin).URL)
+	client := sig.agentClient(serveExchange(t, sig, origin))
 
 	type mintFunc = func(*testing.T, *forav1.Offer, ed25519.PublicKey) core.VerifiedOffer
 	mints := map[string]mintFunc{
-		"Verifier.Sort strict": verifyStrict,
-		"Verifier.Sort off": func(t *testing.T, o *forav1.Offer, _ ed25519.PublicKey) core.VerifiedOffer {
-			return sortOne(t, core.Off, nil, o)
-		},
-		"RejectedOffer.Unsafe": func(_ *testing.T, o *forav1.Offer, _ ed25519.PublicKey) core.VerifiedOffer {
-			return core.RejectedOffer{Offer: o}.Unsafe()
-		},
-		"Verifier.Sort strict, changed during the check": func(
+		"Verifier.Sort": verifyStrict,
+		"Verifier.Sort, changed during the check": func(
 			t *testing.T, o *forav1.Offer, key ed25519.PublicKey,
 		) core.VerifiedOffer {
-			return sortOne(t, core.Strict, changingResolver{key: key, source: o}, o)
+			return sortOne(t, changingResolver{key: key, source: o}, o)
 		},
 	}
 	for name, mint := range mints {

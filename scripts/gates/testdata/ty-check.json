@@ -1,0 +1,97 @@
+[
+  {
+    "check_name": "unsound-return",
+    "description": "unsound-return: Unsound return statement: `Unknown` is not a subtype of `int`",
+    "severity": "major",
+    "fingerprint": "7a8baabfff8fea07",
+    "location": {
+      "path": "scripts/zz_planted.py",
+      "positions": {
+        "begin": {
+          "line": 11,
+          "column": 12
+        },
+        "end": {
+          "line": 11,
+          "column": 17
+        }
+      }
+    }
+  },
+  {
+    "check_name": "invalid-assignment",
+    "description": "invalid-assignment: Object of type `Literal[\"text\"]` is not assignable to `int`",
+    "severity": "major",
+    "fingerprint": "b2874ab1ae8e8626",
+    "location": {
+      "path": "scripts/zz_planted.py",
+      "positions": {
+        "begin": {
+          "line": 27,
+          "column": 18
+        },
+        "end": {
+          "line": 27,
+          "column": 24
+        }
+      }
+    }
+  },
+  {
+    "check_name": "revealed-type",
+    "description": "revealed-type: Revealed type: `int`",
+    "severity": "info",
+    "fingerprint": "86662e1cf466c56b",
+    "location": {
+      "path": "scripts/zz_planted.py",
+      "positions": {
+        "begin": {
+          "line": 28,
+          "column": 17
+        },
+        "end": {
+          "line": 28,
+          "column": 22
+        }
+      }
+    }
+  },
+  {
+    "check_name": "unsound-return",
+    "description": "unsound-return: Unsound return statement: `Unknown` is not a subtype of `int`",
+    "severity": "major",
+    "fingerprint": "c16bacb7c659332a",
+    "location": {
+      "path": "scripts/zz_planted.py",
+      "positions": {
+        "begin": {
+          "line": 29,
+          "column": 12
+        },
+        "end": {
+          "line": 29,
+          "column": 34
+        }
+      }
+    }
+  },
+  {
+    "check_name": "unresolved-reference",
+    "description": "unresolved-reference: Name `undefined_name` used when not defined",
+    "severity": "major",
+    "fingerprint": "c82f0aed1e0009eb",
+    "location": {
+      "path": "scripts/zz_planted.py",
+      "positions": {
+        "begin": {
+          "line": 29,
+          "column": 20
+        },
+        "end": {
+          "line": 29,
+          "column": 34
+        }
+      }
+    }
+  }
+]

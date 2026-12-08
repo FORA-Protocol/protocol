@@ -4,7 +4,7 @@ holds only the system tools a script uses and the stubs a test writes.
 The self-tests of the repository scripts CI runs live in scripts/gates/, whatever
 directory the script is in, because scripts/gates/run.sh discovers tests there. Such a
 test copies its script into the throwaway repository at the script's path from the root
-and runs it from there: test_peer_go_step.py copies scripts/peer-go-step.sh. A check
+and runs it from there: test_vectors_script.py copies scripts/vectors.sh. A check
 that needs an SDK lives in that SDK's suite instead, together with the checks that share
 its readers: the peer network's layout and uv-pin checks sit beside its classifier check
 in sdk/python/tests/test_peer_network_addresses.py.

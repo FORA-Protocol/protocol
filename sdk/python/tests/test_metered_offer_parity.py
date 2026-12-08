@@ -7,6 +7,8 @@ sells carries no pricing.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from fora_sdk import (
@@ -61,7 +63,7 @@ def test_metered_estimate_check(offer: dict[str, object], metered: bool, refused
 )
 def test_offer_terms_unpriced_check(offer: dict[str, object], refused: bool) -> None:
     if refused:
-        with pytest.raises(ValueError, match="Offer.pricing"):
+        with pytest.raises(ValueError, match=r"Offer\.pricing"):
             check_offer_terms_unpriced(offer)
     else:
         check_offer_terms_unpriced(offer)
@@ -69,4 +71,5 @@ def test_offer_terms_unpriced_check(offer: dict[str, object], refused: bool) -> 
 
 def test_offer_terms_unpriced_refuses_a_non_object() -> None:
     with pytest.raises(ValueError):
-        check_offer_terms_unpriced("offer")  # type: ignore[arg-type]
+        not_an_object: Any = "offer"
+        check_offer_terms_unpriced(not_an_object)

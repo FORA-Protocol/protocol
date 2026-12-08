@@ -8,26 +8,28 @@
 // digest as hex.
 //
 // These faces now exist; the suite is green and guards cross-language parity.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/hashurl-vectors.json";
 import { hashUrl } from "../src/hashurl.ts";
-import { ACCEPTED, cases, expectedOutcome } from "./harness/corpus.ts";
+import { ACCEPTED, expectedOutcome, rows } from "./harness/corpus.ts";
 import { bytesToHex } from "./harness/keys.ts";
+import { expect, test } from "./harness/test.ts";
 
 const vectors = vectorsFile.vectors;
 
 describe("sdk/ts hashUrl matches the sdk/go oracle vectors", () => {
-	it("hashurl vector set is non-empty", () => {
+	test("hashurl vector set is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
-	for (const { pointer, row: v } of cases("hashurl", vectors)) {
-		it(`${pointer}: hex(hashUrl) === ${v.sha256_hex}`, async () => {
-			const digest = await hashUrl(v.url);
-			// hashUrl digests any string and refuses none: returning is its accepted outcome.
-			expect(expectedOutcome(pointer, v.outcome)).toBe(ACCEPTED);
-			expect(digest.length).toBe(32);
-			expect(bytesToHex(digest)).toBe(v.sha256_hex);
-		});
-	}
+	test.for(rows<(typeof vectors)[number]>("hashurl"))("$pointer: hex(hashUrl) === $row.sha256_hex", async ({
+		pointer,
+		row: v,
+	}) => {
+		const digest = await hashUrl(v.url);
+		// hashUrl digests any string and refuses none: returning is its accepted outcome.
+		expect(expectedOutcome(pointer, v.outcome)).toBe(ACCEPTED);
+		expect(digest.length).toBe(32);
+		expect(bytesToHex(digest)).toBe(v.sha256_hex);
+	});
 });

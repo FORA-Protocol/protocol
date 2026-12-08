@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+/** @param {string} path */
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 const SURFACES = {
@@ -38,8 +39,8 @@ for (const [surface, text] of Object.entries(SURFACES)) {
 	});
 
 	test(`the ${surface} tells the first run's four steps from a later domain's three`, () => {
-		assert.match(text, /four steps/i);
-		assert.match(text, /three steps/i);
+		assert.match(text, /four\s+steps/i);
+		assert.match(text, /three\s+steps/i);
 	});
 
 	test(`the ${surface} uses no name the console has retired`, () => {

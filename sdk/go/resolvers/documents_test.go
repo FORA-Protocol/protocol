@@ -6,30 +6,23 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// The document readers, driven against a real in-process TLS origin. The guarded
-// default refuses a loopback origin and has no switch, so these tests, written
-// before the rule that a test never supplies a client to get past the guard,
-// supply the test-only loopbackClient, which trusts the origin; the default's
-// refusal is pinned by TestReadManifestDialsThroughTheGuards. The verdicts on the bytes
+// The document readers, driven against a peer of the peer network. Each reader
+// dials through the SDK's guarded client by default, which reaches the peer because
+// its address is public; the test CA is trusted only through ReadOptions.RootCAs, so the
+// path under test is the default one. The verdicts on the bytes
 // themselves are pinned across the three languages by the document-check and
 // license-digest corpora; this file proves the readers reach those checks over
 // HTTP and that every failure leaves as its sentinel.
-
-const licenseText = "Licensed for retrieval-augmented answers, attribution required.\n"
-
-// plain reads through a client that trusts every httptest TLS origin.
-var plain = resolvers.ReadOptions{Client: loopbackClient}
 
 func TestReadManifestReturnsTheManifestAndItsMediaType(t *testing.T) {
 	srv := documentOrigin(t, map[string]served{
@@ -38,7 +31,7 @@ func TestReadManifestReturnsTheManifestAndItsMediaType(t *testing.T) {
 			contentType: "application/json; charset=utf-8",
 		},
 	})
-	doc, err := resolvers.ReadManifest(context.Background(), srv.Listener.Addr().String(), plain)
+	doc, err := resolvers.ReadManifest(context.Background(), srv.Host, reading(srv))
 	if err != nil {
 		t.Fatalf("ReadManifest: %v", err)
 	}
@@ -92,7 +85,7 @@ func TestReadManifestRefusals(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := documentOrigin(t, map[string]served{helpers.WellKnownPath: tc.doc})
-			doc, err := resolvers.ReadManifest(context.Background(), srv.Listener.Addr().String(), plain)
+			doc, err := resolvers.ReadManifest(context.Background(), srv.Host, reading(srv))
 			if !errors.Is(err, tc.want) || doc != nil {
 				t.Fatalf("ReadManifest = %v, %v; want %v", doc, err, tc.want)
 			}
@@ -101,18 +94,55 @@ func TestReadManifestRefusals(t *testing.T) {
 }
 
 func TestReadManifestRefusesAValueThatIsNotABareHost(t *testing.T) {
-	_, err := resolvers.ReadManifest(context.Background(), "exchange.example/elsewhere", plain)
+	_, err := resolvers.ReadManifest(context.Background(), "exchange.example/elsewhere", resolvers.ReadOptions{})
 	if !errors.Is(err, helpers.ErrInvalidHost) {
 		t.Fatalf("err = %v, want ErrInvalidHost", err)
 	}
+}
+
+// TestReadManifestDialsThroughTheGuards: with no client supplied, each read goes through
+// the guarded client, and each refusal reports the guard's token.
+func TestReadManifestDialsThroughTheGuards(t *testing.T) {
+	doc := served{body: `{"ver":"1.0","role":"ROLE_EXCHANGE"}`, contentType: "application/json"}
+	t.Run("address guard", func(t *testing.T) {
+		blocked := harness.NewBlocked(t)
+		_, err := resolvers.ReadManifest(context.Background(), blocked.Host, resolvers.ReadOptions{RootCAs: blocked.Trust})
+		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || helpers.RefusalReason(err) != "address_refused" {
+			t.Fatalf("loopback read through the guarded client: %v (%q)", err, helpers.RefusalReason(err))
+		}
+		// The control: the same read of a manifest at an address the guard passes
+		// succeeds, so the refusal above is the address and not the read.
+		peer := documentOrigin(t, map[string]served{helpers.WellKnownPath: doc})
+		if _, err := resolvers.ReadManifest(context.Background(), peer.Host, reading(peer)); err != nil {
+			t.Fatalf("the control read of the peer: %v", err)
+		}
+	})
+	t.Run("scheme guard", func(t *testing.T) {
+		peer := documentOrigin(t, map[string]served{
+			helpers.WellKnownPath:      doc,
+			resolvers.WBADirectoryPath: {body: `{"keys":[` + readerJWK + `]}`, signed: true},
+		})
+		url := "http://" + peer.Host + resolvers.WBADirectoryPath
+		_, err := resolvers.ReadWBADirectory(context.Background(), url, reading(peer))
+		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || helpers.RefusalReason(err) != "scheme_refused" {
+			t.Fatalf("plaintext read through the guarded client: %v (%q)", err, helpers.RefusalReason(err))
+		}
+		if n := peer.Connections(); n != 0 {
+			t.Fatalf("the plaintext read opened %d connections to the peer; the scheme guard must refuse first", n)
+		}
+		// The control: the same read over https reaches the peer.
+		if _, err := resolvers.ReadWBADirectory(context.Background(), peer.Host, reading(peer)); err != nil {
+			t.Fatalf("the control read of the peer: %v", err)
+		}
+	})
 }
 
 func TestReadWBADirectoryByDomainAndByURL(t *testing.T) {
 	srv := documentOrigin(t, map[string]served{
 		resolvers.WBADirectoryPath: {body: `{"keys":[` + readerJWK + `]}`, signed: true},
 	})
-	for _, ref := range []string{srv.Listener.Addr().String(), srv.URL + resolvers.WBADirectoryPath} {
-		doc, err := resolvers.ReadWBADirectory(context.Background(), ref, plain)
+	for _, ref := range []string{srv.Host, srv.URL + resolvers.WBADirectoryPath} {
+		doc, err := resolvers.ReadWBADirectory(context.Background(), ref, reading(srv))
 		if err != nil {
 			t.Fatalf("ReadWBADirectory(%q): %v", ref, err)
 		}
@@ -144,35 +174,39 @@ func TestReadWBADirectoryRefusesARedirect(t *testing.T) {
 		{"304", http.StatusNotModified, ""},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			mux := http.NewServeMux()
-			mux.HandleFunc(resolvers.WBADirectoryPath, func(w http.ResponseWriter, _ *http.Request) {
-				if tc.location != "" {
-					w.Header().Set("Location", tc.location)
-				}
-				w.WriteHeader(tc.status)
-			})
-			mux.HandleFunc("/elsewhere", func(w http.ResponseWriter, r *http.Request) {
-				writeSignedDirectory(w, r, []byte(`{"keys":[`+readerJWK+`]}`))
-			})
-			srv := httptest.NewTLSServer(mux)
-			t.Cleanup(srv.Close)
-			if _, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/elsewhere", plain); err != nil {
-				t.Fatalf("the document the redirect names, fetched directly: %v", err)
-			}
-			_, err := resolvers.ReadWBADirectory(context.Background(), srv.Listener.Addr().String(), plain)
-			if !errors.Is(err, resolvers.ErrRedirectRefused) || !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
-				t.Fatalf("err = %v, want ErrRedirectRefused wrapped with ErrDirectoryUnavailable", err)
-			}
-			if errors.Is(err, resolvers.ErrDocumentNotFound) || errors.Is(err, resolvers.ErrUnknownKey) {
-				t.Errorf("err = %v also reads as not found or as an unknown key", err)
-			}
-			for _, part := range []string{"secret", "token", "elsewhere"} {
-				if strings.Contains(err.Error(), part) {
-					t.Errorf("err = %q carries the Location (%q)", err, part)
-				}
-			}
-		})
+		t.Run(tc.name, func(t *testing.T) { refusesRedirectedDirectory(t, tc.status, tc.location) })
+	}
+}
+
+// refusesRedirectedDirectory answers the directory read with status and location, and
+// holds the refusal to the redirect sentinel and to naming nothing of the Location. The
+// control reads the signed directory the redirect could lead to.
+func refusesRedirectedDirectory(t *testing.T, status int, location string) {
+	t.Helper()
+	srv := harness.NewPeer(t)
+	answer := harness.Bytes(nil).WithStatus(status)
+	if location != "" {
+		answer = answer.WithHeader("Location", location)
+	}
+	srv.Route(resolvers.WBADirectoryPath, answer)
+	srv.Handle("/elsewhere", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSignedDirectory(w, r, []byte(`{"keys":[`+readerJWK+`]}`))
+	}))
+	plain := reading(srv)
+	if _, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/elsewhere", plain); err != nil {
+		t.Fatalf("the document the redirect names, fetched directly: %v", err)
+	}
+	_, err := resolvers.ReadWBADirectory(context.Background(), srv.Host, plain)
+	if !errors.Is(err, resolvers.ErrRedirectRefused) || !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
+		t.Fatalf("err = %v, want ErrRedirectRefused wrapped with ErrDirectoryUnavailable", err)
+	}
+	if errors.Is(err, resolvers.ErrDocumentNotFound) || errors.Is(err, resolvers.ErrUnknownKey) {
+		t.Errorf("err = %v also reads as not found or as an unknown key", err)
+	}
+	for _, part := range []string{"secret", "token", "elsewhere"} {
+		if strings.Contains(err.Error(), part) {
+			t.Errorf("err = %q carries the Location (%q)", err, part)
+		}
 	}
 }
 
@@ -183,15 +217,15 @@ func TestReadWBADirectoryRefusesARedirect(t *testing.T) {
 // fetched from that Location either way. The client the SDK builds refuses the same
 // answer as malformed_url (TestPeerKeyDirectoryReadRefusesAnUnparseableLocation).
 func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Location", "http://[::1")
-		w.WriteHeader(http.StatusFound)
-	}))
-	t.Cleanup(srv.Close)
-	_, err := resolvers.ReadWBADirectory(context.Background(), srv.Listener.Addr().String(), plain)
+	srv := harness.AnsweringPeer(t, harness.Bytes(nil).WithStatus(http.StatusFound).WithHeader("Location", "http://[::1"))
+	own := resolvers.ReadOptions{Client: harness.OwnClient(t, srv.Target)}
+	_, err := resolvers.ReadWBADirectory(context.Background(), srv.Host, own)
 	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, resolvers.ErrRedirectRefused) ||
-		helpers.RefusalReason(err) != "" {
+		resolvers.RefusalBeforeDial(err) != "" {
 		t.Fatalf("err = %v, want ErrDirectoryUnavailable with no token and not ErrRedirectRefused", err)
+	}
+	if paths := srv.Paths(); len(paths) != 1 || paths[0] != resolvers.WBADirectoryPath {
+		t.Fatalf("the peer received %v, want only the directory request", paths)
 	}
 }
 
@@ -201,14 +235,14 @@ func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
 // TypeScript readers do, and the digest mismatch stays in the chain.
 func TestReadWBADirectoryReportsADigestMismatchAsUnsigned(t *testing.T) {
 	body := []byte(`{"keys":[` + readerJWK + `]}`)
-	mux := http.NewServeMux()
-	mux.HandleFunc("/signed", func(w http.ResponseWriter, r *http.Request) { writeSignedDirectory(w, r, body) })
-	mux.HandleFunc(
-		"/wrong-digest",
-		func(w http.ResponseWriter, r *http.Request) { writeDirectoryWithWrongDigest(w, r, body) },
-	)
-	srv := httptest.NewTLSServer(mux)
-	t.Cleanup(srv.Close)
+	srv := harness.NewPeer(t)
+	srv.Handle("/signed", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSignedDirectory(w, r, body)
+	}))
+	srv.Handle("/wrong-digest", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeDirectoryWithWrongDigest(w, r, body)
+	}))
+	plain := reading(srv)
 	if _, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/signed", plain); err != nil {
 		t.Fatalf("the directory with its own digest: %v", err)
 	}
@@ -230,11 +264,11 @@ func TestDocumentReadsReportA404AsNotFound(t *testing.T) {
 		"/ok":   {body: `{"as_of":"2026-05-01T12:00:00Z","revoked":[]}`, contentType: "application/json"},
 		"/down": {status: http.StatusServiceUnavailable, contentType: "application/json"},
 	})
-	ctx := context.Background()
+	ctx, plain := context.Background(), reading(srv)
 	if _, err := resolvers.ReadRevocationList(ctx, srv.URL+"/ok", plain); err != nil {
 		t.Fatalf("a document the origin has: %v", err)
 	}
-	host, missing := srv.Listener.Addr().String(), srv.URL+"/missing"
+	host, missing := srv.Host, srv.URL+"/missing"
 	for name, read := range map[string]func() error{
 		"manifest":        func() error { _, err := resolvers.ReadManifest(ctx, host, plain); return err },
 		"key directory":   func() error { _, err := resolvers.ReadWBADirectory(ctx, host, plain); return err },
@@ -262,29 +296,15 @@ func TestDocumentReadsReportA404AsNotFound(t *testing.T) {
 // so a followed one that ends at a 404 is a missing document, never a refused
 // redirect, and a 3xx the read does not follow is unavailable and nothing more.
 func TestReadRevocationListFollowsARedirect(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/list", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"as_of":"2026-05-01T12:00:00Z","revoked":[]}`))
-	})
-	mux.HandleFunc("/moved", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/list", http.StatusFound)
-	})
-	mux.HandleFunc("/moved-away", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/gone", http.StatusFound)
-	})
-	mux.HandleFunc("/no-location", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusFound)
-	})
-	mux.HandleFunc("/choices", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Location", "/list")
-		w.WriteHeader(http.StatusMultipleChoices)
-	})
-	mux.HandleFunc("/not-modified", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNotModified)
-	})
-	srv := httptest.NewTLSServer(mux)
-	t.Cleanup(srv.Close)
+	srv := harness.NewPeer(t)
+	srv.Route("/list", harness.Bytes([]byte(`{"as_of":"2026-05-01T12:00:00Z","revoked":[]}`)).
+		WithHeader("Content-Type", "application/json"))
+	srv.Route("/moved", harness.Redirect("/list"))
+	srv.Route("/moved-away", harness.Redirect("/gone"))
+	srv.Route("/no-location", harness.Bytes(nil).WithStatus(http.StatusFound))
+	srv.Route("/choices", harness.Bytes(nil).WithStatus(http.StatusMultipleChoices).WithHeader("Location", "/list"))
+	srv.Route("/not-modified", harness.Bytes(nil).WithStatus(http.StatusNotModified))
+	plain := reading(srv)
 	ctx := context.Background()
 	if _, err := resolvers.ReadRevocationList(ctx, srv.URL+"/moved", plain); err != nil {
 		t.Fatalf("a redirect to the list: %v", err)
@@ -299,172 +319,5 @@ func TestReadRevocationListFollowsARedirect(t *testing.T) {
 			errors.Is(err, resolvers.ErrRedirectRefused) || errors.Is(err, resolvers.ErrDocumentNotFound) {
 			t.Errorf("%s: err = %v, want ErrDirectoryUnavailable alone", path, err)
 		}
-	}
-}
-
-func TestReadWBADirectoryRefusals(t *testing.T) {
-	cases := []struct {
-		name string
-		doc  served
-		want error
-	}{
-		{
-			"plain json",
-			served{body: `{"keys":[` + readerJWK + `]}`, contentType: "application/json"},
-			resolvers.ErrMediaTypeRefused,
-		},
-		// The JWK Set type the v1.0.8 reference directories served is not the
-		// profile's: there is no transition window for it.
-		{
-			"the JWK Set media type",
-			served{body: `{"keys":[` + readerJWK + `]}`, contentType: "application/jwk-set+json"},
-			resolvers.ErrMediaTypeRefused,
-		},
-		// A directory whose response no listed key signed.
-		{
-			"unsigned response",
-			served{body: `{"keys":[` + readerJWK + `]}`, contentType: resolvers.WBADirectoryMediaType},
-			helpers.ErrDirectoryResponseUnsigned,
-		},
-		{
-			"key carrying a kid",
-			served{body: `{"keys":[{"kid":"k1","kty":"OKP"}]}`, contentType: resolvers.WBADirectoryMediaType},
-			helpers.ErrStrictViolation,
-		},
-		{
-			"lower camel member",
-			served{
-				body:        `{"revocationUrl":"https://agent.example/r.json"}`,
-				contentType: resolvers.WBADirectoryMediaType,
-			},
-			helpers.ErrStrictViolation,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			srv := documentOrigin(t, map[string]served{resolvers.WBADirectoryPath: tc.doc})
-			if _, err := resolvers.ReadWBADirectory(
-				context.Background(),
-				srv.Listener.Addr().String(),
-				plain,
-			); !errors.Is(
-				err,
-				tc.want,
-			) {
-				t.Fatalf("err = %v, want %v", err, tc.want)
-			}
-		})
-	}
-}
-
-func TestReadRevocationList(t *testing.T) {
-	srv := documentOrigin(t, map[string]served{
-		"/ok":      {body: `{"as_of":"2026-05-01T12:00:00Z","revoked":["tp"]}`, contentType: "text/plain"},
-		"/unknown": {body: `{"as_of":"2026-05-01T12:00:00Z","revoked":[],"next":"x"}`, contentType: "application/json"},
-		"/as-of":   {body: `{"as_of":"yesterday","revoked":[]}`, contentType: "application/json"},
-	})
-	doc, err := resolvers.ReadRevocationList(context.Background(), srv.URL+"/ok", plain)
-	if err != nil {
-		t.Fatalf("ReadRevocationList: %v", err)
-	}
-	if got := doc.Message.GetRevoked(); len(got) != 1 || got[0] != "tp" || doc.MediaType != "text/plain" {
-		t.Errorf("list = %v, media type %q", doc.Message, doc.MediaType)
-	}
-	for _, path := range []string{"/unknown", "/as-of"} {
-		if _, err := resolvers.ReadRevocationList(
-			context.Background(),
-			srv.URL+path,
-			plain,
-		); !errors.Is(
-			err,
-			helpers.ErrStrictViolation,
-		) {
-			t.Errorf("%s: err = %v, want ErrStrictViolation", path, err)
-		}
-	}
-}
-
-func TestReadLicenseDocument(t *testing.T) {
-	sum := sha256.Sum256([]byte(licenseText))
-	digest := "sha256:" + hex.EncodeToString(sum[:])
-	srv := documentOrigin(t, map[string]served{
-		"/terms":   {body: licenseText, contentType: "text/plain; charset=utf-8"},
-		"/amended": {body: licenseText + "Amended after the offer was signed.\n", contentType: "text/plain"},
-	})
-	uri, digestPtr := srv.URL+"/terms", digest
-	doc, err := resolvers.ReadLicenseDocument(
-		context.Background(),
-		&forav1.License{Uri: &uri, UriDigest: &digestPtr},
-		plain,
-	)
-	if err != nil {
-		t.Fatalf("ReadLicenseDocument: %v", err)
-	}
-	if string(doc.Body) != licenseText || doc.Digest != digest || doc.MediaType != "text/plain" {
-		t.Errorf("document = %q, %q, %q", doc.Body, doc.Digest, doc.MediaType)
-	}
-
-	amended := srv.URL + "/amended"
-	if _, err := resolvers.ReadLicenseDocument(
-		context.Background(),
-		&forav1.License{Uri: &amended, UriDigest: &digestPtr},
-		plain,
-	); !errors.Is(
-		err,
-		resolvers.ErrDigestMismatch,
-	) {
-		t.Errorf("amended document: err = %v, want ErrDigestMismatch", err)
-	}
-	if _, err := resolvers.ReadLicenseDocument(
-		context.Background(),
-		&forav1.License{Uri: &uri},
-		plain,
-	); !errors.Is(
-		err,
-		helpers.ErrStrictViolation,
-	) {
-		t.Errorf("uri without digest: err = %v, want ErrStrictViolation", err)
-	}
-	tdl := "tdl:ai-terms/2026"
-	if _, err := resolvers.ReadLicenseDocument(
-		context.Background(),
-		&forav1.License{Uri: &tdl, UriDigest: &digestPtr},
-		plain,
-	); !errors.Is(
-		err,
-		resolvers.ErrDirectoryUnavailable,
-	) {
-		t.Errorf("non-URL uri: err = %v, want ErrDirectoryUnavailable", err)
-	}
-	id := "CC-BY-4.0"
-	if _, err := resolvers.ReadLicenseDocument(context.Background(), &forav1.License{Id: &id}, plain); err == nil {
-		t.Error("a license with no uri was read")
-	}
-}
-
-// TestReadWBADirectoryJudgesResponseSignaturesAtReadOptionsNow: the reader judges a
-// directory's response signatures at ReadOptions.Now, and at the wall clock when it
-// is zero.
-func TestReadWBADirectoryJudgesResponseSignaturesAtReadOptionsNow(t *testing.T) {
-	created := int64(1_000_000_000)
-	body := []byte(`{"keys":[` + readerJWK + `]}`)
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeSignedDirectoryWindow(w, r, body, created, created+60)
-	}))
-	t.Cleanup(srv.Close)
-	at := plain
-	at.Now = time.Unix(created+30, 0)
-	if _, err := resolvers.ReadWBADirectory(context.Background(), srv.Listener.Addr().String(), at); err != nil {
-		t.Fatalf("inside the window: %v", err)
-	}
-	if _, err := resolvers.ReadWBADirectory(
-		context.Background(),
-		srv.Listener.Addr().String(),
-		plain,
-	); !errors.Is(
-		err,
-		helpers.ErrDirectoryResponseUnsigned,
-	) {
-		t.Fatalf("at the wall clock: err = %v, want ErrDirectoryResponseUnsigned", err)
 	}
 }

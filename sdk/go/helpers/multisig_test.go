@@ -11,90 +11,23 @@ package helpers_test
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
-
-// directoryResolver resolves a keyid only in the directory it was registered
-// under, so a signature resolved through the wrong member fails.
-type directoryResolver map[string]ed25519.PublicKey
-
-func (d directoryResolver) Resolve(ctx context.Context, keyID string) (ed25519.PublicKey, error) {
-	dir := helpers.SignatureAgentFromContext(ctx)
-	if pub, ok := d[dir+" "+keyID]; ok {
-		return pub, nil
-	}
-	return nil, fmt.Errorf("%w: %s in %s", helpers.ErrUnknownKey, keyID, dir)
-}
-
-type hop struct {
-	signer helpers.Signer
-	pub    ed25519.PublicKey
-	origin string
-}
-
-func newHop(t *testing.T, keyID, origin string) hop {
-	t.Helper()
-	signer, pub, _ := mustSigner(t, keyID)
-	return hop{signer: signer, pub: pub, origin: origin}
-}
-
-func resolverFor(hops ...hop) directoryResolver {
-	r := directoryResolver{}
-	for _, h := range hops {
-		r[h.origin+" "+h.signer.KeyID()] = h.pub
-	}
-	return r
-}
-
-// signHops signs req with the first hop through SignRequest and every later hop
-// through AppendSignature, each with cover set as the CoverPrevious option.
-func signHops(t *testing.T, req *http.Request, body []byte, cover bool, hops ...hop) {
-	t.Helper()
-	for i, h := range hops {
-		opts := helpers.SignOptions{
-			Created:        tCreated,
-			Expires:        tExpires,
-			SignatureAgent: h.origin,
-			CoverPrevious:  cover,
-		}
-		var err error
-		if i == 0 {
-			err = helpers.SignRequest(context.Background(), req, body, h.signer, opts)
-		} else {
-			err = helpers.AppendSignature(context.Background(), req, body, h.signer, opts)
-		}
-		if err != nil {
-			t.Fatalf("hop %d: %v", i, err)
-		}
-	}
-}
-
-func verifyAll(
-	t *testing.T,
-	req *http.Request,
-	body []byte,
-	r helpers.KeyResolver,
-	max int,
-) ([]helpers.VerifiedRequest, error) {
-	t.Helper()
-	return helpers.VerifyMultisigRequestResolved(context.Background(), req, body, r,
-		helpers.VerifyOptions{Now: tNow, MaxSignatures: max})
-}
 
 // TestMultisig_independentSignaturesEachResolveInTheirOwnDirectory: two
 // signatures that do not cover each other both verify, each resolved through its
 // own member, and the result carries each signer's directory.
 func TestMultisig_independentSignaturesEachResolveInTheirOwnDirectory(t *testing.T) {
-	agent, broker := newHop(t, vectorio.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
+	agent, broker := newHop(t, harness.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
 	req, body := profileRequest(t, []byte(`{"q":1}`), ""), []byte(`{"q":1}`)
 	signHops(t, req, body, false, agent, broker)
 
@@ -120,18 +53,12 @@ func TestMultisig_independentSignaturesEachResolveInTheirOwnDirectory(t *testing
 // AGENT's member is resolved in the agent's directory, does not find the key there,
 // and the request is refused.
 func TestMultisig_aSignatureIsNotResolvedThroughAnotherMember(t *testing.T) {
-	agent, broker := newHop(t, vectorio.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
+	agent, broker := newHop(t, harness.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
 	body := []byte(`{"q":1}`)
 	req := profileRequest(t, body, "")
 	signHops(t, req, body, false, agent)
 	req.Header.Set(helpers.SignatureAgentHeader, req.Header.Get(helpers.SignatureAgentHeader)+`, sig2="`+tBroker+`"`)
-	raw := helpers.RawSignature{
-		Label: "sig2", Covered: append(plainCovered(foraRPC...), memberCovered("sig1")),
-		Created: tCreated, Expires: tExpires, Tag: helpers.WBATag,
-	}
-	if err := helpers.SignRawForTest(req, broker.signer, raw, true); err != nil {
-		t.Fatal(err)
-	}
+	signSecondByHand(t, req, broker, append(plainCovered(foraRPC...), memberCovered("sig1")))
 	_, err := verifyAll(t, req, body, resolverFor(agent, broker), 0)
 	if !errors.Is(err, helpers.ErrUnknownKey) {
 		t.Fatalf("verify error = %v, want ErrUnknownKey from resolving in the agent's directory", err)
@@ -165,7 +92,10 @@ func TestMultisig_coverPreviousCoversTheEarlierSignatureCompletely(t *testing.T)
 		t.Fatalf("Signature-Input = %s", req.Header.Get("Signature-Input"))
 	}
 	sig2 := members[1]
-	for _, want := range []string{`"signature-agent";key="sig1"`, `"signature";key="sig1"`, `"signature-input";key="sig1"`, `"signature-agent";key="sig2"`} {
+	for _, want := range []string{
+		`"signature-agent";key="sig1"`, `"signature";key="sig1"`,
+		`"signature-input";key="sig1"`, `"signature-agent";key="sig2"`,
+	} {
 		if !strings.Contains(sig2, want) {
 			t.Errorf("sig2 does not cover %s: %s", want, sig2)
 		}
@@ -188,7 +118,7 @@ func TestMultisig_coverPreviousCoversTheEarlierSignatureCompletely(t *testing.T)
 // earlier one partially, or name one that is not earlier, is refused before any
 // crypto as ErrBrokenSignatureChain.
 func TestMultisig_incompleteCoverageIsRefused(t *testing.T) {
-	agent, broker := newHop(t, vectorio.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
+	agent, broker := newHop(t, harness.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
 	link := func(name, key string) helpers.CoveredComponent {
 		return helpers.CoveredComponent{Name: name, Params: []helpers.ComponentParam{{Key: "key", Val: key}}}
 	}
@@ -197,8 +127,14 @@ func TestMultisig_incompleteCoverageIsRefused(t *testing.T) {
 		name    string
 		covered []helpers.CoveredComponent
 	}{
-		{"signature without signature-input", append(append([]helpers.CoveredComponent{}, own...), memberCovered("sig1"), link("signature", "sig1"))},
-		{"without a component sig1 lists", append(append([]helpers.CoveredComponent{}, own...), link("signature", "sig1"), link("signature-input", "sig1"))},
+		{
+			"signature without signature-input",
+			slices.Concat(own, []helpers.CoveredComponent{memberCovered("sig1"), link("signature", "sig1")}),
+		},
+		{
+			"without a component sig1 lists",
+			slices.Concat(own, []helpers.CoveredComponent{link("signature", "sig1"), link("signature-input", "sig1")}),
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := []byte(`{"q":3}`)
@@ -208,29 +144,30 @@ func TestMultisig_incompleteCoverageIsRefused(t *testing.T) {
 				helpers.SignatureAgentHeader,
 				req.Header.Get(helpers.SignatureAgentHeader)+`, sig2="`+tBroker+`"`,
 			)
-			raw := helpers.RawSignature{
-				Label:   "sig2",
-				Covered: tc.covered,
-				Created: tCreated,
-				Expires: tExpires,
-				Tag:     helpers.WBATag,
-			}
-			if err := helpers.SignRawForTest(req, broker.signer, raw, true); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := verifyAll(
-				t,
-				req,
-				body,
-				resolverFor(agent, broker),
-				0,
-			); !errors.Is(
-				err,
-				helpers.ErrBrokenSignatureChain,
-			) {
-				t.Fatalf("verify error = %v, want ErrBrokenSignatureChain", err)
-			}
+			signSecondByHand(t, req, broker, tc.covered)
+			requireVerifyRefusal(t, req, body, helpers.ErrBrokenSignatureChain, agent, broker)
 		})
+	}
+}
+
+// signSecondByHand adds h's signature, labelled sig2, over exactly covered, which the
+// appender would refuse to make.
+func signSecondByHand(t *testing.T, req *http.Request, h hop, covered []helpers.CoveredComponent) {
+	t.Helper()
+	raw := helpers.RawSignature{
+		Label: "sig2", Covered: covered, Created: tCreated, Expires: tExpires, Tag: helpers.WBATag,
+	}
+	if err := helpers.SignRawForTest(req, h.signer, raw, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// requireVerifyRefusal verifies req against the directories of hops, with no hop
+// budget, and requires the refusal want.
+func requireVerifyRefusal(t *testing.T, req *http.Request, body []byte, want error, hops ...hop) {
+	t.Helper()
+	if _, err := verifyAll(t, req, body, resolverFor(hops...), 0); !errors.Is(err, want) {
+		t.Fatalf("verify error = %v, want %v", err, want)
 	}
 }
 
@@ -239,7 +176,7 @@ func TestMultisig_incompleteCoverageIsRefused(t *testing.T) {
 // ErrBrokenSignatureChain before any signature is checked, so the edit to
 // Signature-Input that produces it is reported as the coverage it breaks.
 func TestMultisig_coverageMustNameAnEarlierSignature(t *testing.T) {
-	agent, broker := newHop(t, vectorio.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
+	agent, broker := newHop(t, harness.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
 	for _, tc := range []struct{ name, to string }{{"a label not on the request", "sig9"}, {"itself", "sig2"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := []byte(`{"q":8}`)
@@ -255,18 +192,7 @@ func TestMultisig_coverageMustNameAnEarlierSignature(t *testing.T) {
 					`"signature-input";key="`+tc.to+`"`,
 				),
 			)
-			if _, err := verifyAll(
-				t,
-				req,
-				body,
-				resolverFor(agent, broker),
-				0,
-			); !errors.Is(
-				err,
-				helpers.ErrBrokenSignatureChain,
-			) {
-				t.Fatalf("verify error = %v, want ErrBrokenSignatureChain", err)
-			}
+			requireVerifyRefusal(t, req, body, helpers.ErrBrokenSignatureChain, agent, broker)
 		})
 	}
 }
@@ -274,7 +200,7 @@ func TestMultisig_coverageMustNameAnEarlierSignature(t *testing.T) {
 // TestMultisig_coverageMustPointBackwards: swapping the order of a covering pair
 // puts the covered signature after the one covering it, which is refused.
 func TestMultisig_coverageMustPointBackwards(t *testing.T) {
-	agent, broker := newHop(t, vectorio.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
+	agent, broker := newHop(t, harness.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
 	body := []byte(`{"q":4}`)
 	req := profileRequest(t, body, "")
 	signHops(t, req, body, true, agent, broker)
@@ -282,18 +208,7 @@ func TestMultisig_coverageMustPointBackwards(t *testing.T) {
 		parts := strings.SplitN(req.Header.Get(h), ", ", 2)
 		req.Header.Set(h, parts[1]+", "+parts[0])
 	}
-	if _, err := verifyAll(
-		t,
-		req,
-		body,
-		resolverFor(agent, broker),
-		0,
-	); !errors.Is(
-		err,
-		helpers.ErrBrokenSignatureChain,
-	) {
-		t.Fatalf("verify error = %v, want ErrBrokenSignatureChain", err)
-	}
+	requireVerifyRefusal(t, req, body, helpers.ErrBrokenSignatureChain, agent, broker)
 }
 
 // TestMultisig_hopBudgetCountsEverySignature: three independent signatures exceed
@@ -331,7 +246,7 @@ func TestMultisig_hopBudgetCountsEverySignature(t *testing.T) {
 // directory and cannot take a second member. A verifier refuses it on a request
 // carrying two signatures, and a forwarder refuses to append to it.
 func TestMultisig_legacyFormOnlyOnASingleSignature(t *testing.T) {
-	agent, broker := newHop(t, vectorio.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
+	agent, broker := newHop(t, harness.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
 	body := []byte(`{"q":6}`)
 	req := profileRequest(t, body, `"`+tAgent+`"`)
 	rawSign(t, req, agent.signer, func(r *helpers.RawSignature) {
@@ -343,32 +258,15 @@ func TestMultisig_legacyFormOnlyOnASingleSignature(t *testing.T) {
 		t.Fatalf("appending to the legacy form: %v, want ErrSignatureAgentForm", err)
 	}
 	// A second signature carried beside it anyway is refused at the verifier.
-	raw := helpers.RawSignature{
-		Label: "sig2", Covered: plainCovered(append(foraRPC, "signature-agent")...),
-		Created: tCreated, Expires: tExpires, Tag: helpers.WBATag,
-	}
-	if err := helpers.SignRawForTest(req, broker.signer, raw, true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := verifyAll(
-		t,
-		req,
-		body,
-		resolverFor(agent, broker),
-		0,
-	); !errors.Is(
-		err,
-		helpers.ErrSignatureAgentForm,
-	) {
-		t.Fatalf("verify error = %v, want ErrSignatureAgentForm", err)
-	}
+	signSecondByHand(t, req, broker, plainCovered(append(foraRPC, "signature-agent")...))
+	requireVerifyRefusal(t, req, body, helpers.ErrSignatureAgentForm, agent, broker)
 }
 
 // TestAppendSignature_labelsAvoidEveryUsedName: the appended label is the first
 // sigN no signature and no Signature-Agent member uses, and a caller's label that
 // collides is refused.
 func TestAppendSignature_labelsAvoidEveryUsedName(t *testing.T) {
-	agent, broker := newHop(t, vectorio.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
+	agent, broker := newHop(t, harness.AgentKeyID, tAgent), newHop(t, "broker.v1", tBroker)
 	body := []byte(`{"q":7}`)
 	req := profileRequest(t, body, `sig2="https://other.example"`)
 	rawSign(t, req, agent.signer, func(r *helpers.RawSignature) {

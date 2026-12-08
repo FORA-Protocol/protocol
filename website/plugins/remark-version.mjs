@@ -41,6 +41,7 @@
 // The stale-literal check DOES read code spans, so a version pinned by hand inside a
 // command is still caught.
 
+/** @import {} from "mdast-util-directive" */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { visit } from "unist-util-visit";
@@ -75,22 +76,37 @@ const DIRECTIVE = "sdk-version";
 
 /**
  * Every stale pinned version in `text`, as {found, package} entries.
+ * @param {string} text
+ * @param {string} version
+ * @returns {{ found: string, package: string }[]}
  *
  * Exported for the suite: the failure path is the half that matters, and a guard
  * whose rejection is only reachable through a full site build is a guard nobody
  * breaks on purpose.
  */
 export function stalePins(text, version) {
+	/** @type {{ found: string, package: string }[]} */
 	const out = [];
 	for (const m of text.matchAll(PINNED)) {
-		if (m[3] !== version) out.push({ found: m[3], package: m[1] });
+		const [, pkg = "", , found = ""] = m;
+		if (found !== version) out.push({ found, package: pkg });
 	}
 	return out;
 }
 
+/**
+ * @param {import("mdast").Nodes} n
+ * @returns {n is import("mdast").Text | import("mdast").InlineCode}
+ */
+const isProse = (n) => n.type === "text" || n.type === "inlineCode";
+
 export default function remarkVersion() {
 	const version = sdkVersion();
 
+	/**
+	 * @param {import("mdast").Root} tree
+	 * @param {import("vfile").VFile} file
+	 */
 	return (tree, file) => {
 		// 1. Substitute the directive.
 		visit(tree, "textDirective", (node, index, parent) => {
@@ -100,16 +116,14 @@ export default function remarkVersion() {
 
 		// 2. Refuse a hand-written version. inlineCode is included: an install command
 		//    that pins by hand is exactly the case that started this.
+		/** @type {string[]} */
 		const offences = [];
-		visit(
-			tree,
-			(n) => n.type === "text" || n.type === "inlineCode",
-			(node) => {
-				for (const bad of stalePins(node.value, version)) {
-					offences.push(`${bad.package} pinned at ${bad.found}`);
-				}
-			},
-		);
+		visit(tree, (node) => {
+			if (!isProse(node)) return;
+			for (const bad of stalePins(node.value, version)) {
+				offences.push(`${bad.package} pinned at ${bad.found}`);
+			}
+		});
 		if (offences.length > 0) {
 			const where = file?.path ?? "unknown file";
 			throw new Error(

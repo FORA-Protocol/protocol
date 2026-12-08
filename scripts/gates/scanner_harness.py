@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from formats import field, parse_lines
 from ratchet_harness import RepoTestCase
+from scan_formats import field, parse_lines
 from scope import lines
 
 

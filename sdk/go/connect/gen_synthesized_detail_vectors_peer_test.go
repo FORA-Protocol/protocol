@@ -1,5 +1,3 @@
-//go:build peernet
-
 package connect_test
 
 // Synthesized-detail golden-vector emitter: the typed details this SDK BUILDS rather
@@ -80,7 +78,7 @@ func buildPrecheckVectors(t *testing.T) []precheckVector {
 
 	out := make([]precheckVector, 0, len(cases))
 	for _, c := range cases {
-		cerr, _ := refusedByTheSchema(t, c.schema, c.data)
+		cerr := refusedByTheSchema(t, c.schema, c.data)
 		detail, ok := foraconnect.ErrorDetailFrom(cerr)
 		if !ok {
 			t.Fatalf("%s: the pre-check refusal carries no typed detail", c.name)
@@ -92,6 +90,7 @@ func buildPrecheckVectors(t *testing.T) []precheckVector {
 		}
 		out = append(out, precheckVector{
 			Name:            c.name,
+			Outcome:         vectorio.Outcome(cerr.ReasonOf()),
 			Schema:          c.schema,
 			Data:            c.data,
 			Domain:          detail.GetDomain(),
@@ -134,6 +133,7 @@ func buildEdgeRefusalVectors(t *testing.T) []edgeRefusalVector {
 		cerr := edgeReason(token).fetch(t, newSigningFixture(t))
 		vector := edgeRefusalVector{
 			Name: "edge_" + token, ReasonToken: token, PeerMessage: cerr.PeerMessage,
+			Outcome: vectorio.Outcome(cerr.ReasonOf()),
 		}
 		if detail, ok := foraconnect.ErrorDetailFrom(cerr); ok {
 			vector.Domain = detail.GetDomain()

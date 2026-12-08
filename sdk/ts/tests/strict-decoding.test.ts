@@ -5,107 +5,107 @@
 // every success answer against the published STRICT JSON Schema of its message and the
 // proto's cross-field rules first, and refuses one that fails as `malformed`. An error
 // answer's Connect envelope and every ErrorDetail in it are checked the same way.
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
 import type { ClientOptions } from "../client/index.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import {
-	callError,
-	discoverFails,
-	EXCHANGE_HOST,
-	REQUESTER,
-	recordingClient,
-	TERMS_DIGEST,
-	thrownCallError,
-	VERB_ANSWER,
-} from "./harness/client.ts";
-
-function client(answer: unknown, opts: ClientOptions = {}) {
-	return recordingClient(answer, 200, {
-		endpointResolver: { resolveEndpoint: async (host: string) => `https://${host}` },
-		...opts,
-	}).client;
-}
+import { Answer } from "./harness/answers.ts";
+import { callError, endpointAt, TERMS_DIGEST, thrownCallError } from "./harness/client.ts";
+import { discoverFails } from "./harness/clients.ts";
+import { verbMembers } from "./harness/exchange.ts";
+import type { Peer } from "./harness/peers.ts";
+import { expect, type Fixtures, test } from "./harness/test.ts";
 
 // A query names its requester: the message is required, and the client validates
 // what it sends before sending it.
-const QUERY = {
-	exchange: EXCHANGE_HOST,
-	requester: REQUESTER,
+const query = (peer: Peer, requester: Record<string, unknown>) => ({
+	exchange: peer.host,
+	requester,
 	uris: ["https://site.test/a"],
+});
+
+// Answers every call with `answer`, and routes an offer-derived call back to the peer.
+const setup = (peer: Peer, client: Fixtures["client"], answer: unknown, opts: ClientOptions = {}) => {
+	peer.answer(Answer.json(answer));
+	return client(peer, { endpointResolver: endpointAt(peer.url), ...opts });
 };
 
 describe("strict decoding", () => {
-	it("accepts a well-formed answer", async () => {
-		const result = await client(VERB_ANSWER, { strict: true }).discover(QUERY);
-		expect(result.exchange).toBe(EXCHANGE_HOST);
+	test("accepts a well-formed answer", async ({ peer, client, agent }) => {
+		const result = await setup(peer, client, verbMembers(peer.host), { strict: true }).discover(
+			query(peer, agent.requester),
+		);
+		expect(result.exchange).toBe(peer.host);
 	});
 
-	it("refuses an unknown field at the top level", async () => {
-		const answer = { ...VERB_ANSWER, surprise: true };
+	test("refuses an unknown field at the top level", async ({ peer, client, agent }) => {
+		const answer = { ...verbMembers(peer.host), surprise: true };
+		const q = query(peer, agent.requester);
 		// The default stays forward-compatible: the field is dropped.
-		await expect(client(answer).discover(QUERY)).resolves.toBeDefined();
-		const f = await callError(client(answer, { strict: true }).discover(QUERY));
+		await expect(setup(peer, client, answer).discover(q)).resolves.toBeDefined();
+		const f = await callError(setup(peer, client, answer, { strict: true }).discover(q));
 		expect(f.kind).toBe("malformed");
 		expect(f.message).toContain("surprise");
 	});
 
-	it("refuses an unknown field nested in a message", async () => {
+	test("refuses an unknown field nested in a message", async ({ peer, client, agent }) => {
 		const answer = {
-			...VERB_ANSWER,
-			offers: [{ exchange: EXCHANGE_HOST, offer_id: "o-1", surprise: 1 }],
+			...verbMembers(peer.host),
+			offers: [{ exchange: peer.host, offer_id: "o-1", surprise: 1 }],
 		};
-		const f = await callError(client(answer, { strict: true }).discover(QUERY));
+		const f = await callError(setup(peer, client, answer, { strict: true }).discover(query(peer, agent.requester)));
 		expect(f.kind).toBe("malformed");
 		expect(f.message).toContain("/offers/0");
 	});
 
-	it("refuses a camelCase spelling, which is an unknown field", async () => {
+	test("refuses a camelCase spelling, which is an unknown field", async ({ peer, client }) => {
 		const answer = { ver: ProtocolVersion, reportId: "r-1" };
 		const f = await callError(
-			client(answer, { strict: true }).reportUsage({ exchange: EXCHANGE_HOST, transaction_id: "t" }),
+			setup(peer, client, answer, { strict: true }).reportUsage({ exchange: peer.host, transaction_id: "t" }),
 		);
 		expect(f.kind).toBe("malformed");
 	});
+});
 
-	it("applies the cross-field rules to the answer itself", async () => {
+describe("strict decoding", () => {
+	test("applies the cross-field rules to the answer itself", async ({ peer, client }) => {
 		// terms_digest set with no billing_ref breaks
 		// get_account_status_response.terms_digest_requires_billing_ref.
 		const answer = { ver: ProtocolVersion, terms_digest: TERMS_DIGEST };
-		const opts = { strict: true } as const;
-		const f = await callError(client(answer, opts).getAccountStatus({ exchange: EXCHANGE_HOST }));
+		const f = await callError(setup(peer, client, answer, { strict: true }).getAccountStatus({ exchange: peer.host }));
 		expect(f.kind).toBe("malformed");
 		expect(f.message).toContain("get_account_status_response.terms_digest_requires_billing_ref");
 	});
 
-	it("applies the cross-field rules to a nested message", async () => {
+	test("applies the cross-field rules to a nested message", async ({ peer, client, agent }) => {
 		const answer = {
-			...VERB_ANSWER,
-			offers: [{ exchange: EXCHANGE_HOST, pricing: { model: "PRICING_MODEL_FREE", rate: "5" } }],
+			...verbMembers(peer.host),
+			offers: [{ exchange: peer.host, pricing: { model: "PRICING_MODEL_FREE", rate: "5" } }],
 		};
-		const f = await callError(client(answer, { strict: true }).discover(QUERY));
+		const f = await callError(setup(peer, client, answer, { strict: true }).discover(query(peer, agent.requester)));
 		expect(f.message).toContain("pricing.free.zero_rate");
 		expect(f.message).toContain("/offers/0/pricing");
 	});
 
-	it("reads a null member of a message as absent, and leaves an ext open", async () => {
+	test("reads a null member of a message as absent, and leaves an ext open", async ({ peer, client, agent }) => {
 		const answer = {
-			...VERB_ANSWER,
+			...verbMembers(peer.host),
 			rate_limit: null,
 			ext: { anything: { goes: null } },
 		};
-		await expect(client(answer, { strict: true }).discover(QUERY)).resolves.toBeDefined();
+		await expect(
+			setup(peer, client, answer, { strict: true }).discover(query(peer, agent.requester)),
+		).resolves.toBeDefined();
 	});
 
-	it("refuses an error envelope carrying an unknown member, keeping the code", async () => {
+	test("refuses an error envelope carrying an unknown member, keeping the code", async ({ peer, client }) => {
 		const envelope = { code: "permission_denied", message: "no", unknown_member: 1 };
 
 		// The default client reads the peer's refusal and ignores the member.
-		const lenient = await discoverFails(envelope, 403);
+		const lenient = await discoverFails({ peer, client }, envelope, 403);
 		expect(lenient.kind).toBe("refused");
 
-		const f = await discoverFails(envelope, 403, { strict: true });
+		const f = await discoverFails({ peer, client }, envelope, 403, { strict: true });
 		expect(f.kind).toBe("malformed");
 		expect(f.code).toBe("permission_denied");
 		expect(f.status).toBe(403);
@@ -200,7 +200,7 @@ const ENVELOPE_CASES: Array<[string, number, string, boolean]> = [
 
 describe("strict decoding of an error envelope", () => {
 	for (const [name, status, body, refused] of ENVELOPE_CASES) {
-		it(name, () => {
+		test(name, () => {
 			const lenient = thrownCallError(() => decodeResponse("discover", { status, body }));
 			expect(lenient.kind).not.toBe("malformed");
 

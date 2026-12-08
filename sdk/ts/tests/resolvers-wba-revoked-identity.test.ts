@@ -6,50 +6,42 @@
 // read a revoked key as unrevoked. A subdomain is a different party and never borrows
 // the list. Port of the Go TestRevokedMatchesTheDirectoryIdentity.
 //
-// The directory is served for exchange.example by routing that origin to a loopback
-// listener; it lists no key, so it carries no response signature to bind to a host.
-import { afterEach, describe, expect, it } from "vitest";
-import { createWBAKeyResolver, type FetchLike } from "../resolvers/index.ts";
-import { type Origin, revocationJson, startOrigin, wbaFileJson } from "./harness/origin.ts";
-import { fixedClock } from "./harness/requests.ts";
+// The directory lists no key, so it carries no response signature to bind to a host. It is
+// served on the peer network, so its identity carries the peer's port: the default-port
+// spellings (an origin or bare host with no port, and :443 written out) name another party
+// than a peer on a port of its own, and are pinned as such by the shared host vectors
+// instead.
+import { describe } from "vitest";
+import { createWBAKeyResolver } from "../resolvers/index.ts";
+import { REVOCATION_PATH, revocations } from "./harness/origin.ts";
+import { expect, test } from "./harness/test.ts";
 
 const AS_OF = "2026-05-01T12:00:00Z";
 
 describe("WBAKeyResolver.revoked matches the directory identity", () => {
-	let origin: Origin | undefined;
-	afterEach(async () => {
-		await origin?.close();
-		origin = undefined;
-	});
+	test("reaches one directory's list by any spelling of its identity, and only that list", async ({
+		origin,
+		clock,
+	}) => {
+		origin.directory({ keys: [], revocation_url: origin.urlFor(REVOCATION_PATH) });
+		origin.revocations(revocations(AS_OF, ["tp"]));
 
-	it("reaches one directory's list by any spelling of its identity, and only that list", async () => {
-		origin = await startOrigin();
-		const loopback = origin.url;
-		const revocationPath = new URL(origin.revocationURL()).pathname;
-		origin.setWBA(wbaFileJson([], `https://exchange.example${revocationPath}`));
-		origin.setRevocation(revocationJson(AS_OF, ["tp"]));
-		const route: FetchLike = (url, init) =>
-			fetch(
-				url.replace(/^https:\/\/exchange\.example/, loopback),
-				init?.redirect === "manual" ? { redirect: "manual" } : {},
-			);
-
-		const r = createWBAKeyResolver({ fetch: route, now: fixedClock(Date.parse(AS_OF)) });
+		const r = createWBAKeyResolver({ ca: origin.trust, now: clock(AS_OF).now });
 		// A keyless directory resolves nothing, yet its list loads.
-		expect(await r.resolve("unknown", "https://exchange.example")).toBeUndefined();
+		expect(await r.resolve("unknown", origin.url)).toBeUndefined();
 
+		const { host, name } = origin;
+		const port = host.slice(name.length);
 		const cases: [string, string, boolean][] = [
-			["tp", "https://exchange.example", true],
-			["tp", "exchange.example", true],
-			["tp", "https://Exchange.EXAMPLE", true],
-			["tp", "https://exchange.example:443", true],
-			["tp", "exchange.example:443", true],
-			["tp", "https://sub.exchange.example", false],
-			["tp", "https://example", false],
-			["tp", "https://exchange.example:8443", false],
-			["other", "https://exchange.example", false],
+			["tp", origin.url, true],
+			["tp", host, true],
+			["tp", `https://${name.toUpperCase()}${port}`, true],
+			["tp", `https://sub.${host}`, false],
+			["tp", `https://fora.test${port}`, false],
+			["tp", `https://${name}:${Number(port.slice(1)) + 1}`, false],
+			["other", origin.url, false],
 			["tp", "", false],
-			["", "https://exchange.example", false],
+			["", origin.url, false],
 		];
 		for (const [keyId, directory, want] of cases) {
 			expect(r.revoked(keyId, directory), `${keyId} @ ${directory}`).toBe(want);

@@ -18,6 +18,7 @@ same conformance/uniquegen manifest, which reads Go protovalidate.
 
 import json
 import sys
+from pathlib import Path
 
 HEADER = """# Code generated from the FORA proto (via conformance/uniquegen). DO NOT EDIT.
 # Regenerate: scripts/gen-sdk-types.sh   Enforcement seam: wire/base.py
@@ -31,15 +32,14 @@ duplicate item exactly where Go protovalidate does; the Zod client gets the same
 
 
 def main(manifest_path: str, out_path: str) -> None:
-    manifest = json.load(open(manifest_path))
+    manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
     lines = [HEADER, "UNIQUE_ITEM_FIELDS: dict[str, tuple[str, ...]] = {"]
     for msg in sorted(manifest):
         fields = ", ".join(f'"{f}"' for f in sorted(manifest[msg]))
         trailing = "," if len(manifest[msg]) == 1 else ""
         lines.append(f'    "{msg}": ({fields}{trailing}),')
     lines.append("}")
-    with open(out_path, "w") as fh:
-        fh.write("\n".join(lines) + "\n")
+    Path(out_path).write_text("\n".join(lines) + "\n")
     print(f"wrote {len(manifest)} unique-item message(s) -> {out_path}")
 
 

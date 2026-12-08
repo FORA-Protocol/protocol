@@ -145,7 +145,7 @@ const (
 // It takes no case trick and no unusual client — two field lines is ordinary
 // HTTP. Joining removes the shadow: any second line makes the value non-empty.
 func entitlementValue(h http.Header) string {
-	return strings.TrimSpace(strings.Join(h.Values(entitlementHeader), ", "))
+	return joinedHeader(h, entitlementHeader)
 }
 
 // ContentDigest returns the RFC 9530 Content-Digest header value for body:
@@ -290,34 +290,56 @@ func componentValue(req *http.Request, c CoveredComponent) (string, error) {
 	case "@method":
 		return strings.ToUpper(req.Method), nil
 	case "@path":
-		if req.URL == nil {
-			return "", fmt.Errorf("helpers: request URL unset for @path")
-		}
-		p := req.URL.Path
-		if p == "" {
-			p = "/"
-		}
-		return p, nil
+		return pathComponent(req)
 	case "@authority":
-		auth := req.Host
-		if auth == "" && req.URL != nil {
-			auth = req.URL.Host
-		}
-		return strings.ToLower(auth), nil
+		return authorityComponent(req), nil
 	case "@target-uri":
 		if req.URL == nil {
 			return "", fmt.Errorf("helpers: request URL unset for @target-uri")
 		}
 		return reconstructTargetURI(req), nil
 	default:
-		// Values (not Get) so an explicitly-set empty header (bound
-		// intentionally) is distinguished from an absent one.
-		values := req.Header.Values(http.CanonicalHeaderKey(c.Name))
-		if len(values) == 0 {
-			return "", fmt.Errorf("helpers: header %q missing from request", c.Name)
-		}
-		return strings.TrimSpace(strings.Join(values, ", ")), nil
+		return headerComponent(req, c)
 	}
+}
+
+// pathComponent is the @path value: the URL path, or "/" when it is empty.
+func pathComponent(req *http.Request) (string, error) {
+	if req.URL == nil {
+		return "", fmt.Errorf("helpers: request URL unset for @path")
+	}
+	if req.URL.Path == "" {
+		return "/", nil
+	}
+	return req.URL.Path, nil
+}
+
+// authorityComponent is the @authority value: the Host, else the URL's host, lowercased.
+func authorityComponent(req *http.Request) string {
+	auth := req.Host
+	if auth == "" && req.URL != nil {
+		auth = req.URL.Host
+	}
+	return strings.ToLower(auth)
+}
+
+// headerComponent is the value of a literal request header component. Values (not Get)
+// distinguishes an explicitly-set empty header (bound intentionally) from an absent one.
+func headerComponent(req *http.Request, c CoveredComponent) (string, error) {
+	if _, err := componentLines(req, c); err != nil {
+		return "", err
+	}
+	return joinedHeader(req.Header, c.Name), nil
+}
+
+// componentLines is the field lines of the header a covered component names, refusing
+// a request that carries none.
+func componentLines(req *http.Request, c CoveredComponent) ([]string, error) {
+	values := req.Header.Values(c.Name)
+	if len(values) == 0 {
+		return nil, fmt.Errorf("helpers: header %q missing from request", c.Name)
+	}
+	return values, nil
 }
 
 // memberValue resolves a header component carrying a "key" parameter to the
@@ -332,9 +354,9 @@ func memberValue(req *http.Request, c CoveredComponent) (string, error) {
 		return "", fmt.Errorf("%w: unsupported component parameters on %q", ErrMalformedSignatureInput, c.Name)
 	}
 	key := c.Params[0].Val
-	values := req.Header.Values(http.CanonicalHeaderKey(c.Name))
-	if len(values) == 0 {
-		return "", fmt.Errorf("helpers: header %q missing from request", c.Name)
+	values, err := componentLines(req, c)
+	if err != nil {
+		return "", err
 	}
 	dict, err := httpsfv.UnmarshalDictionary(values)
 	if err != nil {

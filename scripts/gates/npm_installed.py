@@ -36,7 +36,7 @@ def problems(pkg_dir: Path) -> list[str]:
         return ["node_modules is not installed"]
     want = {k: v for k, v in json.loads(lock.read_text())["packages"].items() if k}
     have = json.loads(installed.read_text())["packages"]
-    out = []
+    out: list[str] = []
     for name, entry in sorted(have.items()):
         pinned = want.get(name)
         if pinned is None:

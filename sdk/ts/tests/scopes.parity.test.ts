@@ -8,16 +8,20 @@
 //   - subset:    {sub:string[], super:string[], expected:boolean}
 //
 // These faces now exist; the suite is green and guards cross-language parity.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/scopes-vectors.json";
 import { normalizeScopes, scopesSubset } from "../src/scopes.ts";
+import { ACCEPTED } from "./harness/corpus.ts";
+import { expect, test } from "./harness/test.ts";
 
 type NormalizeVector = {
+	outcome: string;
 	name: string;
 	input: string[];
 	normalized: string[] | null;
 };
 type SubsetVector = {
+	outcome: string;
 	name: string;
 	sub: string[] | null;
 	super: string[] | null;
@@ -31,13 +35,14 @@ type ScopesVectorsFile = {
 const vectors = vectorsFile as ScopesVectorsFile;
 
 describe("sdk/ts normalizeScopes matches the sdk/go oracle vectors", () => {
-	it("normalize vector set is non-empty", () => {
+	test("normalize vector set is non-empty", () => {
 		expect(vectors.normalize.length).toBeGreaterThan(0);
 	});
 
 	for (const v of vectors.normalize) {
-		it(`normalizeScopes(${v.name}) === ${JSON.stringify(v.normalized)}`, () => {
+		test(`normalizeScopes(${v.name}) === ${JSON.stringify(v.normalized)}`, () => {
 			const got = normalizeScopes(v.input);
+			expect(v.outcome).toBe(ACCEPTED);
 			// Go emits `null` for empty/all-empty; the TS face returns []. The
 			// comparator treats null == [] so the empty-input vector matches.
 			const want = v.normalized ?? [];
@@ -47,14 +52,15 @@ describe("sdk/ts normalizeScopes matches the sdk/go oracle vectors", () => {
 });
 
 describe("sdk/ts scopesSubset matches the sdk/go oracle vectors", () => {
-	it("subset vector set is non-empty", () => {
+	test("subset vector set is non-empty", () => {
 		expect(vectors.subset.length).toBeGreaterThan(0);
 	});
 
 	for (const v of vectors.subset) {
-		it(`scopesSubset(${v.name}) === ${v.expected}`, () => {
+		test(`scopesSubset(${v.name}) === ${v.expected}`, () => {
 			const got = scopesSubset(v.sub ?? [], v.super ?? []);
 			expect(got).toBe(v.expected);
+			expect(v.outcome).toBe(ACCEPTED);
 		});
 	}
 });

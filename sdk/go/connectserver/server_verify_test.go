@@ -8,7 +8,7 @@ package connectserver_test
 //
 // TESTING DOCTRINE: these tests drive behavior through the OUTERMOST public
 // surface — a real Connect handler wrapped by the SDK server face, served over
-// real HTTP (httptest), hit by a real Connect client. Assertions come back
+// real HTTP (a peer of the harness), hit by a real Connect client. Assertions come back
 // through that same surface (the connect.Code and the response headers). The
 // transport is never mocked; the only injected app dependencies are the L1
 // KeyResolver and an in-memory ReplayStore double.
@@ -17,9 +17,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
-	"net/http"
-	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
@@ -28,10 +25,10 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
-	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -39,121 +36,6 @@ import (
 // ---------------------------------------------------------------------------
 // Test doubles / factories.
 // ---------------------------------------------------------------------------
-
-// echoExchange is the origin service behind the SDK server face. recordHit lets a
-// test prove the handler never runs on a rejected request (the side effect that
-// MUST be absent on the negative path).
-type echoExchange struct {
-	forav1connect.UnimplementedExchangeServiceHandler
-	mu   sync.Mutex
-	hits int
-	// verified records the verified signature each business call ran under, as
-	// the handler read it from its context.
-	verified []helpers.VerifiedRequest
-}
-
-func (e *echoExchange) DiscoverResources(
-	ctx context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
-) (*connectrpc.Response[forav1.ResourceResponse], error) {
-	// Like a real platform handler: no verified signature in context → typed
-	// Unauthenticated BEFORE any side effect (hits counts business effects only).
-	if helpers.FromContext(ctx) == nil {
-		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
-	}
-	e.mu.Lock()
-	e.hits++
-	e.verified = append(e.verified, *helpers.FromContext(ctx))
-	e.mu.Unlock()
-	return connectrpc.NewResponse(&forav1.ResourceResponse{}), nil
-}
-
-// verifiedCalls is the verified signature of each business call so far, in order.
-func (e *echoExchange) verifiedCalls() []helpers.VerifiedRequest {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return append([]helpers.VerifiedRequest(nil), e.verified...)
-}
-
-func (e *echoExchange) hitCount() int {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.hits
-}
-
-// countingReplayStore is an in-memory ReplayStore double whose first SeenOrAdd per
-// nonce returns false (new) and every subsequent one returns true (replay). It is
-// an injected app dependency, not a mock of the SDK; the SDK decides WHEN to call
-// it in fail-closed verification.
-type countingReplayStore struct {
-	mu   sync.Mutex
-	seen map[string]struct{}
-}
-
-func newCountingReplayStore() *countingReplayStore {
-	return &countingReplayStore{seen: map[string]struct{}{}}
-}
-
-func (c *countingReplayStore) Seen(_ context.Context, nonce string) (bool, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	_, ok := c.seen[nonce]
-	return ok, nil
-}
-
-func (c *countingReplayStore) SeenOrAdd(_ context.Context, nonce string, _ time.Duration) (bool, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if _, ok := c.seen[nonce]; ok {
-		return true, nil
-	}
-	c.seen[nonce] = struct{}{}
-	return false, nil
-}
-
-var _ core.ReplayStore = (*countingReplayStore)(nil)
-
-// alwaysReplayStore reports EVERY nonce as already seen — it forces the replay
-// rejection path on the first request, so the test does not depend on the client
-// minting a stable nonce across two calls.
-type alwaysReplayStore struct{}
-
-func (alwaysReplayStore) Seen(context.Context, string) (bool, error) {
-	return true, nil
-}
-
-func (alwaysReplayStore) SeenOrAdd(context.Context, string, time.Duration) (bool, error) {
-	return true, nil
-}
-
-var _ core.ReplayStore = alwaysReplayStore{}
-
-// serverFixture wires a signing keypair, its resolver, and the echo origin behind
-// the SDK server face.
-type serverFixture struct {
-	signer   helpers.Signer
-	keyID    string
-	resolver *helpers.StaticKeyResolver
-	origin   *echoExchange
-}
-
-func newServerFixture(t *testing.T) serverFixture {
-	t.Helper()
-	signer, keyID, _, pub := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
-	return serverFixture{
-		signer:   signer,
-		keyID:    keyID,
-		resolver: helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub}),
-		origin:   &echoExchange{},
-	}
-}
-
-// clientOptions are the options of a client that signs with f's key as the test
-// agent, followed by extra.
-func (f serverFixture) clientOptions(extra ...foraconnect.ClientOption) []foraconnect.ClientOption {
-	return append([]foraconnect.ClientOption{
-		foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-	}, extra...)
-}
 
 // offerExchange is an origin that returns a single genuinely-signed offer from
 // Discover and a fixed response from Execute — used by the two-call replay test so
@@ -166,38 +48,13 @@ type offerExchange struct {
 func (o *offerExchange) DiscoverResources(
 	_ context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
-	return connectrpc.NewResponse(&forav1.ResourceResponse{Offers: []*forav1.Offer{o.offer}}), nil
+	return stack.Discovery(o.offer), nil
 }
 
 func (o *offerExchange) ExecuteTransaction(
 	_ context.Context, _ *connectrpc.Request[forav1.TransactionRequest],
 ) (*connectrpc.Response[forav1.TransactionResponse], error) {
 	return connectrpc.NewResponse(&forav1.TransactionResponse{Ver: helpers.ProtocolVersion}), nil
-}
-
-// serve stands up the SDK-wrapped handler over httptest with the given replay
-// store injected.
-func (f serverFixture) serve(t *testing.T, replay core.ReplayStore) *httptest.Server {
-	t.Helper()
-	return serveHandler(t, f.origin, f.resolver, replay)
-}
-
-// serveHandler wraps an arbitrary origin with the SDK server face.
-func serveHandler(
-	t *testing.T, origin forav1connect.ExchangeServiceHandler,
-	resolver *helpers.StaticKeyResolver, replay core.ReplayStore,
-) *httptest.Server {
-	t.Helper()
-	path, h := foraserver.NewExchangeServiceHandler(
-		origin,
-		foraserver.WithKeyResolver(resolver),
-		foraserver.WithReplayStore(replay),
-	)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
 }
 
 // ---------------------------------------------------------------------------
@@ -212,9 +69,9 @@ func serveHandler(
 func TestServerVerify_RejectsReplayViaInjectedStore(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
-	srv := f.serve(t, alwaysReplayStore{}) // every nonce is a replay
+	srv := f.serve(t, harness.ReplayAll{}) // every nonce is a replay
 
-	_, err := foraconnect.NewClient(srv.URL, f.clientOptions()...).Discover(context.Background(), &forav1.ResourceQuery{})
+	_, err := f.client(srv).Discover(context.Background(), stack.ValidQuery())
 	if err == nil {
 		t.Fatal("a replayed request must be rejected by the verify face")
 	}
@@ -237,18 +94,19 @@ func TestServerVerify_ReExecuteWithSameKeyAndWindowPassesGate(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
 	off := signedOffer(t)
-	replay := newCountingReplayStore()
+	replay := harness.NewReplayStore()
 	srv := serveHandler(t, &offerExchange{offer: off.offer}, f.resolver, replay)
-	now := time.Now()
+	// The server checks freshness against the wall clock, so the signing window reads it.
+	now := harness.Wall()
 
-	client := foraconnect.NewClient(srv.URL, f.clientOptions(
+	client := f.client(srv,
 		foraconnect.WithSignWindow(core.ClockWindow(func() time.Time { return now }, 5*time.Minute)),
-		foraconnect.WithOfferKey(off.exchangePub),
+		foraconnect.WithOfferKey(vectorio.ExchangeHost, off.exchangePub),
 		// A purchase carries a detached acceptance covering the requester, so a
 		// client that has not been told who it is cannot buy.
-		foraconnect.WithRequester(vectorio.Requester()),
-	)...)
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
+		foraconnect.WithRequester(harness.Requester()),
+	)
+	res, err := client.Discover(context.Background(), stack.ValidQuery())
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
@@ -274,31 +132,26 @@ func TestServerVerify_ReExecuteWithSameKeyAndWindowPassesGate(t *testing.T) {
 // order — request-id is OUTERMOST of the server face, so an auth-rejection
 // response still carries the stamped X-Request-ID (reject-path log correlation
 // must not regress). A replayed (rejected) request must come back with a
-// non-empty X-Request-ID response header. The header is read directly off a real
-// HTTP response through a recording RoundTripper wrapped around the SDK's signing
-// transport, so the request is properly signed yet rejected on replay.
+// non-empty X-Request-ID response header. The header is read off the refusal the
+// client returns, which holds the header fields of the peer's error answer; the
+// request is properly signed yet rejected on replay.
 func TestServerVerify_RequestIDStampedOnRejectPath(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
-	srv := f.serve(t, alwaysReplayStore{})
+	srv := f.serve(t, harness.ReplayAll{})
 
-	spy := &recorder.Transport{
-		Next: core.NewSigningTransport(
-			f.signer,
-			http.DefaultTransport,
-			core.WithSignatureAgent(vectorio.AgentDirectory),
-		),
-	}
-	client := forav1connect.NewExchangeServiceClient(&http.Client{Transport: spy}, srv.URL)
-
-	_, err := client.DiscoverResources(context.Background(), connectrpc.NewRequest(&forav1.ResourceQuery{}))
+	_, err := f.client(srv).Discover(context.Background(), stack.ValidQuery())
 	if err == nil {
 		t.Fatal("replay must be rejected")
 	}
 	if got := connectrpc.CodeOf(err); got != connectrpc.CodeUnauthenticated {
 		t.Fatalf("replay: want CodeUnauthenticated, got %v", got)
 	}
-	if last := spy.Last(); last == nil || last.ResponseHeader.Get("X-Request-ID") == "" {
+	var refusal *foraconnect.CallError
+	if !errors.As(err, &refusal) {
+		t.Fatalf("the refusal is no *CallError: %v", err)
+	}
+	if refusal.Header.Get("X-Request-ID") == "" {
 		t.Fatal("reject path must carry a stamped X-Request-ID (request-id is OUTERMOST)")
 	}
 }
@@ -314,14 +167,13 @@ type serverOffer struct {
 
 func signedOffer(t *testing.T) serverOffer {
 	t.Helper()
-	exPub, exPriv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("exchange keygen: %v", err)
-	}
+	exPriv, exPub := harness.Key(t, "server-verify-exchange").Pair()
 	o := &forav1.Offer{
 		OfferId:   "offer-1",
-		ExpiresAt: timestamppb.New(time.Now().Add(time.Hour)),
-		Pricing:   &forav1.Pricing{Rate: "0.05", Currency: "USD"},
+		Exchange:  vectorio.ExchangeHost,
+		ExpiresAt: timestamppb.New(harness.Wall().Add(time.Hour)),
+		Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FLAT, Rate: "0.05", Currency: "USD"},
+		Terms:     []*forav1.LicenseTerm{{Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED}},
 	}
 	sig, err := helpers.SignOffer(exPriv, o)
 	if err != nil {

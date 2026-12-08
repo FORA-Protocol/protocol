@@ -211,8 +211,7 @@ func AsConnectError(code connectrpc.Code, detail *forav1.ErrorDetail) *connectrp
 		msg = detail.GetMessage()
 	}
 	cerr := connectrpc.NewError(code, errors.New(msg))
-	if d, err := connectrpc.NewErrorDetail(detail); err == nil {
-		cerr.AddDetail(d)
-	}
+	// AttachDetail returns cerr whether or not the detail could be attached.
+	_ = AttachDetail(cerr, detail)
 	return cerr
 }

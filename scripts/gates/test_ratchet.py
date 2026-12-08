@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import unittest
 
-from formats import row
 from ratchet_harness import RepoTestCase, entry
+from scan_formats import row
 
 A = row("pkg/a.go", "errcheck", "Error return value is not checked")
 B = row("pkg/b.go", "unused", "func helper is unused")

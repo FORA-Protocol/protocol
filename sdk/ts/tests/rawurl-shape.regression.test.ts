@@ -28,16 +28,16 @@
 // throws (canonicalUrl's string ops on a non-string), and the captured PoP
 // signature base for the object case diverges from the string case.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { signInbound } from "../core/sign.ts";
 import { signRequest } from "../core/sign-request.ts";
-import { ed25519Verify, verifyRequestServer } from "../core/verify-request.ts";
+import { verifyRequestServer } from "../core/verify-request.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
-import { AGENT, agentSigner } from "./harness/client.ts";
-import { ed25519Identity, importVerifyKey } from "./harness/keys.ts";
-import { fixedClock, headersFor, signedUrlDepsUnder, verifySignedUrlUnder } from "./harness/requests.ts";
+import { headersFor, memoryReplayStore, signedUrlDepsUnder, verifySignedUrlUnder } from "./harness/requests.ts";
+import { expect, test } from "./harness/test.ts";
+import { viewAs } from "./harness/view.ts";
 
 // A "tricky" URL whose WHATWG-normalized form differs from its verbatim bytes:
 // mixed-case host, explicit default :443, and a %20 in the path. If the SDK ever
@@ -45,7 +45,7 @@ import { fixedClock, headersFor, signedUrlDepsUnder, verifySignedUrlUnder } from
 // signature over it breaks.
 const TRICKY_PREFIX = "https://Example.COM:443/a%20b/c";
 const NOW_SEC = 1_800_000_000;
-const nowMs = fixedClock(NOW_SEC * 1000);
+const NOW_MS = NOW_SEC * 1000;
 
 /**
  * A Fastly-like URL-like object: NOT a primitive string, but stringifies to the
@@ -63,9 +63,9 @@ class FastlyLikeUrl {
 }
 
 describe("signed-URL verify accepts a Fastly-like URL-like object (verbatim bytes preserved)", () => {
-	it("URL-object input reaches the SAME verdict as the string input", async () => {
-		const { privKey: priv, pub: pubRaw } = await agentSigner();
-		const pub = await importVerifyKey(pubRaw);
+	test("URL-object input reaches the SAME verdict as the string input", async ({ agent }) => {
+		const priv = agent.signer.privKey;
+		const pub = agent.keys.pub;
 		const signed = await signEd25519SignedUrl(TRICKY_PREFIX, { kid: "k1", agentId: "", expUnix: NOW_SEC + 300 }, priv);
 		const stringResult = await verifySignedUrlUnder(signed, "k1", pub, NOW_SEC * 1000);
 		expect(stringResult.valid).toBe(true);
@@ -73,37 +73,25 @@ describe("signed-URL verify accepts a Fastly-like URL-like object (verbatim byte
 		// The URL-OBJECT shape MUST reach the identical verdict. On a revert of the
 		// boundary coercion, canonicalUrl's string ops throw on this non-string input.
 		const deps = signedUrlDepsUnder("k1", pub, NOW_SEC * 1000);
-		const objectResult = await verifyEd25519SignedUrl(new FastlyLikeUrl(signed) as unknown as string, deps);
+		const objectResult = await verifyEd25519SignedUrl(viewAs<string>(new FastlyLikeUrl(signed)), deps);
 		expect(objectResult).toEqual(stringResult);
 		expect(objectResult.valid).toBe(true);
 	});
 });
 
 describe("delivery-proof verify accepts a Fastly-like URL-like object (verbatim @target-uri)", () => {
-	it("URL-object input produces a byte-identical signature base and verdict", async () => {
-		const { keyPair: kp, thumbprint: agentId } = await ed25519Identity();
+	test("URL-object input produces a byte-identical signature base and verdict", async ({ agent, keys, clock }) => {
+		const { keyPair: kp, thumbprint: agentId } = await keys("rawurl");
 		const url = `${TRICKY_PREFIX}?agent_id=${agentId}&exp=${NOW_SEC + 300}`;
-		const headers = (await signInbound(kp, url, { signatureAgent: AGENT.directory, now: nowMs, ttlSec: 300 })).headers;
-
-		// A capturing primitive records the exact signature-base bytes the verifier
-		// reconstructs, so we can assert byte-identity between the string and object
-		// shapes rather than merely comparing the boolean verdict.
-		const captured: Uint8Array[] = [];
-		const capturingVerify = async (
-			pub: Uint8Array<ArrayBuffer>,
-			s: Uint8Array<ArrayBuffer>,
-			msg: Uint8Array<ArrayBuffer>,
-		): Promise<boolean> => {
-			captured.push(msg);
-			return ed25519Verify(pub, s, msg);
-		};
+		const headers = (
+			await signInbound(kp, url, { signatureAgent: agent.directoryUrl, now: clock(NOW_MS).now, ttlSec: 300 })
+		).headers;
 
 		const base_input = {
 			method: "GET",
 			headers,
 			agentId,
-			now: nowMs,
-			verifyEd25519: capturingVerify,
+			now: clock(NOW_MS).now,
 		};
 
 		const stringResult = await verifyAgentBinding({ ...base_input, url });
@@ -111,14 +99,14 @@ describe("delivery-proof verify accepts a Fastly-like URL-like object (verbatim 
 
 		const objectResult = await verifyAgentBinding({
 			...base_input,
-			url: new FastlyLikeUrl(url) as unknown as string,
+			url: viewAs<string>(new FastlyLikeUrl(url)),
 		});
 		expect(objectResult.ok).toBe(true);
 
-		// Both faces reconstructed the SAME @target-uri bytes. On a revert of the pop
-		// boundary coercion, the object shape's template-literal @target-uri diverges.
-		expect(captured).toHaveLength(2);
-		expect(Array.from(captured[1]!)).toEqual(Array.from(captured[0]!));
+		// Both shapes reconstructed the SAME @target-uri bytes: the proof is a signature over the
+		// string shape's base, so the object shape verifies only if its base is byte-identical. On a
+		// revert of the pop boundary coercion, the object shape's template-literal @target-uri diverges.
+		expect(objectResult).toEqual(stringResult);
 	});
 });
 
@@ -132,20 +120,24 @@ describe("delivery-proof verify accepts a Fastly-like URL-like object (verbatim 
 // ---------------------------------------------------------------------------
 
 describe("signed-URL SIGN accepts a Fastly-like URL-like object (verbatim bytes preserved)", () => {
-	it("URL-object source produces the SAME signed URL as the string source", async () => {
-		const { privKey: priv } = await agentSigner();
+	test("URL-object source produces the SAME signed URL as the string source", async ({ agent }) => {
+		const priv = agent.signer.privKey;
 		const params = { kid: "k1", agentId: "", expUnix: NOW_SEC + 300 };
 		const fromString = await signEd25519SignedUrl(TRICKY_PREFIX, params, priv);
 		// On a revert of the signurl boundary coercion, canonicalUrl's indexOf/slice
 		// throw on this non-string source.
-		const fromObject = await signEd25519SignedUrl(new FastlyLikeUrl(TRICKY_PREFIX) as unknown as string, params, priv);
+		const fromObject = await signEd25519SignedUrl(viewAs<string>(new FastlyLikeUrl(TRICKY_PREFIX)), params, priv);
 		expect(fromObject).toBe(fromString);
 	});
 });
 
 describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => {
-	it("URL-object url reaches the SAME verdict as the string url (round-trip through signRequest)", async () => {
-		const { privKey: priv, pub: pubRaw, keyid } = await agentSigner();
+	test("URL-object url reaches the SAME verdict as the string url (round-trip through signRequest)", async ({
+		agent,
+		clock,
+	}) => {
+		const { privKey: priv, keyid } = agent.signer;
+		const pubRaw = agent.keys.pub;
 		const body = new Uint8Array(0) as Uint8Array<ArrayBuffer>;
 		const url = `${TRICKY_PREFIX}/resource`;
 
@@ -154,7 +146,7 @@ describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => 
 			url,
 			body,
 			authorization: "",
-			signatureAgent: AGENT.directory,
+			signatureAgent: agent.directoryUrl,
 			keyid,
 			created: NOW_SEC,
 			expires: NOW_SEC + 300,
@@ -168,15 +160,17 @@ describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => 
 			body,
 			headers,
 			resolve,
-			now: fixedClock(NOW_SEC),
+			now: clock(NOW_MS).unix,
 		};
 
-		const stringVerdict = await verifyRequestServer({ ...base, url });
+		// A store of its own per verification: the two spellings of the URL are one request.
+		const stringVerdict = await verifyRequestServer({ ...base, url, replayStore: memoryReplayStore() });
 		expect(stringVerdict.valid).toBe(true);
 
 		const objectVerdict = await verifyRequestServer({
 			...base,
-			url: new FastlyLikeUrl(url) as unknown as string,
+			url: viewAs<string>(new FastlyLikeUrl(url)),
+			replayStore: memoryReplayStore(),
 		});
 		expect(objectVerdict).toEqual(stringVerdict);
 		expect(objectVerdict.valid).toBe(true);
@@ -184,13 +178,17 @@ describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => 
 });
 
 describe("inbound delivery-proof SIGN accepts a Fastly-like URL-like object", () => {
-	it("URL-object url produces a request that verifies identically to the string url", async () => {
-		const { keyPair: kp, thumbprint: agentId } = await ed25519Identity();
+	test("URL-object url produces a request that verifies identically to the string url", async ({
+		agent,
+		keys,
+		clock,
+	}) => {
+		const { keyPair: kp, thumbprint: agentId } = await keys("rawurl");
 		const url = `${TRICKY_PREFIX}?agent_id=${agentId}`;
 
-		const opts = { signatureAgent: AGENT.directory, now: nowMs, ttlSec: 300 };
+		const opts = { signatureAgent: agent.directoryUrl, now: clock(NOW_MS).now, ttlSec: 300 };
 		const fromString = await signInbound(kp, url, opts);
-		const fromObject = await signInbound(kp, new FastlyLikeUrl(url) as unknown as string, opts);
+		const fromObject = await signInbound(kp, viewAs<string>(new FastlyLikeUrl(url)), opts);
 
 		// Both signed requests must verify against the SAME verbatim @target-uri.
 		const verifyInput = (headers: Headers) => ({
@@ -198,7 +196,7 @@ describe("inbound delivery-proof SIGN accepts a Fastly-like URL-like object", ()
 			url,
 			headers,
 			agentId,
-			now: nowMs,
+			now: clock(NOW_MS).now,
 		});
 		expect((await verifyAgentBinding(verifyInput(fromString.headers))).ok).toBe(true);
 		expect((await verifyAgentBinding(verifyInput(fromObject.headers))).ok).toBe(true);

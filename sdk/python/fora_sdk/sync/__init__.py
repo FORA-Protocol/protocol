@@ -13,31 +13,40 @@ the send, and nothing else. That is what keeps the two faces from becoming two d
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 import httpx
 
-from fora_sdk.client import _admin, _catalog, _defaults, _fetch_inputs, _verbs
-from fora_sdk.client._call import Answer, as_call_error
+from fora_sdk._trust import plain_client
+from fora_sdk.client import (
+    _admin,
+    _catalog,
+    _defaults,
+    _fetch_inputs,
+    _planning,
+    _registration,
+    _verbs,
+)
+from fora_sdk.client._call import Answer
+from fora_sdk.client._planning import ClientConfig
 from fora_sdk.client._read import (
-    IDENTITY_ENCODING,
     bounded_chunks,
+    delivery_stream_args,
+    refuse_if_closed,
+    refuse_redirect,
     refuse_unrequested_encoding,
     require_dialable_scheme,
-    rpc_headers,
+    rpc_failure,
+    rpc_stream_args,
 )
-from fora_sdk.client._verbs import ClientConfig
 from fora_sdk.client.content import (
     MAX_ERROR_BODY_BYTES,
     Content,
     edge_refusal,
     read_content,
-    redact_url,
     transport_failure,
 )
-from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.resolvers import _ssrf, guarded_client
-from fora_sdk.resolvers._trust import plain_client
 
 if TYPE_CHECKING:
     import ssl
@@ -59,8 +68,7 @@ if TYPE_CHECKING:
         UsageReportResponse,
     )
 
-    from fora_sdk.client._call import RawBody
-    from fora_sdk.client._verbs import RequestMessage
+    from fora_sdk.client._planning import RequestMessage
     from fora_sdk.core import DiscoveryResult, VerifiedOffer
 
 __all__ = ["AdminClient", "BrokerClient", "CatalogClient", "Client", "ClientConfig"]
@@ -71,9 +79,10 @@ class _Face:
 
     The same split as the async face, for the same reason: the configured home Exchange
     and the Broker over a plain transport, the offer-derived legs over an address-guarded
-    one, and ``verify`` applied to every client it builds. A client passed as ``http`` is
-    used as given and is the caller's responsibility (AGENTS.md, "SDK code"). See
-    :class:`fora_sdk.client._Face`.
+    one, and ``verify`` applied to every client it builds. A client passed as ``http``
+    carries every leg and is the caller's responsibility (AGENTS.md, "SDK code"): a leg that
+    signs, or the delivery fetch, still refuses a URL that is not https and follows no
+    redirect over it. See :class:`fora_sdk.client._Face`.
     """
 
     def __init__(
@@ -108,54 +117,33 @@ class _Face:
         if self._guarded is not self._http:
             self._guarded.close()
 
-    def __enter__(self) -> _Face:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_exc: object) -> None:
         self.close()
 
     def _refuse_if_closed(self, op: str) -> None:
-        """A call on a client that has been closed is the caller's own mistake, and it is
-        still a call that did not happen — so it is reported the way every other one is.
-        httpx raises a bare RuntimeError here, which is not a failure this package says it
-        raises."""
-        if self._http.is_closed or self._guarded.is_closed:
-            raise CallError(CallErrorKind.NOT_SENT, op, cause="the client has been closed")
+        refuse_if_closed(op, self._http, self._guarded)
 
-    def _send(self, plan: _verbs.Plan) -> Answer:
+    def _send(self, plan: _planning.Plan) -> Answer:
         """Send one RPC and read its answer under the cap. The async twin's own docstring
         carries the reasoning; only the iteration differs."""
         self._refuse_if_closed(plan.op)
-        # The scheme, before the transport — which an injected client replaces. Only the
-        # guarded legs: the configured home Exchange is the operator's own address.
-        if plan.guarded:
-            require_dialable_scheme(plan.op, plan.url)
+        # The scheme, before the transport, which an injected client replaces: every leg
+        # signs, and a signature never goes out over plaintext. The address of the home
+        # Exchange stays the operator's own; only the scheme is held to https.
+        require_dialable_scheme(plan.op, plan.url)
         http = self._guarded if plan.guarded else self._http
         try:
-            with http.stream(
-                "POST",
-                plan.url,
-                content=plan.body,
-                headers=rpc_headers(plan),
-                timeout=plan.timeout,
-                follow_redirects=False,
-            ) as response:
+            with http.stream("POST", plan.url, **rpc_stream_args(plan)) as response:
                 refuse_unrequested_encoding(plan.op, response)
                 read = bounded_chunks(plan.op, plan.max_bytes, response)
                 for chunk in response.iter_bytes():
                     read.add(chunk)
                 return Answer(response.status_code, read.text(), response.headers)
-        except httpx.HTTPError as exc:
-            raise as_call_error(plan.op, exc) from exc
-        except _ssrf.SsrfError as exc:
-            # The guard's refusal is an OSError, not an httpx error, so it would otherwise
-            # escape untyped and break the contract this package states.
-            #
-            # UNREACHABLE, not NOT_SENT, because that is what the oracle answers: in Go the
-            # same refusal comes out of the RoundTripper, so the client reads it as a dial
-            # that did not happen — measured, not assumed. Nothing was sent either way, and
-            # a caller who retries gets the identical refusal.
-            raise CallError(CallErrorKind.UNREACHABLE, plan.op, cause=str(exc)) from exc
+        except (httpx.HTTPError, _ssrf.SsrfError) as exc:
+            raise rpc_failure(plan.op, exc) from exc
 
 
 class Client(_Face):
@@ -168,7 +156,7 @@ class Client(_Face):
 
     def execute(
         self,
-        offer: VerifiedOffer | Sequence[VerifiedOffer] | RawBody,
+        offer: VerifiedOffer | Sequence[VerifiedOffer],
         *,
         idempotency_key: str | None = None,
     ) -> TransactionResponse:
@@ -191,14 +179,14 @@ class Client(_Face):
         return _verbs.finish_dispute(plan, answer)
 
     def register(self, request: RequestMessage) -> RegisterResponse:
-        plan = _verbs.plan_register(self._config, request)
+        plan = _registration.plan_register(self._config, request)
         answer = self._send(plan)
-        return _verbs.finish_register(plan, answer)
+        return _registration.finish_register(plan, answer)
 
     def get_account_status(self, request: RequestMessage) -> GetAccountStatusResponse:
-        plan = _verbs.plan_get_account_status(self._config, request)
+        plan = _registration.plan_get_account_status(self._config, request)
         answer = self._send(plan)
-        return _verbs.finish_get_account_status(plan, answer)
+        return _registration.finish_get_account_status(plan, answer)
 
     def fetch(self, signed_url: str) -> Content:
         url = signed_url
@@ -211,26 +199,10 @@ class Client(_Face):
             # Redirects are REFUSED, and the body is STREAMED under the cap, for the
             # reasons the async face records.
             with self._guarded.stream(
-                "GET",
-                url,
-                headers={**headers, **IDENTITY_ENCODING},
-                timeout=timeout,
-                follow_redirects=False,
+                "GET", url, **delivery_stream_args(headers, timeout)
             ) as response:
                 refuse_unrequested_encoding(op, response)
-                # A 3xx reached this client only because the dial refused to follow it,
-                # so it is a server that did not answer rather than one that declined —
-                # the class every failure taxonomy here already documents for a redirect.
-                # Checked BEFORE the refusal reader, which would otherwise promote a token
-                # out of the redirect body.
-                if response.is_redirect:
-                    raise CallError(
-                        CallErrorKind.UNREACHABLE,
-                        op,
-                        status=response.status_code,
-                        cause="peer answered with a redirect, which this client does not follow",
-                        headers=response.headers,
-                    )
+                refuse_redirect(response, op)
                 if not response.is_success:
                     refusal = b""
                     for chunk in response.iter_bytes():
@@ -242,12 +214,9 @@ class Client(_Face):
                 for chunk in response.iter_bytes():
                     read.add(chunk)
                 return read_content(url, response, read.body())
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, _ssrf.SsrfError) as exc:
+            # The guard's refusal is UNREACHABLE for the reason ``rpc_failure`` records.
             raise transport_failure(exc) from exc
-        except _ssrf.SsrfError as exc:
-            # UNREACHABLE for the reason _send records: it is what Go answers, because the
-            # refusal reaches it through the transport.
-            raise CallError(CallErrorKind.UNREACHABLE, op, cause=redact_url(exc)) from exc
 
 
 class BrokerClient(_Face):
@@ -259,7 +228,7 @@ class BrokerClient(_Face):
         return _verbs.finish_resolve(self._config, plan, answer)
 
     def execute(
-        self, offers: Sequence[VerifiedOffer] | RawBody, *, idempotency_key: str | None = None
+        self, offers: Sequence[VerifiedOffer], *, idempotency_key: str | None = None
     ) -> BrokerTransactionResponse:
         plan = _verbs.plan_broker_execute(self._config, offers, idempotency_key)
         answer = self._send(plan)

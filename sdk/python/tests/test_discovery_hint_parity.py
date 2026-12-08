@@ -10,12 +10,13 @@ the hinted Exchange against the domains the publisher manifest lists. Pinned to
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from harness.client import EXCHANGE_HOST
-from harness.corpus import GO_TESTDATA, load_json
+from harness.answers import Answer
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json
+from harness.exchange import EXCHANGE_HOST
 
 from fora_sdk import (
     ContentRulesHeader,
@@ -24,6 +25,10 @@ from fora_sdk import (
     parse_discovery_hint,
     reconcile_discovery_hint,
 )
+
+if TYPE_CHECKING:
+    from harness.clients import ClientFactory
+    from harness.peers import Peer
 
 _DOC = load_json(GO_TESTDATA / "discovery-hint-vectors.json")
 _PARSE = _DOC["parse"]
@@ -70,6 +75,7 @@ def test_every_state_and_agreement_is_exercised() -> None:
 
 @pytest.mark.parametrize("vector", _PARSE, ids=[v["name"] for v in _PARSE])
 def test_parse_matches_go_oracle(vector: dict[str, Any]) -> None:
+    assert vector["outcome"] == ACCEPTED
     pairs = [(name, value) for name, value in vector["headers"]]
     got = parse_discovery_hint(vector["status"], _wire_headers(vector["headers"]))
     assert _expected(got) == vector["expected"]
@@ -79,19 +85,24 @@ def test_parse_matches_go_oracle(vector: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("vector", _RECONCILE, ids=[v["name"] for v in _RECONCILE])
 def test_reconcile_matches_go_oracle(vector: dict[str, Any]) -> None:
+    assert vector["outcome"] == ACCEPTED
     hint = parse_discovery_hint(vector["status"], _wire_headers(vector["headers"]))
     assert reconcile_discovery_hint(hint, vector["listed"]) == vector["expected_agreement"]
 
 
-def test_hint_from_a_real_403() -> None:
+def test_hint_from_a_real_403(peer: Peer, own_client: ClientFactory) -> None:
     """The parser reads the headers of an httpx.Response, the type a fetch returns."""
-    resp = httpx.Response(
-        403,
-        headers=[
-            ("X-Content-Rules", "https://publisher.example/.well-known/fora.json"),
-            ("X-FORA-Exchange", EXCHANGE_HOST),
-        ],
+    peer.answer(
+        Answer.bytes(
+            status=403,
+            headers=[
+                ("X-Content-Rules", "https://publisher.example/.well-known/fora.json"),
+                ("X-FORA-Exchange", EXCHANGE_HOST),
+            ],
+        )
     )
+    resp = own_client(peer).get(peer.url_for("/doc"))
+    assert resp.status_code == 403
     hint = parse_discovery_hint(resp.status_code, resp.headers)
     assert hint == DiscoveryHint(
         "https://publisher.example/.well-known/fora.json", "valid", EXCHANGE_HOST, "valid"

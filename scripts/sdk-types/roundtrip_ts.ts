@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import * as schemas from "./schemas.ts";
 
 const corpusPath = process.argv[3];
+if (corpusPath === undefined) throw new Error("usage: roundtrip_ts.ts <schemas.ts path> <corpus cases.json path>");
 const cases = JSON.parse(readFileSync(corpusPath, "utf8")) as Array<{
 	id: string;
 	message: string;

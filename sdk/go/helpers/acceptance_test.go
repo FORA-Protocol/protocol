@@ -7,19 +7,19 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"google.golang.org/protobuf/proto"
 )
 
 func acceptanceFixture() (*forav1.Offer, *forav1.Requester, string) {
 	offer := &forav1.Offer{OfferId: "of_1", Signature: "ex-offer-sig-hex", SignatureAlgorithm: "EdDSA"}
-	return offer, vectorio.Requester(), "idem-1"
+	return offer, harness.Requester(), "idem-1"
 }
 
 // signedAcceptance signs acceptanceFixture's acceptance with a fresh key.
 func signedAcceptance(t *testing.T) (ed25519.PublicKey, string) {
 	t.Helper()
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/signedAcceptance/1").Pair()
 	offer, requester, idem := acceptanceFixture()
 	sig, err := helpers.SignOfferAcceptance(priv, offer, requester, idem)
 	if err != nil {
@@ -77,9 +77,11 @@ func TestVerifyOfferAcceptance_economicsRebound(t *testing.T) {
 	// swap the price under a valid acceptance, and the agent is never bound to a
 	// price it didn't accept. (The tamper-table above proves this abstractly via
 	// offer_sig; this proves the full real-signature chain.)
-	exPub, exPriv, _ := ed25519.GenerateKey(nil) // Exchange offer-signing key
-	agentPub, agentPriv, _ := ed25519.GenerateKey(nil)
-	requester := vectorio.Requester()
+	exPriv, exPub := harness.Key(t, "helpers/TestVerifyOfferAcceptance_economicsRebound/1").
+		Pair()
+		// Exchange offer-signing key
+	agentPriv, agentPub := harness.Key(t, "helpers/TestVerifyOfferAcceptance_economicsRebound/2").Pair()
+	requester := harness.Requester()
 	const idem = "idem-econ"
 	_ = exPub
 
@@ -119,8 +121,8 @@ func TestVerifyOfferAcceptance_economicsRebound(t *testing.T) {
 }
 
 func TestVerifyOfferAcceptance_wrongKeyRejected(t *testing.T) {
-	_, priv, _ := ed25519.GenerateKey(nil)
-	otherPub, _, _ := ed25519.GenerateKey(nil)
+	priv, _ := harness.Key(t, "helpers/TestVerifyOfferAcceptance_wrongKeyRejected/1").Pair()
+	_, otherPub := harness.Key(t, "helpers/TestVerifyOfferAcceptance_wrongKeyRejected/2").Pair()
 	offer, requester, idem := acceptanceFixture()
 	sig, _ := helpers.SignOfferAcceptance(priv, offer, requester, idem)
 	if err := helpers.VerifyOfferAcceptance(
@@ -138,7 +140,7 @@ func TestVerifyOfferAcceptance_wrongKeyRejected(t *testing.T) {
 }
 
 func TestSignOfferAcceptance_emptyOfferSignatureRejected(t *testing.T) {
-	_, priv, _ := ed25519.GenerateKey(nil)
+	priv, _ := harness.Key(t, "helpers/TestSignOfferAcceptance_emptyOfferSignatureRejected/1").Pair()
 	_, requester, idem := acceptanceFixture()
 	unsigned := &forav1.Offer{OfferId: "of_1"} // no Signature
 	if _, err := helpers.SignOfferAcceptance(priv, unsigned, requester, idem); err == nil {
@@ -151,7 +153,7 @@ func TestCanonicalAcceptanceBytes_matchesSignOfferAcceptance(t *testing.T) {
 	// SignOfferAcceptance signed: verifying that signature directly over them must
 	// hold. This is the property a caller relies on to persist verbatim,
 	// re-verifiable acceptance evidence.
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	priv, pub := harness.Key(t, "helpers/TestCanonicalAcceptanceBytes_matchesSignOfferAcceptance/1").Pair()
 	offer, requester, idem := acceptanceFixture()
 	if !verifiesOver(t, pub,
 		func() (string, error) { return helpers.SignOfferAcceptance(priv, offer, requester, idem) },

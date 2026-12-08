@@ -23,9 +23,9 @@ compared against the gate's committed baseline of inherited findings:
 
 A finding is identified by its path, its rule, its message and the text of the
 line it points at, never by its line number: an edit elsewhere in a file does not move its entry
-(except a clone's: formats.py), and two findings of one rule in one file are two entries. Editing
-the line a finding points at makes it a new finding. Identical findings in one
-file are counted, and their sizes are compared largest to largest. A finding
+(except a clone's: scan_formats.py), and two findings of one rule in one file are two
+entries. Editing the line a finding points at makes it a new finding. Identical findings
+in one file are counted, and their sizes are compared largest to largest. A finding
 whose line moves to another file unedited keeps its entry, if its format gives it a
 move key (carry.py; by default the rule, message and line text; a suppression has
 none): `record` carries the entry there and the --base-ref check accepts it, as long
@@ -33,7 +33,7 @@ as the findings with that key do not grow in number and none of their sizes wors
 
 A run whose tool failed fails the gate before any comparison: an exit code the
 tool's format does not list, output the format cannot read, or an exit code that
-says the tool found something with no finding in the output (formats.py).
+says the tool found something with no finding in the output (format_model.py).
 
 Usage:
   ratchet.py [check] --format FMT --baseline FILE [--base-ref REF --gate GATE] [TOOLS] -- CMD...
@@ -60,8 +60,8 @@ allows. Stage new files first, so git sees them.
 
 The gate script and the helper it runs pass, with --tool-file, each file, or part
 of one (toolfiles.py), that decides what the tool reports: its version pin, its
-config, its scanner. The reader of the gate's format, in formats.py,
-golangci_formats.py or api_formats.py, is one too.
+config, its scanner. The reader of the gate's format, in a reader module (golangci_formats.py,
+python_formats.py, ts_formats.py, scan_formats.py or api_formats.py), is one too.
 The --base-ref commands re-key the baseline when one of the tool files the
 scripts declared at the merge base changed since, and the change edits nothing
 else but baselines, nor a file named in part beyond the part: the findings of
@@ -75,10 +75,10 @@ the same change unlocks nothing.
 This script runs the tool and reads and writes the files; history.py reads the
 git history the --base-ref check compares with, baseline.py holds the baseline
 model and its comparisons, carry.py the rules that carry an entry to where its
-finding went, formats.py the finding model and each tool's reader,
-golangci_formats.py golangci-lint's readers, api_formats.py the API gates'
-readers, and toolfiles.py what a gate script declares. The script needs only the
-Python standard library.
+finding went, format_model.py the finding model, the reader modules (golangci_formats.py and
+the other <language>_formats.py) each tool's reader, formats.py their registry,
+api_formats.py the API gates' readers, and toolfiles.py what a gate script declares.
+The script needs only the Python standard library.
 """
 
 from __future__ import annotations
@@ -105,7 +105,7 @@ from baseline import (
 )
 from carry import Carried, Changes, Policy, carry, policy_of
 from exclusions import left_since, with_inherited
-from formats import Finding, Format, measure, relpath
+from format_model import Finding, Format, measure, relpath
 from history import changes_since, git_show, merge_base, paths_at
 from scope import REPO_ROOT, ToolError, lines, run
 from toolfiles import (
@@ -382,7 +382,7 @@ def parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
         if refusal:
             parser.error(f"--tool-file {tool} {refusal}")
     if args.base_ref_to_tool and args.base_ref is not None:
-        cmd = [*cmd, "--base-ref", args.base_ref]
+        cmd = [*cmd, "--base-ref", str(args.base_ref)]
     return args, cmd
 
 
@@ -457,7 +457,7 @@ def check(current: State, baseline: State, found: Earlier | None, policy: Policy
 
 def baseline_path(args: argparse.Namespace) -> Path:
     """Return --baseline, which a relative path names from the repository root."""
-    given: Path = args.baseline
+    given = Path(args.baseline)
     return given if given.is_absolute() else REPO_ROOT / given
 
 

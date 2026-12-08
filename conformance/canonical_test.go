@@ -41,46 +41,53 @@ func TestCanonicalRoundTrip(t *testing.T) {
 		{"CANONICAL_TS", "Zod"},
 	} {
 		t.Run(lang.label, func(t *testing.T) {
-			path := os.Getenv(lang.env)
-			if path == "" {
-				t.Skipf("set %s to the %s round-trip emission (scripts/check-canonical.sh)", lang.env, lang.label)
-			}
-			b, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatalf("read %s: %v", path, err)
-			}
-			var emitted []emittedCase
-			if err := json.Unmarshal(b, &emitted); err != nil {
-				t.Fatalf("parse %s: %v", path, err)
-			}
-			if len(emitted) == 0 {
-				t.Fatalf("%s emission is empty", lang.label)
-			}
-			for _, e := range emitted {
-				t.Run(e.ID, func(t *testing.T) {
-					orig, ok := corpus[e.ID]
-					if !ok {
-						t.Fatalf("emission references unknown corpus id %q", e.ID)
-					}
-					mOrig, err := UnmarshalContractMessage(e.Message, orig)
-					if err != nil {
-						t.Fatalf("original: %v", err)
-					}
-					mClient, err := UnmarshalContractMessage(e.Message, e.JSON)
-					if err != nil {
-						t.Errorf(
-							"%s emission is not ingestible by Go protojson: %v\n  emitted=%s",
-							e.Message,
-							err,
-							e.JSON,
-						)
-						return
-					}
-					if !proto.Equal(mOrig, mClient) {
-						t.Errorf("round-trip changed the message.\n  original=%s\n  emitted =%s", orig, e.JSON)
-					}
-				})
+			for _, e := range readEmission(t, lang.env, lang.label) {
+				t.Run(e.ID, func(t *testing.T) { checkRoundTrip(t, corpus, e) })
 			}
 		})
+	}
+}
+
+// readEmission reads the cases a language's round-trip emitter wrote to the file named by env;
+// the test is skipped when no run provided one.
+func readEmission(t *testing.T, env, label string) []emittedCase {
+	t.Helper()
+	path := os.Getenv(env)
+	if path == "" {
+		t.Skipf("set %s to the %s round-trip emission (scripts/check-canonical.sh)", env, label)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	var emitted []emittedCase
+	if err := json.Unmarshal(b, &emitted); err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+	if len(emitted) == 0 {
+		t.Fatalf("%s emission is empty", label)
+	}
+	return emitted
+}
+
+// checkRoundTrip asserts the emitted case decodes, through Go protojson, to the message of the
+// corpus case it came from.
+func checkRoundTrip(t *testing.T, corpus map[string]json.RawMessage, e emittedCase) {
+	t.Helper()
+	orig, ok := corpus[e.ID]
+	if !ok {
+		t.Fatalf("emission references unknown corpus id %q", e.ID)
+	}
+	mOrig, err := UnmarshalContractMessage(e.Message, orig)
+	if err != nil {
+		t.Fatalf("original: %v", err)
+	}
+	mClient, err := UnmarshalContractMessage(e.Message, e.JSON)
+	if err != nil {
+		t.Errorf("%s emission is not ingestible by Go protojson: %v\n  emitted=%s", e.Message, err, e.JSON)
+		return
+	}
+	if !proto.Equal(mOrig, mClient) {
+		t.Errorf("round-trip changed the message.\n  original=%s\n  emitted =%s", orig, e.JSON)
 	}
 }

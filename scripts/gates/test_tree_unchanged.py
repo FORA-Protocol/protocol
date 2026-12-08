@@ -3,7 +3,7 @@
 Each test copies the script into a throwaway git repository, on a PATH that holds
 only the system tools the script and the planted commands use, and runs a command
 through it. The last test plants a Go test that rewrites its own corpus, the shape
-the script exists to refuse in scripts/ci-local.sh.
+the script exists to refuse in the Makefile's test runs.
 
 Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 """

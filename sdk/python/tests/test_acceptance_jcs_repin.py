@@ -32,12 +32,17 @@ prove Go/TS/Python agree on the SAME JCS canonicalization for both signed payloa
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 from harness.acceptance import assert_recorded_signature_verifies, offer_input
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json, row_refusal
 
 # RED: the JCS acceptance canonicalizer + sign/verify live in the new core (do NOT
 # reuse the L1 protobuf-binary canonical_acceptance_payload — that is the OLD form).
+if TYPE_CHECKING:
+    from harness.refusals import RefusedMatcher
+
 from fora_sdk.core import (
     jcs_acceptance_payload,
     sign_offer_acceptance_jcs,
@@ -66,6 +71,7 @@ def test_acceptance_canonical_bytes_are_jcs(vector: dict[str, object]) -> None:
     # The JCS canonical bytes are UTF-8 JSON (RFC 8785), NOT proto3 field tags. The
     # regenerated vectors carry `canonical_jcs` (the exact JCS string); the Python
     # core reproduces it byte-for-byte.
+    assert vector["outcome"] == ACCEPTED
     payload = jcs_acceptance_payload(**offer_input(vector))
     assert payload.decode("utf-8") == str(vector["canonical_jcs"])
 
@@ -109,16 +115,18 @@ def _refused_fields(vector: dict[str, object]) -> dict[str, str]:
 
 
 @pytest.mark.parametrize("vector", _REFUSED, ids=[v["name"] for v in _REFUSED])
-def test_acceptance_naming_an_empty_requester_is_refused(vector: dict[str, object]) -> None:
+def test_acceptance_naming_an_empty_requester_is_refused(
+    vector: dict[str, object], refused: RefusedMatcher
+) -> None:
     fields = _refused_fields(vector)
     # The recorded signature is genuine over the recorded bytes, so the refusals below
     # are about the empty requester, not about a bad signature.
     assert_recorded_signature_verifies(vector)
-    with pytest.raises(ValueError, match="empty requester"):
+    with refused(row_refusal(vector), error=ValueError):
         jcs_acceptance_payload(**fields)
-    with pytest.raises(ValueError, match="empty requester"):
+    with refused(row_refusal(vector), error=ValueError):
         sign_offer_acceptance_jcs(seed=bytes.fromhex(str(vector["seed_hex"])), **fields)
-    with pytest.raises(ValueError, match="empty requester"):
+    with refused(row_refusal(vector), error=ValueError):
         verify_offer_acceptance_jcs(
             pubkey_b64=str(vector["pubkey_b64"]),
             signature_hex=str(vector["signature_hex"]),

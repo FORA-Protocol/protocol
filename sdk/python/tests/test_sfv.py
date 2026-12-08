@@ -10,6 +10,7 @@ wire, so signer and verifier agree however the wire spaced it).
 from __future__ import annotations
 
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -112,9 +113,9 @@ def test_serialization_normalizes_what_the_wire_spaced_differently() -> None:
     "value",
     ["bad\nstring", "é", 10**15, sfv.Token("1abc")],
 )
-def test_a_value_that_is_not_a_structured_field_is_not_serialized(value: object) -> None:
+def test_a_value_that_is_not_a_structured_field_is_not_serialized(value: Any) -> None:
     with pytest.raises(sfv.StructuredFieldError):
-        sfv.serialize_bare_item(value)  # type: ignore[arg-type]
+        sfv.serialize_bare_item(value)
 
 
 def test_an_invalid_key_is_not_serialized() -> None:

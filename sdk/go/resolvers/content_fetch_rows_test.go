@@ -46,15 +46,14 @@ type contentFetchVector struct {
 	Body string `json:"body"`
 	// The Content-Type it served, empty when it served none.
 	ContentType string `json:"content_type"`
-	// Whether the fetch succeeded.
-	OK bool `json:"ok"`
-	// The failure class, in the shared vocabulary. Empty when OK.
-	Failure string `json:"failure"`
+	// "accepted" when the fetch succeeded, else "refused:" and the most specific
+	// machine-readable answer: the edge's token when there is one, otherwise the failure class.
+	// This is what a caller actually branches on (FetchError.ReasonOf).
+	Outcome string `json:"outcome"`
+	// The failure class, in the shared vocabulary. Empty when the fetch succeeded.
+	FailureClass string `json:"failure_class"`
 	// The edge's own refusal token, when the SDK was willing to repeat it.
-	Reason string `json:"reason"`
-	// The most specific machine-readable answer: the token when there is one,
-	// otherwise the failure class. This is what a caller actually branches on.
-	ReasonOf string `json:"reason_of"`
+	EdgeReason string `json:"edge_reason"`
 	// The media type a successful fetch reports. Empty when the fetch failed.
 	MIMEType string `json:"mime_type"`
 }
@@ -73,10 +72,10 @@ type urlRefusalVector struct {
 	// The URL handed to the fetch. Synthetic: a real delivery URL's query is a live
 	// credential and this file is committed.
 	URL string `json:"url"`
+	// "refused:" and what a caller branches on (FetchError.ReasonOf).
+	Outcome string `json:"outcome"`
 	// The failure class, in the shared vocabulary.
-	Failure string `json:"failure"`
-	// What a caller branches on.
-	ReasonOf string `json:"reason_of"`
+	FailureClass string `json:"failure_class"`
 }
 
 // stubProofSigner mints a fixed binding. What the proof CONTAINS is pinned by

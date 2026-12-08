@@ -10,8 +10,6 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/base64"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"google.golang.org/protobuf/encoding/protowire"
@@ -20,6 +18,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 // denialValue is a valid binary ErrorDetail, base64 as connect-go writes it.
@@ -40,22 +39,18 @@ func denialValue(t *testing.T, extra func([]byte) []byte) string {
 // client's typed failure.
 func discoverAgainst(t *testing.T, status int, body []byte, gzipped bool) *foraconnect.CallError {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", helpers.ContentTypeJSON)
-		out := body
-		if gzipped {
-			var buf bytes.Buffer
-			zw := gzip.NewWriter(&buf)
-			_, _ = zw.Write(body)
-			_ = zw.Close()
-			out = buf.Bytes()
-			w.Header().Set("Content-Encoding", "gzip")
-		}
-		w.WriteHeader(status)
-		_, _ = w.Write(out)
-	}))
-	t.Cleanup(srv.Close)
-	return callErrorFrom(t, discoverError(context.Background(), srv.URL, foraconnect.WithStrictDecoding()))
+	srv := harness.NewPeer(t)
+	answer := harness.Bytes(body).WithStatus(status).WithHeader("Content-Type", helpers.ContentTypeJSON)
+	if gzipped {
+		var buf bytes.Buffer
+		zw := gzip.NewWriter(&buf)
+		_, _ = zw.Write(body)
+		_ = zw.Close()
+		answer = harness.Bytes(buf.Bytes()).WithStatus(status).
+			WithHeader("Content-Type", helpers.ContentTypeJSON).WithHeader("Content-Encoding", "gzip")
+	}
+	srv.Answer(answer)
+	return callErrorFrom(t, discoverError(context.Background(), srv, foraconnect.WithStrictDecoding()))
 }
 
 func TestStrictDecoding_ErrorEnvelopeRules(t *testing.T) {
@@ -74,7 +69,8 @@ func TestStrictDecoding_ErrorEnvelopeRules(t *testing.T) {
 		{
 			name:   "valid envelope",
 			status: 403,
-			body:   `{"code":"permission_denied","message":"no","details":[{"type":"fora.v1.ErrorDetail","value":"` + valid + `"}]}`,
+			body: `{"code":"permission_denied","message":"no",` +
+				`"details":[{"type":"fora.v1.ErrorDetail","value":"` + valid + `"}]}`,
 		},
 		{
 			name: "null members read as absent", status: 500,

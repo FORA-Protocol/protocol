@@ -32,9 +32,6 @@ export interface CoveredComponent {
     params: readonly ComponentParam[];
 }
 
-// @public (undocumented)
-export function ed25519Verify(pub: Uint8Array<ArrayBuffer>, sig: Uint8Array<ArrayBuffer>, message: Uint8Array<ArrayBuffer>): Promise<boolean>;
-
 // @public
 export const ENTITLEMENT_COVERED = "x-entitlement-token";
 
@@ -92,13 +89,23 @@ export interface ReplayStore {
     // (undocumented)
     seenNonce(nonce: string): Promise<boolean>;
     // (undocumented)
-    seenOrAdd(nonce: string): Promise<boolean>;
+    seenOrAdd(nonce: string, ttlSeconds: number): Promise<boolean>;
 }
 
 // @public
 export interface RequestKeyResolver {
     // (undocumented)
     resolve(keyid: string, directory: string): Uint8Array<ArrayBuffer> | undefined | Promise<Uint8Array<ArrayBuffer> | undefined>;
+}
+
+// @public
+export interface SignatureChecks {
+    // (undocumented)
+    maxSignatureAge?: number | undefined;
+    // (undocumented)
+    nowSec: number;
+    // (undocumented)
+    resolve: RequestKeyResolver;
 }
 
 // @public
@@ -124,7 +131,7 @@ export interface VerifiedSignature {
 }
 
 // @public
-export function verifyParsedSignature(req: VerifiableRequest, sig: ParsedSignature, sigCount: number, resolve: RequestKeyResolver, nowSec: number, maxSignatureAge?: number): Promise<Checked<VerifiedSignature>>;
+export function verifyParsedSignature(req: VerifiableRequest, sig: ParsedSignature, sigCount: number, input: SignatureChecks): Promise<Checked<VerifiedSignature>>;
 
 // @public
 export type VerifyRequestHeaders = {
@@ -145,11 +152,11 @@ export interface VerifyRequestServerInput {
     body: Uint8Array<ArrayBuffer>;
     // (undocumented)
     headers: VerifyRequestHeaders;
-    maxSignatureAge?: number;
+    maxSignatureAge?: number | undefined;
     // (undocumented)
     method: string;
     now: () => number;
-    replayStore?: ReplayStore;
+    replayStore: ReplayStore;
     // (undocumented)
     resolve: RequestKeyResolver;
     // (undocumented)

@@ -24,7 +24,10 @@ import (
 // in a form the canonical proto-JSON does not use, or a broken field-level or
 // cross-field rule. Peer of Python StrictViolationError and TypeScript
 // StrictViolation.
-var ErrStrictViolation = errors.New("helpers: message refused by the strict contract")
+var ErrStrictViolation error = &RefusalError{
+	Reason: "strict_violation",
+	Err:    errors.New("helpers: message refused by the strict contract"),
+}
 
 // CheckStrict refuses payload, the proto-JSON of the message name (for example
 // "fora.v1.WellKnownManifest"), unless the strict contract accepts it. It is the
@@ -59,7 +62,7 @@ func CheckStrict(name string, payload []byte) error {
 	}
 	msg := mt.New().Interface()
 	if err := protojson.Unmarshal(payload, msg); err != nil {
-		return fmt.Errorf("%w: %s: %v", ErrStrictViolation, name, err)
+		return fmt.Errorf("%w: %s: %s", ErrStrictViolation, name, err.Error())
 	}
 	if where := spellingViolation(mt.Descriptor(), value, ""); where != "" {
 		return fmt.Errorf("%w: %s: %s", ErrStrictViolation, name, where)
@@ -96,26 +99,33 @@ func unknownFieldPath(m protoreflect.Message, path string) string {
 	}
 	found := ""
 	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		here := path + "." + string(fd.Name())
-		switch {
-		case fd.IsMap():
-			if fd.MapValue().Kind() == protoreflect.MessageKind {
-				v.Map().Range(func(k protoreflect.MapKey, mv protoreflect.Value) bool {
-					found = unknownFieldPath(mv.Message(), fmt.Sprintf("%s[%v]", here, k.Interface()))
-					return found == ""
-				})
-			}
-		case fd.IsList():
-			if fd.Kind() == protoreflect.MessageKind {
-				for i := 0; i < v.List().Len() && found == ""; i++ {
-					found = unknownFieldPath(v.List().Get(i).Message(), fmt.Sprintf("%s[%d]", here, i))
-				}
-			}
-		case fd.Kind() == protoreflect.MessageKind:
-			found = unknownFieldPath(v.Message(), here)
-		}
+		found = unknownInField(fd, v, path+"."+string(fd.Name()))
 		return found == ""
 	})
+	return found
+}
+
+// unknownInField is unknownFieldPath for one populated field, at path here: the first
+// path under it that holds unknown fields, or "".
+func unknownInField(fd protoreflect.FieldDescriptor, v protoreflect.Value, here string) string {
+	found := ""
+	switch {
+	case fd.IsMap():
+		if fd.MapValue().Kind() == protoreflect.MessageKind {
+			v.Map().Range(func(k protoreflect.MapKey, mv protoreflect.Value) bool {
+				found = unknownFieldPath(mv.Message(), fmt.Sprintf("%s[%v]", here, k.Interface()))
+				return found == ""
+			})
+		}
+	case fd.IsList():
+		if fd.Kind() == protoreflect.MessageKind {
+			for i := 0; i < v.List().Len() && found == ""; i++ {
+				found = unknownFieldPath(v.List().Get(i).Message(), fmt.Sprintf("%s[%d]", here, i))
+			}
+		}
+	case fd.Kind() == protoreflect.MessageKind:
+		found = unknownFieldPath(v.Message(), here)
+	}
 	return found
 }
 

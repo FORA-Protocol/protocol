@@ -12,11 +12,11 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 func TestSignHelpers_RejectNonceOutsideBase64url(t *testing.T) {
-	signer, _, _ := mustSigner(t, vectorio.AgentKeyID)
+	signer, _, _ := mustSigner(t, harness.AgentKeyID)
 	sign := map[string]func(context.Context, *http.Request, []byte, helpers.Signer, helpers.SignOptions) error{
 		"SignRequest":     helpers.SignRequest,
 		"AppendSignature": helpers.AppendSignature,
@@ -24,7 +24,7 @@ func TestSignHelpers_RejectNonceOutsideBase64url(t *testing.T) {
 	for name, fn := range sign {
 		for _, nonce := range []string{`abc";expires=1`, `a\b`, "a b", "abc=", "a+b/c", "é"} {
 			t.Run(name+"/"+nonce, func(t *testing.T) {
-				req, _ := http.NewRequest(http.MethodPost, "https://broker.example/x", nil)
+				req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://broker.example/x", nil)
 				err := fn(
 					context.Background(),
 					req,
@@ -41,7 +41,7 @@ func TestSignHelpers_RejectNonceOutsideBase64url(t *testing.T) {
 			})
 		}
 		t.Run(name+"/valid", func(t *testing.T) {
-			req, _ := http.NewRequest(http.MethodPost, "https://broker.example/x", nil)
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://broker.example/x", nil)
 			if err := fn(
 				context.Background(),
 				req,

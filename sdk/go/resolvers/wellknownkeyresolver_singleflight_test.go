@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -24,20 +25,16 @@ import (
 // burst produces a single GET.
 func TestWellKnownKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 	t.Parallel()
-	pub, _, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate key: %v", err)
-	}
+	pub := harness.Key(t, "wellknown-singleflight").Public
 
-	origin := newJWKSOrigin(map[string]ed25519.PublicKey{"ex.v1": pub})
-	defer origin.Close()
+	origin := newJWKSOrigin(t, map[string]ed25519.PublicKey{"ex.v1": pub})
 	origin.gate = make(chan struct{})
 	origin.arrived = make(chan struct{}, 1)
 
 	r := resolvers.NewWellKnownKeyResolver(origin.URL, resolvers.WellKnownOptions{
-		HTTP: origin.Client(),
-		TTL:  time.Hour,
-		Now:  func() time.Time { return wbaAnchor },
+		RootCAs: origin.Trust,
+		TTL:     time.Hour,
+		Now:     func() time.Time { return wbaAnchor },
 	})
 
 	const burst = 12

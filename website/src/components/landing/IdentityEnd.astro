@@ -1,0 +1,33 @@
+---
+// The end of the two agent-identity resource pages (/resources/agent-identity/ and
+// /resources/web-bot-auth/): the About FORA callout with the sources and the links to the
+// other resources, then the closing call to action.
+import type { ComponentProps } from "astro/types";
+import { ABOUT_FORA, TAGLINE } from "../../data/content-marketplaces";
+import Band from "./Band.astro";
+import Callout from "./Callout.astro";
+import ClosingCta from "./ClosingCta.astro";
+import ResourceEnd from "./ResourceEnd.astro";
+
+type End = ComponentProps<typeof ResourceEnd>;
+interface Props {
+	/** The band's ground, as Band takes it; the page alternates them. */
+	tone?: ComponentProps<typeof Band>["tone"];
+	groups: End["groups"];
+	more: NonNullable<End["more"]>;
+}
+const { tone, groups, more } = Astro.props;
+---
+
+<Band tone={tone} id="about">
+	<Callout kind="about" points={ABOUT_FORA} columns />
+	<ResourceEnd groups={groups} more={more} />
+</Band>
+
+<ClosingCta
+	title={TAGLINE}
+	text="See what an agent would be offered for one of your pages through a FORA marketplace, which any company can run, or read how FORA agents sign."
+>
+	<a href="/publishers/" class="btn btn-primary">See your offers</a>
+	<a href="/protocol/authentication/" class="btn btn-ghost">How FORA agents sign</a>
+</ClosingCta>

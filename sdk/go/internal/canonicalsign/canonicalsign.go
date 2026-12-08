@@ -31,7 +31,7 @@
 //
 // The acceptance functions take the requester check as a parameter and run it at
 // the exact position the protocol's signer does, with every other check their own.
-// helpers passes the check fora.proto requires of a signer; helperstest, whose test
+// helpers passes the check fora.proto requires of a signer; internal/harness/stack, whose test
 // signers must produce what a verifier refuses, passes one that admits an empty
 // requester. One renderer and one copy of every other check serve both, so neither
 // can drift.
@@ -52,6 +52,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/keylen"
 )
 
 // JSONOptions is the single, pinned protojson marshal option set every
@@ -92,39 +93,54 @@ func messageHasUnknown(m protoreflect.Message) bool {
 	}
 	found := false
 	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		switch {
-		case fd.IsMap():
-			// Map KEYS are scalars; only a message-typed value can nest one. The
-			// synthetic ENTRY messages are not visited: protobuf-go discards unknown
-			// bytes planted on an entry at unmarshal, so they never reach here (nor
-			// the wire again). helpers/offer_test.go pins that, and fails loudly if a
-			// protobuf upgrade starts retaining them.
-			if fd.MapValue().Kind() == protoreflect.MessageKind ||
-				fd.MapValue().Kind() == protoreflect.GroupKind {
-				v.Map().Range(func(_ protoreflect.MapKey, mv protoreflect.Value) bool {
-					if messageHasUnknown(mv.Message()) {
-						found = true
-					}
-					return !found
-				})
-			}
-		case fd.IsList():
-			if fd.Kind() == protoreflect.MessageKind || fd.Kind() == protoreflect.GroupKind {
-				list := v.List()
-				for i := 0; i < list.Len() && !found; i++ {
-					if messageHasUnknown(list.Get(i).Message()) {
-						found = true
-					}
-				}
-			}
-		case fd.Kind() == protoreflect.MessageKind, fd.Kind() == protoreflect.GroupKind:
-			if messageHasUnknown(v.Message()) {
-				found = true
-			}
-		}
+		found = fieldHasUnknown(fd, v)
 		return !found // stop the range as soon as one is found
 	})
 	return found
+}
+
+// fieldHasUnknown reports whether a message reachable through the field fd, whose
+// value is v, carries unknown fields.
+func fieldHasUnknown(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+	switch {
+	case fd.IsMap():
+		return holdsMessage(fd.MapValue()) && mapHasUnknown(v.Map())
+	case !holdsMessage(fd):
+		return false
+	case fd.IsList():
+		return listHasUnknown(v.List())
+	default:
+		return messageHasUnknown(v.Message())
+	}
+}
+
+// holdsMessage reports whether a value of fd is a message.
+func holdsMessage(fd protoreflect.FieldDescriptor) bool {
+	return fd.Kind() == protoreflect.MessageKind || fd.Kind() == protoreflect.GroupKind
+}
+
+// mapHasUnknown checks the values of a message-valued map: map KEYS are scalars, so
+// only a value can nest a message. The synthetic ENTRY messages are not visited:
+// protobuf-go discards unknown bytes planted on an entry at unmarshal, so they never
+// reach here (nor the wire again). helpers/offer_test.go pins that, and fails loudly if
+// a protobuf upgrade starts retaining them.
+func mapHasUnknown(m protoreflect.Map) bool {
+	found := false
+	m.Range(func(_ protoreflect.MapKey, v protoreflect.Value) bool {
+		found = messageHasUnknown(v.Message())
+		return !found
+	})
+	return found
+}
+
+// listHasUnknown checks the elements of a repeated message field.
+func listHasUnknown(list protoreflect.List) bool {
+	for i := range list.Len() {
+		if messageHasUnknown(list.Get(i).Message()) {
+			return true
+		}
+	}
+	return false
 }
 
 // Render renders msg to canonical proto-JSON (pinned options) and applies RFC 8785
@@ -197,7 +213,7 @@ func SignOfferAcceptance(
 	idempotencyKey string,
 	check RequesterCheck,
 ) (string, error) {
-	if err := checkKey(priv); err != nil {
+	if err := keylen.Private(priv); err != nil {
 		return "", err
 	}
 	payload, err := AcceptanceBytes(offer, requester, idempotencyKey, check)
@@ -288,7 +304,7 @@ func SignRequestAcceptance(
 	check RequesterCheck,
 	algorithm string,
 ) (*forav1.AgentRequestAcceptance, error) {
-	if err := checkKey(priv); err != nil {
+	if err := keylen.Private(priv); err != nil {
 		return nil, err
 	}
 	payload, err := RequestAcceptancePayload(req, check)
@@ -304,11 +320,4 @@ func SignRequestAcceptance(
 		Signature:          hex.EncodeToString(ed25519.Sign(priv, canonical)),
 		SignatureAlgorithm: algorithm,
 	}, nil
-}
-
-func checkKey(priv ed25519.PrivateKey) error {
-	if len(priv) != ed25519.PrivateKeySize {
-		return fmt.Errorf("helpers: ed25519 private key must be %d bytes, got %d", ed25519.PrivateKeySize, len(priv))
-	}
-	return nil
 }

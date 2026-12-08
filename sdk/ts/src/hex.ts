@@ -1,4 +1,5 @@
-// Hex decoding of a peer's signature: an Offer.signature, or an acceptance signature.
+// Hex coding of a signature: decoding a peer's Offer.signature or acceptance signature, and
+// encoding the one this SDK signs.
 
 // Strict about what a hex digit is, and about the length. Number.parseInt accepts a sign,
 // leading whitespace and a trailing tail — "-1", "+f" and " a" all produce a number — so a
@@ -18,4 +19,12 @@ export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | undefined {
 		out[i] = Number.parseInt(pair, 16);
 	}
 	return out;
+}
+
+/** bytesToHex renders bytes as lowercase hexadecimal, two digits to a byte: the form of an
+ * Offer.signature, an acceptance signature and a uri_digest. */
+export function bytesToHex(bytes: Uint8Array): string {
+	let hex = "";
+	for (const b of bytes) hex += b.toString(16).padStart(2, "0");
+	return hex;
 }

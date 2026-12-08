@@ -29,6 +29,8 @@ export function refusalReason(err: unknown): string {
 	let cur: unknown = err;
 	while (cur instanceof Error && !seen.has(cur)) {
 		if (cur instanceof RefusalError) return cur.reason;
+		const fixed = (cur as { reasonToken?: unknown }).reasonToken;
+		if (typeof fixed === "string" && fixed !== "") return fixed;
 		seen.add(cur);
 		cur = cur.cause;
 	}

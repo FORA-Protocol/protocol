@@ -19,6 +19,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/httpbody"
 )
 
 // Strict decoding of an error answer.
@@ -100,13 +101,13 @@ func captureErrorBody(capture *envelopeCapture, resp *http.Response) {
 	if capture == nil || resp.StatusCode < http.StatusBadRequest || resp.Body == nil {
 		return
 	}
-	head, err := io.ReadAll(io.LimitReader(resp.Body, DefaultMaxRPCReadBytes+1))
+	head, over, err := httpbody.ReadMax(resp.Body, DefaultMaxRPCReadBytes)
 	var rest io.Reader = resp.Body
 	if err != nil {
 		rest = errReader{err: err}
 	}
 	resp.Body = replayBody{Reader: io.MultiReader(bytes.NewReader(head), rest), Closer: resp.Body}
-	if err != nil || len(head) > DefaultMaxRPCReadBytes {
+	if err != nil || over {
 		return
 	}
 	body, ok := decodedErrorBody(head, resp.Header.Get("Content-Encoding"))
@@ -126,8 +127,8 @@ func decodedErrorBody(body []byte, coding string) ([]byte, bool) {
 		if err != nil {
 			return nil, false
 		}
-		plain, err := io.ReadAll(io.LimitReader(zr, DefaultMaxRPCReadBytes+1))
-		if err != nil || len(plain) > DefaultMaxRPCReadBytes {
+		plain, over, err := httpbody.ReadMax(zr, DefaultMaxRPCReadBytes)
+		if err != nil || over {
 			return nil, false
 		}
 		return plain, true
@@ -183,6 +184,11 @@ func checkStrictEnvelope(body []byte) error {
 			return errors.New("error envelope message is not a string")
 		}
 	}
+	return checkEnvelopeDetails(envelope)
+}
+
+// checkEnvelopeDetails checks the details array of an envelope, when it has one.
+func checkEnvelopeDetails(envelope map[string]json.RawMessage) error {
 	raw, ok := present(envelope, "details")
 	if !ok {
 		return nil
@@ -229,15 +235,9 @@ func checkDetailEntry(i int, raw json.RawMessage) error {
 	if !isString || typ == "" {
 		return fmt.Errorf("details[%d] names no type", i)
 	}
-	var value []byte
-	valueRaw, hasValue := present(entry, "value")
-	if hasValue {
-		text, isString := jsonString(valueRaw)
-		decoded, err := decodeDetailValue(text)
-		if !isString || err != nil {
-			return fmt.Errorf("details[%d].value is not base64", i)
-		}
-		value = decoded
+	value, hasValue, err := detailValue(i, entry)
+	if err != nil {
+		return err
 	}
 	debug, hasDebug := present(entry, "debug")
 	if !hasValue && !hasDebug {
@@ -246,6 +246,26 @@ func checkDetailEntry(i int, raw json.RawMessage) error {
 	if typ != errorDetailType {
 		return nil
 	}
+	return checkErrorDetailPayload(i, value, hasValue, debug, hasDebug)
+}
+
+// detailValue reads the value member of a details entry, when it has one.
+func detailValue(i int, entry map[string]json.RawMessage) ([]byte, bool, error) {
+	raw, ok := present(entry, "value")
+	if !ok {
+		return nil, false, nil
+	}
+	text, isString := jsonString(raw)
+	value, err := decodeDetailValue(text)
+	if !isString || err != nil {
+		return nil, false, fmt.Errorf("details[%d].value is not base64", i)
+	}
+	return value, true, nil
+}
+
+// checkErrorDetailPayload checks the ErrorDetail a details entry carries, as its value, as
+// its debug projection, or as both.
+func checkErrorDetailPayload(i int, value []byte, hasValue bool, debug json.RawMessage, hasDebug bool) error {
 	if hasValue {
 		msg := &forav1.ErrorDetail{}
 		if err := proto.Unmarshal(value, msg); err != nil {

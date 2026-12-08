@@ -6,7 +6,8 @@ fetching faces port the Go oracle — a well-known JWKS key resolver, a host-key
 well-known endpoint resolver, and the WBA identity-directory resolver +
 revocation poller — and the readers that fetch and strictly check each document
 the protocol defines (:mod:`fora_sdk.resolvers.documents`), alongside the typed
-exceptions that preserve the oracle's errors.Is-DISTINCT fail-closed taxonomy. The static face stays in
+exceptions that preserve the oracle's errors.Is-DISTINCT fail-closed
+taxonomy. The static face stays in
 :mod:`fora_sdk.keyresolver` (:class:`~fora_sdk.keyresolver.StaticKeyResolver`).
 """
 
@@ -50,17 +51,14 @@ from fora_sdk.resolvers.errors import (
     RevocationUnevaluatedError,
     UnknownKeyError,
 )
-from fora_sdk.resolvers.offer_key_cache import (
-    CachedOfferKeyResolver,
-    DirectoryFetch,
-    create_wba_offer_directory_fetch,
-)
+from fora_sdk.resolvers.offer_key_cache import CachedOfferKeyResolver
 from fora_sdk.resolvers.registration_requirements import (
     RegistrationRequirements,
     WellKnownRequirementsReader,
 )
 from fora_sdk.resolvers.wba import (
     WBAKeyResolver,
+    WBAKeyResolverOptions,
     active_ed25519_key,
     active_ed25519_key_screened,
     active_ed25519_key_with_expiry,
@@ -74,7 +72,6 @@ __all__ = [
     "WBA_DIRECTORY_PATH",
     "CachedOfferKeyResolver",
     "DigestMismatchError",
-    "DirectoryFetch",
     "DirectoryResponseUnsignedError",
     "DirectoryUnavailableError",
     "Document",
@@ -96,6 +93,7 @@ __all__ = [
     "SsrfError",
     "UnknownKeyError",
     "WBAKeyResolver",
+    "WBAKeyResolverOptions",
     "WellKnownEndpointResolver",
     "WellKnownKeyResolver",
     "WellKnownRequirementsReader",
@@ -105,7 +103,6 @@ __all__ = [
     "active_ed25519_key_with_expiry_screened",
     "async_ssrf_guard",
     "blocked_address",
-    "create_wba_offer_directory_fetch",
     "guarded_async_client",
     "guarded_client",
     "read_license_document",

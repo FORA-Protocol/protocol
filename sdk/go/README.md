@@ -11,7 +11,6 @@ directly with no `replace` directive.
 | L2 · I/O | **`sdk/go/resolvers`** | the network-fetching tier: well-known JWKS / WBA directory / `fora.json` endpoint / offer-key resolvers, the uncached registration-requirements reader, + the SSRF-guarded HTTP client. Runs on a maintained `net/http` client behind the SSRF guard; composes L1, never the reverse |
 | L2 · transport | `sdk/go/core` (transport-neutral: Verifier, {verified,rejected}, `DiscoveryResult` per-URI groups, VerifiedOffer guard, signing RoundTripper, ReplayStore — zero Connect) · `sdk/go/connect` (Connect **client** binding: `NewClient` + `NewBrokerClient` + `NewCatalogClient` + `NewAdminClient`; the agent verbs **`Discover` · `Resolve` · `Execute` · `ExecuteBatch` · `ReportUsage` · `Dispute` · `Fetch`**, the Broker purchase **`BrokerClient.Execute`** (offers from several Exchanges in one call), the account-setup verbs **`Register` · `GetAccountStatus`** and the publisher verbs **`PushResources` · `RemoveResources` · `RefreshCatalog`**, the operator verbs **`SetTenantFeeRate` · `SetReportingPolicy` · `RequestDomainVerification` · `ConfirmDomainVerification`** + client options + the `CallError` taxonomy + `ErrorDetailFrom`) · `sdk/go/connectserver` (Connect **server** binding: `NewExchangeServiceHandler` + `NewBrokerServiceHandler` + `NewCatalogServiceHandler` + server options + `AsConnectError` + `AttachErrorDetail`/`AttachDetail` + the reject answer **`RejectCode` · `IsBodyTooLarge` · `WriteReject`**, the one place the 413/429/401 split and the error-envelope body are decided) | transport-neutral core + Connect client/server bindings (state injected) |
 | L3 | separate packages | framework adapters (convert, never replace) — later |
-| test support | `sdk/go/helperstest` | acceptance signers that admit an empty requester, for a test proving a verifier refuses one. Never imported by production code |
 
 The `L2` tier is split by kind: the **I/O** package (`resolvers`) is the only tier
 that dials the network (it holds the maintained HTTP client and the SSRF guard),
@@ -310,10 +309,12 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 - **Active-key selection** — `ActiveEd25519Key` / `ActiveEd25519KeyWithExpiry` pick
   an identity's window-active key by document order; the `…Screened` variants fold in
   a revoked-thumbprint screen. `NewCachedOfferKeyResolver` caches the selected offer
-  key with an expiry clamped to the key's `not_after`. `NewWBADirectoryFetcher` is the
-  directory fetch it runs on; give it `WBADirectoryFetcherOptions{Now: …}` with the
-  cache's own clock, so the directory's response signatures and the key selection are
-  judged at one time.
+  key with an expiry clamped to the key's `not_after`. It reads the exchange's directory
+  itself, over https, with no redirect and only the keys that signed the response, and
+  screens it against that exchange's own revocation list; an anchored list it cannot read
+  is `ErrRevocationUnevaluated`. Its `Now` clock judges the directory's response
+  signatures and the key selection at one time, and its `TTL` can only be shortened from
+  five minutes.
 - **SSRF-guarded client** — `NewGuardedTransport` is the one guard composition
   every leg the SDK builds for a third-party-influenceable fetch dials through: the
   content fetch and the offer-derived connect legs compose it over their base transport,
@@ -340,7 +341,7 @@ is the origin the signer committed to in its covered `Signature-Agent` member.
 The guard has no switch: nothing, the environment included, turns off the address
 pin or permits plaintext http. Every leg also takes your own client or transport, and
 uses one you supply as given: `ReadOptions.Client`, `WellKnownOptions.HTTP`,
-`WBAKeyResolverOptions.HTTP`, the `client` argument of `NewWBADirectoryFetcher`,
+`WBAKeyResolverOptions.HTTP`, `CachedOfferKeyResolverConfig.HTTP`,
 `WithHTTPClient` for the home leg, and, for the
 offer-derived RPC legs and the content fetch, `WithPeerTransport` and
 `ContentFetchOptions.Transport`. A client or transport you supply is your
@@ -348,19 +349,22 @@ responsibility, and on the offer-derived RPC legs and the content fetch the http
 stays above it; the protocol [changelog entry on the SSRF guard](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md) states both rules.
 `WithGuardedBaseTransport` and `ContentFetchOptions.BaseTransport` are different: they
 carry your transport settings under the guard, and a supplied transport wins when both are
-set. The transport caps redirect depth at 5, caps
+set. A document read through a client you supply still requires https on the first URL
+and on every hop and follows at most five hops: the address check and TLS trust are the
+only checks that become yours, and TLS verification stays on whatever base transport
+settings you pass. Every leg that signs refuses a plaintext address, the home Exchange,
+Broker, catalog and operator plane included. The transport caps redirect depth at 5, caps
 well-known/JWKS bodies at 1 MiB, and fails closed if **any** resolved address of a
 host is reserved. The address/scheme decisions are corpus-locked
 (`resolvers/testdata/ssrf-*-vectors.json`).
 
-The names and options this SDK deprecates in 1.x, for removal in 2.0, are listed in the
-protocol [changelog](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md),
-in the entry on the SSRF guard.
+What each release breaks, including the options removed so that no check can be turned
+off, is listed in [CHANGELOG.md](CHANGELOG.md).
 
 **Trust: the system pool, or one root pool you pass.** By default every leg verifies
 the peer's certificate against Go's system pool. Set a pool and it is the only set of
 roots that leg trusts: `RootCAs *x509.CertPool` on `ReadOptions`, `WellKnownOptions`,
-`WBAKeyResolverOptions`, `WBADirectoryFetcherOptions` and `ContentFetchOptions`,
+`WBAKeyResolverOptions`, `CachedOfferKeyResolverConfig` and `ContentFetchOptions`,
 `resolvers.NewGuardedClientWithRootCAs` for the guarded client,
 `resolvers.NewGuardedTransportWithRootCAs` for the guarded transport, and
 `connect.WithRootCAs` on the clients, which applies it to the home leg of every
@@ -380,17 +384,11 @@ another package makes to that global does not reach them.
 
 The client carries the capabilities a conformance or e2e harness needs to drive
 FORA services through it, so the harness never hand-writes a payload, parses a raw
-response or re-implements signing:
+response or re-implements signing. A message that must be invalid on purpose is not one of
+them: every client validates what it sends and reads, so such a harness signs its own
+bytes with `core.NewSigningTransport` over its own HTTP client and decodes the answer with
+`helpers.CheckStrict`:
 
-- **`WithBeforeSign(hook)`** receives every RPC request just before it is signed. The
-  request it returns is what gets signed and sent, and the reply is decoded as usual,
-  so a deliberately malformed message still goes through the SDK's own signer and
-  decoder. Changing the method or URL, or setting a header the signer writes, is
-  refused as `CallMalformed` with nothing sent.
-- **`WithRawBody(body)`** (per call) sends the caller's bytes exactly as given, as the
-  binary protobuf body: nothing is filled in and no local refusal about the message
-  applies, while the call is still signed and its answer decoded. A verb that routes on
-  its request reads `exchange` from the body.
 - **`WithStrictDecoding()`** refuses an answer carrying an unknown field at any depth,
   or breaking the proto's field or cross-field rules (protovalidate). An error answer
   is checked too: the Connect error envelope must carry only `code`, `message` and
@@ -427,12 +425,9 @@ response or re-implements signing:
   `core.WithSignerSource` signs each request as the identity a callback picks, for a
   service that signs as many agents.
 - **Acceptances that name an empty requester.** The `helpers` signers refuse to produce
-  one, as fora.proto requires of a signer, so `sdk/go/helperstest` holds their twins:
-  `CanonicalAcceptanceBytesAnyRequester`, `SignOfferAcceptanceAnyRequester`,
-  `CanonicalRequestAcceptanceBytesAnyRequester` and `SignRequestAcceptanceAnyRequester`.
-  Each skips only the empty-requester refusal, so the acceptance it signs is valid in every
-  respect but the requester, and a verifier's refusal of it is attributable to that alone.
-  Test support only: a test fails if production code imports the package.
+  one, as fora.proto requires of a signer, and no package of the module ships a twin. To
+  test that a verifier refuses such an acceptance, sign the canonical bytes the `refused`
+  lists of the `acceptance` and `request-acceptance` corpora record.
 - **Document readers.** `resolvers.ReadManifest`, `ReadWBADirectory`,
   `ReadRevocationList` and `ReadLicenseDocument` read what a party publishes, through
   the guarded client unless `ReadOptions.Client` replaces it, and return a `Document`
@@ -461,7 +456,7 @@ response or re-implements signing:
   the service-internal implementations it replaces (reference-implementation ADR-020 §8).
 - **Cross-field CEL is pinned** to `conformance/corpus/crossfield.json`, generated
   by the same protovalidate oracle the rest of the conformance suite uses.
-- Covered by the repo gate: `go build/vet/test ./...` via `scripts/ci-local.sh`.
+- Covered by the repo gate: `go build/vet/test ./...` via `make proto`.
 - **The host rule does not depend on how the consumer is configured.** `net/url`'s
   host-colon strictness is the `urlstrictcolons` GODEBUG, and a GODEBUG is the
   consumer's to set: under `urlstrictcolons=0` — from the environment or a

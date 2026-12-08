@@ -1,12 +1,15 @@
 import { z } from "zod";
 import { decodeBase64Url, utf8Bytes } from "./base64url.ts";
+import { unixSeconds } from "./clock.ts";
+import { verifyEd25519 } from "./ed25519.ts";
 import { opaqueUrl } from "./opaque-url.ts";
 import { canonicalUrl } from "./signurl.ts";
 
 // Ed25519 signed delivery-URL verification (reference-implementation ADR-013), moved here from the edge
 // worker as a pure, IO-free L1 helper. Key resolution is
-// INJECTED (VerifyDeps.resolveKey) so no IO/state lives in the SDK — the reference-implementation ADR-020
-// §4 KeyResolver split. Byte-parity guard: the signed-URL vectors are produced by
+// INJECTED (VerifyDeps.resolveKey, which yields the raw 32-byte public key) so no IO/state lives in
+// the SDK — the reference-implementation ADR-020 §4 KeyResolver split. The signature check is the
+// SDK's own (ed25519.ts) and cannot be replaced. Byte-parity guard: the signed-URL vectors are produced by
 // the sdk/go signer (SignURLEd25519), so the "no re-sort on verify" canonical
 // message is fed the exact canonically-sorted string the signer emitted.
 
@@ -38,42 +41,14 @@ const ParamsSchema = z.object({
 	agentId: z.string().min(1).optional(),
 });
 
-/**
- * The Ed25519 primitive the verify envelope calls once a key is resolved. It
- * receives the resolved key (whatever type `resolveKey` yields — a WebCrypto
- * `CryptoKey` by default, but a raw 32-byte public key on a runtime whose
- * SubtleCrypto lacks Ed25519), the canonical message bytes, and the signature
- * bytes, and returns whether the signature verifies. INJECTABLE so a consumer
- * on a runtime without native Ed25519 (Fastly Compute) swaps in @noble/ed25519
- * and reuses this whole envelope (param parse, reason mapping, expiry) instead
- * of re-hand-rolling it — mirroring how the sign/verify faces already inject
- * key resolution. `K` is inferred from `resolveKey`.
- */
-export type Ed25519Verifier<K = CryptoKey> = (
-	key: K,
-	message: Uint8Array<ArrayBuffer>,
-	sig: Uint8Array<ArrayBuffer>,
-) => Promise<boolean> | boolean;
-
-// The default primitive: WebCrypto native Ed25519. Byte-identical to the prior
-// inline crypto.subtle.verify — the argument order is adapted (WebCrypto takes
-// (algo, key, sig, data); the injectable contract is (key, message, sig)).
-const defaultVerify: Ed25519Verifier<CryptoKey> = (key, message, sig) =>
-	crypto.subtle.verify("Ed25519", key, sig, message);
-
-export interface VerifyDeps<K = CryptoKey> {
+export interface VerifyDeps {
 	now?: () => number;
-	resolveKey: (kid: string | undefined) => Promise<K | undefined>;
-	/** Ed25519 primitive; defaults to WebCrypto native (`crypto.subtle.verify`).
-	 * A runtime lacking native Ed25519 injects its own (e.g. @noble/ed25519) and
-	 * MUST when `resolveKey` yields a non-`CryptoKey` (e.g. raw public-key bytes). */
-	verify?: Ed25519Verifier<K>;
+	/** Resolves the key id the URL names (undefined for a URL that names none) to the
+	 * signer's raw 32-byte Ed25519 public key, or undefined when no such key is known. */
+	resolveKey: (kid: string | undefined) => Promise<Uint8Array<ArrayBuffer> | undefined>;
 }
 
-export async function verifyEd25519SignedUrl<K = CryptoKey>(
-	rawUrl: string,
-	deps: VerifyDeps<K>,
-): Promise<VerifyResult> {
+export async function verifyEd25519SignedUrl(rawUrl: string, deps: VerifyDeps): Promise<VerifyResult> {
 	// Coerce a URL-like input (a Fastly Compute request URL object) to its opaque
 	// string form ONCE at the boundary, so param parsing and the canonical message
 	// both operate on the same verbatim bytes. No-op for string callers.
@@ -104,16 +79,12 @@ export async function verifyEd25519SignedUrl<K = CryptoKey>(
 	}
 
 	const message = canonicalMessage(raw);
-	// The default cast is dead when K !== CryptoKey: such a consumer always
-	// supplies its own verifier (the `??` short-circuits), so defaultVerify — which
-	// only type-checks for CryptoKey — is never reached with a foreign key type.
-	const verify = deps.verify ?? (defaultVerify as Ed25519Verifier<K>);
-	const okSig = await verify(key, message, sigBytes);
+	const okSig = await verifyEd25519(key, sigBytes, message);
 	if (!okSig) {
 		return buildResult({ valid: false, expired: false, kid, reason: "signature_mismatch" });
 	}
 	// Expiry is checked last: the URL is refused at or after its exp.
-	const nowSec = Math.floor((deps.now?.() ?? Date.now()) / 1000);
+	const nowSec = unixSeconds(deps.now);
 	if (nowSec >= Number(exp)) {
 		return buildResult({ valid: false, expired: true, kid, agentId, reason: "expired" });
 	}

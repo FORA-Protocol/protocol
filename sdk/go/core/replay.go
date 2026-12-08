@@ -7,9 +7,9 @@ import (
 
 // ReplayStore is the narrow nonce-dedup interface the SERVER verify face
 // orchestrates over. The SDK owns the replay-CHECK control-flow (it calls SeenOrAdd
-// at the correct point in fail-closed verification, so replay protection is on by
-// default), but owns NO replay state, TTL, or persistence — the application SUPPLIES
-// the store and its TTL policy. This is the KeyResolver-shaped middle: the SDK
+// at the correct point in fail-closed verification, so a server face cannot be
+// built without it), but owns NO replay state or persistence — the application
+// SUPPLIES the store, and the SDK says how long each nonce must be kept. This is the KeyResolver-shaped middle: the SDK
 // orchestrates over injected state, exactly as it resolves keys over an injected
 // KeyResolver without owning keys (reference-implementation ADR-020 §3).
 //
@@ -22,7 +22,8 @@ type ReplayStore interface {
 	// burns its other signatures' nonces.
 	Seen(ctx context.Context, nonce string) (bool, error)
 	// SeenOrAdd reports whether nonce was already recorded (a replay → true) and
-	// records it with ttl when it is new (→ false). The SDK decides WHEN to call it;
-	// the app decides HOW long a nonce is remembered.
+	// records it with ttl when it is new (→ false). The SDK decides WHEN to call it
+	// and passes as ttl the time left until the signature expires: a store keeps
+	// the nonce at least that long.
 	SeenOrAdd(ctx context.Context, nonce string, ttl time.Duration) (bool, error)
 }

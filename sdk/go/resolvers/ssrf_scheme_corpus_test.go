@@ -5,18 +5,17 @@ package resolvers_test
 // scheme_refused before a dial, as the Python and TypeScript clients do. The emitter
 // records the same allowlist at a redirect target (SSRFCheckRedirect).
 //
-// Each row's URL names a loopback origin that counts the connections it accepts. That
-// default client checks no address, so it dials loopback on its normal path: an accepted
-// row must reach the origin, and a refused row must not. The origin serves no key, so an
-// accepted read still fails, with no token.
+// Each row's URL names a peer on the peer network, which counts the connections it
+// accepts, and the resolver trusts the run's test CA through RootCAs. An accepted row must
+// reach the peer, and a refused row must not. The peer serves no key, so an accepted read
+// still fails, with no token.
 
 import (
 	"context"
 	"path/filepath"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -40,20 +39,21 @@ func TestSSRFSchemeCorpusAtTheRequestURL(t *testing.T) {
 		t.Run(vectorio.Pointer("ssrf-scheme", v.Name), func(t *testing.T) {
 			// A row whose URL names no port (file) keeps the bare host, so it names no
 			// origin, and it is refused before any dial all the same.
-			origin := loopback.Serve(t)
+			origin := harness.NewPeer(t)
 			host := "127.0.0.1"
 			if v.Port {
-				host = origin.Listener.Addr().String()
+				host = origin.Host
 			}
-			r := resolvers.NewWellKnownKeyResolver(v.Scheme+"://"+host+"/jwks.json", resolvers.WellKnownOptions{})
+			r := resolvers.NewWellKnownKeyResolver(v.Scheme+"://"+host+"/jwks.json",
+				resolvers.WellKnownOptions{RootCAs: origin.Trust})
 			_, err := r.Resolve(context.Background(), "kid")
-			if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
+			if got := vectorio.Outcome(resolvers.RefusalBeforeDial(err)); got != v.Outcome {
 				t.Fatalf("resolve err = %v (%s), want %s", err, got, v.Outcome)
 			}
-			dialled := origin.Accepted() > 0
+			dialled := origin.Connections() > 0
 			if want := v.Outcome == vectorio.Accepted; dialled != want {
 				t.Fatalf("the origin accepted %d connections; want a dial %t (resolve err = %v)",
-					origin.Accepted(), want, err)
+					origin.Connections(), want, err)
 			}
 		})
 	}

@@ -6,21 +6,21 @@
         "8.8.8.8",
         "2606:4700:4700::1111"
       ],
-      "blocked": false
+      "outcome": "accepted"
     },
     {
       "name": "single_public",
       "addrs": [
         "93.184.216.34"
       ],
-      "blocked": false
+      "outcome": "accepted"
     },
     {
       "name": "single_reserved",
       "addrs": [
         "127.0.0.1"
       ],
-      "blocked": true
+      "outcome": "refused:address_refused"
     },
     {
       "name": "public_then_loopback",
@@ -28,7 +28,7 @@
         "93.184.216.34",
         "127.0.0.1"
       ],
-      "blocked": true
+      "outcome": "refused:address_refused"
     },
     {
       "name": "loopback_then_public",
@@ -36,7 +36,7 @@
         "127.0.0.1",
         "8.8.8.8"
       ],
-      "blocked": true
+      "outcome": "refused:address_refused"
     },
     {
       "name": "public_then_imds",
@@ -44,7 +44,7 @@
         "8.8.8.8",
         "169.254.169.254"
       ],
-      "blocked": true
+      "outcome": "refused:address_refused"
     },
     {
       "name": "dual_stack_public",
@@ -52,7 +52,7 @@
         "93.184.216.34",
         "2001:4860:4860::8888"
       ],
-      "blocked": false
+      "outcome": "accepted"
     },
     {
       "name": "public_v6_then_ula",
@@ -60,7 +60,7 @@
         "2606:4700:4700::1111",
         "fc00::1"
       ],
-      "blocked": true
+      "outcome": "refused:address_refused"
     }
   ]
 }

@@ -4,6 +4,45 @@
 // module owns the exact field set and nothing here guesses. It is pure: no
 // fetch, no DOM, no clock.
 
+/**
+ * The visitor's terms controls, as the page reads them from its form.
+ * @typedef {object} Controls
+ * @property {unknown} [pricingModel]
+ * @property {unknown} [rate]
+ * @property {unknown} [offeredFunctions]
+ * @property {unknown} [permittedFunctions]
+ * @property {unknown} [attributionRequired]
+ */
+
+/**
+ * @typedef {object} Terms
+ * @property {string} pricing_model
+ * @property {string} [rate]
+ * @property {string[]} [permitted_functions]
+ * @property {string[]} [prohibited_functions]
+ * @property {true} [attribution_required]
+ */
+
+/**
+ * @typedef {object} RequestBody
+ * @property {string} domain
+ * @property {string} [article_url]
+ * @property {Terms} [terms]
+ */
+
+/**
+ * A request refused before it is sent: the form field to blame and the sentence to show.
+ * @typedef {{ ok: false, field: string, message: string, body?: undefined }} Refusal
+ */
+
+/** @typedef {{ ok: true, body: RequestBody, field?: undefined, message?: undefined } | Refusal} BuiltRequest */
+
+/**
+ * What the page's single URL field builds: the same request, always with the article address.
+ * @typedef {{ ok: true, body: RequestBody & { article_url: string }, field?: undefined, message?: undefined }
+ *   | Refusal} BuiltPageRequest
+ */
+
 /** Every field the preview endpoint accepts, at the top level. */
 export const REQUEST_FIELDS = ["domain", "article_url", "terms"];
 
@@ -27,6 +66,7 @@ const MAX_RATE_DECIMALS = 6;
  *
  * Accepts "https://example.com/blog", "Example.COM.", " example.com " and
  * returns "example.com". Returns an empty string when nothing usable is left.
+ * @param {unknown} raw
  */
 export function normalizeDomain(raw) {
 	let text = String(raw ?? "")
@@ -37,7 +77,7 @@ export function normalizeDomain(raw) {
 	const scheme = /^([a-z][a-z0-9+.-]*):\/\//.exec(text)?.[1] ?? "";
 	text = text.replace(/^[a-z][a-z0-9+.-]*:\/\//, "");
 	text = text.replace(/^[^/@]*@/, "");
-	text = text.split("/")[0].split("?")[0].split("#")[0];
+	text = text.replace(/[/?#].*$/s, "");
 
 	// A port is part of a bare domain on the wire, and a different port is a
 	// different service, so it stays. Only the port a scheme already implies is
@@ -60,6 +100,7 @@ export function normalizeDomain(raw) {
  * Keep an article URL only when it is an absolute http(s) URL. Anything else is
  * dropped rather than sent, because the field is optional and a bad value costs
  * the visitor a round trip that can only fail.
+ * @param {unknown} raw
  */
 export function normalizeArticleUrl(raw) {
 	const text = String(raw ?? "").trim();
@@ -74,7 +115,11 @@ export function normalizeArticleUrl(raw) {
 	return parsed.toString();
 }
 
-/** Build the existing service request from the page's single URL field. */
+/**
+ * Build the existing service request from the page's single URL field.
+ * @param {{ url?: unknown, controls?: Controls | null | undefined }} [input]
+ * @returns {BuiltPageRequest}
+ */
 export function buildPagePreviewRequest({ url, controls } = {}) {
 	const text = String(url ?? "").trim();
 	if (text.length > 2048) {
@@ -97,17 +142,23 @@ export function buildPagePreviewRequest({ url, controls } = {}) {
 		return { ok: false, field: "url", message: "Use a public page URL without a username or password." };
 	}
 	const built = buildPreviewRequest({ domain: page.host, articleUrl, controls });
-	if (!built.ok && (built.field === "domain" || built.field === "article")) {
-		return { ...built, field: "url" };
-	}
+	if (built.ok) return { ok: true, body: { ...built.body, article_url: built.body.article_url ?? articleUrl } };
+	if (built.field === "domain" || built.field === "article") return { ...built, field: "url" };
 	return built;
 }
 
-/** Missing and explicitly empty parameters remain distinct for validation. */
+/**
+ * Missing and explicitly empty parameters remain distinct for validation.
+ * @param {string | URL} landingUrl
+ */
 export function previewPageUrl(landingUrl) {
 	return new URL(landingUrl).searchParams.get("url");
 }
 
+/**
+ * @param {string | URL} landingUrl
+ * @param {string} pageUrl
+ */
 export function withPreviewPageUrl(landingUrl, pageUrl) {
 	const landing = new URL(landingUrl);
 	landing.searchParams.set("url", pageUrl);
@@ -120,6 +171,8 @@ export function withPreviewPageUrl(landingUrl, pageUrl) {
  * A number input hands back things like "1e-3" and ".5", which are valid to the
  * browser and wrong on the wire. Returns null when the value is not a
  * non-negative decimal, or carries more precision than MAX_RATE_DECIMALS.
+ * @param {unknown} raw
+ * @returns {string | null}
  */
 export function formatRate(raw) {
 	const text = String(raw ?? "").trim();
@@ -150,12 +203,18 @@ export function formatRate(raw) {
 	return tail === "" ? head : `${head}.${tail}`;
 }
 
-/** True when a formatted rate is zero, whatever it was written as. */
+/**
+ * True when a formatted rate is zero, whatever it was written as.
+ * @param {string | null} formatted
+ */
 export function isZeroRate(formatted) {
 	return formatted !== null && /^0(\.0*)?$/.test(formatted);
 }
 
-/** Byte length of the body as it will be sent. */
+/**
+ * Byte length of the body as it will be sent.
+ * @param {unknown} body
+ */
 export function bodyByteLength(body) {
 	return new TextEncoder().encode(JSON.stringify(body)).length;
 }
@@ -169,6 +228,8 @@ export function bodyByteLength(body) {
  * visitor has changed something.
  *
  * Returns { ok: true, body } or { ok: false, field, message }.
+ * @param {{ domain?: unknown, articleUrl?: unknown, controls?: Controls | null | undefined }} [input]
+ * @returns {BuiltRequest}
  */
 export function buildPreviewRequest({ domain, articleUrl, controls } = {}) {
 	const host = normalizeDomain(domain);
@@ -180,6 +241,7 @@ export function buildPreviewRequest({ domain, articleUrl, controls } = {}) {
 		};
 	}
 
+	/** @type {RequestBody} */
 	const body = { domain: host };
 
 	const article = normalizeArticleUrl(articleUrl);
@@ -211,12 +273,17 @@ export function buildPreviewRequest({ domain, articleUrl, controls } = {}) {
 	return { ok: true, body };
 }
 
+/**
+ * @param {Controls} controls
+ * @returns {{ ok: true, terms: Terms } | Refusal}
+ */
 function buildTerms(controls) {
 	const model = String(controls.pricingModel ?? "");
 	if (model === "") {
 		return { ok: false, field: "pricing-model", message: "Choose a pricing model." };
 	}
 
+	/** @type {Terms} */
 	const terms = { pricing_model: model };
 
 	if (model !== "free") {
@@ -240,6 +307,7 @@ function buildTerms(controls) {
 
 	// Every offered token lands in exactly one list, so the two can never
 	// overlap and an unchecked use is explicitly refused rather than unstated.
+	/** @type {string[]} */
 	const offered = Array.isArray(controls.offeredFunctions) ? controls.offeredFunctions : [];
 	const permittedSet = new Set(Array.isArray(controls.permittedFunctions) ? controls.permittedFunctions : []);
 	const permitted = offered.filter((token) => permittedSet.has(token));

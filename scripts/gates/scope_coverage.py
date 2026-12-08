@@ -24,6 +24,7 @@ How each tool's files are found:
   has no listing; it reads the same files, because ruff.toml has no format-only
   exclusion (checked here).
 - python-types: the sources `mypy -v` reports it found among the same files.
+- python-ty: the files `ty check -vv` reports it checked among the same files.
 - ts-format and ts-lint: the files biome reports processing (`--verbose`), run
   with the command the gate runs.
 - ts-types: the root files of each tsc project gate-ts-types.sh passes to
@@ -37,6 +38,9 @@ How each tool's files are found:
   jscpd leaves a one-line file out of its report; a file shorter than the
   smallest clone .jscpd.json reports (minLines) cannot hold one, so such a file
   is not required there.
+- make-lint: checkmake has no listing; it reads the files `go-tools.sh
+  ratchet-make` appends to its command, which are `scope.py files --language
+  make`, when gate-make-lint.sh runs that step (checked here).
 - file-length and inline-suppressions: their scanners read scope.sources(), so
   they read exactly the scope by construction and are not asked.
 
@@ -50,24 +54,24 @@ import re
 import sys
 import tomllib
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
 import scope
 from scope import (
     GATES,
-    LANGUAGES,
     REPO_ROOT,
     check_generated,
     gated_files,
     generated_by,
     hand_written,
+    language_of,
     read,
 )
-from toolfiles import tool_args
+from toolfiles import tool_args, words
 
 if TYPE_CHECKING:
     import subprocess
+    from pathlib import Path
 
 VENV = "sdk/python/.venv/bin"
 NODE = "sdk/ts/node_modules/.bin"
@@ -161,7 +165,7 @@ def golangci_list(section: str, key: str, config: Path = GOLANGCI) -> list[str]:
         refuse(target.number, f"`{key}: {target.value}` is not a block list")
     if not target.items:
         refuse(target.number, f"`{target.name}:` has no list items")
-    items = []
+    items: list[str] = []
     for number, line in target.items:
         item = _YAML_ITEM.match(line)
         if item is None:
@@ -237,7 +241,20 @@ def python_files() -> dict[str, set[str]]:
     ruff = {rel(line.strip()) for line in shown.splitlines() if line.strip()}
     log = run([f"{VENV}/mypy", "--config-file", "mypy.ini", "-v", *given]).stderr
     mypy = {rel(p) for p in re.findall(r"Found source:\s+BuildSource\(path='([^']+)'", log)}
-    return {"python-lint": ruff, "python-format": ruff, "python-types": mypy}
+    log = run([f"{VENV}/ty", "check", "--config-file", "ty.toml", "-vv", *given]).stderr
+    ty = {rel(p) for p in re.findall(r"DEBUG Checking file '([^']+)'", log)}
+    return {"python-lint": ruff, "python-format": ruff, "python-types": mypy, "python-ty": ty}
+
+
+def make_files() -> set[str]:
+    helper = (REPO_ROOT / "scripts/gates/go-tools.sh").read_text()
+    gate = (REPO_ROOT / "scripts/gates/gate-make-lint.sh").read_text()
+    if "scope.py files --language make" not in helper or "ratchet-make" not in words(gate):
+        raise SystemExit(
+            "scope_coverage: gate-make-lint.sh does not run `go-tools.sh ratchet-make`, or that "
+            "does not pass `scope.py files --language make`, so what checkmake reads is not known"
+        )
+    return set(hand_written(["make"]))
 
 
 def biome_files(argv: list[str]) -> set[str]:
@@ -285,12 +302,13 @@ def gate_files() -> dict[str, set[str]]:
     files["ts-types"] = tsc_files()
     files["astro-types"] = astro_files()
     files["duplication"] = jscpd_files()
+    files["make-lint"] = make_files()
     return files
 
 
 def problems(read: dict[str, set[str]]) -> list[str]:
     """Return each file a gate misses or reads that it should not, against the scope."""
-    out = []
+    out: list[str] = []
     languages = dict(gated_files())
     for path, language in sorted(languages.items()):
         listed = generated_by(path)
@@ -303,7 +321,8 @@ def problems(read: dict[str, set[str]]) -> list[str]:
         out += [
             f"{path}: {gate} reads it, but it is not a tracked file in scope"
             for path in sorted(files - languages.keys())
-            if Path(path).suffix in LANGUAGES
+            # jscpd reads only the formats .jscpd.json maps, a file with no suffix as Make.
+            if gate == "duplication" or language_of(path)
         ]
     return out
 

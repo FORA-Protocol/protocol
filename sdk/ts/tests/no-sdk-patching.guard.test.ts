@@ -25,8 +25,9 @@
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import { type Exemption, here, scan } from "./harness/paths.ts";
+import { expect, test } from "./harness/test.ts";
 
 const sdkRoot = here("../");
 const testsRoot = join(sdkRoot, "tests");
@@ -206,7 +207,7 @@ function sdkPatches(source: string, fileName = join(testsRoot, "planted.test.ts"
 }
 
 describe("no SDK test replaces or overwrites the SDK's own modules", () => {
-	it("holds for every test file outside the exemptions", () => {
+	test("holds for every test file outside the exemptions", () => {
 		const { offenders, unused, files } = scan(testsRoot, EXEMPTIONS, sdkPatches);
 		expect(files).toBeGreaterThan(0);
 		expect(offenders, "pass what the test needs through the public API instead").toEqual([]);
@@ -292,15 +293,15 @@ const NOT_COUNTED: readonly string[] = [
 ];
 
 describe("the SDK-patching guard is seen to fail", () => {
-	it.each(CAUGHT)("catches %s", (source, found) => {
+	test.each(CAUGHT)("catches %s", (source, found) => {
 		expect(sdkPatches(source)).toEqual(found);
 	});
 
-	it.each(NOT_COUNTED)("does not count %s", (source) => {
+	test.each(NOT_COUNTED)("does not count %s", (source) => {
 		expect(sdkPatches(source)).toEqual([]);
 	});
 
-	it("names an SDK source path by where it resolves", () => {
+	test("names an SDK source path by where it resolves", () => {
 		const from = join(testsRoot, "a.test.ts");
 		expect(sdkPath("../resolvers/http.ts", from)).toBe(true);
 		expect(sdkPath("./peernet.ts", from)).toBe(false);

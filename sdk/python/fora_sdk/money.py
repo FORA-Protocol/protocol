@@ -18,6 +18,9 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
+from ._wirevalue import as_str
+from .refusal import RefusalError, TokenRefusalError
+
 # _MONEY_WIRE mirrors the protovalidate constraint ``^([0-9]+([.][0-9]+)?)?$``
 # exactly (kept in lockstep with fora.proto Pricing.rate). The empty string
 # matches the pattern but is rejected by parse_money as "unset".
@@ -28,6 +31,29 @@ _MONEY_WIRE = re.compile(r"^([0-9]+([.][0-9]+)?)?$")
 _MONEY_MAX_LEN = 32
 
 
+class _OfferTermPricedError(TokenRefusalError, ValueError):
+    """An offer whose term carries pricing: a :class:`~fora_sdk.RefusalError` with the token
+    ``offer_term_priced`` that is also a ``ValueError``."""
+
+    fixed_reason = "offer_term_priced"
+
+
+class _EstimateNotPositiveError(TokenRefusalError, ValueError):
+    """A metered offer whose estimate is not positive: a :class:`~fora_sdk.RefusalError`
+    with the token ``estimate_not_positive`` that is also a ``ValueError``."""
+
+    fixed_reason = "estimate_not_positive"
+
+
+class _MalformedMoneyError(RefusalError, ValueError):
+    """A money string the wire does not carry: a :class:`~fora_sdk.RefusalError` with the
+    token ``malformed_money``, and a ``ValueError`` so an ``except ValueError`` still catches
+    it."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("malformed_money", message)
+
+
 def parse_money(s: str) -> Decimal:
     """Parse a canonical wire decimal string into an exact ``Decimal``.
 
@@ -36,16 +62,13 @@ def parse_money(s: str) -> Decimal:
     protovalidate never silently parses here.
     """
     if s == "":
-        msg = "money: empty money string (field is unset)"
-        raise ValueError(msg)
+        raise _MalformedMoneyError("money: empty money string (field is unset)")
     # Mirror protovalidate string.max_len = 32 (fora.proto Pricing.rate) so a
     # pattern-valid but over-length value is rejected here, not only server-side.
     if len(s) > _MONEY_MAX_LEN:
-        msg = f"money: string length {len(s)} exceeds max {_MONEY_MAX_LEN}"
-        raise ValueError(msg)
+        raise _MalformedMoneyError(f"money: string length {len(s)} exceeds max {_MONEY_MAX_LEN}")
     if not _MONEY_WIRE.match(s):
-        msg = f"money: {s!r} is not a canonical money string"
-        raise ValueError(msg)
+        raise _MalformedMoneyError(f"money: {s!r} is not a canonical money string")
     return Decimal(s)
 
 
@@ -56,8 +79,7 @@ def format_money(d: Decimal) -> str:
     rejected — FORA money is non-negative.
     """
     if d < 0:
-        msg = f"money: negative money {d} is not representable on the wire"
-        raise ValueError(msg)
+        raise _MalformedMoneyError(f"money: negative money {d} is not representable on the wire")
     s = format(d, "f")  # plain notation — never scientific, matching Go's String().
     if "." in s:
         s = s.rstrip("0").rstrip(".")
@@ -94,8 +116,7 @@ def _wire_int(v: Any) -> int | None:
 def _model(pricing: Any) -> str:
     if not isinstance(pricing, Mapping):
         return ""
-    model = pricing.get("model")
-    return model if isinstance(model, str) else ""
+    return as_str(pricing.get("model"))
 
 
 def is_metered_offer(offer: Mapping[str, Any]) -> bool:
@@ -126,8 +147,11 @@ def check_offer_terms_unpriced(offer: Mapping[str, Any]) -> None:
         return
     for i, t in enumerate(terms):
         if isinstance(t, Mapping) and t.get("pricing") is not None:
-            msg = f"money: an offer's term carries pricing; the offer's price is Offer.pricing (terms[{i}])"
-            raise ValueError(msg)
+            msg = (
+                "money: an offer's term carries pricing; "
+                f"the offer's price is Offer.pricing (terms[{i}])"
+            )
+            raise _OfferTermPricedError(msg)
 
 
 def _stated_estimate(pricing: Mapping[str, Any]) -> int | None:
@@ -141,7 +165,7 @@ def _stated_estimate(pricing: Mapping[str, Any]) -> int | None:
     estimate = _wire_int(raw)
     if estimate is None or estimate <= 0:
         msg = f"money: metered pricing states an estimated_quantity that is not positive: {raw!r}"
-        raise ValueError(msg)
+        raise _EstimateNotPositiveError(msg)
     return estimate
 
 
@@ -150,8 +174,8 @@ def check_metered_estimate(offer: Mapping[str, Any]) -> None:
     ``estimated_quantity`` that is not positive; return quietly otherwise.
 
     A metered offer that states no estimate passes: the estimate is optional, and
-    without one the purchase charges one unit at the rate (1 × R) instead of the
-    estimate times the rate (E × R). Either charge is final, and a usage report
+    without one the purchase charges one unit at the rate (1 x R) instead of the
+    estimate times the rate (E x R). Either charge is final, and a usage report
     afterwards is only a record. The offer.metered.estimate_positive rule as a
     standalone check, for a verifier that runs without wire validation. A
     non-metered offer passes whatever its pricing says.

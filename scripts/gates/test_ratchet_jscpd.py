@@ -1,4 +1,4 @@
-"""Tests for the `jscpd` format in formats.py, run through ratchet.py.
+"""Tests for the `jscpd` format in scan_formats.py, run through ratchet.py.
 
 The tests read a real JSON report of the pinned jscpd, testdata/jscpd-report.json, of the
 two clones planted in testdata/planted/ (one between two Go files, one between

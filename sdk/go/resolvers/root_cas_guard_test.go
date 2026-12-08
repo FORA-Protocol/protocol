@@ -3,7 +3,7 @@ package resolvers_test
 import (
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/trustlegs"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // RootCAs sits under the SSRF guard, never in its place: with it set to a pool that
@@ -11,7 +11,7 @@ import (
 // with the guard's refusal and opens no connection, and the WellKnownKeyResolver,
 // built without the guard, dials it. With RootCAs holding no certificate, every leg
 // but the SSRFGuard one, whose roots sit in its own base, refuses with
-// trust.ErrEmptyPool and opens no connection (trustlegs.KeepGuard).
+// trust.ErrEmptyPool and opens no connection (stack.KeepGuard).
 func TestEveryResolverLegKeepsTheGuardUnderRootCAs(t *testing.T) {
-	trustlegs.KeepGuard(t, trustLegs())
+	stack.KeepGuard(t, trustLegs())
 }

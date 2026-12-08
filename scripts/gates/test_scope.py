@@ -48,13 +48,18 @@ class ScopeTest(unittest.TestCase):
             "g.mjs",
             "h.sh",
             "k.astro",
+            "l.mk",
+            "Makefile",
+            "sdk/GNUmakefile",
         )
         for path in paths:
             self.repo.write(path, "x\n")
         self.repo.write("i.md", "x\n")
         self.repo.write("j.json", "{}\n")
+        self.repo.write("Makefile.md", "x\n")
         self.assertEqual(self.files(), sorted(paths))
         self.assertEqual(self.files("typescript"), ["e.mts", "sdk/ts/d.ts"])
+        self.assertEqual(self.files("make"), ["Makefile", "l.mk", "sdk/GNUmakefile"])
         self.assertEqual(self.files("python", "shell"), ["c.pyi", "cmd/b.py", "h.sh"])
         self.assertEqual(self.files("astro"), ["k.astro"])
 

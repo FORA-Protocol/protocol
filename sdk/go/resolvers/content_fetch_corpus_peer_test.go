@@ -1,5 +1,3 @@
-//go:build peernet
-
 package resolvers_test
 
 // Go replay of the content-leg corpus's reading vectors: each recorded answer is served
@@ -12,17 +10,16 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 func TestPeerContentFetchCorpusReplay(t *testing.T) {
 	vectors, _ := loadContentFetchCorpus(t)
 	for _, v := range vectors {
-		t.Run(v.Name, func(t *testing.T) {
-			edge := peernet.Replying(t, loopback.Answer{Status: v.Status, ContentType: v.ContentType, Body: v.Body})
-			content, err := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{RootCAs: edge.RootCAs}).
+		t.Run(vectorio.Pointer("content-fetch.vectors", v.Name), func(t *testing.T) {
+			edge := resolvers.AnsweringPeerForTest(t, v.Status, v.Body, v.ContentType)
+			content, err := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{RootCAs: edge.Trust}).
 				Fetch(context.Background(), edge.URL+"/asset", stubProofSigner{})
 			assertContentReading(t, v, content, err)
 		})
@@ -34,7 +31,7 @@ func TestPeerContentFetchCorpusReplay(t *testing.T) {
 // and what a caller branches on.
 func assertContentReading(t *testing.T, v contentFetchVector, content resolvers.Content, err error) {
 	t.Helper()
-	if v.OK {
+	if v.Outcome == vectorio.Accepted {
 		if err != nil {
 			t.Fatalf("fetch failed for a vector recorded as OK: %v", err)
 		}
@@ -47,13 +44,13 @@ func assertContentReading(t *testing.T, v contentFetchVector, content resolvers.
 	if !errors.As(err, &ferr) {
 		t.Fatalf("want a typed FetchError, got %v", err)
 	}
-	if got := ferr.Failure.String(); got != v.Failure {
-		t.Errorf("failure = %q, want %q", got, v.Failure)
+	if got := ferr.Failure.String(); got != v.FailureClass {
+		t.Errorf("failure class = %q, want %q", got, v.FailureClass)
 	}
-	if ferr.Reason != v.Reason {
-		t.Errorf("reason = %q, want %q", ferr.Reason, v.Reason)
+	if ferr.Reason != v.EdgeReason {
+		t.Errorf("edge reason = %q, want %q", ferr.Reason, v.EdgeReason)
 	}
-	if got := ferr.ReasonOf(); got != v.ReasonOf {
-		t.Errorf("reason_of = %q, want %q", got, v.ReasonOf)
+	if got := vectorio.Outcome(ferr.ReasonOf()); got != v.Outcome {
+		t.Errorf("outcome = %q, want %q", got, v.Outcome)
 	}
 }

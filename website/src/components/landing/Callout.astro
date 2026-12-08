@@ -32,6 +32,17 @@ interface Props {
 	collapse?: string;
 	id?: string;
 }
+// Opens the disclosure on wide screens and closes it on narrow ones. It runs inline so
+// it finds its own <details> as the previous sibling.
+const SYNC_OPEN = `
+      (function () {
+        var d = document.currentScript.previousElementSibling;
+        var m = window.matchMedia('(max-width: 640px)');
+        function sync() { d.open = !m.matches; }
+        sync();
+        m.addEventListener('change', sync);
+      })();
+    `;
 const DEFAULT_TAG: Partial<Record<Kind, string>> = {
 	engineers: "For your engineers",
 	legal: "For legal",
@@ -97,17 +108,7 @@ const Wrap = collapse ? "details" : "div";
 			{links && <p class="links">{links.map((l, i) => <>{i > 0 && <span class="sep" aria-hidden="true">·</span>}<a href={l.href}>{l.text}</a></>)}</p>}
 		</div>
 	</Wrap>
-	{collapse && (
-    <script is:inline>
-      (function () {
-        var d = document.currentScript.previousElementSibling;
-        var m = window.matchMedia('(max-width: 640px)');
-        function sync() { d.open = !m.matches; }
-        sync();
-        m.addEventListener('change', sync);
-      })();
-    </script>
-  )}
+	{collapse && <script is:inline set:html={SYNC_OPEN} />}
 </aside>
 
 <style>

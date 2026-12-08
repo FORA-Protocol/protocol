@@ -18,15 +18,15 @@
 // INJECTABLE dependency (Fastly Compute lacks Ed25519 in SubtleCrypto). We drive
 // BOTH a default-WebCrypto-primitive case (byte-identical output observed on the
 // default path, not merely asserted in prose) AND an injected-primitive case.
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { signInbound } from "../core/sign.ts";
-import { ed25519Verify } from "../core/verify-request.ts";
 import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
-import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./harness/corpus.ts";
-import { importSigningKey, importVerifyKey } from "./harness/keys.ts";
-import { fixedClock, keyDirectoryOf, verifySignedUrlRow } from "./harness/requests.ts";
+import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies, rows } from "./harness/corpus.ts";
+import { importVerifyKey } from "./harness/keys.ts";
+import { keyDirectoryOf, verifySignedUrlRow } from "./harness/requests.ts";
+import { expect, type Keys, test } from "./harness/test.ts";
 import { signOutcome, verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
@@ -42,9 +42,9 @@ type SignedUrlVector = (typeof signedUrlVectors)[number];
 type PopVector = (typeof popVectors)[number];
 
 // The signing key pair of a pop vector: its seed, and its presented public key.
-async function vectorKeyPair(v: PopVector): Promise<CryptoKeyPair> {
+async function vectorKeyPair(keys: Keys, v: PopVector): Promise<CryptoKeyPair> {
 	return {
-		privateKey: await importSigningKey(v.signer_seed_hex),
+		privateKey: (await keys.fromSeed(v.signer_seed_hex)).private,
 		publicKey: await importVerifyKey(v.presented_key_b64url, true),
 	};
 }
@@ -55,16 +55,18 @@ const RESIGNED = ["valid", "valid_no_nonce", "expired"];
 describe("sdk/ts signed-URL verify matches the Go signer vectors", () => {
 	const vectors: readonly SignedUrlVector[] = signedUrlVectors;
 
-	it("vector file is non-empty", () => {
+	test("vector file is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
-	for (const { pointer, row: v } of cases("signedurl", vectors)) {
-		it(`${pointer} -> ${expectedOutcome(pointer, v.outcome)}`, async () => {
-			const res = await verifySignedUrlRow(v, v.now_unix * 1000);
-			expect(outcomeOf(res.valid, res.reason)).toBe(expectedOutcome(pointer, v.outcome));
-		});
-	}
+	const expected = rows<SignedUrlVector>("signedurl").map((c) => ({
+		...c,
+		expected: expectedOutcome(c.pointer, c.row.outcome),
+	}));
+	test.for(expected)("$pointer -> $expected", async ({ row: v, expected }) => {
+		const res = await verifySignedUrlRow(v, v.now_unix * 1000);
+		expect(outcomeOf(res.valid, res.reason)).toBe(expected);
+	});
 });
 
 // headersFor writes a vector's request headers: the presented key and, when the
@@ -103,47 +105,36 @@ const signRow = (row: string) => wba01It("pop-vectors", row, "sign");
 describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vectors", () => {
 	const vectors: readonly PopVector[] = popVectors;
 
-	it("vector file is non-empty", () => {
+	test("vector file is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
-	it("some refusals carry an Accept-Signature", () => {
+	test("some refusals carry an Accept-Signature", () => {
 		expect(vectors.filter((v) => v.expected_accept_signature !== undefined).length).toBeGreaterThan(0);
 	});
 
-	// The DEFAULT primitive is verifyAgentBinding's built-in WebCrypto Ed25519 verify; the
-	// INJECTED one is a caller-supplied primitive (the Fastly-style non-WebCrypto path). The
-	// verdict MUST be the same on both: the byte contract is the signature base, not the
-	// primitive.
-	const primitives = [
-		["default primitive", {}],
-		["injected primitive", { verifyEd25519: ed25519Verify }],
-	] as const;
-	for (const [primitive, verify] of primitives) {
-		for (const { pointer, row: v } of cases("pop", vectors)) {
-			verifyRow(v.name)(`[${primitive}] ${pointer} -> ${expectedOutcome(pointer, v.outcome)}`, async (observe) => {
-				const res = await verifyAgentBinding({
-					method: v.method,
-					url: v.url,
-					headers: headersFor(v),
-					agentId: v.agent_id,
-					now: fixedClock(v.now_unix * 1000),
-					...verify,
-				});
-				expectVerdict(pointer, v, res, observe);
-				if (res.ok) expect(res.signatureAgent).toBe(v.agent_directory);
+	for (const { pointer, row: v } of cases("pop", vectors)) {
+		verifyRow(v.name)(`${pointer} -> ${expectedOutcome(pointer, v.outcome)}`, async (observe, { clock }) => {
+			const res = await verifyAgentBinding({
+				method: v.method,
+				url: v.url,
+				headers: headersFor(v),
+				agentId: v.agent_id,
+				now: clock(v.now_unix * 1000).now,
 			});
-		}
+			expectVerdict(pointer, v, res, observe);
+			if (res.ok) expect(res.signatureAgent).toBe(v.agent_directory);
+		});
 	}
 
 	// RE-SIGN: signInbound, given the vector's seed, directory, nonce and window,
 	// reproduces the Go signer's Signature-Agent, Signature-Input and Signature byte for
 	// byte, for the RESIGNED rows.
 	for (const { pointer, row: v } of namedCases("pop", vectors, RESIGNED)) {
-		signRow(v.name)(`[re-sign] ${pointer}: signInbound reproduces the Go proof`, async (observe) => {
+		signRow(v.name)(`[re-sign] ${pointer}: signInbound reproduces the Go proof`, async (observe, { keys }) => {
 			const created = Number(/;created=(\d+)/.exec(v.signature_input)?.[1]);
 			const expires = Number(/;expires=(\d+)/.exec(v.signature_input)?.[1]);
-			const keyPair = await vectorKeyPair(v);
+			const keyPair = await vectorKeyPair(keys, v);
 			const req = await signInbound(keyPair, v.url, {
 				signatureAgent: v.agent_directory,
 				...(v.nonce !== undefined ? { nonce: v.nonce } : {}),
@@ -158,11 +149,11 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 	}
 
 	for (const { pointer, row: v } of namedCases("pop", vectors, ["member_not_https_origin"])) {
-		it(`[re-sign] ${pointer}: signInbound refuses a directory that is not an https origin`, async () => {
-			const keyPair = await vectorKeyPair(v);
-			await expect(signInbound(keyPair, v.url, { signatureAgent: v.agent_directory })).rejects.toMatchObject({
-				reason: "signature_agent_not_origin",
-			});
+		test(`[re-sign] ${pointer}: signInbound refuses a directory that is not an https origin`, async ({ keys }) => {
+			const keyPair = await vectorKeyPair(keys, v);
+			await expect(signInbound(keyPair, v.url, { signatureAgent: v.agent_directory })).rejects.toBeRefused(
+				"signature_agent_not_origin",
+			);
 		});
 	}
 });

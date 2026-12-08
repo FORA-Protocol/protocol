@@ -3,7 +3,6 @@ package helpers
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -23,7 +22,10 @@ import (
 
 // ErrDirectoryResponseUnsigned signals a key directory whose response carries no
 // valid signature by a key the caller needs: none at all, or none by that key.
-var ErrDirectoryResponseUnsigned = errors.New("helpers: key directory response is not signed by the key")
+var ErrDirectoryResponseUnsigned error = &RefusalError{
+	Reason: "unsigned",
+	Err:    errors.New("helpers: key directory response is not signed by the key"),
+}
 
 // directoryResponseCovered is the covered set of a directory response signature,
 // in the order a FORA signer emits it.
@@ -47,16 +49,26 @@ func (d DirectoryResponseSignature) Apply(h http.Header) {
 	h.Set("Signature", d.Signature)
 }
 
+// DirectoryResponseWindow is the validity window of a directory response's
+// signatures, as unix-seconds: their created and expires parameters. The window is
+// the caller's, since a directory response is cached and may be signed for longer
+// than a request.
+type DirectoryResponseWindow struct {
+	Created int64
+	Expires int64
+}
+
 // SignDirectoryResponse signs a key directory response once per signer, labels
 // sig1..sigN in order. authority is the host[:port] the directory is served
 // under, exactly as a client's request names it: lowercase, and without a port
 // when it is the scheme's default. body is the exact response body. Each signer's
 // KeyID must be the RFC 7638 thumbprint of a key the body lists; a verifier
-// matches the two. The window is the caller's: a directory response is cached and
-// may be signed for longer than a request.
+// matches the two. window must have a positive Created and an Expires after it, or
+// signing fails with ErrSignatureLifetime.
 func SignDirectoryResponse(
-	ctx context.Context, authority string, body []byte, signers []Signer, created, expires int64,
+	ctx context.Context, authority string, body []byte, signers []Signer, window DirectoryResponseWindow,
 ) (DirectoryResponseSignature, error) {
+	created, expires := window.Created, window.Expires
 	if authority == "" {
 		return DirectoryResponseSignature{}, errors.New(
 			"helpers: directory response needs the authority it is served under",
@@ -86,28 +98,19 @@ func SignDirectoryResponse(
 			Tag: DirectoryResponseTag,
 		}
 		inner := signatureInputInner(params)
-		raw, err := signer.Sign(ctx, []byte(directoryResponseBase(authority, digest, inner)))
+		params.RawInner = inner
+		raw, err := signer.Sign(ctx, []byte(directoryResponseBaseFor(authority, digest, params)))
 		if err != nil {
 			return DirectoryResponseSignature{}, fmt.Errorf("helpers: sign directory response: %w", err)
 		}
 		inputs = append(inputs, params.Label+"="+inner)
-		sigs = append(sigs, params.Label+"=:"+base64.StdEncoding.EncodeToString(raw)+":")
+		sigs = append(sigs, signatureValueMember(params.Label, raw))
 	}
 	return DirectoryResponseSignature{
 		ContentDigest:  digest,
 		SignatureInput: strings.Join(inputs, ", "),
 		Signature:      strings.Join(sigs, ", "),
 	}, nil
-}
-
-// directoryResponseBase is the signature base of a directory response signature:
-// the authority, the Content-Digest value, and the verbatim parameters.
-func directoryResponseBase(authority, digest, rawInner string) string {
-	return strings.Join([]string{
-		`"@authority";req: ` + strings.ToLower(authority),
-		`"content-digest": ` + digest,
-		`"@signature-params": ` + rawInner,
-	}, "\n")
 }
 
 // VerifyDirectoryResponse checks the response signatures of a fetched key
@@ -175,11 +178,12 @@ func directoryResponseParamsValid(p sigParams, now time.Time) bool {
 	if p.Created == 0 || p.Expires == 0 {
 		return false
 	}
-	return p.Created <= now.Unix()+int64(defaultMaxFutureSkew.Seconds()) && p.Expires >= now.Unix()
+	return p.Created <= now.Unix()+int64(maxFutureSkew.Seconds()) && p.Expires >= now.Unix()
 }
 
-// directoryResponseBaseFor rebuilds a directory response signature's base in the
-// order its own covered set lists, ending with its verbatim parameters.
+// directoryResponseBaseFor builds the signature base of a directory response
+// signature, for the signer and the verifier: the authority and the Content-Digest
+// value in the order p's covered set lists them, ending with its verbatim parameters.
 func directoryResponseBaseFor(authority, digest string, p sigParams) string {
 	lines := make([]string, 0, len(p.Covered)+1)
 	for _, c := range p.Covered {

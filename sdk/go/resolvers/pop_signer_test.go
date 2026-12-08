@@ -6,10 +6,10 @@ import (
 	"context"
 	"crypto/ed25519"
 	"testing"
-	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // popSigner is the application-supplied ProofSigner seam. The SDK never holds a
@@ -33,7 +33,9 @@ func (p popSigner) SignFetch(ctx context.Context, target string) (helpers.AgentB
 
 func newPopSigner(t *testing.T) popSigner {
 	t.Helper()
-	signer, _, _, pub := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
-	now := time.Now().Unix()
+	k := harness.Key(t, "pop-signer")
+	signer, _ := stack.Signer(t, k)
+	pub := k.Public
+	now := harness.NewClock(t).Unix()
 	return popSigner{signer: signer, pub: pub, created: now, expires: now + 30}
 }

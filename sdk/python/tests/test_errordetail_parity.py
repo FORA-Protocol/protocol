@@ -24,7 +24,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json
 from harness.replay import assert_recorded_reason
 
 # RED before the reader exists: fora_sdk.errordetail is a missing module (collection error).
@@ -62,6 +62,7 @@ def test_reader_extracts_go_projection(vector: dict[str, Any]) -> None:
     assert [
         {"path": fe.path or "", "error": fe.error} for fe in got_field_errors
     ] == want_field_errors
+    assert vector["outcome"] == ACCEPTED
 
 
 def test_error_detail_from_locates_detail_among_connect_error_details() -> None:

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import pytest
 
-from fora_sdk.resolvers.wba import _wba_host_anchored
+from fora_sdk.resolvers._revocation import host_is_anchored
 
 
 @pytest.mark.parametrize(
@@ -42,5 +42,5 @@ from fora_sdk.resolvers.wba import _wba_host_anchored
         ("", "https://a.example/rev.json", False),
     ],
 )
-def test_wba_host_anchored(anchor: str, candidate: str, want: bool) -> None:
-    assert _wba_host_anchored(anchor, candidate) is want
+def test_host_is_anchored(anchor: str, candidate: str, want: bool) -> None:
+    assert host_is_anchored(anchor, candidate) is want

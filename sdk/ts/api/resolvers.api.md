@@ -27,27 +27,21 @@ export function activeEd25519KeyWithExpiryScreened(directory: WBAFile, now: numb
 } | null>;
 
 // @public
-export function allowedScheme(scheme: string): boolean;
-
-// @public
 export function blockedAddress(ip: string): boolean;
 
 // @public
 export type CachedOfferKeyResolver = OfferKeyResolver;
 
 // @public
-export interface CachedOfferKeyResolverOptions {
-    fetch: OfferDirectoryFetch;
-    now?: () => number;
-    revoked?: (thumbprint: string, exchange: string) => boolean;
-    ttlMs?: number;
-}
+export type CachedOfferKeyResolverOptions = Omit<CachedOfferKeyResolverOptions_2, "fetch"> & {
+    fetch?: FetchLike;
+} & TrustOptions;
 
 // @public
 export function clampOfferKeyExpiry(nowMs: number, ttlMs: number, notAfterMs: number): number;
 
 // @public
-export function createCachedOfferKeyResolver(opts: CachedOfferKeyResolverOptions): CachedOfferKeyResolver;
+export function createCachedOfferKeyResolver(opts?: CachedOfferKeyResolverOptions): CachedOfferKeyResolver;
 
 // @public
 export function createGuardedFetch(): FetchLike;
@@ -60,9 +54,6 @@ export function createStaticKeyResolver(keys?: Record<string, Uint8Array>): Stat
 
 // @public
 export function createWBAKeyResolver(opts?: WBAKeyResolverOptions): WBAKeyResolver;
-
-// @public
-export function createWBAOfferDirectoryFetch(opts?: WBAOfferDirectoryFetchOptions): OfferDirectoryFetch;
 
 // @public
 export function createWellKnownEndpointResolver(opts?: EndpointOptions): WellKnownEndpointResolver;
@@ -78,6 +69,7 @@ export class DigestMismatch extends ResolverError {
     constructor(message: string, options?: {
         cause?: unknown;
     });
+    readonly reasonToken = "digest_mismatch";
 }
 
 // @public
@@ -108,6 +100,7 @@ export class DocumentNotFound extends DirectoryUnavailable {
     constructor(message: string, options?: {
         cause?: unknown;
     });
+    readonly reasonToken = "document_not_found";
 }
 
 // @public
@@ -120,6 +113,7 @@ export class EndpointRefused extends ResolverError {
     constructor(message: string, options?: {
         cause?: unknown;
     });
+    readonly reasonToken = "endpoint_refused";
 }
 
 // @public
@@ -168,12 +162,6 @@ export interface FetchResponse {
     // (undocumented)
     text(): Promise<string>;
 }
-
-// @public @deprecated
-export function guardedFetchFromEnv(): FetchLike;
-
-// @public @deprecated
-export function guardedFetchFromEnv(trust: TrustOptions): FetchLike;
 
 // @public
 export class KeyExpired extends ResolverError {
@@ -232,6 +220,7 @@ export class MediaTypeRefused extends ResolverError {
     constructor(message: string, options?: {
         cause?: unknown;
     });
+    readonly reasonToken = "media_type_refused";
 }
 
 // @public
@@ -240,9 +229,6 @@ export class NoEndpoint extends ResolverError {
         cause?: unknown;
     });
 }
-
-// @public
-export type OfferDirectoryFetch = (domain: string) => Promise<WBAFile | undefined>;
 
 // @public
 export type ReadDocumentOptions = Omit<ReadDocumentOptions_2, "fetch"> & {
@@ -266,6 +252,7 @@ export class RedirectRefused extends DirectoryUnavailable {
     constructor(message: string, options?: {
         cause?: unknown;
     });
+    readonly reasonToken = "redirect_refused";
 }
 
 // @public
@@ -311,6 +298,7 @@ export class StrictViolation extends Error {
         cause?: unknown;
     });
     readonly messageName: string;
+    readonly reasonToken = "strict_violation";
     readonly violation: string;
 }
 
@@ -352,11 +340,6 @@ export interface WBAKeyResolver {
 
 // @public
 export type WBAKeyResolverOptions = Omit<WBAKeyResolverOptions_2, "fetch"> & {
-    fetch?: FetchLike;
-} & TrustOptions;
-
-// @public
-export type WBAOfferDirectoryFetchOptions = Omit<WBAOfferDirectoryFetchOptions_2, "fetch"> & {
     fetch?: FetchLike;
 } & TrustOptions;
 

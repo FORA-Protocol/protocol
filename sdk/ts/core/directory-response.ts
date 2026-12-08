@@ -10,12 +10,13 @@
 // sdk/go/helpers/directory.go.
 
 import { stdBase64, utf8Bytes } from "../src/base64url.ts";
-import type { Ed25519Verify } from "../src/pop.ts";
+import { verifyEd25519 } from "../src/ed25519.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import { DirectoryResponseTag } from "../src/wire.ts";
 import { algAccepted, type ParsedSignature, parseSignatureHeaders } from "./multisig-parse.ts";
 import { buildSignatureBase, contentDigest, signatureInputInner } from "./sign-request.ts";
-import { ed25519Verify, readHeader } from "./verify-request.ts";
+import { readHeader } from "./verify-request.ts";
+import { MAX_FUTURE_SKEW_SEC } from "./verify-signature.ts";
 import { type CoveredComponent, coversComponent, plain } from "./wba.ts";
 
 /** The three header values a key directory's response carries for its response
@@ -25,6 +26,17 @@ export interface DirectoryResponseSignature {
 	signatureInput: string;
 	signature: string;
 }
+
+/** The validity window of a directory response's signatures, as unix-seconds: their
+ * created and expires parameters. The window is the caller's, since a directory response
+ * is cached and may be signed for longer than a request. */
+export interface DirectoryResponseWindow {
+	created: number;
+	expires: number;
+}
+
+import { ED25519_PUBLIC_KEY_BYTES } from "../src/ed25519-key.ts";
+import { RefusalError } from "../src/refusal.ts";
 
 /** One key a directory response is signed with: the private key and its keyid, the
  * RFC 7638 thumbprint of a key the directory lists. */
@@ -36,12 +48,11 @@ export interface DirectoryResponseSigner {
 /** Why a directory response could not be checked at all: its Content-Digest does not
  * match the body ("digest_mismatch"), or it carries no Content-Digest or no response
  * signature ("unsigned"). */
-export class DirectoryResponseError extends Error {
-	readonly reason: "digest_mismatch" | "unsigned";
+export class DirectoryResponseError extends RefusalError {
+	declare readonly reason: "digest_mismatch" | "unsigned";
 	constructor(reason: "digest_mismatch" | "unsigned", message: string) {
-		super(message);
+		super(reason, message);
 		this.name = "DirectoryResponseError";
-		this.reason = reason;
 	}
 }
 
@@ -51,9 +62,6 @@ const DIRECTORY_RESPONSE_COVERED: readonly CoveredComponent[] = [
 	{ name: "@authority", params: [{ key: "req", value: true }] },
 	plain("content-digest"),
 ];
-
-// A response signature's created may lead the verifier's clock by at most this.
-const MAX_FUTURE_SKEW_SEC = 300;
 
 // directoryResponseValue resolves the two components a directory response signature
 // covers: the authority, lowercased, and the Content-Digest value.
@@ -67,16 +75,15 @@ function directoryResponseValue(authority: string, digest: string): (c: CoveredC
  * exactly as a client's request names it: lowercase, and without a port when it is the
  * scheme's default. `body` is the exact response body. Each signer's keyid must be the
  * RFC 7638 thumbprint of a key the body lists; a verifier matches the two. The window is
- * the caller's: a directory response is cached and may be signed for longer than a
- * request, so only expires > created > 0 is required.
+ * not capped at the request-signature limit: only expires > created > 0 is required.
  */
 export async function signDirectoryResponse(
 	authority: string,
 	body: Uint8Array<ArrayBuffer>,
 	signers: readonly DirectoryResponseSigner[],
-	created: number,
-	expires: number,
+	window: DirectoryResponseWindow,
 ): Promise<DirectoryResponseSignature> {
+	const { created, expires } = window;
 	if (authority === "") throw new Error("directory response needs the authority it is served under");
 	if (signers.length === 0) throw new Error("directory response needs at least one signer");
 	if (created <= 0 || expires <= created) {
@@ -96,7 +103,7 @@ export async function signDirectoryResponse(
 			tag: DirectoryResponseTag,
 		});
 		const base = buildSignatureBase(DIRECTORY_RESPONSE_COVERED, directoryResponseValue(authority, digest), inner);
-		const raw = await crypto.subtle.sign("Ed25519", signer.privKey, new TextEncoder().encode(base));
+		const raw = await crypto.subtle.sign("Ed25519", signer.privKey, utf8Bytes(base));
 		inputs.push(`${label}=${inner}`);
 		sigs.push(`${label}=:${stdBase64(new Uint8Array(raw))}:`);
 	}
@@ -115,19 +122,19 @@ function headerOf(headers: ResponseHeaders, name: string): string | undefined {
 	return readHeader(headers as Record<string, string | undefined>, name);
 }
 
-/** Options for verifyDirectoryResponse. */
-export interface VerifyDirectoryResponseOptions {
-	/** The Ed25519 verify primitive, the same type verifyAgentBinding takes, so a runtime
-	 * without WebCrypto Ed25519 can supply its own. Defaults to WebCrypto crypto.subtle. */
-	verifyEd25519?: Ed25519Verify | undefined;
+/** A fetched key directory's response, as verifyDirectoryResponse reads it: `authority`
+ * is the host[:port] the directory was fetched from, `headers` the response headers and
+ * `body` the exact response body. */
+export interface DirectoryResponse {
+	authority: string;
+	headers: ResponseHeaders;
+	body: Uint8Array<ArrayBuffer>;
 }
 
 /**
  * verifyDirectoryResponse checks the response signatures of a fetched key directory and
- * returns the RFC 7638 thumbprints of the listed keys that signed it. `authority` is the
- * host[:port] the directory was fetched from, `headers` the response headers, `body` the
- * exact response body, `keys` the raw Ed25519 public keys the body lists, and `now` unix
- * seconds.
+ * returns the RFC 7638 thumbprints of the listed keys that signed it. `keys` are the raw
+ * Ed25519 public keys the body lists, and `now` is unix seconds.
  *
  * The Content-Digest must match the body, or no key is verified and it throws
  * DirectoryResponseError ("digest_mismatch"). A response with no Content-Digest or no
@@ -136,18 +143,13 @@ export interface VerifyDirectoryResponseOptions {
  * must carry tag="http-message-signatures-directory" and either no alg or
  * alg="ed25519", cover exactly "@authority";req and content-digest, carry created no
  * later than now plus the 300-second skew and expires no earlier than now, and verify
- * under the listed key whose thumbprint its keyid names, through `opts.verifyEd25519`
- * when one is given.
+ * under the listed key whose thumbprint its keyid names.
  */
 export async function verifyDirectoryResponse(
-	authority: string,
-	headers: ResponseHeaders,
-	body: Uint8Array<ArrayBuffer>,
+	{ authority, headers, body }: DirectoryResponse,
 	keys: readonly Uint8Array<ArrayBuffer>[],
 	now: number,
-	opts: VerifyDirectoryResponseOptions = {},
 ): Promise<Set<string>> {
-	const verify = opts.verifyEd25519 ?? ed25519Verify;
 	const digest = headerOf(headers, "content-digest");
 	if (digest === undefined || digest === "") {
 		throw new DirectoryResponseError("unsigned", "key directory response carries no Content-Digest");
@@ -162,14 +164,14 @@ export async function verifyDirectoryResponse(
 	if (!parsed.ok) throw new DirectoryResponseError("unsigned", "key directory response carries no usable signature");
 	const byThumb = new Map<string, Uint8Array<ArrayBuffer>>();
 	for (const k of keys) {
-		if (k.length === 32) byThumb.set(await thumbprint(k), k);
+		if (k.length === ED25519_PUBLIC_KEY_BYTES) byThumb.set(await thumbprint(k), k);
 	}
 	const verified = new Set<string>();
 	for (const sig of parsed.value) {
 		const pub = byThumb.get(sig.keyid);
 		if (pub === undefined || !paramsValid(sig, now)) continue;
 		const base = buildSignatureBase(sig.covered, directoryResponseValue(authority, digest), sig.rawInner);
-		if (await verify(pub, sig.signature, utf8Bytes(base))) verified.add(sig.keyid);
+		if (await verifyEd25519(pub, sig.signature, utf8Bytes(base))) verified.add(sig.keyid);
 	}
 	return verified;
 }

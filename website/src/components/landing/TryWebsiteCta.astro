@@ -1,0 +1,20 @@
+---
+// The closing call to action of the publisher-facing pages: send the visitor to the agent
+// preview of their own website, with one more link of the page's choosing (by default, the
+// publishers' landing page).
+import ClosingCta from "./ClosingCta.astro";
+
+interface Props {
+	/** The second button. */
+	next?: { href: string; text: string };
+}
+const { next = { href: "/publishers/", text: "FORA for publishers" } } = Astro.props;
+---
+
+<ClosingCta
+	title="Every AI agent is a customer. <em>FORA is your storefront.</em>"
+	text="See what an AI agent gets for one of your pages."
+>
+	<a href="/publishers/onboarding/" class="btn btn-primary">Try your website</a>
+	<a href={next.href} class="btn btn-ghost">{next.text}</a>
+</ClosingCta>

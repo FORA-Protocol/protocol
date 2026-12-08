@@ -28,17 +28,12 @@ type endpointVetVector struct {
 	Name     string `json:"name"`
 	Host     string `json:"host"`
 	Endpoint string `json:"endpoint"`
-	Refused  bool   `json:"refused"`
+	Outcome  string `json:"outcome"`
 }
 
-// answeringResolver answers exactly what a vector says, checking nothing.
-type answeringResolver struct{ endpoint string }
-
-func (r answeringResolver) ResolveEndpoint(context.Context, string) (string, error) {
-	return r.endpoint, nil
-}
-
-func TestInjectedResolverAnswerIsRecheckedAgainstTheEndpointRule(t *testing.T) {
+// loadEndpointVet reads the corpus, which must hold refusals to assert anything.
+func loadEndpointVet(t *testing.T) []endpointVetVector {
+	t.Helper()
 	var doc struct {
 		EndpointVet []endpointVetVector `json:"endpoint_vet"`
 	}
@@ -47,7 +42,7 @@ func TestInjectedResolverAnswerIsRecheckedAgainstTheEndpointRule(t *testing.T) {
 	}
 	var refused int
 	for _, v := range doc.EndpointVet {
-		if v.Refused {
+		if v.Outcome != vectorio.Accepted {
 			refused++
 		}
 	}
@@ -55,8 +50,11 @@ func TestInjectedResolverAnswerIsRecheckedAgainstTheEndpointRule(t *testing.T) {
 		t.Fatalf("%s carries %d vectors, %d of them refusals — the replay would assert nothing",
 			endpointVetVectorsPath, len(doc.EndpointVet), refused)
 	}
+	return doc.EndpointVet
+}
 
-	for _, v := range doc.EndpointVet {
+func TestInjectedResolverAnswerIsRecheckedAgainstTheEndpointRule(t *testing.T) {
+	for _, v := range loadEndpointVet(t) {
 		// A vector whose serving host is not a usable host is refused before the resolver
 		// is reached, by the bare-host check; the resolver replay covers that path.
 		if v.Host == "" {
@@ -64,29 +62,35 @@ func TestInjectedResolverAnswerIsRecheckedAgainstTheEndpointRule(t *testing.T) {
 		}
 		t.Run(v.Name, func(t *testing.T) {
 			got, err := vetExchangeEndpoint(
-				context.Background(), answeringResolver{endpoint: v.Endpoint}, v.Host, "report usage")
-			if !v.Refused {
-				if err != nil {
-					t.Fatalf("allowed endpoint refused: %v", err)
-				}
-				if got != v.Endpoint {
-					t.Errorf("endpoint = %q, want %q", got, v.Endpoint)
-				}
+				context.Background(), FixedEndpoint{Endpoint: v.Endpoint}, v.Host, "report usage")
+			if v.Outcome != vectorio.Accepted {
+				assertEndpointRefused(t, v.Endpoint, err)
 				return
 			}
-			if err == nil {
-				t.Fatalf("refused endpoint %q was accepted", v.Endpoint)
+			if err != nil {
+				t.Fatalf("allowed endpoint refused: %v", err)
 			}
-			// A verdict, not a transport failure: reporting it as transient would tell a
-			// caller to retry something that can never succeed.
-			var callErr *CallError
-			if !errors.As(err, &callErr) || callErr.Kind != CallNotSent {
-				t.Errorf("kind = %v, want CallNotSent", err)
-			}
-			// The refusal reaches a log; an endpoint carrying userinfo must not.
-			if strings.Contains(err.Error(), "pass@") {
-				t.Errorf("refusal echoed a credential: %v", err)
+			if got != v.Endpoint {
+				t.Errorf("endpoint = %q, want %q", got, v.Endpoint)
 			}
 		})
+	}
+}
+
+// assertEndpointRefused checks the refusal of a refused endpoint.
+func assertEndpointRefused(t *testing.T, endpoint string, err error) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("refused endpoint %q was accepted", endpoint)
+	}
+	// A verdict, not a transport failure: reporting it as transient would tell a
+	// caller to retry something that can never succeed.
+	var callErr *CallError
+	if !errors.As(err, &callErr) || callErr.Kind != CallNotSent {
+		t.Errorf("kind = %v, want CallNotSent", err)
+	}
+	// The refusal reaches a log; an endpoint carrying userinfo must not.
+	if strings.Contains(err.Error(), "pass@") {
+		t.Errorf("refusal echoed a credential: %v", err)
 	}
 }

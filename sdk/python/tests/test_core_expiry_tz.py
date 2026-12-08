@@ -10,7 +10,7 @@ not UTC.  On a UTC CI host the bug is invisible; on any other host (America/New_
 a past-UTC offer is incorrectly accepted.
 
 To make the red host-independent this module forces ``TZ=America/New_York`` inside
-each test (via a session-scope fixture that mutates ``os.environ`` and calls
+each test (via the ``host_timezone`` fixture, which sets the process's ``TZ`` and calls
 ``time.tzset``).  Under that TZ the naive ``2020-01-01T00:00:00`` (which is
 ``2020-01-01T05:00:00Z`` on a UTC-5 host) has ``.timestamp() == 1577854800``;
 ``now_unix`` is set to ``1577836801`` (one second after the Z-epoch
@@ -31,14 +31,15 @@ instead of rejecting it.
 
 from __future__ import annotations
 
-import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-import pytest
-from harness.client import offer_verifier, signed_offer
-from harness.origin import make_key
+from harness.exchange import offer_verifier, signed_offer
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from harness.keys import KeyPair, Keys
+
     from fora_sdk.core import Verifier
 
 # ---------------------------------------------------------------------------
@@ -55,47 +56,28 @@ _NOW_UNIX: int = _PAST_EPOCH + 1  # one second after expiry
 _FUTURE_EPOCH: int = 1893456000
 
 # ---------------------------------------------------------------------------
-# Key pair — generated ONCE per test module (deterministic seed for stability).
-# A fixed seed means the signed offer bytes are reproducible across runs; it is
-# NOT a security concern (this is test data, never production data).
+# Key pair — a pinned seed, so the signed offer bytes are reproducible across runs; it
+# is NOT a security concern (this is test data, never production data).
 # ---------------------------------------------------------------------------
-_SEED = bytes.fromhex("a3471b00efaeebacb2a09de40b619e2c4f683fa728065ba943802b2bf6e2e866")
-_PUB_RAW = make_key(_SEED, register=False).raw_pub
+_SEED = "a3471b00efaeebacb2a09de40b619e2c4f683fa728065ba943802b2bf6e2e866"
+
+# The zone every test runs under: America/New_York is UTC-5 in January (EST), so a
+# tz-naive datetime whose underlying epoch is 1577836800 (2020-01-01T00:00:00 UTC) will
+# be read as 2020-01-01T05:00:00 local-time by the buggy ``.timestamp()`` path, producing
+# a timestamp of 1577854800 — 18000 seconds AFTER _NOW_UNIX.  That means the buggy code
+# sees the offer as not-yet-expired, while the correct code (treating naive as UTC) sees
+# it as expired by 1 second.
+_ZONE = "America/New_York"
 
 
-def _make_offer(expires_at: str) -> dict[str, object]:
-    """A minimal offer with the given ``expires_at`` string, signed by the module key."""
-    return signed_offer(offer_id="test-expiry-tz-offer", seed=_SEED, expires_at=expires_at)[0]
+def _make_offer(key: KeyPair, expires_at: str) -> dict[str, Any]:
+    """A minimal offer with the given ``expires_at`` string, signed by ``key``."""
+    return signed_offer(offer_id="test-expiry-tz-offer", key=key, expires_at=expires_at)[0]
 
 
-def _make_verifier() -> Verifier:
-    """Return a STRICT Verifier with the module key and clock fixed at _NOW_UNIX."""
-    return offer_verifier(_PUB_RAW, now=_NOW_UNIX)
-
-
-# ---------------------------------------------------------------------------
-# TZ-forcing fixture
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture(autouse=True)
-def force_non_utc_tz(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Force TZ=America/New_York for every test in this module.
-
-    America/New_York is UTC-5 in January (EST), so a tz-naive datetime whose
-    underlying epoch is 1577836800 (2020-01-01T00:00:00 UTC) will be read as
-    2020-01-01T05:00:00 local-time by the buggy ``.timestamp()`` path, producing
-    a timestamp of 1577854800 — 18000 seconds AFTER _NOW_UNIX.  That means the
-    buggy code sees the offer as not-yet-expired, while the correct code (treating
-    naive as UTC) sees it as expired by 1 second.
-
-    The fixture restores TZ afterward (monkeypatch handles undo automatically).
-    """
-    monkeypatch.setenv("TZ", "America/New_York")
-    time.tzset()
-    yield
-    # monkeypatch restores TZ; re-sync libc after restore
-    time.tzset()
+def _make_verifier(key: KeyPair) -> Verifier:
+    """Return a STRICT Verifier with ``key`` and clock fixed at _NOW_UNIX."""
+    return offer_verifier(key.public, now=_NOW_UNIX)
 
 
 # ---------------------------------------------------------------------------
@@ -103,15 +85,19 @@ def force_non_utc_tz(monkeypatch: pytest.MonkeyPatch) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_vector_a_z_suffix_past_is_rejected() -> None:
+def test_vector_a_z_suffix_past_is_rejected(
+    keys: Keys, host_timezone: Callable[[str], None]
+) -> None:
     """Vector A: Z-suffixed past expires_at is rejected (baseline correctness).
 
     '2020-01-01T00:00:00Z' is UTC-aware; fromisoformat produces a tz-aware
     datetime regardless of host TZ, so _expired correctly returns True.
     Both pre-fix and post-fix code must reject this vector.
     """
-    offer = _make_offer("2020-01-01T00:00:00Z")
-    verifier = _make_verifier()
+    host_timezone(_ZONE)
+    key = keys.from_seed(_SEED)
+    offer = _make_offer(key, "2020-01-01T00:00:00Z")
+    verifier = _make_verifier(key)
 
     result = verifier.sort([offer])
 
@@ -122,7 +108,9 @@ def test_vector_a_z_suffix_past_is_rejected() -> None:
     assert "expires_at" in rejection.reason, f"expected expiry rejection, got: {rejection.reason!r}"
 
 
-def test_vector_b_offset_less_past_is_rejected_identically() -> None:
+def test_vector_b_offset_less_past_is_rejected_identically(
+    keys: Keys, host_timezone: Callable[[str], None]
+) -> None:
     """Vector B (BUG VECTOR): offset-less past expires_at must be rejected as UTC.
 
     '2020-01-01T00:00:00' (no Z, no offset) represents the same instant as
@@ -134,8 +122,10 @@ def test_vector_b_offset_less_past_is_rejected_identically() -> None:
 
     This test MUST FAIL before the fix (TDD red) and pass after.
     """
-    offer = _make_offer("2020-01-01T00:00:00")  # offset-less, same epoch as Z vector
-    verifier = _make_verifier()
+    host_timezone(_ZONE)
+    key = keys.from_seed(_SEED)
+    offer = _make_offer(key, "2020-01-01T00:00:00")  # offset-less, same epoch as Z vector
+    verifier = _make_verifier(key)
 
     result = verifier.sort([offer])
 
@@ -148,15 +138,19 @@ def test_vector_b_offset_less_past_is_rejected_identically() -> None:
     assert "expires_at" in rejection.reason, f"expected expiry rejection, got: {rejection.reason!r}"
 
 
-def test_vector_c_future_expires_at_is_verified() -> None:
+def test_vector_c_future_expires_at_is_verified(
+    keys: Keys, host_timezone: Callable[[str], None]
+) -> None:
     """Vector C: a future expires_at (Z-suffixed) is verified successfully.
 
     The freshness gate must NOT fire for an offer that has not yet expired.
     The signed offer is well-formed and the key is known, so it lands in verified.
     """
     # Build with a future Z-suffix timestamp (2030-01-01T00:00:00Z).
-    offer = _make_offer("2030-01-01T00:00:00Z")
-    verifier = _make_verifier()
+    host_timezone(_ZONE)
+    key = keys.from_seed(_SEED)
+    offer = _make_offer(key, "2030-01-01T00:00:00Z")
+    verifier = _make_verifier(key)
 
     result = verifier.sort([offer])
 

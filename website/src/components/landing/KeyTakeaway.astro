@@ -1,0 +1,22 @@
+---
+// The key takeaway of a resource page: one statement in a Callout of FORA's voice, set
+// large like a pull quote. The text is the default slot.
+import Callout from "./Callout.astro";
+---
+
+<Callout kind="takeaway" tag="Key takeaway">
+	<p class="takeaway"><slot /></p>
+</Callout>
+
+<style>
+.takeaway {
+	font-weight: 500;
+	letter-spacing: -0.01em;
+}
+/* Callout sets the body's paragraphs at 1.0625rem with selectors of its own
+   (.callout--takeaway .body p); naming both classes here outranks that size. Its line
+   height and colour stay. */
+:global(.callout--takeaway .body) .takeaway {
+	font-size: clamp(1.25rem, 2.2vw, 1.5rem);
+}
+</style>

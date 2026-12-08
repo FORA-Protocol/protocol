@@ -3,6 +3,7 @@
     {
       "name": "edge_expired",
       "reason_token": "expired",
+      "outcome": "refused:expired",
       "domain": "fora.v1.Edge",
       "message": "delivery refused: expired",
       "reason_field": "retrieval_auth_failure",
@@ -12,6 +13,7 @@
     {
       "name": "edge_missing_exp",
       "reason_token": "missing_exp",
+      "outcome": "refused:missing_exp",
       "domain": "fora.v1.Edge",
       "message": "delivery refused: missing_exp",
       "reason_field": "retrieval_auth_failure",
@@ -21,6 +23,7 @@
     {
       "name": "edge_signature_mismatch",
       "reason_token": "signature_mismatch",
+      "outcome": "refused:signature_mismatch",
       "domain": "fora.v1.Edge",
       "message": "delivery refused: signature_mismatch",
       "reason_field": "retrieval_auth_failure",
@@ -30,6 +33,7 @@
     {
       "name": "edge_missing_agent_key",
       "reason_token": "missing_agent_key",
+      "outcome": "refused:missing_agent_key",
       "domain": "fora.v1.Edge",
       "message": "delivery refused: missing_agent_key",
       "reason_field": "retrieval_auth_failure",
@@ -39,6 +43,7 @@
     {
       "name": "edge_keyid_mismatch",
       "reason_token": "keyid_mismatch",
+      "outcome": "refused:keyid_mismatch",
       "domain": "fora.v1.Edge",
       "message": "delivery refused: keyid_mismatch",
       "reason_field": "retrieval_auth_failure",
@@ -48,6 +53,7 @@
     {
       "name": "edge_thumbprint_mismatch",
       "reason_token": "thumbprint_mismatch",
+      "outcome": "refused:thumbprint_mismatch",
       "domain": "fora.v1.Edge",
       "message": "delivery refused: thumbprint_mismatch",
       "reason_field": "retrieval_auth_failure",
@@ -57,6 +63,7 @@
     {
       "name": "edge_pop_missing_created",
       "reason_token": "pop_missing_created",
+      "outcome": "refused:pop_missing_created",
       "domain": "fora.v1.Edge",
       "message": "delivery refused: pop_missing_created",
       "reason_field": "retrieval_auth_failure",
@@ -66,6 +73,7 @@
     {
       "name": "edge_pop_missing_exp",
       "reason_token": "pop_missing_exp",
+      "outcome": "refused:pop_missing_exp",
       "domain": "fora.v1.Edge",
       "message": "delivery refused: pop_missing_exp",
       "reason_field": "retrieval_auth_failure",
@@ -75,6 +83,7 @@
     {
       "name": "edge_pop_expired",
       "reason_token": "pop_expired",
+      "outcome": "refused:pop_expired",
       "domain": "fora.v1.Edge",
       "message": "delivery refused: pop_expired",
       "reason_field": "retrieval_auth_failure",
@@ -84,6 +93,7 @@
     {
       "name": "edge_pop_sig_invalid",
       "reason_token": "pop_sig_invalid",
+      "outcome": "refused:pop_sig_invalid",
       "domain": "fora.v1.Edge",
       "message": "delivery refused: pop_sig_invalid",
       "reason_field": "retrieval_auth_failure",
@@ -93,6 +103,7 @@
     {
       "name": "edge_missing_sig",
       "reason_token": "missing_sig",
+      "outcome": "refused:missing_sig",
       "domain": "",
       "message": "",
       "reason_field": "",
@@ -102,6 +113,7 @@
     {
       "name": "edge_url_expired",
       "reason_token": "url_expired",
+      "outcome": "refused:url_expired",
       "domain": "",
       "message": "",
       "reason_field": "",
@@ -117,6 +129,7 @@
       "data": {
         "vat_id": "de1"
       },
+      "outcome": "refused:malformed",
       "domain": "fora.v1.Client",
       "message": "registration_data does not match the published data_schema",
       "reason_field": "registration_failure",
@@ -133,6 +146,7 @@
       "data": {
         "trading_name": "Thistlecomb"
       },
+      "outcome": "refused:malformed",
       "domain": "fora.v1.Client",
       "message": "registration_data does not match the published data_schema",
       "reason_field": "registration_failure",

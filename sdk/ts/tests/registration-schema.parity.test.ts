@@ -19,8 +19,7 @@
 // vector, because it is a property of every possible payload rather than of these.
 
 import { utf8Bytes } from "@fora-protocol/sdk-l1/base64url";
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/registration-schema-vectors.json";
 import {
 	checkRegistrationData,
@@ -41,7 +40,9 @@ import {
 	registrationSchemaDialect,
 	schemaVerdicts,
 } from "../src/regschema";
+import { ACCEPTED, outcomeOf, runOutcome } from "./harness/corpus.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
+import { expect, test } from "./harness/test.ts";
 
 type CompileVector = {
 	name: string;
@@ -50,7 +51,8 @@ type CompileVector = {
 	// UTF-8. The rules are defined over the bytes AS SERVED, so a corpus that could
 	// only state well-formed UTF-8 could not state the rule deciding what that means.
 	schema_b64?: string;
-	expected_verdict: string;
+	/** accepted, or refused:<verdict>. */
+	outcome: string;
 };
 
 /**
@@ -60,7 +62,7 @@ type CompileVector = {
  * U+FFFD, so a string that survives unchanged had none.
  */
 function wellFormed(s: string): boolean {
-	return new TextDecoder().decode(new TextEncoder().encode(s)) === s;
+	return new TextDecoder().decode(utf8Bytes(s)) === s;
 }
 
 function vectorBytes(v: { schema?: string; schema_b64?: string }): Uint8Array {
@@ -71,16 +73,17 @@ type ValidateVector = {
 	name: string;
 	schema: string;
 	data: Record<string, unknown>;
+	outcome: string;
 	expected_paths: string[];
 	expected_keywords: string[];
 };
-type PatternVector = { name: string; pattern: string; safe: boolean };
+type PatternVector = { outcome: string; name: string; pattern: string; safe: boolean };
 type RegDataVector = {
 	name: string;
 	data: Record<string, unknown>;
-	expected_verdict: string;
+	outcome: string;
 };
-type MatchVector = { name: string; pattern: string; value: string; matches: boolean };
+type MatchVector = { outcome: string; name: string; pattern: string; value: string; matches: boolean };
 type VectorsFile = {
 	dialect: string;
 	max_schema_bytes: number;
@@ -107,7 +110,7 @@ type VectorsFile = {
 const vectors = vectorsFile as VectorsFile;
 
 describe("registration-schema parity", () => {
-	it("ships the oracle's rule constants", () => {
+	test("ships the oracle's rule constants", () => {
 		// The caps are the corpus's own header, so a port that picked its own numbers
 		// fails before a single case runs.
 		expect(registrationSchemaDialect).toBe(vectors.dialect);
@@ -127,7 +130,7 @@ describe("registration-schema parity", () => {
 		expect(maxPortableRepeat).toBe(vectors.max_pattern_repeat);
 	});
 
-	it("admits exactly the oracle's escape alphabet", () => {
+	test("admits exactly the oracle's escape alphabet", () => {
 		// Asserted through the RULE rather than against an exported set: every escape the
 		// corpus lists must be admitted, and a letter outside the list must not be. That
 		// needs no new public symbol and checks the behaviour the contract states rather
@@ -144,7 +147,7 @@ describe("registration-schema parity", () => {
 		}
 	});
 
-	it("ships the oracle's verdict vocabularies", () => {
+	test("ships the oracle's verdict vocabularies", () => {
 		// The corpus emits both lists so a port that grew a verdict the oracle does not
 		// have, or lost one it does, is caught by comparing the list rather than by
 		// whichever cases happen to exercise each token. Nothing read them until now, so
@@ -153,8 +156,10 @@ describe("registration-schema parity", () => {
 		expect([...schemaVerdicts]).toEqual(vectors.verdicts);
 		expect([...registrationDataVerdicts]).toEqual(vectors.registration_data_verdicts);
 	});
+});
 
-	it("ships a non-empty case set in every dimension", () => {
+describe("registration-schema parity (part 2)", () => {
+	test("ships a non-empty case set in every dimension", () => {
 		// Vacuity. If the generator stopped emitting a dimension this suite would run
 		// zero cases for it and pass, which is exactly what the `match` dimension — the
 		// only one recording what an admitted schema then MATCHES — cannot afford.
@@ -165,20 +170,23 @@ describe("registration-schema parity", () => {
 		expect(vectors.registration_data.length).toBeGreaterThan(0);
 	});
 
-	it.each(vectors.compile.map((v) => [v.name, v] as const))("compile %s", (_name, v) => {
+	test.each(vectors.compile.map((v) => [v.name, v] as const))("compile %s", (_name, v) => {
 		const { schema, verdict } = compileRegistrationSchema(vectorBytes(v));
-		expect(verdict).toBe(v.expected_verdict);
+		expect(outcomeOf(verdict === "accepted", verdict)).toBe(v.outcome);
 		// The schema is usable exactly when it was accepted — a port that returned a
 		// compiled schema alongside a refusal would let a caller ignoring the verdict
 		// enforce a schema the rules rejected.
 		expect(schema !== null).toBe(verdict === "accepted");
 	});
 
-	it.each(vectors.validate.map((v) => [v.name, v] as const))("validate %s", (_name, v) => {
+	test.each(vectors.validate.map((v) => [v.name, v] as const))("validate %s", (_name, v) => {
 		const { schema, verdict } = compileRegistrationSchema(vectorBytes(v));
 		expect(verdict).toBe("accepted");
 		if (schema === null) throw new Error("the case's own schema did not compile");
 
+		// check() is the one face that refuses a payload: it throws the token, and the
+		// row's field errors below say where.
+		expect(runOutcome(() => schema.check(v.data))).toBe(v.outcome);
 		const violations = schema.violations(v.data);
 		expect(violations.map((x) => x.path)).toEqual(v.expected_paths);
 		expect(violations.map((x) => x.keyword)).toEqual(v.expected_keywords);
@@ -203,14 +211,18 @@ describe("registration-schema parity", () => {
 		}
 	});
 
-	it.each(vectors.pattern.map((v) => [v.name, v] as const))("pattern %s", (_name, v) => {
+	test.each(vectors.pattern.map((v) => [v.name, v] as const))("pattern %s", (_name, v) => {
 		expect(isSafeSchemaPattern(v.pattern)).toBe(v.safe);
+		expect(v.outcome).toBe(ACCEPTED);
 	});
+});
 
+describe("registration-schema parity (part 3)", () => {
 	// The dimension whose absence let a whole class of divergence ship. The other
 	// three record which schemas are ADMITTED; this one records what an admitted
 	// schema then MATCHES, which is where the three engines silently disagreed.
-	it.each(vectors.match.map((v) => [v.name, v] as const))("match %s", (_name, v) => {
+	test.each(vectors.match.map((v) => [v.name, v] as const))("match %s", (_name, v) => {
+		expect(v.outcome).toBe(ACCEPTED);
 		const schema = JSON.stringify({
 			type: "object",
 			properties: { vat_id: { type: "string", pattern: v.pattern } },
@@ -221,7 +233,7 @@ describe("registration-schema parity", () => {
 		expect(compiled.validate({ vat_id: v.value }).length === 0).toBe(v.matches);
 	});
 
-	it("never echoes the submitted value in a field error", () => {
+	test("never echoes the submitted value in a field error", () => {
 		// The leakage rule, asserted directly rather than through a vector.
 		// RegistrationFieldError.error states the violated constraint and never the
 		// value, because a refusal travels back over the wire while registration_data
@@ -258,17 +270,20 @@ describe("registration-schema parity", () => {
 			expect(fe.path).not.toContain(sentinel);
 		}
 	});
+});
 
+describe("registration-schema parity (part 4)", () => {
 	// The bounds on a SUBMITTED payload, which are the other half of the resource story:
 	// the schema's caps bound the schema, and validation cost is the schema's cost
 	// multiplied by the elements in the payload. The boundary cases pin the UNIT —
 	// registration_data is not served as bytes, it arrives decoded, so the rule names an
 	// encoding and a port measuring its own rendering would part on exactly these.
-	it.each(vectors.registration_data.map((v) => [v.name, v] as const))("registration_data %s", (_name, v) => {
-		expect(checkRegistrationData(v.data)).toBe(v.expected_verdict);
+	test.each(vectors.registration_data.map((v) => [v.name, v] as const))("registration_data %s", (_name, v) => {
+		const verdict = checkRegistrationData(v.data);
+		expect(outcomeOf(verdict === "accepted", verdict)).toBe(v.outcome);
 	});
 
-	it("answers a non-finite number with a verdict rather than throwing", () => {
+	test("answers a non-finite number with a verdict rather than throwing", () => {
 		// The one outcome the shared corpus cannot carry: JSON has no way to write NaN
 		// or Infinity, which is exactly why a payload holding one has no canonical form
 		// — and a decoded object can still hold one, because the value came from a
@@ -278,7 +293,7 @@ describe("registration-schema parity", () => {
 		}
 	});
 
-	it("answers too_deep before uncanonicalizable when a payload is both", () => {
+	test("answers too_deep before uncanonicalizable when a payload is both", () => {
 		// The order the proto states, on the one adjacent pair this port can get wrong.
 		// Depth is checked before the payload is canonicalized, so a payload that breaks
 		// both bounds is refused for its depth: the canonicalizability answer is only

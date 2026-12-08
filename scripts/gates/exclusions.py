@@ -28,7 +28,7 @@ from baseline import State, restrict
 from scope import EXCLUDED
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
 # The module that declares EXCLUDED, read at the ref.
 SCOPE = "scripts/gates/scope.py"
@@ -40,7 +40,7 @@ def declared(text: str) -> tuple[str, ...]:
     A ValueError says EXCLUDED is not a literal.
     """
     for node in ast.parse(text).body:
-        targets: list[ast.expr]
+        targets: Sequence[ast.expr]
         if isinstance(node, ast.AnnAssign):
             targets, value = [node.target], node.value
         elif isinstance(node, ast.Assign):
@@ -49,7 +49,7 @@ def declared(text: str) -> tuple[str, ...]:
             continue
         if any(isinstance(t, ast.Name) and t.id == "EXCLUDED" for t in targets):
             try:
-                return tuple(ast.literal_eval(value)) if value is not None else ()
+                return tuple(map(str, ast.literal_eval(value))) if value is not None else ()
             except (ValueError, TypeError) as exc:
                 raise ValueError("EXCLUDED is not a literal dict") from exc
     return ()

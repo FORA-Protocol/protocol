@@ -12,23 +12,32 @@ Fix on failure: run `python3 scripts/gen-parity-matrix.py` and commit the result
 
 from __future__ import annotations
 
-import subprocess
+import importlib.util
 import sys
+from typing import TYPE_CHECKING
 
 from harness.paths import REPO_ROOT
+
+if TYPE_CHECKING:
+    import pytest
 
 _GENERATOR = REPO_ROOT / "scripts" / "gen-parity-matrix.py"
 
 
-def test_parity_matrix_is_not_stale() -> None:
-    result = subprocess.run(
-        [sys.executable, str(_GENERATOR), "--check"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, (
+def test_parity_matrix_is_not_stale(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Runs the generator's own ``main`` with ``--check``, loaded from its file: the script's
+    name has a hyphen, so it is not importable by name."""
+    spec = importlib.util.spec_from_file_location("gen_parity_matrix", _GENERATOR)
+    assert spec is not None
+    assert spec.loader is not None
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+    monkeypatch.setattr(sys, "argv", [str(_GENERATOR), "--check"])
+    returncode = generator.main()
+    assert returncode == 0, (
         "docs/sdk-parity-matrix.md is out of sync with sdk/parity/symbol-map.json "
         "and/or the committed corpora. Run 'python3 scripts/gen-parity-matrix.py' and "
-        f"commit.\n{result.stderr}"
+        f"commit.\n{capsys.readouterr().err}"
     )

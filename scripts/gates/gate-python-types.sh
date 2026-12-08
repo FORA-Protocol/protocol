@@ -9,7 +9,7 @@
 #         scripts/gates/gate-python-types.sh record [--base-ref REF]   shrink the baseline
 # record carries the entry of a finding that moved; with --base-ref, also across a
 # renamed or copied file, and across a change of the gate's tool alone: a file passed
-# with --tool-file below, a pin that python-tools.sh passes, or the reader in formats.py.
+# with --tool-file below, a pin that python-tools.sh passes, or its format's reader (see formats.py).
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."

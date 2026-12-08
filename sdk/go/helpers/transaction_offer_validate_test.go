@@ -5,6 +5,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -30,7 +31,7 @@ const minItemsRuleID = "repeated.min_items"
 // message itself carries no field-level buf.validate rules, its nested Pricing
 // does (per_unit requires unit; free requires rate 0), so the embedded Pricing
 // must itself be valid. FREE/0 is the simplest valid pricing and matches the
-// corpusgen Offer seed. (sampleOffer() in offer_test.go is shaped for SIGNATURE
+// corpusgen Offer seed. (sampleOffer() in offer_fixture_test.go is shaped for SIGNATURE
 // tests — PER_UNIT without a unit — which protovalidate rejects.)
 // Exchange is presence-enforced: it is the execute-routing target, and a
 // TransactionRequest's audience statement is per item, so an offer without it is
@@ -56,7 +57,7 @@ func validOffer() *forav1.Offer {
 // TestTransactionRequest_items_valid pins the happy path: a request whose items
 // each carry a valid offer passes validation (a single offer is a 1-item list).
 func TestTransactionRequest_items_valid(t *testing.T) {
-	req := vectorio.TransactionRequest(vectorio.Requester(), "idem-items-1", validOffer())
+	req := vectorio.TransactionRequest(harness.Requester(), "idem-items-1", validOffer())
 	if err := helpers.Validate(req); err != nil {
 		t.Fatalf("items-only TransactionRequest (one item with an offer) must validate; got %v", err)
 	}
@@ -88,7 +89,7 @@ func TestTransactionItem_missingOffer_rejected(t *testing.T) {
 // TestTransactionRequest_multiItem_valid guards the Core Invariant: a multi-item
 // request — each item carries a valid offer — passes validation.
 func TestTransactionRequest_multiItem_valid(t *testing.T) {
-	req := vectorio.TransactionRequest(vectorio.Requester(), "idem-multi-1", validOffer(), validOffer())
+	req := vectorio.TransactionRequest(harness.Requester(), "idem-multi-1", validOffer(), validOffer())
 	if err := helpers.Validate(req); err != nil {
 		t.Fatalf("multi-item TransactionRequest (each item with an offer) must validate; got %v", err)
 	}

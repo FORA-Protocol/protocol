@@ -5,20 +5,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { visit } from "unist-util-visit";
+import { code, file, leafDirective, para } from "./remark-fixtures.mjs";
 import remarkProto from "./remark-proto.mjs";
 
+/** @param {import("mdast").Root} tree */
 const run = (tree) => {
-	remarkProto()(tree, { path: "test.mdx" });
+	remarkProto()(tree, file("test.mdx"));
 	return tree;
 };
-const para = (value) => ({
-	type: "root",
-	children: [{ type: "paragraph", children: [{ type: "inlineCode", value }] }],
-});
-const directive = (name, attributes) => ({
-	type: "root",
-	children: [{ type: "leafDirective", name, attributes, children: [] }],
-});
+/** A paragraph holding one inline-code reference. @param {string} value */
+const ref = (value) => para(code(value));
+const directive = leafDirective;
+/**
+ * @param {import("mdast").Root} tree
+ * @param {(n: import("mdast").Nodes) => boolean} pred
+ */
 const has = (tree, pred) => {
 	let f = false;
 	visit(tree, (n) => {
@@ -28,7 +29,7 @@ const has = (tree, pred) => {
 };
 
 test("resolved reference is autolinked to its anchor", () => {
-	const tree = run(para("TransactionRequest.idempotency_key"));
+	const tree = run(ref("TransactionRequest.idempotency_key"));
 	assert.ok(
 		has(tree, (n) => n.type === "link" && n.url.includes("#transactionrequest")),
 		"a real Message.field should become a link to the message heading",
@@ -39,13 +40,13 @@ test("resolved reference is autolinked to its anchor", () => {
 // page that documents IT — not to a hardcoded page. Before this, every fora.admin.v1 symbol
 // resolved in the descriptor yet linked nowhere, and nothing noticed.
 test("a symbol links to the page that documents it, per package", () => {
-	const foraSym = run(para("TransactionRequest"));
+	const foraSym = run(ref("TransactionRequest"));
 	assert.ok(
 		has(foraSym, (n) => n.type === "link" && n.url === "/reference/proto-fora/#transactionrequest"),
 		"a fora.v1 symbol links to the fora.v1 reference page",
 	);
 
-	const adminSym = run(para("SetReportingPolicyRequest"));
+	const adminSym = run(ref("SetReportingPolicyRequest"));
 	assert.ok(
 		has(adminSym, (n) => n.type === "link" && n.url === "/reference/proto-admin/#setreportingpolicyrequest"),
 		"a fora.admin.v1 symbol links to the admin reference page, not to proto-fora",
@@ -53,7 +54,7 @@ test("a symbol links to the page that documents it, per package", () => {
 });
 
 test("an admin Service.Method resolves and links to the admin page", () => {
-	const tree = run(para("AdminService.SetTenantFeeRate"));
+	const tree = run(ref("AdminService.SetTenantFeeRate"));
 	assert.ok(
 		has(tree, (n) => n.type === "link" && n.url === "/reference/proto-admin/#adminservice"),
 		"a dotted Service.Method on a second package must resolve (no build failure) and link there",
@@ -62,26 +63,26 @@ test("an admin Service.Method resolves and links to the admin page", () => {
 
 test("unknown member of a real proto type FAILS the build", () => {
 	assert.throws(
-		() => run(para("TransactionRequest.bogus_field_zzz")),
+		() => run(ref("TransactionRequest.bogus_field_zzz")),
 		/unknown proto reference/,
 		"the guard must throw on a known type with a nonexistent member",
 	);
 });
 
 test("a Type.member whose type is not proto is left alone (no false positive)", () => {
-	assert.doesNotThrow(() => run(para("TenantCatalog.Lookup")));
+	assert.doesNotThrow(() => run(ref("TenantCatalog.Lookup")));
 });
 
 test("a renamed/removed enum value (known enum prefix) FAILS the build", () => {
 	assert.throws(
-		() => run(para("DENIAL_REASON_NONEXISTENT_XYZ")),
+		() => run(ref("DENIAL_REASON_NONEXISTENT_XYZ")),
 		/unknown proto reference/,
 		"a token carrying a known enum prefix must resolve — rename-safety in manual tables too",
 	);
 });
 
 test("a real prefixed enum value resolves and links", () => {
-	const tree = run(para("DELIVERY_METHOD_DIRECT"));
+	const tree = run(ref("DELIVERY_METHOD_DIRECT"));
 	assert.ok(has(tree, (n) => n.type === "link" && n.url.includes("#deliverymethod")));
 });
 
@@ -89,7 +90,7 @@ test("a resolved symbol not documented on the reference page is not linked (head
 	// Timestamp is a real symbol (google.protobuf well-known type) but has no
 	// section on the reference page — linking it would emit a dead anchor, so it
 	// must resolve (no throw) yet stay plain inline code.
-	const tree = run(para("Timestamp"));
+	const tree = run(ref("Timestamp"));
 	assert.ok(!has(tree, (n) => n.type === "link"), "must not link to a nonexistent reference-page anchor");
 	assert.ok(
 		has(tree, (n) => n.type === "inlineCode" && n.value === "Timestamp"),
@@ -98,11 +99,11 @@ test("a resolved symbol not documented on the reference page is not linked (head
 });
 
 test("a non-proto ALL_CAPS token is left alone (no false positive)", () => {
-	assert.doesNotThrow(() => run(para("RFC_9421")));
+	assert.doesNotThrow(() => run(ref("RFC_9421")));
 });
 
 test("ignore-listed historical reference does not fail", () => {
-	assert.doesNotThrow(() => run(para("Offer.quality")));
+	assert.doesNotThrow(() => run(ref("Offer.quality")));
 });
 
 test("proto-enum directive expands to a table", () => {

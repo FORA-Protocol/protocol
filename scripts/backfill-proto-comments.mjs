@@ -18,7 +18,9 @@ const REF = new URL("../website/src/content/docs/reference/proto-fora.mdx", impo
 const apply = process.argv.includes("--apply");
 
 // 1. Which (message, field) pairs have NO proto comment, per the descriptor.
+/** @type {{ messages: Record<string, { field: string, doc: string }[]> }} */
 const { messages } = loadSchema();
+/** @type {Set<string>} */
 const blank = new Set();
 for (const [m, rows] of Object.entries(messages)) {
 	for (const r of rows) if (!r.doc.trim()) blank.add(`${m}.${r.field}`);
@@ -28,28 +30,35 @@ for (const [m, rows] of Object.entries(messages)) {
 //    rows `| `field` | type | number | description |`.
 const mdx = readFileSync(REF, "utf8");
 const rowRe = /^\|\s*`([^`]+)`\s*\|\s*[^|]*?\s*\|\s*(\d+)\s*\|\s*(.*?)\s*\|\s*$/;
+/** @type {Record<string, string>} */
 const docOf = {}; // "Message.field" -> description
+/** @type {string | null} */
 let section = null;
 for (const line of mdx.split("\n")) {
 	const h = /^###\s+(\S+)/.exec(line);
 	if (h) {
-		section = h[1];
+		section = h[1] ?? null;
 		continue;
 	}
 	const m = rowRe.exec(line);
 	if (section && m) {
-		const desc = m[3].replace(/\\\|/g, "|").trim();
+		const desc = (m[3] ?? "").replace(/\\\|/g, "|").trim();
 		if (desc) docOf[`${section}.${m[1]}`] = desc;
 	}
 }
 
 // 3. Plan: a field that is comment-less AND has a doc description to port.
+/** @typedef {{ key: string, field: string, desc: string, matched?: boolean }} Plan */
+/** @type {Plan[]} */
 const plan = [];
-for (const key of blank) if (docOf[key]) plan.push({ key, field: key.split(".").slice(1).join("."), desc: docOf[key] });
+for (const key of blank) {
+	const desc = docOf[key];
+	if (desc) plan.push({ key, field: key.split(".").slice(1).join("."), desc });
+}
 plan.sort((a, b) => a.key.localeCompare(b.key));
 
 console.log(`comment-less reference fields: ${blank.size}; portable from doc: ${plan.length}`);
-const noDoc = [...blank].filter((k) => !docOf[k] && messages[k.split(".")[0]]); // genuinely blank both sides
+const noDoc = [...blank].filter((k) => !docOf[k] && messages[k.split(".")[0] ?? ""]); // genuinely blank both sides
 if (noDoc.length)
 	console.log(
 		`(blank in BOTH proto and doc, left as-is: ${noDoc.length} — ${noDoc.slice(0, 8).join(", ")}${noDoc.length > 8 ? ", …" : ""})`,
@@ -59,6 +68,10 @@ if (noDoc.length)
 //    match the field's declaration line; insert a `//` comment above it with the
 //    same indentation. Only top-level messages are on the reference page.
 const src = readFileSync(PROTO, "utf8").split("\n");
+/**
+ * @param {string} text
+ * @param {string} indent
+ */
 const wrap = (text, indent) => {
 	const words = text.split(/\s+/);
 	const lines = [];
@@ -74,26 +87,33 @@ const wrap = (text, indent) => {
 	return lines.map((l) => `${indent}// ${l}`);
 };
 
+/** @type {Record<string, Plan[]>} */
 const byMessage = {};
-for (const p of plan) (byMessage[p.key.split(".")[0]] = byMessage[p.key.split(".")[0]] || []).push(p);
+for (const p of plan) {
+	const name = p.key.split(".")[0] ?? "";
+	const forMessage = byMessage[name] ?? [];
+	forMessage.push(p);
+	byMessage[name] = forMessage;
+}
 
 let inserted = 0;
 const out = [];
+/** @type {string | null} */
 let cur = null; // current top-level message name
 let depth = 0;
-for (let i = 0; i < src.length; i++) {
-	const line = src[i];
+for (const line of src) {
 	const mh = /^message\s+(\w+)\s*\{/.exec(line);
-	if (mh && depth === 0) cur = mh[1];
+	if (mh && depth === 0) cur = mh[1] ?? null;
 	// Field-declaration line: optional/repeated/map<>/Type  name = N [..];
-	if (cur && byMessage[cur]) {
+	const pending = cur ? byMessage[cur] : undefined;
+	if (pending) {
 		// Field declaration head: `TYPE name = N` (the `;`/[...] option may continue on
 		// following lines, so don't require a same-line terminator).
 		const fm = /^(\s+)(?:repeated\s+|optional\s+)?(?:map<[^>]+>|[A-Za-z0-9_.]+)\s+(\w+)\s*=\s*\d+\b/.exec(line);
 		if (fm) {
-			const hit = byMessage[cur].find((p) => p.field === fm[2]);
+			const hit = pending.find((p) => p.field === fm[2]);
 			if (hit) {
-				for (const c of wrap(hit.desc, fm[1])) out.push(c);
+				for (const c of wrap(hit.desc, fm[1] ?? "")) out.push(c);
 				inserted++;
 				hit.matched = true;
 			}

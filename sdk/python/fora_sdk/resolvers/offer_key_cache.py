@@ -1,59 +1,57 @@
 """Cached, domain-keyed offer-signing-key resolver, written once for every caller.
 
-Home of the per-domain TTL cache → WBA-directory fetch → active-key-with-expiry
+Home of the per-domain TTL cache → WBA-directory read → active-key-with-expiry
 selection → not_after clamp that the Broker and an agent-side MCP adapter each
 implemented for itself. Consolidating them here means
 the clamp — the off-by-one-prone ``min(now + ttl, not_after)`` — lives and is fixed
 once.
 
-Selection is REVOCATION-AWARE (:func:`active_ed25519_key_with_expiry_screened`): a
-window-active-but-revoked key still listed in a CDN-cached directory is skipped, so
-the cache is safe to feed a verification path.
+The resolver reads each exchange's key directory itself, with the checks a directory has:
+https, no redirect, the directory media type, and only the keys that signed the response.
+Selection is then REVOCATION-AWARE: it screens the keys against that exchange's own
+revocation list, and fails closed when a list the directory names on its own host cannot
+be read (:func:`active_ed25519_key_with_expiry_screened`). A window-active-but-revoked key
+still listed in a CDN-cached directory is skipped, so the cache is safe to feed a
+verification path. There is no way to hand it a directory or a revocation answer: an
+application with static keys serves them from a :class:`~fora_sdk.core.StaticOfferKeyResolver`.
 
 The async prefetch face mirrors the adapter's cache: because
 :class:`fora_sdk.core.Verifier` resolves keys synchronously, the caller prefetches
 the keys for the exchanges present in a response, then seeds a
-:class:`~fora_sdk.core.StaticOfferKeyResolver` for the sort. The WBA-directory fetch
-is an INJECTED seam (``fetch``) — the app supplies its SSRF-guarded client + URL
-builder, a test supplies a directory table with no network — so this type owns only
-the cache, selection, and clamp.
+:class:`~fora_sdk.core.StaticOfferKeyResolver` for the sort. The resolver is a
+:class:`~fora_sdk.core.OfferKeyResolver` itself, which a Verifier can use directly.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from wire.models import WBAFile
-
-from fora_sdk._deprecation import deprecated_arguments
+from fora_sdk.core import OfferKeyResolver
+from fora_sdk.refusal import RefusalError
 from fora_sdk.resolvers._http import guarded_client
-from fora_sdk.resolvers._urls import refuse_port_option, refuse_scheme_option, wba_directory_url
-from fora_sdk.resolvers.documents import fetch_wba_directory
+from fora_sdk.resolvers._revocation import RevocationBook
+from fora_sdk.resolvers._urls import directory_base
+from fora_sdk.resolvers.documents import WBA_DIRECTORY_PATH, fetch_wba_directory
+from fora_sdk.resolvers.errors import DirectoryUnavailableError
 from fora_sdk.resolvers.wba import active_ed25519_key_with_expiry_screened
 
 if TYPE_CHECKING:
     import ssl
+    from collections.abc import Callable, Iterable
 
     import httpx
 
 _DEFAULT_TTL_SECONDS = 300
-
-# DirectoryFetch resolves one exchange domain to its WBA directory, or None when the
-# directory is unresolvable (unreachable, malformed, blocked). The fetcher MUST
-# contain its own failures as None rather than raise, so one bad exchange never
-# crashes the prefetch batch — the same fail-closed shape the app fetchers already use.
-DirectoryFetch = Callable[[str], Awaitable[WBAFile | None]]
+#: The per-domain key cache, and the revocation snapshots beside it, hold at most this many
+#: exchanges: the key is a domain off an offer, an open-ended, caller-influenced key space.
+#: When full, the oldest entry makes room.
+_MAX_CACHED_OFFER_KEYS = 256
 
 
 def _default_now() -> datetime:
     return datetime.now(UTC)
-
-
-def _never_revoked(_thumbprint: str, _exchange: str) -> bool:
-    return False
 
 
 def _clamp_expiry(now: float, ttl_seconds: float, not_after: float) -> float:
@@ -67,171 +65,102 @@ def _clamp_expiry(now: float, ttl_seconds: float, not_after: float) -> float:
     return min(now + ttl_seconds, not_after)
 
 
-class CachedOfferKeyResolver:
-    """domain → exchange offer-signing key, via an injected WBA-directory fetch,
-    TTL-cached with a not_after clamp and revocation-aware selection."""
+class CachedOfferKeyResolver(OfferKeyResolver):
+    """domain → exchange offer-signing key: it reads the domain's WBA directory and
+    revocation list itself, TTL-cached with a not_after clamp and revocation-aware
+    selection.
+
+    ``http`` defaults to the SSRF-guarded :func:`~fora_sdk.resolvers._http.guarded_client`,
+    built with ``verify`` (TLS roots replacing certifi's; not applied to an ``http=``
+    client): the exchange domain arrives inside an offer, so the party choosing the address
+    is not the party running the process. A client passed as ``http`` is used as given;
+    its address check and TLS trust are the caller's responsibility (AGENTS.md, "SDK code"),
+    and every check of the documents runs all the same: the directory is read over https
+    with no redirect, and the revocation list over https on every hop. ``now`` is the
+    cache-freshness,
+    selection and response-signature clock (default :func:`datetime.now(UTC)`).
+    ``ttl_seconds`` can only shorten how long a key, and the revocation answer it was
+    selected under, is reused: zero, a negative value and a value above 300 mean 300. The
+    entry's expiry is clamped to ``min(now + ttl, key.not_after)``.
+    """
 
     def __init__(
         self,
         *,
-        fetch: DirectoryFetch,
+        http: httpx.Client | None = None,
+        verify: ssl.SSLContext | None = None,
         now: Callable[[], datetime] | None = None,
         ttl_seconds: int = _DEFAULT_TTL_SECONDS,
-        revoked: Callable[[str, str], bool] | None = None,
     ) -> None:
-        """Wire the resolver.
-
-        ``fetch`` resolves a domain to its WBA directory (required). ``now`` is the
-        cache-freshness + selection clock (default :func:`datetime.now(UTC)`).
-        ``ttl_seconds`` bounds the per-domain cache. ``revoked`` screens a candidate
-        key by its RFC 7638 thumbprint and the exchange whose directory it came from —
-        a revoked key is skipped during selection so a window-active-but-revoked key
-        is never served. It must answer from that exchange's own revocation list only:
-        no party's list revokes another party's key. The default screens nothing, so a
-        verification-path caller SHOULD inject one. :meth:`WBAKeyResolver.revoked` has
-        this shape and can be passed directly; it knows a directory's list only once
-        that resolver has fetched the directory.
-        """
-        self._fetch = fetch
+        self._http = http if http is not None else guarded_client(verify=verify)
         self._now = now if now is not None else _default_now
-        self._ttl = ttl_seconds
-        self._revoked: Callable[[str, str], bool] = (
-            revoked if revoked is not None else _never_revoked
-        )
+        self._ttl = ttl_seconds if 0 < ttl_seconds <= _DEFAULT_TTL_SECONDS else _DEFAULT_TTL_SECONDS
+        self._book = RevocationBook(self._http, self._now, limit=_MAX_CACHED_OFFER_KEYS)
         self._cache: dict[str, tuple[bytes, float]] = {}
+
+    def resolve(self, exchange: str) -> bytes | None:
+        """The exchange's active offer-signing key (raw 32 bytes), or None when its
+        directory lists no active, non-revoked key.
+
+        A fresh cache entry short-circuits; a miss or TTL expiry reads the domain's WBA
+        directory and revocation list, selects the first window-active, non-revoked key,
+        and caches it with an expiry clamped to ``min(now + ttl, not_after)``. Any read
+        failure propagates, so the Verifier rejects the offer fail-closed: a directory
+        that cannot be read raises :class:`~fora_sdk.resolvers.DirectoryUnavailableError`
+        (``malformed_url`` or ``scheme_refused`` as its cause for a domain that is not a
+        host or names http), and a revocation list the directory names on its own host that
+        was never read :class:`~fora_sdk.resolvers.RevocationUnevaluatedError`.
+        """
+        now_dt = self._now()
+        now = now_dt.timestamp()
+        hit = self._cache.get(exchange)
+        if hit is not None and now < hit[1]:
+            return hit[0]
+        selected = self._read(exchange, now_dt)
+        if selected is None:
+            return None
+        key, not_after = selected
+        # Clamp the cache entry to the key's validity window: never serve a key past its
+        # not_after, even within the TTL (mirrors the Go resolver's exp = min(now+ttl,
+        # not_after)). The read check above then evicts the key at not_after and a refetch
+        # fails closed once the key is inactive.
+        if exchange not in self._cache and len(self._cache) >= _MAX_CACHED_OFFER_KEYS:
+            del self._cache[next(iter(self._cache))]
+        self._cache[exchange] = (key, _clamp_expiry(now, self._ttl, not_after.timestamp()))
+        return key
+
+    def _read(self, exchange: str, now: datetime) -> tuple[bytes, datetime] | None:
+        """Select ``exchange``'s offer-signing key from its directory, screened by its list."""
+        try:
+            base, host = directory_base(exchange)
+        except (ValueError, RefusalError) as exc:
+            raise DirectoryUnavailableError(f"offer directory for {exchange!r}") from exc
+        directory = fetch_wba_directory(
+            self._http, f"{base}{WBA_DIRECTORY_PATH}", now=int(now.timestamp())
+        )
+        self._book.refresh(base, host, directory)
+        self._book.admit(base, host, directory)
+        # The selector screens by thumbprint alone; host names whose list answers, so no
+        # other party's list is consulted.
+        return active_ed25519_key_with_expiry_screened(
+            directory, now, lambda thumbprint: self._book.is_revoked(host, thumbprint)
+        )
 
     async def prefetch(self, exchanges: Iterable[str]) -> dict[str, bytes]:
         """Return ``{exchange: raw 32-byte key}`` for every resolvable exchange.
 
-        A cache hit within the (clamped) TTL short-circuits; misses are fetched
-        concurrently, their active non-revoked key selected, and cached with an expiry
-        clamped to ``min(now + ttl, not_after)``. An unresolvable exchange (fetch
-        returned None, no active/non-revoked key) is simply absent from the map — the
-        Verifier then rejects its offers fail-closed.
+        A cache hit within the (clamped) TTL short-circuits; misses are resolved
+        concurrently, on worker threads because the guarded client is synchronous. An
+        unresolvable exchange (its directory unreadable, its revocation unevaluated, or no
+        active non-revoked key) is simply absent from the map: the Verifier then rejects its
+        offers fail-closed. Call :meth:`resolve` to learn why.
 
-        ONE exchange never costs the others their keys. The injected fetch is contracted
-        to return None rather than raise, but this gathers with ``return_exceptions=True``
-        and treats a raised exception as "absent" anyway, because the domains in this
-        batch come off UNVERIFIED offers: a single hostile or relayed offer must not be
-        able to empty the whole map and have every legitimate exchange's offers rejected.
-        The contract is what the default fetch upholds; this is what makes the batch hold
-        for any fetch at all.
+        ONE exchange never costs the others their keys: the domains in this batch come off
+        UNVERIFIED offers, so a single hostile or relayed offer must not be able to empty
+        the whole map and have every legitimate exchange's offers rejected.
         """
-        now_dt = self._now()
-        now = now_dt.timestamp()
         wanted = {e for e in exchanges if e}
-        out: dict[str, bytes] = {}
-        misses: list[str] = []
-        for ex in wanted:
-            hit = self._cache.get(ex)
-            if hit is not None and now < hit[1]:
-                out[ex] = hit[0]
-            else:
-                misses.append(ex)
-        if not misses:
-            return out
-        results = await asyncio.gather(*(self._fetch(ex) for ex in misses), return_exceptions=True)
-        for ex, wba in zip(misses, results, strict=True):
-            if wba is None or isinstance(wba, BaseException):
-                continue
-            # The selector screens by thumbprint alone; the exchange names whose list
-            # answers, so the predicate never consults another party's list.
-            selected = active_ed25519_key_with_expiry_screened(
-                wba, now_dt, lambda tp, ex=ex: self._revoked(tp, ex)
-            )
-            if selected is None:
-                continue
-            key, not_after = selected
-            # Clamp the cache entry to the key's validity window: never serve a key
-            # past its not_after, even within the TTL (mirrors the Go resolver's
-            # exp = min(now+ttl, not_after)). The read check above then evicts the key
-            # at not_after and a refetch fails closed once the key is inactive.
-            expiry = _clamp_expiry(now, self._ttl, not_after.timestamp())
-            self._cache[ex] = (key, expiry)
-            out[ex] = key
-        return out
-
-
-@deprecated_arguments("scheme", "port")
-def create_wba_offer_directory_fetch(
-    *,
-    http: httpx.Client | None = None,
-    scheme: str = "",
-    port: str = "",
-    now: Callable[[], datetime] | None = None,
-    verify: ssl.SSLContext | None = None,
-) -> DirectoryFetch:
-    """The default :data:`DirectoryFetch`: GET one exchange's Web Bot Auth directory,
-    with no redirect, check its media type and response signatures, and decode the
-    ``WBAFile``, keeping only the keys that signed the response.
-
-    Port of the Go oracle's ``NewWBADirectoryFetcher(client, scheme, port)`` and the
-    TypeScript ``createWBAOfferDirectoryFetch({fetch, scheme, port})``. An exchange's
-    offer-signing key is published ONLY here — not in ``fora.json`` — so this fetch is
-    what makes an offer verifiable at all. Until it existed every Python integrator
-    hand-wrote it, including the fail-closed contract below, which is the part that is
-    easy to get wrong.
-
-    ``http`` defaults to the SSRF-guarded :func:`~fora_sdk.resolvers._http.guarded_client`,
-    built with ``verify`` (TLS roots replacing certifi's; not applied to an ``http=`` client).
-    Which default a fetch takes follows its URL's PROVENANCE: the exchange domain
-    arrives inside an offer, so the party choosing the address is not the party running
-    the process. A client passed as ``http`` is used as given and is the caller's
-    responsibility (AGENTS.md, "SDK code"). The URL is built by
-    :func:`~fora_sdk.resolvers.wba.wba_directory_url`, so it is the exact string the
-    tri-language ``wba-url-vectors.json`` corpus pins.
-
-    ``scheme`` and ``port`` are deprecated and removed in 2.0. Passing either warns,
-    whatever its value. Only an empty value or ``"https"``, in any letter case, is accepted
-    for ``scheme``, and only an empty value or ``"443"`` for ``port``. Any other value is
-    the caller's configuration error, not a failure of a fetch, so this function raises
-    :class:`~fora_sdk.resolvers.DirectoryUnavailableError` for it before anything is
-    dialled, caused by a :class:`~fora_sdk.RefusalError` whose token is ``scheme_refused``
-    or ``port_refused``. The domain an offer names carries its own port when it needs one,
-    and the URL is built from it as it is.
-
-    ``now`` is the clock the directory's response signatures are judged against, read on
-    every fetch; ``None`` is the wall clock. Pass the clock the
-    :class:`CachedOfferKeyResolver` selects keys with, so the two agree.
-
-    **Every failure of a fetch is contained as None and none is raised.** That is
-    :data:`DirectoryFetch`'s contract rather than a preference: every caller of the seam
-    reads ``None`` as an unresolvable exchange, which is then simply absent from the
-    map, and the Verifier rejects that exchange's offers fail-closed.
-    :meth:`CachedOfferKeyResolver.prefetch` also treats a raised error as absent, but
-    only as a backstop.
-
-    The GET runs on a worker thread because the guarded client is synchronous.
-    :mod:`fora_sdk.client` records the reason for that shape: an async twin of each
-    blocking tier would be a Python-only public face with no Go or TypeScript
-    counterpart, for a seam a thread already crosses correctly. Crossing with a thread
-    also keeps the 1 MiB body bound and the overall wall-clock deadline that
-    :func:`~fora_sdk.resolvers._fetch.fetch_strict` already applies — a hand-written
-    ``await client.get(...)`` has neither.
-    """
-    refuse_scheme_option(scheme, "WBA directory")
-    refuse_port_option(port, "WBA directory")
-    client = http if http is not None else guarded_client(verify=verify)
-
-    async def fetch(domain: str) -> WBAFile | None:
-        url = wba_directory_url("https", domain)
-        try:
-            at = None if now is None else int(now().timestamp())
-            return await asyncio.to_thread(fetch_wba_directory, client, url, now=at)
-        except Exception:
-            # EVERY exception, because the seam's contract is absolute: a
-            # DirectoryFetch returns None and never raises, so a caller batching
-            # several exchanges keeps the rest when one fails. TypeScript's
-            # createWBAOfferDirectoryFetch contains the same way, with a bare `catch`;
-            # Go's seam is (file, error) and returns the error for that one domain.
-            #
-            # DirectoryUnavailableError is the expected arrival, because
-            # fetch_wba_directory is the shared GET-and-decode and it folds every arm
-            # into this error: fetch_document maps httpx.HTTPError and OSError (SsrfError
-            # is one, so is the deadline's TimeoutError) plus any non-200, and the
-            # helper adds the malformed-URL and not-a-directory arms on top. Catching a
-            # list of families here is what let the docstring's "every failure" drift
-            # away from what the code actually contained.
-            return None
-
-    return fetch
+        results = await asyncio.gather(
+            *(asyncio.to_thread(self.resolve, ex) for ex in wanted), return_exceptions=True
+        )
+        return {ex: key for ex, key in zip(wanted, results, strict=True) if isinstance(key, bytes)}

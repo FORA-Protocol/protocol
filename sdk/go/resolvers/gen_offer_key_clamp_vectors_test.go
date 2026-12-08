@@ -31,6 +31,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -41,6 +43,8 @@ type offerKeyClampVector struct {
 	TTLSeconds     int    `json:"ttl_seconds"`     // numeric seconds
 	NotAfter       string `json:"not_after"`       // RFC3339
 	ExpectedExpiry string `json:"expected_expiry"` // RFC3339, emitted by the Go clamp
+	// Outcome is always "accepted": the operation refuses no row of this list.
+	Outcome string `json:"outcome"`
 }
 
 type offerKeyClampCorpus struct {
@@ -48,22 +52,22 @@ type offerKeyClampCorpus struct {
 	Vectors []offerKeyClampVector `json:"vectors"`
 }
 
-func rfc3339Sec(t time.Time) string { return t.UTC().Format(time.RFC3339) }
-
 func buildOfferKeyClampCorpus() offerKeyClampCorpus {
 	anchor := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	build := func(label string, now time.Time, ttl time.Duration, notAfter time.Time) offerKeyClampVector {
 		exp := clampOfferKeyExpiry(now, ttl, notAfter)
 		return offerKeyClampVector{
 			Label:          label,
-			Now:            rfc3339Sec(now),
+			Now:            harness.Instant(now),
 			TTLSeconds:     int(ttl / time.Second),
-			NotAfter:       rfc3339Sec(notAfter),
-			ExpectedExpiry: rfc3339Sec(exp),
+			NotAfter:       harness.Instant(notAfter),
+			ExpectedExpiry: harness.Instant(exp),
+			Outcome:        vectorio.Accepted,
 		}
 	}
 	return offerKeyClampCorpus{
-		Note: "offer-key cache expiry = min(now+ttl, not_after), produced by the sdk/go clampOfferKeyExpiry oracle; py/ts replay and must match every vector",
+		Note: "offer-key cache expiry = min(now+ttl, not_after), produced by the sdk/go clampOfferKeyExpiry oracle; py/ts " +
+			"replay and must match every vector",
 		Vectors: []offerKeyClampVector{
 			build("ttl-expires-first",
 				anchor, 300*time.Second, anchor.Add(time.Hour)),

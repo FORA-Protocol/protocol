@@ -1,9 +1,8 @@
 // The refusals of the acceptance canonicalizers and signers, pinned: the exact text, and
 // which refusal wins when an input has several faults. The renderer and the checks around
-// it are shared with code that skips one of them (src/testing.ts), so the order and the
+// it are shared with code that skips one of them (the harness's acceptance signers), so the order and the
 // wording are part of what must not move. Mirrors sdk/python/tests/test_acceptance_refusals.py.
-import { describe, expect, it } from "vitest";
-
+import { describe } from "vitest";
 import {
 	type AcceptanceInput,
 	acceptancePayload,
@@ -14,15 +13,16 @@ import {
 	verifyOfferAcceptance,
 	verifyRequestAcceptance,
 } from "../src/acceptance.ts";
-import { REQUESTER } from "./harness/client.ts";
-import { ed25519Identity } from "./harness/keys.ts";
+
+import { AGENT_REQUESTER } from "./harness/agent.ts";
+import { expect, test } from "./harness/test.ts";
 
 const UNSIGNED = "fora/acceptance: cannot accept an unsigned offer (empty offer signature)";
 const NO_ID = "fora/acceptance: acceptance names an empty requester: requesterId is empty";
 const NO_DOMAIN = "fora/acceptance: acceptance names an empty requester: requesterDomain is empty";
 const NO_ITEMS = "fora/acceptance: request acceptance requires at least one item";
 
-const named = { requesterId: REQUESTER.id, requesterDomain: REQUESTER.domain, idempotencyKey: "idem" };
+const named = { requesterId: AGENT_REQUESTER.id, requesterDomain: AGENT_REQUESTER.domain, idempotencyKey: "idem" };
 
 describe("offer acceptance refusals", () => {
 	const cases: [string, AcceptanceInput, string][] = [
@@ -33,11 +33,11 @@ describe("offer acceptance refusals", () => {
 		["no id before no domain", { ...named, offerSig: "sig", requesterId: "", requesterDomain: "" }, NO_ID],
 	];
 	for (const [name, input, message] of cases) {
-		it(name, async () => {
-			const { keyPair: keys } = await ed25519Identity();
+		test(name, async ({ agent }) => {
+			const { keyPair } = agent.keys;
 			expect(() => acceptancePayload(input)).toThrow(new Error(message));
-			await expect(signOfferAcceptance(input, keys.privateKey)).rejects.toThrow(new Error(message));
-			expect(await verifyOfferAcceptance(input, "00", keys.publicKey)).toBe(false);
+			await expect(signOfferAcceptance(input, keyPair.privateKey)).rejects.toThrow(new Error(message));
+			expect(await verifyOfferAcceptance(input, "00", keyPair.publicKey)).toBe(false);
 		});
 	}
 });
@@ -76,8 +76,8 @@ describe("request acceptance refusals", () => {
 		],
 	];
 	for (const [name, input, message] of cases) {
-		it(name, async () => {
-			const { keyPair: keys } = await ed25519Identity();
+		test(name, async ({ keys: keyFor }) => {
+			const { keyPair: keys } = await keyFor("acceptance");
 			expect(() => requestAcceptancePayload(input)).toThrow(new Error(message));
 			await expect(signRequestAcceptance(input, keys.privateKey)).rejects.toThrow(new Error(message));
 			expect(await verifyRequestAcceptance(input, "00", keys.publicKey)).toBe(false);

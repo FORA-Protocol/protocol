@@ -62,7 +62,7 @@ func responseHeader(t *testing.T, status int, pairs [][2]string) http.Header {
 	if err != nil {
 		t.Fatalf("read response: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != status {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, status)
 	}

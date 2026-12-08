@@ -6,14 +6,11 @@
 
 import type { StrictMessage, StrictValidator } from "../../../gen/ts/strict/types.ts";
 import { crossFieldRuleIds, hasCrossFieldRules } from "./crossfield.ts";
+import { isRecord } from "./loose-object.ts";
 
 export type { StrictMessage, StrictValidator } from "../../../gen/ts/strict/types.ts";
 
 type Node = Record<string, unknown>;
-
-function isNode(v: unknown): v is Node {
-	return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 
 const DEFS_PREFIX = "#/$defs/";
 
@@ -30,19 +27,22 @@ interface Found {
  * cross-field rules. A key the schema does not declare is kept, so the schema refuses it.
  */
 function normalize(instance: unknown, node: unknown, defs: Node, path: string, found: Found[]): unknown {
-	if (!isNode(node)) return instance;
+	if (!isRecord(node)) return instance;
 	const ref = node.$ref;
 	if (typeof ref === "string" && ref.startsWith(DEFS_PREFIX)) {
 		const name = ref.slice(DEFS_PREFIX.length);
-		return normalizeMessage(instance, defs[name], defs, path, found, name);
+		const target = defs[name];
+		const out = normalizeMessage(instance, target, defs, path, found);
+		if (isRecord(instance) && isRecord(target)) recordCrossFieldInstance(name, path, out as Node, found);
+		return out;
 	}
 	if (Array.isArray(instance) && node.items !== undefined) {
 		return instance.map((item, i) => normalize(item, node.items, defs, `${path}/${i}`, found));
 	}
 	const properties = node.properties;
-	if (isNode(properties)) return normalizeMessage(instance, node, defs, path, found, undefined);
+	if (isRecord(properties)) return normalizeMessage(instance, node, defs, path, found);
 	const values = node.additionalProperties;
-	if (isNode(instance) && isNode(values)) {
+	if (isRecord(instance) && isRecord(values)) {
 		const out: Node = {};
 		for (const [k, v] of Object.entries(instance)) {
 			setMember(out, k, normalize(v, values, defs, `${path}/${k}`, found));
@@ -53,26 +53,21 @@ function normalize(instance: unknown, node: unknown, defs: Node, path: string, f
 	return instance;
 }
 
-function normalizeMessage(
-	instance: unknown,
-	node: unknown,
-	defs: Node,
-	path: string,
-	found: Found[],
-	name: string | undefined,
-): unknown {
-	if (!isNode(instance) || !isNode(node)) return instance;
-	const properties = isNode(node.properties) ? node.properties : {};
+function normalizeMessage(instance: unknown, node: unknown, defs: Node, path: string, found: Found[]): unknown {
+	if (!isRecord(instance) || !isRecord(node)) return instance;
+	const properties = isRecord(node.properties) ? node.properties : {};
 	const out: Node = {};
 	for (const [k, v] of Object.entries(instance)) {
 		if (v === null && Object.hasOwn(properties, k)) continue;
 		setMember(out, k, normalize(v, properties[k], defs, `${path}/${k}`, found));
 	}
-	if (name !== undefined) {
-		const bare = name.slice(name.lastIndexOf(".") + 1);
-		if (hasCrossFieldRules(bare)) found.push({ message: bare, path, value: out });
-	}
 	return out;
+}
+
+/** Collects `value`, a normalized message of the type `name`, when that type carries cross-field rules. */
+function recordCrossFieldInstance(name: string, path: string, value: Node, found: Found[]): void {
+	const bare = name.slice(name.lastIndexOf(".") + 1);
+	if (hasCrossFieldRules(bare)) found.push({ message: bare, path, value });
 }
 
 function setMember(target: Node, name: string, value: unknown): void {
@@ -84,6 +79,8 @@ function setMember(target: Node, name: string, value: unknown): void {
 export class StrictViolation extends Error {
 	/** The fully-qualified name of the message the payload was checked as. */
 	readonly messageName: string;
+	/** The shared reason token (sdk/parity/reasons.json) this error reports. */
+	readonly reasonToken = "strict_violation";
 	/** Why it was refused: the location and the schema's complaint, or the cross-field
 	 * rules it breaks. */
 	readonly violation: string;
@@ -94,6 +91,17 @@ export class StrictViolation extends Error {
 		this.messageName = messageName;
 		this.violation = violation;
 	}
+}
+
+/** The location and the complaint of the first error a validator reported. */
+function schemaComplaint(validate: StrictValidator): string {
+	const first = validate.errors?.[0];
+	const where = first?.instancePath === "" || first === undefined ? "(root)" : first.instancePath;
+	const extra =
+		first?.keyword === "additionalProperties"
+			? ` (${JSON.stringify((first.params as { additionalProperty?: string }).additionalProperty)})`
+			: "";
+	return `${where} ${first?.message ?? "does not match"}${extra}`;
 }
 
 /**
@@ -108,18 +116,41 @@ export function violationOf(
 	schema: Readonly<Record<string, unknown>>,
 	validate: StrictValidator,
 ): string | undefined {
-	const defs = isNode(schema.$defs) ? schema.$defs : {};
+	const { normalized, found } = walked(raw, message, schema);
+	if (!validate(normalized)) return schemaComplaint(validate);
+	return firstViolation(found);
+}
+
+/**
+ * crossFieldViolationOf says which cross-field rule `raw`, a `message`, breaks, and where:
+ * the rules of the proto that no per-field schema expresses, checked on the message itself
+ * and on every nested message that carries any, found by walking `schema`, the message's
+ * strict schema. Nothing else is checked: an unknown field is not a violation here, so a
+ * request a newer client builds is judged by the rules alone. Undefined when none is broken.
+ */
+export function crossFieldViolationOf(
+	raw: unknown,
+	message: string,
+	schema: Readonly<Record<string, unknown>>,
+): string | undefined {
+	return firstViolation(walked(raw, message, schema).found);
+}
+
+/** `raw` with its null members removed, guided by `schema`, and every message in it that carries cross-field rules. */
+function walked(
+	raw: unknown,
+	message: string,
+	schema: Readonly<Record<string, unknown>>,
+): { normalized: unknown; found: Found[] } {
+	const defs = isRecord(schema.$defs) ? schema.$defs : {};
 	const found: Found[] = [];
-	const normalized = normalizeMessage(raw, schema, defs, "", found, message);
-	if (!validate(normalized)) {
-		const first = validate.errors?.[0];
-		const where = first?.instancePath === "" || first === undefined ? "(root)" : first.instancePath;
-		const extra =
-			first?.keyword === "additionalProperties"
-				? ` (${JSON.stringify((first.params as { additionalProperty?: string }).additionalProperty)})`
-				: "";
-		return `${where} ${first?.message ?? "does not match"}${extra}`;
-	}
+	const normalized = normalizeMessage(raw, schema, defs, "", found);
+	if (isRecord(raw) && isRecord(schema)) recordCrossFieldInstance(message, "", normalized as Node, found);
+	return { normalized, found };
+}
+
+/** The first cross-field rule a found message breaks, with its location, or undefined. */
+function firstViolation(found: readonly Found[]): string | undefined {
 	for (const f of found) {
 		const violated = crossFieldRuleIds(f.message, f.value);
 		if (violated.length > 0) {

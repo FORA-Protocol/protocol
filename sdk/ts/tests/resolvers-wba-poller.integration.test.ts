@@ -1,109 +1,64 @@
 // The WBA key resolver's background revocation poller and the revocation anchor wrapper,
-// driven by a deterministic clock and the poller's armed/cycle seams, so no test sleeps.
+// driven by a deterministic clock and its timer source (`after`), so no test sleeps.
 
-import { describe, expect, it } from "vitest";
+import { describe } from "vitest";
 // RED: the WBA face and its typed sentinels do not exist yet.
-import { createWBAKeyResolver, KeyRevoked, WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH } from "../resolvers/index.ts";
-import { fetchRouting } from "./harness/loopback.ts";
+import { createWBAKeyResolver, KeyRevoked, WBA_DIRECTORY_PATH } from "../resolvers/index.ts";
+import { Answer } from "./harness/answers.ts";
+import { signal } from "./harness/clocks.ts";
 import {
 	ANCHOR_MS,
-	anchoredResolver,
 	HOUR_MS,
 	iso,
 	longJwk,
-	makeKey,
-	revocationJson,
-	startOrigin,
-	wbaFileJson,
+	type Origin,
+	REVOCATION_PATH,
+	revocations,
+	wbaDirectory,
 } from "./harness/origin.ts";
-
-// A deterministic clock: now() is a mutable instant; after(ms) resolves when
-// advance() moves the clock to or past the scheduled instant. It is the port of
-// the Go pollClock (func() time.Time / func(Duration) <-chan time.Time), letting
-// the poller test cross a poll boundary without sleeping.
-class TestClock {
-	private cur: number;
-	private pending: Array<{ at: number; resolve: () => void }> = [];
-	constructor(startMs: number) {
-		this.cur = startMs;
-	}
-	now = (): number => this.cur;
-	after = (ms: number): Promise<void> =>
-		new Promise<void>((resolve) => {
-			if (ms <= 0) {
-				resolve();
-				return;
-			}
-			this.pending.push({ at: this.cur + ms, resolve });
-		});
-	advance(ms: number): void {
-		this.cur += ms;
-		const due = this.pending.filter((t) => t.at <= this.cur);
-		this.pending = this.pending.filter((t) => t.at > this.cur);
-		for (const t of due) t.resolve();
-	}
-}
-
-// A buffered (cap-1-ish) signal bridging the resolver's OnPollArmed/OnPollCycle
-// seams to the test, so it can wait for the poller to arm its timer, advance the
-// clock, then wait for the refresh to complete — the port of the Go pollSignals.
-function makeSignal(): { fire: () => void; wait: () => Promise<void> } {
-	const buffer: true[] = [];
-	const waiters: Array<() => void> = [];
-	return {
-		fire() {
-			const w = waiters.shift();
-			if (w) w();
-			else buffer.push(true);
-		},
-		wait() {
-			if (buffer.shift()) return Promise.resolve();
-			return new Promise<void>((resolve) => waiters.push(resolve));
-		},
-	};
-}
+import { expect, test } from "./harness/test.ts";
 
 // Test 11 — the background Run poller applies a newly-published revocation
-// without a directory re-fetch, driven by the deterministic clock + armed/cycle
-// seams (no sleeps).
+// without a directory re-fetch, driven by the deterministic clock and its timer: the poller
+// arms the next tick by calling `after`, after the previous refresh completed, so a call to
+// `after` is "armed" and the next call is "the cycle is done" (no sleeps).
 describe("createWBAKeyResolver.run poller", () => {
-	it("applies a revocation published after priming, on the next poll boundary", async () => {
-		const k = await makeKey();
-		const origin = await startOrigin();
-		origin.setWBA(wbaFileJson([longJwk(k.x)], origin.revocationURL()));
-		origin.setRevocation(revocationJson(iso(ANCHOR_MS - HOUR_MS), [])); // nothing revoked yet
+	test("applies a revocation published after priming, on the next poll boundary", async ({ keys, origin, clock }) => {
+		const k = await keys("k");
+		origin.directory(wbaDirectory([k], origin.urlFor(REVOCATION_PATH), longJwk));
+		origin.revocations(revocations(iso(ANCHOR_MS - HOUR_MS), [])); // nothing revoked yet
 
 		const pollIntervalMs = 10_000;
-		const clk = new TestClock(ANCHOR_MS);
-		const armed = makeSignal();
-		const cycled = makeSignal();
+		const clk = clock();
+		const arms = signal();
 
-		const r = anchoredResolver({
+		const r = createWBAKeyResolver({
+			ca: origin.trust,
 			ttlMs: 100 * HOUR_MS, // never expires during the test → isolate the poller
 			pollIntervalMs,
 			now: clk.now,
-			after: clk.after,
-			onPollArmed: armed.fire,
-			onPollCycle: cycled.fire,
+			after: (ms) => {
+				arms.fire();
+				return clk.after(ms);
+			},
 		});
 
 		const ac = new AbortController();
 		void r.run(ac.signal);
 		try {
 			// Prime the directory + empty revocation snapshot.
-			expect(await r.resolve(k.tp, origin.url)).toEqual(k.rawPub);
+			expect(await r.resolve(k.thumbprint, origin.url)).toEqual(k.pub);
 
 			// Publish a newer snapshot revoking the key, then cross one poll
-			// boundary: wait armed → advance past interval → wait cycle.
-			origin.setRevocation(revocationJson(iso(ANCHOR_MS), [k.tp]));
-			await armed.wait();
+			// boundary: wait for the first timer → advance past interval → wait for the next.
+			origin.revocations(revocations(iso(ANCHOR_MS), [k.thumbprint]));
+			await arms.wait();
 			clk.advance(2 * pollIntervalMs);
-			await cycled.wait();
+			await arms.wait();
 
-			await expect(r.resolve(k.tp, origin.url)).rejects.toBeInstanceOf(KeyRevoked);
+			await expect(r.resolve(k.thumbprint, origin.url)).rejects.toBeInstanceOf(KeyRevoked);
 		} finally {
 			ac.abort();
-			await origin.close();
 		}
 	});
 });
@@ -111,45 +66,69 @@ describe("createWBAKeyResolver.run poller", () => {
 // The WBA anchor wrapper, at the two things that are local to it and that no
 // resolver-level case reaches. Both are what its docstring claims and neither was
 // covered: the wrapper is module-private, so it is driven here through the poll it
-// guards, with a stub transport recording which URLs were actually requested.
+// guards, with the origin recording which URLs were actually requested.
 describe("the WBA revocation anchor wrapper", () => {
-	async function polled(directory: string, revocationURL: string): Promise<string[]> {
-		const { fetch, seen } = fetchRouting((url) =>
-			url.includes(WBA_DIRECTORY_PATH)
-				? // Listing no key, the directory has nothing to sign; it still carries the
-					// profile's media type.
-					new Response(JSON.stringify({ keys: [], revocation_url: revocationURL }), {
-						headers: { "content-type": WBA_DIRECTORY_MEDIA_TYPE },
-					})
-				: new Response(revocationJson("2026-01-01T00:00:00Z", [])),
-		);
-		const r = createWBAKeyResolver({ fetch });
+	/** The paths the resolver requested of `origin` apart from the directory, once each, after
+	 * it read a directory at `directory` that names `revocationURL`. */
+	async function polled(origin: Origin, directory: string, revocationURL: string): Promise<string[]> {
+		// Listing no key, the directory has nothing to sign; it still carries the
+		// profile's media type.
+		origin.directory({ keys: [], revocation_url: revocationURL });
+		const r = createWBAKeyResolver({ ca: origin.trust });
 		await r.resolve("unknown-thumbprint", directory).catch(() => undefined);
 		// De-duplicated: the unknown-thumbprint force-refresh re-reads the directory,
 		// so a polled URL legitimately appears more than once. What is under test is
 		// WHICH URLs were reached, not how many times.
-		return [...new Set(seen.filter((u) => !u.includes(WBA_DIRECTORY_PATH)))];
+		expect(origin.hits(WBA_DIRECTORY_PATH), "the directory was read").toBeGreaterThan(0);
+		return [...new Set(origin.requests.map((req) => req.path).filter((p) => p !== WBA_DIRECTORY_PATH))];
 	}
 
 	// The shared predicate reads a schemeless value as https, which is right for an
 	// exchange domain and wrong for a URL a directory published. The wrapper requires
 	// an absolute reference so the scheme cannot be invented on the directory's behalf.
-	it("does not poll a revocation_url that names no scheme", async () => {
-		expect(await polled("a.example", "a.example/rev.json")).toEqual([]);
+	test("does not poll a revocation_url that names no scheme", async ({ origin }) => {
+		origin.route("/rev.json", Answer.json(revocations("2026-01-01T00:00:00Z", [])));
+		expect(await polled(origin, origin.host, `${origin.host}/rev.json`)).toEqual([]);
 	});
 
 	// The regression the wrapper was introduced for: an explicit non-default port on
 	// both sides must still anchor. A predicate that folded the port away on one side
 	// only stopped a directory anchoring its own revocation URL, and a skipped poll
 	// leaves a revoked key resolving.
-	it("polls a revocation_url that spells the directory's own port out", async () => {
-		expect(await polled("a.example:8443", "http://a.example:8443/rev.json")).toEqual([
-			"http://a.example:8443/rev.json",
-		]);
+	test("polls a revocation_url that spells the directory's own port out", async ({ origin }) => {
+		origin.route("/rev.json", Answer.json(revocations("2026-01-01T00:00:00Z", [])));
+		expect(await polled(origin, origin.host, `https://${origin.host}/rev.json`)).toEqual(["/rev.json"]);
+	});
+
+	// A directory cannot downgrade its own revocation channel: a plaintext url on its own host
+	// is not the directory's scheme, so it names no channel and is never requested, not even
+	// through the user's own fetch, which is handed every URL the resolver asks for.
+	test("does not poll a plaintext revocation_url on the directory's own host", async ({ origin, ownClient }) => {
+		const revocationURL = `http://${origin.host}/rev.json`;
+		origin.directory({ keys: [], revocation_url: revocationURL });
+		const own = ownClient(origin);
+		const asked: string[] = [];
+		const r = createWBAKeyResolver({
+			fetch: (url, init) => {
+				asked.push(url);
+				return own.fetch(url, init);
+			},
+		});
+		await r.resolve("unknown-thumbprint", origin.host).catch(() => undefined);
+		expect(
+			asked.some((url) => url.includes(WBA_DIRECTORY_PATH)),
+			"the directory was read",
+		).toBe(true);
+		expect(asked.filter((url) => !url.includes(WBA_DIRECTORY_PATH))).toEqual([]);
 	});
 
 	// And the guard still holds where it matters.
-	it("does not poll a revocation_url on another port of the same name", async () => {
-		expect(await polled("a.example:8443", "http://a.example:9443/rev.json")).toEqual([]);
+	test("does not poll a revocation_url on another port of the same name", async ({ origin, origins }) => {
+		const other = await origins("publisher");
+		other.route("/rev.json", Answer.json(revocations("2026-01-01T00:00:00Z", [])));
+		expect(other.host).not.toBe(origin.host);
+		expect(other.name).toBe(origin.name);
+		expect(await polled(origin, origin.host, `https://${other.host}/rev.json`)).toEqual([]);
+		expect(other.requests).toEqual([]);
 	});
 });

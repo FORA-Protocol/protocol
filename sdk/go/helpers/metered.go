@@ -41,7 +41,7 @@ func CheckMeteredEstimate(offer *forav1.Offer) error {
 		return nil
 	}
 	if p := offer.GetPricing(); p.EstimatedQuantity != nil && p.GetEstimatedQuantity() <= 0 {
-		return ErrMeteredEstimateNotPositive
+		return &RefusalError{Reason: "estimate_not_positive", Err: ErrMeteredEstimateNotPositive}
 	}
 	return nil
 }

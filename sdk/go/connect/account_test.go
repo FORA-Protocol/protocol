@@ -8,8 +8,11 @@ import (
 	"sync/atomic"
 	"testing"
 
+	connectrpc "connectrpc.com/connect"
+
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -17,16 +20,6 @@ import (
 // ---------------------------------------------------------------------------
 // Register
 // ---------------------------------------------------------------------------
-
-// refusingRequirements is a reader that declines every read with one error, so the
-// classification of that error is the only thing the test varies.
-type refusingRequirements struct{ err error }
-
-func (r refusingRequirements) ResolveRegistrationRequirements(
-	_ context.Context, _ string,
-) (resolvers.RegistrationRequirements, error) {
-	return resolvers.RegistrationRequirements{}, r.err
-}
 
 // unconsulted is an endpoint resolver and a requirements reader that counts every
 // time it is consulted and answers nothing. A registration refused before it is
@@ -44,6 +37,167 @@ func (u unconsulted) ResolveRegistrationRequirements(
 ) (resolvers.RegistrationRequirements, error) {
 	u.calls.Add(1)
 	return resolvers.RegistrationRequirements{}, errors.New("unconsulted: no requirements")
+}
+
+// The whole first-registration path: the request is signed, `ver` is stamped, the
+// caller's recipient survives, and terms_digest is echoed from the manifest the
+// Exchange served on THIS call.
+func TestRegister_EchoesTheFreshlyFetchedTermsDigest(t *testing.T) {
+	sig := newSigningFixture(t)
+	origin := &recordingAccount{billingRef: "acct-1", active: true}
+	digest := digestAB
+	ex := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
+		return map[string]any{"terms_digest": digest}
+	})
+
+	client := sig.agentClient(ex.Peer)
+
+	req := &forav1.RegisterRequest{
+		Exchange:         ex.Host,
+		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Thistlecomb"}),
+	}
+	resp, err := client.Register(context.Background(), req)
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if resp.GetBillingRef() != "acct-1" || !resp.GetActive() {
+		t.Fatalf("response = %v", resp)
+	}
+	if got := origin.gotRegister.GetTermsDigest(); got != digest {
+		t.Fatalf("terms_digest on the wire = %q, want the manifest's %q", got, digest)
+	}
+	if got := origin.gotRegister.GetVer(); got != helpers.ProtocolVersion {
+		t.Fatalf("ver = %q, want %q", got, helpers.ProtocolVersion)
+	}
+	if got := origin.gotRegister.GetExchange(); got != ex.Host {
+		t.Fatalf("exchange = %q, want the caller's %q", got, ex.Host)
+	}
+	// The caller's message crossed a package boundary as an argument, not as a
+	// buffer to fill in.
+	if req.TermsDigest != nil {
+		t.Fatalf("the caller's request was modified: terms_digest = %q", *req.TermsDigest)
+	}
+}
+
+// A caller that sets the digest is managing its own requirements: its value is
+// sent unchanged and no requirements read happens at all.
+func TestRegister_ACallerSuppliedDigestSuppressesTheRead(t *testing.T) {
+	sig := newSigningFixture(t)
+	origin := &recordingAccount{billingRef: "acct-1"}
+	ex := selfAdvertisingExchangeWith(t, sig, origin, func() map[string]any {
+		return map[string]any{"terms_digest": digestAB}
+	})
+
+	client := sig.agentClient(ex.Peer)
+
+	mine := "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
+		Exchange:    ex.Host,
+		TermsDigest: &mine,
+	}); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if got := origin.gotRegister.GetTermsDigest(); got != mine {
+		t.Fatalf("terms_digest = %q, want the caller's %q", got, mine)
+	}
+	// One manifest fetch, for the endpoint. The requirements read did not happen.
+	if n := ex.ManifestHits(); n != 1 {
+		t.Fatalf("manifest fetches = %d, want 1 (endpoint only)", n)
+	}
+}
+
+// An Exchange publishing no digest is the ordinary pass-through case: the field
+// stays absent rather than becoming an empty string, which is a different request.
+func TestRegister_NoPublishedDigestLeavesTheFieldAbsent(t *testing.T) {
+	sig := newSigningFixture(t)
+	origin := &recordingAccount{billingRef: "acct-1"}
+	ex := selfAdvertisingExchange(t, sig, origin)
+
+	client := sig.agentClient(ex.Peer)
+
+	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
+		Exchange: ex.Host,
+	}); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if origin.gotRegister.TermsDigest != nil {
+		t.Fatalf("terms_digest = %q, want absent", *origin.gotRegister.TermsDigest)
+	}
+}
+
+// The published schema is the client's pre-check, and it runs before signing: a
+// payload the Exchange would refuse never reaches the wire.
+func TestRegister_PreChecksThePublishedSchema(t *testing.T) {
+	sig := newSigningFixture(t)
+	origin := &recordingAccount{billingRef: "acct-1"}
+	ex := exchangePublishingSchema(t, sig, origin, legalEntitySchema)
+
+	client := sig.agentClient(ex.Peer)
+
+	_, err := client.Register(context.Background(), &forav1.RegisterRequest{
+		Exchange:         ex.Host,
+		RegistrationData: registrationData(t, map[string]any{"trading_name": "Thistlecomb"}),
+	})
+	wantCallError(t, err, foraconnect.CallMalformed)
+	if cerr := callErrorFrom(t, err); !strings.Contains(cerr.Error(), "legal_entity") {
+		t.Fatalf("refusal does not name the offending member: %v", cerr)
+	}
+	if origin.gotRegister != nil {
+		t.Fatal("a payload refused by the local pre-check reached the wire")
+	}
+
+	// The conforming payload goes through against the same schema.
+	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
+		Exchange:         ex.Host,
+		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Thistlecomb"}),
+	}); err != nil {
+		t.Fatalf("conforming payload refused: %v", err)
+	}
+}
+
+// What the pre-check computed is what the caller gets. An Exchange attaches this
+// same list, from this same validator, when it refuses the same payload — so a
+// consumer that renders one refusal renders both, and nothing has to parse the
+// members back out of a sentence.
+func TestRegister_PreCheckRefusalCarriesItsFieldErrors(t *testing.T) {
+	cerr := refusedByTheSchema(t, bothShapesSchema, map[string]any{"vat_id": "de1"})
+
+	detail, ok := foraconnect.ErrorDetailFrom(cerr)
+	if !ok {
+		t.Fatalf("the pre-check refusal carries no typed detail: %v", cerr)
+	}
+	if got := detail.GetRegistrationFailure().GetReason(); got !=
+		forav1.RegistrationFailureReason_REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA {
+		t.Fatalf("reason = %v, want INVALID_REGISTRATION_DATA", got)
+	}
+
+	// The PATHS are what this asserts, never the constraint prose beside them: that
+	// text comes from each language's validator library, and the contract calls it
+	// non-authoritative for exactly that reason.
+	fieldErrors := detail.GetRegistrationFailure().GetFieldErrors()
+	paths := make([]string, 0, len(fieldErrors))
+	for _, f := range fieldErrors {
+		paths = append(paths, f.GetPath())
+	}
+	if got, want := strings.Join(paths, ","), ",/vat_id"; got != want {
+		t.Fatalf("field-error paths = %q, want %q", got, want)
+	}
+}
+
+// An empty path addresses the whole object, which is how a missing required member
+// is reported. Rendering a bare ": ..." there would read as a member with no name.
+func TestRegister_ARootViolationRendersWithNoMemberName(t *testing.T) {
+	cerr := refusedByTheSchema(t, bothShapesSchema, map[string]any{"vat_id": "de1"})
+
+	msg := cerr.Error()
+	if strings.Contains(msg, "publishes: : ") {
+		t.Fatalf("a whole-object violation rendered as a member with no name: %v", msg)
+	}
+	// The member that HAS a name still carries it, so the fix did not drop the
+	// separator everywhere.
+	if !strings.Contains(msg, "/vat_id: ") {
+		t.Fatalf("refusal does not address the offending member: %v", msg)
+	}
 }
 
 // A failed READ is classified the way the routing tier classifies its own: a value
@@ -83,7 +237,7 @@ func TestRegister_ClassifiesARefusedRequirementsRead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sig := newSigningFixture(t)
 			routed := unconsulted{calls: &atomic.Int64{}}
-			client := sig.agentClient(undialledHome,
+			client := sig.undialledClient(
 				foraconnect.WithRegistrationRequirements(refusingRequirements{tc.err}),
 				foraconnect.WithEndpointResolver(routed),
 			)
@@ -96,6 +250,32 @@ func TestRegister_ClassifiesARefusedRequirementsRead(t *testing.T) {
 				t.Fatalf("a registration whose requirements read failed was routed %d times", n)
 			}
 		})
+	}
+}
+
+// A schema this SDK refuses must not become a local veto. Refusing here would turn
+// a rule about reading a third party's document into a denial of service against
+// the caller's own user, so the request is sent and the Exchange decides.
+func TestRegister_AnUnusableSchemaDoesNotBlockTheSend(t *testing.T) {
+	sig := newSigningFixture(t)
+	origin := &recordingAccount{billingRef: "acct-1"}
+	ex := exchangePublishingSchema(
+		t,
+		sig,
+		origin,
+		`{"$schema":"https://json-schema.org/draft/2019-09/schema","type":"object"}`,
+	)
+
+	client := sig.agentClient(ex.Peer)
+
+	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
+		Exchange:         ex.Host,
+		RegistrationData: registrationData(t, map[string]any{"anything": "goes"}),
+	}); err != nil {
+		t.Fatalf("an unusable published schema blocked the send: %v", err)
+	}
+	if origin.gotRegister == nil {
+		t.Fatal("the request never reached the Exchange")
 	}
 }
 
@@ -123,7 +303,7 @@ func TestRegister_RefusesAnOutOfBoundsPayloadBeforeSigning(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			read := unconsulted{calls: &atomic.Int64{}}
-			client := sig.agentClient(undialledHome,
+			client := sig.undialledClient(
 				foraconnect.WithRegistrationRequirements(read), foraconnect.WithEndpointResolver(read),
 			)
 
@@ -142,49 +322,54 @@ func TestRegister_RefusesAnOutOfBoundsPayloadBeforeSigning(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Both verbs
-// ---------------------------------------------------------------------------
-
-// The recipient is the caller's to set, and a request naming none — or naming
-// something that is not a bare domain — is refused before anything is signed or
-// sent. The shape rule is the contract's, which the routing tier's weaker
-// dialability question is not a substitute for.
-func TestAccountVerbs_RefuseAnUnaddressedRequest(t *testing.T) {
+// A repeat registration is answered from the stored record and returns the same
+// account handle. The client neither mints nor stamps an idempotency key, because
+// the message carries none.
+func TestRegister_ARepeatReturnsTheSameHandle(t *testing.T) {
 	sig := newSigningFixture(t)
-	client := sig.agentClient(undialledHome)
+	origin := &recordingAccount{billingRef: "acct-1", active: true}
+	ex := selfAdvertisingExchange(t, sig, origin)
 
-	for _, exchange := range []string{"", "https://exchange.test", "exchange.test/path", "ex_change.test"} {
-		name := exchange
-		if name == "" {
-			name = "no recipient at all"
-		}
-		t.Run(name, func(t *testing.T) {
-			_, err := client.Register(context.Background(),
-				&forav1.RegisterRequest{Exchange: exchange})
-			assertNotSent(t, err)
-			_, err = client.GetAccountStatus(context.Background(),
-				&forav1.GetAccountStatusRequest{Exchange: exchange})
-			assertNotSent(t, err)
-		})
+	client := sig.agentClient(ex.Peer)
+
+	first, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: ex.Host})
+	if err != nil {
+		t.Fatalf("first register: %v", err)
+	}
+	second, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: ex.Host})
+	if err != nil {
+		t.Fatalf("repeat register: %v", err)
+	}
+	if first.GetBillingRef() != second.GetBillingRef() {
+		t.Fatalf("repeat returned %q, want %q", second.GetBillingRef(), first.GetBillingRef())
+	}
+	if origin.registers != 2 {
+		t.Fatalf("Exchange saw %d registrations, want 2", origin.registers)
 	}
 }
 
-func assertNotSent(t *testing.T, err error) {
-	t.Helper()
-	wantCallError(t, err, foraconnect.CallNotSent)
-	if cerr := callErrorFrom(t, err); cerr.Status != 0 {
-		t.Fatalf("a refusal that never reached the wire carries status %d", cerr.Status)
+// A refused registration travels as a non-OK call carrying a typed reason, and the
+// caller reads it through the same accessor every other verb uses.
+func TestRegister_TypedRefusalIsReadableThroughErrorDetailFrom(t *testing.T) {
+	sig := newSigningFixture(t)
+	detail := helpers.RegistrationFailureDetail(
+		"fora.v1.ExchangeService", "terms have moved",
+		forav1.RegistrationFailureReason_REGISTRATION_FAILURE_REASON_TERMS_DIGEST_STALE)
+	refusal := foraserver.AttachDetail(
+		connectrpc.NewError(connectrpc.CodeFailedPrecondition, errors.New("stale terms")), detail)
+
+	origin := &recordingAccount{refuse: refusal}
+	ex := selfAdvertisingExchange(t, sig, origin)
+
+	client := sig.agentClient(ex.Peer)
+
+	_, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: ex.Host})
+	got, ok := foraconnect.ErrorDetailFrom(err)
+	if !ok {
+		t.Fatalf("no typed detail on %v", err)
 	}
-}
-
-// A nil request is a request that could not be assembled, not one the peer
-// refused.
-func TestAccountVerbs_RefuseANilRequest(t *testing.T) {
-	client := foraconnect.NewClient("http://home.invalid")
-
-	_, err := client.Register(context.Background(), nil)
-	wantCallError(t, err, foraconnect.CallMalformed)
-	_, err = client.GetAccountStatus(context.Background(), nil)
-	wantCallError(t, err, foraconnect.CallMalformed)
+	if got.GetRegistrationFailure().GetReason() !=
+		forav1.RegistrationFailureReason_REGISTRATION_FAILURE_REASON_TERMS_DIGEST_STALE {
+		t.Fatalf("reason = %v", got.GetRegistrationFailure().GetReason())
+	}
 }

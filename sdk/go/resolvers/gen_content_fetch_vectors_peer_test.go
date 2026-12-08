@@ -1,5 +1,3 @@
-//go:build peernet
-
 package resolvers_test
 
 // Content-leg golden-vector emitter.
@@ -41,8 +39,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -167,10 +163,10 @@ func buildURLRefusalVectors(t *testing.T) []urlRefusalVector {
 			t.Fatalf("%s: fetch failed with an untyped error: %v", c.name, err)
 		}
 		out = append(out, urlRefusalVector{
-			Name:     c.name,
-			URL:      c.url,
-			Failure:  ferr.Failure.String(),
-			ReasonOf: ferr.ReasonOf(),
+			Name:         c.name,
+			URL:          c.url,
+			Outcome:      vectorio.Outcome(ferr.ReasonOf()),
+			FailureClass: ferr.Failure.String(),
 		})
 	}
 	return out
@@ -180,27 +176,24 @@ func buildContentFetchVectors(t *testing.T) []contentFetchVector {
 	t.Helper()
 	out := make([]contentFetchVector, 0, len(contentFetchCases()))
 	for _, c := range contentFetchCases() {
-		edge := peernet.Replying(t, loopback.Answer{Status: c.status, ContentType: c.contentType, Body: c.body})
-		content, err := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{RootCAs: edge.RootCAs}).
+		edge := resolvers.AnsweringPeerForTest(t, c.status, c.body, c.contentType)
+		content, err := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{RootCAs: edge.Trust}).
 			Fetch(context.Background(), edge.URL+"/asset", stubProofSigner{})
 
 		vector := contentFetchVector{
 			Name: c.name, Status: c.status, Body: c.body, ContentType: c.contentType,
 		}
 		if err == nil {
-			vector.OK = true
+			vector.Outcome = vectorio.Accepted
 			vector.MIMEType = content.MIMEType
 		} else {
 			var ferr *resolvers.FetchError
 			if !errors.As(err, &ferr) {
 				t.Fatalf("%s: fetch failed with an untyped error: %v", c.name, err)
 			}
-			vector.Failure = ferr.Failure.String()
-			vector.Reason = ferr.Reason
-			vector.ReasonOf = ferr.ReasonOf()
-		}
-		if vector.OK {
-			vector.ReasonOf = ""
+			vector.Outcome = vectorio.Outcome(ferr.ReasonOf())
+			vector.FailureClass = ferr.Failure.String()
+			vector.EdgeReason = ferr.Reason
 		}
 		out = append(out, vector)
 	}

@@ -2,7 +2,7 @@
 
 A publisher's catalog is pushed to the Exchange it chose, at the address it configured.
 Both faces of :class:`CatalogClient` share these plans, the way every other client shares
-:mod:`._verbs`.
+:mod:`._planning`.
 """
 
 from __future__ import annotations
@@ -19,9 +19,10 @@ from wire.models import (
     RemoveResourcesResponse,
 )
 
-from ._call import RawBody, validate_request
-from ._fields import _str_field
-from ._verbs import (
+from fora_sdk._wirevalue import str_field
+
+from ._call import validate_request
+from ._planning import (
     ClientConfig,
     Plan,
     RequestMessage,
@@ -95,9 +96,7 @@ def _plan_catalog(cfg: ClientConfig, verb: _CatalogVerb, message: RequestMessage
     """
     op = verb.op
     route = _Route(op, cfg.base_url, CATALOG_SERVICE, verb.method)
-    if isinstance(message, RawBody):
-        return _plan(cfg, route, message)
     sent = _stamp_ver(op, message, model=verb.model, strict_requests=cfg.strict_requests)
-    _require_recipient(op, _str_field(sent, "exchange"))
-    validate_request(op, sent, verb.model, cfg.validation, strict_requests=cfg.strict_requests)
+    _require_recipient(op, str_field(sent, "exchange"))
+    validate_request(op, sent, verb.model, strict_requests=cfg.strict_requests)
     return _plan(cfg, route, sent)

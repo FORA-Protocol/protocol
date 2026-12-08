@@ -18,20 +18,27 @@ of a returned offer), the outermost surface such a client adopts.
 
 from __future__ import annotations
 
-from harness.client import BROKER_URL, agent_signer, offer_verifier
-from harness.origin import make_key
+from typing import TYPE_CHECKING
+
+from harness.exchange import offer_verifier
+
+if TYPE_CHECKING:
+    from harness.agent import Agent
+    from harness.keys import Keys
+
+_BROKER_URL = "https://broker.fora.test"
 
 
-def test_client_signs_outbound_request_via_core_sign_seam() -> None:
+def test_client_signs_outbound_request_via_core_sign_seam(agent: Agent) -> None:
     # MCP's client sign face: the SigningTransport wraps an outbound httpx request
     # and signs it via the core over the EXACT body bytes (Content-Digest). The
     # smoke asserts the transport emits a signed request carrying the RFC 9421
     # Signature-Input / Signature headers — the seam MCP adopts.
-    transport = agent_signer()
+    transport = agent.signer()
 
     signed = transport.sign_outbound(
         method="POST",
-        url=f"{BROKER_URL}/fora.v1/Discover",
+        url=f"{_BROKER_URL}/fora.v1/Discover",
         body=b'{"query":"x"}',
         authorization="",
     )
@@ -46,13 +53,13 @@ def test_client_signs_outbound_request_via_core_sign_seam() -> None:
     assert "signature-agent" in emitted
 
 
-def test_client_verifies_returned_offer_through_verifier() -> None:
+def test_client_verifies_returned_offer_through_verifier(keys: Keys) -> None:
     # MCP receives offers from the Broker and (the gap this closes) verifies them.
     # With an injected resolver, a returned offer flows through the core Verifier
     # into {verified, rejected}. This smoke pins the CONSUMPTION wiring, not the
     # JCS-byte parity (that is test_core_offer_verify_parity.py vs the shared
     # matrix). An offer with no resolvable key is rejected under Strict (fail-closed).
-    verifier = offer_verifier(make_key(register=False).raw_pub)
+    verifier = offer_verifier(keys("binding-smoke").public)
 
     # An offer whose exchange has NO resolvable key → rejected (fail-closed),
     # observed through the same Verifier surface MCP would call.

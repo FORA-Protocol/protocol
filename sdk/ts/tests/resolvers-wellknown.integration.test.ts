@@ -1,19 +1,11 @@
-// Integration suite (TDD red) for the ported STATIC, WELL-KNOWN-KEY, and
-// WELL-KNOWN-ENDPOINT resolver faces — mirroring sdk/go/helpers
-// keyresolver_test.go + endpointresolver_test.go 1:1, plus the skip-not-fail
-// JWKS matrix.
+// Integration suite for the STATIC, WELL-KNOWN-KEY, and WELL-KNOWN-ENDPOINT resolver
+// faces — mirroring sdk/go/helpers keyresolver_test.go + endpointresolver_test.go 1:1,
+// plus the skip-not-fail JWKS matrix.
 //
-// These are IO-bound faces, so every case drives a REAL node:http origin (the
-// shared harness) through the resolver's default global-fetch transport and
+// These are IO-bound faces, so every case reads from an origin on the peer network
+// through the face's own default transport, trusting the run's test CA through `ca`, and
 // asserts the resolved key/endpoint back out. Only the clock is injected.
-//
-// RED CONTRACT: the faces live in ../resolvers/ (kept OUT of the IO-free
-// core/src tree per the transport-neutrality invariant) and DO NOT EXIST YET.
-// The import below fails module resolution, so the whole file is RED until the
-// next atom lands the faces — RED on the missing faces, not on a fixture error.
-import { afterEach, describe, expect, it } from "vitest";
-// RED: ../resolvers/index.ts does not exist yet. The typed
-// error classes and the four named constructors are the ported public surface.
+import { describe } from "vitest";
 import {
 	createStaticKeyResolver,
 	createWellKnownEndpointResolver,
@@ -23,141 +15,136 @@ import {
 	ManifestVersionRefused,
 	NoEndpoint,
 } from "../resolvers/index.ts";
-import { fetchAnswering } from "./harness/loopback.ts";
+import { WellKnownPath } from "../src/wire.ts";
+import { Answer } from "./harness/answers.ts";
+import type { KeyPair } from "./harness/keys.ts";
 import {
-	ANCHOR_MS,
 	ed25519Jwk,
 	HOUR_MS,
-	httpsToLoopback,
+	JWKS_PATH,
+	jwks,
 	jwksEntry,
-	jwksKeyDocJson,
-	loopbackFetch,
-	makeKey,
-	manifestJson,
+	MANIFEST_HEADERS,
+	manifest,
 	type Origin,
-	startOrigin,
 } from "./harness/origin.ts";
-import { fixedClock } from "./harness/requests.ts";
+import { expect, type Keys, test } from "./harness/test.ts";
 
 describe("createStaticKeyResolver", () => {
-	it("resolves a seeded key and returns undefined for an unknown keyid", async () => {
-		const a = await makeKey();
-		const b = await makeKey();
-		const r = createStaticKeyResolver({ "a.v1": a.rawPub });
+	test("resolves a seeded key and returns undefined for an unknown keyid", async ({ keys }) => {
+		const a = await keys("a");
+		const b = await keys("b");
+		const r = createStaticKeyResolver({ "a.v1": a.pub });
 
-		expect(await r.resolve("a.v1")).toEqual(a.rawPub);
+		expect(await r.resolve("a.v1")).toEqual(a.pub);
 		// A plain unknown key is undefined (NOT a thrown typed error).
 		expect(await r.resolve("missing")).toBeUndefined();
 
-		r.put("b.v1", b.rawPub);
-		expect(await r.resolve("b.v1")).toEqual(b.rawPub);
+		r.put("b.v1", b.pub);
+		expect(await r.resolve("b.v1")).toEqual(b.pub);
 	});
 });
 
+/** The key `ex.v1` of the origin's JWKS document: the key named "k". */
+async function serveKey(keys: Keys, origin: Origin): Promise<KeyPair> {
+	const k = await keys("k");
+	origin.jwks(jwks([jwksEntry("ex.v1", String(k.jwk.x))]));
+	return k;
+}
+
 describe("createWellKnownKeyResolver", () => {
-	let origin: Origin | undefined;
-	afterEach(async () => {
-		await origin?.close();
-	});
+	test("fetches on a cache miss, then serves the second resolve from cache", async ({ keys, origin }) => {
+		const k = await serveKey(keys, origin);
 
-	it("fetches on a cache miss, then serves the second resolve from cache", async () => {
-		const k = await makeKey();
-		origin = await startOrigin();
-		origin.setJwks(jwksKeyDocJson([jwksEntry("ex.v1", k.x)]));
-
-		const r = createWellKnownKeyResolver(`${origin.url}/keys.json`, { ttlMs: HOUR_MS, fetch: loopbackFetch });
-		expect(await r.resolve("ex.v1")).toEqual(k.rawPub);
+		const r = createWellKnownKeyResolver(origin.urlFor(JWKS_PATH), { ttlMs: HOUR_MS, ca: origin.trust });
+		expect(await r.resolve("ex.v1")).toEqual(k.pub);
 		// Cached: no second fetch.
-		expect(await r.resolve("ex.v1")).toEqual(k.rawPub);
-		expect(origin.jwksHits()).toBe(1);
+		expect(await r.resolve("ex.v1")).toEqual(k.pub);
+		expect(origin.hits(JWKS_PATH)).toBe(1);
 		// Unknown kid within the cache is undefined and does not refetch.
 		expect(await r.resolve("nope")).toBeUndefined();
-		expect(origin.jwksHits()).toBe(1);
+		expect(origin.hits(JWKS_PATH)).toBe(1);
 	});
 
-	it("refetches after the TTL expires", async () => {
-		const k = await makeKey();
-		origin = await startOrigin();
-		origin.setJwks(jwksKeyDocJson([jwksEntry("ex.v1", k.x)]));
+	test("refetches after the TTL expires", async ({ keys, origin, clock }) => {
+		const k = await keys("k");
+		origin.jwks(jwks([jwksEntry("ex.v1", String(k.jwk.x))]));
 
-		let now = ANCHOR_MS;
-		const r = createWellKnownKeyResolver(`${origin.url}/keys.json`, {
-			ttlMs: 60_000,
-			now: () => now,
-			fetch: loopbackFetch,
-		});
-		expect(await r.resolve("ex.v1")).toEqual(k.rawPub);
-		now = ANCHOR_MS + 2 * 60_000; // expire the cache
-		expect(await r.resolve("ex.v1")).toEqual(k.rawPub);
-		expect(origin.jwksHits()).toBe(2);
+		const c = clock();
+		const r = createWellKnownKeyResolver(origin.urlFor(JWKS_PATH), { ttlMs: 60_000, now: c.now, ca: origin.trust });
+		expect(await r.resolve("ex.v1")).toEqual(k.pub);
+		c.advance(2 * 60_000); // expire the cache
+		expect(await r.resolve("ex.v1")).toEqual(k.pub);
+		expect(origin.hits(JWKS_PATH)).toBe(2);
 	});
 
-	it("throws DirectoryUnavailable on a non-200 fetch, DISTINCT from an unknown key", async () => {
-		origin = await startOrigin();
-		origin.setJwksStatus(500);
+	test("throws DirectoryUnavailable on a non-200 fetch, DISTINCT from an unknown key", async ({ origin }) => {
+		origin.jwks(Answer.bytes("", 500));
 
-		const r = createWellKnownKeyResolver(`${origin.url}/keys.json`, { ttlMs: HOUR_MS, fetch: loopbackFetch });
+		const r = createWellKnownKeyResolver(origin.urlFor(JWKS_PATH), { ttlMs: HOUR_MS, ca: origin.trust });
 		// The taxonomy the composite depends on: an outage is a thrown
 		// DirectoryUnavailable (fail-closed halt), never a silent undefined that
 		// a composite would treat as "unknown key, fall through".
 		await expect(r.resolve("ex.v1")).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
+});
 
-	it("coalesces a concurrent burst of cold resolves into a single JWKS fetch", async () => {
+describe("createWellKnownKeyResolver (part 2)", () => {
+	test("coalesces a concurrent burst of cold resolves into a single JWKS fetch", async ({ keys, origin, clock }) => {
 		// Single-flight parity (Core Invariant: same shape in Go/Python/TS). The
 		// resolver's `inflight` guard collapses a concurrent burst of cold resolves
 		// into ONE upstream fetch. Every resolve is started before any is awaited, so
 		// each observes the leader's in-flight refresh and coalesces onto it — mirrors
 		// the WBA + offer-cache single-flight assertions. RED if single-flight
 		// regresses: a burst of N cold resolves would drive N JWKS fetches.
-		const k = await makeKey();
-		origin = await startOrigin();
-		origin.setJwks(jwksKeyDocJson([jwksEntry("ex.v1", k.x)]));
+		const k = await serveKey(keys, origin);
 
-		const r = createWellKnownKeyResolver(`${origin.url}/keys.json`, {
+		const r = createWellKnownKeyResolver(origin.urlFor(JWKS_PATH), {
 			ttlMs: HOUR_MS,
-			now: fixedClock(ANCHOR_MS),
-			fetch: loopbackFetch,
+			now: clock().now,
+			ca: origin.trust,
 		});
 
 		const burst = 12;
 		const results = await Promise.all(Array.from({ length: burst }, () => r.resolve("ex.v1")));
-		for (const got of results) expect(got).toEqual(k.rawPub);
-		expect(origin.jwksHits()).toBe(1);
+		for (const got of results) expect(got).toEqual(k.pub);
+		expect(origin.hits(JWKS_PATH)).toBe(1);
 	});
 
-	it("is not gated on a manifest version", async () => {
+	test("is not gated on a manifest version", async ({ keys, origin }) => {
 		// The manifest version gate belongs to the two MANIFEST faces, and this is
 		// not one of them. A key document is a plain JWK Set: it carries no
 		// WellKnownManifest.ver, and one that happens to carry a `ver` those faces
 		// would refuse still resolves keys. Pins that decision — gating the key face
 		// fails here.
-		const k = await makeKey();
+		const k = await keys("k");
 		for (const verMember of ["", '"ver":"2.0",', '"ver":1,']) {
-			origin = await startOrigin();
-			origin.setJwks(`{${verMember}"keys":[${JSON.stringify(jwksEntry("ex.v1", k.x))}]}`);
-			const r = createWellKnownKeyResolver(`${origin.url}/keys.json`, { ttlMs: HOUR_MS, fetch: loopbackFetch });
-			expect(await r.resolve("ex.v1"), verMember).toEqual(k.rawPub);
-			await origin.close();
-			origin = undefined;
+			origin.jwks(Answer.bytes(`{${verMember}"keys":[${JSON.stringify(jwksEntry("ex.v1", String(k.jwk.x)))}]}`));
+			const r = createWellKnownKeyResolver(origin.urlFor(JWKS_PATH), { ttlMs: HOUR_MS, ca: origin.trust });
+			expect(await r.resolve("ex.v1"), verMember).toEqual(k.pub);
 		}
 	});
+});
 
-	it("skips malformed JWKS entries (missing kid / non-Ed25519 / bad-length x) and resolves survivors", async () => {
-		const good = await makeKey();
-		const nonEd = await makeKey();
-		origin = await startOrigin();
-		origin.setJwks(
-			jwksKeyDocJson([
-				ed25519Jwk((await makeKey()).x), // missing kid → skipped
-				{ ...jwksEntry("rsa.v1", nonEd.x), kty: "RSA" }, // non-Ed25519 kty → skipped
+describe("createWellKnownKeyResolver (part 3)", () => {
+	test("skips malformed JWKS entries (missing kid / non-Ed25519 / bad-length x) and resolves survivors", async ({
+		keys,
+		origin,
+	}) => {
+		const good = await keys("good");
+		const nonEd = await keys("non-ed");
+		const noKid = await keys("no-kid");
+		origin.jwks(
+			jwks([
+				ed25519Jwk(String(noKid.jwk.x)), // missing kid → skipped
+				{ ...jwksEntry("rsa.v1", String(nonEd.jwk.x)), kty: "RSA" }, // non-Ed25519 kty → skipped
 				jwksEntry("short.v1", "AAAA"), // wrong-length x (not 32 bytes) → skipped
-				jwksEntry("good.v1", good.x), // valid survivor
+				jwksEntry("good.v1", String(good.jwk.x)), // valid survivor
 			]),
 		);
 
-		const r = createWellKnownKeyResolver(`${origin.url}/keys.json`, { ttlMs: HOUR_MS, fetch: loopbackFetch });
-		expect(await r.resolve("good.v1")).toEqual(good.rawPub);
+		const r = createWellKnownKeyResolver(origin.urlFor(JWKS_PATH), { ttlMs: HOUR_MS, ca: origin.trust });
+		expect(await r.resolve("good.v1")).toEqual(good.pub);
 		// The skipped entries are unknown (undefined), NOT a thrown parse failure.
 		expect(await r.resolve("rsa.v1")).toBeUndefined();
 		expect(await r.resolve("short.v1")).toBeUndefined();
@@ -169,193 +156,153 @@ describe("createWellKnownEndpointResolver", () => {
 	// Exchange advertises ITSELF, so the value is not known until its server has an
 	// address. That is not test bookkeeping — it is the endpoint rule. An endpoint
 	// on any other host is one the resolver refuses to hand back, so a fixed
-	// exchange.example string served from a loopback port would exercise the
+	// exchange.example string served from another peer would exercise the
 	// refusal path rather than the behaviour each of these tests is about.
-	it("resolves each host to its OWN endpoint (per-host cache isolation)", async () => {
-		const a = await startOrigin();
-		const b = await startOrigin();
-		const epA = `http://${a.host}/fora.v1.ExchangeService`;
-		const epB = `http://${b.host}/fora.v1.ExchangeService`;
-		a.setManifest(manifestJson(epA));
-		b.setManifest(manifestJson(epB));
-		try {
-			const r = createWellKnownEndpointResolver({ ttlMs: HOUR_MS, fetch: httpsToLoopback });
-			expect(await r.resolveEndpoint(a.host)).toBe(epA);
-			expect(await r.resolveEndpoint(b.host)).toBe(epB);
-			// Re-resolving A must never return B's endpoint — the cache is keyed
-			// per host and B did not clobber A.
-			expect(await r.resolveEndpoint(a.host)).toBe(epA);
-		} finally {
-			await a.close();
-			await b.close();
-		}
+	test("resolves each host to its OWN endpoint (per-host cache isolation)", async ({ origins }) => {
+		const a = await origins("publisher");
+		const b = await origins("exchange");
+		const epA = `https://${a.host}/fora.v1.ExchangeService`;
+		const epB = `https://${b.host}/fora.v1.ExchangeService`;
+		a.manifest(manifest(epA));
+		b.manifest(manifest(epB));
+		const r = createWellKnownEndpointResolver({ ttlMs: HOUR_MS, ca: a.trust });
+		expect(await r.resolveEndpoint(a.host)).toBe(epA);
+		expect(await r.resolveEndpoint(b.host)).toBe(epB);
+		// Re-resolving A must never return B's endpoint — the cache is keyed
+		// per host and B did not clobber A.
+		expect(await r.resolveEndpoint(a.host)).toBe(epA);
 	});
 
-	it("serves the second resolve for the same host from cache", async () => {
-		const origin = await startOrigin();
-		const ep = `http://${origin.host}/fora.v1.ExchangeService`;
-		origin.setManifest(manifestJson(ep));
-		try {
-			const r = createWellKnownEndpointResolver({ ttlMs: HOUR_MS, fetch: httpsToLoopback });
-			expect(await r.resolveEndpoint(origin.host)).toBe(ep);
-			expect(await r.resolveEndpoint(origin.host)).toBe(ep);
-			expect(origin.manifestHits()).toBe(1);
-		} finally {
-			await origin.close();
-		}
+	test("serves the second resolve for the same host from cache", async ({ origin }) => {
+		const ep = `https://${origin.host}/fora.v1.ExchangeService`;
+		origin.manifest(manifest(ep));
+		const r = createWellKnownEndpointResolver({ ttlMs: HOUR_MS, ca: origin.trust });
+		expect(await r.resolveEndpoint(origin.host)).toBe(ep);
+		expect(await r.resolveEndpoint(origin.host)).toBe(ep);
+		expect(origin.hits(WellKnownPath)).toBe(1);
 	});
 
-	it("refetches after the TTL expires", async () => {
-		const origin = await startOrigin();
-		const ep = `http://${origin.host}/fora.v1.ExchangeService`;
-		origin.setManifest(manifestJson(ep));
-		try {
-			let now = ANCHOR_MS;
-			const r = createWellKnownEndpointResolver({
-				ttlMs: 60_000,
-				fetch: httpsToLoopback,
-				now: () => now,
-			});
-			expect(await r.resolveEndpoint(origin.host)).toBe(ep);
-			now = ANCHOR_MS + 2 * 60_000;
-			expect(await r.resolveEndpoint(origin.host)).toBe(ep);
-			expect(origin.manifestHits()).toBe(2);
-		} finally {
-			await origin.close();
-		}
+	test("refetches after the TTL expires", async ({ origin, clock }) => {
+		const ep = `https://${origin.host}/fora.v1.ExchangeService`;
+		origin.manifest(manifest(ep));
+		const c = clock();
+		const r = createWellKnownEndpointResolver({ ttlMs: 60_000, ca: origin.trust, now: c.now });
+		expect(await r.resolveEndpoint(origin.host)).toBe(ep);
+		c.advance(2 * 60_000);
+		expect(await r.resolveEndpoint(origin.host)).toBe(ep);
+		expect(origin.hits(WellKnownPath)).toBe(2);
 	});
 
-	it.each([
-		["a non-200 manifest response", (origin: Origin) => origin.setManifestStatus(503)],
-		["a malformed manifest body", (origin: Origin) => origin.setManifest("{not json")],
-	])("throws DirectoryUnavailable on %s", async (_name, serve) => {
-		const origin = await startOrigin();
-		serve(origin);
-		try {
-			const r = createWellKnownEndpointResolver({ fetch: httpsToLoopback });
-			await expect(r.resolveEndpoint(origin.host)).rejects.toBeInstanceOf(DirectoryUnavailable);
-		} finally {
-			await origin.close();
-		}
+	test("throws DirectoryUnavailable on a non-200 manifest response", async ({ origin }) => {
+		origin.manifest(Answer.bytes("", 503));
+		const r = createWellKnownEndpointResolver({ ca: origin.trust });
+		await expect(r.resolveEndpoint(origin.host)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 
-	it("refuses a non-string ver as a verdict, not a decode failure", async () => {
+	test("throws DirectoryUnavailable on a malformed manifest body", async ({ origin }) => {
+		origin.manifest(Answer.bytes("{not json", 200, MANIFEST_HEADERS));
+		const r = createWellKnownEndpointResolver({ ca: origin.trust });
+		await expect(r.resolveEndpoint(origin.host)).rejects.toBeInstanceOf(DirectoryUnavailable);
+	});
+});
+
+describe("createWellKnownEndpointResolver (part 2)", () => {
+	test("refuses a non-string ver as a verdict, not a decode failure", async ({ origin }) => {
 		// A `ver` that is not a JSON string is refused as absent — a VERDICT, the
 		// answer Go and Python give — not a DirectoryUnavailable the client would retry.
+		const ep = `https://${origin.host}/fora.v1.ExchangeService`;
+		const r = createWellKnownEndpointResolver({ ca: origin.trust });
 		for (const ver of ["1", "null", '{"major":1}']) {
-			const origin = await startOrigin();
-			const ep = `http://${origin.host}/fora.v1.ExchangeService`;
-			origin.setManifest(`{"ver":${ver},"role":"ROLE_EXCHANGE","endpoint":"${ep}"}`);
-			try {
-				const r = createWellKnownEndpointResolver({ fetch: httpsToLoopback });
-				await expect(r.resolveEndpoint(origin.host), ver).rejects.toBeInstanceOf(ManifestVersionRefused);
-			} finally {
-				await origin.close();
-			}
+			origin.manifest(Answer.bytes(`{"ver":${ver},"role":"ROLE_EXCHANGE","endpoint":"${ep}"}`, 200, MANIFEST_HEADERS));
+			await expect(r.resolveEndpoint(origin.host), ver).rejects.toBeInstanceOf(ManifestVersionRefused);
 		}
 	});
 
-	it("throws NoEndpoint when a valid manifest omits the endpoint field", async () => {
-		const origin = await startOrigin();
-		origin.setManifest(manifestJson(undefined)); // valid manifest, no endpoint
-		try {
-			const r = createWellKnownEndpointResolver({ fetch: httpsToLoopback });
-			// NoEndpoint must be DISTINCT from DirectoryUnavailable: the manifest
-			// was reachable and decoded, it simply advertises no endpoint.
-			await expect(r.resolveEndpoint(origin.host)).rejects.toBeInstanceOf(NoEndpoint);
-			expect(origin.manifestHits()).toBe(1);
-		} finally {
-			await origin.close();
-		}
+	test("throws NoEndpoint when a valid manifest omits the endpoint field", async ({ origin }) => {
+		origin.manifest(manifest(undefined)); // valid manifest, no endpoint
+		const r = createWellKnownEndpointResolver({ ca: origin.trust });
+		// NoEndpoint must be DISTINCT from DirectoryUnavailable: the manifest
+		// was reachable and decoded, it simply advertises no endpoint.
+		await expect(r.resolveEndpoint(origin.host)).rejects.toBeInstanceOf(NoEndpoint);
+		expect(origin.hits(WellKnownPath)).toBe(1);
 	});
 
 	// The WIRING half of the endpoint rule. Which endpoints the rule refuses is
 	// settled by the shared vectors (host-rule.parity.test.ts and
 	// endpoint-vet.parity.test.ts); what these cases pin is that the resolver
 	// actually asks — before it hands anything back, and before it caches.
-	it("refuses an endpoint on a host unrelated to the one that served the manifest", async () => {
-		const origin = await startOrigin();
-		origin.setManifest(manifestJson("https://cdn.other.example/fora.v1.ExchangeService"));
-		try {
-			const r = createWellKnownEndpointResolver({ ttlMs: HOUR_MS, fetch: httpsToLoopback });
-			// A VERDICT, not a transport failure: the Exchange answered and the answer
-			// is unusable, so a caller classifying retryability reads this as final.
+	test("refuses an endpoint on a host unrelated to the one that served the manifest", async ({ origin }) => {
+		origin.manifest(manifest("https://cdn.other.example/fora.v1.ExchangeService"));
+		const r = createWellKnownEndpointResolver({ ttlMs: HOUR_MS, ca: origin.trust });
+		// A VERDICT, not a transport failure: the Exchange answered and the answer
+		// is unusable, so a caller classifying retryability reads this as final.
+		await expect(r.resolveEndpoint(origin.host)).rejects.toBeInstanceOf(EndpointRefused);
+	});
+
+	test("refuses an endpoint carrying credentials, with or without a scheme", async ({ origin }) => {
+		const r = createWellKnownEndpointResolver({ ca: origin.trust });
+		for (const ep of [
+			`https://user:pass@${origin.host}/fora.v1.ExchangeService`,
+			// Schemeless. A plain URL parse reads "user" as the scheme and finds no
+			// userinfo at all, while the anchor check recovers the host and matches
+			// it — so this is the shape a rule that reads the reference twice lets
+			// through.
+			`user:pass@${origin.host}/fora.v1.ExchangeService`,
+		]) {
+			origin.manifest(manifest(ep));
 			await expect(r.resolveEndpoint(origin.host)).rejects.toBeInstanceOf(EndpointRefused);
-		} finally {
-			await origin.close();
 		}
 	});
+});
 
-	it("refuses an endpoint carrying credentials, with or without a scheme", async () => {
-		const origin = await startOrigin();
-		try {
-			const r = createWellKnownEndpointResolver({ fetch: httpsToLoopback });
-			for (const ep of [
-				`http://user:pass@${origin.host}/fora.v1.ExchangeService`,
-				// Schemeless. A plain URL parse reads "user" as the scheme and finds no
-				// userinfo at all, while the anchor check recovers the host and matches
-				// it — so this is the shape a rule that reads the reference twice lets
-				// through.
-				`user:pass@${origin.host}/fora.v1.ExchangeService`,
-			]) {
-				origin.setManifest(manifestJson(ep));
-				await expect(r.resolveEndpoint(origin.host)).rejects.toBeInstanceOf(EndpointRefused);
-			}
-		} finally {
-			await origin.close();
-		}
+describe("createWellKnownEndpointResolver (part 3)", () => {
+	test("does not cache a refused endpoint", async ({ origin }) => {
+		origin.manifest(manifest("https://cdn.other.example/fora.v1.ExchangeService"));
+		const r = createWellKnownEndpointResolver({ ttlMs: HOUR_MS, ca: origin.trust });
+		await expect(r.resolveEndpoint(origin.host)).rejects.toBeInstanceOf(EndpointRefused);
+		// The Exchange fixes its manifest. A resolver that had cached the refused
+		// value would keep refusing for the whole TTL.
+		const ep = `https://${origin.host}/fora.v1.ExchangeService`;
+		origin.manifest(manifest(ep));
+		expect(await r.resolveEndpoint(origin.host)).toBe(ep);
 	});
 
-	it("does not cache a refused endpoint", async () => {
-		const origin = await startOrigin();
-		origin.setManifest(manifestJson("https://cdn.other.example/fora.v1.ExchangeService"));
-		try {
-			const r = createWellKnownEndpointResolver({ ttlMs: HOUR_MS, fetch: httpsToLoopback });
-			await expect(r.resolveEndpoint(origin.host)).rejects.toBeInstanceOf(EndpointRefused);
-			// The Exchange fixes its manifest. A resolver that had cached the refused
-			// value would keep refusing for the whole TTL.
-			const ep = `http://${origin.host}/fora.v1.ExchangeService`;
-			origin.setManifest(manifestJson(ep));
-			expect(await r.resolveEndpoint(origin.host)).toBe(ep);
-		} finally {
-			await origin.close();
+	test("refuses to resolve a host that is not a bare host", async ({ origin }) => {
+		origin.manifest(manifest(`https://${origin.host}/fora.v1.ExchangeService`));
+		const r = createWellKnownEndpointResolver({ ca: origin.trust });
+		// The fetch URL is built by concatenation, so a smuggled path would choose
+		// WHAT gets fetched. Refused before the network, so the origin is never hit.
+		//
+		// The refusal is the invalid-host fault, NOT EndpointRefused: the bad value
+		// is the caller's argument, and no manifest was read to have a verdict on.
+		for (const bad of [`${origin.host}/.well-known/evil.json`, `https://${origin.host}`, ""]) {
+			await expect(r.resolveEndpoint(bad)).rejects.toThrow(/not a usable host/);
 		}
-	});
-
-	it("refuses to resolve a host that is not a bare host", async () => {
-		const origin = await startOrigin();
-		origin.setManifest(manifestJson(`http://${origin.host}/fora.v1.ExchangeService`));
-		try {
-			const r = createWellKnownEndpointResolver({ fetch: httpsToLoopback });
-			// The fetch URL is built by concatenation, so a smuggled path would choose
-			// WHAT gets fetched. Refused before the network, so the origin is never hit.
-			//
-			// The refusal is the invalid-host fault, NOT EndpointRefused: the bad value
-			// is the caller's argument, and no manifest was read to have a verdict on.
-			for (const bad of [`${origin.host}/.well-known/evil.json`, `http://${origin.host}`, ""]) {
-				await expect(r.resolveEndpoint(bad)).rejects.toThrow(/not a usable host/);
-			}
-			expect(origin.manifestHits()).toBe(0);
-		} finally {
-			await origin.close();
-		}
+		expect(origin.hits(WellKnownPath)).toBe(0);
+		// Positive control: the same resolver reaches the origin for a bare host.
+		await r.resolveEndpoint(origin.host);
+		expect(origin.hits(WellKnownPath)).toBe(1);
 	});
 
 	// The bare-host check is documented as running BEFORE the allow overlay and before
 	// the network. Three comments say so and nothing tested it: a resolver that ran the
 	// overlay first, or built the URL and dialled, would satisfy every other case here.
-	it("refuses a host that is not bare before the overlay and before the network", async () => {
+	test("refuses a host that is not bare before the overlay and before the network", async ({ origin }) => {
+		origin.manifest(manifest(`https://${origin.host}/v1`));
 		const asked: string[] = [];
-		const answer = fetchAnswering(200, JSON.stringify({ endpoint: "http://a.example/v1" }));
 		const r = createWellKnownEndpointResolver({
 			allow: (id) => {
 				asked.push(id);
 				return true;
 			},
-			fetch: answer.fetch,
+			ca: origin.trust,
 		});
 		await expect(r.resolveEndpoint("a.example/.well-known/evil.json")).rejects.toThrow(/not a usable host/);
 		expect(asked).toEqual([]);
-		expect(answer.seen).toEqual([]);
+		expect(origin.requests).toEqual([]);
+		// Positive control: a bare host reaches the overlay and the origin.
+		await r.resolveEndpoint(origin.host);
+		expect(asked).toEqual([origin.host]);
+		expect(origin.requests).toHaveLength(1);
 	});
 });

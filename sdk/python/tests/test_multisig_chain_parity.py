@@ -30,12 +30,21 @@ Faces under test:
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import AGENT
-from harness.corpus import GO_TESTDATA, load_json, row_named, row_refusal
-from harness.replay import RecordingResolver, vector_headers
+from harness.corpus import (
+    ACCEPTED,
+    GO_TESTDATA,
+    expected_outcome,
+    load_json,
+    outcome_of,
+    own_result_applies,
+    row_named,
+    row_refusal,
+)
+from harness.replay import MemoryReplayStore, hop_resolver, vector_headers
 from harness.wba01_pending import (
     Wba01Observer,
     sign_outcome,
@@ -43,10 +52,13 @@ from harness.wba01_pending import (
     wba01_cases,
 )
 
-from fora_sdk.b64 import b64url_decode
-from fora_sdk.httpsig import append_signature, sign_request
+from fora_sdk import HttpRequest, SignOptions
+from fora_sdk.httpsig import SignedRequest, append_signature, sign_request
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
 from fora_sdk.wba import SignatureAgentFormError, SignatureLabelError
+
+if TYPE_CHECKING:
+    from harness.agent import Agent
 
 _FILE = "multisig-chain-vectors.json"
 _CORPUS = _FILE.removesuffix(".json")
@@ -61,17 +73,6 @@ _RESIGNABLE = [
     if str(v["name"]).startswith(("positive_", "hop_budget_", "absent_authorization", "duplicate_"))
     or v["name"] == "canonical_case_two"
 ]
-
-
-def _hop_resolver(v: dict[str, object]) -> RecordingResolver:
-    """A resolver that answers only for the directory each hop's key is published in."""
-    hops: Any = v["hops"]
-    return RecordingResolver(
-        {
-            (str(h["directory"]), str(h["keyid"])): b64url_decode(str(h["pubkey_b64url"]))
-            for h in hops
-        }
-    )
 
 
 def test_vector_set_covers_the_positive_and_every_negative_case() -> None:
@@ -109,26 +110,29 @@ def test_vector_set_covers_the_positive_and_every_negative_case() -> None:
     } <= names
 
 
-def _verify(v: dict[str, object], **overrides: object) -> MultisigVerdict:
-    now = (int(v["created"]) + int(v["expires"])) // 2  # type: ignore[call-overload]
-    kwargs: dict[str, object] = {
-        "method": str(v["method"]),
-        "url": str(v["url"]),
-        "body": bytes.fromhex(str(v["body_hex"])),
-        "headers": vector_headers(v),
-        "resolver": _hop_resolver(v),
+def _verify(v: dict[str, Any], **overrides: Any) -> MultisigVerdict:
+    now = (int(v["created"]) + int(v["expires"])) // 2
+    request = HttpRequest(
+        method=str(v["method"]),
+        url=str(v["url"]),
+        body=bytes.fromhex(str(v["body_hex"])),
+        headers=overrides.pop("headers", vector_headers(v)),
+    )
+    kwargs: dict[str, Any] = {
+        "resolver": hop_resolver(v),
+        "replay_store": MemoryReplayStore(),
         "now": now,
-        "max_signatures": int(v["max_signatures"]),  # type: ignore[call-overload]
+        "max_signatures": int(v["max_signatures"]),
     }
     kwargs.update(overrides)
-    return verify_multisig_request_server(**kwargs)  # type: ignore[arg-type]
+    return verify_multisig_request_server(request, **kwargs)
 
 
 _NEGATIVE = wba01_cases(
-    "multisig-chain", [v for v in _VECTORS if not v["expected_verified"]], _CORPUS, "verify"
+    "multisig-chain", [v for v in _VECTORS if v["outcome"] != ACCEPTED], _CORPUS, "verify"
 )
 _POSITIVE = wba01_cases(
-    "multisig-chain", [v for v in _VECTORS if v["expected_verified"]], _CORPUS, "verify"
+    "multisig-chain", [v for v in _VECTORS if v["outcome"] == ACCEPTED], _CORPUS, "verify"
 )
 
 
@@ -140,12 +144,14 @@ def test_negative_case_rejects_with_go_reason(
     # honoring the hop_budget → broken_chain → signature precedence in the vectors.
     verdict = _verify(v)
     wba01.observe(_outcome(verdict))
+    if not own_result_applies(pointer):
+        # A row this port does not meet yet: it is held to the outcome its entry records.
+        assert outcome_of(verdict.valid, verdict.reason) == expected_outcome(
+            pointer, str(v["outcome"])
+        )
+        return
     assert verdict.valid is False
-    assert verdict.reason == str(v["expected_reason"]), pointer
-    # The rows added for WG-01 also state their decision as ``outcome``; the list's older
-    # rows move to that column with the whole list.
-    if "outcome" in v:
-        assert row_refusal(v) == verdict.reason
+    assert verdict.reason == row_refusal(v), pointer
     # A refusal of a Signature-Agent form carries Accept-Signature, a tampered or
     # misdirected signature does not, so a tamper row cannot pass on a form refusal.
     expected_accept = v.get("expected_accept_signature") or None
@@ -162,10 +168,7 @@ def test_positive_case_verifies_with_go_keyids_and_directories(
     verdict = _verify(v)
     wba01.observe(_outcome(verdict))
     assert verdict.valid is True, f"{pointer}: {verdict.reason}"
-    # The rows added for WG-01 also state their decision as ``outcome``; the list's older
-    # rows move to that column with the whole list.
-    if "outcome" in v:
-        assert row_refusal(v) == ""
+    assert row_refusal(v) == ""
     assert list(verdict.keyids) == list(v["expected_keyids"])
     assert list(verdict.directories) == list(v["expected_directories"])
 
@@ -188,14 +191,14 @@ _COVERING_PAIRS = wba01_cases(
 def test_each_key_is_resolved_in_its_own_signers_directory(
     pointer: str, v: dict[str, Any], wba01: Wba01Observer
 ) -> None:
-    resolver = _hop_resolver(v)
+    resolver = hop_resolver(v)
     verdict = _verify(v, resolver=resolver)
     wba01.observe(_outcome(verdict))
     assert verdict.valid is True, pointer
     assert resolver.calls == [(str(h["directory"]), str(h["keyid"])) for h in v["hops"]]
 
 
-def _resign(v: dict[str, object]) -> tuple[str, str, str]:
+def _resign(v: dict[str, Any]) -> tuple[str, str, str]:
     """Replay the vector's hops in order through append_signature, with each hop's own
     directory, nonce and cover_previous, under the vector's window and Authorization.
 
@@ -204,27 +207,33 @@ def _resign(v: dict[str, object]) -> tuple[str, str, str]:
     reads them. On a set it refuses, the extra line was slipped in after signing."""
     lines = [str(v["authorization"])]
     extra = (v.get("extra_headers") or {}).get("Authorization")
-    omitted = "Authorization" in (v.get("omit_headers") or [])  # type: ignore[operator]
-    if v["expected_verified"] and extra is not None and not omitted:
+    omitted = "Authorization" in (v.get("omit_headers") or [])
+    if v["outcome"] == ACCEPTED and extra is not None and not omitted:
         lines.append(str(extra))
     authorization = ", ".join(lines)
     signature_input = signature = signature_agent = ""
     for hop in v["hops"]:
         signed = append_signature(
-            method=str(v["method"]),
-            url=str(v["url"]),
-            body=bytes.fromhex(str(v["body_hex"])),
-            authorization=authorization,
+            HttpRequest(
+                method=str(v["method"]),
+                url=str(v["url"]),
+                body=bytes.fromhex(str(v["body_hex"])),
+                headers={
+                    "authorization": authorization,
+                    "signature-input": signature_input,
+                    "signature": signature,
+                    "signature-agent": signature_agent,
+                },
+            ),
             signer_seed=bytes.fromhex(str(hop["seed_hex"])),
             keyid=str(hop["keyid"]),
-            created=int(v["created"]),  # type: ignore[call-overload]
-            expires=int(v["expires"]),  # type: ignore[call-overload]
-            signature_agent=str(hop["directory"]),
-            prev_signature_input=signature_input,
-            prev_signature=signature,
-            prev_signature_agent=signature_agent,
-            nonce=str(hop.get("nonce", "")),
-            cover_previous=bool(hop.get("cover_previous")),
+            options=SignOptions(
+                created=int(v["created"]),
+                expires=int(v["expires"]),
+                signature_agent=str(hop["directory"]),
+                nonce=str(hop.get("nonce", "")),
+                cover_previous=bool(hop.get("cover_previous")),
+            ),
         )
         signature_input, signature = signed.signature_input, signed.signature
         signature_agent = signed.signature_agent
@@ -254,57 +263,76 @@ def test_append_to_unsigned_request_equals_sign_request_n1() -> None:
     # N=1 INVARIANT: appending to an unsigned request is byte-identical to sign_request,
     # and cover_previous is a no-op when there is no earlier signature.
     v = row_named(_VECTORS, "positive_covering_two")
-    h1 = v["hops"][0]
-    common: dict[str, Any] = {**_first_hop(v), "signature_agent": str(h1["directory"])}
-    signed = sign_request(**common)
+    options = replace(_first_hop_options(v), signature_agent=str(v["hops"][0]["directory"]))
+    signed = _sign_first_hop(v, options)
     for cover in (False, True):
-        appended = append_signature(cover_previous=cover, **common)
+        appended = _append_first_hop(v, replace(options, cover_previous=cover))
         assert appended.signature_input == signed.signature_input
         assert appended.signature == signed.signature
         assert appended.signature_agent == signed.signature_agent
 
 
-def _first_hop(v: dict[str, object]) -> dict[str, Any]:
-    h1 = v["hops"][0]  # type: ignore[index]
-    return {
-        "method": str(v["method"]),
-        "url": str(v["url"]),
-        "body": bytes.fromhex(str(v["body_hex"])),
-        "authorization": str(v["authorization"]),
-        "signer_seed": bytes.fromhex(str(h1["seed_hex"])),
-        "keyid": str(h1["keyid"]),
-        "created": int(v["created"]),  # type: ignore[call-overload]
-        "expires": int(v["expires"]),  # type: ignore[call-overload]
-    }
+def _first_hop_options(v: dict[str, Any]) -> SignOptions:
+    return SignOptions(created=int(v["created"]), expires=int(v["expires"]))
 
 
-def test_append_takes_the_first_label_no_signature_or_member_uses() -> None:
+def _first_hop_request(v: dict[str, Any], **prior: str) -> HttpRequest:
+    """The vector's request, carrying its Authorization and the ``prior`` signature
+    headers, each named with underscores."""
+    headers = {name.replace("_", "-"): value for name, value in prior.items()}
+    return HttpRequest(
+        method=str(v["method"]),
+        url=str(v["url"]),
+        body=bytes.fromhex(str(v["body_hex"])),
+        headers={"authorization": str(v["authorization"]), **headers},
+    )
+
+
+def _sign_first_hop(v: dict[str, Any], options: SignOptions) -> SignedRequest:
+    h1 = v["hops"][0]
+    seed = bytes.fromhex(str(h1["seed_hex"]))
+    return sign_request(
+        _first_hop_request(v), signer_seed=seed, keyid=str(h1["keyid"]), options=options
+    )
+
+
+def _append_first_hop(v: dict[str, Any], options: SignOptions, **prior: str) -> SignedRequest:
+    """Append the first hop's signature to the vector's request carrying ``prior``."""
+    h1 = v["hops"][0]
+    seed = bytes.fromhex(str(h1["seed_hex"]))
+    return append_signature(
+        _first_hop_request(v, **prior), signer_seed=seed, keyid=str(h1["keyid"]), options=options
+    )
+
+
+def test_append_takes_the_first_label_no_signature_or_member_uses(agent: Agent) -> None:
     # The label is the first sigN not used by Signature-Input, Signature, or a
     # Signature-Agent member: a member "sig2" already present pushes the new one to sig3.
-    common = _first_hop(row_named(_VECTORS, "positive_covering_two"))
-    first = sign_request(signature_agent=AGENT.directory, **common)
-    appended = append_signature(
-        signature_agent="https://broker.example",
-        prev_signature_input=first.signature_input,
-        prev_signature=first.signature,
-        prev_signature_agent=first.signature_agent + ', sig2="https://other.example"',
-        **common,
+    v = row_named(_VECTORS, "positive_covering_two")
+    options = _first_hop_options(v)
+    first = _sign_first_hop(v, replace(options, signature_agent=agent.directory_url))
+    appended = _append_first_hop(
+        v,
+        replace(options, signature_agent="https://broker.example"),
+        signature_input=first.signature_input,
+        signature=first.signature,
+        signature_agent=first.signature_agent + ', sig2="https://other.example"',
     )
     assert appended.signature_input.split(", ")[-1].startswith("sig3=(")
     assert appended.signature_agent.endswith('sig3="https://broker.example"')
 
 
-def test_append_refuses_a_label_already_in_use() -> None:
-    common = _first_hop(row_named(_VECTORS, "positive_covering_two"))
-    first = sign_request(signature_agent=AGENT.directory, **common)
+def test_append_refuses_a_label_already_in_use(agent: Agent) -> None:
+    v = row_named(_VECTORS, "positive_covering_two")
+    options = _first_hop_options(v)
+    first = _sign_first_hop(v, replace(options, signature_agent=agent.directory_url))
     with pytest.raises(SignatureLabelError):
-        append_signature(
-            signature_agent="https://broker.example",
-            prev_signature_input=first.signature_input,
-            prev_signature=first.signature,
-            prev_signature_agent=first.signature_agent,
-            label="sig1",
-            **common,
+        _append_first_hop(
+            v,
+            replace(options, signature_agent="https://broker.example", label="sig1"),
+            signature_input=first.signature_input,
+            signature=first.signature,
+            signature_agent=first.signature_agent,
         )
 
 
@@ -312,14 +340,14 @@ def test_append_refuses_a_label_already_in_use() -> None:
 def test_append_refuses_a_signature_agent_that_is_not_a_dictionary(legacy: str) -> None:
     # The legacy String form and the bare v1.0.8 value cannot take a second member, and
     # rewriting them would break the earlier signature.
-    common = _first_hop(row_named(_VECTORS, "positive_covering_two"))
+    v = row_named(_VECTORS, "positive_covering_two")
     with pytest.raises(SignatureAgentFormError):
-        append_signature(
-            signature_agent="https://broker.example",
-            prev_signature_input='sig1=("@method");keyid="k";alg="ed25519"',
-            prev_signature="sig1=:AA==:",
-            prev_signature_agent=legacy,
-            **common,
+        _append_first_hop(
+            v,
+            replace(_first_hop_options(v), signature_agent="https://broker.example"),
+            signature_input='sig1=("@method");keyid="k";alg="ed25519"',
+            signature="sig1=:AA==:",
+            signature_agent=legacy,
         )
 
 

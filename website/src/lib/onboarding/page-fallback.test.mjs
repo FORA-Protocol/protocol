@@ -4,10 +4,13 @@ import * as integrations from "./cdn-integrations.mjs";
 
 const MAY_BE_EMPTY = new Set(["guidance", "contact"]);
 
+/** @param {unknown} provider */
 function presentation(provider) {
 	assert.equal(typeof integrations.cdnPresentation, "function", "CDN presentation must expose a pure provider mapping");
 	const result = integrations.cdnPresentation(provider);
-	for (const field of ["badge", "tone", "title", "description", "guidance", "contact"]) {
+	/** @type {(keyof typeof result)[]} */
+	const fields = ["badge", "tone", "title", "description", "guidance", "contact"];
+	for (const field of fields) {
 		assert.equal(typeof result[field], "string", `${field} must be text`);
 		if (!MAY_BE_EMPTY.has(field)) assert.ok(result[field].trim(), `${field} must not be empty`);
 	}
@@ -16,11 +19,13 @@ function presentation(provider) {
 
 test("supported providers identify their distinct integration and promise future instructions", () => {
 	const descriptions = new Set();
-	for (const [provider, name, integration] of [
+	/** @type {[string, string, RegExp][]} */
+	const supported = [
 		["cloudfront", "CloudFront", /Lambda@Edge/],
 		["cloudflare", "Cloudflare", /worker/i],
 		["fastly", "Fastly", /FORA Edge package/],
-	]) {
+	];
+	for (const [provider, name, integration] of supported) {
 		const result = presentation(provider);
 		assert.ok(result.badge.includes(name), `${provider} badge must name its CDN`);
 		assert.match(result.description, integration);

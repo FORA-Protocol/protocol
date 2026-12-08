@@ -5,7 +5,7 @@
 # scripts/gates/baselines/duplication.json.
 #
 # A clone is identified by its two files and a hash of the fragment jscpd reports, not
-# by its lines (see parse_jscpd in scripts/gates/formats.py). The fragment is one copy,
+# by its lines (see parse_jscpd in scripts/gates/scan_formats.py). The fragment is one copy,
 # picked by the order jscpd reads the files in, through the token after it, so a rename
 # or a move that changes that order, or an edit right after the copy, makes an
 # inherited clone new: no record carries it, and the copy has to go. The pinned jscpd
@@ -18,7 +18,7 @@
 # --base-ref, also across a change of the gate's tool alone: a file
 # passed with --tool-file below, a pin that node-tools.sh passes (jscpd's is
 # scripts/gates/package.json, locked in package-lock.json), or the reader in
-# formats.py.
+# scan_formats.py.
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."

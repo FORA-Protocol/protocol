@@ -11,11 +11,17 @@ carries no cross-language parity entry.
 from __future__ import annotations
 
 from fora_sdk._hostref import _parse_ref, anchored_parsed
+from fora_sdk.refusal import RefusalError
 
 
-def endpoint_refusal(host: str, endpoint: str) -> str | None:
-    """Why an endpoint a manifest advertises may not be handed back, or None when
-    it may.
+def _refused(message: str) -> RefusalError:
+    return RefusalError("endpoint_refused", message)
+
+
+def endpoint_refusal(host: str, endpoint: str) -> RefusalError | None:
+    """Why an endpoint a manifest advertises may not be handed back, as a
+    :class:`~fora_sdk.RefusalError` with the token ``endpoint_refused``, or None when it
+    may.
 
     The manifest that named this endpoint is served by the very host the call is
     bound for, so the endpoint is only as trustworthy as that host. An Exchange may
@@ -50,14 +56,14 @@ def endpoint_refusal(host: str, endpoint: str) -> str | None:
         # Echoing the raw endpoint alongside it would put the credential straight
         # back — which is what happened when this branch moved ahead of the userinfo
         # refusal below.
-        return f"host={host!r}: {exc}"
+        return _refused(f"host={host!r}: {exc}")
     if advertised.has_userinfo:
         # Deliberately does not echo the endpoint: it carries the credential.
-        return f"host={host!r} advertises an endpoint carrying userinfo"
+        return _refused(f"host={host!r} advertises an endpoint carrying userinfo")
     try:
         served = _parse_ref(host)
     except ValueError as exc:
-        return f"the serving host is unusable: {exc}"
+        return _refused(f"the serving host is unusable: {exc}")
     if not anchored_parsed(served, advertised):
-        return f"host={host!r} advertises endpoint {endpoint!r} on a different host"
+        return _refused(f"host={host!r} advertises endpoint {endpoint!r} on a different host")
     return None

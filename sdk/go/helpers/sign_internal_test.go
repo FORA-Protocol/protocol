@@ -9,14 +9,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 func newSignedReq(t *testing.T, body []byte, mutate func(*http.Request)) (*http.Request, ed25519.PublicKey, sigParams) {
 	t.Helper()
-	signer, _, _, pub := vectorio.FreshSigner(t, vectorio.KeyUnder(vectorio.AgentKeyID), NewEd25519Signer)
-	req, err := http.NewRequest(
-		http.MethodPost,
+	agent := harness.Key(t, "agent")
+	signer, err := NewEd25519Signer(harness.AgentKeyID, agent.Private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := agent.Public
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
 		"https://broker.example/fora.v1.BrokerService/Resolve",
 		strings.NewReader(string(body)),
 	)
@@ -31,7 +35,7 @@ func newSignedReq(t *testing.T, body []byte, mutate func(*http.Request)) (*http.
 		t.Fatalf("SignRequest: %v", err)
 	}
 	params := sigParams{
-		Label: "sig1", Covered: coveredFor(req, "sig1"), KeyID: vectorio.AgentKeyID,
+		Label: "sig1", Covered: coveredFor(req, "sig1"), KeyID: harness.AgentKeyID,
 		Alg: AlgEd25519, Created: 1700000000, Expires: 1700000300, Tag: WBATag,
 	}
 	return req, pub, params
@@ -45,7 +49,7 @@ func TestSignRequest_producesVerifiableSignature(t *testing.T) {
 		t.Errorf("Content-Digest = %q, want %q", got, ContentDigest(body))
 	}
 	si := req.Header.Get("Signature-Input")
-	if !strings.HasPrefix(si, "sig1=(") || !strings.Contains(si, `keyid="`+vectorio.AgentKeyID+`"`) ||
+	if !strings.HasPrefix(si, "sig1=(") || !strings.Contains(si, `keyid="`+harness.AgentKeyID+`"`) ||
 		!strings.Contains(si, `alg="ed25519"`) || !strings.Contains(si, "created=1700000000") ||
 		!strings.Contains(si, "expires=1700000300") {
 		t.Errorf("Signature-Input malformed: %q", si)
@@ -149,7 +153,7 @@ func TestSignRequest_tamperedMethodBreaksSignature(t *testing.T) {
 }
 
 func TestNewEd25519Signer_validation(t *testing.T) {
-	_, priv, _ := ed25519.GenerateKey(nil)
+	priv, _ := harness.Key(t, "helpers/TestNewEd25519Signer_validation/1").Pair()
 	if _, err := NewEd25519Signer("", priv); err == nil {
 		t.Error("empty keyID should error")
 	}

@@ -3,29 +3,31 @@ package resolvers_test
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-func TestWellKnownKeyResolver_fetchCacheMiss(t *testing.T) {
-	pub, _, _ := ed25519.GenerateKey(nil)
-	origin := newJWKSOrigin(map[string]ed25519.PublicKey{"ex.v1": pub})
-	defer origin.Close()
+// servedKeys starts a peer that answers every path with the key set of keys.
+func servedKeys(t *testing.T, keys map[string]ed25519.PublicKey) *harness.Peer {
+	t.Helper()
+	return harness.AnsweringPeer(t, jwksAnswer(keys))
+}
 
-	r := resolvers.NewWellKnownKeyResolver(origin.URL, resolvers.WellKnownOptions{TTL: time.Hour})
+func TestWellKnownKeyResolver_fetchCacheMiss(t *testing.T) {
+	pub := harness.Key(t, "wellknown-cache-miss").Public
+	srv := servedKeys(t, map[string]ed25519.PublicKey{"ex.v1": pub})
+
+	r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{TTL: time.Hour, RootCAs: srv.Trust})
 	got, err := r.Resolve(context.Background(), "ex.v1")
 	if err != nil || !got.Equal(pub) {
 		t.Fatalf("resolve: %v", err)
@@ -34,7 +36,7 @@ func TestWellKnownKeyResolver_fetchCacheMiss(t *testing.T) {
 	if _, err := r.Resolve(context.Background(), "ex.v1"); err != nil {
 		t.Fatal(err)
 	}
-	if hits := origin.count(); hits != 1 {
+	if hits := len(srv.Requests()); hits != 1 {
 		t.Errorf("fetch hits = %d, want 1 (cached)", hits)
 	}
 	// Unknown kid (within cache) does not refetch and is unknown.
@@ -44,33 +46,33 @@ func TestWellKnownKeyResolver_fetchCacheMiss(t *testing.T) {
 }
 
 func TestWellKnownKeyResolver_ttlRefresh(t *testing.T) {
-	pub, _, _ := ed25519.GenerateKey(nil)
-	origin := newJWKSOrigin(map[string]ed25519.PublicKey{"ex.v1": pub})
-	defer origin.Close()
+	pub := harness.Key(t, "wellknown-ttl-refresh").Public
+	srv := servedKeys(t, map[string]ed25519.PublicKey{"ex.v1": pub})
 
-	now := time.Unix(1700000000, 0)
-	r := resolvers.NewWellKnownKeyResolver(origin.URL, resolvers.WellKnownOptions{
-		TTL: time.Minute,
-		Now: func() time.Time { return now },
+	clock := harness.NewClock(t)
+	r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{
+		TTL:     time.Minute,
+		Now:     clock.Now,
+		RootCAs: srv.Trust,
 	})
 	if _, err := r.Resolve(context.Background(), "ex.v1"); err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(2 * time.Minute) // expire the cache
+	clock.Advance(2 * time.Minute) // expire the cache
 	if _, err := r.Resolve(context.Background(), "ex.v1"); err != nil {
 		t.Fatal(err)
 	}
-	if hits := origin.count(); hits != 2 {
+	if hits := len(srv.Requests()); hits != 2 {
 		t.Errorf("fetch hits = %d, want 2 (TTL expired → refetch)", hits)
 	}
 }
 
 func TestWellKnownKeyResolver_allowlist(t *testing.T) {
-	pub, _, _ := ed25519.GenerateKey(nil)
-	srv := newJWKSOrigin(map[string]ed25519.PublicKey{"ex.v1": pub})
-	defer srv.Close()
+	pub := harness.Key(t, "wellknown-allowlist").Public
+	srv := servedKeys(t, map[string]ed25519.PublicKey{"ex.v1": pub})
 	r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{
-		Allow: func(k string) bool { return k == "allowed" },
+		Allow:   func(k string) bool { return k == "allowed" },
+		RootCAs: srv.Trust,
 	})
 	if _, err := r.Resolve(context.Background(), "ex.v1"); !errors.Is(err, helpers.ErrUnknownKey) {
 		t.Errorf("disallowed key err = %v, want ErrUnknownKey", err)
@@ -82,7 +84,7 @@ func TestWellKnownKeyResolver_allowlist(t *testing.T) {
 // and one that happens to carry a `ver` those faces would refuse still resolves keys.
 // This pins that decision — moving the gate into the shared fetch fails here.
 func TestWellKnownKeyResolver_isNotGatedOnAManifestVersion(t *testing.T) {
-	pub, _, _ := ed25519.GenerateKey(nil)
+	pub := harness.Key(t, "wellknown-not-gated").Public
 	x := base64.RawURLEncoding.EncodeToString(pub)
 	for _, tc := range []struct{ name, verMember string }{
 		{"no ver", ""},
@@ -90,16 +92,12 @@ func TestWellKnownKeyResolver_isNotGatedOnAManifestVersion(t *testing.T) {
 		{"non-string ver", `"ver":1,`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = fmt.Fprintf(
-					w,
-					`{%s"keys":[{"kid":"ex.v1","kty":"OKP","crv":"Ed25519","x":%q}]}`,
-					tc.verMember,
-					x,
-				)
-			}))
-			defer srv.Close()
-			r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{TTL: time.Hour})
+			srv := harness.AnsweringPeer(t, harness.Bytes([]byte(fmt.Sprintf(
+				`{%s"keys":[{"kid":"ex.v1","kty":"OKP","crv":"Ed25519","x":%q}]}`,
+				tc.verMember,
+				x,
+			))))
+			r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{TTL: time.Hour, RootCAs: srv.Trust})
 			got, err := r.Resolve(context.Background(), "ex.v1")
 			if err != nil || !got.Equal(pub) {
 				t.Fatalf("resolve = %v, %v; a key document is not gated on a manifest version", got, err)
@@ -113,15 +111,15 @@ func TestWellKnownKeyResolver_isNotGatedOnAManifestVersion(t *testing.T) {
 // chain of one more is refused for its length, with redirect_refused.
 func TestWellKnownKeyResolver_defaultCapsRedirects(t *testing.T) {
 	t.Parallel()
-	pub, _, _ := ed25519.GenerateKey(nil)
-	keys := jwksHandler(map[string]ed25519.PublicKey{"ex.v1": pub})
-	chain := resolvers.RedirectChainForTest(t, keys)
+	pub := harness.Key(t, "wellknown-redirects").Public
+	srv, chain := resolvers.RedirectChainForTest(t, jwksAnswer(map[string]ed25519.PublicKey{"ex.v1": pub}))
 
-	r := resolvers.NewWellKnownKeyResolver(chain(resolvers.MaxRedirectsForTest), resolvers.WellKnownOptions{})
+	opts := resolvers.WellKnownOptions{RootCAs: srv.Trust}
+	r := resolvers.NewWellKnownKeyResolver(chain(resolvers.MaxRedirectsForTest), opts)
 	if got, err := r.Resolve(context.Background(), "ex.v1"); err != nil || !got.Equal(pub) {
 		t.Fatalf("%d redirects: resolve = %v, %v; want the key", resolvers.MaxRedirectsForTest, got, err)
 	}
-	r = resolvers.NewWellKnownKeyResolver(chain(resolvers.MaxRedirectsForTest+1), resolvers.WellKnownOptions{})
+	r = resolvers.NewWellKnownKeyResolver(chain(resolvers.MaxRedirectsForTest+1), opts)
 	if _, err := r.Resolve(context.Background(), "ex.v1"); helpers.RefusalReason(err) != "redirect_refused" {
 		t.Fatalf("%d redirects: resolve err = %v, want the redirect_refused refusal", resolvers.MaxRedirectsForTest+1, err)
 	}
@@ -144,26 +142,13 @@ func TestWellKnownKeyResolver_defaultRefusesARedirectHop(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			var mu sync.Mutex
-			var paths []string
-			var srv *httptest.Server
-			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				mu.Lock()
-				paths = append(paths, r.URL.Path)
-				mu.Unlock()
-				if r.URL.Path == "/start" {
-					w.Header().Set("Location", c.location(srv.URL))
-					w.WriteHeader(http.StatusFound)
-				}
-			}))
-			defer srv.Close()
-			r := resolvers.NewWellKnownKeyResolver(srv.URL+"/start", resolvers.WellKnownOptions{})
+			srv := harness.NewPeer(t)
+			srv.Route("/start", harness.Redirect(c.location(srv.URL)))
+			r := resolvers.NewWellKnownKeyResolver(srv.URL+"/start", resolvers.WellKnownOptions{RootCAs: srv.Trust})
 			if _, err := r.Resolve(context.Background(), "ex.v1"); helpers.RefusalReason(err) != c.want {
 				t.Fatalf("resolve err = %v, want the %s refusal", err, c.want)
 			}
-			mu.Lock()
-			defer mu.Unlock()
-			if !slices.Equal(paths, []string{"/start"}) {
+			if paths := srv.Paths(); !slices.Equal(paths, []string{"/start"}) {
 				t.Fatalf("the origin saw %v, want only the redirecting request", paths)
 			}
 		})
@@ -172,22 +157,20 @@ func TestWellKnownKeyResolver_defaultRefusesARedirectHop(t *testing.T) {
 
 // The resolver's default client refuses a redirect that steps down from https to
 // plaintext http, with scheme_refused, before the plaintext target is dialed: an on-path
-// party could answer for the origin there.
+// party could answer for the origin there. The plaintext target is a blocked server, which
+// fails the test if it sees a connection.
 func TestWellKnownKeyResolver_defaultRefusesAStepDownToHTTP(t *testing.T) {
 	t.Parallel()
-	var plainHits atomic.Int64
-	plain := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { plainHits.Add(1) }))
-	defer plain.Close()
-	origin := httptest.NewTLSServer(http.RedirectHandler(plain.URL+"/jwks.json", http.StatusFound))
-	defer origin.Close()
-	roots := x509.NewCertPool()
-	roots.AddCert(origin.Certificate())
+	plain := harness.NewBlocked(t, harness.Plain())
+	origin := harness.AnsweringPeer(t, harness.Redirect(plain.URL+"/jwks.json"))
 
-	r := resolvers.NewWellKnownKeyResolver(origin.URL+"/start", resolvers.WellKnownOptions{RootCAs: roots})
-	if _, err := r.Resolve(context.Background(), "ex.v1"); helpers.RefusalReason(err) != "scheme_refused" {
+	r := resolvers.NewWellKnownKeyResolver(origin.URL+"/start", resolvers.WellKnownOptions{RootCAs: origin.Trust})
+	_, err := r.Resolve(context.Background(), "ex.v1")
+	if helpers.RefusalReason(err) != "scheme_refused" {
 		t.Fatalf("resolve err = %v, want the scheme_refused refusal", err)
 	}
-	if n := plainHits.Load(); n != 0 {
+	origin.Reached(t, "/start", err)
+	if n := plain.Connections(); n != 0 {
 		t.Fatalf("the plaintext target was reached %d times", n)
 	}
 }
@@ -200,15 +183,16 @@ func TestWellKnownKeyResolver_defaultRefusesAStepDownToHTTP(t *testing.T) {
 // on the request, which a transport wrapping the dialer's can lose under load.
 func TestWellKnownKeyResolver_defaultTimesOut(t *testing.T) {
 	t.Parallel()
-	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	srv := harness.NewPeer(t)
+	srv.Serve(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 	}))
-	defer srv.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	start := time.Now()
-	_, err := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{}).Resolve(ctx, "ex.v1")
+	start := harness.Wall()
+	_, err := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{RootCAs: srv.Trust}).
+		Resolve(ctx, "ex.v1")
 	elapsed := time.Since(start)
 	var timeout interface{ Timeout() bool }
 	if !errors.As(err, &timeout) || !timeout.Timeout() {

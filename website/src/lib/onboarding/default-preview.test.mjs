@@ -32,6 +32,12 @@ const manifest = {
 };
 // What the page shows: the same file without the per-exchange `ext` placeholder.
 const shownManifest = { ...manifest, exchanges: manifest.exchanges.map(({ ext, ...exchange }) => exchange) };
+/**
+ * A service answer. The fixture stands for a wire shape the unpublished service owns, so
+ * its parts stay open for the tests to edit.
+ * @param {Record<string, any>} [overrides]
+ * @returns {any}
+ */
 const response = (overrides = {}) => ({
 	domain: "publisher.example",
 	page: {
@@ -56,20 +62,19 @@ const response = (overrides = {}) => ({
 		},
 	],
 	detected_terms: null,
-	sample_feed:
-		JSON.stringify({
-			domain: "publisher.example",
-			path: "/canonical",
-			title: "A real headline",
-			terms: [
-				{
-					semantics: "enumerated",
-					pricing: { model: "free", rate: "0", currency: "EUR" },
-					functions: ["search", "ai-input"],
-					prohibited_functions: ["ai-train"],
-				},
-			],
-		}) + "\n",
+	sample_feed: `${JSON.stringify({
+		domain: "publisher.example",
+		path: "/canonical",
+		title: "A real headline",
+		terms: [
+			{
+				semantics: "enumerated",
+				pricing: { model: "free", rate: "0", currency: "EUR" },
+				functions: ["search", "ai-input"],
+				prohibited_functions: ["ai-train"],
+			},
+		],
+	})}\n`,
 	steps: [
 		{ id: "manifest", title: "Publish discovery", summary: "Serve the discovery document.", manifest },
 		{ id: "edge", title: "Connect your network", summary: "Contact us.", integration: "contact_us" },
@@ -83,6 +88,10 @@ const response = (overrides = {}) => ({
 	terms_source: "default",
 	...overrides,
 });
+/**
+ * @param {any} data
+ * @param {string} [sourceUrl]
+ */
 const details = (data, sourceUrl = SOURCE) => {
 	assert.equal(typeof preview.previewDetails, "function");
 	return preview.previewDetails(data, sourceUrl, CHECKED);
@@ -121,17 +130,24 @@ test("robustness: absent or malformed offers never fabricate a package", () => {
 });
 
 test("licensing provenance distinguishes detected, demo defaults, visitor controls and unknown", () => {
-	const notes = ["detected", "default", "request", undefined].map(
-		(terms_source) => details(response({ terms_source, offers: [] })).termsNote,
-	);
-	assert.match(notes[0], /detect/i);
-	assert.equal(notes[1], "", "Demo-default notices are intentionally omitted");
-	assert.match(notes[2], /(?:your|visitor).*(?:control|override|term)/i);
-	assert.match(notes[3], /(?:unknown|not (?:reported|available|identified))/i);
+	/** @param {string | undefined} terms_source */
+	const noteFor = (terms_source) => details(response({ terms_source, offers: [] })).termsNote;
+	const detected = noteFor("detected");
+	const defaulted = noteFor("default");
+	const requested = noteFor("request");
+	const unknown = noteFor(undefined);
+	const notes = [detected, defaulted, requested, unknown];
+	assert.match(detected, /detect/i);
+	assert.equal(defaulted, "", "Demo-default notices are intentionally omitted");
+	assert.match(requested, /(?:your|visitor).*(?:control|override|term)/i);
+	assert.match(unknown, /(?:unknown|not (?:reported|available|identified))/i);
 	assert.equal(new Set(notes).size, 4);
 	for (const note of notes) assert.doesNotMatch(note, /no licen[sc]e|no licensing|no terms (?:exist|found)/i);
 });
 
+/** @typedef {[string, string, string, string | null, RegExp]} CdnCase */
+
+/** @type {CdnCase[]} */
 const cdnCases = [
 	["CloudFront", "cloudfront", "edge_package", "x-amz-cf-id", /Lambda@Edge/],
 	["Cloudflare", "cloudflare", "edge_package", "cf-ray", /worker/i],
@@ -154,6 +170,11 @@ const cdnCases = [
 		/The console sets up CloudFront and Cloudflare for you, and we help Fastly sites connect/,
 	],
 ];
+/**
+ * @param {CdnCase} row
+ * @param {Record<string, any>} [overrides]
+ * @returns {any}
+ */
 function cdnResponse([, provider, integration, header], overrides = {}) {
 	const data = response(overrides);
 	return {
@@ -163,7 +184,7 @@ function cdnResponse([, provider, integration, header], overrides = {}) {
 			integration,
 			evidence: header ? [{ provider, source: "header", name: header, value: "present" }] : null,
 		},
-		steps: data.steps.map((step) => (step.id === "edge" ? { ...step, integration } : step)),
+		steps: data.steps.map((/** @type {any} */ step) => (step.id === "edge" ? { ...step, integration } : step)),
 	};
 }
 
@@ -237,14 +258,16 @@ test("null and empty lists normalize equally and unavailable manifests are never
 		assert.equal(result.domain, data.domain);
 	}
 	const data = response();
-	data.steps = data.steps.map(({ manifest, ...step }) => step);
+	data.steps = data.steps.map((/** @type {any} */ { manifest, ...step }) => step);
 	data.warnings = ["the discovery document could not be built for this preview"];
 	assert.equal(details(data).manifest, null);
 });
 
 test("a blocked page keeps the offer the service built from the terms, marked unreadable", () => {
 	const offer = { ...response().offers[0], title: "[Placeholder] Article title" };
-	const data = cdnResponse(cdnCases[3], {
+	const blockedRow = cdnCases[3];
+	assert.ok(blockedRow);
+	const data = cdnResponse(blockedRow, {
 		page: {
 			url: SOURCE,
 			canonical_url: SOURCE,

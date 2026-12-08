@@ -11,6 +11,7 @@ export function canonicalRestrictionToken(kind: string, token: string): string;
 export interface EntryVerdict {
     // (undocumented)
     ok: boolean;
+    reason: string;
     // (undocumented)
     violations: RuleViolation[];
     // (undocumented)
@@ -70,6 +71,7 @@ export interface RuleWarning {
 
 // @public
 export interface TermVerdict {
+    reason: string;
     // (undocumented)
     violation: RuleViolation | null;
     // (undocumented)

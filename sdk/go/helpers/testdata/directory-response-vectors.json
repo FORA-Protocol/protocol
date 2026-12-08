@@ -16,10 +16,10 @@
       "created": 1790812200,
       "expires": 1790815800,
       "now": 1790812300,
-      "expected_verified": [
+      "verified_keys": [
         "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k"
       ],
-      "expected_error": ""
+      "outcome": "accepted"
     },
     {
       "name": "two_keys_both_signed",
@@ -39,11 +39,11 @@
       "created": 1790812200,
       "expires": 1790815800,
       "now": 1790812300,
-      "expected_verified": [
+      "verified_keys": [
         "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k",
         "qGgp8q8NmxSlOgVF2_v8gZ-6MY4VT1dDdkbHWD18aWI"
       ],
-      "expected_error": ""
+      "outcome": "accepted"
     },
     {
       "name": "two_keys_one_signed",
@@ -62,10 +62,10 @@
       "created": 1790812200,
       "expires": 1790815800,
       "now": 1790812300,
-      "expected_verified": [
+      "verified_keys": [
         "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k"
       ],
-      "expected_error": ""
+      "outcome": "accepted"
     },
     {
       "name": "expired",
@@ -83,8 +83,8 @@
       "created": 1790792200,
       "expires": 1790802200,
       "now": 1790812300,
-      "expected_verified": [],
-      "expected_error": ""
+      "verified_keys": [],
+      "outcome": "accepted"
     },
     {
       "name": "created_in_the_future",
@@ -102,8 +102,8 @@
       "created": 1790822200,
       "expires": 1790825800,
       "now": 1790812300,
-      "expected_verified": [],
-      "expected_error": ""
+      "verified_keys": [],
+      "outcome": "accepted"
     },
     {
       "name": "key_not_listed",
@@ -121,8 +121,8 @@
       "created": 1790812200,
       "expires": 1790815800,
       "now": 1790812300,
-      "expected_verified": [],
-      "expected_error": ""
+      "verified_keys": [],
+      "outcome": "accepted"
     },
     {
       "name": "signed_for_another_authority",
@@ -140,8 +140,8 @@
       "created": 1790812200,
       "expires": 1790815800,
       "now": 1790812300,
-      "expected_verified": [],
-      "expected_error": ""
+      "verified_keys": [],
+      "outcome": "accepted"
     },
     {
       "name": "body_changed",
@@ -159,8 +159,8 @@
       "created": 1790812200,
       "expires": 1790815800,
       "now": 1790812300,
-      "expected_verified": [],
-      "expected_error": "digest_mismatch"
+      "verified_keys": [],
+      "outcome": "refused:digest_mismatch"
     },
     {
       "name": "unsigned",
@@ -171,8 +171,8 @@
         "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
       ],
       "now": 1790812300,
-      "expected_verified": [],
-      "expected_error": "unsigned"
+      "verified_keys": [],
+      "outcome": "refused:unsigned"
     },
     {
       "name": "wrong_tag",
@@ -190,8 +190,8 @@
       "created": 1790812200,
       "expires": 1790815800,
       "now": 1790812300,
-      "expected_verified": [],
-      "expected_error": ""
+      "verified_keys": [],
+      "outcome": "accepted"
     },
     {
       "name": "no_authority_covered",
@@ -209,8 +209,8 @@
       "created": 1790812200,
       "expires": 1790815800,
       "now": 1790812300,
-      "expected_verified": [],
-      "expected_error": ""
+      "verified_keys": [],
+      "outcome": "accepted"
     },
     {
       "name": "no_alg",
@@ -228,10 +228,10 @@
       "created": 1790812200,
       "expires": 1790815800,
       "now": 1790812300,
-      "expected_verified": [
+      "verified_keys": [
         "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k"
       ],
-      "expected_error": ""
+      "outcome": "accepted"
     },
     {
       "name": "empty_alg",
@@ -249,8 +249,8 @@
       "created": 1790812200,
       "expires": 1790815800,
       "now": 1790812300,
-      "expected_verified": [],
-      "expected_error": ""
+      "verified_keys": [],
+      "outcome": "accepted"
     },
     {
       "name": "unsupported_alg",
@@ -268,8 +268,8 @@
       "created": 1790812200,
       "expires": 1790815800,
       "now": 1790812300,
-      "expected_verified": [],
-      "expected_error": ""
+      "verified_keys": [],
+      "outcome": "accepted"
     },
     {
       "name": "e2_3_signed_directory_response",
@@ -289,10 +289,10 @@
       "expires": 4889289600,
       "now": 1735689700,
       "expected_base": "\"@authority\";req: signature-agent.test\n\"content-digest\": sha-256=:CADMT2aBdV/rqQr/NIru64ERQkCobVvllA4V0fLFDu0=:\n\"@signature-params\": (\"@authority\";req \"content-digest\");created=1735689600;expires=4889289600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";tag=\"http-message-signatures-directory\"",
-      "expected_verified": [
+      "verified_keys": [
         "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U"
       ],
-      "expected_error": ""
+      "outcome": "accepted"
     }
   ]
 }

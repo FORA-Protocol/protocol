@@ -27,9 +27,12 @@ import pathlib
 _FORA_SDK = pathlib.Path(__file__).resolve().parents[1] / "fora_sdk"
 
 # The public aggregator re-exports every face, so it is outside the pure set.
-# Everything else under fora_sdk/*.py is the pure, transport-neutral set; the IO
-# packages are subpackages and so are outside it by construction.
-_NON_PURE = {"__init__.py"}
+# _trust.py builds the httpx transports for every I/O client, the resolvers and
+# the client alike, so it is I/O-tier code that sits at this level because both
+# tiers import it. Everything else under fora_sdk/*.py is the pure,
+# transport-neutral set; the I/O packages are subpackages and so are outside it
+# by construction.
+_NON_PURE = {"__init__.py", "_trust.py"}
 
 # The banned roots. The resolvers package, the client and its blocking facade ARE
 # the IO tree; httpx and httpcore are the maintained HTTP client, scoped to that

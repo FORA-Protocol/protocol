@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { ForaCallError, type UnaryRequest } from "../client/index.ts";
+import { describe } from "vitest";
+import { ForaCallError } from "../client/index.ts";
 import {
 	ExchangeNotPermitted,
 	ManifestNotExchange,
@@ -10,16 +10,12 @@ import { retrievalAuthFailureDetail } from "../src/errordetail.ts";
 import { invalidHost } from "../src/host-ref.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import {
-	bodyOf,
-	callError,
-	EXCHANGE_HOST,
-	EXCHANGE_URL,
-	EXCHANGE_WITH_PATH,
-	HOME_URL,
-	recordingClient,
-	TERMS_DIGEST,
-} from "./harness/client.ts";
+import { Answer } from "./harness/answers.ts";
+import { callError, EXCHANGE_URL, EXCHANGE_WITH_PATH, endpointAt, TERMS_DIGEST } from "./harness/client.ts";
+import { expect, type Fixtures, test } from "./harness/test.ts";
+
+/** The fixtures a client test builds its account client from. */
+type Ctx = Pick<Fixtures, "peer" | "client">;
 
 const SCHEMA = '{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}';
 
@@ -34,14 +30,18 @@ const BOTH_SHAPES_SCHEMA =
 
 /** Drive a pre-check refusal against `schema`, so the tests below share one
  * arrangement and differ only in what they read off the failure. */
-async function refusedByTheSchema(schemaSource: string, payload: Record<string, unknown>): Promise<ForaCallError> {
+async function refusedByTheSchema(
+	ctx: Ctx,
+	schemaSource: string,
+	payload: Record<string, unknown>,
+): Promise<ForaCallError> {
 	const { schema, verdict } = compileRegistrationSchema(schemaSource);
 	expect(verdict).toBe("accepted");
-	const { client, routed } = accountClient(REGISTERED, { termsDigest: undefined, schema, verdict });
+	const { client, routed } = accountClient(ctx, REGISTERED, { termsDigest: undefined, schema, verdict });
 
 	const err = await callError(
 		client.register({
-			exchange: EXCHANGE_HOST,
+			exchange: ctx.peer.host,
 			registration_data: payload,
 		}),
 	);
@@ -50,8 +50,6 @@ async function refusedByTheSchema(schemaSource: string, payload: Record<string, 
 	expect(routed).toHaveLength(0);
 	return err;
 }
-
-const endpointResolver = { resolveEndpoint: async () => EXCHANGE_URL };
 
 /** An Exchange's answer to a registration it accepted. */
 const REGISTERED = { ver: ProtocolVersion, billing_ref: "acct-1" };
@@ -62,88 +60,94 @@ const publishesNothing: RegistrationRequirements = {
 	verdict: "not_published",
 };
 
-/** A recordingClient of HOME_URL answering `answer` with `status`, whose requirements read
- * answers `reqs`, or runs it when it is a function. */
+/** The client of the peer, answering `answer` with `status`, whose requirements read answers
+ * `reqs`, or runs it when it is a function; and what the peer received. */
 function accountClient(
+	{ peer, client }: Ctx,
 	answer: unknown,
 	reqs: RegistrationRequirements | (() => Promise<never>) = publishesNothing,
 	status = 200,
 ) {
-	return recordingClient(
-		answer,
-		status,
-		{
-			endpointResolver,
-			registrationRequirements: {
-				resolveRegistrationRequirements: async () => {
-					if (typeof reqs === "function") return reqs();
-					return reqs;
-				},
+	peer.answer(Answer.json(answer, status));
+	const account = client(peer, {
+		endpointResolver: endpointAt(peer.url),
+		registrationRequirements: {
+			resolveRegistrationRequirements: async () => {
+				if (typeof reqs === "function") return reqs();
+				return reqs;
 			},
 		},
-		HOME_URL,
-	);
+	});
+	return { client: account, routed: peer.requests };
 }
 
-describe("register", () => {
-	it("addresses the RPC, stamps ver and keeps the caller's recipient", async () => {
-		const { client, routed } = accountClient({ ver: ProtocolVersion, billing_ref: "acct-1", active: true });
+function registerWire() {
+	test("addresses the RPC, stamps ver and keeps the caller's recipient", async ({ peer, client: build }) => {
+		const { client, routed } = accountClient(
+			{ peer, client: build },
+			{ ver: ProtocolVersion, billing_ref: "acct-1", active: true },
+		);
 		const resp = await client.register({
-			exchange: EXCHANGE_HOST,
+			exchange: peer.host,
 			registration_data: { legal_entity: "Thistlecomb" },
 		});
 		expect(resp.billing_ref).toBe("acct-1");
-		const req = routed[0] as UnaryRequest;
-		expect(req.url).toBe(`${EXCHANGE_URL}/fora.v1.ExchangeService/Register`);
-		const body = bodyOf(req);
+		const req = routed[0];
+		expect(req?.path).toBe("/fora.v1.ExchangeService/Register");
+		const body = req?.json() ?? {};
 		expect(body.ver).toBe("1.0");
-		expect(body.exchange).toBe(EXCHANGE_HOST);
+		expect(body.exchange).toBe(peer.host);
 		// No idempotency key is minted: the message carries none.
 		expect(body.idempotency_key).toBeUndefined();
 	});
 
-	it("echoes the freshly fetched terms digest", async () => {
-		const { client, routed } = accountClient(REGISTERED, { ...publishesNothing, termsDigest: TERMS_DIGEST });
-		await client.register({
-			exchange: EXCHANGE_HOST,
+	test("echoes the freshly fetched terms digest", async ({ peer, client: build }) => {
+		const { client, routed } = accountClient({ peer, client: build }, REGISTERED, {
+			...publishesNothing,
+			termsDigest: TERMS_DIGEST,
 		});
-		expect(bodyOf(routed[0] as UnaryRequest).terms_digest).toBe(TERMS_DIGEST);
+		await client.register({
+			exchange: peer.host,
+		});
+		expect(routed[0]?.json().terms_digest).toBe(TERMS_DIGEST);
 	});
 
-	it("leaves a caller-supplied digest alone", async () => {
+	test("leaves a caller-supplied digest alone", async ({ peer, client: build }) => {
 		const mine = `sha256:${"cd".repeat(32)}`;
 		// The reader would throw if it were consulted, which is how this asserts that a
 		// caller managing its own requirements suppresses the read.
-		const { client, routed } = accountClient(REGISTERED, async () => {
+		const { client, routed } = accountClient({ peer, client: build }, REGISTERED, async () => {
 			throw new Error("the requirements read must not happen");
 		});
-		await client.register({ exchange: EXCHANGE_HOST, terms_digest: mine });
-		expect(bodyOf(routed[0] as UnaryRequest).terms_digest).toBe(mine);
+		await client.register({ exchange: peer.host, terms_digest: mine });
+		expect(routed[0]?.json().terms_digest).toBe(mine);
 	});
 
-	it("refuses an out-of-bounds payload before signing", async () => {
+	test("refuses an out-of-bounds payload before signing", async ({ peer, client: build }) => {
 		const tooMany: Record<string, unknown> = {};
 		for (let i = 0; i <= 64; i++) tooMany[`m${i}`] = "v";
-		const { client, routed } = accountClient({});
-		await callError(client.register({ exchange: EXCHANGE_HOST, registration_data: tooMany }));
+		const { client, routed } = accountClient({ peer, client: build }, {});
+		await callError(client.register({ exchange: peer.host, registration_data: tooMany }));
 		expect(routed).toHaveLength(0);
 	});
+}
 
+function registerBounds() {
 	// The member bound is defined over an OBJECT, and Object.keys on a string answers
 	// its character indices. Reached through a cast, a 65-character string was refused
 	// as having too many members — a bound it never reached and a count it does not
 	// have — which sends whoever reads that verdict looking for members to remove. It
 	// is still refused, by the schema check that owns the question of what shape the
 	// field may hold.
-	it("does not count a string payload's characters as members", async () => {
-		const { client, routed } = accountClient({});
-		const err = await callError(client.register({ exchange: EXCHANGE_HOST, registration_data: "x".repeat(65) }));
+	test("does not count a string payload's characters as members", async ({ peer, client: build }) => {
+		const { client, routed } = accountClient({ peer, client: build }, {});
+		const err = await callError(client.register({ exchange: peer.host, registration_data: "x".repeat(65) }));
 		expect(err.message).not.toContain("too_many_members");
 		expect(routed).toHaveLength(0);
 	});
 
-	it("refuses an unaddressed request before signing", async () => {
-		const { client, routed } = accountClient({});
+	test("refuses an unaddressed request before signing", async ({ peer, client: build }) => {
+		const { client, routed } = accountClient({ peer, client: build }, {});
 		for (const exchange of ["", EXCHANGE_URL, EXCHANGE_WITH_PATH]) {
 			await callError(client.register({ exchange }));
 		}
@@ -154,7 +158,7 @@ describe("register", () => {
 	// Refused locally, before anything is signed, with the offending member named — the
 	// point of reading the schema at all is that the caller learns this without a round
 	// trip.
-	it("pre-checks the published schema", async () => {
+	test("pre-checks the published schema", async ({ peer, client: build }) => {
 		const { schema, verdict } = compileRegistrationSchema(SCHEMA);
 		expect(verdict).toBe("accepted");
 		const withSchema: RegistrationRequirements = {
@@ -162,10 +166,10 @@ describe("register", () => {
 			schema,
 			verdict,
 		};
-		const { client, routed } = accountClient(REGISTERED, withSchema);
+		const { client, routed } = accountClient({ peer, client: build }, REGISTERED, withSchema);
 
 		const err = await callError(
-			client.register({ exchange: EXCHANGE_HOST, registration_data: { trading_name: "Thistlecomb" } }),
+			client.register({ exchange: peer.host, registration_data: { trading_name: "Thistlecomb" } }),
 		);
 		expect(err.kind).toBe("malformed");
 		expect(err.message).toContain("legal_entity");
@@ -173,18 +177,20 @@ describe("register", () => {
 
 		// The conforming payload goes through against the same schema.
 		await client.register({
-			exchange: EXCHANGE_HOST,
+			exchange: peer.host,
 			registration_data: { legal_entity: "Thistlecomb" },
 		});
 		expect(routed).toHaveLength(1);
 	});
+}
 
+function registerSchema() {
 	// What the pre-check computed is what the caller gets. An Exchange attaches this same
 	// list, from this same validator, when it refuses the same payload — so a consumer that
 	// renders one refusal renders both, and nothing has to parse the members back out of a
 	// sentence.
-	it("carries the field errors the pre-check found", async () => {
-		const err = await refusedByTheSchema(BOTH_SHAPES_SCHEMA, { vat_id: "de1" });
+	test("carries the field errors the pre-check found", async ({ peer, client }) => {
+		const err = await refusedByTheSchema({ peer, client }, BOTH_SHAPES_SCHEMA, { vat_id: "de1" });
 
 		expect(err.detail?.registration_failure?.reason).toBe("REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA");
 		// The PATHS are what this asserts, never the constraint prose beside them: that text
@@ -196,8 +202,8 @@ describe("register", () => {
 
 	// An empty path addresses the whole object, which is how a missing required member is
 	// reported. Rendering a bare ": ..." there would read as a member with no name.
-	it("renders a whole-object violation with no member name", async () => {
-		const err = await refusedByTheSchema(BOTH_SHAPES_SCHEMA, { vat_id: "de1" });
+	test("renders a whole-object violation with no member name", async ({ peer, client }) => {
+		const err = await refusedByTheSchema({ peer, client }, BOTH_SHAPES_SCHEMA, { vat_id: "de1" });
 
 		expect(err.message).not.toContain("publishes: : ");
 		// The member that HAS a name still carries it, so the fix did not drop the separator
@@ -209,28 +215,37 @@ describe("register", () => {
 	// refusing locally and declining to send would turn a rule about reading a third
 	// party's document into a denial of service against the caller's own user, so the
 	// Exchange's own enforcement stays the deciding check.
-	it("does not let an unusable schema block the send", async () => {
+	test("does not let an unusable schema block the send", async ({ peer, client: build }) => {
 		const { schema, verdict } = compileRegistrationSchema(
 			'{"$schema":"https://json-schema.org/draft/2019-09/schema","type":"object"}',
 		);
 		expect(schema).toBeNull();
 		expect(verdict).toBe("wrong_dialect");
-		const { client, routed } = accountClient(REGISTERED, { termsDigest: undefined, schema, verdict });
+		const { client, routed } = accountClient({ peer, client: build }, REGISTERED, {
+			termsDigest: undefined,
+			schema,
+			verdict,
+		});
 
 		await client.register({
-			exchange: EXCHANGE_HOST,
+			exchange: peer.host,
 			registration_data: { anything: "goes" },
 		});
 		expect(routed).toHaveLength(1);
 	});
+}
 
+function registerRead() {
 	// A failed READ is classified the way the routing tier classifies its own: a value
 	// this deployment or the Exchange refused is FINAL, anything else is a transport
 	// failure worth retrying. Without the split a caller retries a refusal forever.
-	it("classifies a refused requirements read as final and a transport failure as retryable", async () => {
+	test("classifies a refused requirements read as final and a transport failure as retryable", async ({
+		peer,
+		client: build,
+	}) => {
 		for (const [thrown, kind] of [
 			[new ExchangeNotPermitted("blocked"), "not_sent"],
-			[new ManifestNotExchange(`host=${EXCHANGE_HOST}`), "not_sent"],
+			[new ManifestNotExchange(`host=${peer.host}`), "not_sent"],
 			// The SDK's own reader never throws this one: it reads an off-spec member as
 			// absent and treats an undecodable document as a transport failure. A stricter
 			// INJECTED reader throws it, and the document arrives unusable again next time.
@@ -241,34 +256,45 @@ describe("register", () => {
 			[invalidHost(EXCHANGE_WITH_PATH, "not a bare domain"), "not_sent"],
 			[new Error("connection reset"), "unreachable"],
 		] as const) {
-			const { client, routed } = accountClient({}, () => Promise.reject(thrown));
-			const err = await callError(client.register({ exchange: EXCHANGE_HOST }));
+			const { client, routed } = accountClient({ peer, client: build }, {}, () => Promise.reject(thrown));
+			const err = await callError(client.register({ exchange: peer.host }));
 			expect(err.kind).toBe(kind);
 			expect(routed).toHaveLength(0);
 		}
 	});
+}
+
+describe("register", () => {
+	registerWire();
+	registerBounds();
+	registerSchema();
+	registerRead();
 });
 
 describe("getAccountStatus", () => {
-	it("addresses the RPC and reads an accountless answer as a normal one", async () => {
-		const { client, routed } = accountClient({ ver: ProtocolVersion, billing_ref: "", active: false });
-		const resp = await client.getAccountStatus({ exchange: EXCHANGE_HOST });
+	test("addresses the RPC and reads an accountless answer as a normal one", async ({ peer, client: build }) => {
+		const { client, routed } = accountClient(
+			{ peer, client: build },
+			{ ver: ProtocolVersion, billing_ref: "", active: false },
+		);
+		const resp = await client.getAccountStatus({ exchange: peer.host });
 		expect(resp.billing_ref).toBe("");
 		expect(resp.active).toBe(false);
-		expect((routed[0] as UnaryRequest).url).toBe(`${EXCHANGE_URL}/fora.v1.ExchangeService/GetAccountStatus`);
-		expect(bodyOf(routed[0] as UnaryRequest).ver).toBe("1.0");
+		expect(routed[0]?.path).toBe("/fora.v1.ExchangeService/GetAccountStatus");
+		expect(routed[0]?.json().ver).toBe("1.0");
 	});
 
-	it("refuses an unaddressed request before signing", async () => {
-		const { client, routed } = accountClient({});
+	test("refuses an unaddressed request before signing", async ({ peer, client: build }) => {
+		const { client, routed } = accountClient({ peer, client: build }, {});
 		await callError(client.getAccountStatus({ exchange: "" }));
 		expect(routed).toHaveLength(0);
 	});
 });
 
 describe("the peer's own sentence", () => {
-	it("comes back as a value when the peer sent a typed reason", async () => {
+	test("comes back as a value when the peer sent a typed reason", async ({ peer, client: build }) => {
 		const { client } = accountClient(
+			{ peer, client: build },
 			{
 				code: "failed_precondition",
 				message: "envelope prose",
@@ -286,7 +312,7 @@ describe("the peer's own sentence", () => {
 			publishesNothing,
 			412,
 		);
-		const err = await callError(client.register({ exchange: EXCHANGE_HOST }));
+		const err = await callError(client.register({ exchange: peer.host }));
 		expect(err.peerMessage).toBe("terms have moved");
 		// The token stays a token: prose never leaks into the field a caller branches on.
 		expect(err.reason).not.toContain(" ");
@@ -296,7 +322,7 @@ describe("the peer's own sentence", () => {
 	// the token is the edge's, the sentence around it is this SDK's. So a detail is
 	// present and the peer's message is still empty — the one case that separates
 	// "fill it from the detail" from "fill it where the peer's own answer was decoded".
-	it("stays empty for a detail this SDK synthesized", () => {
+	test("stays empty for a detail this SDK synthesized", () => {
 		const err = new ForaCallError({
 			kind: "refused",
 			op: "fetch content",
@@ -317,16 +343,21 @@ describe("the peer's own sentence", () => {
 	// request never left the process, so there is no remote party whose words this field
 	// could hold. A detail is present because the schema failures are worth carrying; the
 	// sentence around them is ours.
-	it("stays empty for a detail the registration pre-check synthesized", async () => {
-		const err = await refusedByTheSchema(SCHEMA, { trading_name: "Thistlecomb" });
+	test("stays empty for a detail the registration pre-check synthesized", async ({ peer, client }) => {
+		const err = await refusedByTheSchema({ peer, client }, SCHEMA, { trading_name: "Thistlecomb" });
 
 		expect(err.detail).toBeDefined();
 		expect(err.peerMessage).toBe("");
 	});
 
-	it("is empty when the answer carried no typed reason", async () => {
-		const { client } = accountClient({ code: "unavailable", message: "draining" }, publishesNothing, 503);
-		const err = await callError(client.getAccountStatus({ exchange: EXCHANGE_HOST }));
+	test("is empty when the answer carried no typed reason", async ({ peer, client: build }) => {
+		const { client } = accountClient(
+			{ peer, client: build },
+			{ code: "unavailable", message: "draining" },
+			publishesNothing,
+			503,
+		);
+		const err = await callError(client.getAccountStatus({ exchange: peer.host }));
 		expect(err.peerMessage).toBe("");
 		// The transport's own account is not lost, only kept out of the field that
 		// claims to hold the peer's words.

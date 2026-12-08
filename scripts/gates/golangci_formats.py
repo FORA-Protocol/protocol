@@ -1,10 +1,9 @@
-"""The readers of golangci-lint's output, for the Go lint and format gates, as
-formats.py has for the other tools.
+"""The readers of golangci-lint's output, for the Go lint and format gates.
 
 `golangci-lint run` prints one JSON report per Go module, and `golangci-lint fmt
 --diff` a diff of each file it would rewrite. Each reader turns that into the
-findings formats.py models, and ratchet.py reads GOLANGCI_FORMATS by the name a gate
-passes as --format. test_ratchet_go.py reads a real sample of each output, recorded
+findings format_model.py models. GOLANGCI_FORMATS holds them by format name; formats.py
+merges it into FORMATS. test_ratchet_go.py reads a real sample of each output, recorded
 by testdata/record.sh.
 
 The module needs only the Python standard library.
@@ -14,7 +13,7 @@ from __future__ import annotations
 
 import re
 
-from formats import OVER_LIMIT, Format, Reported, line_number, load_json, relpath, size_pattern
+from format_model import OVER_LIMIT, Format, Reported, line_number, load_json, relpath, size_pattern
 
 # golangci-lint's formatters. `golangci-lint run` reports their findings next to
 # the linters'; the lint gate drops them, because the format gate reports them.
@@ -25,7 +24,7 @@ def parse_golangci_json(out: str) -> list[Reported]:
     """Read `golangci-lint run --output.json.path=stdout` per Go module: one report per line."""
     if not (reports := [line for line in out.splitlines() if line.strip()]):
         raise ValueError("golangci-lint printed no report")
-    found = []
+    found: list[Reported] = []
     for line in reports:
         report = load_json(line, "golangci-lint")
         issues = report.get("Issues", False) if isinstance(report, dict) else False

@@ -12,6 +12,7 @@ import canonicalize from "canonicalize";
 
 import type { AcceptanceInput, RequestAcceptanceInput } from "./acceptance.ts";
 import { utf8Bytes } from "./base64url.ts";
+import { bytesToHex } from "./hex.ts";
 
 /** Refuses a requester an acceptance may not name, given its id and domain, by throwing. */
 export type RequesterCheck = (requesterId: string, requesterDomain: string) => void;
@@ -82,7 +83,5 @@ export function renderRequestAcceptance(input: RequestAcceptanceInput, check: Re
  * the hex signature an AgentAcceptance or AgentRequestAcceptance carries. */
 export async function signPayload(payload: Uint8Array<ArrayBuffer>, privateKey: CryptoKey): Promise<string> {
 	const sig = new Uint8Array(await crypto.subtle.sign("Ed25519", privateKey, payload));
-	let hex = "";
-	for (const b of sig) hex += b.toString(16).padStart(2, "0");
-	return hex;
+	return bytesToHex(sig);
 }

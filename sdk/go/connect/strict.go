@@ -35,9 +35,9 @@ import (
 // as before. Without this option an error answer is read leniently, as connect-go
 // reads it.
 //
-// It is independent of WithValidation, which governs the REQUEST and, under
-// ValidationStrict, re-validates the answer too; strict decoding adds the
-// unknown-field check that validation does not make.
+// Every client validates requests and answers whether or not this option is set;
+// strict decoding adds the unknown-field check that validation does not make, and
+// the checks of an error answer.
 func WithStrictDecoding() ClientOption {
 	return func(c *clientConfig) { c.strictDecoding = true }
 }
@@ -56,9 +56,7 @@ func (e *strictDecodeError) Unwrap() error { return e.err }
 
 // strictInterceptor applies the two checks to every successful unary answer, and
 // the envelope checks to every error answer.
-type strictInterceptor struct{}
-
-func (strictInterceptor) WrapUnary(next connectrpc.UnaryFunc) connectrpc.UnaryFunc {
+var strictInterceptor = connectrpc.UnaryInterceptorFunc(func(next connectrpc.UnaryFunc) connectrpc.UnaryFunc {
 	return func(ctx context.Context, req connectrpc.AnyRequest) (connectrpc.AnyResponse, error) {
 		capture := &envelopeCapture{}
 		resp, err := next(context.WithValue(ctx, envelopeKey{}, capture), req)
@@ -77,7 +75,7 @@ func (strictInterceptor) WrapUnary(next connectrpc.UnaryFunc) connectrpc.UnaryFu
 		}
 		return resp, nil
 	}
-}
+})
 
 // strictErrorAnswer returns the refusal for an error answer whose envelope fails the
 // strict checks, and err unchanged otherwise. Only a Connect error the peer's body
@@ -96,12 +94,4 @@ func strictErrorAnswer(err error, capture *envelopeCapture) error {
 		return &strictDecodeError{err: verr, envelope: true, code: cerr.Code()}
 	}
 	return err
-}
-
-func (strictInterceptor) WrapStreamingClient(next connectrpc.StreamingClientFunc) connectrpc.StreamingClientFunc {
-	return next
-}
-
-func (strictInterceptor) WrapStreamingHandler(next connectrpc.StreamingHandlerFunc) connectrpc.StreamingHandlerFunc {
-	return next
 }

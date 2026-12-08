@@ -24,8 +24,7 @@ export type ForaVerifyNext = () => Promise<void> | void;
 export interface ForaVerifyOptions {
     // (undocumented)
     now?: () => number;
-    // (undocumented)
-    verifyEd25519?: Ed25519Verify;
+    replayStore: ReplayStore;
 }
 
 // (No @packageDocumentation comment for this package)

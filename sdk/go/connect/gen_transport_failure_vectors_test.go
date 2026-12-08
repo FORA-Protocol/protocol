@@ -25,71 +25,12 @@ package connect
 // corpus (vectorio.Check). It is TEST INFRASTRUCTURE, not the code under test.
 
 import (
-	"net/http"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-const transportFailureVectorsPath = "testdata/transport-failure-vectors.json"
-
-type transportFailureVector struct {
-	Name string `json:"name"`
-	// Status is what the thing in front of the service answered with.
-	Status int `json:"status"`
-	// Body is the bytes it sent. Not an envelope in most cases — that is the point.
-	Body string `json:"body"`
-	// ContentType as served, because a proxy's HTML page announces itself.
-	ContentType string `json:"content_type"`
-	// Kind is the failure class every SDK must report, as the Go client reports it.
-	Kind string `json:"kind"`
-	// Reason is the Connect code the client derived, or "" when it derived none.
-	Reason string `json:"reason"`
-	// Retryable restates the consequence the class carries, so a replay that only
-	// compared the label would still be asserting the thing that matters.
-	Retryable bool `json:"retryable"`
-}
-
-// The answers a deployment's own infrastructure gives, none of them from the service.
-var transportFailureCases = []struct {
-	name        string
-	status      int
-	body        string
-	contentType string
-}{
-	{"gateway_502_html", http.StatusBadGateway, "<html><body>502 Bad Gateway</body></html>", "text/html"},
-	{"gateway_503_empty", http.StatusServiceUnavailable, "", "text/plain"},
-	{"gateway_504_text", http.StatusGatewayTimeout, "upstream timed out", "text/plain"},
-	{"gateway_500_html", http.StatusInternalServerError, "<html>500</html>", "text/html"},
-	{"throttled_429_empty", http.StatusTooManyRequests, "", "text/plain"},
-	{"not_found_404_html", http.StatusNotFound, "<html>404</html>", "text/html"},
-	{"forbidden_403_empty", http.StatusForbidden, "", "text/plain"},
-	{"unauthorized_401_empty", http.StatusUnauthorized, "", "text/plain"},
-	{"bad_request_400_text", http.StatusBadRequest, "malformed", "text/plain"},
-	// A JSON body that IS well-formed and carries no code: connect-go falls back to the
-	// status for this one too, which is the case a reader looking only for `code` misses.
-	{"json_envelope_without_a_code", http.StatusServiceUnavailable, `{"message":"draining"}`, "application/json"},
-}
-
-func buildTransportFailureVectors(t *testing.T) []transportFailureVector {
-	t.Helper()
-	out := make([]transportFailureVector, 0, len(transportFailureCases))
-	for i, c := range transportFailureCases {
-		callErr := transportFailureCallError(t, i)
-		out = append(out, transportFailureVector{
-			Name:        c.name,
-			Status:      c.status,
-			Body:        c.body,
-			ContentType: c.contentType,
-			Kind:        callErr.Kind.String(),
-			Reason:      callErr.Reason,
-			Retryable:   callErr.Kind == CallUnreachable,
-		})
-	}
-	return out
-}
-
-func TestGenerateTransportFailureVectors(t *testing.T) {
+func TestPeerGenerateTransportFailureVectors(t *testing.T) {
 	doc := map[string]any{"transport_failures": buildTransportFailureVectors(t)}
 	vectorio.Require(t, transportFailureVectorsPath, doc)
 }

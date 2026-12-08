@@ -2,30 +2,28 @@ package resolvers_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// versionedManifestHandler serves a manifest with a caller-chosen `ver`. A nil
-// ver omits the member entirely, modeling a manifest with no version at all.
-func versionedManifestHandler(ver *string, endpoint string, hits *int) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if hits != nil {
-			*hits++
-		}
-		doc := map[string]any{"role": "ROLE_EXCHANGE", "endpoint": endpoint}
+// serveVersionedManifest makes p answer with a manifest whose `ver` is *ver, read per
+// request. A nil ver omits the member entirely, modeling a manifest with no version at
+// all.
+func serveVersionedManifest(p *harness.Peer, ver *string, endpoint string) {
+	p.AnswerFunc(func(harness.Request) harness.Answer {
+		doc := stack.ManifestDoc(endpoint, nil)
+		delete(doc, "ver")
 		if ver != nil {
 			doc["ver"] = *ver
 		}
-		_ = json.NewEncoder(w).Encode(doc)
+		return harness.JSON(doc)
 	})
 }
 
@@ -33,12 +31,9 @@ func versionedManifestHandler(ver *string, endpoint string, hits *int) http.Hand
 // of the manifest is additive, so a reader keeps reading.
 func TestWellKnownEndpointResolver_acceptsASameMajorHigherMinor(t *testing.T) {
 	ver := "1.1"
-	var srv *httptest.Server
-	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		versionedManifestHandler(&ver, srv.URL+"/fora.v1.ExchangeService", nil).ServeHTTP(w, r)
-	}))
-	defer srv.Close()
-	got, err := loopbackEndpointResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
+	srv := harness.NewPeer(t)
+	serveVersionedManifest(srv, &ver, srv.URL+"/fora.v1.ExchangeService")
+	got, err := resolveServed(srv)
 	if err != nil {
 		t.Fatalf("resolve failed: %v; a same-major manifest must be accepted", err)
 	}
@@ -52,14 +47,10 @@ func TestWellKnownEndpointResolver_acceptsASameMajorHigherMinor(t *testing.T) {
 // succeeds without waiting out a TTL.
 func TestWellKnownEndpointResolver_refusesAnUnrecognisedMajorAndDoesNotCacheIt(t *testing.T) {
 	ver := "2.0"
-	var hits int
-	var srv *httptest.Server
-	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		versionedManifestHandler(&ver, srv.URL+"/fora.v1.ExchangeService", &hits).ServeHTTP(w, r)
-	}))
-	defer srv.Close()
-	r := loopbackEndpointResolver()
-	host := srv.Listener.Addr().String()
+	srv := harness.NewPeer(t)
+	serveVersionedManifest(srv, &ver, srv.URL+"/fora.v1.ExchangeService")
+	r := endpointResolver(srv)
+	host := srv.Host
 
 	got, err := r.ResolveEndpoint(context.Background(), host)
 	if err == nil {
@@ -76,7 +67,7 @@ func TestWellKnownEndpointResolver_refusesAnUnrecognisedMajorAndDoesNotCacheIt(t
 	if _, err := r.ResolveEndpoint(context.Background(), host); err != nil {
 		t.Fatalf("resolve after the origin recovered failed: %v; a refusal must not be cached", err)
 	}
-	if hits != 2 {
+	if hits := len(srv.Requests()); hits != 2 {
 		t.Errorf("origin hits = %d, want 2 (the refusal was fetched again, not served from cache)", hits)
 	}
 }
@@ -84,12 +75,9 @@ func TestWellKnownEndpointResolver_refusesAnUnrecognisedMajorAndDoesNotCacheIt(t
 // A manifest with no `ver` at all is refused before its endpoint is read. The
 // endpoint is a perfectly usable one, so the refusal can only be the version gate.
 func TestWellKnownEndpointResolver_refusesAManifestWithNoVersion(t *testing.T) {
-	var srv *httptest.Server
-	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		versionedManifestHandler(nil, srv.URL+"/fora.v1.ExchangeService", nil).ServeHTTP(w, r)
-	}))
-	defer srv.Close()
-	got, err := loopbackEndpointResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
+	srv := harness.NewPeer(t)
+	serveVersionedManifest(srv, nil, srv.URL+"/fora.v1.ExchangeService")
+	got, err := resolveServed(srv)
 	if err == nil {
 		t.Fatalf("resolve returned %q; a manifest with no ver must be refused", got)
 	}
@@ -105,7 +93,9 @@ func TestWellKnownEndpointResolver_refusesAManifestWithNoVersion(t *testing.T) {
 // advertises no endpoint reports the version, because no other member is read.
 func TestWellKnownEndpointResolver_versionGatePrecedesEndpointGate(t *testing.T) {
 	ver := "2.0"
-	_, err := resolveServed(t, versionedManifestHandler(&ver, "", nil))
+	srv := harness.NewPeer(t)
+	serveVersionedManifest(srv, &ver, "")
+	_, err := resolveServed(srv)
 	if !errors.Is(err, resolvers.ErrManifestVersionRefused) {
 		t.Fatalf("error = %v, want ErrManifestVersionRefused", err)
 	}
@@ -125,12 +115,9 @@ func TestWellKnownEndpointResolver_refusesANonStringVersionAsAVerdict(t *testing
 		{"object", `{"ver":{"major":1},"role":"ROLE_EXCHANGE","endpoint":%q}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var srv *httptest.Server
-			srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = fmt.Fprintf(w, tc.doc, srv.URL+"/fora.v1.ExchangeService")
-			}))
-			defer srv.Close()
-			_, err := loopbackEndpointResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
+			srv := harness.NewPeer(t)
+			srv.Answer(harness.Bytes([]byte(fmt.Sprintf(tc.doc, srv.URL+"/fora.v1.ExchangeService"))))
+			_, err := resolveServed(srv)
 			if !errors.Is(err, resolvers.ErrManifestVersionRefused) {
 				t.Fatalf("err = %v, want the version verdict: a non-string ver is absent, not a decode failure", err)
 			}

@@ -12,58 +12,56 @@
 // acceptable — so a client that sent nothing would be handed gzip octets, fail to parse
 // them, and report the peer's fault for something the peer was entitled to do.
 
-import type { IncomingMessage } from "node:http";
 import { gzipSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
-import { createUnarySend } from "../client/send.ts";
-import type { UnaryRequest } from "../client/transport.ts";
+import { describe } from "vitest";
 import { ProtocolVersion } from "../src/wire.ts";
-import { callError, discoverAt, expectCodingRefused } from "./harness/client.ts";
-import { JSON_TYPE, listenAnswering, listenJson } from "./harness/loopback.ts";
+import { Answer } from "./harness/answers.ts";
+import { callError, endpointAt, expectCodingRefused } from "./harness/client.ts";
+import { expect, test } from "./harness/test.ts";
 
-/** What the client negotiated on the last request `seen` holds. */
-const negotiated = (seen: IncomingMessage[]): string | string[] | undefined => seen.at(-1)?.headers["accept-encoding"];
-
-function unaryRequest(url: string): UnaryRequest {
-	return {
-		url,
-		op: "discover",
-		headers: { "content-type": "application/json" },
-		body: new TextEncoder().encode("{}"),
-		signal: new AbortController().signal,
-		maxBytes: 1 << 20,
-	};
-}
-
-// The RPC cases dial through the configured leg's default send, which reaches the loopback
-// listener as given. The delivery leg dials through the SSRF guard, so its cases run
-// against a live edge in client-content-encoding.peer.test.ts.
+const REPORTED = { ver: ProtocolVersion, report_id: "r" };
 
 describe("content coding", () => {
-	// Driven through unaryCall, which owns the header set: an injected send is handed the
-	// headers this tier built, so the negotiation reaches the wire either way.
-	it("the client asks for identity rather than sending nothing", async () => {
-		const { url, seen, stop } = await listenJson();
-		await discoverAt(url);
-		expect(negotiated(seen)).toBe("identity");
-		await stop();
+	// Driven through a verb, which owns the header set, so the negotiation reaches the wire.
+	test("the client asks for identity rather than sending nothing", async ({ peer, client }) => {
+		peer.answer(Answer.json({ ver: ProtocolVersion, exchange: peer.host }));
+		await client(peer).discover({ exchange: peer.host });
+		expect(peer.only().header("accept-encoding")).toBe("identity");
 	});
 
-	it("a coding the client did not negotiate is refused", async () => {
+	// The delivery leg builds its own header set, so it is asserted separately.
+	test("the delivery leg asks for identity too", async ({ peer, client }) => {
+		peer.answer(Answer.bytes("body", 200, { "content-type": "application/json" }));
+		await client(peer)
+			.fetch(peer.urlFor("/x"))
+			.catch(() => undefined);
+		expect(peer.only().header("accept-encoding")).toBe("identity");
+	});
+
+	test("a coding the client did not negotiate is refused", async ({ peer, client }) => {
 		// 200 MiB of gzip: undici would hand this back as raw octets, and no running total
 		// over them would say anything useful about the answer.
 		const bomb = gzipSync(Buffer.alloc(200 * 1024 * 1024, 0x41));
-		const { url, stop } = await listenAnswering(200, bomb, { ...JSON_TYPE, "content-encoding": "gzip" });
-		expectCodingRefused(await callError(createUnarySend({ guarded: false })(unaryRequest(`${url}/x`))));
-		await stop();
+		peer.answer(Answer.bytes(bomb, 200, { "content-type": "application/json", "content-encoding": "gzip" }));
+		const guarded = client(peer, { endpointResolver: endpointAt(peer.url) });
+		expectCodingRefused(await callError(guarded.reportUsage({ exchange: peer.host, transaction_id: "t-1" })));
 	});
 
-	it("an identity coding, and no coding at all, are both fine", async () => {
+	// The DELIVERY leg, which the cases above do not reach. Its refusal path carries the
+	// tightest bound in the client — 4 KiB — so it is the site an unnegotiated coding
+	// overshoots furthest, and it was the one with no test at all.
+	test("the delivery leg refuses one too", async ({ peer, client }) => {
+		const bomb = gzipSync(Buffer.alloc(64 * 1024 * 1024, 0x41));
+		peer.answer(Answer.bytes(bomb, 200, { "content-type": "application/json", "content-encoding": "gzip" }));
+		expectCodingRefused(await callError(client(peer).fetch(peer.urlFor("/x"))));
+	});
+
+	test("an identity coding, and no coding at all, are both fine", async ({ peer, client }) => {
+		const guarded = client(peer, { endpointResolver: endpointAt(peer.url) });
 		for (const headers of [{ "content-encoding": "identity" }, {}]) {
-			const { url, stop } = await listenJson({ ver: ProtocolVersion }, headers);
-			const response = await createUnarySend({ guarded: false })(unaryRequest(`${url}/x`));
-			expect(response.status).toBe(200);
-			await stop();
+			peer.answer(Answer.json(REPORTED, 200, headers));
+			await expect(guarded.reportUsage({ exchange: peer.host, transaction_id: "t-1" })).resolves.toBeDefined();
 		}
+		expect(peer.requests).toHaveLength(2);
 	});
 });

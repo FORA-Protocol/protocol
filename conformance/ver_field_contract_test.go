@@ -133,7 +133,8 @@ func TestVerFieldsDocumentTheirContract(t *testing.T) {
 	fields := collectVerFields(t)
 	if len(fields) == 0 {
 		t.Fatal(
-			"no `ver` fields found in the contract protos — the guard would vacuously pass; check the source paths derived from Contract",
+			"no `ver` fields found in the contract protos — the guard would vacuously pass; check the source paths derived " +
+				"from Contract",
 		)
 	}
 
@@ -169,7 +170,8 @@ func TestVerFieldsDocumentTheirContract(t *testing.T) {
 		}
 		if !statesAdvisoryContract(f.comment) {
 			t.Errorf(
-				"%s:%d %s.ver does not state the receive-side rule — say it is advisory on receive, or add %s to verExemptMessages with a reason",
+				"%s:%d %s.ver does not state the receive-side rule — say it is advisory on receive, or add %s to "+
+					"verExemptMessages with a reason",
 				f.file,
 				f.line,
 				f.message,

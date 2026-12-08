@@ -14,7 +14,7 @@ from .paths import REPO_ROOT
 
 if TYPE_CHECKING:
     import pathlib
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
 GO_TESTDATA = REPO_ROOT / "sdk" / "go" / "helpers" / "testdata"
 # The fetching resolvers (WBA / well-known / endpoint) and their SSRF + revocation
@@ -31,11 +31,39 @@ GO_CONNECT_TESTDATA = REPO_ROOT / "sdk" / "go" / "connect" / "testdata"
 # from sdk/go/core. Fourth home, same rules.
 GO_CORE_TESTDATA = REPO_ROOT / "sdk" / "go" / "core" / "testdata"
 CONFORMANCE_CORPUS = REPO_ROOT / "conformance" / "corpus"
+PEER_NETWORK = REPO_ROOT / "sdk" / "parity" / "peer-network.json"
 
 
 def load_json(path: pathlib.Path) -> Any:
     """Read and parse the UTF-8 JSON file at ``path``."""
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+@functools.cache
+def peer_network() -> dict[str, Any]:
+    """The names of the peer network, written once in ``sdk/parity/peer-network.json``."""
+    data = load_json(PEER_NETWORK)
+    assert isinstance(data, dict)
+    return data
+
+
+def as_rows(data: object) -> list[dict[str, Any]]:
+    """Return ``data`` as a list of JSON objects, or fail the test."""
+    assert isinstance(data, list)
+    assert all(isinstance(row, dict) for row in data)
+    return list(data)
+
+
+def load_rows(path: pathlib.Path) -> list[dict[str, Any]]:
+    """Read a corpus file whose top level is a list of JSON objects."""
+    return as_rows(load_json(path))
+
+
+def load_vectors(path: pathlib.Path) -> list[dict[str, Any]]:
+    """Read a corpus file's ``vectors`` rows, each a JSON object."""
+    data = load_json(path)
+    assert isinstance(data, dict)
+    return as_rows(data["vectors"])
 
 
 #: The outcome of a call that did not refuse.
@@ -69,6 +97,24 @@ def _registered_rows(corpus: str) -> dict[str, Any]:
     doc = load_json(REPO_ROOT / entry["file"])
     rows = doc[entry["list"]] if entry["list"] else doc
     return {_row_name(corpus, row): row for row in rows}
+
+
+def corpus_params(metafunc: pytest.Metafunc, marker: pytest.Mark) -> None:
+    """Parametrize a test marked ``@pytest.mark.corpus(id, where=None)`` over the rows of
+    the registry's corpus ``id``, in the file's order, with each row's pointer as its test
+    id. The test takes ``row`` and, if it wants the pointer, ``pointer``. ``where``
+    keeps the rows it holds for."""
+    corpus = str(marker.args[0])
+    where = marker.kwargs.get("where")
+    rows = [row for row in _registered_rows(corpus).values() if where is None or where(row)]
+    row_key = _registry()["corpora"][corpus]["row_key"]
+    pointers = [f"{corpus}#{row[row_key]}" for row in rows]
+    wanted = [name for name in ("pointer", "row") if name in metafunc.fixturenames]
+    columns = {"pointer": pointers, "row": rows}
+    if len(wanted) == 1:
+        metafunc.parametrize(wanted[0], columns[wanted[0]], ids=pointers)
+        return
+    metafunc.parametrize(wanted, list(zip(pointers, rows, strict=True)), ids=pointers)
 
 
 def outcome_of(accepted: bool, reason: str | None) -> str:
@@ -150,6 +196,18 @@ def own_result_applies(pointer: str, entries: Mapping[str, str] | None = None) -
     return pointer not in listed
 
 
+def applying(corpus: str, outcome: Callable[[str], bool]) -> Callable[[Mapping[str, Any]], bool]:
+    """Return a ``where`` for ``@pytest.mark.corpus(corpus, where=...)``: it holds for the
+    rows whose ``outcome`` satisfies ``outcome`` and for which :func:`own_result_applies`
+    holds, as :func:`cases_with_outcome` selects them."""
+    row_key = _registry()["corpora"][corpus]["row_key"]
+
+    def holds(row: Mapping[str, Any]) -> bool:
+        return outcome(str(row["outcome"])) and own_result_applies(f"{corpus}#{row[row_key]}")
+
+    return holds
+
+
 def row_named(rows: Sequence[Mapping[str, Any]], name: str) -> Any:
     """Return the row whose ``name`` is ``name``; fail the test unless exactly one row
     has it."""
@@ -162,6 +220,17 @@ def missing_labels(rows: Sequence[Mapping[str, Any]], required: Iterable[str]) -
     """Return the labels in ``required`` that no row carries, in ``required``'s order."""
     labels = {row["label"] for row in rows}
     return [label for label in required if label not in labels]
+
+
+def assert_labels_covered(rows: Sequence[Mapping[str, Any]], required: Iterable[str]) -> None:
+    """Fail the test unless every label in ``required`` is carried by some row."""
+    missing = missing_labels(rows, sorted(required))
+    assert not missing, f"corpus is missing required vectors: {missing}"
+
+
+def labelled_params(rows: Sequence[Mapping[str, Any]]) -> list[Any]:
+    """Return one ``pytest.param(row, id=label)`` per row, so a test id is the row's label."""
+    return [pytest.param(row, id=row["label"]) for row in rows]
 
 
 _ADDRESS_ROWS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-address-vectors.json")["vectors"]

@@ -11,37 +11,33 @@ the imports and nothing else: not ``client.discover``, not the attributes of the
 that come back, and not a keyword-argument rename on a dataclass, which fails only when
 it is called.
 
-The origin listens on 127.0.0.1 and serves TLS. The SDK's guarded transports refuse a
-loopback address, and no switch turns that off, so this test, written before the guard
-rule, reaches the origin with a test-only loopback client that trusts it, not a deployment
-path. The README keeps the
-production wiring, because the one example a reader copies must not teach an escape
-hatch. So the block runs verbatim, and the test rebinds three names in the namespace the
-block executed in, before calling it: ``WellKnownEndpointResolver``,
-``create_wba_offer_directory_fetch`` and ``Client`` are given ``loopback_client()``. Every
-URL stays https, so the scheme gate above the transport on the offer-derived and delivery
-legs still runs.
+The Exchange is the ``exchange`` fixture: a peer on the peer network, speaking TLS under a
+certificate only the run's test CA signed. The README block stays verbatim, so the one thing the
+test adds is the SDK's own trust parameter: every call in the block that builds a client is
+wrapped to pass ``verify=`` the test CA, which is how a user with a private CA runs it too.
+No environment variable is set.
 """
 
 from __future__ import annotations
 
 import ast
 import functools
+import importlib.util
 import re
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import AGENT, call_fails
-from harness.exchange import fake_exchange
-from harness.loopback import loopback_client
 
-from fora_sdk.client import CallErrorKind
+import fora_sdk
+from fora_sdk.client import CallError, CallErrorKind
+from fora_sdk.resolvers import CachedOfferKeyResolver, WellKnownEndpointResolver
+from fora_sdk.sync import Client
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from harness.exchange import FakeExchange
+    from harness.agent import Agent
+    from harness.exchange import Exchange
 
 _README = Path(__file__).resolve().parents[1] / "README.md"
 _MARKER = "<!-- fora:agent-example"
@@ -111,42 +107,45 @@ def test_the_example_is_shaped_so_that_exec_runs_nothing() -> None:
     assert not entry.args.args, "the example's entry point takes keyword arguments only"
 
 
-def _load() -> dict[str, Any]:
-    """Execute the README block and hand back its namespace, with the three names that
-    build a transport rebound to give it a client that reaches the TLS origin."""
-    namespace: dict[str, Any] = {"__name__": "fora_readme_example"}
-    source = _example_source()
-    compiled = compile(source, "sdk/python/README.md#fora:agent-example", "exec")
-    exec(compiled, namespace)  # noqa: S102 — running the README IS the assertion
-    for name in ("WellKnownEndpointResolver", "create_wba_offer_directory_fetch", "Client"):
-        assert name in namespace, f"the example no longer imports {name}"
+def _run_example(source: str) -> dict[str, Any]:
+    """Run the README block as a module and hand back its namespace: running the README
+    IS the assertion. The block is written to a file for the import system to load, so
+    the module's functions see the names this test replaces afterwards."""
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "fora_readme_example.py"
+        path.write_text(source, encoding="utf-8")
+        spec = importlib.util.spec_from_file_location("fora_readme_example", path)
+        assert spec is not None
+        assert spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return vars(module)
+
+
+def _load(exchange: Exchange) -> dict[str, Any]:
+    """Execute the README block and hand back its namespace, with each call that builds a
+    client given the Exchange's test CA through the SDK's own trust parameter."""
+    namespace = _run_example(_example_source())
+    trust = exchange.trust
     namespace["WellKnownEndpointResolver"] = functools.partial(
-        namespace["WellKnownEndpointResolver"], http=loopback_client()
+        WellKnownEndpointResolver, verify=trust
     )
-    namespace["create_wba_offer_directory_fetch"] = functools.partial(
-        namespace["create_wba_offer_directory_fetch"], http=loopback_client()
-    )
-    namespace["Client"] = functools.partial(namespace["Client"], http=loopback_client())
+    namespace["CachedOfferKeyResolver"] = functools.partial(CachedOfferKeyResolver, verify=trust)
+    namespace["Client"] = functools.partial(Client, verify=trust)
+    exchange.trust_directory(_AGENT_DIRECTORY)
     return namespace
 
 
-@pytest.fixture
-def exchange() -> Iterator[FakeExchange]:
-    ex = fake_exchange(agent_seed=AGENT.seed, agent_directory=_AGENT_DIRECTORY)
-    yield ex
-    ex.close()
-
-
-def test_the_readme_example_buys_and_fetches(exchange: FakeExchange) -> None:
+def test_the_readme_example_buys_and_fetches(exchange: Exchange, agent: Agent) -> None:
     """The block runs end to end and returns the licensed bytes.
 
     Every leg is real HTTP over a socket: the manifest read that discovers the endpoint,
     the Web Bot Auth directory the offer key comes from, the three RPCs, and the delivery
     fetch whose proof of possession the edge verifies before serving anything.
     """
-    namespace = _load()
+    namespace = _load(exchange)
 
-    body = namespace["buy_and_fetch"](exchange=exchange.domain, uri=_URI, seed=AGENT.seed)
+    body = namespace["buy_and_fetch"](exchange=exchange.host, uri=_URI, seed=agent.keys.seed)
 
     assert body == exchange.content
     assert [path for path, _ in exchange.seen] == [
@@ -156,7 +155,7 @@ def test_the_readme_example_buys_and_fetches(exchange: FakeExchange) -> None:
     ], "the example did not drive all three verbs, in order"
 
     report = exchange.seen[-1][1]
-    assert report["exchange"] == exchange.domain
+    assert report["exchange"] == exchange.host
     assert report["transaction_id"] == "tx-1"
     assert report["usage"]["consumed_quantity"] == len(exchange.content)
 
@@ -168,7 +167,9 @@ def test_the_readme_example_buys_and_fetches(exchange: FakeExchange) -> None:
         ("serve_directory", "no offer-signing key"),
     ],
 )
-def test_the_example_fails_closed(flag: str, expected_reason: str) -> None:
+def test_the_example_fails_closed(
+    exchange: Exchange, agent: Agent, flag: str, expected_reason: str
+) -> None:
     """A success-only test would pass against a client that verified nothing.
 
     Two failures, chosen because they fail closed for DIFFERENT reasons and the example
@@ -181,23 +182,16 @@ def test_the_example_fails_closed(flag: str, expected_reason: str) -> None:
     Both surface through the example's own error branch, so this also exercises the
     handling the README documents rather than only the SDK underneath it.
     """
-    ex = fake_exchange(
-        agent_seed=AGENT.seed,
-        agent_directory=_AGENT_DIRECTORY,
-        tamper_offer=flag == "tamper_offer",
-        serve_directory=flag != "serve_directory",
-    )
-    try:
-        namespace = _load()
-        with pytest.raises(RuntimeError) as excinfo:
-            namespace["buy_and_fetch"](exchange=ex.domain, uri=_URI, seed=AGENT.seed)
-    finally:
-        ex.close()
+    exchange.tamper_offer = flag == "tamper_offer"
+    exchange.serve_directory = flag != "serve_directory"
+    namespace = _load(exchange)
+    with pytest.raises(RuntimeError) as excinfo:
+        namespace["buy_and_fetch"](exchange=exchange.host, uri=_URI, seed=agent.keys.seed)
 
     message = str(excinfo.value)
     assert f"no verifiable offer for {_URI}" in message
     assert expected_reason in message, f"expected {expected_reason!r} in {message!r}"
-    assert [path for path, _ in ex.seen] == ["/fora.v1.ExchangeService/DiscoverResources"], (
+    assert [path for path, _ in exchange.seen] == ["/fora.v1.ExchangeService/DiscoverResources"], (
         "nothing may be purchased after an offer fails to verify"
     )
 
@@ -250,7 +244,6 @@ def test_every_l1_face_the_readme_names_in_prose_exists() -> None:
     to a name that fails here is to ship it or to stop claiming it, never to move it
     outside the markers.
     """
-    import fora_sdk
 
     named = sorted(set(_BACKTICKED.findall(_marked_faces_source())))
     assert named, "the l1-faces region names nothing — the markers or the regex moved"
@@ -262,7 +255,9 @@ def test_every_l1_face_the_readme_names_in_prose_exists() -> None:
     )
 
 
-def test_the_readme_names_the_directory_the_exchange_resolves_against() -> None:
+def test_the_readme_names_the_directory_the_exchange_resolves_against(
+    exchange: Exchange,
+) -> None:
     """The README's AGENT_DIRECTORY is the origin the fake Exchange trusts.
 
     The two are written in different files, and the suite is only meaningful while they
@@ -270,12 +265,12 @@ def test_the_readme_names_the_directory_the_exchange_resolves_against() -> None:
     would be refused and the failure would look like a broken harness rather than a
     README that changed.
     """
-    namespace = _load()
+    namespace = _load(exchange)
 
     assert namespace["AGENT_DIRECTORY"] == _AGENT_DIRECTORY
 
 
-def test_an_agent_that_names_no_directory_is_refused(exchange: FakeExchange) -> None:
+def test_an_agent_that_names_no_directory_is_refused(exchange: Exchange, agent: Agent) -> None:
     """Drop signature_agent and the first RPC is refused locally, with nothing sent.
 
     This is the negative path for the whole identity step, and it is the failure a
@@ -288,19 +283,19 @@ def test_an_agent_that_names_no_directory_is_refused(exchange: FakeExchange) -> 
     removed, rather than by driving the transport directly, so it fails if the README
     stops passing the argument at all.
     """
-    namespace = _load()
-    transport = namespace["SigningTransport"]
+    namespace = _load(exchange)
+    options = namespace["SigningTransportOptions"]
 
-    def unnamed(*, signer_seed: bytes, keyid: str, signature_agent: str = "") -> Any:
-        # Ignore what the README passes: sign as an agent that published nothing.
-        _ = signature_agent
-        return transport(signer_seed=signer_seed, keyid=keyid)
+    def unnamed(**passed: Any) -> Any:
+        # Drop what the README passes: sign as an agent that published nothing.
+        del passed["signature_agent"]
+        return options(**passed)
 
-    namespace["SigningTransport"] = unnamed
+    namespace["SigningTransportOptions"] = unnamed
 
-    caught = call_fails(
-        lambda: namespace["buy_and_fetch"](exchange=exchange.domain, uri=_URI, seed=AGENT.seed)
-    )
+    with pytest.raises(CallError) as info:
+        namespace["buy_and_fetch"](exchange=exchange.host, uri=_URI, seed=agent.keys.seed)
+    caught = info.value
 
     assert caught.kind is CallErrorKind.MALFORMED
     assert "Signature-Agent" in str(caught)

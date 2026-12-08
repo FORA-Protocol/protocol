@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, load_json
 from wire import version as generated_version
 
 # RED: sdk/python/fora_sdk/wire.py does not exist yet (TDD red — missing face).
@@ -67,6 +67,7 @@ def test_wire_constant_matches_go_oracle(vector: dict[str, Any]) -> None:
         return
     attr = _ATTR_FOR[vector["name"]]
     assert getattr(wire, attr) == vector["value"]
+    assert vector["outcome"] == ACCEPTED
 
 
 # The SDK's two version names and the generated constants they re-export.

@@ -8,38 +8,40 @@
 // beside it, the failure's kind where the row records one, and the discovery hint a caller
 // parses from the two.
 //
-// The RPC rows dial through the configured leg's default send, which reaches the loopback
-// listener as given. The delivery rows dial through the SSRF guard, so they are replayed
-// against a live edge in refusal-header.parity.peer.test.ts.
-import { describe, expect, it } from "vitest";
+// The RPC rows are replayed through the client's discover verb, and the delivery rows
+// through its fetch, each against a peer that plays the exchange or the edge.
+import { describe } from "vitest";
 import type { ForaCallError } from "../client/errors.ts";
-import { callError, discoverAt } from "./harness/client.ts";
+import { callError } from "./harness/client.ts";
 import {
 	expectRecordedFields,
 	type RefusalHeaderRow,
 	refusalHeaderAnswer,
 	refusalHeaderRows,
 } from "./harness/corpus.ts";
-import { listenAnswering } from "./harness/loopback.ts";
+import { fetchFails } from "./harness/peernet.ts";
+import type { Peer } from "./harness/peers.ts";
+import { expect, type Fixtures, test } from "./harness/test.ts";
 
-async function failure(row: RefusalHeaderRow): Promise<ForaCallError> {
-	const answer = refusalHeaderAnswer(row);
-	const { url, stop } = await listenAnswering(answer.status, answer.body, answer.headers);
-	try {
-		return await callError(discoverAt(url, { strict: row.strict }));
-	} finally {
-		await stop();
-	}
+function failure(row: RefusalHeaderRow, peer: Peer, client: Fixtures["client"]): Promise<ForaCallError> {
+	peer.answer(refusalHeaderAnswer(row));
+	return callError(client(peer, { strict: row.strict }).discover({ exchange: peer.host }));
 }
 
 describe("refusal-header corpus", () => {
 	for (const row of refusalHeaderRows.filter((r) => r.leg === "rpc")) {
-		it(row.name, async () => {
-			expectRecordedFields(await failure(row), row);
+		test(row.name, async ({ peer, client }) => {
+			expectRecordedFields(await failure(row, peer, client), row);
 		});
 	}
 
-	it("pins both outcomes on both legs", () => {
+	for (const row of refusalHeaderRows.filter((r) => r.leg === "content")) {
+		test(`${row.name} (delivery)`, async ({ peer, client }) => {
+			expectRecordedFields(await fetchFails(peer, client, refusalHeaderAnswer(row)), row);
+		});
+	}
+
+	test("pins both outcomes on both legs", () => {
 		const seen = new Set(refusalHeaderRows.map((r) => `${r.leg} ${Object.keys(r.carried).length > 0}`));
 		expect([...seen].sort()).toEqual(["content false", "content true", "rpc false", "rpc true"]);
 		expect(refusalHeaderRows.some((r) => r.hint.exchange_state === "valid")).toBe(true);
