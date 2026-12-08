@@ -110,8 +110,11 @@ rejected. The committed corpora that stamp `ver` are regenerated.
 host comparison rule is a type, `helpers.Host`, made only by `helpers.ParseHost` (a bare host as
 sent) and `helpers.HostFromOrigin` (an https origin): parsing validates the value as sent, then
 lowercases it and counts an absent port as 443, and two hosts name the same party when they are
-equal. `helpers.CheckAudience` and the 1.0 delegation verifier compare hosts through it. The
-Python and TypeScript SDKs follow with their entitlement helpers.
+equal. `helpers.CheckAudience` and the 1.0 delegation verifier compare hosts through it.
+`helpers.TermCovered` applies the 1.1 term rule to the scopes one entitlement grants: a term with
+no scopes is public, and a gated term is covered when one grant covers any one of its scopes
+under `helpers.ScopeCovers`. The Python and TypeScript SDKs follow with their entitlement
+helpers.
 
 **The Go SDK offers no way to relax a check, and holds limits no option can raise (SDK API
 breaking changes and behavior; no wire change).** The Go SDK drops what let a caller, or a

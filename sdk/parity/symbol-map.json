@@ -620,6 +620,12 @@
       "python": null,
       "ts": null
     },
+    "helpers.TermCovered": {
+      "allowlist_reason": "Go-first entitlement helper — OPEN DECISION in docs/sdk-parity-matrix.md: the profile 1.1 entitlement helpers ship in Go first, because the Exchange, the Broker, the publisher console and the Identity service build on the Go SDK. The Python and TypeScript helpers follow and replace these entries, and the shared entitlement corpus lands with them, when all three SDKs can replay it.",
+      "decision_anchor": "entitlement helpers",
+      "python": null,
+      "ts": null
+    },
     "helpers.TrustedIssuer": {
       "allowlist_reason": "Go-only delegation chain verifier — OPEN DECISION in docs/sdk-parity-matrix.md: the holder-bound JWT profile ships with one verifier, in Go, that the Exchange imports. The TypeScript and Python verifiers are deferred: the Exchange does not need them, and no public issue tracks them yet. When they land, the chain cases in sdk/go/helpers/testdata/delegation-chains.json become a tri-replayed *-vectors.json corpus. The mirrors a case carries (the plaintext Delegation fields next to the token) are replayed only by an Exchange's own tests; nothing in this repository reads them",
       "decision_anchor": "delegation verifier",
