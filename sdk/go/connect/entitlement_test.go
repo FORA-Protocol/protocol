@@ -1,0 +1,121 @@
+package connect_test
+
+import (
+	"errors"
+	"testing"
+
+	connectrpc "connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+)
+
+// The tests of this file serve the issuer on port 443, so none calls t.Parallel.
+
+// TestEntitlementServiceIssues: the agent's signed call reaches the issuer's
+// EntitlementService, which passes the issuer the agent its signature identifies, and
+// the ISSUED answer comes back with the entitlements, stamped with the protocol
+// version.
+func TestEntitlementServiceIssues(t *testing.T) {
+	issuer := newEntitlementIssuer(t, issuerNow)
+	jwt := issuer.mint(t, agentHost(t), "news:premium")
+	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+		return &forav1.IssueEntitlementsResponse{
+			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: []string{jwt},
+		}, nil
+	})
+	res, err := issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
+	if err != nil {
+		t.Fatalf("IssueEntitlements: %v", err)
+	}
+	if len(res.GetEntitlements()) != 1 || res.GetEntitlements()[0] != jwt || res.GetVer() != helpers.ProtocolVersion {
+		t.Fatalf("response %v, want the entitlement and ver %s", res, helpers.ProtocolVersion)
+	}
+	if got := issuer.askedFor(); len(got) != 1 || got[0] != agentHost(t) {
+		t.Fatalf("the issuer was asked for %v, want the signing agent %s", got, agentHost(t))
+	}
+}
+
+// TestEntitlementServiceEnrollment: an enroll_uri on the endpoint's origin reaches the
+// agent, and one on another origin is refused before the agent can show it.
+func TestEntitlementServiceEnrollment(t *testing.T) {
+	issuer := newEntitlementIssuer(t, issuerNow)
+	for _, c := range []struct {
+		name, uri, want string
+	}{
+		{"on the endpoint's origin", "https://publisher.fora.test/enroll?c=1", ""},
+		{"on another origin", "https://exchange.fora.test/enroll?c=1", "enroll_uri_off_origin"},
+	} {
+		issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+			return &forav1.IssueEntitlementsResponse{
+				Status:     forav1.IssuanceStatus_ISSUANCE_STATUS_ENROLLMENT_REQUIRED,
+				Enrollment: &forav1.Enrollment{EnrollUri: c.uri, UserCode: "ABCD-1234"},
+			}, nil
+		})
+		res, err := issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
+		if c.want != "" {
+			_ = stack.Refused(t, err, c.want)
+			continue
+		}
+		if err != nil || res.GetEnrollment().GetUserCode() != "ABCD-1234" {
+			t.Fatalf("%s: %v, %v; want the enrollment", c.name, res, err)
+		}
+	}
+}
+
+// TestEntitlementServiceStatus: GetSubscriptionStatus returns the subscriptions, keeps
+// a manage_uri on the endpoint's origin and drops one on another.
+func TestEntitlementServiceStatus(t *testing.T) {
+	issuer := newEntitlementIssuer(t, issuerNow)
+	issuer.answerStatus(func(helpers.Host) (*forav1.GetSubscriptionStatusResponse, error) {
+		return &forav1.GetSubscriptionStatusResponse{Subscriptions: []*forav1.Subscription{
+			{
+				Reference: "s1", Status: forav1.SubscriptionStatus_SUBSCRIPTION_STATUS_ACTIVE,
+				ManageUri: proto.String("https://publisher.fora.test/manage"),
+			},
+			{
+				Reference: "s2", Status: forav1.SubscriptionStatus_SUBSCRIPTION_STATUS_ENDING,
+				ManageUri: proto.String("https://exchange.fora.test/manage"),
+			},
+		}}, nil
+	})
+	res, err := issuer.entitlementClient(t, issuer.URL+"/").GetSubscriptionStatus(t.Context())
+	if err != nil {
+		t.Fatalf("GetSubscriptionStatus: %v", err)
+	}
+	subs := res.GetSubscriptions()
+	if len(subs) != 2 || subs[0].ManageUri == nil || subs[1].ManageUri != nil {
+		t.Fatalf("subscriptions %v, want the on-origin manage_uri kept and the other dropped", subs)
+	}
+}
+
+// TestEntitlementServiceRefusals: the face refuses a request whose issuer field names
+// another issuer as invalid_argument, and an unsigned one as unauthenticated, without
+// asking the issuer; a refusal the issuer returns reaches the agent with its code.
+func TestEntitlementServiceRefusals(t *testing.T) {
+	other := newEntitlementIssuer(t, issuerNow, "exchange.fora.test")
+	_, err := other.entitlementClient(t, other.URL+"/").IssueEntitlements(t.Context())
+	requireCode(t, err, connectrpc.CodeInvalidArgument)
+	if len(other.askedFor()) != 0 {
+		t.Fatal("the issuer was asked for a request addressed to another issuer")
+	}
+	other.Close()
+
+	issuer := newEntitlementIssuer(t, issuerNow)
+	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+		return nil, connectrpc.NewError(connectrpc.CodePermissionDenied, errors.New("not entitled"))
+	})
+	stranger := issuer.entitlementClient(t, issuer.URL+"/",
+		foraconnect.WithSigner(stack.SignerUnder(t, harness.Key(t, "stranger"), harness.AgentKeyID)))
+	_, err = stranger.IssueEntitlements(t.Context())
+	requireCode(t, err, connectrpc.CodeUnauthenticated)
+	if len(issuer.askedFor()) != 0 {
+		t.Fatal("the issuer was asked for a request whose signature did not verify")
+	}
+	_, err = issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
+	requireCode(t, err, connectrpc.CodePermissionDenied)
+}

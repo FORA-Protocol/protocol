@@ -152,6 +152,12 @@ and `resolvers.ErrKeyRevoked` and `resolvers.ErrKeyExpired` are now `helpers.Err
 redirect, and returns the `entitlement_endpoint` only when `helpers.IssuerEndpoint` finds it on the
 publisher or a listed contributor; `helpers.OnOrigin` tells whether an `enroll_uri` or a `manage_uri`
 is on the endpoint's origin.
+`connect.EntitlementClient` calls an issuer's `EntitlementService` (`IssueEntitlements`,
+`GetSubscriptionStatus`) signed with the agent's key, naming the endpoint's host as the issuer; it
+refuses an `enroll_uri` off the endpoint's origin and drops such a `manage_uri`.
+`connectserver.NewEntitlementServiceHandler` serves it for an issuer's `connectserver.EntitlementIssuer`:
+it verifies the request signature, refuses a request addressed to another issuer, and passes the agent
+the outermost signature identifies.
 The Python and TypeScript SDKs follow with their entitlement helpers.
 
 **The Go SDK offers no way to relax a check, and holds limits no option can raise (SDK API

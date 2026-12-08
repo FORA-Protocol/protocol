@@ -1,0 +1,101 @@
+package connectserver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+
+	connectrpc "connectrpc.com/connect"
+
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+)
+
+// EntitlementIssuer is what an issuer implements to serve EntitlementService. The SDK
+// verifies each request's signature before it calls it, and passes the agent the
+// signature identifies: the host of the WBA directory the caller signed from. No
+// password, token or requested scope reaches it.
+//
+// IssueEntitlements returns what the issuer's system of record grants that agent: an
+// ISSUED answer with entitlements and renew_after, ENROLLMENT_REQUIRED with an
+// enrollment block, or PENDING with renew_after. GetSubscriptionStatus mints nothing
+// and returns the agent's subscriptions, an empty list for an agent the issuer does not
+// know. A refusal is a *connect.Error with the standard code: permission_denied (not
+// entitled), unavailable with a Retry-After header (an outage), or resource_exhausted
+// (back off). The SDK stamps ver on each answer.
+type EntitlementIssuer interface {
+	IssueEntitlements(ctx context.Context, agent helpers.Host) (*forav1.IssueEntitlementsResponse, error)
+	GetSubscriptionStatus(ctx context.Context, agent helpers.Host) (*forav1.GetSubscriptionStatusResponse, error)
+}
+
+// NewEntitlementServiceHandler mounts EntitlementService for the issuer whose identity
+// host is self, under the same stack as the other services: request id, the request
+// signature verified with the configured key resolver (WithKeyResolver, such as a
+// resolvers.WBAKeyResolver over the agents' WBA directories), validation and the error
+// detail. A request whose issuer field does not name self is refused as
+// invalid_argument before the issuer is asked, and a request that names no caller the
+// outermost signature identifies as unauthenticated.
+func NewEntitlementServiceHandler(
+	self helpers.Host, issuer EntitlementIssuer, opts ...ServerOption,
+) (string, http.Handler) {
+	return mount[forav1connect.EntitlementServiceHandler](
+		entitlementService{self: self, issuer: issuer}, forav1connect.NewEntitlementServiceHandler, opts)
+}
+
+// entitlementService adapts an EntitlementIssuer to the generated handler.
+type entitlementService struct {
+	self   helpers.Host
+	issuer EntitlementIssuer
+}
+
+func (s entitlementService) IssueEntitlements(
+	ctx context.Context, req *connectrpc.Request[forav1.IssueEntitlementsRequest],
+) (*connectrpc.Response[forav1.IssueEntitlementsResponse], error) {
+	agent, err := s.caller(ctx, req.Header(), req.Msg.GetIssuer())
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.issuer.IssueEntitlements(ctx, agent)
+	if err != nil {
+		return nil, err
+	}
+	res.Ver = helpers.ProtocolVersion
+	return connectrpc.NewResponse(res), nil
+}
+
+func (s entitlementService) GetSubscriptionStatus(
+	ctx context.Context, req *connectrpc.Request[forav1.GetSubscriptionStatusRequest],
+) (*connectrpc.Response[forav1.GetSubscriptionStatusResponse], error) {
+	agent, err := s.caller(ctx, req.Header(), req.Msg.GetIssuer())
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.issuer.GetSubscriptionStatus(ctx, agent)
+	if err != nil {
+		return nil, err
+	}
+	res.Ver = helpers.ProtocolVersion
+	return connectrpc.NewResponse(res), nil
+}
+
+// caller checks that the request names this issuer and returns the agent: the host of
+// the WBA directory of the outermost signature the verify middleware proved.
+func (s entitlementService) caller(ctx context.Context, header http.Header, issuer string) (helpers.Host, error) {
+	named, err := helpers.ParseHost(issuer)
+	if err != nil || named != s.self {
+		return helpers.Host{}, connectrpc.NewError(connectrpc.CodeInvalidArgument,
+			fmt.Errorf("issuer %q does not name this issuer", issuer))
+	}
+	signer, ok := helpers.OutermostSigner(header, helpers.AllSignaturesFromContext(ctx))
+	if !ok {
+		return helpers.Host{}, connectrpc.NewError(connectrpc.CodeUnauthenticated,
+			errors.New("the request names no caller"))
+	}
+	agent, err := signer.SignerHost()
+	if err != nil {
+		return helpers.Host{}, connectrpc.NewError(connectrpc.CodeUnauthenticated, err)
+	}
+	return agent, nil
+}
