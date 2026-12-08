@@ -105,10 +105,7 @@ export class RevocationUnevaluated extends ResolverError {
 /** A well-known manifest was fetched and decoded, but advertises no endpoint.
  * DISTINCT from DirectoryUnavailable: the manifest is reachable, simply inert.
  * createWellKnownEndpointResolver also throws it, before anything is dialled, for a host
- * its allow overlay rejects, and for every host when its deprecated scheme option names
- * a scheme other than https; the second carries the RefusalError whose
- * reason is scheme_refused as its cause. Both are final, so the client reports
- * them as not sent. */
+ * its allow overlay rejects. That is final, so the client reports it as not sent. */
 export class NoEndpoint extends ResolverError {
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);
@@ -133,9 +130,7 @@ export class EndpointRefused extends ResolverError {
 	}
 }
 
-/** The deployment's allow overlay excluded this Exchange domain, or the reader's
- * deprecated scheme option names a scheme other than https (the RefusalError whose reason
- * is scheme_refused is then its cause), before anything was
+/** The deployment's allow overlay excluded this Exchange domain before anything was
  * dialled — the class face of Go `ErrExchangeNotPermitted` / Python
  * `ExchangeNotPermittedError`. It says nothing about whether the Exchange exists
  * or answers, only that this deployment declined to ask, so the remedy is a
