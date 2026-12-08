@@ -8,6 +8,7 @@ import (
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // BrokerClient is the Connect client for BrokerService.
@@ -35,6 +36,9 @@ type BrokerClient struct {
 	// signatureAgent is the WBA directory this client signs as. A Broker requires
 	// requester.domain to name it, so Execute checks the two agree before sending.
 	signatureAgent string
+	// identity is the Broker's identity host (NewIdentifiedBrokerClient), the zero
+	// Host when the client was built without one.
+	identity helpers.Host
 }
 
 // NewBrokerClient builds a BrokerClient against a Broker's base URL. It accepts
@@ -73,6 +77,33 @@ func NewBrokerClient(baseURL string, opts ...ClientOption) *BrokerClient {
 		signatureAgent: cfg.signatureAgent,
 	}
 }
+
+// NewIdentifiedBrokerClient builds a BrokerClient for the Broker whose identity host is
+// identity and whose BrokerService is at endpoint. The identity is what a presentation
+// the agent sends through this Broker names in aud, and it can differ from the
+// endpoint's host. Before it returns, it reads the WBA directory at identity, through
+// the SDK's guarded client with WithRootCAs as its roots, and requires it to answer 200
+// with keys that signed it (resolvers.ReadWBADirectory); otherwise it returns that
+// error and no client. The other options are NewBrokerClient's.
+func NewIdentifiedBrokerClient(
+	ctx context.Context, identity helpers.Host, endpoint string, opts ...ClientOption,
+) (*BrokerClient, error) {
+	if identity.IsZero() {
+		return nil, malformed("broker identity", errors.New("no identity host"))
+	}
+	cfg := resolvedConfig(opts...)
+	read := resolvers.ReadOptions{RootCAs: cfg.rootCAs}
+	if _, err := resolvers.ReadWBADirectory(ctx, identity.String(), read); err != nil {
+		return nil, err
+	}
+	b := NewBrokerClient(endpoint, opts...)
+	b.identity = identity
+	return b, nil
+}
+
+// Identity returns the Broker's identity host, the aud of a presentation the agent
+// sends through it, or the zero Host for a client NewBrokerClient built.
+func (b *BrokerClient) Identity() helpers.Host { return b.identity }
 
 // Resolve runs discovery through the Broker, which fans out to the Exchanges it
 // knows and returns one group per requested URI.

@@ -10,12 +10,10 @@ package connect_test
 import (
 	"context"
 	"crypto/ed25519"
-	"net/http"
 	"testing"
 	"time"
 
 	connectrpc "connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
@@ -83,29 +81,4 @@ func assertDirectoryKey(t *testing.T, jwk *forav1.JsonWebKey, now time.Time) {
 	if notAfter.Sub(now) < helpers.DefaultKeyValidity-time.Second {
 		t.Errorf("not_after = %s, want DefaultKeyValidity from now", jwk.GetNotAfter())
 	}
-}
-
-// directoryPeer serves doc as the profile requires: its own media type, and a
-// response signed by the key it lists for the authority it was fetched from.
-func directoryPeer(
-	t *testing.T, keyID string, priv ed25519.PrivateKey, doc proto.Message, now time.Time,
-) *harness.Peer {
-	t.Helper()
-	body := harness.ProtoJSON(doc)
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	directory := harness.NewPeer(t, harness.Named("agent"))
-	directory.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sig, err := helpers.SignDirectoryResponse(r.Context(), r.Host, body, []helpers.Signer{signer},
-			helpers.DirectoryResponseWindow{Created: now.Unix(), Expires: now.Add(time.Hour).Unix()})
-		if err != nil {
-			t.Errorf("sign directory response: %v", err)
-		}
-		sig.Apply(w.Header())
-		w.Header().Set("Content-Type", resolvers.WBADirectoryMediaType)
-		_, _ = w.Write(body)
-	}))
-	return directory
 }
