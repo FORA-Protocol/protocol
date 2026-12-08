@@ -1,6 +1,4 @@
-// Scopes — TS port of the sdk/go oracle (helpers/scopes.go). applyScopes
-// prepares Requester.scopes, which profile 1.1 deprecates: the Exchange ignores
-// it, and entitlements travel in the delegation's presentation. scopesCover and
+// Scopes — TS port of the sdk/go oracle (helpers/scopes.go). scopesCover and
 // scopesSubset check that every required scope is covered, the profile 1.0 rule
 // for terms. NormalizeScopes/ScopesSubset are pure, byte-
 // deterministic string ops pinned to the shared scopes-vectors.json;

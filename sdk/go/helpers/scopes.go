@@ -8,12 +8,10 @@ import (
 )
 
 // Scopes. These helpers normalize and match scope strings under the protocol's
-// scope-matching rule, which LicenseTerm.scopes states. ApplyScopes sets
-// Requester.scopes, which profile 1.1 deprecates: the Exchange ignores it, and
-// entitlements travel in Delegation.presentation, which these helpers do not
-// build. ScopeCovers is the single-scope rule; ScopesCover and ScopesSubset
-// check that every required scope is covered, which is the profile 1.0 rule
-// for terms (in 1.1 one covered scope unlocks a term).
+// scope-matching rule, which LicenseTerm.scopes states; they do not build a
+// presentation. ScopeCovers is the single-scope rule; ScopesCover and
+// ScopesSubset check that every required scope is covered, which is the
+// profile 1.0 rule for terms.
 
 // NormalizeScopes returns scopes with empty entries dropped, duplicates removed,
 // and a stable (sorted) order — so two callers supplying the same set produce

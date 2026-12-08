@@ -1,6 +1,4 @@
-"""Scopes — Python port of the sdk/go oracle (helpers/scopes.go). ``apply_scopes``
-prepares Requester.scopes, which profile 1.1 deprecates: the Exchange ignores
-it, and entitlements travel in the delegation's presentation. ``scopes_cover``
+"""Scopes — Python port of the sdk/go oracle (helpers/scopes.go). ``scopes_cover``
 and ``scopes_subset`` check that every required scope is covered, the profile
 1.0 rule for terms. ``normalize_scopes``/``scopes_subset`` are pure,
 byte-deterministic string ops pinned to the shared scopes-vectors.json;
