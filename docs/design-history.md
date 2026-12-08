@@ -3296,6 +3296,14 @@ over unchanged.
 > Go no longer ships the signer. The pre-signing hook and raw mode this section names are
 > removed. See "The SDKs offer no way to relax a check".
 
+> **Superseded in part — no SDK ships the twins.** Python's and TypeScript's went the same
+> way: `fora_sdk.testing` and `@fora-protocol/sdk/testing` are gone, and the twins live in each
+> test harness, `sdk/python/tests/harness/acceptance.py` (built from RFC 8785 alone, with no SDK
+> renderer) and `sdk/ts/tests/harness/acceptance.ts` (rendering through the SDK's
+> `src/acceptance-render.ts`). So the module and export path below, and the tests that kept
+> production code from importing them, describe the earlier layout; the harness boundary checks
+> now keep production code away from the harness (AGENTS.md, "Test suites").
+
 **Not a client seam either.** The pre-signing hook and raw mode shape the message a
 conforming signer then signs. Neither makes the SDK produce a signature the protocol says a
 signer refuses to make. An artifact a conforming party must refuse to produce is a different
