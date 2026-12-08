@@ -91,24 +91,6 @@ describe("AdminClient", () => {
 		}
 	}
 
-	test("refuses a domain-verification request that names no recipient", async ({ peer, agent, client }) => {
-		const admin = fixture({ peer, agent, client });
-		await expect(admin.requestDomainVerification({ domain: "publisher.test" })).rejects.toMatchObject({
-			kind: "not_sent",
-		});
-		await expect(
-			admin.confirmDomainVerification({ exchange: EXCHANGE_URL, domain: "p", token: "t" }),
-		).rejects.toMatchObject({ kind: "not_sent" });
-		expect(peer.requests).toHaveLength(0);
-	});
-
-	test("refuses a request its generated schema rejects, before signing it", async ({ peer, agent, client }) => {
-		const admin = fixture({ peer, agent, client });
-		const f = await callError(admin.setTenantFeeRate({ rate: { tenant_id: "t-1", fee_rate_bps: 10000 } }));
-		expect(f.kind).toBe("malformed");
-		expect(peer.requests).toHaveLength(0);
-	});
-
 	test("surfaces the Exchange's refusal as a typed failure", async ({ peer, client }) => {
 		const refusal = {
 			code: "failed_precondition",
@@ -132,5 +114,43 @@ describe("AdminClient", () => {
 		expect(f.detail?.domain_verification_failure?.reason).toBe(
 			"DOMAIN_VERIFICATION_FAILURE_REASON_CHALLENGE_NOT_FOUND",
 		);
+	});
+});
+
+// The client refuses these before signing and attaches no reason token to them, so each
+// test names the check that refused by its message.
+describe("AdminClient local refusals", () => {
+	test("refuses a domain-verification request that names no recipient", async ({ peer, agent, client }) => {
+		const admin = fixture({ peer, agent, client });
+		for (const call of [
+			() => admin.requestDomainVerification({ domain: "publisher.test" }),
+			() => admin.confirmDomainVerification({ domain: "p", token: "t" }),
+		]) {
+			const err = await callError(call());
+			expect(err.kind).toBe("not_sent");
+			expect(String(err.cause)).toContain("request names no recipient");
+		}
+		expect(peer.requests).toHaveLength(0);
+	});
+
+	test("refuses a domain-verification request whose exchange is not a bare domain", async ({ peer, agent, client }) => {
+		const admin = fixture({ peer, agent, client });
+		for (const call of [
+			() => admin.requestDomainVerification({ exchange: EXCHANGE_URL, domain: "publisher.test" }),
+			() => admin.confirmDomainVerification({ exchange: EXCHANGE_URL, domain: "p", token: "t" }),
+		]) {
+			const err = await callError(call());
+			expect(err.kind).toBe("not_sent");
+			expect(String(err.cause)).toContain("is not a bare domain");
+		}
+		expect(peer.requests).toHaveLength(0);
+	});
+
+	test("refuses a request its generated schema rejects, before signing it", async ({ peer, agent, client }) => {
+		const admin = fixture({ peer, agent, client });
+		const f = await callError(admin.setTenantFeeRate({ rate: { tenant_id: "t-1", fee_rate_bps: 10000 } }));
+		expect(f.kind).toBe("malformed");
+		expect(String(f.cause)).toContain("failed its generated schema");
+		expect(peer.requests).toHaveLength(0);
 	});
 });
