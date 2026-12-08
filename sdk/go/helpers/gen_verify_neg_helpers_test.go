@@ -49,8 +49,9 @@ type verifyRequestRow struct {
 	// the crypto check fails.
 	ResolverKeyID        string `json:"resolver_keyid"`
 	ResolverPubkeyB64URL string `json:"resolver_pubkey_b64url"`
-	// Now is the verifier clock the case is pinned to (inside the window except for
-	// neg_expired, which is post-expiry).
+	// Now is the verifier clock the case is pinned to: inside the window, except for
+	// neg_expired, which is past expires, and the created-ahead cases, which are before
+	// created.
 	Now int64 `json:"now"`
 }
 
@@ -87,6 +88,8 @@ const (
 	negExpires  = int64(1_700_000_300)
 	negFreshNow = int64(1_700_000_100) // inside window
 	negStaleNow = int64(1_700_000_400) // past expires
+	// negAheadNow is the clock at which negCreated leads by exactly maxFutureSkew.
+	negAheadNow = negCreated - int64(maxFutureSkew/time.Second)
 	negAgent    = "https://agent.example"
 )
 

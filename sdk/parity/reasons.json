@@ -46,6 +46,7 @@
     "offer_term_priced": "An offer's term carries pricing; an offer states its price once, in Offer.pricing.",
     "permission_denied": "The peer's Connect code, as the reason when its detail names no narrower one, for a request the caller may not make.",
     "pop_expired": "The delivery proof's expires time is not after the verifier's clock.",
+    "pop_future_created": "The delivery proof's created time leads the verifier's clock by more than 300 seconds, whatever its options say.",
     "pop_lifetime": "The delivery proof's window, expires minus created, is longer than the verifier's ceiling, 24 hours (MaxAcceptedSignatureLifetime), whatever its options say.",
     "pop_missing_created": "The edge's own token for a delivery refusal because the proof of possession carries no created parameter.",
     "pop_missing_exp": "The edge's own token for a delivery refusal because the proof of possession carries no expires parameter.",

@@ -144,7 +144,9 @@ func buildPopVectors(t *testing.T) []popVector {
 	wbaCovered := []CoveredComponent{{Name: "@method"}, {Name: "@target-uri"}, member}
 	base := popSpec{url: url, seed: agentSeed, keyID: agentTP, directory: directory, nonce: nonce, now: freshNow}
 	specs := slices.Concat(
-		popProfileSpecs(base, wbaCovered, staleNow), wba01PopSpecs(base, wbaCovered), popLifetimeSpecs(base, wbaCovered),
+		popProfileSpecs(base, wbaCovered, staleNow),
+		wba01PopSpecs(base, wbaCovered),
+		popLimitSpecs(base, wbaCovered, created),
 	)
 	out := make([]popVector, 0, len(specs))
 	for _, sp := range specs {
@@ -238,19 +240,28 @@ func popProfileSpecs(base popSpec, wbaCovered []CoveredComponent, staleNow int64
 	}
 }
 
-// popLifetimeSpecs are the proofs that pin the ceiling on a proof's window: one of
-// MaxAcceptedSignatureLifetime is accepted and one a second longer is refused, however
-// the verifier is configured. Both are signed by hand, because the shipped signer
-// refuses a window over its own limit.
-func popLifetimeSpecs(base popSpec, covered []CoveredComponent) []popSpec {
+// popLimitSpecs are the proofs that pin the limits on a proof's freshness, however the
+// verifier is configured: a window of MaxAcceptedSignatureLifetime is accepted and one a
+// second longer is refused, and a created that leads the verifier's clock by
+// maxFutureSkew is accepted and one that leads by a second more is refused. Each is the
+// same hand-signed proof with one value moved; they are signed by hand because the
+// shipped signer refuses a window over its own limit.
+func popLimitSpecs(base popSpec, covered []CoveredComponent, created int64) []popSpec {
 	day := int64(MaxAcceptedSignatureLifetime / time.Second)
-	mk := func(name string, lifetime int64, valid bool) popSpec {
+	skew := int64(maxFutureSkew / time.Second)
+	mk := func(name string, valid bool, edit func(*popSpec)) popSpec {
 		sp := base
-		sp.name, sp.lifetime, sp.valid = name, lifetime, valid
+		sp.name, sp.valid = name, valid
 		sp.covered, sp.tag = covered, WBATag
+		edit(&sp)
 		return sp
 	}
-	return []popSpec{mk("window_at_ceiling", day, true), mk("window_over_ceiling", day+1, false)}
+	return []popSpec{
+		mk("window_at_ceiling", true, func(sp *popSpec) { sp.lifetime = day }),
+		mk("window_over_ceiling", false, func(sp *popSpec) { sp.lifetime = day + 1 }),
+		mk("created_ahead_at_skew", true, func(sp *popSpec) { sp.now = created - skew }),
+		mk("created_ahead_over_skew", false, func(sp *popSpec) { sp.now = created - skew - 1 }),
+	}
 }
 
 // emitPopVector signs sp (through the shipped signer, or by hand when it names a

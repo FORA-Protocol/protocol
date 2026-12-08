@@ -11,7 +11,8 @@
 //   - every sign-request vector (the bytes the TS/Python/Go signers produce) verifies,
 //     and the verdict reports the directory the signature's member names;
 //   - every verify-request-accept vector — the forms other Web Bot Auth signers send,
-//     which the SDK never emits — verifies and reports expected_signature_agent;
+//     which the SDK never emits, and the edges of the limits no option relaxes — verifies
+//     and reports expected_signature_agent;
 //   - every verify-request-neg vector is REJECTED with the reason the Go taxonomy
 //     assigns, and answered with exactly the expected_accept_signature (none when the
 //     vector omits it).
@@ -89,6 +90,7 @@ function corpusCoverage(): void {
 			"neg_bad_sig",
 			"neg_replay",
 			"neg_expired",
+			"neg_created_ahead_over_skew",
 			"neg_wrong_key",
 			"neg_tampered_authorization",
 			"neg_entitlement_uncovered",
@@ -141,7 +143,7 @@ function positiveVectors(): void {
 			},
 		);
 	}
-	// POSITIVE: the forms WG-00 permits that the SDK never emits.
+	// POSITIVE: the forms WG-00 permits that the SDK never emits, and the limits' edges.
 	for (const v of acceptDoc.vectors) {
 		test(`${v.name}: verifies and reports ${v.expected_signature_agent}`, async ({ clock }) => {
 			const resolver = directoryResolver([

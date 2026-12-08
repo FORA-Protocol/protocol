@@ -25,7 +25,8 @@ reports. A refusal for a missing component, a wrong tag, a Signature-Agent form 
 profile refuses or an unsigned request carries the Accept-Signature value the oracle
 records (``expected_accept_signature``); every other refusal carries none. The accept
 corpus (verify-request-accept-vectors.json) pins the forms other Web Bot Auth signers
-send that a FORA verifier accepts although the SDK never emits them.
+send that a FORA verifier accepts although the SDK never emits them, and the edges of the
+limits no option relaxes.
 """
 
 from __future__ import annotations
@@ -85,6 +86,7 @@ def test_neg_vector_set_covers_every_single_sig_reject_case() -> None:
         "neg_bad_sig",
         "neg_replay",
         "neg_expired",
+        "neg_created_ahead_over_skew",
         "neg_wrong_key",
         "neg_tampered_authorization",
         "neg_entitlement_uncovered",

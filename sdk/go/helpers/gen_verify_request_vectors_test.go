@@ -42,7 +42,9 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 	seed := fixedSeed(0x77)
 	f := negFixture{t: t, seed: seed, base: signNegBase(t, seed)}
 	// The order here is the corpus order.
-	out := slices.Concat(f.mutated(), f.emptyAuthorization(), f.refusedForms(), f.unsignedAndAlg(), f.lifetime())
+	out := slices.Concat(
+		f.mutated(), f.emptyAuthorization(), f.refusedForms(), f.unsignedAndAlg(), f.lifetime(), f.createdAhead(),
+	)
 	// Derive the expectations from the REAL Go verify path — never hand-author them.
 	for i := range out {
 		assertExtraHeaderSpelling(t, out[i].Name, out[i].ExtraHeaders)
@@ -64,6 +66,14 @@ func (f negFixture) lifetime() []verifyRequestNegVector {
 		p.Expires = p.Created + int64(MaxAcceptedSignatureLifetime/time.Second) + 1
 	}), "neg_lifetime_over_ceiling", negFreshNow)
 	return []verifyRequestNegVector{over}
+}
+
+// createdAhead is the base request judged at a clock where its created leads by a second
+// more than maxFutureSkew. It is refused whatever the verifier's own options say; the
+// accept corpus holds the edge itself (accept_created_ahead_at_skew).
+func (f negFixture) createdAhead() []verifyRequestNegVector {
+	f.t.Helper()
+	return []verifyRequestNegVector{f.vector("neg_created_ahead_over_skew", negAheadNow-1)}
 }
 
 // mutated are valid signatures changed after signing, or judged under another input.
@@ -190,15 +200,18 @@ func (f negFixture) unsignedAndAlg() []verifyRequestNegVector {
 // although the shipped signer never makes them, because WG-01 permits them and
 // other Web Bot Auth signers send them: the legacy String Signature-Agent on a
 // single-signature request, a member key that differs from the label, no nonce, a
-// foreign parameter order, and no alg. Same shape as the negative corpus, with
-// outcome "accepted".
+// foreign parameter order, and no alg. It also holds the edges of the limits no
+// option relaxes: a window of exactly MaxAcceptedSignatureLifetime, and a created
+// that leads the verifier's clock by exactly maxFutureSkew. Same shape as the
+// negative corpus, with outcome "accepted".
 func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 	t.Helper()
 	seed := fixedSeed(0x77)
 	pubB64 := seedPublicB64(seed)
-	mk := func(name string, r negRequest) verifyRequestNegVector {
-		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, negFreshNow), Outcome: vectorio.Accepted}
+	mkAt := func(name string, r negRequest, now int64) verifyRequestNegVector {
+		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, now), Outcome: vectorio.Accepted}
 	}
+	mk := func(name string, r negRequest) verifyRequestNegVector { return mkAt(name, r, negFreshNow) }
 	out := []verifyRequestNegVector{
 		mk("accept_signed_by_the_sdk", signNegBase(t, seed)),
 		mk("accept_legacy_string_signature_agent", signNegByHand(t, seed, `"`+negAgent+`"`, func(p *sigParams) {
@@ -223,6 +236,7 @@ func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 		mk("accept_lifetime_at_ceiling", signNegByHand(t, seed, negMember, func(p *sigParams) {
 			p.Expires = p.Created + int64(MaxAcceptedSignatureLifetime/time.Second)
 		})),
+		mkAt("accept_created_ahead_at_skew", signNegBase(t, seed), negAheadNow),
 	}
 	for i := range out {
 		reason, accept, dir := oracleNegOutcome(t, out[i])

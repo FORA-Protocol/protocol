@@ -25,8 +25,10 @@ alone, on a client the caller supplies as on one the SDK builds, and a base tran
 longer turn TLS verification off. `WithOfferKey` takes the Exchange it belongs to. The Go
 SDK's [changelog](https://github.com/FORA-Protocol/protocol/blob/main/sdk/go/CHANGELOG.md)
 lists each break and what to do instead; the Python and TypeScript SDKs follow, with the same
-reason tokens (`pop_lifetime`, `hop_budget`, `revocation_unevaluated`) and corpus rows, and
-`port_refused` and `unsigned_offer` leave the vocabulary. The TypeScript SDK keeps its built-in
+reason tokens (`pop_lifetime`, `hop_budget`, `revocation_unevaluated`) and corpus rows.
+`port_refused` and `unsigned_offer` leave the vocabulary, and `pop_future_created`, which the
+three SDKs already reported, joins it, with corpus rows that pin the 300-second edge of a request
+signature's and a delivery proof's created time. The TypeScript SDK keeps its built-in
 Fastly Compute support for Ed25519 verification through a bundled verifier it selects itself,
 in place of a verify function the caller passes.
 
