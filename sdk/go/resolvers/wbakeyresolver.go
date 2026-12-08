@@ -179,6 +179,22 @@ type WBAKeyResolver struct {
 	lastSync map[string]time.Time
 
 	book *revocationBook
+
+	// read fetches and decodes the key directory at a base origin: the WBA
+	// directory for this resolver, the entitlement key directory for
+	// EntitlementKeyResolver, which shares the rest of this code.
+	read directoryRead
+}
+
+// directoryRead fetches and decodes the key directory at base with client, judged
+// at now, and returns the keys it lists that may be used and its revocation_url.
+// Any failure wraps ErrDirectoryUnavailable.
+type directoryRead func(ctx context.Context, client *http.Client, base string, now time.Time) (*forav1.WBAFile, error)
+
+// readWBADirectory is the WBA resolver's directoryRead: the directory at
+// base + WBADirectoryPath, of which only the keys that signed its response are used.
+func readWBADirectory(ctx context.Context, client *http.Client, base string, now time.Time) (*forav1.WBAFile, error) {
+	return fetchWBAFile(ctx, client, wbadir.URL(base), now)
 }
 
 type wbaDirEntry struct {
@@ -188,6 +204,11 @@ type wbaDirEntry struct {
 
 // NewWBAKeyResolver constructs a WBAKeyResolver with defaults applied.
 func NewWBAKeyResolver(opts WBAKeyResolverOptions) *WBAKeyResolver {
+	return newKeyDirectoryResolver(opts, readWBADirectory)
+}
+
+// newKeyDirectoryResolver constructs the resolver over the directories read reads.
+func newKeyDirectoryResolver(opts WBAKeyResolverOptions, read directoryRead) *WBAKeyResolver {
 	// Safe by default: block SSRF to internal networks. A client supplied through
 	// opts.HTTP is used as given and is the caller's responsibility.
 	client := clientOr(opts.HTTP, opts.RootCAs)
@@ -223,6 +244,7 @@ func NewWBAKeyResolver(opts WBAKeyResolverOptions) *WBAKeyResolver {
 		dirBase:      map[string]string{},
 		lastSync:     map[string]time.Time{},
 		book:         newRevocationBook(client, now, logger, 0),
+		read:         read,
 	}
 }
 
@@ -247,6 +269,16 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 		// value, and calling those a parse error misdirects whoever reads the log.
 		return nil, fmt.Errorf("%w: cannot resolve signature-agent %q: %w", helpers.ErrUnknownKey, dir, err)
 	}
+	key, err := r.resolveIn(ctx, base, host, keyID)
+	if err != nil {
+		return nil, err
+	}
+	return wbaPublicKey(key)
+}
+
+// resolveIn finds keyID in the directory of host, read from base, and refuses it
+// when it is revoked, its revocation is unevaluated, or it is outside its window.
+func (r *WBAKeyResolver) resolveIn(ctx context.Context, base, host, keyID string) (*forav1.JsonWebKey, error) {
 	f, err := r.wbaFile(ctx, base, host)
 	if err != nil {
 		return nil, err
@@ -258,7 +290,7 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 	if err := r.usable(f, key, base, host, keyID); err != nil {
 		return nil, err
 	}
-	return wbaPublicKey(key)
+	return key, nil
 }
 
 // usable refuses a key found in f that is revoked, whose revocation could not be
@@ -356,7 +388,7 @@ func (r *WBAKeyResolver) beginSync(host string) bool {
 // single GET and shares its result.
 func (r *WBAKeyResolver) syncRefresh(ctx context.Context, base, host string) (*forav1.WBAFile, error) {
 	v, err, _ := r.sf.Do(host, func() (any, error) {
-		f, ferr := r.fetchDirectory(ctx, base)
+		f, ferr := r.read(ctx, r.http, base, r.now())
 		if ferr != nil {
 			return nil, ferr
 		}
@@ -375,11 +407,4 @@ func (r *WBAKeyResolver) syncRefresh(ctx context.Context, base, host string) (*f
 		return nil, fmt.Errorf("%w: internal fetch result type", ErrDirectoryUnavailable)
 	}
 	return f, nil
-}
-
-// fetchDirectory GETs and decodes the WBA directory at base. Any transport,
-// status, or decode failure wraps ErrDirectoryUnavailable — see the sentinel
-// contract: a directory outage must stay distinguishable from an unknown key.
-func (r *WBAKeyResolver) fetchDirectory(ctx context.Context, base string) (*forav1.WBAFile, error) {
-	return fetchWBAFile(ctx, r.http, wbadir.URL(base), r.now())
 }

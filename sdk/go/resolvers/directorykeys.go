@@ -32,7 +32,7 @@ import (
 // ErrRedirectRefused for any 3xx, ErrMediaTypeRefused for the wrong media type, and
 // helpers.ErrDirectoryResponseUnsigned for a response whose signatures cannot be
 // checked; a body that does not decode wraps it alone. It is the one read of a
-// directory WBAKeyResolver.fetchDirectory and the domain-keyed offer-key resolver
+// directory the WBA resolver (readWBADirectory) and the domain-keyed offer-key resolver
 // (CachedOfferKeyResolver) share, so the two never drift.
 //
 // now is the clock the response signatures' windows are judged against.
