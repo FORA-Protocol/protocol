@@ -2806,6 +2806,16 @@ anything is dialed. `NewGuardedClientFromEnv` and `guardedFetchFromEnv` are rena
 > SDK, and the `deprecated-option` corpus with them; a URL a reader builds is always https. The
 > Python and TypeScript SDKs follow. See "The SDKs offer no way to relax a check".
 
+> **Superseded in part — a supplied client keeps every protocol check, and reaches no plaintext
+> peer.** The https check stays above a supplied client on every leg that signs, the home
+> Exchange, the Broker, a catalog and the operator plane included, not only on the
+> offer-derived legs and the delivery fetch, and every document read requires https on each
+> hop and caps the redirects whatever client reads it. A private peer is still the caller's to
+> reach through its own client; a plaintext one is refused, so it terminates TLS in front of it.
+> The SDKs' own suites no longer reach a plaintext listener through an injected client: every
+> test that sends a request runs on the peer network over TLS (`scripts/peer-suites.sh`). See
+> "The SDKs offer no way to relax a check".
+
 ## The hop cap counts signatures; max_hops waits for multi-hop Broker discovery
 
 Under the forwarding chain both caps bounded the chain's depth: each party that passed a
