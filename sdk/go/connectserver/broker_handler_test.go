@@ -117,16 +117,9 @@ func TestServerVerify_ContextPopulated(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // TestServerVerify_BrokerHandlerRejectsUnsigned pins that NewBrokerServiceHandler
-// exists in the SDK and enforces the same fail-closed verification as the
-// Exchange handler. An unsigned request to the Broker's Resolve RPC must be
-// rejected with CodeUnauthenticated, and the origin handler must NOT run.
-//
-// COMPILE-RED reason: foraserver.NewBrokerServiceHandler is undefined on HEAD.
-// The compile error is the TDD red for Gap 4.
-//
-// After Gap 4 fix: NewBrokerServiceHandler exists; this test compiles, runs, and
-// PASSES because the broker handler shares the same verifyMiddleware stack as the
-// Exchange handler.
+// enforces the same fail-closed verification as the Exchange handler: an unsigned
+// request to the Broker's Resolve RPC is rejected with CodeUnauthenticated, and the
+// origin handler does not run.
 func TestServerVerify_BrokerHandlerRejectsUnsigned(t *testing.T) {
 	t.Parallel()
 
@@ -136,7 +129,6 @@ func TestServerVerify_BrokerHandlerRejectsUnsigned(t *testing.T) {
 
 	origin := &brokerEcho{}
 
-	// COMPILE ERROR on HEAD: foraserver.NewBrokerServiceHandler undefined.
 	path, h := foraserver.NewBrokerServiceHandler(
 		origin,
 		foraserver.WithKeyResolver(resolver),
@@ -145,9 +137,8 @@ func TestServerVerify_BrokerHandlerRejectsUnsigned(t *testing.T) {
 	srv := harness.NewPeer(t, harness.ServingAt(path, h))
 
 	// Send an UNSIGNED request through a client that has no signer (so no signing
-	// transport). The seam passes an unsigned request through (typed-fault
-	// contract); the ORIGIN rejects it with CodeUnauthenticated before acting, so
-	// its business side effects (hits) stay absent.
+	// transport). The verify seam refuses it with CodeUnauthenticated, so the origin
+	// never runs and its business side effects (hits) stay absent.
 	brokerClient := foraconnect.NewBrokerClient(srv.URL, foraconnect.WithRootCAs(srv.Trust),
 		foraconnect.WithRequester(harness.Requester()))
 	_, err := brokerClient.Resolve(context.Background(), &forav1.DiscoveryRequest{})

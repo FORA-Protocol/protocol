@@ -90,14 +90,14 @@ func signedDiscover(t *testing.T, target harness.Target, f serverFixture, body [
 	return req
 }
 
-// TestServerVerify_UnsignedRequestReachesHandler pins the injectable gate: with
-// WithVerifyGate narrowed to signature-presenting requests, an unsigned /fora.
-// request is NOT rejected at the seam — it reaches the origin, which owns the
-// typed Unauthenticated fault and rejects before acting. The origin's marker in
-// the error body proves the rejection came from the handler, not the seam's
-// reject writer; the absence of business side effects (hits) proves fail-closed
-// held.
-func TestServerVerify_UnsignedRequestReachesHandler(t *testing.T) {
+// TestServerVerify_RequestKeyResolverChoosesTheKeySource pins WithRequestKeyResolver:
+// the key source the function returns for a request replaces the server's own, and
+// changing the copies of the body and the headers it is given changes nothing the
+// verifier reads. It chooses where keys come from and admits nothing: an unsigned
+// request is refused with 401 whatever the function answers, and the origin runs only
+// for the request signed under the chosen source. A source that does not know the key,
+// and a nil one, refuse a signed request.
+func TestServerVerify_RequestKeyResolverChoosesTheKeySource(t *testing.T) {
 	f := newServerFixture(t)
 	other := newStrangerFixture(t)
 	var asked atomic.Int32

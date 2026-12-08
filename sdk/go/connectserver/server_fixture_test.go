@@ -118,8 +118,8 @@ func (f serverFixture) serve(t *testing.T, replay core.ReplayStore) *harness.Pee
 }
 
 // serveHandler serves origin behind the SDK server face on a peer, with the
-// resolver and the replay store, followed by extra server options (e.g. a narrowed
-// verify gate).
+// resolver and the replay store, followed by extra server options (e.g. a request
+// key resolver).
 func serveHandler(
 	t *testing.T, origin forav1connect.ExchangeServiceHandler,
 	resolver *helpers.StaticKeyResolver, replay core.ReplayStore,

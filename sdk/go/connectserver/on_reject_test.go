@@ -1,6 +1,6 @@
 package connectserver_test
 
-// WithOnReject observation hook: the verify gate hands a rejecting request +
+// WithOnReject observation hook: the verify seam hands a rejecting request +
 // error to the injected observer BEFORE writing the response, so a consumer can
 // audit-classify the rejection via errors.Is against the exported sentinels
 // (ErrReplayed distinct from a signature failure). Drives the real client→server
