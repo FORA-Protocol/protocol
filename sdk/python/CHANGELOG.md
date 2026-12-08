@@ -97,8 +97,10 @@ Each bullet says what to do instead; the design is
   in place of `fetch` and `revoked`. The resolver reads the directory itself and screens it
   against that exchange's own revocation list. For static keys use
   `fora_sdk.core.StaticOfferKeyResolver`.
-- `fora_sdk.resolvers.wba.Hook` and the `require_revocation`, `on_poll_armed` and `on_poll_cycle`
-  fields of `fora_sdk.resolvers.wba.WBAKeyResolverOptions` are removed. A directory with an
+- `fora_sdk.resolvers.wba.Hook` is removed, and `WBAKeyResolver` no longer takes the
+  `require_revocation`, `on_poll_armed` and `on_poll_cycle` keyword arguments it took in 1.2.1
+  (see `fora_sdk.resolvers.wba.WBAKeyResolver.__init__` above); `WBAKeyResolverOptions` has no
+  such fields. A directory with an
   anchored `revocation_url` whose list cannot be read always fails closed with
   `RevocationUnevaluatedError` (token `revocation_unevaluated`); a test observes the poller
   through `after`.
