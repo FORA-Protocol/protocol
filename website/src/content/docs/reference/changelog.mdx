@@ -122,15 +122,18 @@ rejected. The committed corpora that stamp `ver` are regenerated.
 **Go SDK: the profile 1.1 entitlement helpers (Go SDK API additions; no wire change).** The one host
 comparison rule is a type, `helpers.Host`, made only by `helpers.ParseHost` (a bare host as sent),
 `helpers.HostFromOrigin` (an https origin) and `helpers.ParseHTTPSURL` (the host of an https URL,
-which every SDK reading of a URL's party goes through): parsing validates the value as sent, then
+which every URL the profile 1.1 helpers read goes through): parsing validates the value as sent, then
 lowercases
 it and counts an absent port as 443, and two hosts name the same party when they are equal.
+`Host.Origin` renders a host back as its https origin.
 `helpers.CheckAudience` and the 1.0 delegation verifier compare hosts through it.
 `helpers.TermCovered` applies the 1.1 term rule to the scopes one entitlement grants: a term with no
 scopes is public, and a gated term is covered when one grant covers any one of its scopes under
 `helpers.ScopeCovers`. `helpers.OutermostSigner` names the caller of a request with several RFC 9421
 signatures, the one no other signature covers, and `VerifiedRequest.SignerHost` reads that caller's
-host from its key directory's origin. `helpers.MintEntitlement` signs a `fora-entitlement+jwt` and
+host from its key directory's origin, only when a `helpers.DirectoryKeyResolver` found the caller's
+key in that directory (`resolvers.WBAKeyResolver` is one, through `ResolveInDirectory`); a signature
+verified any other way names no host and is refused as `unknown_key`. `helpers.MintEntitlement` signs a `fora-entitlement+jwt` and
 `helpers.PackPresentation` a `fora-presentation+jwt` in a `Delegation`, each with any Ed25519
 `crypto.Signer`. `helpers.VerifyPresentation` runs the Exchange's checks and reports the delegation
 and each entitlement apart, with the covering entitlement, visibility and denial per term;
@@ -171,24 +174,28 @@ the publisher or a listed contributor, as a `helpers.EntitlementEndpoint`, whose
 and which only `helpers.IssuerEndpoint` makes; `helpers.OnOrigin` tells whether an `enroll_uri` or a
 `manage_uri` is on the endpoint's origin. `connect.EntitlementClient` calls an issuer's
 `EntitlementService` (`IssueEntitlements`, `GetSubscriptionStatus`) signed with the agent's key,
-over the SSRF-guarded leg an offer-derived call takes (`WithPeerTransport` substitutes it, and
-`WithHTTPClient` does not reach it), naming the endpoint's host as the issuer;
+over the SSRF-guarded leg an offer-derived call takes (`WithPeerTransport` substitutes it, and of
+`WithHTTPClient` only a `Timeout` reaches it, in place of `DefaultCallTimeout`), naming the
+endpoint's host as the issuer;
 `connect.NewEntitlementClient` refuses the zero endpoint, and the client refuses an `enroll_uri` off
 the endpoint's origin and drops such a `manage_uri`. `connectserver.NewEntitlementServiceHandler`
 serves
 it for an issuer's `connectserver.EntitlementIssuer`: it verifies the request signature, refuses a
-request addressed to another issuer, and passes the agent the outermost signature identifies.
+request addressed to another issuer, and passes the agent the outermost signature identifies, which
+takes a `helpers.DirectoryKeyResolver`; each refusal carries an `ErrorDetail`.
 `connect.Renewer` keeps an agent's entitlements current in a `connect.EntitlementStore` (in memory
 by default, `connect.NewMemoryEntitlementStore`): each renewal reads the site's
-`fora.json` again, over that same leg, which its client options configure, keeps the entitlements
-that pass `helpers.CheckReceivedEntitlement`, and renews at `renew_after` or
+`fora.json` again, over that same leg and under its bound, which its client options configure and
+`connect.NewRenewer` builds once, keeps the entitlements that pass
+`helpers.CheckReceivedEntitlement`, whose refusal keeps its cause, and renews at `renew_after` or
 at 50 to 80 percent of the lifetime with jitter. `permission_denied` deletes the issuer's
 entitlements, `unavailable` and `resource_exhausted` keep them and back off by
 `Retry-After` (seconds or an HTTP date, at most a day), `unauthenticated` is refused as
 `signing_fault`, and a purchase denied `ENTITLEMENT_INVALID` renews. An entitlement the agent cannot
 check, because
-its key directory cannot be read, fails the renewal and leaves the record held as it was. The
-renewals of one issuer run one at a time, and each reads the record once the issuer has answered.
+its key directory cannot be read, fails the renewal and leaves the record held as it was. A failed
+renewal is a `connect.CallError`, as the package's other calls report one. The renewals of one
+issuer run one at a time, and each reads the record once the issuer has answered.
 `connect.WithCallRequester` sets the requester of one purchase or discovery (`Client.Discover`,
 `BrokerClient.Resolve`), so each carries a fresh delegation.
 `connect.NewIdentifiedBrokerClient` builds a Broker client from its identity host and its endpoint,
@@ -196,7 +203,7 @@ and refuses to, with a `connect.CallError` that wraps the reason, unless the ide
 directory answers 200 with at least one key that verifies now: Ed25519 and not of low order, in its
 window, and not revoked, with its revocation list read when it names one
 (`resolvers.WBAKeyResolver.ActiveKey`). It reads the directory over the Broker calls' own leg
-(`WithHTTPClient`, or `WithRootCAs`);
+(`WithHTTPClient`, its `Timeout` included, or `WithRootCAs`);
 `BrokerClient.Identity` is the `aud` of a presentation sent through it. The Go SDK moves to go-jose
 v4.1.9, and `helpers.Thumbprint` refuses an Ed25519 key that is an encoding of a point of low order
 with the token `low_order_key`, as go-jose does, and the Go resolvers' one JWK decoder refuses such
