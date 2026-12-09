@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
@@ -172,30 +173,40 @@ func TestEntitlementServiceRefusals(t *testing.T) {
 // the directory its Signature-Agent names only when its key came from that directory, so
 // the face takes the agents' directory key resolver as its one key source. It is not
 // built without one, nor with a second key source from the options, which the static
-// resolver below would be.
+// resolver below would be; each case panics with the reason of its own check, for an
+// issuer that is there.
 func TestEntitlementServiceNeedsADirectoryKeyResolver(t *testing.T) {
 	agent := harness.TheAgent(t)
 	static := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{agent.KeyID: agent.Keys.Public})
 	agents := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{})
 	replay := foraserver.WithReplayStore(harness.NewReplayStore())
-	issuer := stack.Host(t, "publisher.fora.test")
-	for name, build := range map[string]func(){
-		"no directory key resolver": func() { foraserver.NewEntitlementServiceHandler(issuer, nil, nil, replay) },
-		"WithKeyResolver": func() {
-			foraserver.NewEntitlementServiceHandler(issuer, nil, agents, replay, foraserver.WithKeyResolver(static))
+	self, issuer := stack.Host(t, "publisher.fora.test"), &entitlementIssuer{}
+	const (
+		noResolver = "needs the agents' directory key resolver"
+		secondKeys = "resolves keys only through agents"
+	)
+	for name, c := range map[string]struct {
+		build func()
+		want  string
+	}{
+		"no directory key resolver": {
+			func() { foraserver.NewEntitlementServiceHandler(self, issuer, nil, replay) }, noResolver,
 		},
-		"WithRequestKeyResolver": func() {
-			foraserver.NewEntitlementServiceHandler(issuer, nil, agents, replay, foraserver.WithRequestKeyResolver(
+		"WithKeyResolver": {func() {
+			foraserver.NewEntitlementServiceHandler(self, issuer, agents, replay, foraserver.WithKeyResolver(static))
+		}, secondKeys},
+		"WithRequestKeyResolver": {func() {
+			foraserver.NewEntitlementServiceHandler(self, issuer, agents, replay, foraserver.WithRequestKeyResolver(
 				func(*http.Request, []byte) helpers.KeyResolver { return static }))
-		},
+		}, secondKeys},
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
-				if recover() == nil {
-					t.Fatal("the EntitlementService was built without the agents' directory key resolver as its one key source")
+				if got, _ := recover().(string); !strings.Contains(got, c.want) {
+					t.Fatalf("the EntitlementService panicked with %q, want the reason %q", got, c.want)
 				}
 			}()
-			build()
+			c.build()
 		})
 	}
 }
