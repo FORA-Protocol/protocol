@@ -3,616 +3,616 @@
     {
       "path": "website/src/content/docs/reference/proto-admin.mdx",
       "rule": "proto-prose",
-      "message": "section proto-admin#adminservice holds prose beside the proto comment its directive renders",
+      "message": "section proto-admin#adminservice holds prose beside the proto comment its directive would render",
       "source": "### AdminService",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-admin.mdx",
       "rule": "proto-prose",
-      "message": "section proto-admin#reportingpolicy holds prose beside the proto comment its directive renders",
+      "message": "section proto-admin#reportingpolicy holds prose beside the proto comment its directive would render",
       "source": "### ReportingPolicy",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-admin.mdx",
       "rule": "proto-prose",
-      "message": "section proto-admin#setreportingpolicyrequest holds prose beside the proto comment its directive renders",
+      "message": "section proto-admin#setreportingpolicyrequest holds prose beside the proto comment its directive would render",
       "source": "### SetReportingPolicyRequest",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-admin.mdx",
       "rule": "proto-prose",
-      "message": "section proto-admin#setreportingpolicyresponse holds prose beside the proto comment its directive renders",
+      "message": "section proto-admin#setreportingpolicyresponse holds prose beside the proto comment its directive would render",
       "source": "### SetReportingPolicyResponse",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-admin.mdx",
       "rule": "proto-prose",
-      "message": "section proto-admin#settenantfeeraterequest holds prose beside the proto comment its directive renders",
+      "message": "section proto-admin#settenantfeeraterequest holds prose beside the proto comment its directive would render",
       "source": "### SetTenantFeeRateRequest",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-admin.mdx",
       "rule": "proto-prose",
-      "message": "section proto-admin#settenantfeerateresponse holds prose beside the proto comment its directive renders",
+      "message": "section proto-admin#settenantfeerateresponse holds prose beside the proto comment its directive would render",
       "source": "### SetTenantFeeRateResponse",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-admin.mdx",
       "rule": "proto-prose",
-      "message": "section proto-admin#tenantfeerate holds prose beside the proto comment its directive renders",
+      "message": "section proto-admin#tenantfeerate holds prose beside the proto comment its directive would render",
       "source": "### TenantFeeRate",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#acceptablerestriction holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#acceptablerestriction holds prose beside the proto comment its directive would render",
       "source": "### AcceptableRestriction",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#accountregistration holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#accountregistration holds prose beside the proto comment its directive would render",
       "source": "### AccountRegistration",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#agentacceptance holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#agentacceptance holds prose beside the proto comment its directive would render",
       "source": "### AgentAcceptance",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#agentacceptancepayload holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#agentacceptancepayload holds prose beside the proto comment its directive would render",
       "source": "### AgentAcceptancePayload",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#agentrequestacceptance holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#agentrequestacceptance holds prose beside the proto comment its directive would render",
       "source": "### AgentRequestAcceptance",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#agentrequestacceptanceitem holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#agentrequestacceptanceitem holds prose beside the proto comment its directive would render",
       "source": "### AgentRequestAcceptanceItem",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#agentrequestacceptancepayload holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#agentrequestacceptancepayload holds prose beside the proto comment its directive would render",
       "source": "### AgentRequestAcceptancePayload",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#attributiondetail holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#attributiondetail holds prose beside the proto comment its directive would render",
       "source": "### AttributionDetail",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#authmethod holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#authmethod holds prose beside the proto comment its directive would render",
       "source": "### AuthMethod",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#authorizedexchange holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#authorizedexchange holds prose beside the proto comment its directive would render",
       "source": "### AuthorizedExchange",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#brokerservice holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#brokerservice holds prose beside the proto comment its directive would render",
       "source": "### BrokerService",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#brokertransactionresponse holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#brokertransactionresponse holds prose beside the proto comment its directive would render",
       "source": "### BrokerTransactionResponse",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#c2pastatus holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#c2pastatus holds prose beside the proto comment its directive would render",
       "source": "### C2PAStatus",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#catalogcontributor holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#catalogcontributor holds prose beside the proto comment its directive would render",
       "source": "### CatalogContributor",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#catalogrejection holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#catalogrejection holds prose beside the proto comment its directive would render",
       "source": "### CatalogRejection",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#catalogservice holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#catalogservice holds prose beside the proto comment its directive would render",
       "source": "### CatalogService",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#citationformat holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#citationformat holds prose beside the proto comment its directive would render",
       "source": "### CitationFormat",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#cost holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#cost holds prose beside the proto comment its directive would render",
       "source": "### Cost",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#discoveryrequest holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#discoveryrequest holds prose beside the proto comment its directive would render",
       "source": "### DiscoveryRequest",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#discoveryresponse holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#discoveryresponse holds prose beside the proto comment its directive would render",
       "source": "### DiscoveryResponse",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#disputefailure holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#disputefailure holds prose beside the proto comment its directive would render",
       "source": "### DisputeFailure",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#disputerequest holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#disputerequest holds prose beside the proto comment its directive would render",
       "source": "### DisputeRequest",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#disputeresponse holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#disputeresponse holds prose beside the proto comment its directive would render",
       "source": "### DisputeResponse",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#disputestatus holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#disputestatus holds prose beside the proto comment its directive would render",
       "source": "### DisputeStatus",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#domainverificationchallenge holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#domainverificationchallenge holds prose beside the proto comment its directive would render",
       "source": "### DomainVerificationChallenge",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#domainverificationconfirmation holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#domainverificationconfirmation holds prose beside the proto comment its directive would render",
       "source": "### DomainVerificationConfirmation",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#domainverificationfailure holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#domainverificationfailure holds prose beside the proto comment its directive would render",
       "source": "### DomainVerificationFailure",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#domainverificationrequest holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#domainverificationrequest holds prose beside the proto comment its directive would render",
       "source": "### DomainVerificationRequest",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#domainverificationresult holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#domainverificationresult holds prose beside the proto comment its directive would render",
       "source": "### DomainVerificationResult",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#errordetail holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#errordetail holds prose beside the proto comment its directive would render",
       "source": "### ErrorDetail",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#exchangeoutcome holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#exchangeoutcome holds prose beside the proto comment its directive would render",
       "source": "### ExchangeOutcome",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#exchangeservice holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#exchangeservice holds prose beside the proto comment its directive would render",
       "source": "### ExchangeService",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#getaccountstatusrequest holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#getaccountstatusrequest holds prose beside the proto comment its directive would render",
       "source": "### GetAccountStatusRequest",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#getaccountstatusresponse holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#getaccountstatusresponse holds prose beside the proto comment its directive would render",
       "source": "### GetAccountStatusResponse",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#license holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#license holds prose beside the proto comment its directive would render",
       "source": "### License",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#licenseterm holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#licenseterm holds prose beside the proto comment its directive would render",
       "source": "### LicenseTerm",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#obligation holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#obligation holds prose beside the proto comment its directive would render",
       "source": "### Obligation",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#obligationkind holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#obligationkind holds prose beside the proto comment its directive would render",
       "source": "### ObligationKind",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#obligationtrigger holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#obligationtrigger holds prose beside the proto comment its directive would render",
       "source": "### ObligationTrigger",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#offer holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#offer holds prose beside the proto comment its directive would render",
       "source": "### Offer",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#preview holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#preview holds prose beside the proto comment its directive would render",
       "source": "### Preview",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#pricing holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#pricing holds prose beside the proto comment its directive would render",
       "source": "### Pricing",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#pricingmetering holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#pricingmetering holds prose beside the proto comment its directive would render",
       "source": "### PricingMetering",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#pricingmodel holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#pricingmodel holds prose beside the proto comment its directive would render",
       "source": "### PricingModel",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#pushresourcesrequest holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#pushresourcesrequest holds prose beside the proto comment its directive would render",
       "source": "### PushResourcesRequest",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#pushresourcesresponse holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#pushresourcesresponse holds prose beside the proto comment its directive would render",
       "source": "### PushResourcesResponse",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#quota holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#quota holds prose beside the proto comment its directive would render",
       "source": "### Quota",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#quotawindow holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#quotawindow holds prose beside the proto comment its directive would render",
       "source": "### QuotaWindow",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#ratelimitinfo holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#ratelimitinfo holds prose beside the proto comment its directive would render",
       "source": "### RateLimitInfo",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#registerrequest holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#registerrequest holds prose beside the proto comment its directive would render",
       "source": "### RegisterRequest",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#registerresponse holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#registerresponse holds prose beside the proto comment its directive would render",
       "source": "### RegisterResponse",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#registrationfailure holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#registrationfailure holds prose beside the proto comment its directive would render",
       "source": "### RegistrationFailure",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#registrationfielderror holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#registrationfielderror holds prose beside the proto comment its directive would render",
       "source": "### RegistrationFieldError",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#removeresourcesrequest holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#removeresourcesrequest holds prose beside the proto comment its directive would render",
       "source": "### RemoveResourcesRequest",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#reportingobligation holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#reportingobligation holds prose beside the proto comment its directive would render",
       "source": "### ReportingObligation",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#requestauthfailure holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#requestauthfailure holds prose beside the proto comment its directive would render",
       "source": "### RequestAuthFailure",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#requestauthfailurereason holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#requestauthfailurereason holds prose beside the proto comment its directive would render",
       "source": "### RequestAuthFailureReason",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#requestconstraints holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#requestconstraints holds prose beside the proto comment its directive would render",
       "source": "### RequestConstraints",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#requester holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#requester holds prose beside the proto comment its directive would render",
       "source": "### Requester",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#requestertype holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#requestertype holds prose beside the proto comment its directive would render",
       "source": "### RequesterType",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#resolutiontype holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#resolutiontype holds prose beside the proto comment its directive would render",
       "source": "### ResolutionType",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#resourceattestation holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#resourceattestation holds prose beside the proto comment its directive would render",
       "source": "### ResourceAttestation",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#resourceentry holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#resourceentry holds prose beside the proto comment its directive would render",
       "source": "### ResourceEntry",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#resourceidentity holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#resourceidentity holds prose beside the proto comment its directive would render",
       "source": "### ResourceIdentity",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#resourcemutability holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#resourcemutability holds prose beside the proto comment its directive would render",
       "source": "### ResourceMutability",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#resourceref holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#resourceref holds prose beside the proto comment its directive would render",
       "source": "### ResourceRef",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#restriction holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#restriction holds prose beside the proto comment its directive would render",
       "source": "### Restriction",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#restrictionkind holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#restrictionkind holds prose beside the proto comment its directive would render",
       "source": "### RestrictionKind",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#retrievalauthfailure holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#retrievalauthfailure holds prose beside the proto comment its directive would render",
       "source": "### RetrievalAuthFailure",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#retrievalauthfailurereason holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#retrievalauthfailurereason holds prose beside the proto comment its directive would render",
       "source": "### RetrievalAuthFailureReason",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#role holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#role holds prose beside the proto comment its directive would render",
       "source": "### Role",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#termsemantics holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#termsemantics holds prose beside the proto comment its directive would render",
       "source": "### TermSemantics",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#transactiondenial holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#transactiondenial holds prose beside the proto comment its directive would render",
       "source": "### TransactionDenial",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#transactionitem holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#transactionitem holds prose beside the proto comment its directive would render",
       "source": "### TransactionItem",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#transactionresponse holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#transactionresponse holds prose beside the proto comment its directive would render",
       "source": "### TransactionResponse",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#transactionresultitem holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#transactionresultitem holds prose beside the proto comment its directive would render",
       "source": "### TransactionResultItem",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#upstreamrefusal holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#upstreamrefusal holds prose beside the proto comment its directive would render",
       "source": "### UpstreamRefusal",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#usageasset holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#usageasset holds prose beside the proto comment its directive would render",
       "source": "### UsageAsset",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#usagereportrejection holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#usagereportrejection holds prose beside the proto comment its directive would render",
       "source": "### UsageReportRejection",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#usagereportresponse holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#usagereportresponse holds prose beside the proto comment its directive would render",
       "source": "### UsageReportResponse",
       "count": 1
     },
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#wellknownmanifest holds prose beside the proto comment its directive renders",
+      "message": "section proto-fora#wellknownmanifest holds prose beside the proto comment its directive would render",
       "source": "### WellKnownManifest",
       "count": 1
     }

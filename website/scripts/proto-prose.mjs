@@ -41,9 +41,10 @@ for (const name of readdirSync(dir)
 			path: relative,
 			line: heading?.position?.start.line ?? 1,
 			code: "proto-prose",
-			message: `section ${key} holds prose beside the proto comment its directive renders`,
+			message: `section ${key} holds prose beside the proto comment its directive would render`,
 		});
 	}
 }
+// Set the exit code rather than exit, so a piped report is written in full first.
 process.stdout.write(JSON.stringify({ checked, diagnostics }));
-process.exit(diagnostics.length ? 1 : 0);
+process.exitCode = diagnostics.length ? 1 : 0;

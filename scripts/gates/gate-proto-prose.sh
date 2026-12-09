@@ -24,9 +24,13 @@ exec scripts/gates/node-tools.sh ratchet "scripts/gates/${0##*/}" astro-check \
   scripts/gates/baselines/proto-prose.json \
   "$@" --tool-file website/scripts/proto-prose.mjs \
   --tool-file website/plugins/proto-section.mjs \
+  --tool-file website/package.json#dependencies.github-slugger \
+  --tool-file website/package.json#dependencies.unist-util-visit \
   --tool-file website/package.json#dependencies.mdast-util-from-markdown \
   --tool-file website/package.json#dependencies.mdast-util-directive \
   --tool-file website/package.json#dependencies.micromark-extension-directive \
+  --tool-file website/package-lock.json#packages.node_modules/github-slugger \
+  --tool-file website/package-lock.json#packages.node_modules/unist-util-visit \
   --tool-file website/package-lock.json#packages.node_modules/mdast-util-from-markdown \
   --tool-file website/package-lock.json#packages.node_modules/mdast-util-directive \
   --tool-file website/package-lock.json#packages.node_modules/micromark-extension-directive \
