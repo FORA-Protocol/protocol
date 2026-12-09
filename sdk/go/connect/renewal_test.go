@@ -452,14 +452,12 @@ func (s *announcingStore) Put(ctx context.Context, rec foraconnect.IssuerRecord)
 	return err
 }
 
-// TestRenewerSharesOneRenewalPerSite: a renewal asked for while another through the
-// same site runs makes no call to the issuer of its own, and both callers get the one
-// answer. The issuer holds the first renewal's call while the second caller reads the
-// site's fora.json and joins it. A caller that joins a running renewal sends nothing,
-// so no peer sees it join: after the second caller's fora.json read the issuer keeps
-// the first call held for sharedRenewalJoin, and a second call that reaches it in that
-// time fails the test at once. Once released, the first renewal still reads the
-// issuer's key directory and its revocation list before it ends.
+// TestRenewerSharesOneRenewalPerSite: a renewal asked for while another through the same site
+// runs makes no issuer call of its own, and both callers get the one answer. A joiner sends
+// nothing, so no public surface can show that it is waiting: the issuer holds the first call for
+// sharedRenewalJoin after the second caller's fora.json read. The window can fail the test falsely,
+// never pass it falsely: a second caller that misses the join, because it is slow or renewals are
+// not shared, makes its own issuer call, which the gate's second arrival or the call count fails.
 func TestRenewerSharesOneRenewalPerSite(t *testing.T) {
 	issuer, held := heldIssuer(t)
 	reads := make(chan struct{}, 2)
