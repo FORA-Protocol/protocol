@@ -125,7 +125,7 @@ func TestRenewerFollowsTheIssuersStatus(t *testing.T) {
 // TestRenewerOnRefusals: unavailable and resource_exhausted keep the issuer's
 // entitlements, record the code as the last refusal, and renew after Retry-After, or a
 // minute later when it names no delay ahead; permission_denied deletes the
-// entitlements; unauthenticated is a signing fault.
+// entitlements. An unauthenticated answer is TestRenewerKeepsTheRecordOnASigningFault.
 func TestRenewerOnRefusals(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	store := storeHolding(t, issuer, &helpers.VerifiedEntitlement{JWT: "held"})
@@ -162,9 +162,28 @@ func TestRenewerOnRefusals(t *testing.T) {
 	if _, ok, _ := store.Get(t.Context(), issuer.ownSite()); ok {
 		t.Fatal("permission_denied kept the issuer's entitlements")
 	}
+}
+
+// TestRenewerKeepsTheRecordOnASigningFault: a renewal the issuer answers
+// unauthenticated is refused as signing_fault, a fault on the agent's own side, and
+// leaves the record it held as it was: its entitlements, RenewAt and LastRefusal.
+func TestRenewerKeepsTheRecordOnASigningFault(t *testing.T) {
+	issuer := newEntitlementIssuer(t, issuerNow)
+	held := foraconnect.IssuerRecord{
+		Key: issuer.ownSite(), Entitlements: []*helpers.VerifiedEntitlement{{JWT: "held"}},
+		RenewAt: issuerNow.Add(time.Hour), LastRefusal: connectrpc.CodeUnavailable.String(),
+	}
+	store := foraconnect.NewMemoryEntitlementStore()
+	if err := store.Put(t.Context(), held); err != nil {
+		t.Fatal(err)
+	}
 	stranger := foraconnect.WithSigner(stack.SignerUnder(t, harness.Key(t, "stranger"), harness.AgentKeyID))
-	_, err = renewerFor(t, issuer, store, stranger).Renew(t.Context(), issuer.URL+"/a")
+	_, err := renewerFor(t, issuer, store, stranger).Renew(t.Context(), issuer.URL+"/a")
 	_ = stack.Refused(t, err, "signing_fault")
+	if rec, ok, _ := store.Get(t.Context(), issuer.ownSite()); !ok || !slices.Equal(jwtsOf(rec), []string{"held"}) ||
+		!rec.RenewAt.Equal(held.RenewAt) || rec.LastRefusal != held.LastRefusal {
+		t.Fatalf("record %+v, want the one held, %+v, as it was", rec, held)
+	}
 }
 
 // TestRenewerReadsTheSiteAgain: each renewal reads the site's fora.json again, so an
