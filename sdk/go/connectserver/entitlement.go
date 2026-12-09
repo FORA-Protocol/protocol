@@ -47,8 +47,8 @@ type EntitlementIssuer interface {
 // A request whose issuer field does not name self is refused as invalid_argument,
 // with an ErrorDetail whose domain is the service, before the issuer is asked. A
 // request that names no caller the outermost signature identifies is refused as
-// unauthenticated, with the request_auth_failure detail every signature refusal
-// carries.
+// unauthenticated, with a request_auth_failure detail (SIGNATURE_INVALID) whose domain
+// is the service, as the invalid_argument refusal's is.
 func NewEntitlementServiceHandler(
 	self helpers.Host, issuer EntitlementIssuer, agents helpers.DirectoryKeyResolver, opts ...ServerOption,
 ) (string, http.Handler) {
@@ -131,7 +131,8 @@ func (s entitlementService) caller(ctx context.Context, header http.Header, issu
 }
 
 // unidentified is the refusal of a request whose caller the signatures do not identify:
-// unauthenticated, with the request_auth_failure detail of a signature refusal.
+// unauthenticated, with a request_auth_failure detail (SIGNATURE_INVALID) under the
+// service's domain.
 func unidentified(err error) error {
 	return AttachDetail(connectrpc.NewError(connectrpc.CodeUnauthenticated, err),
 		helpers.RequestAuthFailureDetail(forav1connect.EntitlementServiceName, err.Error(),
