@@ -12,7 +12,8 @@ read refusing redirects for a key directory and following them otherwise. A ``ma
 or ``revocation_list`` row is replayed through the public reader of that document,
 ``read_manifest`` or ``read_revocation_list``: profile 1.1 reads both with no redirect, and
 a row that answers with a redirect points it at the same document on the same origin, so
-a reader that follows it reads the document.
+a reader that follows it reads the document: the replay serves the document where the
+row's ``location`` column points.
 
 Each failure is also checked for what every vector shares: it is a
 ``DirectoryUnavailableError`` and never an ``UnknownKeyError``, and it never carries the
@@ -34,26 +35,23 @@ from harness.corpus import (
     load_json,
     outcome_of,
 )
-from harness.origin import REVOCATION_PATH, manifest, revocations
+from harness.origin import manifest, revocations
 
 from fora_sdk import refusal_reason
 from fora_sdk.resolvers import read_manifest, read_revocation_list
 from fora_sdk.resolvers._fetch import fetch_document
 from fora_sdk.resolvers.errors import DirectoryUnavailableError, UnknownKeyError
-from fora_sdk.wire import WellKnownPath
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from harness.clients import ClientFactory
-    from harness.peers import Peer
+    from harness.origin import Origin
 
 
 _DOC = load_json(GO_RESOLVERS_TESTDATA / "document-fetch-vectors.json")
 _VECTORS: list[dict[str, Any]] = _DOC["vectors"]
 _PATH = "/.well-known/http-message-signatures-directory"
-
-#: Where a manifest or revocation-list row's redirect points: the peer serves the same
-#: document there.
-_MOVED = "/moved"
 
 
 def _answer(vector: dict[str, Any]) -> Answer:
@@ -61,32 +59,39 @@ def _answer(vector: dict[str, Any]) -> Answer:
     return Answer.bytes(status=vector["status"], headers=headers)
 
 
-def _serve(vector: dict[str, Any], peer: Peer, path: str, document: dict[str, Any]) -> None:
-    """A manifest or revocation_list row's arrangement: ``document`` at ``path`` for a 200,
-    else the row's answer at ``path`` and ``document`` where its redirect points."""
+def _serve(
+    vector: dict[str, Any],
+    origin: Origin,
+    serve: Callable[[dict[str, Any] | Answer], None],
+    document: dict[str, Any],
+) -> None:
+    """A manifest or revocation_list row's arrangement, through the ``origin`` method
+    ``serve`` that serves that document: ``document`` for a 200, else the row's answer, and
+    ``document`` at the row's ``location`` when it names one."""
     if vector["status"] == 200:
-        peer.route(path, Answer.json(document))
+        serve(document)
         return
-    peer.route(path, _answer(vector))
-    peer.route(_MOVED, Answer.json(document))
+    serve(_answer(vector))
+    if vector["location"]:
+        origin.route(vector["location"], Answer.json(document))
 
 
 def _read(
-    vector: dict[str, Any], peer: Peer, own_client: ClientFactory
+    vector: dict[str, Any], origin: Origin, own_client: ClientFactory
 ) -> DirectoryUnavailableError | None:
     read = vector["read"]
     try:
         if read in {"key_directory", "document"}:
-            peer.answer(_answer(vector))
+            origin.answer(_answer(vector))
             fetch_document(
-                own_client(peer), peer.url_for(_PATH), follow_redirects=read == "document"
+                own_client(origin), origin.url_for(_PATH), follow_redirects=read == "document"
             )
         elif read == "manifest":
-            _serve(vector, peer, WellKnownPath, manifest())
-            read_manifest(peer.host, verify=peer.trust)
+            _serve(vector, origin, origin.manifest, manifest())
+            read_manifest(origin.host, verify=origin.trust)
         elif read == "revocation_list":
-            _serve(vector, peer, REVOCATION_PATH, revocations(ANCHOR, []))
-            read_revocation_list(peer.url_for(REVOCATION_PATH), verify=peer.trust)
+            _serve(vector, origin, origin.revocations, revocations(ANCHOR, []))
+            read_revocation_list(origin.revocation_url(), verify=origin.trust)
         else:
             pytest.fail(f"read {read!r} is none the corpus defines")
     except DirectoryUnavailableError as exc:
@@ -96,9 +101,9 @@ def _read(
 
 @pytest.mark.parametrize(("pointer", "vector"), cases("document-fetch", _VECTORS))
 def test_document_fetch_vector(
-    pointer: str, vector: dict[str, Any], peer: Peer, own_client: ClientFactory
+    pointer: str, vector: dict[str, Any], origin: Origin, own_client: ClientFactory
 ) -> None:
-    failure = _read(vector, peer, own_client)
+    failure = _read(vector, origin, own_client)
     got = outcome_of(failure is None, refusal_reason(failure))
     assert got == expected_outcome(pointer, vector["outcome"]), f"{pointer}: {failure!r}"
     if failure is None:

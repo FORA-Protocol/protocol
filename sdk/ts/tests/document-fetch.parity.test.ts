@@ -11,22 +11,21 @@
 // key directory and following them otherwise. A manifest or revocation_list row is replayed
 // through the public reader of that document, readManifest or readRevocationList: profile
 // 1.1 reads both with no redirect, and a row that answers with a redirect points it at the
-// same document on the same origin, so a reader that follows it reads the document. Each
-// failure is also checked for what every vector shares: it is a DirectoryUnavailable and
-// never an UnknownKey, and it never carries the Location the server chose.
+// same document on the same origin, so a reader that follows it reads the document: the
+// replay serves the document where the row's location column points. Each failure is also
+// checked for what every vector shares: it is a DirectoryUnavailable and never an
+// UnknownKey, and it never carries the Location the server chose.
 import { describe } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/document-fetch-vectors.json";
 import { DirectoryUnavailable, UnknownKey } from "../resolvers/errors.ts";
 import { fetchDocument } from "../resolvers/fetch.ts";
 import { readManifest, readRevocationList } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
-import { WellKnownPath } from "../src/wire.ts";
 import { Answer } from "./harness/answers.ts";
 import { rejection } from "./harness/client.ts";
 import type { OwnClient } from "./harness/clients.ts";
 import { ACCEPTED, cases, expectedOutcome, outcomeOf } from "./harness/corpus.ts";
-import { ANCHOR_MS, manifest, REVOCATION_PATH, revocations } from "./harness/origin.ts";
-import type { Peer } from "./harness/peers.ts";
+import { ANCHOR_MS, manifest, type Origin, REVOCATION_PATH, revocations } from "./harness/origin.ts";
 import { expect, test } from "./harness/test.ts";
 
 type DocumentFetchVector = {
@@ -41,40 +40,42 @@ const vectors = (vectorsFile as { vectors: DocumentFetchVector[] }).vectors;
 
 const READ_PATH = "/.well-known/http-message-signatures-directory";
 
-/** Where a manifest or revocation-list row's redirect points: the peer serves the same
- * document there. */
-const MOVED_PATH = "/moved";
-
 function answerOf(v: DocumentFetchVector): Answer {
 	return Answer.bytes("", v.status, v.location !== "" ? { location: v.location } : {});
 }
 
-/** A manifest or revocation_list row's arrangement: `doc` at `path` for a 200, else the
- * row's answer at `path` and `doc` where its redirect points. */
-function serve(v: DocumentFetchVector, peer: Peer, path: string, doc: Record<string, unknown>): void {
+/** A manifest or revocation_list row's arrangement, through the origin method `serveDoc`
+ * that serves that document: `doc` for a 200, else the row's answer, and `doc` at the row's
+ * location when it names one. */
+function serve(
+	v: DocumentFetchVector,
+	origin: Origin,
+	serveDoc: (doc: Record<string, unknown> | Answer) => Origin,
+	doc: Record<string, unknown>,
+): void {
 	if (v.status === 200) {
-		peer.route(path, Answer.json(doc));
+		serveDoc(doc);
 		return;
 	}
-	peer.route(path, answerOf(v));
-	peer.route(MOVED_PATH, Answer.json(doc));
+	serveDoc(answerOf(v));
+	if (v.location !== "") origin.route(v.location, Answer.json(doc));
 }
 
 /** Reads the row's answer as the row's read does. key_directory and document rows go through
  * a user's own fetch pointed at the peer; manifest and revocation_list rows through the public
  * reader, which trusts the peer's test CA. */
-function read(v: DocumentFetchVector, peer: Peer, own: OwnClient): Promise<unknown> {
+function read(v: DocumentFetchVector, origin: Origin, own: OwnClient): Promise<unknown> {
 	switch (v.read) {
 		case "key_directory":
 		case "document":
-			peer.answer(answerOf(v));
-			return rejection(fetchDocument(own.fetch, peer.urlFor(READ_PATH), { noRedirect: v.read === "key_directory" }));
+			origin.answer(answerOf(v));
+			return rejection(fetchDocument(own.fetch, origin.urlFor(READ_PATH), { noRedirect: v.read === "key_directory" }));
 		case "manifest":
-			serve(v, peer, WellKnownPath, manifest());
-			return rejection(readManifest(peer.host, { ca: peer.trust }));
+			serve(v, origin, (doc) => origin.manifest(doc), manifest());
+			return rejection(readManifest(origin.host, { ca: origin.trust }));
 		case "revocation_list":
-			serve(v, peer, REVOCATION_PATH, revocations(new Date(ANCHOR_MS).toISOString(), []));
-			return rejection(readRevocationList(peer.urlFor(REVOCATION_PATH), { ca: peer.trust }));
+			serve(v, origin, (doc) => origin.revocations(doc), revocations(new Date(ANCHOR_MS).toISOString(), []));
+			return rejection(readRevocationList(origin.urlFor(REVOCATION_PATH), { ca: origin.trust }));
 		default:
 			throw new Error(`read ${v.read} is none the corpus defines`);
 	}
@@ -86,9 +87,9 @@ describe("document-fetch corpus", () => {
 		expect([...reads].sort()).toEqual(["document", "key_directory", "manifest", "revocation_list"]);
 	});
 
-	test.for(cases("document-fetch", vectors))("$pointer", async ({ pointer, row: v }, { peer, ownClient }) => {
-		const failure = await read(v, peer, ownClient(peer));
-		expect(peer.requests.length, "the read reached the peer").toBeGreaterThan(0);
+	test.for(cases("document-fetch", vectors))("$pointer", async ({ pointer, row: v }, { origin, ownClient }) => {
+		const failure = await read(v, origin, ownClient(origin));
+		expect(origin.requests.length, "the read reached the peer").toBeGreaterThan(0);
 		expect(outcomeOf(failure === undefined, refusalReason(failure)), `${pointer}: ${String(failure)}`).toBe(
 			expectedOutcome(pointer, v.outcome),
 		);
