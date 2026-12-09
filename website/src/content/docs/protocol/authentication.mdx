@@ -610,7 +610,7 @@ Scopes decide which terms a requester sees. Three fields carry them:
 
 A gated term is visible when at least one verified entitlement covers **any one** of its scopes. The scopes are alternatives, never combined with AND, so tiers are listed on the term: a term that either of two tiers unlocks lists both tiers' scopes, such as `news:basic` and `news:premium`. The **covering entitlement** of a term is the first entitlement, in presentation order, that passes every entitlement check of [What the Exchange checks](#what-the-exchange-checks), the issuer rule for the term's site included, and whose scopes cover any one of the term's scopes. The Exchange takes the period and the end of the rights from it.
 
-**Changed in profile 1.1.** In 1.0, `Requester.scopes` had to cover **all** of a term's scopes. Every scoped term is therefore entitlement-gated in 1.1, including a scope such as `dist:US` that an agent used to state for itself; the publisher or a listed contributor issues those scopes. The 1.0 statement that "a subscription term is `Pricing{model:FREE}` with `subscription:...` scopes" is deprecated: a gated term carries its own pricing like any other term.
+**Changed in profile 1.1.** In 1.0, `Requester.scopes` had to cover **all** of a term's scopes. Under the 1.1 rule above, every scoped term is entitlement-gated, including a scope such as `dist:US` that an agent used to state for itself; the publisher or a listed contributor issues those scopes. The 1.0 statement that "a subscription term is `Pricing{model:FREE}` with `subscription:...` scopes" is deprecated: a gated term carries its own pricing like any other term.
 
 ### Who may issue, and which scopes unlock a term
 
@@ -679,7 +679,7 @@ The following table applies these rules at one Exchange. `news.example` lists `p
 
 ### Access Tiers
 
-**Public terms (no scopes):** This is the common case for public agents.
+**Public terms (no scopes)** are the common case for public agents.
 
 **Subscription tiers:** each tier is a scope on the gated terms, such as `news:basic` and `news:premium`. To create, rename or retire a tier, the publisher or its contributor changes the scopes on the terms and pushes the catalog again, and the issuer changes what it grants. The Exchange receives nothing else about subscriptions.
 
@@ -1233,7 +1233,7 @@ Entitlement keys and request-signing keys use separate directories, because one 
 
 ### Caching Contract
 
-A `/.well-known/fora.json` MAY be cached by consumers and CDNs for routine periods (minutes to hours), except a publisher's `fora.json`, which [Who may issue](#who-may-issue-and-which-scopes-unlock-a-term) bounds. How long a verifier keeps a key directory is below. The `revocation_url` body, by contrast, SHOULD be served with a short or zero freshness lifetime (e.g. `Cache-Control: max-age=60`, or `no-store`) so the 300s revocation poll is not defeated by an intermediary cache. An issuer serves the revocation list of its entitlement key directory with `max-age` of 60 seconds or less, or `no-store`, and purges it on each revocation.
+A `/.well-known/fora.json` MAY be cached by consumers and CDNs for routine periods (minutes to hours), except a publisher's `fora.json`, which [Who may issue](#who-may-issue-and-which-scopes-unlock-a-term) bounds. How long a verifier keeps a key directory is below. The `revocation_url` body, by contrast, SHOULD be served with a short or zero freshness lifetime (e.g. `Cache-Control: max-age=60`, or `no-store`) so the 300s revocation poll is not defeated by an intermediary cache. An issuer serves the revocation list of its entitlement key directory with `max-age` of 60 seconds or less, or `no-store`, and purges it from every cache on each revocation.
 
 Enforcement is operational, not protocol-guaranteed: a consumer that grants access against a stale revocation set bears that as its own business risk — it is not a protocol deficiency.
 

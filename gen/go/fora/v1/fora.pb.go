@@ -4255,8 +4255,9 @@ type LicenseTerm struct {
 	// unlocks lists both tiers' scopes. Only entitlements satisfy the rule.
 	//
 	// Changed in profile 1.1. In 1.0, Requester.scopes had to cover ALL of a
-	// term's scopes. Every scoped term is therefore entitlement-gated in 1.1, including a scope such as
-	// "dist:US" that an agent used to state for itself. Deprecated in 1.1, and
+	// term's scopes. Under the 1.1 rule above, every scoped term is
+	// entitlement-gated, including a scope such as "dist:US" that an agent used
+	// to state for itself. Deprecated in 1.1, and
 	// removed in 2.0 with the other 1.1 deprecations: the 1.0 sentence "A
 	// subscription term is Pricing{model:FREE} + scopes:["subscription:..."]".
 	// A gated term carries its own Pricing like any other term.
