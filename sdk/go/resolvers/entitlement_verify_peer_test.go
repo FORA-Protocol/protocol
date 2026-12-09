@@ -17,17 +17,18 @@ import (
 // 443, so it does not call t.Parallel.
 func TestVerifyPresentationOverTheResolvers(t *testing.T) {
 	issuer := newIssuerOrigin(t)
-	issuerPriv, issuerKey := entitlementKey(t, "issuer-k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(48*time.Hour))
-	issuer.setKeys(issuerKey)
-	issuer.setRevocation(marshalRevocation(wbaAnchor))
+	signing := harness.Key(t, "issuer-k1")
+	listed := stack.EntitlementKey(t, signing, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(48*time.Hour))
+	issuer.ListEntitlementKeys(listed)
+	issuer.Revocations(stack.RevocationList(wbaAnchor))
 	agent := newWBAOrigin(t, harness.Named("agent"))
 	agentPriv, agentKey := newSigningKey("agent-k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(48*time.Hour))
 	agent.setWBA(marshalWBA(agentKey))
 
 	iss, agentHost := stack.Host(t, issuer.Host), stack.Host(t, agent.Host)
 	exchange := stack.Host(t, "exchange.fora.test")
-	signing := helpers.EntitlementSigningKey{Signer: issuerPriv, NotAfter: wbaAnchor.Add(48 * time.Hour)}
-	ent, err := helpers.MintEntitlement(signing,
+	key := helpers.EntitlementSigningKey{Signer: signing.Private, NotAfter: wbaAnchor.Add(48 * time.Hour)}
+	ent, err := helpers.MintEntitlement(key,
 		helpers.Entitlement{
 			Issuer: iss, Subject: agentHost, Scopes: []string{"news:premium"},
 			IssuedAt: wbaAnchor.Add(-time.Minute), ExpiresAt: wbaAnchor.Add(time.Hour),
@@ -64,7 +65,7 @@ func TestVerifyPresentationOverTheResolvers(t *testing.T) {
 	if res := verify(); !res.Visible("premium") || res.Covering("premium").JWT != ent {
 		t.Fatalf("Reason %q, entitlements %+v; want the entitlement to cover the term", res.Reason, res.Entitlements)
 	}
-	issuer.setRevocation(marshalRevocation(wbaAnchor.Add(time.Minute), issuerKey.GetKid()))
+	issuer.Revocations(stack.RevocationList(wbaAnchor.Add(time.Minute), listed.GetKid()))
 	res := verify()
 	if res.Visible("premium") || len(res.Entitlements) != 1 || res.Entitlements[0].Reason != helpers.ReasonRevokedKey {
 		t.Fatalf("after revocation: %+v, want the entitlement skipped as revoked", res.Entitlements)

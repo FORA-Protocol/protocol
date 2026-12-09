@@ -1,7 +1,7 @@
 package connect_test
 
-// The issuer the EntitlementService tests call: one peer on port 443 that is the site's
-// publisher and its issuer. It serves the site's fora.json, naming the peer's own
+// The issuer the EntitlementService tests call: one stack.Origin on port 443 that is the
+// site's publisher and its issuer. It serves the site's fora.json, naming the peer's own
 // EntitlementService as entitlement_endpoint, the SDK's EntitlementService face over a
 // scripted EntitlementIssuer, the issuer's entitlement key directory and its revocation
 // list. It sits in a file that declares no test (ADR-003 rule 5).
@@ -15,7 +15,6 @@ import (
 	"time"
 
 	connectrpc "connectrpc.com/connect"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
@@ -23,13 +22,12 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
-	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // entitlementIssuer is the publisher and issuer of the tests. Script sets what its
 // EntitlementIssuer answers, and Agents lists the agents it was asked for.
 type entitlementIssuer struct {
-	*harness.Peer
+	*stack.Origin
 	host     helpers.Host
 	key      harness.KeyPair
 	now      time.Time
@@ -37,7 +35,7 @@ type entitlementIssuer struct {
 	issue    func(agent helpers.Host) (*forav1.IssueEntitlementsResponse, error)
 	status   func(agent helpers.Host) (*forav1.GetSubscriptionStatusResponse, error)
 	agents   []helpers.Host
-	manifest map[string]any
+	endpoint string
 }
 
 // newEntitlementIssuer starts the issuer, publisher.fora.test on port 443, at now. It serves
@@ -47,8 +45,8 @@ type entitlementIssuer struct {
 func newEntitlementIssuer(t *testing.T, now time.Time, self ...string) *entitlementIssuer {
 	t.Helper()
 	p := &entitlementIssuer{
-		Peer: harness.NewPeer(t, harness.Named("publisher"), harness.OnPort443()),
-		key:  harness.Key(t, "publisher-entitlements"), now: now,
+		Origin: stack.NewOrigin(t, harness.Named("publisher"), harness.OnPort443()),
+		key:    harness.Key(t, "publisher-entitlements"), now: now,
 	}
 	p.host = stack.Host(t, p.Host)
 	named := p.host
@@ -60,30 +58,22 @@ func newEntitlementIssuer(t *testing.T, now time.Time, self ...string) *entitlem
 	path, handler := foraserver.NewEntitlementServiceHandler(named, p,
 		foraserver.WithKeyResolver(resolver), foraserver.WithReplayStore(harness.NewReplayStore()))
 	p.Serve(harness.Mount(path, handler))
-	p.manifest = stack.ManifestDoc("", map[string]any{"entitlement_endpoint": p.URL + "/"})
-	p.RouteFunc(helpers.WellKnownPath, func(harness.Request) harness.Answer { return harness.JSON(p.manifestDoc()) })
-	kid := stack.Thumbprint(t, p.key)
-	jwk := harness.JWK(p.key.Public, now.Add(-time.Hour), now.Add(48*time.Hour))
-	jwk.Kid = &kid
-	p.Route(resolvers.EntitlementKeyDirectoryPath, harness.Bytes(harness.ProtoJSON(&forav1.EntitlementKeyDirectory{
-		Keys: []*forav1.JsonWebKey{jwk}, RevocationUrl: p.URL + "/revocations",
-	})).WithHeader("Content-Type", resolvers.EntitlementKeyDirectoryMediaType))
-	p.Route("/revocations", harness.Bytes(harness.ProtoJSON(&forav1.KeyRevocationList{AsOf: timestamppb.New(now)})).
-		WithHeader("Content-Type", "application/json"))
+	p.endpoint = p.URL + "/"
+	p.Manifest(func() any {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return stack.ManifestDoc("", map[string]any{"entitlement_endpoint": p.endpoint})
+	})
+	p.ListEntitlementKeys(stack.EntitlementKey(t, p.key, now.Add(-time.Hour), now.Add(48*time.Hour)))
+	p.Revocations(stack.RevocationList(now))
 	return p
-}
-
-func (p *entitlementIssuer) manifestDoc() map[string]any {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.manifest
 }
 
 // setEndpoint names endpoint as the site's entitlement_endpoint.
 func (p *entitlementIssuer) setEndpoint(endpoint string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.manifest = stack.ManifestDoc("", map[string]any{"entitlement_endpoint": endpoint})
+	p.endpoint = endpoint
 }
 
 // answer scripts IssueEntitlements.

@@ -14,15 +14,15 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/protobuf/types/known/timestamppb"
-
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// wbaRevocationPath is the conventional path the test origin serves revocations.
-const wbaRevocationPath = "/.well-known/fora-key-revocations.json"
+// wbaRevocationPath is the conventional path the test origin serves revocations, the
+// path a stack.Origin serves its list at.
+const wbaRevocationPath = stack.RevocationPath
 
 // marshalWBA serializes a WBAFile (carrying keys) as canonical protojson.
 func marshalWBA(keys ...*forav1.JsonWebKey) []byte {
@@ -37,7 +37,7 @@ func marshalWBAWithRevocation(jwk *forav1.JsonWebKey, revURL string) []byte {
 
 // marshalRevocation serializes a KeyRevocationList as canonical protojson.
 func marshalRevocation(asOf time.Time, revoked ...string) []byte {
-	return harness.ProtoJSON(&forav1.KeyRevocationList{AsOf: timestamppb.New(asOf.UTC()), Revoked: revoked})
+	return harness.ProtoJSON(stack.RevocationList(asOf, revoked...))
 }
 
 // fetchGate counts the fetches a test origin serves, so a test can assert how many

@@ -32,11 +32,10 @@ func TestEntitlementKeyResolver_resolves(t *testing.T) {
 		!k.NotBefore.Equal(wbaAnchor.Add(-time.Hour)) {
 		t.Fatalf("key %+v, want the listed key with its window", k)
 	}
-	if !strings.Contains(strings.Join(o.Paths(), " "), wbaRevocationPath) {
+	if o.RevocationHits() == 0 {
 		t.Fatal("the revocation list was never read")
 	}
-	other, _ := entitlementKey(t, "issuer-unlisted", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	_, err = r.Key(t.Context(), stack.Host(t, o.Host), mustThumbprint(t, other.Public().(ed25519.PublicKey)))
+	_, err = r.Key(t.Context(), stack.Host(t, o.Host), stack.Thumbprint(t, harness.Key(t, "issuer-unlisted")))
 	if !errors.Is(err, helpers.ErrUnknownKey) {
 		t.Fatalf("an unlisted kid: err = %v, want ErrUnknownKey", err)
 	}
@@ -49,24 +48,27 @@ func TestEntitlementKeyResolver_resolves(t *testing.T) {
 func TestEntitlementKeyResolver_discoveryFailures(t *testing.T) {
 	for _, c := range []struct {
 		name string
-		edit func(o *issuerOrigin, jwk *forav1.JsonWebKey)
+		edit func(o *stack.Origin, jwk *forav1.JsonWebKey)
 		want error
 	}{
-		{"served as application/json", func(o *issuerOrigin, _ *forav1.JsonWebKey) {
-			o.setMediaType("application/json")
+		{"served as application/json", func(o *stack.Origin, jwk *forav1.JsonWebKey) {
+			doc := stack.EntitlementKeyDirectory(o.RevocationURL(), jwk)
+			o.EntitlementKeys(harness.Bytes(harness.ProtoJSON(doc)).WithHeader("Content-Type", "application/json"))
 		}, resolvers.ErrMediaTypeRefused},
-		{"no revocation_url", func(o *issuerOrigin, jwk *forav1.JsonWebKey) {
-			o.setKeysDoc(marshalEntitlementDirectory("", jwk))
+		{"no revocation_url", func(o *stack.Origin, jwk *forav1.JsonWebKey) {
+			o.EntitlementKeys(stack.EntitlementKeyDirectory("", jwk))
 		}, resolvers.ErrDirectoryUnavailable},
-		{"a revocation_url on another host", func(o *issuerOrigin, jwk *forav1.JsonWebKey) {
-			o.setKeysDoc(marshalEntitlementDirectory("https://exchange.fora.test"+wbaRevocationPath, jwk))
+		{"a revocation_url on another host", func(o *stack.Origin, jwk *forav1.JsonWebKey) {
+			o.EntitlementKeys(stack.EntitlementKeyDirectory("https://exchange.fora.test"+stack.RevocationPath, jwk))
 		}, resolvers.ErrRevocationUnevaluated},
-		{"a list that cannot be read", func(o *issuerOrigin, _ *forav1.JsonWebKey) {
-			o.revDoc.Store(nil)
+		{"a list that cannot be read", func(o *stack.Origin, _ *forav1.JsonWebKey) {
+			o.Revocations(harness.Bytes(nil).WithStatus(http.StatusNotFound))
 		}, resolvers.ErrRevocationUnevaluated},
-		{"status 404", func(o *issuerOrigin, _ *forav1.JsonWebKey) { o.keysDoc.Store(nil) }, resolvers.ErrDocumentNotFound},
-		{"a redirect", func(o *issuerOrigin, _ *forav1.JsonWebKey) {
-			o.Handle(resolvers.EntitlementKeyDirectoryPath, http.RedirectHandler(o.URL+"/elsewhere", http.StatusFound))
+		{"status 404", func(o *stack.Origin, _ *forav1.JsonWebKey) {
+			o.EntitlementKeys(harness.Bytes(nil).WithStatus(http.StatusNotFound))
+		}, resolvers.ErrDocumentNotFound},
+		{"a redirect", func(o *stack.Origin, _ *forav1.JsonWebKey) {
+			o.EntitlementKeys(harness.Redirect(o.URL + "/elsewhere"))
 		}, resolvers.ErrRedirectRefused},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -111,12 +113,12 @@ func TestEntitlementKeyResolver_invalidKeys(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			o := newIssuerOrigin(t)
-			_, bad := entitlementKey(t, "issuer-bad", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-			_, good := entitlementKey(t, "issuer-good", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
+			_, bad := issuerKey(t, "issuer-bad")
+			_, good := issuerKey(t, "issuer-good")
 			badKid := bad.GetKid()
-			o.setKeysDoc([]byte(`{"keys":[` + string(c.edit(bad)) + `,` + string(harness.ProtoJSON(good)) +
-				`],"revocation_url":"` + o.revocationURL() + `"}`))
-			o.setRevocation(marshalRevocation(wbaAnchor))
+			o.EntitlementKeys([]byte(`{"keys":[` + string(c.edit(bad)) + `,` + string(harness.ProtoJSON(good)) +
+				`],"revocation_url":"` + o.RevocationURL() + `"}`))
+			o.Revocations(stack.RevocationList(wbaAnchor))
 			logs := &harness.Logs{}
 			r := entitlementResolver(o, func() time.Time { return wbaAnchor }, logs)
 			if _, err := r.Key(t.Context(), stack.Host(t, o.Host), good.GetKid()); err != nil {
@@ -136,9 +138,9 @@ func TestEntitlementKeyResolver_invalidKeys(t *testing.T) {
 // the sentinel a helpers.KeySource reports.
 func TestEntitlementKeyResolver_revokedKey(t *testing.T) {
 	o := newIssuerOrigin(t)
-	_, jwk := entitlementKey(t, "issuer-k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	o.setKeys(jwk)
-	o.setRevocation(marshalRevocation(wbaAnchor, jwk.GetKid()))
+	_, jwk := issuerKey(t, "issuer-k1")
+	o.ListEntitlementKeys(jwk)
+	o.Revocations(stack.RevocationList(wbaAnchor, jwk.GetKid()))
 	_, err := entitlementResolver(o, func() time.Time { return wbaAnchor }, nil).
 		Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid())
 	if !errors.Is(err, helpers.ErrKeyRevoked) {
@@ -152,10 +154,12 @@ func TestEntitlementKeyResolver_revokedKey(t *testing.T) {
 // stops counting.
 func TestEntitlementKeyResolver_cache(t *testing.T) {
 	o := newIssuerOrigin(t)
-	_, k1 := entitlementKey(t, "issuer-k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(48*time.Hour))
-	_, k2 := entitlementKey(t, "issuer-k2", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(48*time.Hour))
-	o.setKeys(k1)
-	o.setRevocation(marshalRevocation(wbaAnchor))
+	window := func(name string) *forav1.JsonWebKey {
+		return stack.EntitlementKey(t, harness.Key(t, name), wbaAnchor.Add(-time.Hour), wbaAnchor.Add(48*time.Hour))
+	}
+	k1, k2 := window("issuer-k1"), window("issuer-k2")
+	o.ListEntitlementKeys(k1)
+	o.Revocations(stack.RevocationList(wbaAnchor))
 	clk := harness.NewClock(t, wbaAnchor)
 	r := entitlementResolver(o, clk.Now, nil)
 	iss := stack.Host(t, o.Host)
@@ -164,7 +168,7 @@ func TestEntitlementKeyResolver_cache(t *testing.T) {
 		advance time.Duration
 		kid     string
 		ok      bool
-		fetches int32
+		fetches int64
 	}{
 		{"the first read", 0, k1.GetKid(), true, 1},
 		{"a known kid inside the hour", 30 * time.Minute, k1.GetKid(), true, 1},
@@ -174,11 +178,11 @@ func TestEntitlementKeyResolver_cache(t *testing.T) {
 	for _, s := range steps {
 		clk.Advance(s.advance)
 		_, err := r.Key(t.Context(), iss, s.kid)
-		if (err == nil) != s.ok || o.keyFetches.Load() != s.fetches {
-			t.Fatalf("%s: err %v, %d fetches; want ok %v, %d fetches", s.name, err, o.keyFetches.Load(), s.ok, s.fetches)
+		if (err == nil) != s.ok || o.EntitlementKeyHits() != s.fetches {
+			t.Fatalf("%s: err %v, %d fetches; want ok %v, %d fetches", s.name, err, o.EntitlementKeyHits(), s.ok, s.fetches)
 		}
 	}
-	o.setKeys(k2)
+	o.ListEntitlementKeys(k2)
 	clk.Advance(time.Hour)
 	if _, err := r.Key(t.Context(), iss, k1.GetKid()); !errors.Is(err, helpers.ErrUnknownKey) {
 		t.Fatalf("a removed key after the copy expired: err = %v, want ErrUnknownKey", err)
@@ -212,14 +216,14 @@ func TestEntitlementKeyResolver_prefetch(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), down.String()) {
 		t.Fatalf("Prefetch err = %v, want the unreadable host reported", err)
 	}
-	if publisher.keyFetches.Load() != 1 || contributor.keyFetches.Load() != 1 {
-		t.Fatalf("prefetch fetches: %d, %d; want one each", publisher.keyFetches.Load(), contributor.keyFetches.Load())
+	if publisher.EntitlementKeyHits() != 1 || contributor.EntitlementKeyHits() != 1 {
+		t.Fatalf("prefetch fetches: %d, %d; want one each", publisher.EntitlementKeyHits(), contributor.EntitlementKeyHits())
 	}
 	if _, err := r.Key(t.Context(), stack.Host(t, contributor.Host), ck.GetKid()); err != nil {
 		t.Fatalf("Key after prefetch: %v", err)
 	}
-	if contributor.keyFetches.Load() != 1 {
-		t.Fatalf("Key after prefetch fetched again: %d fetches", contributor.keyFetches.Load())
+	if contributor.EntitlementKeyHits() != 1 {
+		t.Fatalf("Key after prefetch fetched again: %d fetches", contributor.EntitlementKeyHits())
 	}
 }
 
