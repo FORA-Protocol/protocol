@@ -1,10 +1,11 @@
 // Mint an Ed25519 identity a FORA verifier can resolve.
 //
 // Four steps a caller otherwise assembles by hand: a key and its keyid, the Web Bot Auth
-// key directory that publishes it, the response signatures that directory is served
+// key directory that publishes it, the response signatures that directory may be served
 // with, and a signer that signs as it. The directory has the shape of the generated
-// WBAFile schema, the one the SDK's own WBA resolver parses, and a resolver hands out
-// only the keys whose signature the response carries, so a directory is served as
+// WBAFile schema, the one the SDK's own WBA resolver parses. A FORA resolver uses every
+// key it lists, signed or not; for a WBA verifier that wants a signed response, it is
+// served as
 //
 //	const body = new TextEncoder().encode(JSON.stringify(await directoryDocument([pub])));
 //	const sig = await signDirectoryResponse("agent.example", body, [{ privKey, keyid }], { created, expires });

@@ -233,11 +233,10 @@ export class DigestMismatch extends ResolverError {
 	}
 }
 
-/** A key directory whose response is not signed by every key it lists: no response
- * signature at all, a Content-Digest that does not match the body, or a listed key with
- * no valid signature of its own. Thrown by readWBADirectory, which checks what a party
- * publishes; the WBA key resolver instead hands out only the keys that did sign. A
- * VERDICT, never retried. Peer of Go `ErrDirectoryResponseUnsigned`. */
+/** A key directory whose response is not signed by every key it lists. No reader throws
+ * it: a FORA verifier does not check a directory's response signature, so readWBADirectory
+ * no longer does. It is kept so code that catches it still compiles. Peer of Go
+ * `ErrDirectoryResponseUnsigned`. */
 export class DirectoryResponseUnsigned extends ResolverError {
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);

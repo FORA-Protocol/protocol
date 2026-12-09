@@ -15,17 +15,13 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from harness.clocks import ANCHOR, HOUR, Clock
 from harness.corpus import (
-    ACCEPTED,
     GO_RESOLVERS_TESTDATA,
     cases,
     expected_outcome,
     load_json,
-    outcome_of,
 )
 from harness.origin import revocations, wba_directory, wba_jwk
-
-from fora_sdk import WBAKeyResolverOptions, refusal_reason
-from fora_sdk.resolvers import CachedOfferKeyResolver, WBAKeyResolver
+from harness.replay import face_outcome
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -60,17 +56,5 @@ def test_a_resolver_hands_out_the_key_as_the_corpus_records(
     if row["list"] == "served":
         list_host.revocations(revocations(ANCHOR, []))
 
-    handed_out = False
-    failure: BaseException | None = None
-    try:
-        if row["face"] == "wba_key_resolver":
-            options = WBAKeyResolverOptions(http=own_client(origin), now=clock.now)
-            handed_out = WBAKeyResolver(options).resolve(key.thumbprint, origin.url) == key.public
-        else:
-            cache = CachedOfferKeyResolver(http=own_client(origin), now=clock.now)
-            handed_out = cache.resolve(origin.host) == key.public
-    except Exception as raised:  # the refusal is classified, not handled
-        failure = raised
-
-    got = ACCEPTED if handed_out else outcome_of(False, refusal_reason(failure))
-    assert got == expected_outcome(pointer, row["outcome"]), f"{pointer}: {failure!r}"
+    got = face_outcome(row["face"], origin, own_client(origin), clock.now, key)
+    assert got == expected_outcome(pointer, row["outcome"]), pointer

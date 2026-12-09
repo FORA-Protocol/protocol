@@ -203,7 +203,7 @@ class WBAResolverImpl implements WBAKeyResolver {
 	}
 
 	private fetchDirectory(base: string): Promise<WBAFile> {
-		return fetchWBAFile(this.fetchFn, base + WBA_DIRECTORY_PATH, { now: this.now() });
+		return fetchWBAFile(this.fetchFn, base + WBA_DIRECTORY_PATH);
 	}
 
 	revoked(keyId: string, directory: string): boolean {

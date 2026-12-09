@@ -1,0 +1,29 @@
+{
+  "note": "Whether a resolver hands out the key a directory lists when the directory's response carries no response signature (unsigned), or one signed by the listed key for a window that ended an hour before the resolver's clock (stale_signature). A verifier uses every listed key and does not check a response signature, so each resolves.",
+  "vectors": [
+    {
+      "name": "wba_key_resolver/unsigned",
+      "face": "wba_key_resolver",
+      "response": "unsigned",
+      "outcome": "accepted"
+    },
+    {
+      "name": "wba_key_resolver/stale_signature",
+      "face": "wba_key_resolver",
+      "response": "stale_signature",
+      "outcome": "accepted"
+    },
+    {
+      "name": "offer_key_resolver/unsigned",
+      "face": "offer_key_resolver",
+      "response": "unsigned",
+      "outcome": "accepted"
+    },
+    {
+      "name": "offer_key_resolver/stale_signature",
+      "face": "offer_key_resolver",
+      "response": "stale_signature",
+      "outcome": "accepted"
+    }
+  ]
+}

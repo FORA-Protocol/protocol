@@ -150,7 +150,7 @@ func (r *WBAKeyResolver) keyIn(ctx context.Context, host helpers.Host, kid strin
 // EntitlementKeyDirectoryMediaType and naming a revocation_url. Only its valid keys are
 // kept; each invalid one is logged at error level.
 func entitlementDirectoryRead(limit int64, logger *slog.Logger) directoryRead {
-	return func(ctx context.Context, client *http.Client, base string, _ time.Time) (*forav1.WBAFile, error) {
+	return func(ctx context.Context, client *http.Client, base string) (*forav1.WBAFile, error) {
 		f, err := fetchDocumentNoRedirectUpTo(ctx, client, base+EntitlementKeyDirectoryPath, limit)
 		if err != nil {
 			return nil, err

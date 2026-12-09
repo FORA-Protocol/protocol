@@ -149,7 +149,7 @@ A few rules hold in every language:
   checked. The manifest's `ver` is read before any other member. Every document must
   then pass the strict check, and the reader returns the parsed generated message with
   the URL, the bytes and the media type. A WBA directory is fetched with no redirect,
-  and its response must carry a valid response signature by every key it lists. The
+  and its response signature, present or not, is not read. The
   license reader checks the `License` itself first, then verifies the fetched bytes
   against `uri_digest`. A failed fetch, a non-200 answer, a body that is not JSON and a
   body over 1 MiB are all reported as an unavailable document. Two of those failures

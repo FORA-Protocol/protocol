@@ -31,13 +31,6 @@ export interface LicenseDocument {
 	url: string;
 }
 
-/** How the resolvers' lenient directory read checks a response. */
-export interface DirectoryReadOptions {
-	/** The epoch-ms clock the response signatures' windows are judged against. Defaults
-	 * to Date.now(). */
-	now?: number | undefined;
-}
-
 // --- the shared reads: one fetch-and-decode per document --------------------------------
 
 /** What the contract says about one document: its message's strict check, compiled at

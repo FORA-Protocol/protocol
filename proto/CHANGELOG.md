@@ -166,11 +166,27 @@ entitlements, `unavailable` and `resource_exhausted` keep them and back off by `
 `unauthenticated` is refused as `signing_fault`, and a purchase denied `ENTITLEMENT_INVALID` renews.
 `connect.WithCallRequester` sets the requester of one purchase, so each carries a fresh delegation.
 `connect.NewIdentifiedBrokerClient` builds a Broker client from its identity host and its endpoint,
-and refuses to unless the identity host serves a WBA directory with keys that signed it;
+and refuses to unless the identity host serves a well-formed WBA directory;
 `BrokerClient.Identity` is the `aud` of a presentation sent through it. The Go SDK moves to go-jose
 v4.1.9, and `helpers.Thumbprint` refuses an Ed25519 key that is an encoding of a point of low order
 with the token `low_order_key`, as go-jose does, so no key resolver matches such a key to a key ID.
 The Python and TypeScript SDKs follow with their entitlement helpers.
+
+**A verifier uses every key a WBA key directory lists, whether or not its response is signed
+(verifier rule; SDK API deprecations; no wire change).** A FORA verifier no longer requires a WBA
+key directory's response to be signed, and does not check a response signature that is present,
+so a stale or invalid one is not refused either. The checks on each key still apply: its validity
+window, Ed25519, and revocation. The authentication page's Key Directory section states why, and
+FORA now departs from WG-01 in two places. A directory may still sign its response, as WG-01
+Appendix B.1 recommends. The Go, Python and TypeScript key resolvers and the WBA directory readers
+(`resolvers.ReadWBADirectory`, `read_wba_directory`, `readWBADirectory`) read every listed key. The
+clock each reader judged response signatures at (Go `ReadOptions.Now`, Python
+`read_wba_directory(now=...)`, TypeScript `ReadDocumentOptions.now`) is deprecated and no longer
+read, and no reader raises the resolvers' unsigned-directory error (Python
+`fora_sdk.resolvers.DirectoryResponseUnsignedError`, TypeScript `DirectoryResponseUnsigned`). The
+response-signature helpers stay for a directory that signs its response. A new corpus,
+`directory-signature`, pins an unsigned directory and one whose response signature expired, each
+read by the WBA key resolver and by the offer-key resolver, and each accepted.
 
 **Checks have no pinned order (comments, corpora and tests, and an internal Go SDK refactor; no wire
 change).** The

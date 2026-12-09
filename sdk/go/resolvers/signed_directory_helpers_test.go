@@ -14,11 +14,12 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// A key directory is served under the Web Bot Auth profile: its own media type
-// and a response signed by every key it lists, for the authority it was fetched
-// from. The test origins here serve directories built from keys the tests mint,
-// so every minted private key is registered by its public half and
-// writeSignedDirectory signs with the ones a body lists.
+// A key directory is served under the Web Bot Auth profile: its own media type,
+// and a response signed by the keys it lists, for the authority it was fetched
+// from, as WG-01 recommends; a reader does not check that signature. The test
+// origins here serve directories built from keys the tests mint, so every minted
+// private key is registered by its public half and writeSignedDirectory signs with
+// the ones a body lists.
 
 var testDirectoryKeys sync.Map // base64url public key -> ed25519.PrivateKey
 
@@ -36,7 +37,7 @@ const (
 
 // writeSignedDirectory answers r with body as a key directory: the profile's
 // media type and a response signature by each listed key a test registered. A
-// listed key nobody registered is left unsigned, which a reader treats as absent.
+// listed key nobody registered is left unsigned.
 func writeSignedDirectory(w http.ResponseWriter, r *http.Request, body []byte) {
 	writeSignedDirectoryWindow(w, r, body, directoryResponseCreated, directoryResponseExpires)
 }

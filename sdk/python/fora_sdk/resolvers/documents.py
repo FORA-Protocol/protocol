@@ -22,10 +22,9 @@ Two faces read them, and they share everything up to the decision of how strict 
   know.
 
 A key directory is read under the Web Bot Auth profile by both faces: it is fetched
-with no redirect, must be served as
-``application/http-message-signatures-directory+json``, and its response must be
-signed by the keys it lists (:func:`fora_sdk.directory_signature.verify_directory_response`).
-A key the response carries no valid signature by is never handed out. A revocation list
+with no redirect and must be served as
+``application/http-message-signatures-directory+json``. Its response signature, present
+or not, is not read: every key it lists is used. A revocation list
 and the manifest may follow up to five redirects.
 
 Every fetch goes through the SDK's guarded client by default, the same one the
@@ -43,7 +42,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import time
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
@@ -55,7 +53,6 @@ from fora_sdk._hostref import _invalid_host
 from fora_sdk._wirevalue import as_obj
 from fora_sdk.hosts import is_bare_host
 from fora_sdk.refusal import RefusalError
-from fora_sdk.resolvers._directory_keys import signed_directory_keys
 from fora_sdk.resolvers._fetch import Fetched, fetch_document
 from fora_sdk.resolvers._http import guarded_client
 from fora_sdk.resolvers._urls import (
@@ -66,7 +63,6 @@ from fora_sdk.resolvers._urls import (
 )
 from fora_sdk.resolvers.errors import (
     DigestMismatchError,
-    DirectoryResponseUnsignedError,
     DirectoryUnavailableError,
     ManifestVersionRefusedError,
     MediaTypeRefusedError,
@@ -176,13 +172,11 @@ def fetch_manifest(http: httpx.Client, url: str) -> tuple[Fetched, str, Any]:
     return fetched, text, doc
 
 
-def fetch_wba_directory(http: httpx.Client, url: str, *, now: int | None = None) -> WBAFile:
+def fetch_wba_directory(http: httpx.Client, url: str) -> WBAFile:
     """GET ``url`` with no redirect and decode the body as a :class:`WBAFile`, leniently.
 
     The media type must be :data:`WBA_DIRECTORY_MEDIA_TYPE`, and the file returned lists
-    only the keys that signed the response (:func:`signed_directory_keys`), so no caller
-    can hand out a key the directory did not sign for. ``now`` (unix seconds, default
-    the wall clock) is the instant the response signatures' windows are judged at.
+    every key the directory lists: a response signature, present or not, is not read.
 
     The resolvers' read of a directory: :meth:`WBAKeyResolver._fetch_directory` on the
     signature-verification path and
@@ -196,19 +190,14 @@ def fetch_wba_directory(http: httpx.Client, url: str, *, now: int | None = None)
     URL itself can be refused — a malformed A-label and an over-long label included —
     and raises two subclasses that say which: :class:`DocumentNotFoundError` for a 404
     and :class:`RedirectRefusedError` for any 3xx. This adds the arms it does not cover:
-    a wrong media type, a body that is not a valid directory, and a response that cannot
-    be checked for signatures.
+    a wrong media type and a body that is not a valid directory.
     """
     fetched = fetch_document(http, url, follow_redirects=False)
     if fetched.media_type != WBA_DIRECTORY_MEDIA_TYPE:
         raise DirectoryUnavailableError(
             f"{url} was served as {fetched.media_type!r}, not {WBA_DIRECTORY_MEDIA_TYPE!r}"
         )
-    file = _parse(fetched, _WBA_FILE, WBAFile)
-    try:
-        return signed_directory_keys(fetched, file, int(time.time()) if now is None else now)
-    except ValueError as exc:
-        raise DirectoryUnavailableError(f"{url}: {exc}") from exc
+    return _parse(fetched, _WBA_FILE, WBAFile)
 
 
 def fetch_revocation_list(http: httpx.Client, url: str) -> KeyRevocationList:
@@ -348,41 +337,24 @@ def read_wba_directory(
     ``https://host/.well-known/http-message-signatures-directory``. The directory is
     fetched with no redirect: a redirect fails the fetch. The media type must be
     ``application/http-message-signatures-directory+json``, the body must pass the
-    strict ``WBAFile`` schema and the cross-field rules, and the response must carry a
-    valid response signature by EVERY key it lists, judged at ``now`` (unix seconds,
-    default the wall clock). Key validity windows and revocation are not evaluated:
+    strict ``WBAFile`` schema and the cross-field rules. A response signature, present
+    or not, is not read, so ``now`` is accepted and ignored; it is deprecated. Key
+    validity windows and revocation are not evaluated:
     that is the WBA key resolver's job, and a directory listing an expired key is still
     a well-formed directory.
 
     Raises ``ValueError`` for a value that is neither a URL nor a bare host;
     :class:`DirectoryUnavailableError` (its subclasses :class:`DocumentNotFoundError`
     for a 404 and :class:`RedirectRefusedError` for any 3xx);
-    :class:`MediaTypeRefusedError`; :class:`~fora_sdk.strict.StrictViolationError`; and
-    :class:`DirectoryResponseUnsignedError` when a listed key did not sign the
-    response. ``http`` and ``verify`` are as for :func:`read_manifest`. A full URL that is
+    :class:`MediaTypeRefusedError`; and :class:`~fora_sdk.strict.StrictViolationError`.
+    ``http`` and ``verify`` are as for :func:`read_manifest`. A full URL that is
     not https raises :class:`DirectoryUnavailableError` caused by the ``scheme_refused``
     refusal, before anything is dialled.
-
-    It checks what a party publishes, so every listed key must have signed. A verifier
-    reads a directory through :class:`~fora_sdk.resolvers.WBAKeyResolver` or
-    :class:`~fora_sdk.resolvers.CachedOfferKeyResolver` instead, which use only the keys
-    whose response signature verifies, as ``WBAFile.keys`` requires.
     """
     url = wba_directory_target(url_or_domain)
     fetched = _fetch(url, http, verify, redirects=False)
-    doc = accept(WBA_DIRECTORY, fetched)
-    listed = doc.message.keys or []
-    try:
-        signed = signed_directory_keys(
-            fetched, doc.message, int(time.time()) if now is None else now
-        )
-    except ValueError as exc:
-        raise DirectoryResponseUnsignedError(f"{url}: {exc}") from exc
-    if len(signed.keys or []) != len(listed):
-        raise DirectoryResponseUnsignedError(
-            f"{len(signed.keys or [])} of {len(listed)} listed keys signed the response at {url}"
-        )
-    return doc
+    del now  # deprecated: no response signature is judged
+    return accept(WBA_DIRECTORY, fetched)
 
 
 def read_revocation_list(

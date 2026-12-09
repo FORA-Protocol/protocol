@@ -38,7 +38,6 @@ from fora_sdk import WBAKeyResolverOptions
 from fora_sdk.b64 import b64url_nopad
 from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.resolvers import (
-    DirectoryUnavailableError,
     ResolverError,
     UnknownKeyError,
     WBAKeyResolver,
@@ -177,11 +176,11 @@ def test_a_key_outside_the_served_document_does_not_resolve(
         _resolver(origin, own_client, clock).resolve(unlisted_id, origin.url)
 
 
-def test_a_listed_key_that_did_not_sign_the_directory_does_not_resolve(
+def test_a_listed_key_that_did_not_sign_the_directory_resolves(
     origin: Origin, own_client: Callable[..., Any], clock: Clock, keys: Keys
 ) -> None:
-    # Both listed, only one signed the response: the resolver hands out only that one,
-    # and a directory nobody signed is a directory it cannot use at all.
+    # Both listed, only one signed the response: the resolver hands out both, and a
+    # directory nobody signed is used all the same.
     signer, signer_id = _minted(keys)
     unsigned, unsigned_id = fora_sdk.generate_key()
     origin.directory(
@@ -190,12 +189,10 @@ def test_a_listed_key_that_did_not_sign_the_directory_does_not_resolve(
     resolver = _resolver(origin, own_client, clock)
 
     assert resolver.resolve(signer_id, origin.url) == _raw(signer)
-    with pytest.raises(UnknownKeyError):
-        resolver.resolve(unsigned_id, origin.url)
+    assert resolver.resolve(unsigned_id, origin.url) == _raw(unsigned)
 
     origin.directory(fora_sdk.directory_document([unsigned.public_key()], now=clock.now()))
-    with pytest.raises(DirectoryUnavailableError):
-        _resolver(origin, own_client, clock).resolve(unsigned_id, origin.url)
+    assert _resolver(origin, own_client, clock).resolve(unsigned_id, origin.url) == _raw(unsigned)
 
 
 # ---------------------------------------------------------------------------

@@ -62,6 +62,11 @@
       "list": "vectors",
       "row_key": "name"
     },
+    "directory-signature": {
+      "file": "sdk/go/resolvers/testdata/directory-signature-vectors.json",
+      "list": "vectors",
+      "row_key": "name"
+    },
     "discovery-hint.parse": {
       "file": "sdk/go/helpers/testdata/discovery-hint-vectors.json",
       "list": "parse",

@@ -40,7 +40,6 @@ from fora_sdk.resolvers import (
     WBA_DIRECTORY_MEDIA_TYPE,
     WBA_DIRECTORY_PATH,
     DigestMismatchError,
-    DirectoryResponseUnsignedError,
     DirectoryUnavailableError,
     DocumentNotFoundError,
     ManifestVersionRefusedError,
@@ -220,16 +219,16 @@ def test_read_wba_directory_refuses_any_other_media_type(
         read_wba_directory(origin.host, verify=origin.trust)
 
 
-def test_read_wba_directory_refuses_a_key_that_did_not_sign_the_response(
+def test_read_wba_directory_reads_a_key_that_did_not_sign_the_response(
     origin: Origin, keys: Keys
 ) -> None:
-    # One listed key signed, the other did not: the public reader requires every listed
-    # key to have signed.
+    # One listed key signed, the other did not: the reader does not check the response
+    # signature, so it returns both.
     signed = keys("signed")
     unsigned = keys.unsigned("unsigned")
     origin.directory(wba_directory([active_jwk(signed.x), active_jwk(unsigned.x)]))
-    with pytest.raises(DirectoryResponseUnsignedError, match="1 of 2"):
-        read_wba_directory(origin.host, verify=origin.trust)
+    doc = read_wba_directory(origin.host, verify=origin.trust)
+    assert [k.x for k in doc.message.keys or []] == [signed.x, unsigned.x]
 
 
 def test_read_wba_directory_refuses_a_redirect(
@@ -270,16 +269,14 @@ def test_read_wba_directory_a_location_httpx_cannot_parse(origin: Origin) -> Non
     assert not isinstance(caught.value, RedirectRefusedError)
 
 
-def test_read_wba_directory_judges_response_signatures_at_now(origin: Origin, keys: Keys) -> None:
-    # The reader judges the response signatures at ``now`` (unix seconds), and at the
-    # wall clock by default.
+def test_read_wba_directory_reads_an_expired_response_signature(origin: Origin, keys: Keys) -> None:
+    # A response signature whose window ended long before the wall clock is not refused:
+    # the reader does not check it.
     created = 1_000_000_000
     key = keys("key")
     origin.directory(wba_directory([active_jwk(key.x)]), window=(created, created + 60))
-    doc = read_wba_directory(origin.host, now=created + 30, verify=origin.trust)
+    doc = read_wba_directory(origin.host, verify=origin.trust)
     assert [k.x for k in doc.message.keys or []] == [key.x]
-    with pytest.raises(DirectoryResponseUnsignedError):
-        read_wba_directory(origin.host, verify=origin.trust)
 
 
 def test_read_wba_directory_reports_an_unpublished_directory(origin: Origin) -> None:

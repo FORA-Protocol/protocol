@@ -5,15 +5,11 @@ package resolvers_test
 // no test (ADR-003 rule 5).
 
 import (
-	"context"
 	"testing"
-	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // revocationEvaluationVector is one directory that names a revocation channel, or none, and
@@ -37,9 +33,10 @@ type revocationEvaluationVector struct {
 	Outcome string `json:"outcome"`
 }
 
+func (v revocationEvaluationVector) rowName() string    { return v.Name }
+func (v revocationEvaluationVector) rowOutcome() string { return v.Outcome }
+
 const (
-	faceWBAKey    = "wba_key_resolver"
-	faceOfferKey  = "offer_key_resolver"
 	urlNone       = "none"
 	urlAnchored   = "anchored"
 	urlUnanchored = "unanchored"
@@ -53,25 +50,7 @@ func resolveUnderRevocation(t *testing.T, v revocationEvaluationVector) string {
 	t.Helper()
 	pub, jwk := activeWindowJWK("revocation-evaluation")
 	origin := serveRevocationVector(t, v, jwk)
-
-	ctx := context.Background()
-	now := wbaAnchor
-	var err error
-	switch v.Face {
-	case faceWBAKey:
-		_, err = wbaResolver(origin.Trust).Resolve(helpers.WithSignatureAgent(ctx, origin.url), mustThumbprint(t, pub))
-	case faceOfferKey:
-		_, err = offerKeyResolver(origin.Trust, time.Minute, &now).Resolve(ctx, origin.Host)
-	default:
-		t.Fatalf("%s: face %q is neither resolver", v.Name, v.Face)
-	}
-	if err == nil {
-		return vectorio.Accepted
-	}
-	if helpers.RefusalReason(err) == "" {
-		t.Fatalf("%s: the resolver failed with no refusal token: %v", v.Name, err)
-	}
-	return vectorio.Outcome(helpers.RefusalReason(err))
+	return faceOutcome(t, v.Name, v.Face, origin.Peer, pub)
 }
 
 // serveRevocationVector serves the directory v describes, with the revocation list it

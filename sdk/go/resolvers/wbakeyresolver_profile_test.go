@@ -22,9 +22,9 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// TestWBAKeyResolver_handsOutOnlyKeysThatSignedTheResponse: a listed key with no
-// valid response signature is never resolved.
-func TestWBAKeyResolver_handsOutOnlyKeysThatSignedTheResponse(t *testing.T) {
+// TestWBAKeyResolver_handsOutEveryListedKey: a listed key resolves whether or not it
+// signed the directory's response.
+func TestWBAKeyResolver_handsOutEveryListedKey(t *testing.T) {
 	t.Parallel()
 	signedPriv, signedJWK := newSigningKey("signed", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	// A key whose private half no test registered, so the origin cannot sign with it.
@@ -40,8 +40,8 @@ func TestWBAKeyResolver_handsOutOnlyKeysThatSignedTheResponse(t *testing.T) {
 	if _, err := r.Resolve(ctx, mustThumbprint(t, signedPriv.Public().(ed25519.PublicKey))); err != nil {
 		t.Fatalf("the signing key: %v", err)
 	}
-	if _, err := r.Resolve(ctx, mustThumbprint(t, unsignedPub)); !errors.Is(err, helpers.ErrUnknownKey) {
-		t.Fatalf("a key that did not sign the response: err = %v, want ErrUnknownKey", err)
+	if key, err := r.Resolve(ctx, mustThumbprint(t, unsignedPub)); err != nil || !key.Equal(unsignedPub) {
+		t.Fatalf("a key that did not sign the response: key %x, err %v; want the key", key, err)
 	}
 }
 

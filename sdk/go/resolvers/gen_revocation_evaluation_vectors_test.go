@@ -17,7 +17,6 @@ package resolvers_test
 // beside the corpus (vectorio.Check).
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -44,21 +43,10 @@ func revocationEvaluationCases() []revocationEvaluationVector {
 
 // TestPeerGenerateRevocationEvaluationVectors emits the revocation-evaluation golden corpus.
 func TestPeerGenerateRevocationEvaluationVectors(t *testing.T) {
-	cases := revocationEvaluationCases()
-	vectors := make([]revocationEvaluationVector, 0, len(cases))
-	for _, c := range cases {
-		want := c.Outcome
-		t.Run(c.Name, func(t *testing.T) { c.Outcome = resolveUnderRevocation(t, c) })
-		if c.Outcome != want {
-			t.Fatalf("%s: the Go oracle gave %q, intended %q", c.Name, c.Outcome, want)
-		}
-		vectors = append(vectors, c)
-	}
-	vectorio.Require(t, filepath.Join("testdata", "revocation-evaluation-vectors.json"), map[string]any{
-		"note": "Whether a resolver hands out the key a directory lists, for a directory that sets no " +
-			"revocation_url, one on its own origin (anchored) or one on another host (unanchored), and a " +
-			"list that is served or unreadable. A list that cannot be read, or one off the directory's " +
+	emitFaceRows(t, "revocation-evaluation-vectors.json",
+		"Whether a resolver hands out the key a directory lists, for a directory that sets no "+
+			"revocation_url, one on its own origin (anchored) or one on another host (unanchored), and a "+
+			"list that is served or unreadable. A list that cannot be read, or one off the directory's "+
 			"origin, leaves revocation unevaluated, and the resolver refuses with revocation_unevaluated.",
-		"vectors": vectors,
-	})
+		revocationEvaluationCases(), resolveUnderRevocation)
 }

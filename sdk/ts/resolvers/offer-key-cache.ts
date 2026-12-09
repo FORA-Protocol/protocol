@@ -16,7 +16,7 @@
 //   - the SSRF-guarded fetch seam (http.ts), which the Node entry defaults the transport to.
 //
 // It reads the directory ITSELF, with the checks a directory has: https, no redirect, the
-// directory media type, and only the keys that signed the response. A caller supplies the
+// directory media type, and every key it lists, signed or not. A caller supplies the
 // transport (`fetch`), never the read, so no directory a party did not publish reaches the
 // selector. It screens each exchange's keys against that exchange's own revocation list, and
 // fails closed (RevocationUnevaluated) when an anchored list cannot be read; the list is
@@ -118,7 +118,7 @@ class CachedOfferKeyResolverImpl implements OfferKeyResolver {
 		const read = parseDirectoryRef(exchange);
 		if (!read.ok) throw new DirectoryUnavailable(`offer directory ${exchange}`, { cause: read.refusal });
 		const { base, host } = read.ref;
-		const dir = await fetchWBAFile(this.fetchFn, base + WBA_DIRECTORY_PATH, { now: nowMs });
+		const dir = await fetchWBAFile(this.fetchFn, base + WBA_DIRECTORY_PATH);
 		await this.book.refresh(base, host, dir);
 		this.book.admit(base, host, dir);
 		// The selector screens by thumbprint alone; the host names whose list answers, so

@@ -13,7 +13,7 @@ import (
 )
 
 // TestNewIdentifiedBrokerClient: the Broker's identity host is checked before the
-// client exists: a WBA directory that answers 200 with keys that signed it gives a
+// client exists: a WBA directory that answers 200 with a well-formed body gives a
 // client that reports the identity, and one that cannot be read gives no client.
 func TestNewIdentifiedBrokerClient(t *testing.T) {
 	t.Parallel()

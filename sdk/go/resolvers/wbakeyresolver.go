@@ -155,8 +155,8 @@ type WBAKeyResolverOptions struct {
 // window plus the host's revocation snapshot. The directory is the origin the
 // signature's own covered Signature-Agent member names, threaded into ctx per
 // signature by the resolved verify entrypoints (SignatureAgentFromContext). A
-// directory is fetched with no redirect, must be served as WBADirectoryMediaType,
-// and only the keys that signed its response are ever handed out. Directories are cached per
+// directory is fetched with no redirect and must be served as WBADirectoryMediaType;
+// its response signature, present or not, is not read. Directories are cached per
 // host with a TTL; revocation snapshots are primed on directory fetch and kept
 // fresh by the Run poller. See the sentinel var block for the authority
 // contract: revoked/expired/unavailable verdicts surface raw.
@@ -187,15 +187,15 @@ type WBAKeyResolver struct {
 	read directoryRead
 }
 
-// directoryRead fetches and decodes the key directory at base with client, judged
-// at now, and returns the keys it lists that may be used and its revocation_url.
-// Any failure wraps ErrDirectoryUnavailable.
-type directoryRead func(ctx context.Context, client *http.Client, base string, now time.Time) (*forav1.WBAFile, error)
+// directoryRead fetches and decodes the key directory at base with client, and
+// returns the keys it lists that may be used and its revocation_url. Any failure
+// wraps ErrDirectoryUnavailable.
+type directoryRead func(ctx context.Context, client *http.Client, base string) (*forav1.WBAFile, error)
 
 // readWBADirectory is the WBA resolver's directoryRead: the directory at
-// base + WBADirectoryPath, of which only the keys that signed its response are used.
-func readWBADirectory(ctx context.Context, client *http.Client, base string, now time.Time) (*forav1.WBAFile, error) {
-	return fetchWBAFile(ctx, client, wbadir.URL(base), now)
+// base + WBADirectoryPath, every key it lists.
+func readWBADirectory(ctx context.Context, client *http.Client, base string) (*forav1.WBAFile, error) {
+	return fetchWBAFile(ctx, client, wbadir.URL(base))
 }
 
 type wbaDirEntry struct {
@@ -388,7 +388,7 @@ func (r *WBAKeyResolver) beginSync(host string) bool {
 // single GET and shares its result.
 func (r *WBAKeyResolver) syncRefresh(ctx context.Context, base, host string) (*forav1.WBAFile, error) {
 	v, err, _ := r.sf.Do(host, func() (any, error) {
-		f, ferr := r.read(ctx, r.http, base, r.now())
+		f, ferr := r.read(ctx, r.http, base)
 		if ferr != nil {
 			return nil, ferr
 		}

@@ -8736,21 +8736,20 @@ func (x *WellKnownManifest) GetExtCritical() []string {
 // WBAFile — Pure Web Bot Auth directory served at the WBA-canonical well-known
 // path (/.well-known/http-message-signatures-directory), over https, with
 // status 200 (for redirects, see "Redirects" under Well-Known Discovery), as
-// application/http-message-signatures-directory+json. The response is signed
-// once per listed key under tag="http-message-signatures-directory", covering
-// "@authority";req and content-digest. A JOSE JWK Set per RFC 7517 §5 plus a
-// directory-level revocation pointer. For `kid` and the keyid, see JsonWebKey.
+// application/http-message-signatures-directory+json. The response may be
+// signed once per listed key under tag="http-message-signatures-directory",
+// covering "@authority";req and content-digest. A JOSE JWK Set per RFC 7517 §5
+// plus a directory-level revocation pointer. For `kid` and the keyid, see JsonWebKey.
 // Off-the-shelf WBA verifiers read the `keys` array and ignore FORA's extra
 // members (per-key not_before/not_after, and revocation_url) per RFC 7517 §5. A
-// FORA verifier does not: it requires each key's bounds and uses only the keys
-// whose response signature verifies (see `keys`).
+// FORA verifier does not: it requires each key's bounds (see `keys`).
 type WBAFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with
 	// not_before/not_after FORA extension members, which a FORA verifier
-	// requires (see JsonWebKey). A verifier uses only the keys whose response
-	// signature verifies; WG-01 Appendix B.1 only RECOMMENDS signing the
-	// response, and FORA requires it.
+	// requires (see JsonWebKey). A verifier uses every listed key whether or not
+	// the response is signed, and does not check a response signature; the
+	// authentication page's "Key Directory" section states why.
 	Keys []*JsonWebKey `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
 	// Directory-level emergency revocation channel. One per directory; the list
 	// it points to enumerates revoked key thumbprints. Consumers poll on a 300s
@@ -8904,7 +8903,7 @@ func (x *KeyRevocationList) GetRevoked() []string {
 // {iss} is the entitlement's `iss`. Its keys are JsonWebKey entries, each with
 // the `kid` that JsonWebKey.kid requires here, and it differs from a WBA
 // directory in these ways: its media type is application/jwk-set+json, any
-// other being a discovery failure; its response is not signed; and it carries
+// other being a discovery failure; and it carries
 // a revocation_url (see that field). A key with a private key member such as `d`
 // is never valid. An issuer keeps a key listed until every entitlement it
 // signed has expired. It is fetched under "Redirects" and kept under the

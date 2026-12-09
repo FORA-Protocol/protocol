@@ -28,7 +28,6 @@ from fora_sdk.resolvers import (
     DirectoryUnavailableError,
     KeyExpiredError,
     RedirectRefusedError,
-    UnknownKeyError,
 )
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
 
@@ -42,16 +41,15 @@ if TYPE_CHECKING:
 _CREATED = int(ANCHOR.timestamp())
 
 
-def test_only_keys_that_signed_the_response_are_handed_out(
+def test_every_listed_key_is_handed_out_whether_or_not_it_signed_the_response(
     origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
 ) -> None:
     signed, unsigned = keys("profile-signed"), keys.unsigned("profile-unsigned")
     origin.directory(wba_directory([active_jwk(signed.x), active_jwk(unsigned.x)]))
     r = wba_resolver(own_client(origin), clock)
 
-    assert r.resolve(signed.thumbprint, origin.url) is not None
-    with pytest.raises(UnknownKeyError):
-        r.resolve(unsigned.thumbprint, origin.url)
+    assert r.resolve(signed.thumbprint, origin.url) == signed.public
+    assert r.resolve(unsigned.thumbprint, origin.url) == unsigned.public
 
 
 def test_a_member_origin_and_a_bare_host_are_fetched_over_https(

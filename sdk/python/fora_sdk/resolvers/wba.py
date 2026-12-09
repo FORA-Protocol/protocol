@@ -229,11 +229,8 @@ class WBAKeyResolver:
             pending.event.set()
 
     def _fetch_directory(self, base: str) -> WBAFile:
-        # No redirect, the profile's media type, and only the keys that signed the
-        # response, judged at this resolver's clock.
-        return fetch_wba_directory(
-            self._http, base + WBA_DIRECTORY_PATH, now=int(self._now().timestamp())
-        )
+        # No redirect and the profile's media type; every key the directory lists.
+        return fetch_wba_directory(self._http, base + WBA_DIRECTORY_PATH)
 
     def revoked(self, key_id: str, directory: str) -> bool:
         """Whether ``key_id`` (a thumbprint) is on the revocation list of the key

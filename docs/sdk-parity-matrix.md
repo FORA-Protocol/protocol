@@ -12,7 +12,7 @@
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 197 symbols at cross-language parity · 84 documented divergences · 280 Go-idiomatic exclusions · 55 conformance corpora, each tri-replayed.
+**At a glance:** 197 symbols at cross-language parity · 84 documented divergences · 280 Go-idiomatic exclusions · 56 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -679,6 +679,7 @@ Go renders each corpus the registry `sdk/parity/corpora.json` lists, except the 
 | `sdk/go/helpers/testdata/wire-null-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/active-ed25519-key-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/content-fetch-vectors.json` | ✅ | ✅ | ✅ |
+| `sdk/go/resolvers/testdata/directory-signature-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/document-check-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/document-fetch-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/endpoint-vet-vectors.json` | ✅ | ✅ | ✅ |

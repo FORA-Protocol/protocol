@@ -12,7 +12,6 @@ import { describe } from "vitest";
 import { checkStrict, StrictViolation } from "../client/index.ts";
 import {
 	DigestMismatch,
-	DirectoryResponseUnsigned,
 	DirectoryUnavailable,
 	DocumentNotFound,
 	MANIFEST_MEDIA_TYPE,
@@ -230,22 +229,22 @@ describe("readWBADirectory", () => {
 		await expect(readWBADirectory(origin.host, { ca: origin.trust })).rejects.toBeInstanceOf(MediaTypeRefused);
 	});
 
-	test("refuses a directory whose response no listed key signed", async ({ origin, keys }) => {
+	test("reads a directory whose response no listed key signed", async ({ origin, keys }) => {
 		await serveDirectory(origin, keys, {
 			body: JSON.stringify({ keys: [JWK] }),
 			contentType: WBA_DIRECTORY_MEDIA_TYPE,
 		});
-		await expect(readWBADirectory(origin.host, { ca: origin.trust })).rejects.toBeInstanceOf(DirectoryResponseUnsigned);
+		expect((await readWBADirectory(origin.host, { ca: origin.trust })).message.keys).toHaveLength(1);
 	});
 
-	test("refuses a directory listing a key that did not sign, even when another did", async ({ origin, keys }) => {
+	test("reads a directory listing a key that did not sign, beside one that did", async ({ origin, keys }) => {
 		const other = { ...JWK, x: "ujxzXNvkI15srfgcQSuIOjRy0QRfrqGJ9YT4vspG40M" };
 		await serveDirectory(origin, keys, {
 			body: JSON.stringify({ keys: [JWK, other] }),
 			contentType: WBA_DIRECTORY_MEDIA_TYPE,
 			signedBy: [JWK.x],
 		});
-		await expect(readWBADirectory(origin.host, { ca: origin.trust })).rejects.toBeInstanceOf(DirectoryResponseUnsigned);
+		expect((await readWBADirectory(origin.host, { ca: origin.trust })).message.keys).toHaveLength(2);
 	});
 
 	test("reads a directory listing no key, which has nothing to sign", async ({ origin }) => {

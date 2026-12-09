@@ -83,7 +83,7 @@ func NewBrokerClient(baseURL string, opts ...ClientOption) *BrokerClient {
 // the agent sends through this Broker names in aud, and it can differ from the
 // endpoint's host. Before it returns, it reads the WBA directory at identity, through
 // the SDK's guarded client with WithRootCAs as its roots, and requires it to answer 200
-// with keys that signed it (resolvers.ReadWBADirectory); otherwise it returns that
+// with a well-formed directory (resolvers.ReadWBADirectory); otherwise it returns that
 // error and no client. The other options are NewBrokerClient's.
 func NewIdentifiedBrokerClient(
 	ctx context.Context, identity helpers.Host, endpoint string, opts ...ClientOption,

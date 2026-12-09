@@ -230,26 +230,31 @@ func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
 	}
 }
 
-// TestReadWBADirectoryReportsADigestMismatchAsUnsigned: a response whose
-// Content-Digest does not match its body carries no signature any listed key can
-// be checked against, so the reader refuses it as unsigned, as the Python and
-// TypeScript readers do, and the digest mismatch stays in the chain.
-func TestReadWBADirectoryReportsADigestMismatchAsUnsigned(t *testing.T) {
+// TestReadWBADirectoryReadsAnyResponseSignature: the reader does not check a
+// directory's response signature. A response with none, one whose window ended long
+// before the wall clock, and one whose Content-Digest does not match its body are each
+// read, with the key they list. The positive control is the signed response.
+func TestReadWBADirectoryReadsAnyResponseSignature(t *testing.T) {
 	body := []byte(`{"keys":[` + readerJWK + `]}`)
 	srv := harness.NewPeer(t)
-	srv.Handle("/signed", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeSignedDirectory(w, r, body)
-	}))
-	srv.Handle("/wrong-digest", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeDirectoryWithWrongDigest(w, r, body)
-	}))
-	plain := reading(srv)
-	if _, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/signed", plain); err != nil {
-		t.Fatalf("the directory with its own digest: %v", err)
+	for path, serve := range map[string]func(http.ResponseWriter, *http.Request){
+		"/signed": func(w http.ResponseWriter, r *http.Request) { writeSignedDirectory(w, r, body) },
+		"/unsigned": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", resolvers.WBADirectoryMediaType)
+			_, _ = w.Write(body)
+		},
+		"/stale": func(w http.ResponseWriter, r *http.Request) {
+			writeSignedDirectoryWindow(w, r, body, 1_000_000_000, 1_000_000_060)
+		},
+		"/wrong-digest": func(w http.ResponseWriter, r *http.Request) { writeDirectoryWithWrongDigest(w, r, body) },
+	} {
+		srv.Handle(path, http.HandlerFunc(serve))
 	}
-	_, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/wrong-digest", plain)
-	if !errors.Is(err, helpers.ErrDirectoryResponseUnsigned) || !errors.Is(err, helpers.ErrDigestMismatch) {
-		t.Fatalf("err = %v, want ErrDirectoryResponseUnsigned with ErrDigestMismatch", err)
+	for _, path := range []string{"/signed", "/unsigned", "/stale", "/wrong-digest"} {
+		doc, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+path, reading(srv))
+		if err != nil || len(doc.Message.GetKeys()) != 1 {
+			t.Fatalf("%s: doc %v, err %v; want the one key it lists", path, doc, err)
+		}
 	}
 }
 

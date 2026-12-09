@@ -8,7 +8,8 @@ export interface ReadDocumentOptions {
 	 * createGuardedFetch(), built for the call. One the caller supplies is used as given:
 	 * the read keeps its own rules over it (fetchDocument), https on every hop among them. */
 	fetch: FetchLike;
-	/** The clock, in epoch milliseconds, readWBADirectory judges the directory's response
-	 * signatures at. Defaults to Date.now. Only readWBADirectory reads it. */
+	/** The clock, in epoch milliseconds, readWBADirectory once judged a directory's response
+	 * signatures at.
+	 * @deprecated No reader reads it: a key directory's response signature is not checked. */
 	now?: () => number;
 }

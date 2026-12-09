@@ -8,10 +8,9 @@
 // row says so, the list, and compares the token its refusal carries.
 
 import corpus from "../../go/resolvers/testdata/revocation-evaluation-vectors.json";
-import { createCachedOfferKeyResolver, createWBAKeyResolver } from "../resolvers/index.ts";
-import { rejection } from "./harness/client.ts";
-import { ACCEPTED, cases, expectedOutcome, refusalOutcome } from "./harness/corpus.ts";
+import { cases, expectedOutcome } from "./harness/corpus.ts";
 import { ANCHOR_MS, iso, REVOCATION_PATH, revocations, wbaDirectory } from "./harness/origin.ts";
+import { faceOutcome } from "./harness/resolver-faces.ts";
 import { expect, test } from "./harness/test.ts";
 
 interface RevocationEvaluationRow {
@@ -37,16 +36,6 @@ test.for(
 	origin.directory(wbaDirectory([key], revocationUrl));
 	if (row.list === "served") listHost.revocations(revocations(iso(ANCHOR_MS), []));
 
-	const now = clock(ANCHOR_MS).now;
-	const { fetch } = ownClient(origin);
-	const handedOut =
-		row.face === "wba_key_resolver"
-			? createWBAKeyResolver({ fetch, now }).resolve(key.thumbprint, origin.url)
-			: createCachedOfferKeyResolver({ fetch, now }).resolve(origin.host);
-
-	// A key handed out is the row accepted; a refusal is read by the token it carries.
-	const err = await rejection(handedOut);
-	if (err === undefined) expect(await handedOut, `${pointer}: no key was handed out`).toBeDefined();
-	const got = err === undefined ? ACCEPTED : refusalOutcome(err);
+	const got = await faceOutcome(row.face, origin, { ...ownClient(origin), now: clock(ANCHOR_MS).now }, key);
 	expect(got, pointer).toBe(expectedOutcome(pointer, row.outcome));
 });

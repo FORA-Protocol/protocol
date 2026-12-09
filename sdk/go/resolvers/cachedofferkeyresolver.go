@@ -46,8 +46,7 @@ type CachedOfferKeyResolverConfig struct {
 	// The stored entry's expiry is clamped to min(now+TTL, key.not_after) so a key is
 	// never served past its validity window.
 	TTL time.Duration
-	// Now is the clock for cache freshness, key selection and the directory's
-	// response signatures; nil uses time.Now.
+	// Now is the clock for cache freshness and key selection; nil uses time.Now.
 	Now func() time.Time
 	// Logger receives best-effort revocation-refresh diagnostics (nil →
 	// slog.Default()).
@@ -56,8 +55,8 @@ type CachedOfferKeyResolverConfig struct {
 
 // CachedOfferKeyResolver resolves an exchange DOMAIN to that exchange's active
 // Ed25519 offer-signing key, caching per domain with a TTL. It reads the domain's
-// key directory itself — https, no redirect, the directory media type, and only the
-// keys that signed the response — and screens them against that exchange's own
+// key directory itself — https, no redirect, the directory media type, and every key
+// it lists, whether or not its response is signed — and screens them against that exchange's own
 // revocation list, failing closed when the list cannot be read or sits off the
 // directory's origin. It is the
 // SDK home of the per-domain-cache + active-key selection + not_after clamp. It
@@ -135,7 +134,7 @@ func (r *CachedOfferKeyResolver) read(
 	if err != nil {
 		return nil, time.Time{}, fmt.Errorf("%w: %w", ErrDirectoryUnavailable, err)
 	}
-	dir, err := fetchWBAFile(ctx, r.http, wbadir.URL(base), now)
+	dir, err := fetchWBAFile(ctx, r.http, wbadir.URL(base))
 	if err != nil {
 		return nil, time.Time{}, err
 	}
