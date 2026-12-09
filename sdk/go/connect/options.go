@@ -119,11 +119,13 @@ func WithInterceptors(is ...connectrpc.Interceptor) ClientOption {
 // — so the client stamps it on every query that names none and on every purchase,
 // where the detached offer acceptance also binds it.
 //
-// It is client-level rather than per-call on purpose: the requester IS the
-// identity the injected Signer already fixes for the transport signature, so a
-// per-call requester would let the two disagree about who is buying — the exact
-// ambiguity the acceptance exists to remove. A verifying Broker refuses a
-// requester whose domain does not name the signer's own directory host.
+// It is the client's default: a call may name its own requester in its place
+// (WithCallRequester), to carry a fresh Requester.delegation, and the client checks
+// that one as it checks this one. Either way the requester names the identity the
+// injected Signer fixes for the transport signature, so its domain must name the
+// signer's own directory host. A verifying Broker refuses a requester whose domain
+// does not, and the Broker client refuses it before it sends a purchase; a direct
+// purchase checks only that the domain is set.
 //
 // The message is cloned here, so a later mutation by the caller cannot reach a
 // request already in flight.
@@ -197,10 +199,10 @@ func WithSignWindow(w core.Window) ClientOption {
 // anything is sent, and a value that names no key directory is refused the same
 // way (helpers.ErrSignatureAgentNotOrigin, helpers.ErrSignatureAgentNotKeyDirectory).
 //
-// One value per client, because one client speaks for one agent — the same reason
-// WithRequester is held rather than passed per call. An application signing as
-// several agents builds a client per agent, or composes core.NewSigningTransport
-// with core.WithSignerSource.
+// One value per client, because one client speaks for one agent: a call may name its
+// own requester (WithCallRequester), and it still signs with the client's signer
+// under this directory. An application signing as several agents builds a client per
+// agent, or composes core.NewSigningTransport with core.WithSignerSource.
 func WithSignatureAgent(dir string) ClientOption {
 	return func(c *clientConfig) { c.signatureAgent = dir }
 }

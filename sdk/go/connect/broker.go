@@ -27,9 +27,8 @@ import (
 type BrokerClient struct {
 	rpc      forav1connect.BrokerServiceClient
 	verifier core.Verifier
-	// requester is the agent identity a Broker resolves the caller from. Held
-	// here rather than demanded on every request for the same reason the exchange
-	// client holds it: one client speaks for one agent.
+	// requester is the agent identity a Broker resolves the caller from: the
+	// default of every call that names none of its own (WithCallRequester).
 	requester *forav1.Requester
 	// signer signs the detached acceptances a relayed purchase carries — the same
 	// key that signs the transport, because the protocol carries one agent identity.
@@ -51,9 +50,10 @@ type BrokerClient struct {
 //     Exchanges, so every other Exchange's offer lands in Rejected. Inject
 //     WithKeyResolver instead — the resolvers tier ships one that resolves each
 //     issuing Exchange's own key.
-//   - WithRequester is REQUIRED, not optional: a Broker resolves the calling agent
-//     from it and declines a request that names none, so Resolve and Execute refuse
-//     locally rather than spending a round trip to be told.
+//   - A requester is REQUIRED: WithRequester, or WithCallRequester on each call. A
+//     Broker resolves the calling agent from it and declines a request that names
+//     none, so Resolve and Execute refuse a call that has neither locally rather
+//     than spending a round trip to be told.
 //   - WithSigner and WithSignatureAgent are required by Execute: a relayed purchase
 //     carries acceptances signed with the agent's key, and a Broker refuses a
 //     requester.domain that does not name the directory the request is signed from.
@@ -182,7 +182,8 @@ func (b *BrokerClient) discoveryResult(ctx context.Context, msg *forav1.Discover
 //
 // The client builds the same TransactionRequest a direct purchase sends — every
 // item with the agent's detached AgentAcceptance, and one AgentRequestAcceptance
-// over the complete ordered set — and stamps ver and the configured requester.
+// over the complete ordered set — and stamps ver and the requester: the call's
+// (WithCallRequester), else the client's (WithRequester).
 // The Broker re-packages it: it groups the items by each offer's exchange, sends
 // one sub-request per Exchange signed with its own key, and combines the answers.
 // The acceptances travel in each sub-request body, so every Exchange still

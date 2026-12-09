@@ -294,8 +294,10 @@ func (c *Client) discoveredGroups(
 	return []core.OfferGroupResult{{URI: uri, Result: c.verifier.Sort(ctx, flat)}}
 }
 
-// CallOption tunes a single call: the idempotency key of a state-mutating call.
-// Every verb takes them; an option that does not apply to a verb is inert there.
+// CallOption tunes a single call: the idempotency key of a state-mutating call
+// (WithIdempotencyKey), and the requester of a purchase or a discovery
+// (WithCallRequester). Every verb takes them; an option that does not apply to a verb
+// is inert there.
 type CallOption func(*callConfig)
 
 // ExecuteOption is the original name for CallOption, kept because the option set
