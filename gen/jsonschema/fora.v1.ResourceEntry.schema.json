@@ -321,7 +321,7 @@
           "type": "object"
         },
         "ext_critical": {
-          "description": "Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.",
+          "description": "Critical extension keys (COSE crit pattern, RFC 9052): see \"Critical\n extensions\" in the file header.",
           "items": {
             "type": "string"
           },
@@ -349,7 +349,7 @@
       "type": "object"
     },
     "fora.v1.ResourceAttestation": {
-      "description": "A provider or third-party verification vendor (GumGum, DoubleVerify, IAS)\n attests to properties of the resource at a specific URI at a specific time.\n The signature covers all fields, proving origin and integrity of the claims.\n\n Verification levels (determined by who the verifier is):\n   Level 0: No attestation present. Resource may carry identifiers\n     (DOI, IPTC GUID via ResourceIdentity) but nothing is cryptographically\n     verifiable. Only CDN delivery failure is auto-disputable.\n   Level 1 (self-attested): verifier == provider domain. Provider signs\n     own claims with their Ed25519 key. Agent can independently verify\n     content_hash by re-computing it from delivered bytes. Requires the\n     provider to serve deterministic content at the delivery endpoint.\n   Level 2 (third-party attested): verifier == verification vendor domain.\n     Vendor independently crawled the resource and attested to its properties.\n     Agent trusts the attestation — does NOT re-verify the content hash\n     (agent lacks the vendor's extraction algorithm). The Ed25519 signature\n     proves the vendor made the attestation; trust is binary (\"do I trust\n     this vendor?\").\n\n Claims are limited to 4KB. Attestations are carried in-memory in the\n Exchange catalog and in Offer responses — strict size limits protect\n against payload poisoning and ensure catalog performance at scale.\n\n Verifiers MUST publish their attestation-signing keys in their WBA directory\n (WBAFile.keys) at:\n   https://{verifier-domain}/.well-known/http-message-signatures-directory\n identified by keyid (see \"Every signature: the WG-01 base\" on the\n authentication page). Verifiers publish the claims-schema\n structure at WellKnownManifest.ext[\"fora.attestation.claims_schema\"].",
+      "description": "A provider or third-party verification vendor (GumGum, DoubleVerify, IAS)\n attests to properties of the resource at a specific URI at a specific time.\n The signature covers all fields, proving origin and integrity of the claims.\n\n Verification levels (determined by who the verifier is):\n   Level 0: No attestation present. Resource may carry identifiers\n     (DOI, IPTC GUID via ResourceIdentity) but nothing is cryptographically\n     verifiable. Only CDN delivery failure is auto-disputable.\n   Level 1 (self-attested): verifier == provider domain. Provider signs\n     own claims with their Ed25519 key. Agent can independently verify\n     content_hash by re-computing it from delivered bytes. Requires the\n     provider to serve deterministic content at the delivery endpoint.\n   Level 2 (third-party attested): verifier == verification vendor domain.\n     Vendor independently crawled the resource and attested to its properties.\n     Agent trusts the attestation — does NOT re-verify the content hash\n     (agent lacks the vendor's extraction algorithm). The Ed25519 signature\n     proves the vendor made the attestation; trust is binary (\"do I trust\n     this vendor?\").\n\n Claims are limited to 4KB. Attestations are carried in-memory in the\n Exchange catalog and in Offer responses — strict size limits protect\n against payload poisoning and ensure catalog performance at scale.\n\n Verifiers MUST publish their attestation-signing keys in their WBA directory\n (WBAFile.keys) at:\n   https://{verifier-domain}/.well-known/http-message-signatures-directory\n identified by keyid (see ResourceAttestation.keyid). Verifiers publish the\n claims-schema\n structure at WellKnownManifest.ext[\"fora.attestation.claims_schema\"].",
       "properties": {
         "attested_at": {
           "description": "When this attestation was created. Agents use this to assess freshness\n (e.g., \"I accept attestations up to N hours old for breaking news\").",
@@ -362,7 +362,7 @@
         },
         "keyid": {
           "default": "",
-          "description": "The keyid (see \"Every signature: the WG-01 base\" on the authentication\n page) of the verifier's attestation-signing key,\n resolved against the verifier's WBA directory (WBAFile.keys). Identifies\n which Ed25519 key signed this attestation. Enables key rotation: new keys\n are published with overlapping validity, new attestations use the new key's\n thumbprint, old attestations remain verifiable while the old key is still\n published.",
+          "description": "The keyid of the verifier's attestation-signing key, its RFC 7638\n thumbprint, resolved against the verifier's WBA directory (WBAFile.keys).\n Identifies\n which Ed25519 key signed this attestation. Enables key rotation: new keys\n are published with overlapping validity, new attestations use the new key's\n thumbprint, old attestations remain verifiable while the old key is still\n published.",
           "type": "string"
         },
         "signature": {
@@ -447,7 +447,7 @@
   "description": "The list caps here and on LicenseTerm bound HOW MANY, never how large: how many\n terms one entry may carry, how many entries a push can store, and how many paths\n a rejection has to name back. They do not bound the entry's SIZE either — several\n members inside one carry no length rule — and they do NOT bound the work of\n checking a push, and must not be read as doing so — a\n validator walks every element it is handed and reports every violation before\n any cardinality rule is applied, so an over-cap list is fully traversed on its\n way to being refused. The work is bounded one layer down, by the maximum\n request size the recipient will read; a deployment that exposes CatalogService\n sets that cap, and the SDK's server binding sets a default.",
   "properties": {
     "attestations": {
-      "description": "Signed attestations about this resource entry.\n Same semantics as Offer.attestations — see ResourceAttestation message\n for verification levels and claim vocabulary. Attestations pushed via\n CatalogService are verified at push time: the Exchange checks that\n the attestation verifier is authorized to push for this provider\n (via catalog_contributors in the provider's WellKnownManifest) and validates the\n attestation signature against the verifier's public key from its WBA\n directory (the JWK Set at /.well-known/http-message-signatures-directory;\n for the keyid, see \"Every signature: the WG-01 base\" on the authentication\n page). The verifier's fora.json\n carries only its role, determined by the verifier's operator.",
+      "description": "Signed attestations about this resource entry.\n Same semantics as Offer.attestations — see ResourceAttestation message\n for verification levels and claim vocabulary. Attestations pushed via\n CatalogService are verified at push time: the Exchange checks that\n the attestation verifier is authorized to push for this provider\n (via catalog_contributors in the provider's WellKnownManifest) and validates the\n attestation signature against the verifier's public key from its WBA\n directory (the JWK Set at /.well-known/http-message-signatures-directory;\n for the keyid, see ResourceAttestation.keyid). The verifier's fora.json\n carries only its role, determined by the verifier's operator.",
       "items": {
         "$ref": "#/$defs/fora.v1.ResourceAttestation"
       },
@@ -481,7 +481,7 @@
       "type": "object"
     },
     "ext_critical": {
-      "description": "Critical extension keys (COSE crit pattern, RFC 9052): keys within ext\n that the AGENT must understand. The Exchange carries them onto\n Offer.ext_critical and does not consume them, so an unknown key here never\n refuses the push (see \"Critical extensions\" in the file header). Empty\n (default) → all ext keys are safe to ignore.",
+      "description": "Critical extension keys (COSE crit pattern, RFC 9052), for the agent: see\n \"Critical extensions\" in the file header.",
       "items": {
         "type": "string"
       },

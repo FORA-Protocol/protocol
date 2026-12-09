@@ -95,7 +95,9 @@ import "fora/v1/vocab.proto";
 // written once, as the (fora.v1.protocol_version) option below; buf generates it
 // for every language (ProtocolVersion in Go, beside the generated types, and in
 // TypeScript; PROTOCOL_VERSION in Python), and the SDK re-exports it as
-// ProtocolVersion, so a version bump is one edit in one place.
+// ProtocolVersion, so no code carries the value as a literal. Each `ver` field
+// comment names the value too, and a conformance guard fails when one differs
+// from the option.
 //
 // `ver` is ADVISORY on receive. It is not an authenticity or authorization
 // control and MUST NOT be used as one — authenticity rides on the RFC 9421
@@ -119,13 +121,8 @@ import "fora/v1/vocab.proto";
 // That guard binds what this project emits; it cannot bind a third party, which
 // is the accepted limit of the advisory model.
 //
-// WellKnownManifest.ver is a SEPARATE namespace — the version of the
-// /.well-known/fora.json document's layout, not of the RPC envelope. It is
-// written once, as the (fora.v1.well_known_manifest_version) option below, and
-// stamped from WellKnownManifestVersion, the constant generated from it, never
-// from ProtocolVersion; consumers gate on its MAJOR rather than treating it as
-// advisory. The coupling runs one way: a manifest change bumps both numbers, a
-// protocol change that leaves the manifest untouched bumps only ProtocolVersion.
+// WellKnownManifest.ver versions the /.well-known/fora.json document's layout,
+// from the (fora.v1.well_known_manifest_version) option below: see that field.
 // ============================================================================
 
 option (fora.v1.protocol_version) = "1.1";
@@ -198,11 +195,9 @@ option (fora.v1.well_known_manifest_version) = "1.1";
 // are stated here once, and each of those fields points here.
 //
 // Scope. A key is scoped to the agent that authenticated the request, never
-// global: its authenticated key directory, which is also what its account
-// belongs to (see "Accounts" on the authentication page). On a request the agent signed itself, the
-// request signature authenticates it; on a purchase relayed through
-// BrokerService.ExecuteTransaction, the agent's acceptances authenticate the
-// directory Requester.domain names. The route does not change the scope: the
+// global: its authenticated key directory (how that directory is
+// authenticated: see Requester.domain; its account: see "Accounts" on the
+// authentication page). The route does not change the scope: the
 // same key from the same agent names the same purchase whether it arrives
 // directly or through any Broker the Exchange admits. A key that another agent
 // used, or that was used at another tenant of the same Exchange is a different
@@ -244,8 +239,11 @@ option (fora.v1.well_known_manifest_version) = "1.1";
 // Critical extensions
 //
 // A message with an `ext` Struct also carries `ext_critical`: the keys of `ext`
-// its consumer MUST understand (the COSE crit pattern, RFC 9052). An empty list
-// means every key of `ext` is safe to ignore.
+// its consumer MUST understand (the COSE crit pattern, RFC 9052). A consumer
+// that does not understand a key the list names does not act on that message;
+// when the message is part of a request, its receiver answers as for the
+// request's own list, below. An empty list means every key of `ext` is safe to
+// ignore. Every `ext_critical` field points here.
 //
 // A request's ext_critical is for the party that receives that request. A
 // receiver that does not understand a key the list names does not act on the
@@ -281,7 +279,8 @@ option (fora.v1.well_known_manifest_version) = "1.1";
 // ResourceEntry.ext_critical is not for the Exchange. It names keys the agent
 // must understand: the Exchange carries it onto Offer.ext_critical, with the
 // `ext` keys it names, and does not consume it. A key the Exchange does not
-// itself understand there is no reason to refuse the push.
+// itself understand there is no reason to refuse the push. An agent that does
+// not understand a key an offer lists does not use that offer.
 // ============================================================================
 
 // ============================================================================
@@ -349,9 +348,9 @@ option (fora.v1.well_known_manifest_version) = "1.1";
 // unlisted Exchange, and discovers at the Exchanges the manifest lists. An agent
 // that started discovery at the named Exchange before reading the manifest
 // SHOULD confirm the listing before it commits to an offer from that Exchange.
-// Whether the manifest lists the Exchange is the identity match "Request
-// recipient" defines: exact domain, case folded, ":443" the same as no port, and
-// a subdomain a different party.
+// Whether the manifest lists the Exchange is decided by the one host
+// comparison rule (see "The one host comparison rule" on the authentication
+// page).
 // ============================================================================
 
 // ============================================================================
@@ -431,9 +430,8 @@ service ExchangeService {
   // identifying field. An agent the Exchange knows, its request signature
   // verified, but that holds no account at this Exchange is answered with the
   // Connect code NOT_FOUND. An agent whose signature does not verify is
-  // UNAUTHENTICATED, as on every RPC. A request whose ext_critical lists a key
-  // the Exchange does not understand is INVALID_ARGUMENT with no typed reason
-  // (see "Critical extensions" in the file header).
+  // UNAUTHENTICATED, as on every RPC. For a key in ext_critical the Exchange
+  // does not understand, see "Critical extensions" in the file header.
   rpc GetAccountStatus(GetAccountStatusRequest) returns (GetAccountStatusResponse);
 }
 
@@ -524,10 +522,8 @@ message ResourceQuery {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -570,10 +566,8 @@ message ResourceResponse {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -659,8 +653,9 @@ enum OfferAbsenceReason {
   // contract, and it MUST NOT be reused or given a new meaning.
   OFFER_ABSENCE_REASON_SCOPE_INSUFFICIENT = 6 [deprecated = true];
 
-  // Consumer encountered ext_critical keys it does not recognize.
-  // The unrecognized keys SHOULD be listed in the OfferGroup's ext field
+  // The request lists in ext_critical a key the receiver does not understand
+  // (see "Critical extensions" in the file header). The unrecognized keys
+  // SHOULD be listed in the OfferGroup's ext field
   // under "unrecognized_critical_extensions" for diagnostic purposes.
   OFFER_ABSENCE_REASON_UNKNOWN_CRITICAL_EXTENSION = 7;
 
@@ -825,9 +820,9 @@ message Offer {
   // own reporting policy.
   optional ReportingObligation reporting = 5;
 
-  // When this offer expires (ISO 8601). For a gated term, see the offer bound
-  // under "Periods, quotas, and the end of the rights" on the authentication
-  // page.
+  // When this offer expires (ISO 8601). For a gated term, no later than the end
+  // of its covering entitlement (for that end, see "Periods, quotas, and the
+  // end of the rights" on the authentication page).
   optional google.protobuf.Timestamp expires_at = 6;
 
   // Resource identity for cross-exchange deduplication.
@@ -1035,10 +1030,8 @@ message Offer {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -1165,10 +1158,8 @@ message ResourceIdentity {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -1200,8 +1191,8 @@ message ResourceIdentity {
 // Verifiers MUST publish their attestation-signing keys in their WBA directory
 // (WBAFile.keys) at:
 //   https://{verifier-domain}/.well-known/http-message-signatures-directory
-// identified by keyid (see "Every signature: the WG-01 base" on the
-// authentication page). Verifiers publish the claims-schema
+// identified by keyid (see ResourceAttestation.keyid). Verifiers publish the
+// claims-schema
 // structure at WellKnownManifest.ext["fora.attestation.claims_schema"].
 message ResourceAttestation {
   // Canonical domain of the attesting party (e.g., "dailymeridian.example" for
@@ -1211,9 +1202,9 @@ message ResourceAttestation {
   //   https://{verifier}/.well-known/http-message-signatures-directory
   string verifier = 1;
 
-  // The keyid (see "Every signature: the WG-01 base" on the authentication
-  // page) of the verifier's attestation-signing key,
-  // resolved against the verifier's WBA directory (WBAFile.keys). Identifies
+  // The keyid of the verifier's attestation-signing key, its RFC 7638
+  // thumbprint, resolved against the verifier's WBA directory (WBAFile.keys).
+  // Identifies
   // which Ed25519 key signed this attestation. Enables key rotation: new keys
   // are published with overlapping validity, new attestations use the new key's
   // thumbprint, old attestations remain verifiable while the old key is still
@@ -2096,19 +2087,15 @@ message Requester {
   //     comparison rule. A mismatch is refused as UNAUTHENTICATED
   //     with `request_auth_failure` SIGNATURE_INVALID: the signature verifies,
   //     but not for the requester the body names. For what a Broker does with
-  //     this field, see BrokerService.ExecuteTransaction,
-  //     DiscoveryRequest.requester and "What a Broker does with a
-  //     presentation" on the authentication page.
+  //     this field, see BrokerService.ExecuteTransaction and
+  //     DiscoveryRequest.requester.
   //   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction
   //     re-packages the purchase, so the request signature and the covered
   //     `Signature-Agent` member are the Broker's. They say only that the call comes
-  //     from the Broker, and they sign no purchase. The Exchange MUST verify
-  //     each item's AgentAcceptance, and the AgentRequestAcceptance, against
-  //     the Ed25519 keys currently valid in the directory this field names
-  //     (see AgentRequestAcceptance), never against the Broker's key. Those
-  //     acceptances are the only agent signatures the Exchange sees, and the
-  //     purchase belongs to the account of the directory they verify under
-  //     (see "Accounts" on the authentication page).
+  //     from the Broker, and they sign no purchase. The agent's acceptances
+  //     authenticate this field instead: the Exchange MUST verify them as
+  //     "Projected execute requests" on the authentication page states. For
+  //     whose purchase it is, see "Accounts" there.
   //   - Broker-led discovery. A ResourceQuery a Broker originated carries no agent
   //     signature, so no request signature on that leg authenticates this
   //     field; for entitlements, the Agent check ties the presentation to it
@@ -2142,16 +2129,14 @@ message Requester {
   // Optional delegation: in profile 1.1, the agent's presentation of its
   // entitlements and any Broker links (see Delegation). ResourceQuery and
   // TransactionRequest carry the same delegation: one presentation for the
-  // request. A request with no delegation gets public terms only.
+  // request. Absent: as an empty Delegation.presentation.
   optional Delegation delegation = 7;
 
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -2255,10 +2240,8 @@ message Delegation {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -2321,9 +2304,9 @@ enum ResourceMutability {
 // it is topology-independent and content-bound, so it stays valid no matter how
 // many brokers relay the request, and binds the agent to THIS specific offer +
 // requester + transaction. It travels in the execute body alongside the
-// reflected Offer; the Exchange verifies it against an Ed25519 key currently
-// valid in the WBA directory `requester.domain` names (for the delivery URL
-// bound to that key, see TransactionResponse.agent_identity_hash).
+// reflected Offer. The key it verifies against: see "Projected execute
+// requests" on the authentication page (for the key a bound delivery URL
+// names, see TransactionResponse.agent_identity_hash).
 //
 // The acceptance MUST name a requester. Its canonical bytes carry a non-empty
 // requester_id and a non-empty requester_domain, taken from the enclosing
@@ -2377,22 +2360,9 @@ message AgentAcceptance {
 // subrequest is projected and signed, and a delegation on it, see "Projected
 // execute requests" on the authentication page.
 //
-// The payload names the requester exactly as AgentAcceptancePayload does, with
-// the same rule: a non-empty requester_id and requester_domain, which a signer
-// refuses to omit and a verifier refuses to accept empty.
-//
-// The verification key is the agent key published for the requester the signed
-// payload names. payload.requester_domain must equal the request's
-// requester.domain, and the Exchange accepts the signature only if it verifies
-// against an Ed25519 key currently valid in that domain's WBA directory
-// ({requester_domain}/.well-known/http-message-signatures-directory), fetched
-// under the same SSRF discipline as every directory fetch. The envelope
-// carries no keyid, so the verifier tries the currently-valid Ed25519 keys of
-// that directory; rotation overlap keeps that set small. When the requester
-// itself signed the arriving request, the request-signing key the Exchange
-// already resolved is that key, and no second fetch is needed. A signature
-// that verifies against a key the requester's domain publishes is what turns
-// the claimed requester identity into an authenticated one.
+// The payload names the requester exactly as AgentAcceptancePayload does,
+// under the non-empty requester rule of AgentAcceptance. The key it verifies
+// against: see "Projected execute requests" on the authentication page.
 message AgentRequestAcceptance {
   // The signed payload is carried because a projected subrequest does not carry
   // offers addressed to other Exchanges and therefore cannot reconstruct the
@@ -2433,9 +2403,10 @@ message AgentRequestAcceptancePayload {
     (buf.validate.field).repeated.max_items = 256
   ];
 
-  // Requester.id of the request. Non-empty (see AgentRequestAcceptance).
+  // Requester.id of the request (non-empty requester rule: see AgentAcceptance).
   string requester_id = 2;
-  // Requester.domain of the request. Non-empty (see AgentRequestAcceptance).
+  // Requester.domain of the request (non-empty requester rule: see
+  // AgentAcceptance).
   string requester_domain = 3;
   string idempotency_key = 4;
 }
@@ -2455,24 +2426,26 @@ message AgentRequestAcceptancePayload {
 //   - requester_id      = TransactionRequest.requester.id
 //   - requester_domain  = TransactionRequest.requester.domain
 //   - idempotency_key   = TransactionRequest.idempotency_key
+//
 // For batch mode, requester_* and idempotency_key come from the ENCLOSING
 // TransactionRequest (a TransactionItem carries neither); offer_sig is the
 // per-item Offer.signature.
 //
-// requester_id and requester_domain are never empty in an acceptance: a signer
-// refuses to build these bytes from a Requester missing either, and a verifier
-// refuses bytes that name an empty requester (see AgentAcceptance). The two
-// Requester fields are REQUIRED on the wire for the same reason.
+// requester_id and requester_domain fall under the non-empty requester rule of
+// AgentAcceptance, and the two Requester fields are REQUIRED on the wire for
+// the same reason.
 message AgentAcceptancePayload {
   // The accepted Offer's signature (Offer.signature). Anchors the whole signed
   // offer without re-serializing its terms/pricing/expiry.
   string offer_sig = 1;
 
-  // Requester label (Requester.id) the acceptance is bound to. Never empty.
+  // Requester label (Requester.id) the acceptance is bound to (non-empty
+  // requester rule: see AgentAcceptance).
   string requester_id = 2;
 
-  // Requester domain (Requester.domain) the acceptance is bound to: the host of
-  // the key directory the acceptance verifies against. Never empty.
+  // Requester domain (Requester.domain) the acceptance is bound to (non-empty
+  // requester rule: see AgentAcceptance; the key it verifies against: see
+  // "Projected execute requests" on the authentication page).
   string requester_domain = 3;
 
   // The transaction's idempotency key — binds the acceptance to a single
@@ -2532,10 +2505,8 @@ message TransactionRequest {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -2597,10 +2568,8 @@ message TransactionResponse {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -2765,7 +2734,7 @@ enum DenialReason {
   // contract, and it MUST NOT be reused or given a new meaning.
   DENIAL_REASON_RESTRICTION_NOT_SATISFIED = 5 [deprecated = true];
   DENIAL_REASON_REPORTING_OVERDUE = 6;    // Requester has >20% overdue reports (MAY threshold)
-  DENIAL_REASON_OFFER_EXPIRED = 7;        // the offer's own expires_at has passed (for a gated offer's bound, see "Periods, quotas, and the end of the rights" on the authentication page)
+  DENIAL_REASON_OFFER_EXPIRED = 7;        // the offer's own expires_at has passed (for a gated offer's bound, see Offer.expires_at)
   // A signature this item depends on does not verify, or does not cover what
   // arrived: the offer's Exchange signature (Offer.signature), the item's
   // AgentAcceptance, or the agent's AgentRequestAcceptance over the request's
@@ -2773,7 +2742,7 @@ enum DenialReason {
   // projected onto this Exchange (an item dropped, added or reordered) has every
   // item denied with this reason, in the body (see AgentRequestAcceptance). On a
   // purchase a Broker relayed, an item whose AgentAcceptance does not verify
-  // under the keys the directory requester.domain names publishes is denied with
+  // (see "Projected execute requests" on the authentication page) is denied with
   // this reason, in the body, exactly as for the AgentRequestAcceptance: the item
   // is denied and the whole request is not refused.
   DENIAL_REASON_SIGNATURE_INVALID = 8;
@@ -2809,12 +2778,12 @@ enum DenialReason {
   // activation" are two different states of the agent's account with two
   // different remedies — call Register, which an agent can do unattended,
   // versus wait for a human. Neither value discloses the Exchange's internal
-  // billing state; both describe the agent's own account, also on a purchase a
-  // Broker relayed (see "Accounts" on the authentication page), which the agent may
-  // already query with GetAccountStatus. TransactionDenial.exchange names WHERE
+  // billing state; both describe the requester's own account (for a purchase a
+  // Broker relayed, see "Accounts" on the authentication page), which the agent
+  // may already query with GetAccountStatus. TransactionDenial.exchange names WHERE
   // to register, so the
   // agent converges without fetching a manifest first.
-  DENIAL_REASON_ACCOUNT_NOT_REGISTERED = 18;         // no account exists at this Exchange for the requester (the agent, also on a purchase a Broker relayed) — the remedy is for the agent to call Register
+  DENIAL_REASON_ACCOUNT_NOT_REGISTERED = 18;         // no account exists at this Exchange for the requester — the remedy is for the agent to call Register
 
   // The provider that sells this item's resource at this Exchange does not
   // accept purchases relayed by a Broker (BrokerService.ExecuteTransaction).
@@ -2826,11 +2795,12 @@ enum DenialReason {
   // offer.exchange.
   DENIAL_REASON_RELAY_NOT_ACCEPTED = 19;
   // The request's ext_critical names a key the recipient does not understand
-  // (see "Critical extensions" in the file header). Every item of the request
-  // is denied with this reason, in the body.
+  // (see "Critical extensions" in the file header).
   DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION = 20;
-  // Profile 1.1. The Issuer, Entitlement signature or Period check fails, or
-  // Match fails because no packed entitlement's scopes cover the term.
+  // Profile 1.1. The Issuer, Entitlement signature or Period check fails for a
+  // reason other than a discovery failure (for that, see
+  // DENIAL_REASON_ENTITLEMENT_UNAVAILABLE), or Match fails because no packed
+  // entitlement's scopes cover the term.
   DENIAL_REASON_ENTITLEMENT_INVALID = 21;
   // Profile 1.1. A discovery failure for the issuer: its entitlement key
   // directory or revocation list, or the publisher's fora.json that lists it,
@@ -2988,13 +2958,10 @@ service BrokerService {
   // request whose signature verifies. The refusals are:
   //   - The agent's request signature does not verify: UNAUTHENTICATED with
   //     `request_auth_failure`, exactly as at an Exchange.
-  //   - `requester.domain` is not the agent's verified signing directory — the
-  //     host of the key directory URL the agent's covered `Signature-Agent` member names,
-  //     the directory the request-signing key resolved from: UNAUTHENTICATED
-  //     with `request_auth_failure` SIGNATURE_INVALID. The signature verifies,
-  //     but not as the requester the body claims, which is a signature that
-  //     does not verify for that requester. The Broker refuses it because every
-  //     Exchange would: they resolve the acceptance keys from requester.domain.
+  //   - `requester.domain` fails the direct-request rule of Requester.domain:
+  //     refused as that rule refuses a mismatch. The Broker refuses it because
+  //     every Exchange would (for the key the acceptances verify against, see
+  //     "Projected execute requests" on the authentication page).
   //   - A malformed request — no items, an item with no offer or no
   //     AgentAcceptance, no AgentRequestAcceptance, or an AgentRequestAcceptance
   //     whose payload does not list the request's items in order (each
@@ -3020,11 +2987,9 @@ service BrokerService {
   // sub-request, which decides no item, becomes a refusal on each of its items.
   // DENIAL_REASON_CONTENT_UNAVAILABLE is not a catch-all for
   // upstream failures; the Broker never stamps it, or any denial_reason, onto
-  // an item an Exchange did not deny. The one exception is the Broker's own
-  // answer to a key the agent's request lists in ext_critical that the Broker
-  // does not understand: it then denies every item as
-  // DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION, in the body, and sends no
-  // sub-request (see "Critical extensions" in the file header). If an Exchange answers OK without exactly
+  // an item an Exchange did not deny, except in its own answer to a key the
+  // agent's request lists in ext_critical that the Broker does not understand
+  // (see "Critical extensions" in the file header). If an Exchange answers OK without exactly
   // one result item per item sent, the Broker cannot attribute the answer, and
   // reports every item of that sub-request with a refusal whose code is
   // "internal" and no detail.
@@ -3034,8 +2999,8 @@ service BrokerService {
   // "Idempotency" in the file header). That is also how an agent settles an
   // item whose refusal left the outcome unknown (code "unavailable" or
   // "deadline_exceeded"): it retries the same request with the same key,
-  // through the same Broker, another one, or directly. The purchase is the
-  // agent's (see "Accounts" on the authentication page).
+  // through the same Broker, another one, or directly. For whose purchase it
+  // is, see "Accounts" on the authentication page.
   rpc ExecuteTransaction(TransactionRequest) returns (BrokerTransactionResponse);
 }
 
@@ -3086,10 +3051,8 @@ message PushResourcesRequest {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -3176,8 +3139,7 @@ message ResourceEntry {
   // (via catalog_contributors in the provider's WellKnownManifest) and validates the
   // attestation signature against the verifier's public key from its WBA
   // directory (the JWK Set at /.well-known/http-message-signatures-directory;
-  // for the keyid, see "Every signature: the WG-01 base" on the authentication
-  // page). The verifier's fora.json
+  // for the keyid, see ResourceAttestation.keyid). The verifier's fora.json
   // carries only its role, determined by the verifier's operator.
   repeated ResourceAttestation attestations = 12 [(buf.validate.field).repeated.max_items = 64];
 
@@ -3205,11 +3167,8 @@ message ResourceEntry {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052): keys within ext
-  // that the AGENT must understand. The Exchange carries them onto
-  // Offer.ext_critical and does not consume them, so an unknown key here never
-  // refuses the push (see "Critical extensions" in the file header). Empty
-  // (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052), for the agent: see
+  // "Critical extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -3246,10 +3205,8 @@ message PushResourcesResponse {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -3376,20 +3333,17 @@ message ReportingObligation {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
 // UsageReport — Post-usage report for a completed transaction.
 //
-// Filed by the agent itself after the resource is used, with the Exchange that
-// issued the offer (UsageReport.exchange), for a purchase a Broker relayed as for
-// a direct one: a Broker files no report for an agent (see "Accounts" on the
-// authentication page). Failure to report may result in the Exchange blocking
-// subsequent access.
+// Filed after the resource is used, with the Exchange that issued the offer
+// (UsageReport.exchange); who files it: see "Accounts" on the authentication
+// page. Failure to report may result in the Exchange blocking subsequent
+// access.
 //
 // The report is a record of the quantity consumed (Usage.consumed_quantity).
 // The Exchange accepts it whatever that quantity is: a consumed quantity that
@@ -3451,10 +3405,8 @@ message UsageReport {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -3544,10 +3496,8 @@ message UsageReportResponse {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -3572,11 +3522,10 @@ message DiscoveryRequest {
   string ver = 1;
 
   // Requester identity — who is making this request, and its delegation.
-  // The Broker forwards this to Exchanges in ResourceQuery.requester, with
-  // Requester.domain the host of the key directory URL that the covered
-  // `Signature-Agent` member of the agent's verified signature names. A
-  // Requester.domain that names another host is never forwarded, and the Broker
-  // answers the request all the same.
+  // The Broker forwards this to Exchanges in ResourceQuery.requester only with
+  // a Requester.domain that passes the direct-request rule of Requester.domain
+  // against the agent's verified signature. A Requester.domain that fails it is
+  // never forwarded, and the Broker answers the request all the same.
   // REQUIRED: a discovery names its requester, whose Requester.id and
   // Requester.domain are required in turn.
   Requester requester = 3 [(buf.validate.field).required = true];
@@ -3624,10 +3573,8 @@ message DiscoveryRequest {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -4189,9 +4136,8 @@ message WellKnownManifest {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052). Lists keys
-  // within ext that the consumer MUST understand. Unknown values reject
-  // with UNKNOWN_CRITICAL_EXTENSION. Empty (default) → ignore-unknown.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -4279,10 +4225,8 @@ message AuthorizedExchange {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -4350,10 +4294,8 @@ message DiscoveryResponse {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -4373,10 +4315,9 @@ message BrokerTransactionResponse {
   // its Exchange denied per item (denial_reason), is that Exchange's
   // TransactionResultItem unchanged. An item whose Exchange refused the whole
   // sub-request, or did not answer it, carries that refusal in `refusal`, with
-  // offer_id set and no other result field. When the Broker itself does not
-  // understand a key the agent's request lists in ext_critical, every item is
-  // the Broker's denial, DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION, and no
-  // Exchange was contacted.
+  // offer_id set and no other result field. For a key the agent's request lists
+  // in ext_critical that the Broker itself does not understand, see "Critical
+  // extensions" in the file header.
   repeated TransactionResultItem items = 2;
 
   // One per Exchange the Broker contacted, in the order each Exchange first
@@ -4397,10 +4338,8 @@ message BrokerTransactionResponse {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -4445,11 +4384,9 @@ message ExchangeOutcome {
 //        → DisputeRequest (transaction_id + report_id) → DisputeResponse
 // ============================================================================
 
-// DisputeRequest — Agent signals a problem with delivered resource. Filed by
-// the agent itself, with the Exchange that executed the transaction, for a
-// purchase a Broker relayed as for a direct one: a Broker files no dispute for
-// an agent. The Exchange accepts it only for a transaction recorded under the
-// agent's account (see "Accounts" on the authentication page).
+// DisputeRequest — Agent signals a problem with delivered resource. Filed with
+// the Exchange that executed the transaction; who files it, and under whose
+// account the Exchange accepts it: see "Accounts" on the authentication page.
 message DisputeRequest {
   // FORA protocol version — "1.1". Stamped by the sender from a single
   // constant; advisory on receive. See "Protocol version" in the file header.
@@ -4507,10 +4444,8 @@ message DisputeRequest {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 
 }
@@ -4615,10 +4550,8 @@ message DisputeResponse {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -4667,10 +4600,8 @@ message DomainVerificationRequest {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -4693,10 +4624,8 @@ message DomainVerificationChallenge {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -4747,10 +4676,8 @@ message DomainVerificationConfirmation {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -4772,10 +4699,8 @@ message DomainVerificationResult {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -4819,9 +4744,8 @@ message DomainVerificationResult {
 // What a repeat still runs is everything outside those gates. The request
 // signature is verified and the caller identified from it, RegisterRequest.exchange
 // is checked against the recipient, the field-level constraints on the message
-// still apply, and a key the request lists in ext_critical that the Exchange does
-// not understand is refused with REGISTRATION_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION
-// before the stored record is returned. A repeat from an unverified caller, or one addressed to a different
+// still apply, and so does the critical-extension rule (see "Critical
+// extensions" in the file header). A repeat from an unverified caller, or one addressed to a different
 // Exchange, is refused exactly as a first call is.
 //
 // The creation gates depend on that identity too: whether an account is being
@@ -4959,10 +4883,8 @@ message RegisterRequest {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -4987,10 +4909,8 @@ message RegisterResponse {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -5018,10 +4938,8 @@ message GetAccountStatusRequest {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -5122,10 +5040,8 @@ message GetAccountStatusResponse {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -5179,10 +5095,8 @@ message IssueEntitlementsRequest {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -5227,10 +5141,8 @@ message IssueEntitlementsResponse {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -5271,10 +5183,8 @@ message GetSubscriptionStatusRequest {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -5290,10 +5200,8 @@ message GetSubscriptionStatusResponse {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052).
-  // Lists keys within ext that the consumer MUST understand.
-  // Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-  // Empty (default) → all ext keys are safe to ignore.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -5431,10 +5339,8 @@ message ErrorDetail {
 // item alike — for example the requester holds no account
 // (ACCOUNT_NOT_REGISTERED), its account is not active (ACCOUNT_INACTIVE), it has
 // overdue reports (REPORTING_OVERDUE), or the call is rate limited
-// (RATE_LIMITED). On a purchase a Broker relayed, the requester is the agent and
-// the account is the agent's, never the Broker's (see "Accounts" on the
-// authentication page). Nothing is
-// purchased. Every decision about an item is answered in the body instead, on
+// (RATE_LIMITED). For a purchase a Broker relayed, see "Accounts" on the
+// authentication page. Nothing is purchased. Every decision about an item is answered in the body instead, on
 // TransactionResultItem.denial_reason, whatever the item count: a denied
 // one-item purchase is a successful response whose one item is denied, never
 // this error. RELAY_NOT_ACCEPTED is a per-item decision and is never carried
@@ -5527,8 +5433,7 @@ enum CatalogRejectionReason {
   // without confirming who, if anyone, holds the URI.
   CATALOG_REJECTION_REASON_URI_UNAVAILABLE = 9;
   // The push's own ext_critical names a key the Exchange does not understand
-  // (see "Critical extensions" in the file header). ResourceEntry.ext_critical
-  // is for the agent and never produces this reason.
+  // (see "Critical extensions" in the file header).
   CATALOG_REJECTION_REASON_UNKNOWN_CRITICAL_EXTENSION = 10;
   // The publisher's manifest does not list this Exchange: an entry's domain
   // serves a /.well-known/fora.json whose WellKnownManifest.exchanges does not
@@ -5577,8 +5482,7 @@ enum RegistrationFailureReason {
   REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA = 6; // registration_data does not conform to the Exchange's published AccountRegistration.data_schema
   REGISTRATION_FAILURE_REASON_TERMS_DIGEST_STALE = 7;        // terms_digest does not match the currently published WellKnownManifest.terms_digest, or was omitted while the Exchange publishes one
   // The request's ext_critical names a key the Exchange does not understand (see
-  // "Critical extensions" in the file header), on a first registration and on a
-  // repeat alike. Refused with the Connect code invalid_argument.
+  // "Critical extensions" in the file header).
   REGISTRATION_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION = 8;
 }
 
@@ -5656,8 +5560,7 @@ enum DisputeFailureReason {
   // again does not change the answer.
   DISPUTE_FAILURE_REASON_INELIGIBLE = 5;
   // The filing's ext_critical names a key the Exchange does not understand (see
-  // "Critical extensions" in the file header). Refused with the Connect code
-  // invalid_argument.
+  // "Critical extensions" in the file header).
   DISPUTE_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION = 6;
 }
 
@@ -5679,8 +5582,7 @@ enum DomainVerificationFailureReason {
   DOMAIN_VERIFICATION_FAILURE_REASON_EXCHANGE_NOT_AUTHORIZED = 5; // fora.json does not list this Exchange
   DOMAIN_VERIFICATION_FAILURE_REASON_KEY_REGISTRATION_FAILED = 6; // signing-key registration failed during confirmation
   // The request's or confirmation's ext_critical names a key the Exchange does
-  // not understand (see "Critical extensions" in the file header). Refused with
-  // the Connect code invalid_argument.
+  // not understand (see "Critical extensions" in the file header).
   DOMAIN_VERIFICATION_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION = 7;
 }
 
@@ -5748,8 +5650,7 @@ enum UsageReportRejectionReason {
   // malformed.
   USAGE_REPORT_REJECTION_REASON_MALFORMED = 5;
   // The report's ext_critical names a key the Exchange does not understand
-  // (see "Critical extensions" in the file header). Refused with the Connect
-  // code invalid_argument.
+  // (see "Critical extensions" in the file header).
   USAGE_REPORT_REJECTION_REASON_UNKNOWN_CRITICAL_EXTENSION = 6;
 }
 

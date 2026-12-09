@@ -148,8 +148,9 @@ const (
 	//
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	OfferAbsenceReason_OFFER_ABSENCE_REASON_SCOPE_INSUFFICIENT OfferAbsenceReason = 6
-	// Consumer encountered ext_critical keys it does not recognize.
-	// The unrecognized keys SHOULD be listed in the OfferGroup's ext field
+	// The request lists in ext_critical a key the receiver does not understand
+	// (see "Critical extensions" in the file header). The unrecognized keys
+	// SHOULD be listed in the OfferGroup's ext field
 	// under "unrecognized_critical_extensions" for diagnostic purposes.
 	OfferAbsenceReason_OFFER_ABSENCE_REASON_UNKNOWN_CRITICAL_EXTENSION OfferAbsenceReason = 7
 	// Offers exist, but the agent's budget (RequestConstraints) left every one
@@ -927,7 +928,7 @@ const (
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	DenialReason_DENIAL_REASON_RESTRICTION_NOT_SATISFIED DenialReason = 5
 	DenialReason_DENIAL_REASON_REPORTING_OVERDUE         DenialReason = 6 // Requester has >20% overdue reports (MAY threshold)
-	DenialReason_DENIAL_REASON_OFFER_EXPIRED             DenialReason = 7 // the offer's own expires_at has passed (for a gated offer's bound, see "Periods, quotas, and the end of the rights" on the authentication page)
+	DenialReason_DENIAL_REASON_OFFER_EXPIRED             DenialReason = 7 // the offer's own expires_at has passed (for a gated offer's bound, see Offer.expires_at)
 	// A signature this item depends on does not verify, or does not cover what
 	// arrived: the offer's Exchange signature (Offer.signature), the item's
 	// AgentAcceptance, or the agent's AgentRequestAcceptance over the request's
@@ -935,7 +936,7 @@ const (
 	// projected onto this Exchange (an item dropped, added or reordered) has every
 	// item denied with this reason, in the body (see AgentRequestAcceptance). On a
 	// purchase a Broker relayed, an item whose AgentAcceptance does not verify
-	// under the keys the directory requester.domain names publishes is denied with
+	// (see "Projected execute requests" on the authentication page) is denied with
 	// this reason, in the body, exactly as for the AgentRequestAcceptance: the item
 	// is denied and the whole request is not refused.
 	DenialReason_DENIAL_REASON_SIGNATURE_INVALID DenialReason = 8
@@ -975,12 +976,12 @@ const (
 	// activation" are two different states of the agent's account with two
 	// different remedies — call Register, which an agent can do unattended,
 	// versus wait for a human. Neither value discloses the Exchange's internal
-	// billing state; both describe the agent's own account, also on a purchase a
-	// Broker relayed (see "Accounts" on the authentication page), which the agent may
-	// already query with GetAccountStatus. TransactionDenial.exchange names WHERE
+	// billing state; both describe the requester's own account (for a purchase a
+	// Broker relayed, see "Accounts" on the authentication page), which the agent
+	// may already query with GetAccountStatus. TransactionDenial.exchange names WHERE
 	// to register, so the
 	// agent converges without fetching a manifest first.
-	DenialReason_DENIAL_REASON_ACCOUNT_NOT_REGISTERED DenialReason = 18 // no account exists at this Exchange for the requester (the agent, also on a purchase a Broker relayed) — the remedy is for the agent to call Register
+	DenialReason_DENIAL_REASON_ACCOUNT_NOT_REGISTERED DenialReason = 18 // no account exists at this Exchange for the requester — the remedy is for the agent to call Register
 	// The provider that sells this item's resource at this Exchange does not
 	// accept purchases relayed by a Broker (BrokerService.ExecuteTransaction).
 	// Decided PER ITEM, by each offer's own provider, and answered in the body on
@@ -991,11 +992,12 @@ const (
 	// offer.exchange.
 	DenialReason_DENIAL_REASON_RELAY_NOT_ACCEPTED DenialReason = 19
 	// The request's ext_critical names a key the recipient does not understand
-	// (see "Critical extensions" in the file header). Every item of the request
-	// is denied with this reason, in the body.
+	// (see "Critical extensions" in the file header).
 	DenialReason_DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION DenialReason = 20
-	// Profile 1.1. The Issuer, Entitlement signature or Period check fails, or
-	// Match fails because no packed entitlement's scopes cover the term.
+	// Profile 1.1. The Issuer, Entitlement signature or Period check fails for a
+	// reason other than a discovery failure (for that, see
+	// DENIAL_REASON_ENTITLEMENT_UNAVAILABLE), or Match fails because no packed
+	// entitlement's scopes cover the term.
 	DenialReason_DENIAL_REASON_ENTITLEMENT_INVALID DenialReason = 21
 	// Profile 1.1. A discovery failure for the issuer: its entitlement key
 	// directory or revocation list, or the publisher's fora.json that lists it,
@@ -1767,8 +1769,7 @@ const (
 	// without confirming who, if anyone, holds the URI.
 	CatalogRejectionReason_CATALOG_REJECTION_REASON_URI_UNAVAILABLE CatalogRejectionReason = 9
 	// The push's own ext_critical names a key the Exchange does not understand
-	// (see "Critical extensions" in the file header). ResourceEntry.ext_critical
-	// is for the agent and never produces this reason.
+	// (see "Critical extensions" in the file header).
 	CatalogRejectionReason_CATALOG_REJECTION_REASON_UNKNOWN_CRITICAL_EXTENSION CatalogRejectionReason = 10
 	// The publisher's manifest does not list this Exchange: an entry's domain
 	// serves a /.well-known/fora.json whose WellKnownManifest.exchanges does not
@@ -1867,8 +1868,7 @@ const (
 	RegistrationFailureReason_REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA RegistrationFailureReason = 6 // registration_data does not conform to the Exchange's published AccountRegistration.data_schema
 	RegistrationFailureReason_REGISTRATION_FAILURE_REASON_TERMS_DIGEST_STALE        RegistrationFailureReason = 7 // terms_digest does not match the currently published WellKnownManifest.terms_digest, or was omitted while the Exchange publishes one
 	// The request's ext_critical names a key the Exchange does not understand (see
-	// "Critical extensions" in the file header), on a first registration and on a
-	// repeat alike. Refused with the Connect code invalid_argument.
+	// "Critical extensions" in the file header).
 	RegistrationFailureReason_REGISTRATION_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION RegistrationFailureReason = 8
 )
 
@@ -1958,8 +1958,7 @@ const (
 	// again does not change the answer.
 	DisputeFailureReason_DISPUTE_FAILURE_REASON_INELIGIBLE DisputeFailureReason = 5
 	// The filing's ext_critical names a key the Exchange does not understand (see
-	// "Critical extensions" in the file header). Refused with the Connect code
-	// invalid_argument.
+	// "Critical extensions" in the file header).
 	DisputeFailureReason_DISPUTE_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION DisputeFailureReason = 6
 )
 
@@ -2024,8 +2023,7 @@ const (
 	DomainVerificationFailureReason_DOMAIN_VERIFICATION_FAILURE_REASON_EXCHANGE_NOT_AUTHORIZED DomainVerificationFailureReason = 5 // fora.json does not list this Exchange
 	DomainVerificationFailureReason_DOMAIN_VERIFICATION_FAILURE_REASON_KEY_REGISTRATION_FAILED DomainVerificationFailureReason = 6 // signing-key registration failed during confirmation
 	// The request's or confirmation's ext_critical names a key the Exchange does
-	// not understand (see "Critical extensions" in the file header). Refused with
-	// the Connect code invalid_argument.
+	// not understand (see "Critical extensions" in the file header).
 	DomainVerificationFailureReason_DOMAIN_VERIFICATION_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION DomainVerificationFailureReason = 7
 )
 
@@ -2193,8 +2191,7 @@ const (
 	// malformed.
 	UsageReportRejectionReason_USAGE_REPORT_REJECTION_REASON_MALFORMED UsageReportRejectionReason = 5
 	// The report's ext_critical names a key the Exchange does not understand
-	// (see "Critical extensions" in the file header). Refused with the Connect
-	// code invalid_argument.
+	// (see "Critical extensions" in the file header).
 	UsageReportRejectionReason_USAGE_REPORT_REJECTION_REASON_UNKNOWN_CRITICAL_EXTENSION UsageReportRejectionReason = 6
 )
 
@@ -2415,10 +2412,8 @@ type ResourceQuery struct {
 	Exchange string `protobuf:"bytes,10,opt,name=exchange,proto3" json:"exchange,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2546,10 +2541,8 @@ type ResourceResponse struct {
 	RateLimit *RateLimitInfo `protobuf:"bytes,6,opt,name=rate_limit,json=rateLimit,proto3,oneof" json:"rate_limit,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2969,9 +2962,9 @@ type Offer struct {
 	// not, and `endpoint` is the Exchange's. Otherwise the Exchange applies its
 	// own reporting policy.
 	Reporting *ReportingObligation `protobuf:"bytes,5,opt,name=reporting,proto3,oneof" json:"reporting,omitempty"`
-	// When this offer expires (ISO 8601). For a gated term, see the offer bound
-	// under "Periods, quotas, and the end of the rights" on the authentication
-	// page.
+	// When this offer expires (ISO 8601). For a gated term, no later than the end
+	// of its covering entitlement (for that end, see "Periods, quotas, and the
+	// end of the rights" on the authentication page).
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3,oneof" json:"expires_at,omitempty"`
 	// Resource identity for cross-exchange deduplication.
 	// Enables Brokers to recognize the same resource offered by
@@ -3163,10 +3156,8 @@ type Offer struct {
 	EntitlementPeriod *EntitlementPeriod `protobuf:"bytes,20,opt,name=entitlement_period,json=entitlementPeriod,proto3,oneof" json:"entitlement_period,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3452,10 +3443,8 @@ type ResourceIdentity struct {
 	SoftBindingMethod *string `protobuf:"bytes,11,opt,name=soft_binding_method,json=softBindingMethod,proto3,oneof" json:"soft_binding_method,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3613,8 +3602,8 @@ func (x *ResourceIdentity) GetExtCritical() []string {
 //
 //	https://{verifier-domain}/.well-known/http-message-signatures-directory
 //
-// identified by keyid (see "Every signature: the WG-01 base" on the
-// authentication page). Verifiers publish the claims-schema
+// identified by keyid (see ResourceAttestation.keyid). Verifiers publish the
+// claims-schema
 // structure at WellKnownManifest.ext["fora.attestation.claims_schema"].
 type ResourceAttestation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3625,9 +3614,9 @@ type ResourceAttestation struct {
 	//
 	//	https://{verifier}/.well-known/http-message-signatures-directory
 	Verifier string `protobuf:"bytes,1,opt,name=verifier,proto3" json:"verifier,omitempty"`
-	// The keyid (see "Every signature: the WG-01 base" on the authentication
-	// page) of the verifier's attestation-signing key,
-	// resolved against the verifier's WBA directory (WBAFile.keys). Identifies
+	// The keyid of the verifier's attestation-signing key, its RFC 7638
+	// thumbprint, resolved against the verifier's WBA directory (WBAFile.keys).
+	// Identifies
 	// which Ed25519 key signed this attestation. Enables key rotation: new keys
 	// are published with overlapping validity, new attestations use the new key's
 	// thumbprint, old attestations remain verifiable while the old key is still
@@ -4686,19 +4675,15 @@ type Requester struct {
 	//     comparison rule. A mismatch is refused as UNAUTHENTICATED
 	//     with `request_auth_failure` SIGNATURE_INVALID: the signature verifies,
 	//     but not for the requester the body names. For what a Broker does with
-	//     this field, see BrokerService.ExecuteTransaction,
-	//     DiscoveryRequest.requester and "What a Broker does with a
-	//     presentation" on the authentication page.
+	//     this field, see BrokerService.ExecuteTransaction and
+	//     DiscoveryRequest.requester.
 	//   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction
 	//     re-packages the purchase, so the request signature and the covered
 	//     `Signature-Agent` member are the Broker's. They say only that the call comes
-	//     from the Broker, and they sign no purchase. The Exchange MUST verify
-	//     each item's AgentAcceptance, and the AgentRequestAcceptance, against
-	//     the Ed25519 keys currently valid in the directory this field names
-	//     (see AgentRequestAcceptance), never against the Broker's key. Those
-	//     acceptances are the only agent signatures the Exchange sees, and the
-	//     purchase belongs to the account of the directory they verify under
-	//     (see "Accounts" on the authentication page).
+	//     from the Broker, and they sign no purchase. The agent's acceptances
+	//     authenticate this field instead: the Exchange MUST verify them as
+	//     "Projected execute requests" on the authentication page states. For
+	//     whose purchase it is, see "Accounts" there.
 	//   - Broker-led discovery. A ResourceQuery a Broker originated carries no agent
 	//     signature, so no request signature on that leg authenticates this
 	//     field; for entitlements, the Agent check ties the presentation to it
@@ -4719,14 +4704,12 @@ type Requester struct {
 	// Optional delegation: in profile 1.1, the agent's presentation of its
 	// entitlements and any Broker links (see Delegation). ResourceQuery and
 	// TransactionRequest carry the same delegation: one presentation for the
-	// request. A request with no delegation gets public terms only.
+	// request. Absent: as an empty Delegation.presentation.
 	Delegation *Delegation `protobuf:"bytes,7,opt,name=delegation,proto3,oneof" json:"delegation,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4909,10 +4892,8 @@ type Delegation struct {
 	Links []string `protobuf:"bytes,13,rep,name=links,proto3" json:"links,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5069,9 +5050,9 @@ func (x *Delegation) GetExtCritical() []string {
 // it is topology-independent and content-bound, so it stays valid no matter how
 // many brokers relay the request, and binds the agent to THIS specific offer +
 // requester + transaction. It travels in the execute body alongside the
-// reflected Offer; the Exchange verifies it against an Ed25519 key currently
-// valid in the WBA directory `requester.domain` names (for the delivery URL
-// bound to that key, see TransactionResponse.agent_identity_hash).
+// reflected Offer. The key it verifies against: see "Projected execute
+// requests" on the authentication page (for the key a bound delivery URL
+// names, see TransactionResponse.agent_identity_hash).
 //
 // The acceptance MUST name a requester. Its canonical bytes carry a non-empty
 // requester_id and a non-empty requester_domain, taken from the enclosing
@@ -5171,22 +5152,9 @@ func (x *AgentAcceptance) GetSignatureAlgorithm() string {
 // subrequest is projected and signed, and a delegation on it, see "Projected
 // execute requests" on the authentication page.
 //
-// The payload names the requester exactly as AgentAcceptancePayload does, with
-// the same rule: a non-empty requester_id and requester_domain, which a signer
-// refuses to omit and a verifier refuses to accept empty.
-//
-// The verification key is the agent key published for the requester the signed
-// payload names. payload.requester_domain must equal the request's
-// requester.domain, and the Exchange accepts the signature only if it verifies
-// against an Ed25519 key currently valid in that domain's WBA directory
-// ({requester_domain}/.well-known/http-message-signatures-directory), fetched
-// under the same SSRF discipline as every directory fetch. The envelope
-// carries no keyid, so the verifier tries the currently-valid Ed25519 keys of
-// that directory; rotation overlap keeps that set small. When the requester
-// itself signed the arriving request, the request-signing key the Exchange
-// already resolved is that key, and no second fetch is needed. A signature
-// that verifies against a key the requester's domain publishes is what turns
-// the claimed requester identity into an authenticated one.
+// The payload names the requester exactly as AgentAcceptancePayload does,
+// under the non-empty requester rule of AgentAcceptance. The key it verifies
+// against: see "Projected execute requests" on the authentication page.
 type AgentRequestAcceptance struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The signed payload is carried because a projected subrequest does not carry
@@ -5323,9 +5291,10 @@ type AgentRequestAcceptancePayload struct {
 	// off and the canonical rendering of an unbounded list is the expensive
 	// step an unauthenticated caller could otherwise buy for free.
 	Items []*AgentRequestAcceptanceItem `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
-	// Requester.id of the request. Non-empty (see AgentRequestAcceptance).
+	// Requester.id of the request (non-empty requester rule: see AgentAcceptance).
 	RequesterId string `protobuf:"bytes,2,opt,name=requester_id,json=requesterId,proto3" json:"requester_id,omitempty"`
-	// Requester.domain of the request. Non-empty (see AgentRequestAcceptance).
+	// Requester.domain of the request (non-empty requester rule: see
+	// AgentAcceptance).
 	RequesterDomain string `protobuf:"bytes,3,opt,name=requester_domain,json=requesterDomain,proto3" json:"requester_domain,omitempty"`
 	IdempotencyKey  string `protobuf:"bytes,4,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
 	unknownFields   protoimpl.UnknownFields
@@ -5410,19 +5379,20 @@ func (x *AgentRequestAcceptancePayload) GetIdempotencyKey() string {
 // TransactionRequest (a TransactionItem carries neither); offer_sig is the
 // per-item Offer.signature.
 //
-// requester_id and requester_domain are never empty in an acceptance: a signer
-// refuses to build these bytes from a Requester missing either, and a verifier
-// refuses bytes that name an empty requester (see AgentAcceptance). The two
-// Requester fields are REQUIRED on the wire for the same reason.
+// requester_id and requester_domain fall under the non-empty requester rule of
+// AgentAcceptance, and the two Requester fields are REQUIRED on the wire for
+// the same reason.
 type AgentAcceptancePayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The accepted Offer's signature (Offer.signature). Anchors the whole signed
 	// offer without re-serializing its terms/pricing/expiry.
 	OfferSig string `protobuf:"bytes,1,opt,name=offer_sig,json=offerSig,proto3" json:"offer_sig,omitempty"`
-	// Requester label (Requester.id) the acceptance is bound to. Never empty.
+	// Requester label (Requester.id) the acceptance is bound to (non-empty
+	// requester rule: see AgentAcceptance).
 	RequesterId string `protobuf:"bytes,2,opt,name=requester_id,json=requesterId,proto3" json:"requester_id,omitempty"`
-	// Requester domain (Requester.domain) the acceptance is bound to: the host of
-	// the key directory the acceptance verifies against. Never empty.
+	// Requester domain (Requester.domain) the acceptance is bound to (non-empty
+	// requester rule: see AgentAcceptance; the key it verifies against: see
+	// "Projected execute requests" on the authentication page).
 	RequesterDomain string `protobuf:"bytes,3,opt,name=requester_domain,json=requesterDomain,proto3" json:"requester_domain,omitempty"`
 	// The transaction's idempotency key — binds the acceptance to a single
 	// execute so it cannot be replayed under a different transaction. The key is
@@ -5530,10 +5500,8 @@ type TransactionRequest struct {
 	AgentRequestAcceptance *AgentRequestAcceptance `protobuf:"bytes,8,opt,name=agent_request_acceptance,json=agentRequestAcceptance,proto3,oneof" json:"agent_request_acceptance,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5719,10 +5687,8 @@ type TransactionResponse struct {
 	SubscriptionQuota []*SubscriptionQuotaInfo `protobuf:"bytes,17,rep,name=subscription_quota,json=subscriptionQuota,proto3" json:"subscription_quota,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6219,10 +6185,8 @@ type PushResourcesRequest struct {
 	Exchange string `protobuf:"bytes,5,opt,name=exchange,proto3" json:"exchange,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6367,8 +6331,7 @@ type ResourceEntry struct {
 	// (via catalog_contributors in the provider's WellKnownManifest) and validates the
 	// attestation signature against the verifier's public key from its WBA
 	// directory (the JWK Set at /.well-known/http-message-signatures-directory;
-	// for the keyid, see "Every signature: the WG-01 base" on the authentication
-	// page). The verifier's fora.json
+	// for the keyid, see ResourceAttestation.keyid). The verifier's fora.json
 	// carries only its role, determined by the verifier's operator.
 	Attestations []*ResourceAttestation `protobuf:"bytes,12,rep,name=attestations,proto3" json:"attestations,omitempty"`
 	// Publisher-declared licensing terms for this resource.
@@ -6392,11 +6355,8 @@ type ResourceEntry struct {
 	ResourceMutability *ResourceMutability `protobuf:"varint,14,opt,name=resource_mutability,json=resourceMutability,proto3,enum=fora.v1.ResourceMutability,oneof" json:"resource_mutability,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052): keys within ext
-	// that the AGENT must understand. The Exchange carries them onto
-	// Offer.ext_critical and does not consume them, so an unknown key here never
-	// refuses the push (see "Critical extensions" in the file header). Empty
-	// (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052), for the agent: see
+	// "Critical extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6575,10 +6535,8 @@ type PushResourcesResponse struct {
 	Warnings []string `protobuf:"bytes,4,rep,name=warnings,proto3" json:"warnings,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7004,10 +6962,8 @@ type ReportingObligation struct {
 	RequiredFields []string `protobuf:"bytes,4,rep,name=required_fields,json=requiredFields,proto3" json:"required_fields,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7087,11 +7043,10 @@ func (x *ReportingObligation) GetExtCritical() []string {
 
 // UsageReport — Post-usage report for a completed transaction.
 //
-// Filed by the agent itself after the resource is used, with the Exchange that
-// issued the offer (UsageReport.exchange), for a purchase a Broker relayed as for
-// a direct one: a Broker files no report for an agent (see "Accounts" on the
-// authentication page). Failure to report may result in the Exchange blocking
-// subsequent access.
+// Filed after the resource is used, with the Exchange that issued the offer
+// (UsageReport.exchange); who files it: see "Accounts" on the authentication
+// page. Failure to report may result in the Exchange blocking subsequent
+// access.
 //
 // The report is a record of the quantity consumed (Usage.consumed_quantity).
 // The Exchange accepts it whatever that quantity is: a consumed quantity that
@@ -7138,10 +7093,8 @@ type UsageReport struct {
 	Assets []*UsageAsset `protobuf:"bytes,9,rep,name=assets,proto3" json:"assets,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7501,10 +7454,8 @@ type UsageReportResponse struct {
 	ReportId string `protobuf:"bytes,3,opt,name=report_id,json=reportId,proto3" json:"report_id,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7575,11 +7526,10 @@ type DiscoveryRequest struct {
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Requester identity — who is making this request, and its delegation.
-	// The Broker forwards this to Exchanges in ResourceQuery.requester, with
-	// Requester.domain the host of the key directory URL that the covered
-	// `Signature-Agent` member of the agent's verified signature names. A
-	// Requester.domain that names another host is never forwarded, and the Broker
-	// answers the request all the same.
+	// The Broker forwards this to Exchanges in ResourceQuery.requester only with
+	// a Requester.domain that passes the direct-request rule of Requester.domain
+	// against the agent's verified signature. A Requester.domain that fails it is
+	// never forwarded, and the Broker answers the request all the same.
 	// REQUIRED: a discovery names its requester, whose Requester.id and
 	// Requester.domain are required in turn.
 	Requester *Requester `protobuf:"bytes,3,opt,name=requester,proto3" json:"requester,omitempty"`
@@ -7619,10 +7569,8 @@ type DiscoveryRequest struct {
 	SearchFilters *structpb.Struct `protobuf:"bytes,7,opt,name=search_filters,json=searchFilters,proto3,oneof" json:"search_filters,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8416,9 +8364,8 @@ type WellKnownManifest struct {
 	MaxPackedEntitlements *int32 `protobuf:"varint,33,opt,name=max_packed_entitlements,json=maxPackedEntitlements,proto3,oneof" json:"max_packed_entitlements,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052). Lists keys
-	// within ext that the consumer MUST understand. Unknown values reject
-	// with UNKNOWN_CRITICAL_EXTENSION. Empty (default) → ignore-unknown.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8930,10 +8877,8 @@ type AuthorizedExchange struct {
 	Relationship ProviderRelationship `protobuf:"varint,3,opt,name=relationship,proto3,enum=fora.v1.ProviderRelationship" json:"relationship,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9043,10 +8988,8 @@ type DiscoveryResponse struct {
 	AbsenceReason *OfferAbsenceReason `protobuf:"varint,16,opt,name=absence_reason,json=absenceReason,proto3,enum=fora.v1.OfferAbsenceReason,oneof" json:"absence_reason,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9133,10 +9076,9 @@ type BrokerTransactionResponse struct {
 	// its Exchange denied per item (denial_reason), is that Exchange's
 	// TransactionResultItem unchanged. An item whose Exchange refused the whole
 	// sub-request, or did not answer it, carries that refusal in `refusal`, with
-	// offer_id set and no other result field. When the Broker itself does not
-	// understand a key the agent's request lists in ext_critical, every item is
-	// the Broker's denial, DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION, and no
-	// Exchange was contacted.
+	// offer_id set and no other result field. For a key the agent's request lists
+	// in ext_critical that the Broker itself does not understand, see "Critical
+	// extensions" in the file header.
 	Items []*TransactionResultItem `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
 	// One per Exchange the Broker contacted, in the order each Exchange first
 	// appears among the request items.
@@ -9153,10 +9095,8 @@ type BrokerTransactionResponse struct {
 	Totals []*Cost `protobuf:"bytes,4,rep,name=totals,proto3" json:"totals,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9317,11 +9257,9 @@ func (x *ExchangeOutcome) GetSubscriptionQuota() []*SubscriptionQuotaInfo {
 	return nil
 }
 
-// DisputeRequest — Agent signals a problem with delivered resource. Filed by
-// the agent itself, with the Exchange that executed the transaction, for a
-// purchase a Broker relayed as for a direct one: a Broker files no dispute for
-// an agent. The Exchange accepts it only for a transaction recorded under the
-// agent's account (see "Accounts" on the authentication page).
+// DisputeRequest — Agent signals a problem with delivered resource. Filed with
+// the Exchange that executed the transaction; who files it, and under whose
+// account the Exchange accepts it: see "Accounts" on the authentication page.
 type DisputeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// FORA protocol version — "1.1". Stamped by the sender from a single
@@ -9363,10 +9301,8 @@ type DisputeRequest struct {
 	Exchange string `protobuf:"bytes,10,opt,name=exchange,proto3" json:"exchange,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9511,10 +9447,8 @@ type DisputeResponse struct {
 	Resolution *ResolutionType `protobuf:"varint,6,opt,name=resolution,proto3,enum=fora.v1.ResolutionType,oneof" json:"resolution,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9616,10 +9550,8 @@ type DomainVerificationRequest struct {
 	Exchange string `protobuf:"bytes,4,opt,name=exchange,proto3" json:"exchange,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9712,10 +9644,8 @@ type DomainVerificationChallenge struct {
 	VerificationUrl string `protobuf:"bytes,4,opt,name=verification_url,json=verificationUrl,proto3" json:"verification_url,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9829,10 +9759,8 @@ type DomainVerificationConfirmation struct {
 	Exchange string `protobuf:"bytes,6,opt,name=exchange,proto3" json:"exchange,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9936,10 +9864,8 @@ type DomainVerificationResult struct {
 	ValidUntil *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=valid_until,json=validUntil,proto3,oneof" json:"valid_until,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -10129,10 +10055,8 @@ type RegisterRequest struct {
 	TermsDigest *string `protobuf:"bytes,4,opt,name=terms_digest,json=termsDigest,proto3,oneof" json:"terms_digest,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -10225,10 +10149,8 @@ type RegisterResponse struct {
 	Active bool `protobuf:"varint,3,opt,name=active,proto3" json:"active,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -10312,10 +10234,8 @@ type GetAccountStatusRequest struct {
 	Exchange string `protobuf:"bytes,2,opt,name=exchange,proto3" json:"exchange,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -10433,10 +10353,8 @@ type GetAccountStatusResponse struct {
 	Balances []*Cost `protobuf:"bytes,5,rep,name=balances,proto3" json:"balances,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -10534,10 +10452,8 @@ type IssueEntitlementsRequest struct {
 	Issuer string `protobuf:"bytes,2,opt,name=issuer,proto3" json:"issuer,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -10623,10 +10539,8 @@ type IssueEntitlementsResponse struct {
 	Enrollment *Enrollment `protobuf:"bytes,6,opt,name=enrollment,proto3,oneof" json:"enrollment,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -10841,10 +10755,8 @@ type GetSubscriptionStatusRequest struct {
 	Issuer string `protobuf:"bytes,2,opt,name=issuer,proto3" json:"issuer,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -10918,10 +10830,8 @@ type GetSubscriptionStatusResponse struct {
 	Subscriptions []*Subscription `protobuf:"bytes,2,rep,name=subscriptions,proto3" json:"subscriptions,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052).
-	// Lists keys within ext that the consumer MUST understand.
-	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
-	// Empty (default) → all ext keys are safe to ignore.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -11389,10 +11299,8 @@ func (*ErrorDetail_RequestAuthFailure) isErrorDetail_Reason() {}
 // item alike — for example the requester holds no account
 // (ACCOUNT_NOT_REGISTERED), its account is not active (ACCOUNT_INACTIVE), it has
 // overdue reports (REPORTING_OVERDUE), or the call is rate limited
-// (RATE_LIMITED). On a purchase a Broker relayed, the requester is the agent and
-// the account is the agent's, never the Broker's (see "Accounts" on the
-// authentication page). Nothing is
-// purchased. Every decision about an item is answered in the body instead, on
+// (RATE_LIMITED). For a purchase a Broker relayed, see "Accounts" on the
+// authentication page. Nothing is purchased. Every decision about an item is answered in the body instead, on
 // TransactionResultItem.denial_reason, whatever the item count: a denied
 // one-item purchase is a successful response whose one item is denied, never
 // this error. RELAY_NOT_ACCEPTED is a per-item decision and is never carried

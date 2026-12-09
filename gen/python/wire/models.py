@@ -38,11 +38,11 @@ class AgentAcceptancePayload(WireModel):
     )
     requester_domain: str | None = Field(
         '',
-        description='Requester domain (Requester.domain) the acceptance is bound to: the host of\n the key directory the acceptance verifies against. Never empty.',
+        description='Requester domain (Requester.domain) the acceptance is bound to (non-empty\n requester rule: see AgentAcceptance; the key it verifies against: see\n "Projected execute requests" on the authentication page).',
     )
     requester_id: str | None = Field(
         '',
-        description='Requester label (Requester.id) the acceptance is bound to. Never empty.',
+        description='Requester label (Requester.id) the acceptance is bound to (non-empty\n requester rule: see AgentAcceptance).',
     )
 
 
@@ -61,11 +61,11 @@ class AgentRequestAcceptancePayload(WireModel):
     )
     requester_domain: str | None = Field(
         '',
-        description='Requester.domain of the request. Non-empty (see AgentRequestAcceptance).',
+        description='Requester.domain of the request (non-empty requester rule: see\n AgentAcceptance).',
     )
     requester_id: str | None = Field(
         '',
-        description='Requester.id of the request. Non-empty (see AgentRequestAcceptance).',
+        description='Requester.id of the request (non-empty requester rule: see AgentAcceptance).',
     )
 
 
@@ -151,7 +151,7 @@ class Delegation(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     issuer: str | None = Field(
         None,
@@ -284,7 +284,7 @@ class DisputeRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     idempotency_key: constr(min_length=1, max_length=255) = Field(
         ...,
@@ -329,7 +329,7 @@ class DomainVerificationChallenge(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     token: str | None = Field(
         '',
@@ -360,7 +360,7 @@ class DomainVerificationConfirmation(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     signing_key: str | None = Field(
         None,
@@ -416,7 +416,7 @@ class DomainVerificationRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     ver: str | None = Field(
         '',
@@ -428,7 +428,7 @@ class DomainVerificationResult(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     key_id: str | None = Field(
         None,
@@ -471,7 +471,7 @@ class GetAccountStatusRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     ver: str | None = Field(
         '',
@@ -494,7 +494,7 @@ class GetAccountStatusResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     terms_digest: (
         constr(
@@ -515,7 +515,7 @@ class GetSubscriptionStatusRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     issuer: constr(
         pattern=r'^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$',
@@ -550,7 +550,7 @@ class IssueEntitlementsRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     issuer: constr(
         pattern=r'^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$',
@@ -712,7 +712,7 @@ class PushResourcesResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     rejected: conint(ge=-2147483648, le=2147483647) | None = Field(
         None,
@@ -786,7 +786,7 @@ class RegisterRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     registration_data: dict[str, Any] | None = Field(
         None,
@@ -819,7 +819,7 @@ class RegisterResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     ver: str | None = Field(
         '',
@@ -881,7 +881,7 @@ class ReportingObligation(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     required: bool | None = Field(
         False, description='Whether post-usage reporting is required.'
@@ -1015,7 +1015,7 @@ class ResourceAttestation(WireModel):
     )
     keyid: str | None = Field(
         '',
-        description='The keyid (see "Every signature: the WG-01 base" on the authentication\n page) of the verifier\'s attestation-signing key,\n resolved against the verifier\'s WBA directory (WBAFile.keys). Identifies\n which Ed25519 key signed this attestation. Enables key rotation: new keys\n are published with overlapping validity, new attestations use the new key\'s\n thumbprint, old attestations remain verifiable while the old key is still\n published.',
+        description="The keyid of the verifier's attestation-signing key, its RFC 7638\n thumbprint, resolved against the verifier's WBA directory (WBAFile.keys).\n Identifies\n which Ed25519 key signed this attestation. Enables key rotation: new keys\n are published with overlapping validity, new attestations use the new key's\n thumbprint, old attestations remain verifiable while the old key is still\n published.",
     )
     signature: str | None = Field(
         '',
@@ -1228,7 +1228,7 @@ class UsageReportResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     report_id: str | None = Field(
         '',
@@ -1308,7 +1308,7 @@ class AuthorizedExchange(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     relationship: ProviderRelationship = Field(
         ..., description='Relationship type (mirrors ads.txt DIRECT/RESELLER).'
@@ -1341,7 +1341,7 @@ class DisputeResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     resolution: ResolutionType | None = Field(
         None,
@@ -1410,7 +1410,7 @@ class IssueEntitlementsResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     renew_after: AwareDatetime | None = Field(
         None,
@@ -1547,19 +1547,19 @@ class RequestAuthFailure(WireModel):
 class Requester(WireModel):
     delegation: Delegation | None = Field(
         None,
-        description="Optional delegation: in profile 1.1, the agent's presentation of its\n entitlements and any Broker links (see Delegation). ResourceQuery and\n TransactionRequest carry the same delegation: one presentation for the\n request. A request with no delegation gets public terms only.",
+        description="Optional delegation: in profile 1.1, the agent's presentation of its\n entitlements and any Broker links (see Delegation). ResourceQuery and\n TransactionRequest carry the same delegation: one presentation for the\n request. Absent: as an empty Delegation.presentation.",
     )
     domain: constr(
         pattern=r'^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$',
         max_length=260,
     ) = Field(
         ...,
-        description='REQUIRED. Bare host of the requester\'s key directory: the WBA directory at\n {domain}/.well-known/http-message-signatures-directory that publishes the\n agent\'s Ed25519 keys. It carries the bare-host shape of the one host\n comparison rule (see "The one host comparison rule" on the authentication\n page), a port allowed, because a scheme, path or query smuggled in here\n would choose what gets fetched, not merely from where. It is never a free\n label. Every verifier reads it as the name of that directory, and the rule\n that binds it depends on whether the request is direct or relayed, which\n the receiver decides as "Direct and relayed requests" on the authentication\n page states:\n\n- Direct request. The agent\'s own RFC 9421 signature arrives because\n     the agent sent the request itself. The verifier resolves the agent\'s\n     keys as "Signature Verification" on the authentication page states,\n     never from this field. It then MUST require this field to name that\n     same directory: the host of the key directory URL the signature\'s\n     covered `Signature-Agent` member names, compared under the one host\n     comparison rule. A mismatch is refused as UNAUTHENTICATED\n     with `request_auth_failure` SIGNATURE_INVALID: the signature verifies,\n     but not for the requester the body names. For what a Broker does with\n     this field, see BrokerService.ExecuteTransaction,\n     DiscoveryRequest.requester and "What a Broker does with a\n     presentation" on the authentication page.\n   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction\n     re-packages the purchase, so the request signature and the covered\n     `Signature-Agent` member are the Broker\'s. They say only that the call comes\n     from the Broker, and they sign no purchase. The Exchange MUST verify\n     each item\'s AgentAcceptance, and the AgentRequestAcceptance, against\n     the Ed25519 keys currently valid in the directory this field names\n     (see AgentRequestAcceptance), never against the Broker\'s key. Those\n     acceptances are the only agent signatures the Exchange sees, and the\n     purchase belongs to the account of the directory they verify under\n     (see "Accounts" on the authentication page).\n   - Broker-led discovery. A ResourceQuery a Broker originated carries no agent\n     signature, so no request signature on that leg authenticates this\n     field; for entitlements, the Agent check ties the presentation to it\n     (see "What the Exchange checks" on the authentication page). It is the\n     Broker\'s statement, under the Broker\'s own signature, of whom it\n     queries for.',
+        description='REQUIRED. Bare host of the requester\'s key directory: the WBA directory at\n {domain}/.well-known/http-message-signatures-directory that publishes the\n agent\'s Ed25519 keys. It carries the bare-host shape of the one host\n comparison rule (see "The one host comparison rule" on the authentication\n page), a port allowed, because a scheme, path or query smuggled in here\n would choose what gets fetched, not merely from where. It is never a free\n label. Every verifier reads it as the name of that directory, and the rule\n that binds it depends on whether the request is direct or relayed, which\n the receiver decides as "Direct and relayed requests" on the authentication\n page states:\n\n- Direct request. The agent\'s own RFC 9421 signature arrives because\n     the agent sent the request itself. The verifier resolves the agent\'s\n     keys as "Signature Verification" on the authentication page states,\n     never from this field. It then MUST require this field to name that\n     same directory: the host of the key directory URL the signature\'s\n     covered `Signature-Agent` member names, compared under the one host\n     comparison rule. A mismatch is refused as UNAUTHENTICATED\n     with `request_auth_failure` SIGNATURE_INVALID: the signature verifies,\n     but not for the requester the body names. For what a Broker does with\n     this field, see BrokerService.ExecuteTransaction and\n     DiscoveryRequest.requester.\n   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction\n     re-packages the purchase, so the request signature and the covered\n     `Signature-Agent` member are the Broker\'s. They say only that the call comes\n     from the Broker, and they sign no purchase. The agent\'s acceptances\n     authenticate this field instead: the Exchange MUST verify them as\n     "Projected execute requests" on the authentication page states. For\n     whose purchase it is, see "Accounts" there.\n   - Broker-led discovery. A ResourceQuery a Broker originated carries no agent\n     signature, so no request signature on that leg authenticates this\n     field; for entitlements, the Agent check ties the presentation to it\n     (see "What the Exchange checks" on the authentication page). It is the\n     Broker\'s statement, under the Broker\'s own signature, of whom it\n     queries for.',
     )
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     id: constr(min_length=1, max_length=255) = Field(
         ...,
@@ -1602,7 +1602,7 @@ class ResourceIdentity(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     hash_method: str | None = Field(
         None,
@@ -1648,7 +1648,7 @@ class ResourceQuery(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     requester: Requester = Field(
         ...,
@@ -1795,7 +1795,7 @@ class UsageReport(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     idempotency_key: constr(min_length=1, max_length=255) = Field(
         ...,
@@ -1865,7 +1865,7 @@ class WellKnownManifest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052). Lists keys\n within ext that the consumer MUST understand. Unknown values reject\n with UNKNOWN_CRITICAL_EXTENSION. Empty (default) → ignore-unknown.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     gnap_grant_endpoint: str | None = Field(
         None, description='Exchange-only. GNAP grant endpoint when GNAP is supported.'
@@ -1948,7 +1948,7 @@ class DiscoveryRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     query: str | None = Field(
         None,
@@ -1956,7 +1956,7 @@ class DiscoveryRequest(WireModel):
     )
     requester: Requester = Field(
         ...,
-        description="Requester identity — who is making this request, and its delegation.\n The Broker forwards this to Exchanges in ResourceQuery.requester, with\n Requester.domain the host of the key directory URL that the covered\n `Signature-Agent` member of the agent's verified signature names. A\n Requester.domain that names another host is never forwarded, and the Broker\n answers the request all the same.\n REQUIRED: a discovery names its requester, whose Requester.id and\n Requester.domain are required in turn.",
+        description="Requester identity — who is making this request, and its delegation.\n The Broker forwards this to Exchanges in ResourceQuery.requester only with\n a Requester.domain that passes the direct-request rule of Requester.domain\n against the agent's verified signature. A Requester.domain that fails it is\n never forwarded, and the Broker answers the request all the same.\n REQUIRED: a discovery names its requester, whose Requester.id and\n Requester.domain are required in turn.",
     )
     search_filters: dict[str, Any] | None = Field(
         None,
@@ -2023,7 +2023,7 @@ class GetSubscriptionStatusResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     subscriptions: list[Subscription] | None = None
     ver: str | None = Field(
@@ -2097,12 +2097,12 @@ class Offer(WireModel):
     )
     expires_at: AwareDatetime | None = Field(
         None,
-        description='When this offer expires (ISO 8601). For a gated term, see the offer bound\n under "Periods, quotas, and the end of the rights" on the authentication\n page.',
+        description='When this offer expires (ISO 8601). For a gated term, no later than the end\n of its covering entitlement (for that end, see "Periods, quotas, and the\n end of the rights" on the authentication page).',
     )
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     iab_categories: list[str] | None = Field(
         None,
@@ -2181,7 +2181,7 @@ class OfferGroup(WireModel):
 class ResourceEntry(WireModel):
     attestations: list[ResourceAttestation] | None = Field(
         None,
-        description='Signed attestations about this resource entry.\n Same semantics as Offer.attestations — see ResourceAttestation message\n for verification levels and claim vocabulary. Attestations pushed via\n CatalogService are verified at push time: the Exchange checks that\n the attestation verifier is authorized to push for this provider\n (via catalog_contributors in the provider\'s WellKnownManifest) and validates the\n attestation signature against the verifier\'s public key from its WBA\n directory (the JWK Set at /.well-known/http-message-signatures-directory;\n for the keyid, see "Every signature: the WG-01 base" on the authentication\n page). The verifier\'s fora.json\n carries only its role, determined by the verifier\'s operator.',
+        description="Signed attestations about this resource entry.\n Same semantics as Offer.attestations — see ResourceAttestation message\n for verification levels and claim vocabulary. Attestations pushed via\n CatalogService are verified at push time: the Exchange checks that\n the attestation verifier is authorized to push for this provider\n (via catalog_contributors in the provider's WellKnownManifest) and validates the\n attestation signature against the verifier's public key from its WBA\n directory (the JWK Set at /.well-known/http-message-signatures-directory;\n for the keyid, see ResourceAttestation.keyid). The verifier's fora.json\n carries only its role, determined by the verifier's operator.",
         max_length=64,
     )
     content_hash: constr(max_length=255) | None = Field(
@@ -2204,7 +2204,7 @@ class ResourceEntry(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052): keys within ext\n that the AGENT must understand. The Exchange carries them onto\n Offer.ext_critical and does not consume them, so an unknown key here never\n refuses the push (see "Critical extensions" in the file header). Empty\n (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052), for the agent: see\n "Critical extensions" in the file header.',
     )
     hash_method: constr(max_length=64) | None = Field(
         None, description='Hash algorithm'
@@ -2251,7 +2251,7 @@ class ResourceResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     offer_groups: list[OfferGroup] | None = Field(
         None,
@@ -2289,7 +2289,7 @@ class TransactionRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     idempotency_key: constr(min_length=1, max_length=255) = Field(
         ...,
@@ -2336,7 +2336,7 @@ class DiscoveryResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     offer_groups: list[OfferGroup] | None = Field(
         None,
@@ -2369,7 +2369,7 @@ class PushResourcesRequest(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     tenant_id: str | None = Field('', description='Tenant identifier')
     ver: str | None = Field(
@@ -2447,11 +2447,11 @@ class BrokerTransactionResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     items: list[TransactionResultItem] | None = Field(
         None,
-        description="One per request item, in request order. A purchase that succeeded, or that\n its Exchange denied per item (denial_reason), is that Exchange's\n TransactionResultItem unchanged. An item whose Exchange refused the whole\n sub-request, or did not answer it, carries that refusal in `refusal`, with\n offer_id set and no other result field. When the Broker itself does not\n understand a key the agent's request lists in ext_critical, every item is\n the Broker's denial, DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION, and no\n Exchange was contacted.",
+        description='One per request item, in request order. A purchase that succeeded, or that\n its Exchange denied per item (denial_reason), is that Exchange\'s\n TransactionResultItem unchanged. An item whose Exchange refused the whole\n sub-request, or did not answer it, carries that refusal in `refusal`, with\n offer_id set and no other result field. For a key the agent\'s request lists\n in ext_critical that the Broker itself does not understand, see "Critical\n extensions" in the file header.',
     )
     totals: list[Cost] | None = Field(
         None,
@@ -2471,7 +2471,7 @@ class TransactionResponse(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     items: list[TransactionResultItem] | None = Field(
         None,

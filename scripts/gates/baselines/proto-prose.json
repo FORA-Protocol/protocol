@@ -87,13 +87,6 @@
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#brokerservice holds prose beside the proto comment its directive would render",
-      "source": "### BrokerService",
-      "count": 1
-    },
-    {
-      "path": "website/src/content/docs/reference/proto-fora.mdx",
-      "rule": "proto-prose",
       "message": "section proto-fora#brokertransactionresponse holds prose beside the proto comment its directive would render",
       "source": "### BrokerTransactionResponse",
       "count": 1
@@ -236,13 +229,6 @@
       "rule": "proto-prose",
       "message": "section proto-fora#exchangeservice holds prose beside the proto comment its directive would render",
       "source": "### ExchangeService",
-      "count": 1
-    },
-    {
-      "path": "website/src/content/docs/reference/proto-fora.mdx",
-      "rule": "proto-prose",
-      "message": "section proto-fora#getaccountstatusrequest holds prose beside the proto comment its directive would render",
-      "source": "### GetAccountStatusRequest",
       "count": 1
     },
     {
@@ -509,13 +495,6 @@
       "rule": "proto-prose",
       "message": "section proto-fora#termsemantics holds prose beside the proto comment its directive would render",
       "source": "### TermSemantics",
-      "count": 1
-    },
-    {
-      "path": "website/src/content/docs/reference/proto-fora.mdx",
-      "rule": "proto-prose",
-      "message": "section proto-fora#transactiondenial holds prose beside the proto comment its directive would render",
-      "source": "### TransactionDenial",
       "count": 1
     },
     {

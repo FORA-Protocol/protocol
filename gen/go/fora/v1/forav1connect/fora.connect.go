@@ -174,9 +174,8 @@ type ExchangeServiceClient interface {
 	// identifying field. An agent the Exchange knows, its request signature
 	// verified, but that holds no account at this Exchange is answered with the
 	// Connect code NOT_FOUND. An agent whose signature does not verify is
-	// UNAUTHENTICATED, as on every RPC. A request whose ext_critical lists a key
-	// the Exchange does not understand is INVALID_ARGUMENT with no typed reason
-	// (see "Critical extensions" in the file header).
+	// UNAUTHENTICATED, as on every RPC. For a key in ext_critical the Exchange
+	// does not understand, see "Critical extensions" in the file header.
 	GetAccountStatus(context.Context, *connect.Request[v1.GetAccountStatusRequest]) (*connect.Response[v1.GetAccountStatusResponse], error)
 }
 
@@ -357,9 +356,8 @@ type ExchangeServiceHandler interface {
 	// identifying field. An agent the Exchange knows, its request signature
 	// verified, but that holds no account at this Exchange is answered with the
 	// Connect code NOT_FOUND. An agent whose signature does not verify is
-	// UNAUTHENTICATED, as on every RPC. A request whose ext_critical lists a key
-	// the Exchange does not understand is INVALID_ARGUMENT with no typed reason
-	// (see "Critical extensions" in the file header).
+	// UNAUTHENTICATED, as on every RPC. For a key in ext_critical the Exchange
+	// does not understand, see "Critical extensions" in the file header.
 	GetAccountStatus(context.Context, *connect.Request[v1.GetAccountStatusRequest]) (*connect.Response[v1.GetAccountStatusResponse], error)
 }
 
@@ -697,13 +695,10 @@ type BrokerServiceClient interface {
 	// request whose signature verifies. The refusals are:
 	//   - The agent's request signature does not verify: UNAUTHENTICATED with
 	//     `request_auth_failure`, exactly as at an Exchange.
-	//   - `requester.domain` is not the agent's verified signing directory — the
-	//     host of the key directory URL the agent's covered `Signature-Agent` member names,
-	//     the directory the request-signing key resolved from: UNAUTHENTICATED
-	//     with `request_auth_failure` SIGNATURE_INVALID. The signature verifies,
-	//     but not as the requester the body claims, which is a signature that
-	//     does not verify for that requester. The Broker refuses it because every
-	//     Exchange would: they resolve the acceptance keys from requester.domain.
+	//   - `requester.domain` fails the direct-request rule of Requester.domain:
+	//     refused as that rule refuses a mismatch. The Broker refuses it because
+	//     every Exchange would (for the key the acceptances verify against, see
+	//     "Projected execute requests" on the authentication page).
 	//   - A malformed request — no items, an item with no offer or no
 	//     AgentAcceptance, no AgentRequestAcceptance, or an AgentRequestAcceptance
 	//     whose payload does not list the request's items in order (each
@@ -729,11 +724,9 @@ type BrokerServiceClient interface {
 	// sub-request, which decides no item, becomes a refusal on each of its items.
 	// DENIAL_REASON_CONTENT_UNAVAILABLE is not a catch-all for
 	// upstream failures; the Broker never stamps it, or any denial_reason, onto
-	// an item an Exchange did not deny. The one exception is the Broker's own
-	// answer to a key the agent's request lists in ext_critical that the Broker
-	// does not understand: it then denies every item as
-	// DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION, in the body, and sends no
-	// sub-request (see "Critical extensions" in the file header). If an Exchange answers OK without exactly
+	// an item an Exchange did not deny, except in its own answer to a key the
+	// agent's request lists in ext_critical that the Broker does not understand
+	// (see "Critical extensions" in the file header). If an Exchange answers OK without exactly
 	// one result item per item sent, the Broker cannot attribute the answer, and
 	// reports every item of that sub-request with a refusal whose code is
 	// "internal" and no detail.
@@ -743,8 +736,8 @@ type BrokerServiceClient interface {
 	// "Idempotency" in the file header). That is also how an agent settles an
 	// item whose refusal left the outcome unknown (code "unavailable" or
 	// "deadline_exceeded"): it retries the same request with the same key,
-	// through the same Broker, another one, or directly. The purchase is the
-	// agent's (see "Accounts" on the authentication page).
+	// through the same Broker, another one, or directly. For whose purchase it
+	// is, see "Accounts" on the authentication page.
 	ExecuteTransaction(context.Context, *connect.Request[v1.TransactionRequest]) (*connect.Response[v1.BrokerTransactionResponse], error)
 }
 
@@ -872,13 +865,10 @@ type BrokerServiceHandler interface {
 	// request whose signature verifies. The refusals are:
 	//   - The agent's request signature does not verify: UNAUTHENTICATED with
 	//     `request_auth_failure`, exactly as at an Exchange.
-	//   - `requester.domain` is not the agent's verified signing directory — the
-	//     host of the key directory URL the agent's covered `Signature-Agent` member names,
-	//     the directory the request-signing key resolved from: UNAUTHENTICATED
-	//     with `request_auth_failure` SIGNATURE_INVALID. The signature verifies,
-	//     but not as the requester the body claims, which is a signature that
-	//     does not verify for that requester. The Broker refuses it because every
-	//     Exchange would: they resolve the acceptance keys from requester.domain.
+	//   - `requester.domain` fails the direct-request rule of Requester.domain:
+	//     refused as that rule refuses a mismatch. The Broker refuses it because
+	//     every Exchange would (for the key the acceptances verify against, see
+	//     "Projected execute requests" on the authentication page).
 	//   - A malformed request — no items, an item with no offer or no
 	//     AgentAcceptance, no AgentRequestAcceptance, or an AgentRequestAcceptance
 	//     whose payload does not list the request's items in order (each
@@ -904,11 +894,9 @@ type BrokerServiceHandler interface {
 	// sub-request, which decides no item, becomes a refusal on each of its items.
 	// DENIAL_REASON_CONTENT_UNAVAILABLE is not a catch-all for
 	// upstream failures; the Broker never stamps it, or any denial_reason, onto
-	// an item an Exchange did not deny. The one exception is the Broker's own
-	// answer to a key the agent's request lists in ext_critical that the Broker
-	// does not understand: it then denies every item as
-	// DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION, in the body, and sends no
-	// sub-request (see "Critical extensions" in the file header). If an Exchange answers OK without exactly
+	// an item an Exchange did not deny, except in its own answer to a key the
+	// agent's request lists in ext_critical that the Broker does not understand
+	// (see "Critical extensions" in the file header). If an Exchange answers OK without exactly
 	// one result item per item sent, the Broker cannot attribute the answer, and
 	// reports every item of that sub-request with a refusal whose code is
 	// "internal" and no detail.
@@ -918,8 +906,8 @@ type BrokerServiceHandler interface {
 	// "Idempotency" in the file header). That is also how an agent settles an
 	// item whose refusal left the outcome unknown (code "unavailable" or
 	// "deadline_exceeded"): it retries the same request with the same key,
-	// through the same Broker, another one, or directly. The purchase is the
-	// agent's (see "Accounts" on the authentication page).
+	// through the same Broker, another one, or directly. For whose purchase it
+	// is, see "Accounts" on the authentication page.
 	ExecuteTransaction(context.Context, *connect.Request[v1.TransactionRequest]) (*connect.Response[v1.BrokerTransactionResponse], error)
 }
 
