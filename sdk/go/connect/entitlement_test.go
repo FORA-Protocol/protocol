@@ -3,6 +3,7 @@ package connect_test
 import (
 	"crypto/ed25519"
 	"errors"
+	"slices"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
@@ -23,13 +24,13 @@ import (
 // version.
 func TestEntitlementServiceIssues(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
-	jwt := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
-	issuer.issues(jwt)
+	issuer.issues(t, "news:premium")
 	res, err := issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
 	if err != nil {
 		t.Fatalf("IssueEntitlements: %v", err)
 	}
-	if len(res.GetEntitlements()) != 1 || res.GetEntitlements()[0] != jwt || res.GetVer() != helpers.ProtocolVersion {
+	if !slices.Equal(res.GetEntitlements(), issuer.issued()) || len(res.GetEntitlements()) != 1 ||
+		res.GetVer() != helpers.ProtocolVersion {
 		t.Fatalf("response %v, want the entitlement and ver %s", res, helpers.ProtocolVersion)
 	}
 	if got := issuer.askedFor(); len(got) != 1 || got[0] != issuer.agentHost(t) {

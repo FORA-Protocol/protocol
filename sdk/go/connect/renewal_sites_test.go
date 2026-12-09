@@ -24,15 +24,14 @@ import (
 func TestRenewerKeepsARecordPerSite(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	site, shared := issuer.sharedSite(t)
-	first := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
-	second := issuer.Mint(t, issuer.Grant(agentHost(t), "music:premium"))
 	store := foraconnect.NewMemoryEntitlementStore()
 	r := renewerFor(t, issuer, store)
-	issuer.issues(first)
+	issuer.issues(t, "news:premium")
 	if _, err := r.Renew(t.Context(), issuer.URL+"/a"); err != nil {
 		t.Fatalf("Renew through the issuer's site: %v", err)
 	}
-	issuer.issues(second)
+	first := issuer.issued()
+	issuer.issues(t, "music:premium")
 	res, err := r.Renew(t.Context(), site.URL+"/a")
 	if err != nil {
 		t.Fatalf("Renew through publisher-b: %v", err)
@@ -41,10 +40,10 @@ func TestRenewerKeepsARecordPerSite(t *testing.T) {
 		t.Fatalf("the renewal through publisher-b stored its record under %s, want %s", res.Record.Key, shared)
 	}
 	own, ok, _ := store.Get(t.Context(), issuer.ownSite())
-	if !ok || !slices.Equal(jwtsOf(own), []string{first}) {
+	if !ok || !slices.Equal(jwtsOf(own), first) {
 		t.Fatalf("the issuer's site's record %+v, want the entitlement issued through it, kept", own)
 	}
-	if rec, ok, _ := store.Get(t.Context(), shared); !ok || !slices.Equal(jwtsOf(rec), []string{second}) {
+	if rec, ok, _ := store.Get(t.Context(), shared); !ok || !slices.Equal(jwtsOf(rec), issuer.issued()) {
 		t.Fatalf("publisher-b's record %+v, want the entitlement issued through it", rec)
 	}
 }
@@ -55,14 +54,15 @@ func TestRenewerKeepsARecordPerSite(t *testing.T) {
 func TestRenewerDeletesOnlyTheRefusedSitesRecord(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	site, shared := issuer.sharedSite(t)
-	jwt := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
-	issuer.issues(jwt)
+	issuer.issues(t, "news:premium")
 	store := foraconnect.NewMemoryEntitlementStore()
 	r := renewerFor(t, issuer, store)
-	for _, u := range []string{issuer.URL + "/a", site.URL + "/a"} {
-		if _, err := r.Renew(t.Context(), u); err != nil {
-			t.Fatalf("Renew %s: %v", u, err)
-		}
+	if _, err := r.Renew(t.Context(), issuer.URL+"/a"); err != nil {
+		t.Fatalf("Renew through the issuer's site: %v", err)
+	}
+	kept := issuer.issued()
+	if _, err := r.Renew(t.Context(), site.URL+"/a"); err != nil {
+		t.Fatalf("Renew through publisher-b: %v", err)
 	}
 	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
 		return nil, connectrpc.NewError(connectrpc.CodePermissionDenied, errors.New("not entitled"))
@@ -72,7 +72,7 @@ func TestRenewerDeletesOnlyTheRefusedSitesRecord(t *testing.T) {
 	if _, ok, _ := store.Get(t.Context(), shared); ok {
 		t.Fatal("permission_denied through publisher-b kept its record")
 	}
-	if own, ok, _ := store.Get(t.Context(), issuer.ownSite()); !ok || !slices.Equal(jwtsOf(own), []string{jwt}) {
+	if own, ok, _ := store.Get(t.Context(), issuer.ownSite()); !ok || !slices.Equal(jwtsOf(own), kept) {
 		t.Fatalf("the issuer's site's record %+v, want its entitlement kept", own)
 	}
 }
@@ -82,7 +82,7 @@ func TestRenewerDeletesOnlyTheRefusedSitesRecord(t *testing.T) {
 // the first, and each record is stored under its own site. Two renewals through one
 // site share one call (TestRenewerSharesOneRenewalPerSite).
 func TestRenewerSharesNoRenewalAcrossSites(t *testing.T) {
-	issuer, jwt, held := heldIssuer(t)
+	issuer, held := heldIssuer(t)
 	site, shared := issuer.sharedSite(t)
 	store := foraconnect.NewMemoryEntitlementStore()
 	r := renewerFor(t, issuer, store)
@@ -98,7 +98,8 @@ func TestRenewerSharesNoRenewalAcrossSites(t *testing.T) {
 		t.Fatalf("the issuer was asked %d times for renewals through two sites, want twice", n)
 	}
 	for _, key := range []foraconnect.SiteIssuer{issuer.ownSite(), shared} {
-		if rec, ok, _ := store.Get(t.Context(), key); !ok || !slices.Equal(jwtsOf(rec), []string{jwt}) {
+		if rec, ok, _ := store.Get(t.Context(), key); !ok || len(rec.Entitlements) != 1 ||
+			rec.Entitlements[0].Subject != issuer.agentHost(t) {
 			t.Fatalf("the record of %s: %+v, want the entitlement issued through it", key, rec)
 		}
 	}

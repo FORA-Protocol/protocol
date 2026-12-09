@@ -29,8 +29,9 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// entitlementIssuer is the publisher and issuer of the tests. Script sets what its
-// EntitlementIssuer answers, and Agents lists the agents it was asked for.
+// entitlementIssuer is the publisher and issuer of the tests. answer and answerStatus
+// script what its EntitlementIssuer answers, askedFor lists the agents it was asked
+// for, and issued the entitlements it minted for its last answer.
 type entitlementIssuer struct {
 	*stack.Issuer
 	// agent is the fixture agent's WBA directory, or nil when the test chose the
@@ -40,6 +41,7 @@ type entitlementIssuer struct {
 	issue    func(agent helpers.Host) (*forav1.IssueEntitlementsResponse, error)
 	status   func(agent helpers.Host) (*forav1.GetSubscriptionStatusResponse, error)
 	agents   []helpers.Host
+	minted   []string
 	endpoint string
 }
 
@@ -73,8 +75,8 @@ func (p *entitlementIssuer) agentOptions(t *testing.T) []foraconnect.ClientOptio
 	return opts
 }
 
-// agentHost is the host the issuer's EntitlementService identifies the fixture agent
-// by: its directory's host.
+// agentHost is the fixture agent's host: the host of its directory, which the issuer's
+// EntitlementService identifies it by, and so the sub of the entitlements it keeps.
 func (p *entitlementIssuer) agentHost(t *testing.T) helpers.Host {
 	t.Helper()
 	return stack.Host(t, p.agent.Host)
@@ -133,13 +135,39 @@ func (p *entitlementIssuer) answer(fn func(agent helpers.Host) (*forav1.IssueEnt
 	p.issue = fn
 }
 
-// issues scripts IssueEntitlements to answer ISSUED with jwts.
-func (p *entitlementIssuer) issues(jwts ...string) {
-	p.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+// issues scripts IssueEntitlements to answer ISSUED with one entitlement for each of
+// scopes, granted (Grant) to the agent the EntitlementService asks for, so an agent
+// that is not the one asked about keeps none of them.
+func (p *entitlementIssuer) issues(t *testing.T, scopes ...string) {
+	p.answer(func(agent helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+		grants := make([]helpers.Entitlement, len(scopes))
+		for i, scope := range scopes {
+			grants[i] = p.Grant(agent, scope)
+		}
 		return &forav1.IssueEntitlementsResponse{
-			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: jwts,
+			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: p.mint(t, grants...),
 		}, nil
 	})
+}
+
+// mint mints grants as the issuer's answer does, and keeps them as what it issued
+// last (issued).
+func (p *entitlementIssuer) mint(t *testing.T, grants ...helpers.Entitlement) []string {
+	jwts := make([]string, len(grants))
+	for i, e := range grants {
+		jwts[i] = p.Mint(t, e)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.minted = jwts
+	return jwts
+}
+
+// issued is the entitlements the issuer minted for its last answer (mint).
+func (p *entitlementIssuer) issued() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.minted...)
 }
 
 // answerStatus scripts GetSubscriptionStatus.
@@ -198,7 +226,7 @@ func renewerFor(t *testing.T, issuer *entitlementIssuer, store foraconnect.Entit
 ) *foraconnect.Renewer {
 	t.Helper()
 	return foraconnect.NewRenewer(foraconnect.RenewerConfig{
-		Store: store, Self: agentHost(t),
+		Store: store, Self: issuer.agentHost(t),
 		EntitlementKeys: resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{
 			WBAKeyResolverOptions: resolvers.WBAKeyResolverOptions{
 				RootCAs: issuer.Trust, Now: func() time.Time { return issuerNow },
@@ -217,16 +245,15 @@ const (
 	sharedRenewalBound = 10 * time.Second
 )
 
-// heldIssuer is an issuer that issues one entitlement to the fixture agent, and holds
-// each IssueEntitlements call at the returned gate until the test opens it.
-func heldIssuer(t *testing.T) (*entitlementIssuer, string, *harness.Gate) {
+// heldIssuer is an issuer that issues one entitlement to the agent it is asked for,
+// and holds each IssueEntitlements call at the returned gate until the test opens it.
+func heldIssuer(t *testing.T) (*entitlementIssuer, *harness.Gate) {
 	t.Helper()
 	issuer := newEntitlementIssuer(t, issuerNow)
-	jwt := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
-	issuer.issues(jwt)
+	issuer.issues(t, "news:premium")
 	held := harness.NewGate(t)
 	issuer.Hold(forav1connect.EntitlementServiceIssueEntitlementsProcedure, held)
-	return issuer, jwt, held
+	return issuer, held
 }
 
 // jwtsOf returns the entitlements rec holds, in order.
@@ -237,9 +264,6 @@ func jwtsOf(rec foraconnect.IssuerRecord) []string {
 	}
 	return out
 }
-
-// agentHost is the fixture agent's host, the sub of the entitlements it keeps.
-func agentHost(t *testing.T) helpers.Host { return stack.Host(t, harness.AgentHost) }
 
 // issuerNow is the clock of the EntitlementService tests.
 var issuerNow = time.Date(2026, time.May, 1, 12, 0, 0, 0, time.UTC)
