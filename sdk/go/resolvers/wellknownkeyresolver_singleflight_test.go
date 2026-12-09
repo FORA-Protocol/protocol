@@ -28,16 +28,7 @@ import (
 func TestWellKnownKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 	t.Parallel()
 	pub := harness.Key(t, "wellknown-singleflight").Public
-
-	origin := harness.AnsweringPeer(t, jwksAnswer(map[string]ed25519.PublicKey{"ex.v1": pub}))
-	gate := harness.NewGate(t)
-	origin.Hold("/keys", gate)
-
-	r := resolvers.NewWellKnownKeyResolver(origin.URLFor("/keys"), resolvers.WellKnownOptions{
-		RootCAs: origin.Trust,
-		TTL:     time.Hour,
-		Now:     func() time.Time { return wbaAnchor },
-	})
+	origin, gate, r := heldKeyResolver(t, map[string]ed25519.PublicKey{"ex.v1": pub})
 
 	const burst = 12
 	var wg sync.WaitGroup
@@ -76,12 +67,7 @@ func TestWellKnownKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 // context still gets the key, from the same one GET.
 func TestWellKnownKeyResolver_leaderCancellationDoesNotPoisonWaiters(t *testing.T) {
 	pub := harness.Key(t, "wellknown-leader-cancel").Public
-	origin := harness.AnsweringPeer(t, jwksAnswer(map[string]ed25519.PublicKey{"ex.v1": pub}))
-	gate := harness.NewGate(t)
-	origin.Hold("/keys", gate)
-	r := resolvers.NewWellKnownKeyResolver(origin.URLFor("/keys"), resolvers.WellKnownOptions{
-		RootCAs: origin.Trust, TTL: time.Hour, Now: func() time.Time { return wbaAnchor },
-	})
+	origin, gate, r := heldKeyResolver(t, map[string]ed25519.PublicKey{"ex.v1": pub})
 
 	leaderCtx, cancelLeader := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -115,12 +101,7 @@ func TestWellKnownKeyResolver_leaderCancellationDoesNotPoisonWaiters(t *testing.
 // while another caller's read is held stops waiting then, with its own deadline as the
 // reason.
 func TestWellKnownKeyResolver_honoursTheCallersOwnDeadline(t *testing.T) {
-	origin := harness.AnsweringPeer(t, jwksAnswer(map[string]ed25519.PublicKey{}))
-	gate := harness.NewGate(t)
-	origin.Hold("/keys", gate)
-	r := resolvers.NewWellKnownKeyResolver(origin.URLFor("/keys"), resolvers.WellKnownOptions{
-		RootCAs: origin.Trust, TTL: time.Hour, Now: func() time.Time { return wbaAnchor },
-	})
+	_, gate, r := heldKeyResolver(t, map[string]ed25519.PublicKey{})
 
 	go func() { _, _ = r.Resolve(context.Background(), "ex.v1") }()
 	<-gate.Reached()
@@ -137,4 +118,19 @@ func TestWellKnownKeyResolver_honoursTheCallersOwnDeadline(t *testing.T) {
 	if elapsed > 2*time.Second {
 		t.Errorf("returned after %v; the caller's deadline was not honoured", elapsed)
 	}
+}
+
+// heldKeyResolver starts an origin that serves keys as a JWK Set at /keys, holding
+// each read at the returned gate, and a WellKnownKeyResolver of that set.
+func heldKeyResolver(
+	t *testing.T, keys map[string]ed25519.PublicKey,
+) (*harness.Peer, *harness.Gate, *resolvers.WellKnownKeyResolver) {
+	t.Helper()
+	origin := harness.AnsweringPeer(t, jwksAnswer(keys))
+	gate := harness.NewGate(t)
+	origin.Hold("/keys", gate)
+	r := resolvers.NewWellKnownKeyResolver(origin.URLFor("/keys"), resolvers.WellKnownOptions{
+		RootCAs: origin.Trust, TTL: time.Hour, Now: func() time.Time { return wbaAnchor },
+	})
+	return origin, gate, r
 }
