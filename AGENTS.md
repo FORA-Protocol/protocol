@@ -595,6 +595,7 @@ languages.
   that kept prose from before that rule are listed in
   `website/proto-section-prose.json` and render the table alone. The list only
   shrinks: the build fails on an entry whose section has no prose left or does
-  not exist, and the plugin's test pins the entry count.
+  not exist, and `website/scripts/prose-list.mjs` (run by `make docs`) fails on
+  an entry the list did not hold at the merge base with the base branch.
 - Cite an external specification by its published name and section, at the
   version this repository implements.

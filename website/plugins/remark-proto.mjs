@@ -27,6 +27,7 @@ import { SKIP, visit } from "unist-util-visit";
 import { loadSchema } from "./proto-schema.mjs";
 import {
 	commentNodes,
+	pageSlugs,
 	plainText,
 	prepareSections,
 	proseSections,
@@ -109,11 +110,8 @@ function discoverPages(symbols) {
 // The slug of every heading outside a code fence in one page.
 /** @param {string} mdx */
 function headingSlugs(mdx) {
-	// Per PAGE: a GithubSlugger instance dedupes across calls, so one shared instance would
-	// slug a heading repeated on a later page to `services-1`. Starlight slugs within a page.
-	const sl = new GithubSlugger();
 	/** @type {string[]} */
-	const slugs = [];
+	const headings = [];
 	let fence = false;
 	for (const ln of mdx.split("\n")) {
 		if (ln.trimStart().startsWith("```")) {
@@ -122,9 +120,9 @@ function headingSlugs(mdx) {
 		}
 		if (fence) continue;
 		const heading = /^#{1,6}\s+(.+?)\s*$/.exec(ln)?.[1];
-		if (heading !== undefined) slugs.push(sl.slug(heading));
+		if (heading !== undefined) headings.push(heading);
 	}
-	return slugs;
+	return pageSlugs(headings);
 }
 
 /** @param {string} pascal */

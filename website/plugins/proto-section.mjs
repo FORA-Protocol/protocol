@@ -5,8 +5,9 @@
 // other prose there would be a second statement of what the proto says, and the build
 // fails on it. The sections that kept hand-written prose from before this rule are listed
 // in proto-section-prose.json; their directives render the table alone, and a listed
-// section that no longer has prose, or no longer exists, fails the build, so the list
-// only shrinks. Guide pages render tables alone.
+// section that no longer has prose, or no longer exists, fails the build, and
+// scripts/prose-list.mjs fails on an entry the merge base does not hold, so the list only
+// shrinks. Guide pages render tables alone.
 
 import { readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
@@ -37,6 +38,17 @@ const isReferencePage = (path) =>
  */
 export function proseSections() {
 	return new Set(JSON.parse(readFileSync(fileURLToPath(PROSE_LIST), "utf8")).sections);
+}
+
+/**
+ * The slugs of one page's headings, in order, as Starlight writes them: one slugger per
+ * page, so a heading repeated on the same page gets a numbered slug and one repeated on
+ * another page does not.
+ * @param {string[]} headings
+ */
+export function pageSlugs(headings) {
+	const slugger = new GithubSlugger();
+	return headings.map((h) => slugger.slug(h));
 }
 
 /** @param {import("mdast").Nodes} node */
@@ -99,11 +111,11 @@ const isPointer = (node) =>
  * @param {string} page
  */
 function directiveSections(tree, page) {
-	const slugger = new GithubSlugger();
+	const slugs = pageSlugs(tree.children.flatMap((n) => (n.type === "heading" ? [plainText(n)] : [])));
 	/** @type {{ key: string, body: import("mdast").RootContent[] }[]} */
 	const sections = [{ key: `${page}#`, body: [] }];
 	for (const node of tree.children) {
-		if (node.type === "heading") sections.push({ key: `${page}#${slugger.slug(plainText(node))}`, body: [] });
+		if (node.type === "heading") sections.push({ key: `${page}#${slugs[sections.length - 1]}`, body: [] });
 		else sections.at(-1)?.body.push(node);
 	}
 	return sections.filter((s) => s.body.some(isDocumented));

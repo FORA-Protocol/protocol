@@ -1,5 +1,5 @@
 {
-  "_comment": "Proto reference-page sections (<page>#<heading slug>) that keep hand-written prose from before their directives rendered the proto comment. A listed section renders its table alone; every other section renders the comment and may hold only \"See ...\" pointers beside it (plugins/proto-section.mjs). The list only shrinks: a listed section with no prose left, or that no longer exists, fails the build, and plugins/remark-proto.test.mjs pins its length.",
+  "_comment": "Proto reference-page sections (<page>#<heading slug>) that keep hand-written prose from before their directives rendered the proto comment. A listed section renders its table alone; every other section renders the comment and may hold only \"See ...\" pointers beside it (plugins/proto-section.mjs). The list only shrinks: a listed section with no prose left, or that no longer exists, fails the build, and scripts/prose-list.mjs fails on an entry the list did not hold at the merge base with the base branch.",
   "sections": [
     "proto-admin#adminservice",
     "proto-admin#reportingpolicy",

@@ -260,8 +260,8 @@ test("a See pointer beside a directive that renders the comment passes, and only
 });
 
 // The sections that keep hand prose are listed in proto-section-prose.json. A listed section
-// renders its table alone, and the list only shrinks: an entry with no prose left or no
-// section fails the build, and this count is lowered with each entry removed.
+// renders its table alone, and an entry with no prose left or no section fails the build;
+// scripts/prose-list.mjs fails on an entry the merge base does not hold.
 const LISTED = new Set(["proto-test#requester"]);
 const requester = () => directive("proto-message", { name: "Requester" });
 
@@ -311,8 +311,4 @@ test("every listed section of a reference page renders its table alone", () => {
 test("a proto-vocab directive is rendered content, not prose", () => {
 	const tree = root(heading("ScopeLabel"), structuredClone(scopeLabel), directive("proto-vocab", { axis: "function" }));
 	assert.doesNotThrow(() => run(tree, REFERENCE));
-});
-
-test("the list of sections that keep prose only shrinks", () => {
-	assert.equal(proseSections().size, 90, "lower this count when a section leaves the list; never raise it");
 });
