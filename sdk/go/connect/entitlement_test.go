@@ -24,7 +24,7 @@ import (
 // version.
 func TestEntitlementServiceIssues(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
-	jwt := issuer.mint(t, agentHost(t), "news:premium")
+	jwt := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
 	issuer.issues(jwt)
 	res, err := issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
 	if err != nil {
@@ -47,8 +47,8 @@ func TestEntitlementServiceIdentifiesTheAgentByItsDirectory(t *testing.T) {
 	now := harness.Wall()
 	agent := harness.TheAgent(t).Keys
 	kid := stack.Thumbprint(t, agent)
-	directory := directoryPeer(t, kid, agent.Private,
-		helpers.DirectoryDocument([]ed25519.PublicKey{agent.Public}, 0, now), now)
+	directory := stack.NewOrigin(t, harness.Named("agent"))
+	directory.Directory(helpers.DirectoryDocument([]ed25519.PublicKey{agent.Public}, 0, now))
 	other := stack.NewOrigin(t, harness.Named("exchange"))
 	other.Directory(helpers.DirectoryDocument([]ed25519.PublicKey{harness.Key(t, "other-agent").Public}, 0, now))
 	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{RootCAs: directory.Trust})

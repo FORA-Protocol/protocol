@@ -11,6 +11,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -29,17 +30,17 @@ func TestWBAKeyResolver_Revoked(t *testing.T) {
 	unknownPriv, _ := newSigningKey("unknown.v1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 	tpUnknown := mustThumbprint(t, unknownPriv.Public().(ed25519.PublicKey))
 
-	origin := newWBAOrigin(t, harness.OnPort443())
+	origin := stack.NewOrigin(t, harness.OnPort443())
 	// The directory lists only the present key; the revocation snapshot revokes
 	// the directory-ABSENT thumbprint.
-	origin.setWBA(marshalWBAWithRevocation(presentJWK, origin.revocationURL()))
-	origin.setRevocation(marshalRevocation(wbaAnchor, tpAbsentRevoked))
+	origin.Directory(marshalWBAWithRevocation(presentJWK, origin.RevocationURL()))
+	origin.Revocations(marshalRevocation(wbaAnchor, tpAbsentRevoked))
 
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 	r := wbaResolver(origin.Trust)
 
 	// Before any fetch the snapshot is unavailable → membership is false.
-	if r.Revoked(tpAbsentRevoked, origin.url) {
+	if r.Revoked(tpAbsentRevoked, origin.URL) {
 		t.Fatal("Revoked before priming must be false (no snapshot)")
 	}
 	// Prime the snapshot by resolving the directory-present key.
@@ -47,19 +48,19 @@ func TestWBAKeyResolver_Revoked(t *testing.T) {
 		t.Fatalf("prime resolve: %v", err)
 	}
 
-	if !r.Revoked(tpAbsentRevoked, origin.url) {
+	if !r.Revoked(tpAbsentRevoked, origin.URL) {
 		t.Fatal("directory-absent-but-revoked thumbprint must report Revoked=true")
 	}
-	if !r.Revoked(tpAbsentRevoked, strings.TrimPrefix(origin.url, "https://")) {
+	if !r.Revoked(tpAbsentRevoked, strings.TrimPrefix(origin.URL, "https://")) {
 		t.Fatal("the bare-host spelling of the directory must name the same list")
 	}
-	if r.Revoked(tpPresent, origin.url) {
+	if r.Revoked(tpPresent, origin.URL) {
 		t.Fatal("directory-present, not-revoked thumbprint must report Revoked=false")
 	}
-	if r.Revoked(tpUnknown, origin.url) {
+	if r.Revoked(tpUnknown, origin.URL) {
 		t.Fatal("thumbprint unknown to directory and revocation must report Revoked=false")
 	}
-	if r.Revoked("", origin.url) {
+	if r.Revoked("", origin.URL) {
 		t.Fatal("empty keyID must report Revoked=false")
 	}
 	if r.Revoked(tpAbsentRevoked, "") {
@@ -86,22 +87,22 @@ func TestWBAKeyResolver_RevokedIsScopedToItsDirectory(t *testing.T) {
 	unknownPriv, _ := window("unknown.v1")
 	tpUnknown := mustThumbprint(t, unknownPriv.Public().(ed25519.PublicKey))
 
-	originA := newWBAOrigin(t, harness.OnPort443())
-	originA.setWBA(marshalWBAWithRevocation(aJWK, originA.revocationURL()))
-	originA.setRevocation(marshalRevocation(wbaAnchor, tpAbsent))
+	originA := stack.NewOrigin(t, harness.OnPort443())
+	originA.Directory(marshalWBAWithRevocation(aJWK, originA.RevocationURL()))
+	originA.Revocations(marshalRevocation(wbaAnchor, tpAbsent))
 
-	originB := newWBAOrigin(t, harness.Named("exchange"), harness.OnPort443())
-	revB := originB.revocationURL()
+	originB := stack.NewOrigin(t, harness.Named("exchange"), harness.OnPort443())
+	revB := originB.RevocationURL()
 	rawB := harness.ProtoJSON(&forav1.WBAFile{RevocationUrl: &revB})
-	originB.setWBA(rawB)
-	originB.setRevocation(marshalRevocation(wbaAnchor, tpA))
+	originB.Directory(rawB)
+	originB.Revocations(marshalRevocation(wbaAnchor, tpA))
 
 	// One test CA signs every peer of the run, so one trust parameter covers both
 	// origins.
 	r := wbaResolver(originA.Trust)
 	// Loading B's list: the keyless directory resolves no key, but its list loads.
 	if _, err := r.Resolve(
-		helpers.WithSignatureAgent(context.Background(), originB.url),
+		helpers.WithSignatureAgent(context.Background(), originB.URL),
 		tpUnknown,
 	); !errors.Is(
 		err,
@@ -109,20 +110,20 @@ func TestWBAKeyResolver_RevokedIsScopedToItsDirectory(t *testing.T) {
 	) {
 		t.Fatalf("resolve against keyless B: want ErrUnknownKey, got %v", err)
 	}
-	if _, err := r.Resolve(helpers.WithSignatureAgent(context.Background(), originA.url), tpA); err != nil {
+	if _, err := r.Resolve(helpers.WithSignatureAgent(context.Background(), originA.URL), tpA); err != nil {
 		t.Fatalf("A's key must resolve against A although B's list names it: %v", err)
 	}
 
-	if r.Revoked(tpA, originA.url) {
+	if r.Revoked(tpA, originA.URL) {
 		t.Fatal("B's list must never revoke A's key")
 	}
-	if !r.Revoked(tpA, originB.url) {
+	if !r.Revoked(tpA, originB.URL) {
 		t.Fatal("membership in B's own list must still answer for B")
 	}
-	if r.Revoked(tpAbsent, originB.url) {
+	if r.Revoked(tpAbsent, originB.URL) {
 		t.Fatal("A's list must never answer for B")
 	}
-	if !r.Revoked(tpAbsent, originA.url) {
+	if !r.Revoked(tpAbsent, originA.URL) {
 		t.Fatal("A's own list must still answer for A")
 	}
 }

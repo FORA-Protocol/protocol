@@ -12,8 +12,9 @@ package resolvers_test
 // assert the SAME rate/count bound — a burst of N unknown lookups yields a
 // bounded (independent-of-N) fetch count; the window resumes after SyncDebounce;
 // a concurrent burst singleflights to one fetch. Reuses newSigningKey,
-// mustThumbprint and wbaAnchor from wba_keys_test.go, and marshalWBA and the
-// fetch-counting wbaOrigin from wba_origin_test.go (same package).
+// mustThumbprint and wbaAnchor from wba_keys_test.go, and marshalWBA from
+// wba_origin_test.go (same package); the origin is a stack.Origin, which counts its
+// directory fetches, and a harness.Gate holds them.
 
 import (
 	"context"
@@ -25,16 +26,18 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// knownKeyOrigin starts a wbaOrigin serving a directory that holds one key, valid
+// knownKeyOrigin starts an origin serving a directory that holds one key, valid
 // from an hour before wbaAnchor on, and returns it with that key's thumbprint.
-func knownKeyOrigin(t *testing.T) (*wbaOrigin, string) {
+func knownKeyOrigin(t *testing.T) (*stack.Origin, string) {
 	t.Helper()
 	priv, jwk := newSigningKey("known.v1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
-	origin := newWBAOrigin(t)
-	origin.setWBA(marshalWBA(jwk))
+	origin := stack.NewOrigin(t)
+	origin.Directory(marshalWBA(jwk))
 	return origin, mustThumbprint(t, priv.Public().(ed25519.PublicKey))
 }
 
@@ -60,12 +63,12 @@ func TestWBAKeyResolver_UnknownThumbprintBurstDebounced(t *testing.T) {
 		Now:          func() time.Time { return now },
 	})
 
-	// Prime the directory cache with a known key (no force-refresh), then zero the
-	// counter so the burst measures only forced fetches.
+	// Prime the directory cache with a known key (no force-refresh), then note the
+	// count so the burst measures only forced fetches.
 	if _, err := r.Resolve(ctx, knownTP); err != nil {
 		t.Fatalf("prime resolve: %v", err)
 	}
-	origin.resetHits()
+	primed := origin.DirectoryHits()
 
 	const burst = 50
 	for i := range burst {
@@ -74,7 +77,7 @@ func TestWBAKeyResolver_UnknownThumbprintBurstDebounced(t *testing.T) {
 			t.Fatalf("burst[%d]: want ErrUnknownKey, got %v", i, err)
 		}
 	}
-	if got := origin.count(); got != 1 {
+	if got := origin.DirectoryHits() - primed; got != 1 {
 		t.Fatalf("burst of %d unknown lookups must force exactly 1 directory fetch (anti-amplification); got %d",
 			burst, got)
 	}
@@ -85,7 +88,7 @@ func TestWBAKeyResolver_UnknownThumbprintBurstDebounced(t *testing.T) {
 	if _, err := r.Resolve(ctx, "unknown-after-window"); !errors.Is(err, helpers.ErrUnknownKey) {
 		t.Fatalf("post-window resolve: want ErrUnknownKey, got %v", err)
 	}
-	if got := origin.count(); got != 2 {
+	if got := origin.DirectoryHits() - primed; got != 2 {
 		t.Fatalf("a lookup after the debounce window must fetch again (count 2); got %d", got)
 	}
 }
@@ -99,12 +102,7 @@ func TestWBAKeyResolver_UnknownThumbprintBurstDebounced(t *testing.T) {
 // so the whole burst produces a single outbound GET.
 func TestWBAKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 	t.Parallel()
-	origin, knownTP := knownKeyOrigin(t)
-	origin.gate = make(chan struct{})
-	origin.arrived = make(chan struct{}, 1)
-
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
-	r := wbaResolverTTL(origin.Trust, time.Hour, func() time.Time { return wbaAnchor })
+	origin, knownTP, gate, ctx, r := heldDirectory(t)
 
 	const burst = 12
 	var wg sync.WaitGroup
@@ -119,8 +117,8 @@ func TestWBAKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 
 	// The leader is parked in the origin holding the singleflight slot; the
 	// followers coalesce onto it. Release only after the leader has arrived.
-	<-origin.arrived
-	close(origin.gate)
+	<-gate.Reached()
+	gate.Open()
 	wg.Wait()
 
 	for i, err := range errs {
@@ -128,7 +126,7 @@ func TestWBAKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 			t.Fatalf("concurrent resolve[%d]: %v", i, err)
 		}
 	}
-	if got := origin.count(); got != 1 {
+	if got := origin.DirectoryHits(); got != 1 {
 		t.Fatalf("a concurrent burst of %d cold resolves must singleflight to exactly 1 fetch; got %d",
 			burst, got)
 	}
@@ -140,19 +138,14 @@ func TestWBAKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 // and the burst makes one fetch.
 func TestWBAKeyResolver_LeaderCancellationDoesNotFailWaiters(t *testing.T) {
 	t.Parallel()
-	origin, knownTP := knownKeyOrigin(t)
-	origin.gate = make(chan struct{})
-	origin.arrived = make(chan struct{}, 2)
-
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
-	r := wbaResolverTTL(origin.Trust, time.Hour, func() time.Time { return wbaAnchor })
+	origin, knownTP, gate, ctx, r := heldDirectory(t)
 	leaderCtx, cancelLeader := context.WithCancel(ctx)
 	leader := make(chan error, 1)
 	go func() {
 		_, err := r.Resolve(leaderCtx, knownTP)
 		leader <- err
 	}()
-	<-origin.arrived
+	<-gate.Reached()
 	waiter := make(chan error, 1)
 	go func() {
 		_, err := r.Resolve(ctx, knownTP)
@@ -162,11 +155,23 @@ func TestWBAKeyResolver_LeaderCancellationDoesNotFailWaiters(t *testing.T) {
 	if err := <-leader; !errors.Is(err, context.Canceled) {
 		t.Fatalf("the caller whose context ended: %v, want context.Canceled", err)
 	}
-	close(origin.gate)
+	gate.Open()
 	if err := <-waiter; err != nil {
 		t.Fatalf("a caller with a live context must still get the key: %v", err)
 	}
-	if got := origin.count(); got != 1 {
+	if got := origin.DirectoryHits(); got != 1 {
 		t.Fatalf("the burst made %d fetches, want 1", got)
 	}
+}
+
+// heldDirectory is an origin serving a directory that lists one known key, holding each
+// directory read at the returned gate until the test opens it, with a context naming
+// that directory and a resolver at wbaAnchor whose cache outlives the test.
+func heldDirectory(t *testing.T) (*stack.Origin, string, *harness.Gate, context.Context, *resolvers.WBAKeyResolver) {
+	t.Helper()
+	origin, knownTP := knownKeyOrigin(t)
+	gate := harness.NewGate(t)
+	origin.Hold(resolvers.WBADirectoryPath, gate)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
+	return origin, knownTP, gate, ctx, wbaResolverTTL(origin.Trust, time.Hour, func() time.Time { return wbaAnchor })
 }

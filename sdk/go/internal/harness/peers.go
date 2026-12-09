@@ -54,6 +54,7 @@ type Peer struct {
 	mu       sync.Mutex
 	requests []Request
 	routes   map[string]serveFunc
+	holds    map[string]*Gate
 	fallback serveFunc
 
 	connections atomic.Int64
@@ -118,7 +119,7 @@ func NewPeer(tb testing.TB, opts ...Option) *Peer {
 	if err != nil {
 		tb.Fatalf("harness: %v", err)
 	}
-	p := &Peer{Name: host, routes: map[string]serveFunc{}}
+	p := &Peer{Name: host, routes: map[string]serveFunc{}, holds: map[string]*Gate{}}
 	if cfg.handler != nil {
 		p.fallback = ignoringRecord(cfg.handler)
 	}
@@ -187,14 +188,21 @@ func tlsServer(
 // address of a server that is gone does. The test's end closes it again with no effect.
 func (p *Peer) Close() { p.stop() }
 
-// handle records the request and answers it: a route of its path first, then the
-// handler of Serving or the Answer of Answer, then 404.
+// handle records the request, waits at the Gate that holds its path (Hold), and
+// answers it: a route of its path first, then the handler of Serving or the Answer of
+// Answer, then 404.
 func (p *Peer) handle(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	req := newRequest(r, body)
 	p.mu.Lock()
 	p.requests = append(p.requests, req)
+	gate := p.holds[r.URL.Path]
+	p.mu.Unlock()
+	if gate != nil {
+		gate.pass(r.Context())
+	}
+	p.mu.Lock()
 	h, ok := p.routes[r.URL.Path]
 	if !ok {
 		h = p.fallback
@@ -243,6 +251,15 @@ func (p *Peer) Handle(path string, h http.Handler) { p.setRoute(path, ignoringRe
 
 // Serve serves every path that has no route with h.
 func (p *Peer) Serve(h http.Handler) { p.setFallback(ignoringRecord(h)) }
+
+// Hold holds every request for path at g until the test opens it (Gate). The peer
+// records a held request when it arrives, so Requests lists it before it is answered,
+// and answers it as it answers the path at the moment g opens.
+func (p *Peer) Hold(path string, g *Gate) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.holds[path] = g
+}
 
 func (p *Peer) setFallback(fn serveFunc) {
 	p.mu.Lock()

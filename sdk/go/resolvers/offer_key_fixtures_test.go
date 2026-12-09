@@ -10,6 +10,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -27,16 +28,16 @@ func offerKeyResolver(roots *x509.CertPool, ttl time.Duration, now *time.Time) *
 // the directory names when revoked is not nil. A directory with a list serves on port
 // 443, where profile 1.1 keeps the list, so a test that asks for one does not call
 // t.Parallel (harness.OnPort443).
-func exchangeServing(t *testing.T, revoked []string, jwks ...*forav1.JsonWebKey) *wbaOrigin {
+func exchangeServing(t *testing.T, revoked []string, jwks ...*forav1.JsonWebKey) *stack.Origin {
 	t.Helper()
 	if revoked == nil {
-		origin := newWBAOrigin(t)
-		origin.setWBA(marshalWBA(jwks...))
+		origin := stack.NewOrigin(t)
+		origin.Directory(marshalWBA(jwks...))
 		return origin
 	}
-	origin := newWBAOrigin(t, harness.OnPort443())
-	revURL := origin.revocationURL()
-	origin.setWBA(harness.ProtoJSON(&forav1.WBAFile{Keys: jwks, RevocationUrl: &revURL}))
-	origin.setRevocation(marshalRevocation(wbaAnchor, revoked...))
+	origin := stack.NewOrigin(t, harness.OnPort443())
+	revURL := origin.RevocationURL()
+	origin.Directory(harness.ProtoJSON(&forav1.WBAFile{Keys: jwks, RevocationUrl: &revURL}))
+	origin.Revocations(marshalRevocation(wbaAnchor, revoked...))
 	return origin
 }

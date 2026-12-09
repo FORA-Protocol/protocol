@@ -21,12 +21,9 @@ import (
 func TestNewIdentifiedBrokerClient(t *testing.T) {
 	t.Parallel()
 	now := harness.Wall()
-	k, doc := identityDirectory(t, now)
-	keyID, err := helpers.Thumbprint(k.Public)
-	if err != nil {
-		t.Fatal(err)
-	}
-	directory := directoryPeer(t, keyID, k.Private, doc, now)
+	doc := identityDirectory(t, now)
+	directory := stack.NewOrigin(t, harness.Named("agent"))
+	directory.Directory(doc)
 	identity := stack.Host(t, directory.Host)
 	b, err := foraconnect.NewIdentifiedBrokerClient(t.Context(), identity, "https://broker.fora.test/",
 		foraconnect.WithRootCAs(directory.Trust))
@@ -105,7 +102,7 @@ func TestNewIdentifiedBrokerClientNeedsAKeyThatVerifiesNow(t *testing.T) {
 // the directory through it or not at all.
 func TestNewIdentifiedBrokerClientReadsThroughTheCallersClient(t *testing.T) {
 	t.Parallel()
-	_, doc := identityDirectory(t, harness.Wall())
+	doc := identityDirectory(t, harness.Wall())
 	p := stack.NewOrigin(t, harness.Named("broker"))
 	p.Directory(doc)
 	identity := stack.Host(t, p.Host)
@@ -138,10 +135,10 @@ func TestNewIdentifiedBrokerClientKeepsTheCallersTimeout(t *testing.T) {
 	wantCallError(t, err, foraconnect.CallUnreachable)
 }
 
-// identityDirectory is the Broker's identity key and a WBA directory that lists it,
+// identityDirectory is a WBA directory that lists the Broker's identity key,
 // valid from an hour before now to an hour after.
-func identityDirectory(t *testing.T, now time.Time) (harness.KeyPair, *forav1.WBAFile) {
+func identityDirectory(t *testing.T, now time.Time) *forav1.WBAFile {
 	t.Helper()
 	k := harness.Key(t, "broker-identity")
-	return k, &forav1.WBAFile{Keys: []*forav1.JsonWebKey{harness.JWK(k.Public, now.Add(-time.Hour), now.Add(time.Hour))}}
+	return &forav1.WBAFile{Keys: []*forav1.JsonWebKey{harness.JWK(k.Public, now.Add(-time.Hour), now.Add(time.Hour))}}
 }

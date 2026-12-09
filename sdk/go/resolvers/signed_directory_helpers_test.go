@@ -1,16 +1,20 @@
 package resolvers_test
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"testing"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -45,6 +49,44 @@ func writeSignedDirectory(w http.ResponseWriter, r *http.Request, body []byte) {
 // writeSignedDirectoryWindow is writeSignedDirectory with the response signatures'
 // window given: a test of the clock a read judges them at signs for a narrow one.
 func writeSignedDirectoryWindow(w http.ResponseWriter, r *http.Request, body []byte, created, expires int64) {
+	h, err := signedDirectoryHeader(r.Context(), r.Host, body, created, expires)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	maps.Copy(w.Header(), h)
+	_, _ = w.Write(body)
+}
+
+// signedDirectory is body as a stack.Origin's Directory serves it under authority,
+// signed as writeSignedDirectoryWindow signs it, over [created, expires).
+func signedDirectory(tb testing.TB, authority string, body []byte, created, expires int64) harness.Answer {
+	tb.Helper()
+	h, err := signedDirectoryHeader(tb.Context(), authority, body, created, expires)
+	if err != nil {
+		tb.Fatalf("sign the directory response: %v", err)
+	}
+	return answerOf(h, body)
+}
+
+// answerOf is the answer that serves body under the header h.
+func answerOf(h http.Header, body []byte) harness.Answer {
+	a := harness.Bytes(body)
+	for name, values := range h {
+		for _, v := range values {
+			a = a.WithHeader(name, v)
+		}
+	}
+	return a
+}
+
+// signedDirectoryHeader is the header of body served as a key directory under
+// authority: the profile's media type, and a response signature over [created,
+// expires) by each listed key a test registered. A body that lists no registered key
+// carries no signature.
+func signedDirectoryHeader(
+	ctx context.Context, authority string, body []byte, created, expires int64,
+) (http.Header, error) {
 	var file forav1.WBAFile
 	_ = protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, &file)
 	var signers []helpers.Signer
@@ -56,27 +98,25 @@ func writeSignedDirectoryWindow(w http.ResponseWriter, r *http.Request, body []b
 		priv := v.(ed25519.PrivateKey)
 		tp, err := helpers.Thumbprint(priv.Public().(ed25519.PublicKey))
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+			return nil, err
 		}
 		s, err := helpers.NewEd25519Signer(tp, priv)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+			return nil, err
 		}
 		signers = append(signers, s)
 	}
+	h := http.Header{}
 	if len(signers) > 0 {
-		sig, err := helpers.SignDirectoryResponse(r.Context(), r.Host, body, signers,
+		sig, err := helpers.SignDirectoryResponse(ctx, authority, body, signers,
 			helpers.DirectoryResponseWindow{Created: created, Expires: expires})
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+			return nil, err
 		}
-		sig.Apply(w.Header())
+		sig.Apply(h)
 	}
-	w.Header().Set("Content-Type", resolvers.WBADirectoryMediaType)
-	_, _ = w.Write(body)
+	h.Set("Content-Type", resolvers.WBADirectoryMediaType)
+	return h, nil
 }
 
 // writeDirectoryWithWrongDigest answers r as writeSignedDirectory does, but with a

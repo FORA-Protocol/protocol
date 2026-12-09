@@ -73,8 +73,8 @@ func readDocumentAnswer(t *testing.T, v documentFetchVector) error {
 		_, err := resolvers.ReadManifest(ctx, peer.Host, reading(peer))
 		return err
 	case readRevocationList:
-		servePublished(peer, wbaRevocationPath, v.Status, answer, harness.Bytes(marshalRevocation(wbaAnchor)))
-		_, err := resolvers.ReadRevocationList(ctx, peer.URL+wbaRevocationPath, reading(peer))
+		servePublished(peer, stack.RevocationPath, v.Status, answer, harness.Bytes(marshalRevocation(wbaAnchor)))
+		_, err := resolvers.ReadRevocationList(ctx, peer.URL+stack.RevocationPath, reading(peer))
 		return err
 	default:
 		t.Fatalf("%s: read %q is none of %v", v.Name, v.Read, documentFetchReads)

@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -112,17 +113,17 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 	unknownPriv, _ := newSigningKey("unknown.v1", windowStart, windowEnd)
 	tpUnknown := mustThumbprint(t, unknownPriv.Public().(ed25519.PublicKey))
 
-	originA := newWBAOrigin(t, harness.OnPort443())
-	originA.setWBA(marshalWBAWithRevocation(presentJWK, originA.revocationURL()))
-	originA.setRevocation(marshalRevocation(revMembershipAnchor, tpAbsentRevoked))
+	originA := stack.NewOrigin(t, harness.OnPort443())
+	originA.Directory(marshalWBAWithRevocation(presentJWK, originA.RevocationURL()))
+	originA.Revocations(marshalRevocation(revMembershipAnchor, tpAbsentRevoked))
 
-	originB := newWBAOrigin(t, harness.Named("exchange"), harness.OnPort443())
-	originB.setWBA(marshalKeylessWBAWithRevocation(originB.revocationURL()))
-	originB.setRevocation(marshalRevocation(revMembershipAnchor, tpPresent))
+	originB := stack.NewOrigin(t, harness.Named("exchange"), harness.OnPort443())
+	originB.Directory(marshalKeylessWBAWithRevocation(originB.RevocationURL()))
+	originB.Revocations(marshalRevocation(revMembershipAnchor, tpPresent))
 
 	r := primedMembershipResolver(t, originA, originB, tpPresent, tpUnknown)
 
-	dirs := map[string]string{"A": originA.url, "B": originB.url, "": ""}
+	dirs := map[string]string{"A": originA.URL, "B": originB.URL, "": ""}
 	ask := func(label, tp, dir, form string) revMembershipCase {
 		ref := dirs[dir]
 		if form == "bare" {
@@ -177,18 +178,18 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 // primedMembershipResolver is the oracle with both directories' revocation lists loaded.
 // B goes first, so A's key is resolved against A after B's list naming it has loaded.
 func primedMembershipResolver(
-	t *testing.T, originA, originB *wbaOrigin, tpPresent, tpUnknown string,
+	t *testing.T, originA, originB *stack.Origin, tpPresent, tpUnknown string,
 ) *resolvers.WBAKeyResolver {
 	t.Helper()
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 		RootCAs: originA.Trust,
 		Now:     func() time.Time { return revMembershipAnchor },
 	})
-	ctxB := helpers.WithSignatureAgent(context.Background(), originB.url)
+	ctxB := helpers.WithSignatureAgent(context.Background(), originB.URL)
 	if _, err := r.Resolve(ctxB, tpUnknown); !errors.Is(err, resolvers.ErrUnknownKey) {
 		t.Fatalf("prime B: want ErrUnknownKey from a keyless directory, got %v", err)
 	}
-	if _, err := r.Resolve(helpers.WithSignatureAgent(context.Background(), originA.url), tpPresent); err != nil {
+	if _, err := r.Resolve(helpers.WithSignatureAgent(context.Background(), originA.URL), tpPresent); err != nil {
 		t.Fatalf("prime A: A's key must resolve although B's list names it: %v", err)
 	}
 	return r

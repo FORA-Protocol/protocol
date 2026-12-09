@@ -19,6 +19,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -33,10 +34,11 @@ func TestWBAKeyResolver_handsOutEveryListedKey(t *testing.T) {
 	_, unsignedJWK := newSigningKey("unsigned-placeholder", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	unsignedJWK.X = jwkX(unsignedPub)
 
-	origin := newWBAOrigin(t)
-	origin.setWBA(marshalWBA(signedJWK, unsignedJWK))
+	origin := stack.NewOrigin(t)
+	origin.Directory(signedDirectory(t, origin.Host, marshalWBA(signedJWK, unsignedJWK),
+		directoryResponseCreated, directoryResponseExpires))
 	r := wbaResolver(origin.Trust)
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 
 	if _, err := r.Resolve(ctx, mustThumbprint(t, signedPriv.Public().(ed25519.PublicKey))); err != nil {
 		t.Fatalf("the signing key: %v", err)
@@ -91,10 +93,10 @@ func TestWBAKeyResolver_eachSignatureInItsOwnDirectory(t *testing.T) {
 	t.Parallel()
 	agentPriv, agentJWK := newSigningKey("agent-dir", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	brokerPriv, brokerJWK := newSigningKey("broker-dir", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	agentOrigin, brokerOrigin := newWBAOrigin(t), newWBAOrigin(t, harness.Named("exchange"))
-	agentOrigin.setWBA(marshalWBA(agentJWK))
-	brokerOrigin.setWBA(marshalWBA(brokerJWK))
-	httpsOrigin := func(o *wbaOrigin) string { return o.url } // a TLS origin, as a member names it
+	agentOrigin, brokerOrigin := stack.NewOrigin(t), stack.NewOrigin(t, harness.Named("exchange"))
+	agentOrigin.Directory(marshalWBA(agentJWK))
+	brokerOrigin.Directory(marshalWBA(brokerJWK))
+	httpsOrigin := func(o *stack.Origin) string { return o.URL } // a TLS origin, as a member names it
 
 	signer := func(priv ed25519.PrivateKey) helpers.Signer {
 		s, err := helpers.NewEd25519Signer(mustThumbprint(t, priv.Public().(ed25519.PublicKey)), priv)
@@ -163,12 +165,12 @@ func TestWBAKeyResolver_fetchesOverHTTPSOnly(t *testing.T) {
 	t.Parallel()
 	priv, jwk := newSigningKey("plain-only", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	origin := newWBAOrigin(t)
-	origin.setWBA(marshalWBA(jwk))
+	origin := stack.NewOrigin(t)
+	origin.Directory(marshalWBA(jwk))
 
 	// The control: the https member resolves, so the directory is served and a read of
 	// it is possible.
-	https := helpers.WithSignatureAgent(context.Background(), origin.url)
+	https := helpers.WithSignatureAgent(context.Background(), origin.URL)
 	if _, err := wbaResolver(origin.Trust).Resolve(https, tp); err != nil {
 		t.Fatalf("the https member: %v", err)
 	}

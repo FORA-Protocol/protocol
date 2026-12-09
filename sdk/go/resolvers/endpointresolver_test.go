@@ -2,17 +2,15 @@ package resolvers_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -253,18 +251,10 @@ func TestWellKnownEndpointResolver_allowsASubdomainOfTheServingHost(t *testing.T
 // the slow origin answers — which, with an injected client carrying no timeout, is
 // however long the origin feels like taking.
 func TestWellKnownEndpointResolver_honoursTheCallersOwnDeadline(t *testing.T) {
-	release := make(chan struct{})
 	srv := harness.NewPeer(t)
-	srv.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
-	}))
-	// Cleanups run last-in-first-out, so the handler is released BEFORE the peer
-	// closes: Close waits on the in-flight request, and the shared fetch carries
-	// maxManifestFetch rather than this caller's spent deadline.
-	t.Cleanup(func() { close(release) })
+	// The gate holds the manifest fetch until the test ends; it opens before the peer
+	// closes, and the held fetch then answers 404.
+	srv.Hold(helpers.WellKnownPath, harness.NewGate(t))
 
 	r := endpointResolver(srv)
 
@@ -289,21 +279,15 @@ func TestWellKnownEndpointResolver_honoursTheCallersOwnDeadline(t *testing.T) {
 // of the same property: the shared fetch outlives whoever triggered it, so a
 // waiter with a live context still gets its answer.
 func TestWellKnownEndpointResolver_leaderCancellationDoesNotPoisonWaiters(t *testing.T) {
-	gate := make(chan struct{})
-	entered := make(chan struct{})
-	var once sync.Once
-	var hits int32
-	srv := harness.NewPeer(t)
+	srv := stack.NewOrigin(t)
 	ep := srv.URL + "/fora.v1.ExchangeService"
-	srv.Serve(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		atomic.AddInt32(&hits, 1)
-		once.Do(func() { close(entered) }) // the leader's fetch has reached the origin
-		<-gate                             // hold the fetch open until the leader is cancelled
-		_ = json.NewEncoder(w).Encode(map[string]any{"ver": helpers.WellKnownManifestVersion, "endpoint": ep})
-	}))
+	srv.Manifest(map[string]any{"ver": helpers.WellKnownManifestVersion, "endpoint": ep})
+	// The gate holds the fetch open until the leader is cancelled.
+	gate := harness.NewGate(t)
+	srv.Hold(helpers.WellKnownPath, gate)
 	host := srv.Host
 
-	r := endpointResolver(srv)
+	r := endpointResolver(srv.Peer)
 
 	leaderCtx, cancelLeader := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -312,7 +296,7 @@ func TestWellKnownEndpointResolver_leaderCancellationDoesNotPoisonWaiters(t *tes
 	// The waiter starts once the leader's fetch is in flight. It queues behind that
 	// fetch or, if it starts late, finds the answer the fetch cached: either way the
 	// one fetch must answer it.
-	<-entered
+	<-gate.Reached() // the leader's fetch has reached the origin
 	waited := make(chan error, 1)
 	go func() {
 		_, err := r.ResolveEndpoint(context.Background(), host)
@@ -320,13 +304,13 @@ func TestWellKnownEndpointResolver_leaderCancellationDoesNotPoisonWaiters(t *tes
 	}()
 
 	cancelLeader() // the leader walks away mid-fetch
-	close(gate)    // let the origin answer
+	gate.Open()    // let the origin answer
 
 	<-done
 	if err := <-waited; err != nil {
 		t.Fatalf("a waiter with a live context must still get the endpoint: %v", err)
 	}
-	if n := atomic.LoadInt32(&hits); n != 1 {
+	if n := srv.ManifestHits(); n != 1 {
 		t.Errorf("origin hit %d times, want 1 — the burst must coalesce", n)
 	}
 }

@@ -5,12 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"sync"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -78,11 +78,11 @@ func TestReportUsage_TransientResolveFailureIsUnreachable(t *testing.T) {
 // not a transport failure: it was reached, and it has nothing to offer. The
 // opposite branch of the same classification.
 func TestReportUsage_NoAdvertisedEndpointIsNotSent(t *testing.T) {
-	srv := harness.NewPeer(t)
+	srv := stack.NewOrigin(t)
 	// A manifest with no endpoint.
-	srv.Route(helpers.WellKnownPath, harness.JSON(map[string]any{"ver": helpers.WellKnownManifestVersion}))
+	srv.Manifest(map[string]any{"ver": helpers.WellKnownManifestVersion})
 
-	cerr, err := reportUsageError(context.Background(), t, srv)
+	cerr, err := reportUsageError(context.Background(), t, srv.Peer)
 	if cerr.Kind != foraconnect.CallNotSent {
 		t.Errorf("kind = %v, want CallNotSent — the Exchange answered and advertises nothing", cerr.Kind)
 	}
@@ -95,10 +95,10 @@ func TestReportUsage_NoAdvertisedEndpointIsNotSent(t *testing.T) {
 // accept is a VERDICT too: the manifest was fetched and parsed, and the reader
 // refuses to act on it. Nothing about a retry changes the version served.
 func TestReportUsage_UnacceptedManifestVersionIsNotSent(t *testing.T) {
-	srv := harness.NewPeer(t)
-	srv.Route(helpers.WellKnownPath, harness.JSON(map[string]any{"ver": "2.0", "endpoint": "https://exchange.invalid"}))
+	srv := stack.NewOrigin(t)
+	srv.Manifest(map[string]any{"ver": "2.0", "endpoint": "https://exchange.invalid"})
 
-	cerr, err := reportUsageError(context.Background(), t, srv)
+	cerr, err := reportUsageError(context.Background(), t, srv.Peer)
 	if cerr.Kind != foraconnect.CallNotSent {
 		t.Errorf("kind = %v, want CallNotSent — the manifest was read and its version refused", cerr.Kind)
 	}
@@ -133,18 +133,13 @@ func TestSendError_ResourceExhaustedIsTooLarge(t *testing.T) {
 // Exchange may never have finished reading — a final verdict, invented locally,
 // about a peer that said nothing.
 func TestSendError_CallerCancellationIsNotARefusal(t *testing.T) {
-	release, reached := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	ex := stack.NewExchange(t, harness.Serving(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
-		once.Do(func() { close(reached) })
-		<-release
-	})))
-	// Released when the test ends, so the parked handler returns.
-	t.Cleanup(func() { close(release) })
+	ex := stack.NewExchange(t)
+	held := harness.NewGate(t)
+	ex.Hold(forav1connect.ExchangeServiceReportUsageProcedure, held)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
-		<-reached // the RPC is on the wire; nothing has answered it
+		<-held.Reached() // the RPC is on the wire; nothing has answered it
 		cancel()
 	}()
 

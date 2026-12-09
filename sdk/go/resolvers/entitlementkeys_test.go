@@ -23,14 +23,14 @@ import (
 // thumbprint, comes back with its window; the directory and its list are read from the
 // issuer's origin, and a kid the directory does not list is unknown.
 func TestEntitlementKeyResolver_resolves(t *testing.T) {
-	o, priv, jwk := servedIssuer(t, "issuer-k1")
+	o := stack.NewIssuer(t, wbaAnchor)
+	jwk := o.Listed
 	r := entitlementResolver(o, func() time.Time { return wbaAnchor }, nil)
-	k, err := r.Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid())
+	k, err := r.Key(t.Context(), o.Iss, jwk.GetKid())
 	if err != nil {
 		t.Fatalf("Key: %v", err)
 	}
-	if !bytes.Equal(k.Public, priv.Public().(ed25519.PublicKey)) || !k.NotAfter.Equal(wbaAnchor.Add(time.Hour)) ||
-		!k.NotBefore.Equal(wbaAnchor.Add(-time.Hour)) {
+	if !bytes.Equal(k.Public, o.Key.Public) || !k.NotAfter.Equal(o.NotAfter) || !k.NotBefore.Equal(o.NotBefore) {
 		t.Fatalf("key %+v, want the listed key with its window", k)
 	}
 	if o.RevocationHits() == 0 {
@@ -41,26 +41,26 @@ func TestEntitlementKeyResolver_resolves(t *testing.T) {
 	doc := harness.ProtoJSON(stack.EntitlementKeyDirectory(o.RevocationURL(), jwk))
 	o.EntitlementKeys(bytes.Replace(doc, []byte(`"revocation_url"`), []byte(`"revocationUrl"`), 1))
 	if _, err := entitlementResolver(o, func() time.Time { return wbaAnchor }, nil).
-		Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid()); err != nil {
+		Key(t.Context(), o.Iss, jwk.GetKid()); err != nil {
 		t.Fatalf("a revocationUrl member: %v", err)
 	}
 	// The window is the caller's to judge, at its own clock: a resolver whose clock is
 	// past the key's not_after still returns the key with its window.
-	late := entitlementResolver(o, func() time.Time { return wbaAnchor.Add(2 * time.Hour) }, nil)
-	if k, err := late.Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid()); err != nil ||
-		!k.NotAfter.Equal(wbaAnchor.Add(time.Hour)) {
+	late := entitlementResolver(o, func() time.Time { return o.NotAfter.Add(time.Hour) }, nil)
+	if k, err := late.Key(t.Context(), o.Iss, jwk.GetKid()); err != nil || !k.NotAfter.Equal(o.NotAfter) {
 		t.Fatalf("Key at a clock past not_after = %+v, %v; want the key with its window", k, err)
 	}
-	_, err = r.Key(t.Context(), stack.Host(t, o.Host), stack.Thumbprint(t, harness.Key(t, "issuer-unlisted")))
+	_, err = r.Key(t.Context(), o.Iss, stack.Thumbprint(t, harness.Key(t, "issuer-unlisted")))
 	if !errors.Is(err, helpers.ErrUnknownKey) {
 		t.Fatalf("an unlisted kid: err = %v, want ErrUnknownKey", err)
 	}
 }
 
 // TestEntitlementKeyResolver_discoveryFailures: each failure is a discovery failure for
-// that issuer only, never an unknown key: another media type, no revocation_url (or
-// one under a name the generated message does not have), a revocation_url off the
-// origin, a list that cannot be read, a status other than 200, and a redirect.
+// that issuer only, never an unknown key: another media type, a body that is not a JSON
+// object, a keys member that is not a list, no revocation_url (or one under a name the
+// generated message does not have), a revocation_url off the origin, a list that cannot
+// be read, a status other than 200, and a redirect.
 func TestEntitlementKeyResolver_discoveryFailures(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -71,6 +71,12 @@ func TestEntitlementKeyResolver_discoveryFailures(t *testing.T) {
 			doc := stack.EntitlementKeyDirectory(o.RevocationURL(), jwk)
 			o.EntitlementKeys(harness.Bytes(harness.ProtoJSON(doc)).WithHeader("Content-Type", "application/json"))
 		}, resolvers.ErrMediaTypeRefused},
+		{"a body that is not a JSON object", func(o *stack.Origin, _ *forav1.JsonWebKey) {
+			o.EntitlementKeys([]byte(`[1]`))
+		}, resolvers.ErrDirectoryUnavailable},
+		{"a keys member that is not a list", func(o *stack.Origin, _ *forav1.JsonWebKey) {
+			o.EntitlementKeys([]byte(`{"keys":"x","revocation_url":"` + o.RevocationURL() + `"}`))
+		}, resolvers.ErrDirectoryUnavailable},
 		{"no revocation_url", func(o *stack.Origin, jwk *forav1.JsonWebKey) {
 			o.EntitlementKeys(stack.EntitlementKeyDirectory("", jwk))
 		}, resolvers.ErrDirectoryUnavailable},
@@ -92,14 +98,14 @@ func TestEntitlementKeyResolver_discoveryFailures(t *testing.T) {
 		}, resolvers.ErrRedirectRefused},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			o, _, jwk := servedIssuer(t, "issuer-k1")
+			o := stack.NewIssuer(t, wbaAnchor)
 			r := entitlementResolver(o, func() time.Time { return wbaAnchor }, nil)
-			if _, err := r.Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid()); err != nil {
+			if _, err := r.Key(t.Context(), o.Iss, o.Listed.GetKid()); err != nil {
 				t.Fatalf("precondition: the unedited issuer: %v", err)
 			}
-			c.edit(o, jwk)
+			c.edit(o.Origin, o.Listed)
 			_, err := entitlementResolver(o, func() time.Time { return wbaAnchor }, nil).
-				Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid())
+				Key(t.Context(), o.Iss, o.Listed.GetKid())
 			if !errors.Is(err, c.want) || errors.Is(err, helpers.ErrUnknownKey) {
 				t.Fatalf("err = %v, want %v and no unknown key", err, c.want)
 			}
@@ -139,19 +145,17 @@ func TestEntitlementKeyResolver_invalidKeys(t *testing.T) {
 		}, "low_order_key"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			o := newIssuerOrigin(t)
-			_, bad := issuerKey(t, "issuer-bad")
-			_, good := issuerKey(t, "issuer-good")
+			o := stack.NewIssuer(t, wbaAnchor)
+			bad := o.ListedKey(t, harness.Key(t, "issuer-bad"))
 			badKid := bad.GetKid()
-			o.EntitlementKeys([]byte(`{"keys":[` + string(c.edit(bad)) + `,` + string(harness.ProtoJSON(good)) +
+			o.EntitlementKeys([]byte(`{"keys":[` + string(c.edit(bad)) + `,` + string(harness.ProtoJSON(o.Listed)) +
 				`],"revocation_url":"` + o.RevocationURL() + `"}`))
-			o.Revocations(stack.RevocationList(wbaAnchor))
 			logs := &harness.Logs{}
 			r := entitlementResolver(o, func() time.Time { return wbaAnchor }, logs)
-			if _, err := r.Key(t.Context(), stack.Host(t, o.Host), good.GetKid()); err != nil {
+			if _, err := r.Key(t.Context(), o.Iss, o.Listed.GetKid()); err != nil {
 				t.Fatalf("the valid key beside it: %v", err)
 			}
-			if _, err := r.Key(t.Context(), stack.Host(t, o.Host), badKid); !errors.Is(err, helpers.ErrUnknownKey) {
+			if _, err := r.Key(t.Context(), o.Iss, badKid); !errors.Is(err, helpers.ErrUnknownKey) {
 				t.Fatalf("the invalid key: err = %v, want ErrUnknownKey", err)
 			}
 			if got := logs.String(); !strings.Contains(got, "level=ERROR") || !strings.Contains(got, c.why) {
@@ -164,12 +168,10 @@ func TestEntitlementKeyResolver_invalidKeys(t *testing.T) {
 // TestEntitlementKeyResolver_revokedKey: a key its issuer's list names is revoked, with
 // the sentinel a helpers.KeySource reports.
 func TestEntitlementKeyResolver_revokedKey(t *testing.T) {
-	o := newIssuerOrigin(t)
-	_, jwk := issuerKey(t, "issuer-k1")
-	o.ListEntitlementKeys(jwk)
-	o.Revocations(stack.RevocationList(wbaAnchor, jwk.GetKid()))
+	o := stack.NewIssuer(t, wbaAnchor)
+	o.Revocations(stack.RevocationList(wbaAnchor, o.Listed.GetKid()))
 	_, err := entitlementResolver(o, func() time.Time { return wbaAnchor }, nil).
-		Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid())
+		Key(t.Context(), o.Iss, o.Listed.GetKid())
 	if !errors.Is(err, helpers.ErrKeyRevoked) {
 		t.Fatalf("err = %v, want helpers.ErrKeyRevoked", err)
 	}
@@ -180,16 +182,11 @@ func TestEntitlementKeyResolver_revokedKey(t *testing.T) {
 // nothing; after the hour the directory is read again, and a key it no longer lists
 // stops counting.
 func TestEntitlementKeyResolver_cache(t *testing.T) {
-	o := newIssuerOrigin(t)
-	window := func(name string) *forav1.JsonWebKey {
-		return stack.EntitlementKey(t, harness.Key(t, name), wbaAnchor.Add(-time.Hour), wbaAnchor.Add(48*time.Hour))
-	}
-	k1, k2 := window("issuer-k1"), window("issuer-k2")
-	o.ListEntitlementKeys(k1)
-	o.Revocations(stack.RevocationList(wbaAnchor))
+	o := stack.NewIssuer(t, wbaAnchor)
+	k1, k2 := o.Listed, o.ListedKey(t, harness.Key(t, "issuer-k2"))
 	clk := harness.NewClock(t, wbaAnchor)
 	r := entitlementResolver(o, clk.Now, nil)
-	iss := stack.Host(t, o.Host)
+	iss := o.Iss
 	steps := []struct {
 		name    string
 		advance time.Duration
@@ -222,12 +219,12 @@ func TestEntitlementKeyResolver_cache(t *testing.T) {
 // TestEntitlementKeyResolver_bodyLimit: a directory over the configured limit is a
 // discovery failure; the protocol sets no limit, the verifier does.
 func TestEntitlementKeyResolver_bodyLimit(t *testing.T) {
-	o, _, jwk := servedIssuer(t, "issuer-k1")
+	o := stack.NewIssuer(t, wbaAnchor)
 	small := resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{
 		WBAKeyResolverOptions: resolvers.WBAKeyResolverOptions{RootCAs: o.Trust, Now: func() time.Time { return wbaAnchor }},
 		MaxDirectoryBytes:     64,
 	})
-	_, err := small.Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid())
+	_, err := small.Key(t.Context(), o.Iss, o.Listed.GetKid())
 	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, helpers.ErrUnknownKey) {
 		t.Fatalf("err = %v, want ErrDirectoryUnavailable", err)
 	}
@@ -236,18 +233,18 @@ func TestEntitlementKeyResolver_bodyLimit(t *testing.T) {
 // TestEntitlementKeyResolver_prefetch: Prefetch reads a publisher's and a contributor's
 // directories, so the next Key makes no fetch; a host that cannot be read is reported.
 func TestEntitlementKeyResolver_prefetch(t *testing.T) {
-	publisher, _, _ := servedIssuer(t, "publisher-k1")
-	contributor, _, ck := servedIssuer(t, "contributor-k1", harness.Named("exchange-a"))
+	publisher := stack.NewIssuer(t, wbaAnchor)
+	contributor := stack.NewIssuer(t, wbaAnchor, harness.Named("exchange-a"))
 	r := entitlementResolver(publisher, func() time.Time { return wbaAnchor }, nil)
-	down := stack.Host(t, newIssuerOrigin(t, harness.Named("exchange-b")).Host)
-	err := r.Prefetch(t.Context(), stack.Host(t, publisher.Host), stack.Host(t, contributor.Host), down)
+	down := stack.Host(t, stack.NewOrigin(t, harness.Named("exchange-b"), harness.OnPort443()).Host)
+	err := r.Prefetch(t.Context(), publisher.Iss, contributor.Iss, down)
 	if err == nil || !strings.Contains(err.Error(), down.String()) {
 		t.Fatalf("Prefetch err = %v, want the unreadable host reported", err)
 	}
 	if publisher.EntitlementKeyHits() != 1 || contributor.EntitlementKeyHits() != 1 {
 		t.Fatalf("prefetch fetches: %d, %d; want one each", publisher.EntitlementKeyHits(), contributor.EntitlementKeyHits())
 	}
-	if _, err := r.Key(t.Context(), stack.Host(t, contributor.Host), ck.GetKid()); err != nil {
+	if _, err := r.Key(t.Context(), contributor.Iss, contributor.Listed.GetKid()); err != nil {
 		t.Fatalf("Key after prefetch: %v", err)
 	}
 	if contributor.EntitlementKeyHits() != 1 {
@@ -272,7 +269,7 @@ func TestWBAKeyResolverKey(t *testing.T) {
 	}
 	// A key whose directory states no window has none for the caller to judge.
 	fx.jwk.NotAfter = ""
-	fx.origin.setWBA(marshalWBA(fx.jwk))
+	fx.origin.Directory(marshalWBA(fx.jwk))
 	_, err = wbaResolver(fx.origin.Trust).Key(t.Context(), host, fx.tp)
 	if !errors.Is(err, helpers.ErrKeyOutsideWindow) {
 		t.Fatalf("a key with no not_after: err = %v, want ErrKeyOutsideWindow", err)
@@ -282,11 +279,11 @@ func TestWBAKeyResolverKey(t *testing.T) {
 // TestEntitlementKeyResolver_redactsARevocationURL: a revocation_url that carries
 // userinfo is refused, and the warning the refusal logs names it without the userinfo.
 func TestEntitlementKeyResolver_redactsARevocationURL(t *testing.T) {
-	o, _, jwk := servedIssuer(t, "issuer-k1")
-	o.EntitlementKeys(stack.EntitlementKeyDirectory("https://u:secret@"+o.Host+stack.RevocationPath, jwk))
+	o := stack.NewIssuer(t, wbaAnchor)
+	o.EntitlementKeys(stack.EntitlementKeyDirectory("https://u:secret@"+o.Host+stack.RevocationPath, o.Listed))
 	logs := &harness.Logs{}
 	_, err := entitlementResolver(o, func() time.Time { return wbaAnchor }, logs).
-		Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid())
+		Key(t.Context(), o.Iss, o.Listed.GetKid())
 	if !errors.Is(err, resolvers.ErrRevocationUnevaluated) {
 		t.Fatalf("err = %v, want ErrRevocationUnevaluated", err)
 	}

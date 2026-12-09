@@ -5,7 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
@@ -41,16 +40,16 @@ func TestManifestReadsFollowNoRedirect(t *testing.T) {
 	} {
 		t.Run(face.name, func(t *testing.T) {
 			t.Parallel()
-			served := harness.NewPeer(t)
-			served.Route(helpers.WellKnownPath, harness.JSON(stack.ManifestDoc(served.URL+"/fora.v1.ExchangeService",
-				map[string]any{"entitlement_endpoint": served.URL + "/"})))
-			if err := face.read(t.Context(), served); err != nil {
+			served := stack.NewOrigin(t)
+			served.Manifest(stack.ManifestDoc(served.URL+"/fora.v1.ExchangeService",
+				map[string]any{"entitlement_endpoint": served.URL + "/"}))
+			if err := face.read(t.Context(), served.Peer); err != nil {
 				t.Fatalf("the manifest at its path: %v", err)
 			}
-			moved := harness.NewPeer(t)
-			moved.Route(helpers.WellKnownPath, harness.Redirect(moved.URL+"/elsewhere"))
+			moved := stack.NewOrigin(t)
+			moved.Manifest(harness.Redirect(moved.URL + "/elsewhere"))
 			moved.Route("/elsewhere", harness.JSON(stack.ManifestDoc(moved.URL+"/fora.v1.ExchangeService", nil)))
-			err := face.read(t.Context(), moved)
+			err := face.read(t.Context(), moved.Peer)
 			_ = stack.Refused(t, err, "redirect_refused")
 			if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
 				t.Fatalf("err = %v, want it to wrap ErrDirectoryUnavailable", err)

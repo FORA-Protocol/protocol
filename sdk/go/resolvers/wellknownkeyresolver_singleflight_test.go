@@ -2,10 +2,10 @@ package resolvers_test
 
 // wellknownkeyresolver_singleflight_test.go — single-flight coalescing parity for
 // the WellKnownKeyResolver JWKS fetch. Mirrors the WBA concurrent-refresh test
-// (wbakeyresolver_debounce_test.go) and the TS/Python coalescing cases: a
-// fetch-COUNTING origin holds the leader's response on a gate while a concurrent
-// burst of cold resolves piles onto the resolver's fetchSingle mutex, so the whole
-// burst produces exactly ONE outbound JWKS GET.
+// (wbakeyresolver_debounce_test.go) and the TS/Python coalescing cases: the origin
+// holds the leader's request on a harness.Gate while a concurrent burst of cold
+// resolves piles onto the resolver's fetchSingle mutex, so the whole burst produces
+// exactly ONE outbound JWKS GET, which the origin records.
 
 import (
 	"context"
@@ -27,11 +27,11 @@ func TestWellKnownKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 	t.Parallel()
 	pub := harness.Key(t, "wellknown-singleflight").Public
 
-	origin := newJWKSOrigin(t, map[string]ed25519.PublicKey{"ex.v1": pub})
-	origin.gate = make(chan struct{})
-	origin.arrived = make(chan struct{}, 1)
+	origin := harness.AnsweringPeer(t, jwksAnswer(map[string]ed25519.PublicKey{"ex.v1": pub}))
+	gate := harness.NewGate(t)
+	origin.Hold("/keys", gate)
 
-	r := resolvers.NewWellKnownKeyResolver(origin.URL, resolvers.WellKnownOptions{
+	r := resolvers.NewWellKnownKeyResolver(origin.URLFor("/keys"), resolvers.WellKnownOptions{
 		RootCAs: origin.Trust,
 		TTL:     time.Hour,
 		Now:     func() time.Time { return wbaAnchor },
@@ -51,8 +51,8 @@ func TestWellKnownKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 
 	// The leader is parked in the origin holding fetchSingle; the followers coalesce
 	// onto it. Release only after the leader has arrived.
-	<-origin.arrived
-	close(origin.gate)
+	<-gate.Reached()
+	gate.Open()
 	wg.Wait()
 
 	for i := range burst {
@@ -63,7 +63,7 @@ func TestWellKnownKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 			t.Fatalf("concurrent resolve[%d] returned the wrong key", i)
 		}
 	}
-	if c := origin.count(); c != 1 {
+	if c := len(origin.Requests()); c != 1 {
 		t.Fatalf("a concurrent burst of %d cold resolves must singleflight to exactly 1 JWKS fetch; got %d",
 			burst, c)
 	}

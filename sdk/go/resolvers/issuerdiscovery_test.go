@@ -15,9 +15,8 @@ import (
 // contributor; the manifest the agent's receipt checks read comes back with it.
 func TestDiscoverIssuer(t *testing.T) {
 	t.Parallel()
-	publisher := harness.NewPeer(t, harness.Named("publisher"))
+	publisher := stack.NewOrigin(t, harness.Named("publisher"))
 	contributor := harness.NewPeer(t, harness.Named("exchange-a"))
-	contributors := []map[string]string{{"domain": contributor.Host}}
 	for _, c := range []struct {
 		name, endpoint, want string
 	}{
@@ -27,12 +26,8 @@ func TestDiscoverIssuer(t *testing.T) {
 		{"none", "", "no_entitlement_endpoint"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			extra := map[string]any{"catalog_contributors": contributors}
-			if c.endpoint != "" {
-				extra["entitlement_endpoint"] = c.endpoint
-			}
-			publisher.Route(helpers.WellKnownPath, harness.JSON(stack.ManifestDoc("", extra)))
-			got, err := resolvers.DiscoverIssuer(t.Context(), publisher.URL+"/articles/1", reading(publisher))
+			publisher.Manifest(stack.PublisherManifest(c.endpoint, contributor.Host))
+			got, err := resolvers.DiscoverIssuer(t.Context(), publisher.URL+"/articles/1", reading(publisher.Peer))
 			if c.want != "" {
 				_ = stack.Refused(t, err, c.want)
 				return
@@ -50,13 +45,13 @@ func TestDiscoverIssuer(t *testing.T) {
 // TestManifestReadsFollowNoRedirect holds its redirect refusal with the other faces'.
 func TestDiscoverIssuerRefusals(t *testing.T) {
 	t.Parallel()
-	old := harness.NewPeer(t)
-	old.Route(helpers.WellKnownPath, harness.JSON(map[string]any{"ver": "0.9", "entitlement_endpoint": old.URL + "/f"}))
-	if _, err := resolvers.DiscoverIssuer(t.Context(), old.URL+"/a", reading(old)); !errors.Is(err,
+	old := stack.NewOrigin(t)
+	old.Manifest(map[string]any{"ver": "0.9", "entitlement_endpoint": old.URL + "/f"})
+	if _, err := resolvers.DiscoverIssuer(t.Context(), old.URL+"/a", reading(old.Peer)); !errors.Is(err,
 		resolvers.ErrManifestVersionRefused) {
 		t.Fatalf("an unsupported version: %v, want ErrManifestVersionRefused", err)
 	}
-	if _, err := resolvers.DiscoverIssuer(t.Context(), "http://publisher.fora.test/a", reading(old)); !errors.Is(err,
+	if _, err := resolvers.DiscoverIssuer(t.Context(), "http://publisher.fora.test/a", reading(old.Peer)); !errors.Is(err,
 		helpers.ErrInvalidHost) {
 		t.Fatalf("a plaintext content URL: %v, want ErrInvalidHost", err)
 	}
@@ -70,7 +65,7 @@ func TestDiscoverIssuerRefusals(t *testing.T) {
 // object is a document that cannot be read.
 func TestDiscoverIssuerReadsLeniently(t *testing.T) {
 	t.Parallel()
-	p := harness.NewPeer(t)
+	p := stack.NewOrigin(t)
 	endpoint := p.URL + "/fora"
 	for _, c := range []struct {
 		name string
@@ -88,8 +83,8 @@ func TestDiscoverIssuerReadsLeniently(t *testing.T) {
 			"ver": helpers.WellKnownManifestVersion, "entitlement_endpoint": endpoint, "entitlementEndpoint": endpoint,
 		}, helpers.ErrNoEntitlementEndpoint},
 	} {
-		p.Route(helpers.WellKnownPath, harness.JSON(c.body))
-		got, err := resolvers.DiscoverIssuer(t.Context(), p.URL+"/a", reading(p))
+		p.Manifest(c.body)
+		got, err := resolvers.DiscoverIssuer(t.Context(), p.URL+"/a", reading(p.Peer))
 		if c.want == nil && (err != nil || got.Endpoint.URL() != endpoint) {
 			t.Fatalf("%s: DiscoverIssuer = %+v, %v; want the endpoint %s", c.name, got, err, endpoint)
 		}
@@ -97,8 +92,8 @@ func TestDiscoverIssuerReadsLeniently(t *testing.T) {
 			t.Fatalf("%s: err = %v, want %v", c.name, err, c.want)
 		}
 	}
-	p.Route(helpers.WellKnownPath, harness.Bytes([]byte(`["not", "an", "object"]`)))
-	if _, err := resolvers.DiscoverIssuer(t.Context(), p.URL+"/a", reading(p)); !errors.Is(err,
+	p.Manifest([]byte(`["not", "an", "object"]`))
+	if _, err := resolvers.DiscoverIssuer(t.Context(), p.URL+"/a", reading(p.Peer)); !errors.Is(err,
 		resolvers.ErrDirectoryUnavailable) || errors.Is(err, resolvers.ErrManifestVersionRefused) {
 		t.Fatalf("a body that is not an object: %v, want ErrDirectoryUnavailable", err)
 	}
