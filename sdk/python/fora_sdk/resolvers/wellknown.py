@@ -1,12 +1,11 @@
 """The two well-known fetching faces.
 
 ``WellKnownKeyResolver`` reads one fixed JWKS URL, keyed by kid; the JWKS doc is
-the ad-hoc kid-carrying ``{"keys":[{"kid","kty":"OKP","crv":"Ed25519","x"}]}``
-shape (NOT the gen ``JsonWebKey``/``WellKnownManifest`` schemas, which carry no
-JWK-set wrapper for this document — decoding through them would resolve ZERO
-keys). Extraction
-is SKIP-NOT-FAIL: a key with an empty kid, a non-OKP/Ed25519 type, or a
-wrong-length ``x`` is skipped and one bad key never fails the whole set.
+the kid-carrying ``{"keys":[{"kid","kty":"OKP","crv":"Ed25519","x"}]}`` shape, a JWK
+Set with no generated wrapper message. Each key is decided on its own: it is decoded as
+a ``JsonWebKey`` through the one JWK decoder the directory readers share
+(``jwk_ed25519_public_key``), and a key that does not decode, that the decoder refuses,
+or that has no kid is skipped while the set's other keys still resolve.
 
 ``WellKnownEndpointResolver`` is host-keyed: it fetches
 ``https://{host}/.well-known/fora.json``, refuses the document unless its
@@ -37,10 +36,13 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from pydantic import ValidationError
+from wire.models import JsonWebKey
+
 from fora_sdk._endpoint_rule import endpoint_refusal
 from fora_sdk._hostref import _invalid_host
-from fora_sdk.b64 import b64url_decode_strict
 from fora_sdk.hosts import is_bare_host
+from fora_sdk.resolvers._directory_keys import jwk_ed25519_public_key
 from fora_sdk.resolvers._fetch import fetch_strict
 from fora_sdk.resolvers._http import configured_origin_client, guarded_client
 from fora_sdk.resolvers._urls import manifest_url
@@ -57,7 +59,6 @@ if TYPE_CHECKING:
 
     import httpx
 
-_ED25519_PUBLIC_KEY_BYTES = 32
 _DEFAULT_TTL = timedelta(minutes=5)
 
 NowFn = Callable[[], datetime]
@@ -69,7 +70,8 @@ def _now_utc() -> datetime:
 
 
 def ed25519_keys_from_jwks(doc: object) -> dict[str, bytes]:
-    """Extract the Ed25519 public keys (keyed by kid) from a parsed JWKS doc."""
+    """Extract the Ed25519 public keys (keyed by kid) from a parsed JWKS doc, each key
+    decided on its own (see the module docstring)."""
     out: dict[str, bytes] = {}
     if not isinstance(doc, dict):
         return out
@@ -77,30 +79,14 @@ def ed25519_keys_from_jwks(doc: object) -> dict[str, bytes]:
     if not isinstance(keys, list):
         return out
     for entry in keys:
-        extracted = _extract_ed25519(entry)
-        if extracted is not None:
-            out[extracted[0]] = extracted[1]
+        try:
+            key = JsonWebKey.model_validate(entry)
+        except ValidationError:
+            continue
+        raw = jwk_ed25519_public_key(key)
+        if raw is not None and key.kid:
+            out[key.kid] = raw
     return out
-
-
-def _extract_ed25519(entry: object) -> tuple[str, bytes] | None:
-    if not isinstance(entry, dict):
-        return None
-    kid = entry.get("kid")
-    x = entry.get("x")
-    if not isinstance(kid, str) or kid == "" or not isinstance(x, str):
-        return None
-    if entry.get("kty") != "OKP" or entry.get("crv") != "Ed25519":
-        return None
-    try:
-        # JWK OKP `x` is UNPADDED base64url (RFC 8037); reject padding / the
-        # standard alphabet to match Go's go-jose JWKS parse (RawURLEncoding).
-        raw = b64url_decode_strict(x)
-    except ValueError:
-        return None
-    if len(raw) != _ED25519_PUBLIC_KEY_BYTES:
-        return None
-    return kid, raw
 
 
 class WellKnownKeyResolver:
