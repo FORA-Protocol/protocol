@@ -105,20 +105,42 @@ const isPointer = (node) =>
 	node.type === "paragraph" && node.children.some((c) => c.type === "link") && POINTER.test(plainText(node));
 
 /**
- * The page's sections that hold a proto directive: each with its key ("<page>#<slug>",
- * the slug as Starlight writes it) and its nodes after the heading.
+ * @typedef {object} Section
+ * @property {string} key "<page>#<slug>", the slug as Starlight writes it
+ * @property {import("mdast").Heading | undefined} heading
+ * @property {import("mdast").RootContent[]} body the nodes after the heading
+ */
+
+/**
+ * The page's sections that hold a proto directive.
  * @param {import("mdast").Root} tree
  * @param {string} page
+ * @returns {Section[]}
  */
 function directiveSections(tree, page) {
 	const slugs = pageSlugs(tree.children.flatMap((n) => (n.type === "heading" ? [plainText(n)] : [])));
-	/** @type {{ key: string, body: import("mdast").RootContent[] }[]} */
-	const sections = [{ key: `${page}#`, body: [] }];
+	/** @type {Section[]} */
+	const sections = [{ key: `${page}#`, heading: undefined, body: [] }];
 	for (const node of tree.children) {
-		if (node.type === "heading") sections.push({ key: `${page}#${slugs[sections.length - 1]}`, body: [] });
+		if (node.type === "heading")
+			sections.push({ key: `${page}#${slugs[sections.length - 1]}`, heading: node, body: [] });
 		else sections.at(-1)?.body.push(node);
 	}
 	return sections.filter((s) => s.body.some(isDocumented));
+}
+
+/**
+ * The sections of a reference page that hold prose beside a directive that would render
+ * the element's comment: prose other than "See ..." pointers.
+ * @param {import("mdast").Root} tree
+ * @param {string} path
+ * @returns {Section[]}
+ */
+export function sectionsWithProse(tree, path) {
+	if (!isReferencePage(path)) return [];
+	return directiveSections(tree, basename(path, ".mdx")).filter(({ body }) =>
+		body.some((n) => !isRendered(n) && !isPointer(n)),
+	);
 }
 
 /**
