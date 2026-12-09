@@ -189,8 +189,9 @@ func decodeEntitlementDirectory(f fetchedDocument) (*forav1.EntitlementKeyDirect
 }
 
 // entitlementDirectoryKey reads one directory key, or says why it is invalid: a private
-// member, a key that is not Ed25519, no valid not_before or not_after (wbaKeyWindow),
-// or a kid that is not the key's RFC 7638 thumbprint.
+// member, a key the one JWK decoder refuses (another type, a malformed x, or a point of
+// low order, low_order_key), no valid not_before or not_after (wbaKeyWindow), or a kid
+// that is not the key's RFC 7638 thumbprint.
 func entitlementDirectoryKey(raw json.RawMessage) (*forav1.JsonWebKey, string) {
 	var members map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &members); err != nil {
@@ -207,7 +208,7 @@ func entitlementDirectoryKey(raw json.RawMessage) (*forav1.JsonWebKey, string) {
 	}
 	pub, err := wbaPublicKey(&k)
 	if err != nil {
-		return nil, "is not an Ed25519 key"
+		return nil, unusableKey(err)
 	}
 	if _, _, ok := wbaKeyWindow(&k); !ok {
 		return nil, "has no valid not_before or not_after"
@@ -218,3 +219,12 @@ func entitlementDirectoryKey(raw json.RawMessage) (*forav1.JsonWebKey, string) {
 	return &k, ""
 }
 
+// unusableKey is the logged reason of a key the one JWK decoder refuses: the decoder's
+// own message, and its reason token when it has one, such as low_order_key.
+func unusableKey(err error) string {
+	why := "is not a usable Ed25519 key: " + err.Error()
+	if token := helpers.RefusalReason(err); token != "" {
+		return why + " (" + token + ")"
+	}
+	return why
+}

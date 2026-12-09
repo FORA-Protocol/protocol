@@ -97,7 +97,8 @@ type ActiveKeyScanOptions struct {
 // deliberate lenient SDK convention: RFC 7517/8037 specify the exact-case "OKP" /
 // "Ed25519", but all three SDKs accept any case IDENTICALLY so a case-varying
 // directory resolves the SAME key everywhere); and a present x that base64url-decodes
-// to exactly 32 bytes. Any key failing any check is skipped and iteration continues.
+// to exactly 32 bytes and does not encode a point of low order (wbaPublicKey). Any key
+// failing any check is skipped and iteration continues.
 //
 // SELECTION IS NOT NORMATIVE: the result is the first window-active key in document
 // order, which is this SDK's deterministic tie-break — NOT "the current key". The
@@ -106,7 +107,8 @@ type ActiveKeyScanOptions struct {
 //
 // By default the WHOLE directory is scanned; pass ActiveKeyScanOptions.MaxScan to
 // bound it. It returns (nil, ErrUnknownKey) when NO well-formed candidate key exists
-// in the scanned range (empty / nil / all-malformed / bound scans none), or
+// in the scanned range (empty / nil / every key malformed, of another type or of low
+// order / bound scans none), or
 // (nil, helpers.ErrKeyOutsideWindow) when a well-formed candidate existed but none was selectable
 // (all out of window / all revoked). Byte-parity with the Python active_ed25519_key /
 // TS activeEd25519Key oracles.
@@ -270,7 +272,7 @@ func classifyActiveKey(
 ) (pub ed25519.PublicKey, notAfter time.Time, candidate, selected bool) {
 	pub, err := wbaPublicKey(k)
 	if err != nil {
-		return nil, time.Time{}, false, false // malformed / wrong key type — not a candidate
+		return nil, time.Time{}, false, false // malformed, wrong key type or low order — not a candidate
 	}
 	notBefore, notAfter, ok := wbaKeyWindow(k)
 	if !ok || !inWindow(notBefore, notAfter, now) {
@@ -331,9 +333,11 @@ func wbaKeyWindow(k *forav1.JsonWebKey) (notBefore, notAfter time.Time, ok bool)
 // order, inside its validity window at the resolver's clock, and not on the
 // directory's revocation list, with its not_after. The directory is read from host's
 // https origin as Key reads it, and a revocation_url it names must sit on that origin
-// and have been read. A directory that lists keys but none of them verifies now is
-// helpers.ErrKeyOutsideWindow, and one that lists none ErrUnknownKey; a directory that cannot be
-// read, or whose revocation was never evaluated, is that discovery failure.
+// and have been read. A directory that lists a well-formed Ed25519 key, none of which
+// is inside its window and unrevoked, is helpers.ErrKeyOutsideWindow; one that lists no
+// usable Ed25519 key (none, another type, a malformed or a low-order one) is
+// ErrUnknownKey. A directory that cannot be read, or whose revocation was never
+// evaluated, is that discovery failure.
 func (r *WBAKeyResolver) ActiveKey(ctx context.Context, host helpers.Host) (ed25519.PublicKey, time.Time, error) {
 	if host.IsZero() {
 		return nil, time.Time{}, fmt.Errorf("%w: no host", helpers.ErrUnknownKey)

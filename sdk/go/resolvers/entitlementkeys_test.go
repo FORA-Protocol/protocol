@@ -3,6 +3,7 @@ package resolvers_test
 import (
 	"bytes"
 	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"strings"
@@ -107,8 +108,9 @@ func TestEntitlementKeyResolver_discoveryFailures(t *testing.T) {
 }
 
 // TestEntitlementKeyResolver_invalidKeys: a directory key with no kid, a kid that is not
-// its thumbprint, a private member, or no not_after is never valid, and the resolver
-// logs it at error level; the valid key beside it still resolves.
+// its thumbprint, a private member, no not_after, or an x that encodes a point of low
+// order is never valid, and the resolver logs it at error level with its reason; the
+// valid key beside it still resolves.
 func TestEntitlementKeyResolver_invalidKeys(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -129,6 +131,12 @@ func TestEntitlementKeyResolver_invalidKeys(t *testing.T) {
 			"no not_after", func(jwk *forav1.JsonWebKey) []byte { jwk.NotAfter = ""; return harness.ProtoJSON(jwk) },
 			"not_after",
 		},
+		{"a point of low order", func(jwk *forav1.JsonWebKey) []byte {
+			identity := make([]byte, ed25519.PublicKeySize)
+			identity[0] = 1 // the identity point, y = 1
+			jwk.X = base64.RawURLEncoding.EncodeToString(identity)
+			return harness.ProtoJSON(jwk)
+		}, "low_order_key"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			o := newIssuerOrigin(t)
