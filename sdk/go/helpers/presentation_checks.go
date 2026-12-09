@@ -100,8 +100,10 @@ type ReceiptCheck struct {
 // receives: Format, iss the publisher or a listed contributor (iss need not be
 // the endpoint's host), the signature against the issuer's entitlement key
 // directory, exp, nbf and the period, and sub equal to its own host. A refusal
-// is a RefusalError with the CheckReason; the agent drops the entitlement and
-// records the reason as that issuer's last refusal.
+// is a RefusalError with the CheckReason, which wraps the error the check
+// failed with, so errors.Is reaches its cause, such as the key source's error;
+// the agent drops the entitlement and records the reason as that issuer's last
+// refusal.
 func CheckReceivedEntitlement(ctx context.Context, jwt string, r ReceiptCheck) (*VerifiedEntitlement, error) {
 	authorize := func(iss Host) (map[string]bool, error) {
 		if MayIssueFor(iss, r.Publisher, r.Manifest) {
@@ -109,11 +111,12 @@ func CheckReceivedEntitlement(ctx context.Context, jwt string, r ReceiptCheck) (
 		}
 		return nil, refuseCheck(ReasonIssuerNotListed, "%s is neither the publisher nor a listed contributor", iss)
 	}
-	o := verifyEntitlement(ctx, jwt, entitlementRules{
+	var o EntitlementOutcome
+	v, err := o.check(ctx, jwt, entitlementRules{
 		holder: r.Self, authorize: authorize, keys: r.Keys, now: clock.At(r.Now),
 	})
-	if o.Verified == nil {
-		return nil, refuseCheck(o.Reason, "received entitlement from %q", o.Issuer)
+	if err != nil {
+		return nil, refuseCheck(CheckReason(RefusalReason(err)), "received entitlement from %q: %w", o.Issuer, err)
 	}
-	return o.Verified, nil
+	return v, nil
 }

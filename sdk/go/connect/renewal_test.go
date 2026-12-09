@@ -241,6 +241,21 @@ func TestRenewerKeepsTheRecordWhenItCannotCheck(t *testing.T) {
 	}
 }
 
+// TestRenewerSaysWhyItCouldNotCheck: when the issuer's entitlement key directory
+// cannot be read, the renewal fails as unreachable, and the error keeps the key
+// source's cause, so errors.Is finds it.
+func TestRenewerSaysWhyItCouldNotCheck(t *testing.T) {
+	issuer := newEntitlementIssuer(t, issuerNow)
+	issuer.issues(issuer.mint(t, agentHost(t), "news:premium"))
+	issuer.EntitlementKeys(harness.Bytes(nil).WithStatus(http.StatusServiceUnavailable))
+	_, err := renewerFor(t, issuer, foraconnect.NewMemoryEntitlementStore()).Renew(t.Context(), issuer.URL+"/a")
+	_ = stack.Refused(t, err, "directory_unavailable")
+	wantCallError(t, err, foraconnect.CallUnreachable)
+	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
+		t.Fatalf("err = %v, want it to keep resolvers.ErrDirectoryUnavailable in its chain", err)
+	}
+}
+
 // TestRenewerRetriesAnUnreadableSite: a fora.json that cannot be read fails the
 // renewal as unreachable, worth retrying, with the cause in its chain, and the issuer
 // is not asked.
