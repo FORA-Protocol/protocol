@@ -3,9 +3,7 @@
 
 import { expect } from "vitest";
 import { createCachedOfferKeyResolver, createWBAKeyResolver } from "../../resolvers/index.ts";
-import { refusalReason } from "../../src/refusal.ts";
-import { rejection } from "./client.ts";
-import { ACCEPTED, outcomeOf } from "./corpus.ts";
+import { ACCEPTED, callOutcome } from "./corpus.ts";
 import type { KeyPair } from "./keys.ts";
 import type { Peer } from "./peers.ts";
 
@@ -47,17 +45,14 @@ export function faceResolver(
 	}
 }
 
-/** The corpus outcome of one `resolve`, with what it threw, if anything. A key handed out
- * must be `key`. Any throw is a refusal, read by the token it carries: one with no token is
- * "refused:", which matches no row. */
+/** The corpus outcome of one `resolve` (callOutcome), with what it threw, if anything. A key
+ * handed out must be `key`. */
 export async function faceVerdict(
 	face: string,
 	key: KeyPair,
 	resolve: () => Promise<Uint8Array | undefined>,
 ): Promise<[outcome: string, failure: unknown]> {
-	const handedOut = resolve();
-	const err = await rejection(handedOut);
-	if (err !== undefined) return [outcomeOf(false, refusalReason(err)), err];
-	expect(await handedOut, `${face}: the listed key`).toEqual(key.pub);
-	return [ACCEPTED, undefined];
+	const { outcome, value, failure } = await callOutcome(resolve);
+	if (outcome === ACCEPTED) expect(value, `${face}: the listed key`).toEqual(key.pub);
+	return [outcome, failure];
 }

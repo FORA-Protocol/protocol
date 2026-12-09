@@ -11,7 +11,6 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from wire.models import WBAFile
 
-from fora_sdk import refusal_reason
 from fora_sdk.resolvers import (
     WBA_DIRECTORY_MEDIA_TYPE,
     WBA_DIRECTORY_PATH,
@@ -24,7 +23,7 @@ from fora_sdk.wire import WellKnownManifestVersion, WellKnownPath
 
 from .answers import Answer
 from .clocks import ANCHOR, HOUR
-from .corpus import ACCEPTED, outcome_of
+from .corpus import call_outcome
 from .keys import sign_listed_directory
 from .peers import Handler, Peer
 
@@ -282,13 +281,9 @@ def face_resolver(
 def face_verdict(
     face: str, key: KeyPair, resolve: Callable[[], bytes | None]
 ) -> tuple[str, BaseException | None]:
-    """The corpus outcome of one ``resolve``, with the failure it raised, if any. A key
-    handed out must be ``key``. Any failure is a refusal, read by the token it carries; one
-    with no token renders as ``refused:``, which matches no row."""
-    try:
-        got = resolve()
-    except Exception as raised:  # the refusal is classified, not handled
-        return outcome_of(False, refusal_reason(raised)), raised
-    if got != key.public:
+    """The corpus outcome of one ``resolve`` (:func:`~harness.corpus.call_outcome`), with
+    the failure it raised, if any. A key handed out must be ``key``."""
+    outcome, got, failure = call_outcome(resolve)
+    if failure is None and got != key.public:
         pytest.fail(f"{face}: the resolver handed out {got!r}, not the listed key")
-    return ACCEPTED, None
+    return outcome, failure

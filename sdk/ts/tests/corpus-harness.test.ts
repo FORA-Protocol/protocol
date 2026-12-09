@@ -6,14 +6,18 @@ import { describe } from "vitest";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import activeKeyVectors from "../../go/resolvers/testdata/active-ed25519-key-vectors.json";
+import { RefusalError } from "../src/refusal.ts";
 import {
 	ACCEPTED,
+	callOutcome,
 	cases,
 	casesWithOutcome,
 	expectedOutcome,
 	namedCases,
 	outcomeOf,
 	ownResultApplies,
+	refusalOutcome,
+	runOutcome,
 } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
@@ -79,5 +83,24 @@ describe("the corpus harness", () => {
 
 	test("cases refuses rows of another corpus", () => {
 		expect(() => cases("signedurl", popVectors)).toThrow("is not a row of the corpus the registry names");
+	});
+});
+
+describe("the outcome of a call", () => {
+	test("any failure is a refusal, and one with no token matches no row", async () => {
+		const refusal = new RefusalError("expired", "the key's window has ended");
+		const plain = new TypeError("not a refusal");
+		expect(refusalOutcome(undefined)).toBe(ACCEPTED);
+		expect(refusalOutcome(refusal)).toBe("refused:expired");
+		expect(refusalOutcome(plain)).toBe("refused:");
+		expect(runOutcome(() => 7)).toBe(ACCEPTED);
+		expect(
+			runOutcome(() => {
+				throw plain;
+			}),
+		).toBe("refused:");
+		expect(await callOutcome(async () => 7)).toEqual({ outcome: ACCEPTED, value: 7 });
+		expect(await callOutcome(() => Promise.reject(refusal))).toEqual({ outcome: "refused:expired", failure: refusal });
+		expect(await callOutcome(() => Promise.reject(plain))).toEqual({ outcome: "refused:", failure: plain });
 	});
 });

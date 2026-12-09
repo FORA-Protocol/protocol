@@ -39,6 +39,7 @@ from harness.corpus import (
     cases,
     expected_outcome,
     refusal_outcome,
+    row_refusal,
     url_host,
 )
 from harness.origin import PlainOrigin
@@ -198,7 +199,10 @@ def test_the_well_known_key_resolver_reads_each_scheme_as_the_corpus_records(
     resolver = WellKnownKeyResolver(f"{row['scheme']}://{authority}/0", verify=peer.trust)
     with pytest.raises(DirectoryUnavailableError) as caught:
         resolver.resolve("any-key")
-    assert refusal_outcome(caught.value) == want, repr(caught.value)
+    # The read always fails: an accepted URL is dialled, and its empty 200 fails to decode
+    # with no token. So the row's token, none for an accepted row, is compared with the
+    # failure's, and the dial is shown by the peer's paths.
+    assert refusal_reason(caught.value) == row_refusal({"outcome": want}), repr(caught.value)
     if want != ACCEPTED:
         assert peer.connections == 0, "the refused URL was dialled"
     else:
@@ -229,7 +233,9 @@ def test_the_plain_client_follows_each_redirect_hop_as_the_corpus_records(
         resolver.resolve("any-key")
 
     assert _paths(start) == (["/start"] if row["from"] == "https" else [])
-    assert refusal_outcome(caught.value) == want, repr(caught.value)
+    # A hop that is followed ends in an empty 200 that fails to decode with no token, so the
+    # row's token, none for an accepted row, is compared with the failure's.
+    assert refusal_reason(caught.value) == row_refusal({"outcome": want}), repr(caught.value)
     if want == ACCEPTED:
         assert _paths(target) == ["/0"]
     else:
@@ -268,7 +274,9 @@ def test_the_key_resolver_follows_a_redirect_to_another_port_through_the_guard(
         resolver.resolve("any-key")
 
     assert _paths(target) == ["/0"]
-    assert refusal_outcome(caught.value) == "accepted", "the empty 200 fails to decode, no token"
+    assert refusal_reason(caught.value) == "", (
+        "the empty 200 fails to decode, which carries no token"
+    )
 
 
 @pytest.mark.parametrize("row", REDIRECT_CHAINS, ids=lambda v: v["name"])
