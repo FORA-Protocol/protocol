@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/protobuf/proto"
-
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
@@ -32,11 +30,7 @@ func TestIssuerEndpoint(t *testing.T) {
 		{"a fragment", "https://paywall.example/fora#x", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			m := listing(hostPaywall)
-			if c.endpoint != "" {
-				m.EntitlementEndpoint = proto.String(c.endpoint)
-			}
-			got, err := helpers.IssuerEndpoint(publisher, m)
+			got, err := helpers.IssuerEndpoint(publisher, stack.PublisherManifest(c.endpoint, hostPaywall))
 			if c.ok {
 				if err != nil || got.URL() != c.endpoint || got.Host() != stack.Host(t, strings.Split(c.endpoint, "/")[2]) {
 					t.Fatalf("IssuerEndpoint = %+v, %v; want %q", got, err, c.endpoint)

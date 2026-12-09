@@ -3,8 +3,6 @@ package helpers_test
 import (
 	"testing"
 
-	"google.golang.org/protobuf/proto"
-
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
@@ -154,8 +152,7 @@ func TestVerifyPresentation_issuerSpelling(t *testing.T) {
 // a listed contributor, compared under the one host rule, and nothing else; the
 // entitlement endpoint's host gains no right to issue.
 func TestMayIssueFor(t *testing.T) {
-	m := listing("PayWall.Example", "cms.example:8443", "not a host")
-	m.EntitlementEndpoint = proto.String("https://endpoint.example/fora")
+	m := stack.PublisherManifest("https://endpoint.example/fora", "PayWall.Example", "cms.example:8443", "not a host")
 	for _, c := range []struct {
 		iss, publisher string
 		want           bool

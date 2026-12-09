@@ -63,7 +63,7 @@ func newWorld(t *testing.T) *world {
 		news: harness.Key(t, hostNews), other: harness.Key(t, hostOther),
 		agentKeys: stack.NewKeyBook(t), entitlementKeys: stack.NewKeyBook(t),
 		manifests: map[string]*forav1.WellKnownManifest{
-			hostNews: listing(hostPaywall), hostMusic: listing(hostPaywall),
+			hostNews: stack.PublisherManifest("", hostPaywall), hostMusic: stack.PublisherManifest("", hostPaywall),
 		},
 		blocked: map[helpers.Host]bool{},
 	}
@@ -72,15 +72,6 @@ func newWorld(t *testing.T) *world {
 		w.entitlementKeys.List(t, stack.Host(t, name), k, w.now.Add(-year), w.now.Add(year))
 	}
 	return w
-}
-
-// listing is a publisher's fora.json that lists contributors.
-func listing(contributors ...string) *forav1.WellKnownManifest {
-	m := &forav1.WellKnownManifest{}
-	for _, c := range contributors {
-		m.CatalogContributors = append(m.CatalogContributors, &forav1.CatalogContributor{Domain: c})
-	}
-	return m
 }
 
 // verdict is the Exchange's issuer authorization: the issuer rule on the term's
@@ -105,14 +96,10 @@ func (w *world) ent(issuer string, scopes ...string) helpers.Entitlement {
 	}
 }
 
-// mint signs e with key, a key listed until a year from now.
+// mint signs e with key, a key listed until a year from now (stack.Mint).
 func (w *world) mint(key harness.KeyPair, e helpers.Entitlement) string {
 	w.t.Helper()
-	jwt, err := helpers.MintEntitlement(helpers.EntitlementSigningKey{Signer: key.Private, NotAfter: w.now.Add(year)}, e)
-	if err != nil {
-		w.t.Fatalf("mint: %v", err)
-	}
-	return jwt
+	return stack.Mint(w.t, key, w.now.Add(year), e)
 }
 
 // pack packs ents into the agent's presentation to aud, signed now.

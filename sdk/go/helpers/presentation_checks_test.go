@@ -171,7 +171,7 @@ func TestCheckReceivedEntitlement(t *testing.T) {
 	w.entitlementKeys.List(t, stack.Host(t, "second-vendor.example"), second, w.now.Add(-year), w.now.Add(year))
 	receipt := helpers.ReceiptCheck{
 		Self: stack.Host(t, harness.AgentHost), Publisher: stack.Host(t, hostNews),
-		Manifest: listing(hostPaywall, "Second-Vendor.Example"), Keys: w.entitlementKeys, Now: w.now,
+		Manifest: stack.PublisherManifest("", hostPaywall, "Second-Vendor.Example"), Keys: w.entitlementKeys, Now: w.now,
 	}
 	forOther := w.ent(hostPaywall, "news:premium")
 	forOther.Subject = stack.Host(t, "other-agent.example")
