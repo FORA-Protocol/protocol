@@ -515,7 +515,7 @@ func (ObligationTrigger) EnumDescriptor() ([]byte, []int) {
 // open-ended metering basis ("per what") is NOT enumerated here — it lives in
 // Pricing.unit as a registry-governed vocabulary (the (fora.v1.vocab) field
 // options on Pricing.unit; see vocab.proto).
-// Subscription = model=FREE + scopes (see LicenseTerm); attribution/contribution
+// For subscriptions, see LicenseTerm.scopes; attribution/contribution
 // are obligations (see ObligationKind); revenue-share settlement is off-protocol.
 type PricingModel int32
 
@@ -9158,8 +9158,8 @@ type DiscoveryResponse struct {
 	// that OfferGroup.absence_reason does at the Exchange, so the same mitigation
 	// applies: where existence itself must stay hidden, the Broker MAY omit the
 	// reason (leave this unset) rather than reveal it.
-	// The Broker MUST NOT supply a reason for a hidden term (the existence-hiding
-	// rule, see LicenseTerm.scopes).
+	// The Broker MUST NOT supply a reason that tells a hidden term apart from an
+	// unknown URI (the existence-hiding rule, see LicenseTerm.scopes).
 	AbsenceReason *OfferAbsenceReason `protobuf:"varint,16,opt,name=absence_reason,json=absenceReason,proto3,enum=fora.v1.OfferAbsenceReason,oneof" json:"absence_reason,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`

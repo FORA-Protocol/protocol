@@ -693,7 +693,7 @@ A requester never learns that a gated term exists unless an entitlement covers i
 - **A URI with no visible term (new in profile 1.1)** is answered with `OFFER_ABSENCE_REASON_NOT_IN_CATALOG`, exactly like a URI the Exchange does not know, whatever hid its terms. Any change to absence reasons keeps those two answers identical. Profile 1.0 answered such a URI with no absence reason, which told it apart from an unknown one.
 - **At purchase:** see [What the Exchange checks](#what-the-exchange-checks).
 
-No reason code, absence reason or error reveals a gated offer: no `OfferAbsenceReason` or `DenialReason` value reports a hidden term, and a Broker supplies no absence reason for one. The two values that once reported a scope shortfall are deprecated and never sent, and a receiver treats them as unknown.
+No reason code, absence reason or error reveals a gated offer: no `OfferAbsenceReason` or `DenialReason` value reports a hidden term, and a Broker supplies no absence reason that tells one apart from an unknown URI. The two values that once reported a scope shortfall are deprecated and never sent, and a receiver treats them as unknown.
 
 ## Multi-hop forwarding
 
