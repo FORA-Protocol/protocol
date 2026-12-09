@@ -62,7 +62,7 @@ Agents and Brokers call the same `ExchangeService` RPCs, and no field marks a re
 | Different, and the Exchange admits the signer as a Broker | Relayed: a Broker authored it for that requester | Applies the relayed rules above. On discovery `requester.domain` is the Broker's statement of whom it queries for; on a purchase the agent's acceptances are verified against the directory it names |
 | Different, and the Exchange does not admit the signer | Not acceptable | Refuses it as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID` |
 
-Which Brokers an Exchange admits is the Exchange's own policy, for example the Brokers registered with it, just as which Exchanges a Broker routes to is the Broker's. Nothing the sender states admits it: a Broker's manifest declares `ROLE_BROKER`, and `requester.type` describes the requester, but both are the sender's own statements, so neither decides admission. A Broker is never itself relayed to, so every request a Broker receives is direct: it refuses a mismatched requester at `BrokerService.ExecuteTransaction`, and at `BrokerService.Resolve` it answers the request, naming the agent's verified directory on every query it originates.
+Which Brokers an Exchange admits is the Exchange's own policy, for example the Brokers registered with it, just as which Exchanges a Broker routes to is the Broker's. Nothing the sender states admits it: a Broker's manifest declares `ROLE_BROKER`, and `requester.type` describes the requester, but both are the sender's own statements, so neither decides admission. Until Broker link support lands ([Broker to Broker: links](#broker-to-broker-links)), a Broker treats every request it receives as direct, and a Broker-to-Broker route hides its gated offers. A Broker therefore refuses a mismatched requester at `BrokerService.ExecuteTransaction`, and at `BrokerService.Resolve` it answers the request, naming the agent's verified directory on every query it originates.
 
 ### Accounts
 
@@ -266,7 +266,7 @@ The [recipient rule](#addressing) applies to the last link, and the [link claims
 
 **The links count against `max_intermediary_hops` (new in 1.1).** The Exchange's published `WellKnownManifest.max_intermediary_hops`, which also bounds the signatures on a request, bounds the links, counted separately from the signatures. When the Exchange publishes none, its own default policy sets the bound. Over the link limit the Exchange refuses nothing; the [Links](#what-the-exchange-checks) check gives the outcome. The limit on signatures is step 1 of [Verification at the Exchange](#verification-at-the-exchange).
 
-A direct call, or a route through one Broker, carries no link: the request signature already proves who called. This profile states the link and the checks on it. Until a Broker supports links, every request a Broker receives is direct, and a Broker-to-Broker route fails safe: its gated offers stay hidden.
+A direct call, or a route through one Broker, carries no link: the request signature already proves who called. This profile states the link and the checks on it; until Brokers support links, a Broker-to-Broker route is handled as [Direct and relayed requests](#direct-and-relayed-requests) states.
 
 ### Attenuation and reuse
 

@@ -4952,10 +4952,11 @@ type Delegation struct {
 	// packs the agent's entitlements, each intact and none twice, in its
 	// `fora_ent` claim (the cap is WellKnownManifest.max_packed_entitlements),
 	// and names one recipient in `aud` (the recipient rule in the message
-	// comment). A Broker checks the recipient rule, the presentation's `iss` and
-	// the signatures before it relays, sends a failing presentation to no
-	// Exchange, and forwards a passing one unchanged in each query and purchase
-	// it signs. Empty: no presentation, so the request gets public terms only.
+	// comment). Before it relays, a Broker checks that the last JWT of the chain
+	// names it in `aud` and was signed by its verified caller, the presentation's
+	// `iss`, and the signatures and windows of the presentation and its links; it
+	// sends a failing presentation to no Exchange, and forwards a passing one
+	// unchanged in each query and purchase it signs. Empty: no presentation, so the request gets public terms only.
 	Presentation string `protobuf:"bytes,12,opt,name=presentation,proto3" json:"presentation,omitempty"`
 	// The Broker-to-Broker links, in order: each a fora-link+jwt in compact
 	// serialization, signed with the WBA key of the Broker that hands the query

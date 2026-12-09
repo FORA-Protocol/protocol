@@ -12,10 +12,12 @@ delegation is at most 32768 bytes, checked before parsing. Two rules are new in 
 of a request with several signatures is the outermost signer, the one no other signature covers,
 and the links count against `max_intermediary_hops`, so a request over the link limit has its
 delegation ignored. Every comparison that decides whether two hosts name the same party uses the
-Request recipient rule. A Broker forwards the presentation unchanged in each query and purchase it
-signs. The authentication page's new "Subscription entitlements" section states the token types,
-header rules, the strict claim lists of the presentation and the link, the entitlement claims,
-the recipient rule and the Broker's duties; its 1.0 "Delegation" section is marked deprecated.
+Request recipient rule. A Broker forwards the presentation unchanged in each query and purchase
+it signs. Until Broker link support lands, a Broker treats every request it receives as direct,
+and a Broker-to-Broker route hides its gated offers. The authentication page's new "Subscription
+entitlements" section states the token types, header rules, the strict claim lists of the
+presentation and the link, the entitlement claims, the recipient rule and the Broker's duties;
+its 1.0 "Delegation" section is marked deprecated.
 
 **Profile 1.1: issuers publish entitlement keys at a fixed path, and every key directory,
 revocation list and manifest is read without a redirect (additive wire change; narrower fetch

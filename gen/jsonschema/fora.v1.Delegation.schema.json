@@ -50,7 +50,7 @@
     },
     "presentation": {
       "default": "",
-      "description": "The agent's presentation: one fora-presentation+jwt in compact\n serialization, signed with a key that the agent's WBA directory (the one\n Requester.domain names) lists, and whose `iss` equals Requester.domain. It\n packs the agent's entitlements, each intact and none twice, in its\n `fora_ent` claim (the cap is WellKnownManifest.max_packed_entitlements),\n and names one recipient in `aud` (the recipient rule in the message\n comment). A Broker checks the recipient rule, the presentation's `iss` and\n the signatures before it relays, sends a failing presentation to no\n Exchange, and forwards a passing one unchanged in each query and purchase\n it signs. Empty: no presentation, so the request gets public terms only.",
+      "description": "The agent's presentation: one fora-presentation+jwt in compact\n serialization, signed with a key that the agent's WBA directory (the one\n Requester.domain names) lists, and whose `iss` equals Requester.domain. It\n packs the agent's entitlements, each intact and none twice, in its\n `fora_ent` claim (the cap is WellKnownManifest.max_packed_entitlements),\n and names one recipient in `aud` (the recipient rule in the message\n comment). Before it relays, a Broker checks that the last JWT of the chain\n names it in `aud` and was signed by its verified caller, the presentation's\n `iss`, and the signatures and windows of the presentation and its links; it\n sends a failing presentation to no Exchange, and forwards a passing one\n unchanged in each query and purchase it signs. Empty: no presentation, so the request gets public terms only.",
       "type": "string"
     },
     "principal_domain": {

@@ -326,13 +326,14 @@ option (fora.v1.well_known_manifest_version) = "1.1";
 // sender's own statements. The decision rests on what the signature proves,
 // which directory signed, and on the Exchange's own admission policy.
 //
-// A Broker relays to Exchanges and is never itself relayed to: every request a
-// Broker receives is direct. At BrokerService.ExecuteTransaction a mismatched
-// requester is refused, since every Exchange resolves the agent's acceptance
-// keys from Requester.domain. At BrokerService.Resolve the Broker refuses
-// nothing for it: every query the Broker originates names, as
-// Requester.domain, the host of the directory the agent's verified signature
-// names (see DiscoveryRequest.requester).
+// A Broker relays to Exchanges. Until Broker link support lands (see
+// Delegation.links), a Broker treats every request it receives as direct, and a
+// Broker-to-Broker route hides its gated offers. At
+// BrokerService.ExecuteTransaction a mismatched requester is refused, since
+// every Exchange resolves the agent's acceptance keys from Requester.domain. At
+// BrokerService.Resolve the Broker refuses nothing for it: every query the
+// Broker originates names, as Requester.domain, the host of the directory the
+// agent's verified signature names (see DiscoveryRequest.requester).
 // ============================================================================
 
 // ============================================================================
@@ -2477,10 +2478,11 @@ message Delegation {
   // packs the agent's entitlements, each intact and none twice, in its
   // `fora_ent` claim (the cap is WellKnownManifest.max_packed_entitlements),
   // and names one recipient in `aud` (the recipient rule in the message
-  // comment). A Broker checks the recipient rule, the presentation's `iss` and
-  // the signatures before it relays, sends a failing presentation to no
-  // Exchange, and forwards a passing one unchanged in each query and purchase
-  // it signs. Empty: no presentation, so the request gets public terms only.
+  // comment). Before it relays, a Broker checks that the last JWT of the chain
+  // names it in `aud` and was signed by its verified caller, the presentation's
+  // `iss`, and the signatures and windows of the presentation and its links; it
+  // sends a failing presentation to no Exchange, and forwards a passing one
+  // unchanged in each query and purchase it signs. Empty: no presentation, so the request gets public terms only.
   string presentation = 12;
 
   // The Broker-to-Broker links, in order: each a fora-link+jwt in compact
