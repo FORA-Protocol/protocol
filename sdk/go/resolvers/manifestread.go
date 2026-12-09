@@ -21,6 +21,13 @@ func fetchManifest(ctx context.Context, client *http.Client, host string) (fetch
 	return fetchDocumentNoRedirect(ctx, client, "https://"+host+helpers.WellKnownPath)
 }
 
+// manifestMembers are the members of a fora.json as served, raw, from the one lenient
+// read every face that routes by the document shares (readManifestMembers). Each face
+// reads only its own: the generated fields through decodeMembers, and the members the
+// registration-requirements face reads raw, because data_schema must stay the bytes
+// that were served.
+type manifestMembers map[string]json.RawMessage
+
 // readManifestMembers is the lenient read of host's fora.json that the faces which
 // route by it share: fetchManifest, then the body as a JSON object, then its ver
 // through helpers.CheckWellKnownManifestVersion, before any other member is read. It
@@ -33,21 +40,19 @@ func fetchManifest(ctx context.Context, client *http.Client, host string) (fetch
 // them reads, and a decode failure is classified as a transport failure, so one
 // off-spec member would become an endless retry. A ver that is not a JSON string is
 // read as absent (manifestVer), the answer Python and TypeScript give.
-func readManifestMembers(ctx context.Context, client *http.Client, host string) (
-	fetchedDocument, map[string]json.RawMessage, error,
-) {
+func readManifestMembers(ctx context.Context, client *http.Client, host string) (manifestMembers, error) {
 	f, err := fetchManifest(ctx, client, host)
 	if err != nil {
-		return fetchedDocument{}, nil, fmt.Errorf("resolvers: well-known: %w", err)
+		return nil, fmt.Errorf("resolvers: well-known: %w", err)
 	}
-	var members map[string]json.RawMessage
+	var members manifestMembers
 	if err := json.Unmarshal(f.body, &members); err != nil {
-		return fetchedDocument{}, nil, fmt.Errorf("resolvers: well-known decode: %w: %w", ErrDirectoryUnavailable, err)
+		return nil, fmt.Errorf("resolvers: well-known decode: %w: %w", ErrDirectoryUnavailable, err)
 	}
 	if err := helpers.CheckWellKnownManifestVersion(manifestVer(members["ver"])); err != nil {
-		return fetchedDocument{}, nil, fmt.Errorf("resolvers: %w", err)
+		return nil, fmt.Errorf("resolvers: %w", err)
 	}
-	return f, members, nil
+	return members, nil
 }
 
 // decodeMembers decodes the members of a document into msg, a generated message, one

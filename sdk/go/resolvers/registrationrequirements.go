@@ -200,7 +200,7 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 	// %s rather than %w on the inner error keeps it that way — the reason text reaches
 	// the operator, and ErrManifestVersionRefused stays unreachable through errors.Is
 	// on this seam, which is what stops a caller classifying against the wrong contract.
-	doc, err := fetchManifestDoc(fetchCtx, r.http, exchange)
+	doc, err := readManifestMembers(fetchCtx, r.http, exchange)
 	if errors.Is(err, ErrManifestVersionRefused) {
 		return RegistrationRequirements{}, fmt.Errorf("%w: %s", ErrManifestUnusable, err.Error())
 	}
@@ -232,13 +232,13 @@ const roleExchangeNumber = "2"
 // describesExchange reports whether the manifest names the Exchange role. An
 // absent or unparsable role is not an Exchange: the contract makes the field
 // required, and reading silence as assent would leave the check advisory.
-func (d *wellKnownDoc) describesExchange() bool {
+func (d manifestMembers) describesExchange() bool {
 	var s string
-	if err := json.Unmarshal(d.Role, &s); err == nil {
+	if err := json.Unmarshal(d["role"], &s); err == nil {
 		return s == roleExchange
 	}
 	var n json.Number
-	if err := json.Unmarshal(d.Role, &n); err == nil {
+	if err := json.Unmarshal(d["role"], &n); err == nil {
 		return n.String() == roleExchangeNumber
 	}
 	return false
@@ -259,15 +259,15 @@ func absentMember(raw json.RawMessage) bool {
 // A member carrying anything but a string reads as ABSENT rather than as a fault.
 // The manifest is a third party's document and this is one optional member of it,
 // so the alternative is failing a document the endpoint and key faces would have
-// read fine — see the wellKnownDoc field comment. It is also what both ports
+// read fine — see readManifestMembers. It is also what both ports
 // already do with the same member, so the three agree on the answer rather than
 // on an error.
-func (d *wellKnownDoc) termsDigest() *string {
-	if absentMember(d.TermsDigest) {
+func (d manifestMembers) termsDigest() *string {
+	if absentMember(d["terms_digest"]) {
 		return nil
 	}
 	var s string
-	if err := json.Unmarshal(d.TermsDigest, &s); err != nil {
+	if err := json.Unmarshal(d["terms_digest"], &s); err != nil {
 		return nil
 	}
 	return &s
@@ -280,12 +280,12 @@ func (d *wellKnownDoc) termsDigest() *string {
 // defines blankness rather than a rule invented at this layer.
 //
 // A block that is not an object reads as absent, for the reason termsDigest gives.
-func (d *wellKnownDoc) registrationSchemaBytes() []byte {
-	if absentMember(d.AccountRegistration) {
+func (d manifestMembers) registrationSchemaBytes() []byte {
+	if absentMember(d["account_registration"]) {
 		return nil
 	}
 	var block accountRegistration
-	if err := json.Unmarshal(d.AccountRegistration, &block); err != nil {
+	if err := json.Unmarshal(d["account_registration"], &block); err != nil {
 		return nil
 	}
 	return block.DataSchema

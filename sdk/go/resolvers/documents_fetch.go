@@ -80,7 +80,7 @@ func vettedClient(client *http.Client) *http.Client {
 //
 // It is the GET of the two document reads that may follow redirects:
 // ReadLicenseDocument, and WellKnownKeyResolver's read of its JWK Set
-// (fetchWellKnownDoc). Every other document read is fetchDocumentNoRedirect, and both
+// (fetchJWKS). Every other document read is fetchDocumentNoRedirect, and both
 // share getDocument.
 func fetchDocument(ctx context.Context, client *http.Client, url string) (fetchedDocument, error) {
 	return getDocument(ctx, vettedClient(client), url, false, maxWellKnownDocBytes)

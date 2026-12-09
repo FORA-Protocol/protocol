@@ -8,8 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	jose "github.com/go-jose/go-jose/v4"
-
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/coalesce"
@@ -62,51 +61,6 @@ var ErrEndpointRefused error = &helpers.RefusalError{
 // other member is read, are stated once on WellKnownManifest.ver in the proto.
 var ErrManifestVersionRefused = helpers.ErrManifestVersionRefused
 
-// wellKnownDoc is the JSON projection the three well-known faces decode through:
-// one decoder for two document shapes, each face reading only its own members. The
-// key face (WellKnownKeyResolver) fetches a plain RFC 7517 JWK Set from an
-// operator-chosen URL and reads `keys`. The endpoint face
-// (WellKnownEndpointResolver) and the registration-requirements face
-// (WellKnownRequirementsReader) both fetch /.well-known/fora.json and read the
-// WellKnownManifest projection — the self-advertised ExchangeService endpoint
-// (field 12), and the members a registration owes.
-//
-// The version gate belongs to the MANIFEST faces, and runs in their shared read
-// (readManifestMembers) before this projection is decoded, rather than inside
-// fetchWellKnownDoc: a JWK Set carries no manifest version, so gating in the key
-// face's fetch would refuse its document for lacking a member its shape never has.
-//
-// The embedded jose.JSONWebKeySet promotes the "keys" member, so go-jose (the
-// canonical JOSE library) parses each JWK — decoding the OKP/Ed25519 `x` member
-// into an ed25519.PublicKey on JSONWebKey.Key — rather than the SDK hand-rolling
-// the kty/crv match and the base64url `x` decode.
-type wellKnownDoc struct {
-	jose.JSONWebKeySet
-	Endpoint string `json:"endpoint"`
-
-	// Role, terms_digest and the account_registration block are read by the
-	// registration-requirements face alone. They ride in this shared projection
-	// because one fetch decodes the whole document and a second struct over the
-	// same bytes would be a second place for the member names to drift.
-	//
-	// All three are RAW: a typed field here would make every face fail on a member
-	// only one of them reads. A manifest publishing terms_digest as a number would
-	// fail the whole decode, and a decode failure is classified as a transport
-	// failure — retryable — so an Exchange with one off-spec member would turn every
-	// usage report and every key resolution against it into an endless retry. Raw
-	// bytes move that question to the face that asks it, where a member of the wrong
-	// type is simply absent. See termsDigest and registrationSchemaBytes, which is also
-	// where the two ports already put it.
-	//
-	// NONE of them is ever cached: the endpoint cache stores the endpoint string
-	// and nothing else, so a caller cannot reach a stale digest through any face
-	// in this package. That is a property the terms_digest rule depends on — see
-	// WellKnownRequirementsReader.
-	Role                json.RawMessage `json:"role"`
-	TermsDigest         json.RawMessage `json:"terms_digest"`
-	AccountRegistration json.RawMessage `json:"account_registration"`
-}
-
 // manifestVer is the string the version rule reads out of the raw `ver` member.
 // A member that is absent, null, or not a JSON string yields "" — the value an
 // absent field arrives as — so the rule refuses it as absent. Python and TS make
@@ -129,39 +83,6 @@ type accountRegistration struct {
 	// would change the length the size cap measures and the number formatting the
 	// canonical form pins.
 	DataSchema json.RawMessage `json:"data_schema"`
-}
-
-// fetchWellKnownDoc GETs url and decodes the well-known projection: the read of the
-// key face, whose JWK Set may follow redirects within the document reads' rules
-// (fetchDocument). Lenient by design: the projection reads only its own members, and no
-// media type is checked.
-func fetchWellKnownDoc(ctx context.Context, client *http.Client, url string) (*wellKnownDoc, error) {
-	f, err := fetchDocument(ctx, client, url)
-	if err != nil {
-		return nil, fmt.Errorf("resolvers: well-known: %w", err)
-	}
-	return decodeWellKnownDoc(f)
-}
-
-// fetchManifestDoc reads host's /.well-known/fora.json as the well-known projection,
-// the read the endpoint and registration-requirements faces share: readManifestMembers,
-// which follows no redirect and gates ver first, then the projection.
-func fetchManifestDoc(ctx context.Context, client *http.Client, host string) (*wellKnownDoc, error) {
-	f, _, err := readManifestMembers(ctx, client, host)
-	if err != nil {
-		return nil, err
-	}
-	return decodeWellKnownDoc(f)
-}
-
-// decodeWellKnownDoc decodes a fetched document as the well-known projection, so the
-// decode handling cannot drift between the faces.
-func decodeWellKnownDoc(f fetchedDocument) (*wellKnownDoc, error) {
-	var doc wellKnownDoc
-	if decErr := json.Unmarshal(f.body, &doc); decErr != nil {
-		return nil, fmt.Errorf("resolvers: well-known decode: %w: %w", ErrDirectoryUnavailable, decErr)
-	}
-	return &doc, nil
 }
 
 // maxCachedEndpoints bounds the per-host endpoint cache. The key is an
@@ -301,19 +222,21 @@ func (r *WellKnownEndpointResolver) fetchEndpoint(ctx context.Context, host stri
 	}
 	// The document version gate runs before the endpoint is so much as looked at
 	// (readManifestMembers), and only on the manifest faces: the key face reads a
-	// JWKS document that carries no manifest version.
-	doc, ferr := fetchManifestDoc(ctx, r.http, host)
+	// JWKS document that carries no manifest version. An endpoint member that is not a
+	// string is absent, as decodeMembers reads every member.
+	members, ferr := readManifestMembers(ctx, r.http, host)
 	if ferr != nil {
 		return "", ferr
 	}
-	if doc.Endpoint == "" {
+	endpoint := decodeMembers(members, &forav1.WellKnownManifest{}).GetEndpoint()
+	if endpoint == "" {
 		return "", fmt.Errorf("%w: host=%q", ErrNoEndpoint, host)
 	}
-	if verr := vetAdvertisedEndpoint(host, doc.Endpoint); verr != nil {
+	if verr := vetAdvertisedEndpoint(host, endpoint); verr != nil {
 		return "", verr
 	}
-	r.store(host, doc.Endpoint)
-	return doc.Endpoint, nil
+	r.store(host, endpoint)
+	return endpoint, nil
 }
 
 // vetAdvertisedEndpoint decides whether an endpoint a manifest advertises may be

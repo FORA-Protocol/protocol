@@ -201,6 +201,19 @@ func TestRequirements_theToleratedDisappointmentsAreNotVerdicts(t *testing.T) {
 	}
 }
 
+// TestRequirements_readsPastAnEndpointOfAnotherType: the reader reads its own members
+// out of the members every manifest face shares, so an endpoint member of another
+// type, which it never reads, does not fail it.
+func TestRequirements_readsPastAnEndpointOfAnotherType(t *testing.T) {
+	digest := "sha256:" + repeat64("ab")
+	body := fmt.Sprintf(`{"ver":%q,"role":"ROLE_EXCHANGE","endpoint":12,"terms_digest":%q}`,
+		helpers.WellKnownManifestVersion, digest)
+	got, err := requirementsServed(harness.AnsweringPeer(t, harness.Bytes([]byte(body))))
+	if err != nil || got.TermsDigest == nil || *got.TermsDigest != digest {
+		t.Fatalf("requirements = %+v, %v; want the digest %q", got, err, digest)
+	}
+}
+
 // proto-JSON lets an enum travel as its number, so a manifest that spells the
 // role that way is the same manifest.
 func TestRequirements_acceptsTheRoleAsANumber(t *testing.T) {

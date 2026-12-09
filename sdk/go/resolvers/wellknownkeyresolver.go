@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -180,16 +181,34 @@ func (r *WellKnownKeyResolver) refresh(ctx context.Context) error {
 	if fresh {
 		return nil // another goroutine refreshed while we waited
 	}
-	doc, err := fetchWellKnownDoc(ctx, r.http, r.url)
+	set, err := fetchJWKS(ctx, r.http, r.url)
 	if err != nil {
 		return err
 	}
-	next := ed25519KeysFromJWKS(doc.JSONWebKeySet)
+	next := ed25519KeysFromJWKS(set)
 	r.mu.Lock()
 	r.cache = next
 	r.cacheExp = r.now().Add(r.ttl)
 	r.mu.Unlock()
 	return nil
+}
+
+// fetchJWKS GETs url and decodes it as an RFC 7517 JWK Set: the key face's read, which
+// may follow redirects within the document reads' rules (fetchDocument). Lenient by
+// design: only `keys` is read, and no media type is checked. go-jose (the canonical
+// JOSE library) parses each JWK, decoding the OKP/Ed25519 `x` member into an
+// ed25519.PublicKey on JSONWebKey.Key, rather than the SDK writing the kty/crv match
+// and the base64url `x` decode by hand.
+func fetchJWKS(ctx context.Context, client *http.Client, url string) (jose.JSONWebKeySet, error) {
+	f, err := fetchDocument(ctx, client, url)
+	if err != nil {
+		return jose.JSONWebKeySet{}, fmt.Errorf("resolvers: well-known: %w", err)
+	}
+	var set jose.JSONWebKeySet
+	if err := json.Unmarshal(f.body, &set); err != nil {
+		return jose.JSONWebKeySet{}, fmt.Errorf("resolvers: well-known decode: %w: %w", ErrDirectoryUnavailable, err)
+	}
+	return set, nil
 }
 
 // ed25519KeysFromJWKS extracts the Ed25519 (OKP/crv=Ed25519) public keys from a
