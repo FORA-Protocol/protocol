@@ -86,9 +86,7 @@ Rate limit status modeled after IETF RateLimit header fields.
 
 ### Requester
 
-Identity and entitlements only — who is asking and what they're entitled to. What they're asking for (`uris`) and the limits they'll accept (`acceptable_restrictions`) live on the ask (`ResourceQuery` / `DiscoveryRequest`), not here. Used in `ResourceQuery`, `DiscoveryRequest` and `TransactionRequest`.
-
-`id` and `domain` are both required. `domain` is the host of the requester's key directory and is never a free label: on a direct request a verifier resolves the agent's keys from the covered `Signature-Agent` header and requires `domain` to name that same directory, refusing a mismatch as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID`; on a purchase relayed through `BrokerService.ExecuteTransaction`, the Exchange verifies the agent's acceptances against the directory `domain` names, because the request signature there is the Broker's. `id` is a free label the agent chooses for attribution, such as which sub-agent or end customer is asking; it is never identity, never used to find keys, never selects an account, and never trusted. See [Requester domain and the key directory](/protocol/authentication/#requester-domain-and-the-key-directory) and [Accounts](/protocol/authentication/#accounts).
+See [Requester domain and the key directory](/protocol/authentication/#requester-domain-and-the-key-directory) and [Accounts](/protocol/authentication/#accounts).
 
 ::proto-message{name=Requester}
 
@@ -679,8 +677,6 @@ Deliberately coarse: each value names what the caller does next (sign the reques
 The charging **structure** only (a closed set). The open-ended metering basis ("per what") is NOT enumerated here — it lives in `Pricing.unit` as a registry-governed vocabulary. `UNSPECIFIED` is rejected on `Pricing.model` (omission cannot default to FREE).
 
 ::proto-enum{name=PricingModel numbers}
-
-The metering basis ("per what") is the `Pricing.unit` vocabulary, not a model; for subscriptions, see [Scope-Based Access](/protocol/authentication/#scope-based-access); attribution and contribution are `Obligation.kind`s; revenue-share settlement is off-protocol.
 
 **Registered `Pricing.unit` tokens** (the metering basis — rendered from the proto, any `vendor:namespaced` token also accepted):
 

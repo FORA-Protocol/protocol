@@ -458,13 +458,6 @@
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#requester holds prose beside the proto comment its directive would render",
-      "source": "### Requester",
-      "count": 1
-    },
-    {
-      "path": "website/src/content/docs/reference/proto-fora.mdx",
-      "rule": "proto-prose",
       "message": "section proto-fora#requestertype holds prose beside the proto comment its directive would render",
       "source": "### RequesterType",
       "count": 1

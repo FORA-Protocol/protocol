@@ -122,8 +122,9 @@ type OfferAbsenceReason int32
 const (
 	OfferAbsenceReason_OFFER_ABSENCE_REASON_UNSPECIFIED OfferAbsenceReason = 0 // unset — output/optional; zero is a valid not-applicable/unset state
 	// Resource URI is not in this Exchange's catalog, or has no term visible to
-	// this requester (new in profile 1.1; the existence-hiding rule, see
-	// LicenseTerm.scopes).
+	// this requester, whatever hid its terms (new in profile 1.1; for hiding, see
+	// LicenseTerm.scopes). Any change to absence reasons keeps these two answers
+	// identical.
 	OfferAbsenceReason_OFFER_ABSENCE_REASON_NOT_IN_CATALOG OfferAbsenceReason = 1
 	// Resource exists but the provider has opted out of AI access for it (the
 	// provider's consent/opt-out signal blocks licensing).
@@ -3065,9 +3066,8 @@ type Offer struct {
 	// payload is signed, so it is not covered by the signature.
 	SignatureAlgorithm string `protobuf:"bytes,10,opt,name=signature_algorithm,json=signatureAlgorithm,proto3" json:"signature_algorithm,omitempty"`
 	// DEPRECATED in profile 1.1, and removed in 2.0. The 1.0 subscription this
-	// offer was available under. In 1.1 a gated offer names no subscription: it
-	// carries its term, whose scopes show what it needs, and the covering
-	// entitlement's `entitlement_period`.
+	// offer was available under. In 1.1 the offer carries `entitlement_period`
+	// instead.
 	//
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	SubscriptionId *string `protobuf:"bytes,11,opt,name=subscription_id,json=subscriptionId,proto3,oneof" json:"subscription_id,omitempty"`
@@ -4314,10 +4314,8 @@ type LicenseTerm struct {
 	//
 	// The existence-hiding rule. Any failure (an ignored delegation, a skipped
 	// entitlement, a scope no entitlement covers) hides the affected gated terms
-	// as if they did not exist, and changes nothing else in the answer. A URI
-	// with no visible term, whatever hid its terms, is answered as an unknown URI
-	// (see OFFER_ABSENCE_REASON_NOT_IN_CATALOG), and any change to absence reasons
-	// keeps these two answers identical.
+	// as if they did not exist, and changes nothing else in the answer. For a URI
+	// left with no visible term, see OFFER_ABSENCE_REASON_NOT_IN_CATALOG.
 	// No reason code, absence reason or error reveals a gated offer. At
 	// execution the Exchange re-runs the entitlement checks against the term the
 	// signed offer carries, and that term's scopes, until the offer expires.
@@ -4730,12 +4728,9 @@ type Requester struct {
 	//     rule "Request recipient" defines. A mismatch is refused as
 	//     UNAUTHENTICATED with `request_auth_failure` SIGNATURE_INVALID: the
 	//     signature verifies, but not for the requester the body names. A Broker
-	//     applies this rule at BrokerService.ExecuteTransaction. At
-	//     BrokerService.Resolve it refuses nothing for this field: every query it
-	//     originates names the host of the key directory URL that member names
-	//     (see DiscoveryRequest.requester). An Exchange applies it on every
-	//     request whose signer it does not admit as a Broker; a mismatch from a
-	//     signer it does admit is a relayed request, one of the two cases below.
+	//     applies this rule at BrokerService.ExecuteTransaction, since every
+	//     Exchange resolves the agent's acceptance keys from this field; at
+	//     BrokerService.Resolve, see DiscoveryRequest.requester.
 	//   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction
 	//     re-packages the purchase, so the request signature and the covered
 	//     `Signature-Agent` member are the Broker's. They say only that the call comes
@@ -4889,8 +4884,8 @@ func (x *Requester) GetExtCritical() []string {
 // delegation is refused as INVALID_ARGUMENT for the whole request.
 //
 // The fields of profile 1.0 (1 to 11: the cnf-chained delegation token and its
-// mirrors) are deprecated in 1.1. A 1.1 verifier ignores them, so a delegation
-// that sets only them unlocks nothing, and 2.0 removes them.
+// mirrors) are deprecated in 1.1. A 1.1 verifier ignores them (for a
+// delegation with no presentation, see `presentation`), and 2.0 removes them.
 type Delegation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Deprecated in 1.1 (see the message comment). Mirror of the ROOT token's
@@ -7638,9 +7633,9 @@ type DiscoveryRequest struct {
 	// Requester identity — who is making this request, and its delegation.
 	// The Broker forwards this to Exchanges in ResourceQuery.requester, with
 	// Requester.domain the host of the key directory URL that the covered
-	// `Signature-Agent` member of the agent's verified signature names. A Requester.domain that
-	// names another host is never forwarded, and the Broker answers the request
-	// all the same (see "Direct and relayed requests" in the file header).
+	// `Signature-Agent` member of the agent's verified signature names. A
+	// Requester.domain that names another host is never forwarded, and the Broker
+	// answers the request all the same.
 	// REQUIRED: a discovery names its requester, whose Requester.id and
 	// Requester.domain are required in turn.
 	Requester *Requester `protobuf:"bytes,3,opt,name=requester,proto3" json:"requester,omitempty"`
@@ -7988,11 +7983,10 @@ type JsonWebKey struct {
 	Alg string `protobuf:"bytes,5,opt,name=alg,proto3" json:"alg,omitempty"`
 	// base64url-encoded 32-byte Ed25519 public key.
 	X string `protobuf:"bytes,6,opt,name=x,proto3" json:"x,omitempty"`
-	// REQUIRED. RFC3339 timestamp. Key is invalid before this instant, and a key
-	// without it is never valid.
+	// REQUIRED. RFC3339 timestamp. Key is invalid before this instant.
 	NotBefore string `protobuf:"bytes,7,opt,name=not_before,json=notBefore,proto3" json:"not_before,omitempty"`
 	// REQUIRED. RFC3339 timestamp. Key is invalid at and after this instant
-	// (strict upper bound), and a key without it is never valid.
+	// (strict upper bound).
 	NotAfter      string `protobuf:"bytes,8,opt,name=not_after,json=notAfter,proto3" json:"not_after,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8466,8 +8460,7 @@ type WellKnownManifest struct {
 	// and renew: the EntitlementService endpoint of an issuer for this site. It is
 	// https, on the origin of an authorized issuer of this site (see the issuer
 	// rule on LicenseTerm.scopes). A site with no entitlements names none. It is
-	// discovery only, and agents ignore an endpoint on any other host; who may
-	// issue is the issuer rule, whether or not the site names an endpoint.
+	// discovery only, and agents ignore an endpoint on any other host.
 	EntitlementEndpoint *string `protobuf:"bytes,32,opt,name=entitlement_endpoint,json=entitlementEndpoint,proto3,oneof" json:"entitlement_endpoint,omitempty"`
 	// Exchange-only (profile 1.1). The most entitlements this Exchange accepts in
 	// one presentation; 5 when absent. Every party configures its own cap. The
@@ -8742,15 +8735,13 @@ func (x *WellKnownManifest) GetExtCritical() []string {
 // directory-level revocation pointer. For `kid` and the keyid, see JsonWebKey.
 // Off-the-shelf WBA verifiers read the `keys` array and ignore FORA's extra
 // members (per-key not_before/not_after, and revocation_url) per RFC 7517 §5. A
-// FORA verifier does not: it requires each key's bounds and uses only the keys
-// whose response signature verifies (see `keys`).
+// FORA verifier does not (see `keys`).
 type WBAFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with
-	// not_before/not_after FORA extension members, which a FORA verifier
-	// requires (see JsonWebKey). A verifier uses only the keys whose response
-	// signature verifies; WG-01 Appendix B.1 only RECOMMENDS signing the
-	// response, and FORA requires it.
+	// not_before/not_after FORA extension members (see JsonWebKey). A verifier
+	// uses only the keys whose response signature verifies; WG-01 Appendix B.1
+	// only RECOMMENDS signing the response, and FORA requires it.
 	Keys []*JsonWebKey `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
 	// Directory-level emergency revocation channel. One per directory; the list
 	// it points to enumerates revoked key thumbprints. Consumers poll on a 300s
@@ -8779,9 +8770,9 @@ type WBAFile struct {
 	// revocation_url counts only after the consumer has read that list once: a
 	// first read that fails is a discovery failure for the directory. A later
 	// poll that fails leaves the last list read in force. A consumer re-checks a
-	// cached verification against the current list at every use. Revoking a key
-	// means listing its thumbprint; removing it from the directory is not
-	// revocation (see "Caching contract" under Well-Known Discovery).
+	// cached verification against the current list at every use. Removing a key
+	// from the directory is not revocation (see "Caching contract" under
+	// Well-Known Discovery).
 	RevocationUrl *string `protobuf:"bytes,2,opt,name=revocation_url,json=revocationUrl,proto3,oneof" json:"revocation_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

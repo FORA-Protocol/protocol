@@ -25,12 +25,12 @@
         },
         "not_after": {
           "default": "",
-          "description": "REQUIRED. RFC3339 timestamp. Key is invalid at and after this instant\n (strict upper bound), and a key without it is never valid.",
+          "description": "REQUIRED. RFC3339 timestamp. Key is invalid at and after this instant\n (strict upper bound).",
           "type": "string"
         },
         "not_before": {
           "default": "",
-          "description": "REQUIRED. RFC3339 timestamp. Key is invalid before this instant, and a key\n without it is never valid.",
+          "description": "REQUIRED. RFC3339 timestamp. Key is invalid before this instant.",
           "type": "string"
         },
         "use": {

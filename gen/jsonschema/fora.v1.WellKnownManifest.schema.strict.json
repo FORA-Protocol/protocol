@@ -152,7 +152,7 @@
       "type": "string"
     },
     "entitlement_endpoint": {
-      "description": "Publisher-only, optional (profile 1.1). The one URL where agents subscribe\n and renew: the EntitlementService endpoint of an issuer for this site. It is\n https, on the origin of an authorized issuer of this site (see the issuer\n rule on LicenseTerm.scopes). A site with no entitlements names none. It is\n discovery only, and agents ignore an endpoint on any other host; who may\n issue is the issuer rule, whether or not the site names an endpoint.",
+      "description": "Publisher-only, optional (profile 1.1). The one URL where agents subscribe\n and renew: the EntitlementService endpoint of an issuer for this site. It is\n https, on the origin of an authorized issuer of this site (see the issuer\n rule on LicenseTerm.scopes). A site with no entitlements names none. It is\n discovery only, and agents ignore an endpoint on any other host.",
       "type": "string"
     },
     "exchanges": {
