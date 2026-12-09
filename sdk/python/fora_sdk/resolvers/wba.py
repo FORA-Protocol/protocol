@@ -91,13 +91,13 @@ class _Inflight:
 
 class WBAKeyResolver:
     """Resolve signing keys from WBA identity directories, matching by RFC 7638
-    thumbprint and enforcing validity windows + the host's revocation snapshot.
+    thumbprint.
 
     The directory is the origin the signature's own covered Signature-Agent member
     names. It is fetched with no redirect and must be served as
     ``application/http-message-signatures-directory+json``. Its response signature,
-    present or not, is not read: every key it lists is handed out, subject to the
-    key's validity window, Ed25519, and the host's revocation list."""
+    present or not, is not read: every key it lists is handed out that passes the
+    per-key checks the authentication page's Key Directory section states."""
 
     def __init__(self, options: WBAKeyResolverOptions | None = None) -> None:
         options = options or WBAKeyResolverOptions()
