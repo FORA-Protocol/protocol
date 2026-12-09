@@ -539,6 +539,7 @@ languages.
 | The guarded factories by name, each with the face its client is driven on, and one GET through a client each builds, sent the same way whichever factory built it | `trust_legs.py` (`FACTORIES`, `GETS`) | | `sdk/go/resolvers/corpus_harness_test.go` (`guardedGet`); `harness/fetch.go` (`Doer`, `Status`, `StatusOver`, `DialingBase`) |
 | The resolver faces that read a host another party named, by the name the corpora give each | `trust_legs.py` (`HOST_FACES`) | `trust-legs.ts` (`HOST_FACES`, `FaceOptions`) | `sdk/go/resolvers/faces_test.go` (`hostFaces`, `faceOptions`) |
 | Bytes a test sends that no SDK client would, and the reply read in full | | | `harness/send.go` (`Send`, `Sender`, `Reply`) |
+| A compact JWS signed over the exact header and payload bytes a test writes, which no SDK signer emits | | | `harness/jws.go` (`SignCompactRaw`) |
 | Reason check, the failure a call ends in, and an error's cause chain | `refusals.py`; `origin.py` (`caused_by`) | `refusals.ts`, `corpus.ts` (`expectRecordedReason`), `client.ts` (`rejection`, `thrown`, `callError`); `origin.ts` (`causedBy`, `refusedByGuard`) | `harness/stack/refusal.go`; `vectorio/vectorio.go` (`RefusalOf`) |
 | Corpus locations and reader, row pointers, outcomes | `corpus.py` | `corpus.ts` | `vectorio/vectorio.go`, `corpusrows.go` |
 | A port's expected failures | `corpus.py`; the Web Bot Auth -01 rows, `wba01_pending.py` | `corpus.ts`; the Web Bot Auth -01 rows, `wba01-pending.ts` | |

@@ -62,7 +62,7 @@ func TestVerifyPresentation_agent(t *testing.T) {
 		t.Errorf("iss Bot.Example:443, aud Exchange.Example on the wire: Reason = %q", res.Reason)
 	}
 	// Signed by a key the directory does not list, under the listed key's kid.
-	forged := &forav1.Delegation{Presentation: rawJWS(harness.Key(t, "forger").Private,
+	forged := &forav1.Delegation{Presentation: harness.SignCompactRaw(harness.Key(t, "forger").Private,
 		header(helpers.PresentationTokenType, stack.Thumbprint(t, w.agent), ""), claimsJSON(t, w.presClaims(e), ""))}
 	if res := w.verify(w.direct(forged, premium(w))); res.Reason != helpers.ReasonBadSignature {
 		t.Errorf("bad signature: Reason = %q", res.Reason)

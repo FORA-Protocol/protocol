@@ -7,7 +7,6 @@ package helpers_test
 // stack.KeyBook sources the tests list them in.
 
 import (
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -159,14 +158,6 @@ func (w *world) term(id, publisher string, scopes ...string) helpers.Term {
 	return helpers.Term{ID: id, Publisher: stack.Host(w.t, publisher), Scopes: scopes}
 }
 
-// rawJWS signs header and payload JSON, exactly as written, with key: the
-// malformed tokens no SDK signer produces.
-func rawJWS(key ed25519.PrivateKey, header, payload string) string {
-	enc := base64.RawURLEncoding
-	input := enc.EncodeToString([]byte(header)) + "." + enc.EncodeToString([]byte(payload))
-	return input + "." + enc.EncodeToString(ed25519.Sign(key, []byte(input)))
-}
-
 // outcomes renders each entitlement's outcome: its reason, or "ok" when it
 // verified.
 func outcomes(res *helpers.DelegationResult) []helpers.CheckReason {
@@ -273,7 +264,7 @@ func (w *world) presClaims(ents ...string) map[string]any {
 func (w *world) craft(hdrExtra string, claims map[string]any, extra string) *forav1.Delegation {
 	w.t.Helper()
 	hdr := header(helpers.PresentationTokenType, stack.Thumbprint(w.t, w.agent), hdrExtra)
-	return &forav1.Delegation{Presentation: rawJWS(w.agent.Private, hdr, claimsJSON(w.t, claims, extra))}
+	return &forav1.Delegation{Presentation: harness.SignCompactRaw(w.agent.Private, hdr, claimsJSON(w.t, claims, extra))}
 }
 
 // scopeList is n distinct scopes, each size characters long.
@@ -307,7 +298,7 @@ func (w *world) craftEntBy(key harness.KeyPair, hdr string, claims map[string]an
 	if hdr == "" {
 		hdr = header(helpers.EntitlementTokenType, stack.Thumbprint(w.t, key), "")
 	}
-	return rawJWS(key.Private, hdr, claimsJSON(w.t, claims, extra))
+	return harness.SignCompactRaw(key.Private, hdr, claimsJSON(w.t, claims, extra))
 }
 
 // verifyAt packs ents into a presentation signed at now and verifies it at now

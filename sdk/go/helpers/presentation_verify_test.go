@@ -8,6 +8,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
@@ -186,7 +187,7 @@ func TestVerifyPresentation_tokenTypes(t *testing.T) {
 		{"typ with application/", header("application/fora-presentation+jwt", kid, ""), ""},
 		{"alg Ed25519", fmt.Sprintf(`{"alg":"Ed25519","typ":"fora-presentation+jwt","kid":%q}`, kid), ""},
 	} {
-		d := &forav1.Delegation{Presentation: rawJWS(w.agent.Private, c.hdr, payload)}
+		d := &forav1.Delegation{Presentation: harness.SignCompactRaw(w.agent.Private, c.hdr, payload)}
 		if res := w.verify(w.direct(d, premium(w))); res.Reason != c.want {
 			t.Errorf("%s: Reason = %q, want %q", c.name, res.Reason, c.want)
 		}
