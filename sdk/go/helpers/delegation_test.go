@@ -351,6 +351,16 @@ func TestVerifyDelegation_RawSyntax(t *testing.T) {
 		{"payload_not_an_object", raw(header, `[1]`), DelegationMalformed},
 		{"header_trailing_garbage", raw(header+`x`, payload), DelegationMalformed},
 		{
+			"duplicate_claim",
+			raw(header, strings.Replace(payload, `"scope":"quote:*"`, `"scope":"quote:*","scope":"*"`, 1)),
+			DelegationMalformed,
+		},
+		{
+			"duplicate_header_member",
+			raw(`{"alg":"EdDSA","typ":"fora-delegation+jwt","typ":"fora-delegation+jwt"}`, payload),
+			DelegationMalformed,
+		},
+		{
 			"b64_false_without_crit",
 			raw(`{"alg":"EdDSA","typ":"fora-delegation+jwt","b64":false}`, payload),
 			DelegationMalformed,
