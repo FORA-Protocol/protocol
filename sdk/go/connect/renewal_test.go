@@ -12,7 +12,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
-	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
@@ -377,10 +376,12 @@ func (s *announcingStore) Put(ctx context.Context, rec foraconnect.IssuerRecord)
 
 // TestRenewerSharesOneRenewalPerSite: a renewal asked for while another through the
 // same site runs makes no call to the issuer of its own, and both callers get the one
-// answer. The first renewal is held in the issuer until the second caller has read the
-// site's fora.json; once released, the first renewal still reads the issuer's key
-// directory and its revocation list before it ends, while the second caller has only
-// the fora.json answer to read before it asks.
+// answer. The issuer holds the first renewal's call while the second caller reads the
+// site's fora.json and joins it. A caller that joins a running renewal sends nothing,
+// so no peer sees it join: after the second caller's fora.json read the issuer keeps
+// the first call held for sharedRenewalJoin, and a second call that reaches it in that
+// time fails the test at once. Once released, the first renewal still reads the
+// issuer's key directory and its revocation list before it ends.
 func TestRenewerSharesOneRenewalPerSite(t *testing.T) {
 	issuer, jwt, held := heldIssuer(t)
 	reads := make(chan struct{}, 2)
@@ -403,6 +404,13 @@ func TestRenewerSharesOneRenewalPerSite(t *testing.T) {
 	<-held.Reached()
 	go renew()
 	<-reads
+	select {
+	case <-held.Arrived(2):
+		t.Fatal("a second renewal through the site called the issuer while the first one was running")
+	case o := <-done:
+		t.Fatalf("a renewal ended (%+v, %v) while the issuer held the first one", o.res, o.err)
+	case <-time.After(sharedRenewalJoin):
+	}
 	held.Open()
 	for range 2 {
 		o := <-done
@@ -413,16 +421,4 @@ func TestRenewerSharesOneRenewalPerSite(t *testing.T) {
 	if n := len(issuer.askedFor()); n != 1 {
 		t.Fatalf("the issuer was asked %d times for two renewals asked for at once, want once", n)
 	}
-}
-
-// heldIssuer is an issuer that issues one entitlement to the fixture agent, and holds
-// each IssueEntitlements call at the returned gate until the test opens it.
-func heldIssuer(t *testing.T) (*entitlementIssuer, string, *harness.Gate) {
-	t.Helper()
-	issuer := newEntitlementIssuer(t, issuerNow)
-	jwt := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
-	issuer.issues(jwt)
-	held := harness.NewGate(t)
-	issuer.Hold(forav1connect.EntitlementServiceIssueEntitlementsProcedure, held)
-	return issuer, jwt, held
 }

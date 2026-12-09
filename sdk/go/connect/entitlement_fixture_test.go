@@ -6,8 +6,9 @@ package connect_test
 // SDK's EntitlementService face over a scripted EntitlementIssuer. Beside it, the fixture
 // agent's WBA directory, in which the EntitlementService resolves the agent's key. On
 // request, a second publisher's site whose fora.json names the issuer's endpoint
-// (sharedSite); and the fixture agent's Renewer (renewerFor). It sits in a file that
-// declares no test (ADR-003 rule 5).
+// (sharedSite); the fixture agent's Renewer (renewerFor); and the issuer that holds its
+// calls on a gate (heldIssuer), with the bounds of the tests that hold one. It sits in a
+// file that declares no test (ADR-003 rule 5).
 
 import (
 	"context"
@@ -19,6 +20,7 @@ import (
 	connectrpc "connectrpc.com/connect"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -140,33 +142,6 @@ func (p *entitlementIssuer) issues(jwts ...string) {
 	})
 }
 
-// issuesInPairs scripts IssueEntitlements to answer ISSUED with jwts, and holds the
-// first call until a second one arrives, or for at most five seconds: how a test
-// keeps two renewals running at once. A renewal that shared the first one's call sends
-// no second one, and the first call then waits out its bound.
-func (p *entitlementIssuer) issuesInPairs(jwts ...string) {
-	var mu sync.Mutex
-	calls, second := 0, make(chan struct{})
-	p.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
-		mu.Lock()
-		calls++
-		n := calls
-		mu.Unlock()
-		switch n {
-		case 1:
-			select {
-			case <-second:
-			case <-time.After(5 * time.Second):
-			}
-		case 2:
-			close(second)
-		}
-		return &forav1.IssueEntitlementsResponse{
-			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: jwts,
-		}, nil
-	})
-}
-
 // answerStatus scripts GetSubscriptionStatus.
 func (p *entitlementIssuer) answerStatus(fn func(agent helpers.Host) (*forav1.GetSubscriptionStatusResponse, error)) {
 	p.mu.Lock()
@@ -232,6 +207,26 @@ func renewerFor(t *testing.T, issuer *entitlementIssuer, store foraconnect.Entit
 		ClientOptions: append(issuer.agentOptions(t), extra...),
 		Now:           func() time.Time { return issuerNow },
 	})
+}
+
+// sharedRenewalJoin is how long a test that holds a renewal gives a caller that has
+// read the site's fora.json to join it, and sharedRenewalBound how long it waits for a
+// renewal to reach a held issuer before it fails.
+const (
+	sharedRenewalJoin  = 500 * time.Millisecond
+	sharedRenewalBound = 10 * time.Second
+)
+
+// heldIssuer is an issuer that issues one entitlement to the fixture agent, and holds
+// each IssueEntitlements call at the returned gate until the test opens it.
+func heldIssuer(t *testing.T) (*entitlementIssuer, string, *harness.Gate) {
+	t.Helper()
+	issuer := newEntitlementIssuer(t, issuerNow)
+	jwt := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
+	issuer.issues(jwt)
+	held := harness.NewGate(t)
+	issuer.Hold(forav1connect.EntitlementServiceIssueEntitlementsProcedure, held)
+	return issuer, jwt, held
 }
 
 // jwtsOf returns the entitlements rec holds, in order.
