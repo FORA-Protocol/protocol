@@ -12,7 +12,6 @@ package resolvers_test
 // wbaAnchor fixtures; intp lives in gen_active_key_vectors_test.go (same package).
 
 import (
-	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
 	"strings"
@@ -211,9 +210,7 @@ func TestActiveEd25519Key_MixedCaseKtyCrvAccepted(t *testing.T) {
 func TestActiveEd25519Key_SkipsALowOrderKey(t *testing.T) {
 	t.Parallel()
 	_, lowOrder := activeWindowJWK("low-order")
-	identity := make([]byte, ed25519.PublicKeySize)
-	identity[0] = 1 // the identity point, y = 1: a point of low order
-	lowOrder.X = base64.RawURLEncoding.EncodeToString(identity)
+	lowOrder.X = base64.RawURLEncoding.EncodeToString(harness.LowOrderKey())
 	pub, valid := activeWindowJWK("valid")
 	notRevoked := func(string) bool { return false }
 	if got, err := resolvers.ActiveEd25519Key(wbaDirectory(lowOrder, valid), wbaAnchor); err != nil || !got.Equal(pub) {
