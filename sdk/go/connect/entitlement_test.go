@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"net/http"
+	"slices"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
@@ -27,16 +28,20 @@ import (
 // left as it was.
 func TestEntitlementServiceIssues(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
-	jwt := issuer.Mint(t, issuer.Grant(issuer.agentHost(t), "news:premium"))
-	shared := &forav1.IssueEntitlementsResponse{
-		Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: []string{jwt},
-	}
-	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) { return shared, nil })
+	var shared *forav1.IssueEntitlementsResponse
+	issuer.answer(func(agent helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+		shared = &forav1.IssueEntitlementsResponse{
+			Status:       forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED,
+			Entitlements: issuer.mint(t, issuer.Grant(agent, "news:premium")),
+		}
+		return shared, nil
+	})
 	res, err := issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
 	if err != nil {
 		t.Fatalf("IssueEntitlements: %v", err)
 	}
-	if len(res.GetEntitlements()) != 1 || res.GetEntitlements()[0] != jwt || res.GetVer() != helpers.ProtocolVersion {
+	if !slices.Equal(res.GetEntitlements(), issuer.issued()) || len(res.GetEntitlements()) != 1 ||
+		res.GetVer() != helpers.ProtocolVersion {
 		t.Fatalf("response %v, want the entitlement and ver %s", res, helpers.ProtocolVersion)
 	}
 	if shared.GetVer() != "" {
@@ -53,31 +58,24 @@ func TestEntitlementServiceIssues(t *testing.T) {
 // under a Signature-Agent that names another host, whose directory does not list the
 // key, is refused as unauthenticated, and the issuer is not asked.
 func TestEntitlementServiceIdentifiesTheAgentByItsDirectory(t *testing.T) {
-	now := harness.Wall()
-	agent := harness.TheAgent(t).Keys
-	kid := stack.Thumbprint(t, agent)
-	directory := stack.NewOrigin(t, harness.Named("agent"))
-	directory.Directory(helpers.DirectoryDocument([]ed25519.PublicKey{agent.Public}, 0, now))
+	issuer := newEntitlementIssuer(t, issuerNow)
 	other := stack.NewOrigin(t, harness.Named("exchange"))
-	other.Directory(helpers.DirectoryDocument([]ed25519.PublicKey{harness.Key(t, "other-agent").Public}, 0, now))
-	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{RootCAs: directory.Trust})
-	issuer := newEntitlementIssuerOver(t, issuerNow, keys)
+	other.Directory(helpers.DirectoryDocument(
+		[]ed25519.PublicKey{harness.Key(t, "other-agent").Public}, 0, harness.Wall()))
 	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
 		return &forav1.IssueEntitlementsResponse{Status: forav1.IssuanceStatus_ISSUANCE_STATUS_PENDING}, nil
 	})
-	signer := foraconnect.WithSigner(stack.SignerUnder(t, agent, kid))
-	_, err := issuer.entitlementClient(t, issuer.URL+"/", signer,
+	_, err := issuer.entitlementClient(t, issuer.URL+"/",
 		foraconnect.WithSignatureAgent(other.URL)).IssueEntitlements(t.Context())
 	requireCode(t, err, connectrpc.CodeUnauthenticated)
 	if got := issuer.askedFor(); len(got) != 0 {
 		t.Fatalf("the issuer was asked for %v on a signature the named directory does not list", got)
 	}
-	if _, err := issuer.entitlementClient(t, issuer.URL+"/", signer,
-		foraconnect.WithSignatureAgent(directory.URL)).IssueEntitlements(t.Context()); err != nil {
+	if _, err := issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context()); err != nil {
 		t.Fatalf("IssueEntitlements: %v", err)
 	}
-	if got := issuer.askedFor(); len(got) != 1 || got[0] != stack.Host(t, directory.Host) {
-		t.Fatalf("the issuer was asked for %v, want the directory's host %s", got, directory.Host)
+	if got := issuer.askedFor(); len(got) != 1 || got[0] != issuer.agentHost(t) {
+		t.Fatalf("the issuer was asked for %v, want the directory's host %s", got, issuer.agentHost(t))
 	}
 }
 

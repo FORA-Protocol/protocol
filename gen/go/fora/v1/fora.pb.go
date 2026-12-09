@@ -7986,9 +7986,8 @@ type JsonWebKey struct {
 	Use string `protobuf:"bytes,4,opt,name=use,proto3" json:"use,omitempty"`
 	// Signing algorithm. FORA v1.0: MUST be "EdDSA".
 	Alg string `protobuf:"bytes,5,opt,name=alg,proto3" json:"alg,omitempty"`
-	// base64url-encoded 32-byte Ed25519 public key. A key that is an encoding of
-	// a point of low order is never valid, in either kind of key directory; the
-	// authentication page's "Key Directory" section states why.
+	// base64url-encoded 32-byte Ed25519 public key. Which keys are never valid:
+	// the authentication page's "Key Directory" section.
 	X string `protobuf:"bytes,6,opt,name=x,proto3" json:"x,omitempty"`
 	// REQUIRED. RFC3339 timestamp. Key is invalid before this instant, and a key
 	// without it is never valid.
@@ -8747,9 +8746,9 @@ type WBAFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with
 	// not_before/not_after FORA extension members, which a FORA verifier
-	// requires (see JsonWebKey). A verifier uses every listed key whether or not
-	// the response is signed, and does not check a response signature; the
-	// authentication page's "Key Directory" section states why.
+	// requires (see JsonWebKey). Which listed keys a verifier uses, and what it
+	// does with a response signature: the authentication page's "Key Directory"
+	// section.
 	Keys []*JsonWebKey `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
 	// Directory-level emergency revocation channel. One per directory; the list
 	// it points to enumerates revoked key thumbprints. Consumers poll on a 300s

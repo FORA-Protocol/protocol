@@ -285,7 +285,8 @@ func TestEntitlementKeyResolver_redactsARevocationURL(t *testing.T) {
 	if !errors.Is(err, resolvers.ErrRevocationUnevaluated) {
 		t.Fatalf("err = %v, want ErrRevocationUnevaluated", err)
 	}
-	if got := logs.String(); !strings.Contains(got, "revocation_url") || strings.Contains(got, "secret") {
-		t.Fatalf("log = %q, want the refusal with no userinfo", got)
+	if got := logs.String(); !strings.Contains(got, "revocation_url") ||
+		!strings.Contains(got, o.Host+stack.RevocationPath) || strings.Contains(got, "secret") {
+		t.Fatalf("log = %q, want the refusal naming the URL with no userinfo", got)
 	}
 }

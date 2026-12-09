@@ -31,7 +31,7 @@ func newSigningKey(seed string, notBefore, notAfter time.Time) (ed25519.PrivateK
 }
 
 // newUnsignedKey is newSigningKey for a key no served directory is signed by, though a
-// directory lists it: writeSignedDirectory leaves it out of the response signature.
+// directory lists it: directoryResponse leaves it out of the response signature.
 func newUnsignedKey(seed string, notBefore, notAfter time.Time) (ed25519.PrivateKey, *forav1.JsonWebKey) {
 	raw := make([]byte, ed25519.SeedSize)
 	copy(raw, []byte(seed))
@@ -41,7 +41,7 @@ func newUnsignedKey(seed string, notBefore, notAfter time.Time) (ed25519.Private
 
 // mustThumbprint is the RFC 7638 thumbprint of pub, the SDK's (helpers.Thumbprint),
 // through stack.Thumbprint, which fails the test on error.
-func mustThumbprint(t *testing.T, pub ed25519.PublicKey) string {
+func mustThumbprint(t testing.TB, pub ed25519.PublicKey) string {
 	t.Helper()
 	return stack.Thumbprint(t, harness.KeyPair{Public: pub})
 }

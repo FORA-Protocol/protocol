@@ -39,7 +39,7 @@
         },
         "x": {
           "default": "",
-          "description": "base64url-encoded 32-byte Ed25519 public key. A key that is an encoding of\n a point of low order is never valid, in either kind of key directory; the\n authentication page's \"Key Directory\" section states why.",
+          "description": "base64url-encoded 32-byte Ed25519 public key. Which keys are never valid:\n the authentication page's \"Key Directory\" section.",
           "type": "string"
         }
       },

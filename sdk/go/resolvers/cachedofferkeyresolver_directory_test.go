@@ -12,7 +12,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,11 +23,7 @@ import (
 func TestCachedOfferKeyResolverNamesWhatTheDirectoryAnswered(t *testing.T) {
 	_, jwk := newSigningKey("fetcher-answers", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	body := marshalWBA(jwk)
-	var answer atomic.Value // http.HandlerFunc
 	srv := harness.NewPeer(t)
-	srv.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		answer.Load().(http.HandlerFunc)(w, r)
-	}))
 	// A zero TTL is the default five minutes and the clock never moves, so only a
 	// fresh resolver reads the directory again.
 	resolve := func() error {
@@ -37,14 +32,14 @@ func TestCachedOfferKeyResolverNamesWhatTheDirectoryAnswered(t *testing.T) {
 		return err
 	}
 
-	answer.Store(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { writeSignedDirectory(w, r, body) }))
+	srv.Answer(directoryAnswer(t, srv.Host, body, directorySigned))
 	if err := resolve(); err != nil {
 		t.Fatalf("the signed directory: %v; want its one key", err)
 	}
 
-	for _, tc := range fetcherAnswerCases(body) {
+	for _, tc := range fetcherAnswerCases(t, srv.Host, body) {
 		t.Run(tc.name, func(t *testing.T) {
-			answer.Store(tc.handler)
+			srv.Answer(tc.answer)
 			before := len(srv.Requests())
 			err := resolve()
 			if len(srv.Requests()) == before {
@@ -84,25 +79,23 @@ func requireOnlySentinels(t *testing.T, err error, want ...error) {
 }
 
 type fetcherAnswerCase struct {
-	name    string
-	handler http.HandlerFunc
-	also    []error // the sentinels the failure carries beside ErrDirectoryUnavailable
+	name   string
+	answer harness.Answer
+	also   []error // the sentinels the failure carries beside ErrDirectoryUnavailable
 }
 
-// fetcherAnswerCases are the answers a directory of body can give that are not it.
-func fetcherAnswerCases(body []byte) []fetcherAnswerCase {
-	status := func(code int) http.HandlerFunc {
-		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
-	}
+// fetcherAnswerCases are the answers a directory of body, served under authority, can
+// give that are not it.
+func fetcherAnswerCases(tb testing.TB, authority string, body []byte) []fetcherAnswerCase {
+	tb.Helper()
+	status := func(code int) harness.Answer { return harness.Bytes(nil).WithStatus(code) }
 	return []fetcherAnswerCase{
 		{"404", status(http.StatusNotFound), []error{resolvers.ErrDocumentNotFound}},
-		{"a redirect", func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, "/elsewhere", http.StatusFound)
-		}, []error{resolvers.ErrRedirectRefused}},
+		{"a redirect", harness.Redirect("/elsewhere"), []error{resolvers.ErrRedirectRefused}},
 		{"503", status(http.StatusServiceUnavailable), nil},
 		{
 			"the JWK Set media type",
-			func(w http.ResponseWriter, r *http.Request) { writeDirectoryAsJWKSet(w, r, body) },
+			directoryAnswer(tb, authority, body, directoryJWKSetMediaType),
 			[]error{resolvers.ErrMediaTypeRefused},
 		},
 	}

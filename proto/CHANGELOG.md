@@ -224,8 +224,8 @@ window, and not revoked, with its revocation list read when it names one
 v4.1.9, and `helpers.Thumbprint` refuses an Ed25519 key that is an encoding of a point of low order
 with the token `low_order_key`, as go-jose does, and the Go resolvers' one JWK decoder refuses such
 a key, so no key resolver matches it to a key ID and no active-key selector returns it;
-the authentication page's Key Directory section and `JsonWebKey.x` state that such a key is never
-valid. The Python and TypeScript SDKs refuse it the same way: `fora_sdk.thumbprint` and the
+the authentication page's Key Directory section, to which `JsonWebKey.x` points, states that such a
+key is never valid. The Python and TypeScript SDKs refuse it the same way: `fora_sdk.thumbprint` and the
 TypeScript `thumbprint` refuse such a key with a `RefusalError` whose reason is `low_order_key` (in
 Python also a `ValueError`), and each port's one WBA key-directory decoder refuses it, so its WBA
 key resolver and active-key selectors pass it over. Python checks the key against the encodings that

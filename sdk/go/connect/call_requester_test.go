@@ -9,6 +9,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
@@ -120,5 +121,43 @@ func TestBrokerResolve_TakesARequesterPerCall(t *testing.T) {
 	}
 	if got := stub.lastResolve().GetRequester(); !proto.Equal(got, harness.Requester()) {
 		t.Fatalf("the next discovery sent %v, want the client's requester", got)
+	}
+}
+
+// TestBrokerExecute_TakesARequesterPerCall: a Broker purchase sends the requester the
+// call names in place of the client's, and every acceptance it carries verifies against
+// that requester; the next purchase without one sends the client's again. A per-call
+// requester whose domain is not the host of the directory the client signs as is
+// refused as requester_not_signer before anything is sent.
+func TestBrokerExecute_TakesARequesterPerCall(t *testing.T) {
+	t.Parallel()
+	sig := newSigningFixture(t)
+	origin := &relayBroker{answer: &forav1.BrokerTransactionResponse{Ver: helpers.ProtocolVersion}}
+	broker := brokerClient(serveBroker(t, sig, origin), sig)
+	offers := []core.VerifiedOffer{signedOfferAt(t, "offer-a", "exchange-a.test", "USD")}
+	perCall := harness.Requester()
+	perCall.Id = "agent-per-call"
+	perCall.Delegation = &forav1.Delegation{Presentation: "a.b.c"}
+	if _, err := broker.Execute(t.Context(), offers, foraconnect.WithCallRequester(perCall)); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	sent := origin.received()
+	if !proto.Equal(sent.GetRequester(), perCall) {
+		t.Fatalf("the Broker received requester %v, want the call's %v", sent.GetRequester(), perCall)
+	}
+	requireAcceptancesName(t, sent, perCall, sig.pub)
+	if _, err := broker.Execute(t.Context(), offers); err != nil {
+		t.Fatalf("Execute without a per-call requester: %v", err)
+	}
+	if got := origin.received().GetRequester(); !proto.Equal(got, harness.Requester()) {
+		t.Fatalf("the next purchase sent %v, want the client's requester", got)
+	}
+	elsewhere := harness.Requester()
+	elsewhere.Domain = "someone-else.test"
+	hits := origin.hits.Load()
+	_, err := broker.Execute(t.Context(), offers, foraconnect.WithCallRequester(elsewhere))
+	_ = stack.Refused(t, err, "requester_not_signer")
+	if origin.hits.Load() != hits {
+		t.Fatal("a purchase refused before it was sent reached the Broker")
 	}
 }
