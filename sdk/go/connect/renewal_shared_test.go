@@ -13,7 +13,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 )
 
 // The tests of this file serve the issuer on port 443, so none calls t.Parallel.
@@ -114,11 +114,9 @@ func (s *announcingStore) Put(ctx context.Context, rec foraconnect.IssuerRecord)
 // not shared, makes its own issuer call, which the gate's second arrival or the call count fails.
 func TestRenewerSharesOneRenewalPerSite(t *testing.T) {
 	issuer, held := heldIssuer(t)
-	reads := make(chan struct{}, 2)
-	issuer.Manifest(func() any {
-		reads <- struct{}{}
-		return stack.PublisherManifest(issuer.URL + "/")
-	})
+	reads := harness.NewGate(t)
+	reads.Open()
+	issuer.Hold(helpers.WellKnownPath, reads)
 	r := renewerFor(t, issuer, foraconnect.NewMemoryEntitlementStore())
 	type outcome struct {
 		res *foraconnect.RenewResult
@@ -130,10 +128,10 @@ func TestRenewerSharesOneRenewalPerSite(t *testing.T) {
 		done <- outcome{res, err}
 	}
 	go renew()
-	<-reads
+	<-reads.Arrived(1)
 	<-held.Reached()
 	go renew()
-	<-reads
+	<-reads.Arrived(2)
 	select {
 	case <-held.Arrived(2):
 		t.Fatal("a second renewal through the site called the issuer while the first one was running")
