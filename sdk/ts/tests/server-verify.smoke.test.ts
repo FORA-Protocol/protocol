@@ -17,7 +17,6 @@
 //
 import { describe } from "vitest";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
-import type { ReplayStore } from "../core/replay.ts";
 import { type ForaVerifyOptions, foraVerify } from "../hono/middleware.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import type { Agent } from "./harness/agent.ts";
@@ -26,17 +25,22 @@ import { namedCases } from "./harness/corpus.ts";
 import { memoryReplayStore, popRowHeaders } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
 
-/** A Hono-style context around a request that carries no signature. */
-function unsignedContext() {
-	const naked = new Request("https://edge.example/fora.v1/resource", { method: "GET" });
-	return { req: { raw: naked }, res: undefined as WireResponse | undefined };
+/** A Hono-style context around `req`, with the Response slot the binding sets on deny. */
+function contextFor(req: Request) {
+	return { req: { raw: req }, res: undefined as WireResponse | undefined };
 }
 
-/** The binding under test, and what says whether the guarded handler ran. */
-function binding(replayStore: ReplayStore = memoryReplayStore()) {
+/** A Hono-style context around a request that carries no signature. */
+function unsignedContext() {
+	return contextFor(new Request("https://edge.example/fora.v1/resource", { method: "GET" }));
+}
+
+/** The binding under test with `opts` (a fresh replay store unless they name one), and
+ * what says whether the guarded handler ran. */
+function binding(opts: Partial<ForaVerifyOptions> = {}) {
 	let reachedHandler = false;
 	return {
-		mw: foraVerify({ replayStore }),
+		mw: foraVerify({ replayStore: memoryReplayStore(), ...opts }),
 		next: async () => {
 			reachedHandler = true;
 		},
@@ -57,7 +61,7 @@ describe("sdk/ts Hono server-verify binding (Edge's real consumer)", () => {
 		// headers is the L1 sign side, exercised in the sign-request parity suite —
 		// here we assert the seam accepts a genuinely-signed request.
 		const signedReq = await signInboundRequest(kp, agent);
-		const ctx = { req: { raw: signedReq }, res: undefined as WireResponse | undefined };
+		const ctx = contextFor(signedReq);
 
 		await mw(ctx, next);
 		expect(reached()).toBe(true);
@@ -87,7 +91,7 @@ describe("sdk/ts Hono server-verify binding — takes no key resolver", () => {
 		const { mw, next, reached } = binding();
 
 		const signedReq = await signInboundRequest(kp, agent);
-		const ctx = { req: { raw: signedReq }, res: undefined as WireResponse | undefined };
+		const ctx = contextFor(signedReq);
 
 		await mw(ctx, next);
 		// The signed request must reach the handler regardless of whether a resolver
@@ -111,15 +115,10 @@ describe("sdk/ts Hono server-verify binding — Accept-Signature on a fixable re
 		const signed = await signInboundRequest(agent.keys.keyPair, agent);
 		const headers = new Headers(signed.headers);
 		edit(headers);
-		const ctx = {
-			req: { raw: new Request(signed.url, { method: "GET", headers }) },
-			res: undefined as WireResponse | undefined,
-		};
-		let reachedHandler = false;
-		await foraVerify({ replayStore: memoryReplayStore() })(ctx, async () => {
-			reachedHandler = true;
-		});
-		expect(reachedHandler).toBe(false);
+		const { mw, next, reached } = binding();
+		const ctx = contextFor(new Request(signed.url, { method: "GET", headers }));
+		await mw(ctx, next);
+		expect(reached()).toBe(false);
 		return ctx.res;
 	}
 
@@ -161,16 +160,10 @@ describe("sdk/ts Hono server-verify binding — a presented key of low order", (
 	// presented key, so only the refusal of a key of low order keeps the proof out.
 	for (const { pointer, row: v } of namedCases("pop", popVectors, ["low_order_presented_key"])) {
 		test(`${pointer} is answered 403 and never reaches the guarded handler`, async ({ clock }) => {
-			const mw = foraVerify({ replayStore: memoryReplayStore(), now: clock(v.now_unix * 1000).now });
-			const ctx = {
-				req: { raw: new Request(v.url, { method: v.method, headers: popRowHeaders(v) }) },
-				res: undefined as WireResponse | undefined,
-			};
-			let reachedHandler = false;
-			await mw(ctx, async () => {
-				reachedHandler = true;
-			});
-			expect(reachedHandler).toBe(false);
+			const { mw, next, reached } = binding({ now: clock(v.now_unix * 1000).now });
+			const ctx = contextFor(new Request(v.url, { method: v.method, headers: popRowHeaders(v) }));
+			await mw(ctx, next);
+			expect(reached()).toBe(false);
 			expect(ctx.res?.status).toBe(403);
 			expect(ctx.res?.headers.get("Accept-Signature")).toBeNull();
 		});
@@ -189,14 +182,11 @@ describe("sdk/ts Hono server-verify binding — replay", () => {
 	test("a proof it already accepted is refused 403, and the handler runs once", async ({ agent }) => {
 		const { mw, next, reached } = binding();
 		const signed = await signInboundRequest(agent.keys.keyPair, agent);
-		const first = { req: { raw: signed }, res: undefined as WireResponse | undefined };
+		const first = contextFor(signed);
 		await mw(first, next);
 		expect(reached(), "the control: the first presentation of the proof is accepted").toBe(true);
 
-		const again = {
-			req: { raw: new Request(signed.url, { method: "GET", headers: signed.headers }) },
-			res: undefined as WireResponse | undefined,
-		};
+		const again = contextFor(new Request(signed.url, { method: "GET", headers: signed.headers }));
 		let handlerRanAgain = false;
 		await mw(again, async () => {
 			handlerRanAgain = true;
