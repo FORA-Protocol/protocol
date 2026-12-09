@@ -124,10 +124,15 @@ func buildBase64Vectors(t *testing.T) []activeKeyVector {
 	}
 }
 
-// buildJWKAlgVectors pins that a key is selected without reading its JWK alg
-// member: the JOSE name "EdDSA" (WG-01 §5.5.1: "A JWK alg member, when present,
-// follows Section 4.4 of [JWK]"), the HTTP Message Signatures name "ed25519" that
-// directories written to WG-00 carry, and no alg at all are each selected.
+// buildJWKAlgVectors pins the JWK alg values that name Ed25519, each selected: the
+// JOSE names "EdDSA" (RFC 8037; WG-01 §5.5.1: "A JWK alg member, when present,
+// follows Section 4.4 of [JWK]") and "Ed25519" (RFC 9864), the HTTP Message
+// Signatures name "ed25519" that directories written to WG-00 carry, and no alg at
+// all. A key whose alg names another algorithm is skipped, but it has no row yet:
+// each row records the index the selector picks and is always "accepted", so a row
+// whose skipped key comes first can hold no outcome of a Python or TypeScript
+// selector that does not read alg yet, and those selectors cannot list it as
+// pending. The Go selectors are held to the skip by wbakeyresolver_alg_test.go.
 func buildJWKAlgVectors(t *testing.T) []activeKeyVector {
 	t.Helper()
 	withAlg := func(seed, alg string) kb {
@@ -142,8 +147,15 @@ func buildJWKAlgVectors(t *testing.T) []activeKeyVector {
 		}),
 		buildVector(t, activeKeyCase{
 			label: "jwk-alg-ed25519-selected",
-			note:  "a key whose JWK alg is ed25519, the WG-00 wording, is selected: the selector does not read alg",
-			keys:  []kb{withAlg("alg-ed25519", "ed25519")},
+			note: "a key whose JWK alg is ed25519, the HTTP Message Signatures name WG-00 directories carry, " +
+				"is selected",
+			keys: []kb{withAlg("alg-ed25519", "ed25519")},
+			want: 0,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "jwk-alg-fully-specified-ed25519-selected",
+			note:  "a key whose JWK alg is Ed25519, the fully specified JOSE name of RFC 9864, is selected",
+			keys:  []kb{withAlg("alg-fully-specified", "Ed25519")},
 			want:  0,
 		}),
 		buildVector(t, activeKeyCase{

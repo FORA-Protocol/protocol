@@ -300,6 +300,10 @@ func (r *WBAKeyResolver) keyByThumbprint(
 	}
 	key, ok := wbaKeyByThumbprint(f, keyID)
 	if !ok {
+		if alg, skipped := wbaAlgSkipped(f, keyID); skipped {
+			return nil, nil, fmt.Errorf("%w: keyid=%q host=%q: the listed key has alg %q, not Ed25519",
+				helpers.ErrUnknownKey, keyID, host, alg)
+		}
 		return nil, nil, fmt.Errorf("%w: keyid=%q host=%q", helpers.ErrUnknownKey, keyID, host)
 	}
 	return key, f, nil

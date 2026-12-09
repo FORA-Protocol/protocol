@@ -7711,9 +7711,14 @@ func (x *RequestConstraints) GetMaxHops() int32 {
 // FORA v1.0 supports Ed25519 only: kty="OKP", crv="Ed25519", alg="EdDSA".
 // Additional curves are a later concern. `alg` is the JOSE name RFC 7517 §4.4
 // defines, which is what WG-01 §5.5.1 requires of a JWK alg member. A verifier
-// selects a key by its thumbprint, kty, crv and validity window and does not
-// read `alg`, so a directory that writes the HTTP Message Signatures name
-// (`ed25519`) or no alg at all still verifies. The RFC 9421 signature
+// selects a key by its thumbprint, kty, crv, `alg` and validity window. It reads
+// a key whose `alg` is absent or exactly "EdDSA", "Ed25519" (the fully specified
+// name of RFC 9864) or "ed25519" (the HTTP Message Signatures name, which
+// directories written to WG-00 carry), and skips a key whose `alg` names another
+// algorithm, those names in another letter case included, as it skips a key of
+// another kty or crv: RFC 7517 §4.4 makes `alg` the algorithm the key is used
+// with, and one key is used with one algorithm (RFC 8725 §3.1). An empty `alg`
+// reads as absent. The RFC 9421 signature
 // parameter `alg` in Signature-Input is a different field: a FORA signer sets
 // it to "ed25519", and a verifier also accepts a signature without it, the
 // Ed25519 key deciding the algorithm.
@@ -7737,7 +7742,9 @@ type JsonWebKey struct {
 	Crv string `protobuf:"bytes,3,opt,name=crv,proto3" json:"crv,omitempty"`
 	// Intended key use. FORA v1.0: MUST be "sig".
 	Use string `protobuf:"bytes,4,opt,name=use,proto3" json:"use,omitempty"`
-	// Signing algorithm. FORA v1.0: MUST be "EdDSA".
+	// Signing algorithm. FORA v1.0: MUST be "EdDSA". A verifier also reads a key
+	// whose alg is absent, "Ed25519" or "ed25519", and skips a key whose alg names
+	// another algorithm (see JsonWebKey).
 	Alg string `protobuf:"bytes,5,opt,name=alg,proto3" json:"alg,omitempty"`
 	// base64url-encoded 32-byte Ed25519 public key.
 	X string `protobuf:"bytes,6,opt,name=x,proto3" json:"x,omitempty"`

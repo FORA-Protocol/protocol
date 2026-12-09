@@ -497,7 +497,8 @@ class IngestionSource(Enum):
 
 class JsonWebKey(WireModel):
     alg: str | None = Field(
-        '', description='Signing algorithm. FORA v1.0: MUST be "EdDSA".'
+        '',
+        description='Signing algorithm. FORA v1.0: MUST be "EdDSA". A verifier also reads a key\n whose alg is absent, "Ed25519" or "ed25519", and skips a key whose alg names\n another algorithm (see JsonWebKey).',
     )
     crv: str | None = Field('', description='Curve. FORA v1.0: MUST be "Ed25519".')
     kty: str | None = Field('', description='Key type. FORA v1.0: MUST be "OKP".')

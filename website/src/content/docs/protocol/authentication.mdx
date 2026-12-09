@@ -126,7 +126,7 @@ The Exchange verifies it by:
 
 1. Parsing `Signature`, `Signature-Input` and `Signature-Agent`, and selecting the `Signature-Agent` member the signature covers
 2. Checking the signature against the profile: `tag="web-bot-auth"`, `created`, `expires` and `keyid` present, `alg` either absent or `"ed25519"`, `@target-uri` or `@authority` covered, and on a FORA RPC the four FORA components covered
-3. Reading that member as the signer's key directory URL, a bare origin completed to it, fetching the key directory at that URL, and selecting the `JsonWebKey` whose RFC 7638 thumbprint matches the `keyid` (and whose `[not_before, not_after)` window covers now; a key without both bounds is never valid)
+3. Reading that member as the signer's key directory URL, a bare origin completed to it, fetching the key directory at that URL, and selecting the `JsonWebKey` whose RFC 7638 thumbprint matches the `keyid` (and whose `[not_before, not_after)` window covers now; a key without both bounds is never valid; and whose JWK `alg`, when present, names Ed25519)
 4. Reconstructing the signature base from the declared components and verifying the Ed25519 signature in the `Signature` header against that key
 5. Confirming the `Content-Digest` matches the request body, and that the directory that published the key is the identity the caller is authorised as
 
@@ -930,7 +930,7 @@ The response signature base is:
 `"@authority";req` takes its value from the request that fetched the directory, so the signature cannot be served again under a different host. The `Content-Digest` is computed over the body exactly as shown, with two-space indentation and no trailing newline.
 
 :::note
-**A key's JWK `alg` is `EdDSA`, the JOSE name.** WG-01 §5.5.1 says "A JWK alg member, when present, follows Section 4.4 of [JWK]", which defines the member as a value from the JOSE algorithms registry, so a FORA directory conforms. WG-00 had restricted the member to HTTP Message Signatures names, where Ed25519 is `ed25519`, and directories written to it carry that value. A FORA verifier selects a key by its thumbprint, `kty`, `crv` and validity window and does not read `alg`, so a key whose `alg` is `ed25519`, or that has none, verifies like one whose `alg` is `EdDSA`. The signature parameter `alg` in `Signature-Input` is a different field. WG-01 does not require it; FORA signers send `ed25519`, and a FORA verifier accepts a signature without it.
+**A key's JWK `alg` is `EdDSA`, the JOSE name.** WG-01 §5.5.1 says "A JWK alg member, when present, follows Section 4.4 of [JWK]", which defines the member as a value from the JOSE algorithms registry, so a FORA directory conforms. WG-00 had restricted the member to HTTP Message Signatures names, where Ed25519 is `ed25519`, and directories written to it carry that value. A FORA verifier selects a key by its thumbprint, `kty`, `crv`, `alg` and validity window. A key whose `alg` is `EdDSA`, `Ed25519` (the fully specified name of RFC 9864), `ed25519`, or that has none, is an Ed25519 key. A key whose `alg` names another algorithm, those names in another letter case included, is skipped as a key of another `kty` or `crv` is: RFC 7517 §4.4 makes `alg` the algorithm the key is used with, and one key is used with one algorithm (RFC 8725 §3.1). A directory that lists such a key still counts, and its other keys are read. The signature parameter `alg` in `Signature-Input` is a different field. WG-01 does not require it; FORA signers send `ed25519`, and a FORA verifier accepts a signature without it.
 :::
 
 ### Key Rotation
