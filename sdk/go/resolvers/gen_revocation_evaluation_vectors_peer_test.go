@@ -8,7 +8,8 @@ package resolvers_test
 // closed, and the refusal carries the token revocation_unevaluated. Profile 1.1 keeps
 // every list on its directory's origin: a revocation_url on another host makes the
 // directory a discovery failure, refused the same way, while a directory that sets none
-// resolves.
+// resolves. The off-origin row serves its list on that other host, so the list's origin
+// is the row's one fault (ADR-002 rule 9).
 //
 // Each row is one directory read by one resolver. Go is the oracle: the emitter drives
 // the real resolvers against peers that serve the directory and, when the row says so,
@@ -30,7 +31,7 @@ func revocationEvaluationCases() []revocationEvaluationVector {
 			{urlNone, listServed, vectorio.Accepted},
 			{urlAnchored, listServed, vectorio.Accepted},
 			{urlAnchored, listMissing, unevaluated},
-			{urlUnanchored, listMissing, unevaluated},
+			{urlUnanchored, listServed, unevaluated},
 		} {
 			out = append(out, revocationEvaluationVector{
 				Name: face + "/" + c.url + "/" + c.list, Face: face, RevocationURL: c.url, List: c.list,
@@ -47,6 +48,7 @@ func TestPeerGenerateRevocationEvaluationVectors(t *testing.T) {
 		"Whether a resolver hands out the key a directory lists, for a directory that sets no "+
 			"revocation_url, one on its own origin (anchored) or one on another host (unanchored), and a "+
 			"list that is served or unreadable. A list that cannot be read, or one off the directory's "+
-			"origin, leaves revocation unevaluated, and the resolver refuses with revocation_unevaluated.",
+			"origin even when that host serves it, leaves revocation unevaluated, and the resolver "+
+			"refuses with revocation_unevaluated.",
 		revocationEvaluationCases(), resolveUnderRevocation)
 }
