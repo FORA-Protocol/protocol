@@ -11,13 +11,13 @@ to 11) are deprecated: a 1.1 verifier ignores them, and 2.0 removes them. The wh
 delegation is at most 32768 bytes. Two rules are new in 1.1: the caller of a request with
 several signatures is the outermost signer, the one no other signature covers, and the links
 count against `max_intermediary_hops`, so a request over the link limit has its delegation
-ignored. Every comparison that decides whether two hosts name the same party uses the Request
-recipient rule. A Broker forwards the presentation unchanged in each query and purchase it
-signs. Until Broker link support lands, a Broker treats every request it receives as direct, and
-a Broker-to-Broker route hides its gated offers. The authentication page's new "Subscription
-entitlements" section states the token types, header rules, the strict claim lists of the
-presentation and the link, the entitlement claims, the recipient rule and the Broker's duties;
-its 1.0 "Delegation" section is marked deprecated.
+ignored. Every comparison that decides whether two hosts name the same party uses the one host
+comparison rule, which the authentication page states. A Broker forwards the presentation
+unchanged in each query and purchase it signs. Until Broker link support lands, a Broker treats
+every request it receives as direct, and a Broker-to-Broker route hides its gated offers. The
+authentication page's new "Subscription entitlements" section states the token types, header
+rules, the strict claim lists of the presentation and the link, the entitlement claims, the
+recipient rule and the Broker's duties; its 1.0 "Delegation" section is marked deprecated.
 
 **Profile 1.1: issuers publish entitlement keys at a fixed path, and every key directory,
 revocation list and manifest is read without a redirect (additive wire change; narrower fetch
@@ -51,12 +51,13 @@ change; one new field constraint).** The `LicenseTerm.scopes` comment states the
 cover any one of them, and only entitlements satisfy the rule: `Requester.scopes` is deprecated,
 grants nothing, and is ignored. It carries no `deprecated` option, because with it the Go lint
 gate reports the SDK helper that still sets the field; 2.0 removes it. The scope-matching rule
-moves from its comment to the `LicenseTerm.scopes` comment. An entitlement counts for a term
-only when its `iss` is the term's publisher or a host the publisher's `fora.json` lists in
-`catalog_contributors`, under the push authorization check, and not blocked at that Exchange.
-The comment also states the scope limits (64 per term, 64 per entitlement, 255 characters per
-scope); the 255-character limit on a term's scope is new in 1.1 and enforced on the field, and
-an entitlement over a limit fails Format. It states the scope-spelling convention, and the
+moves from its comment to the authentication page's "Scope Matching" section. An entitlement
+counts for a term only when its `iss` is the term's publisher or a host the publisher's
+`fora.json` lists in `catalog_contributors`, under the push authorization check, and not blocked
+at that Exchange. The `LicenseTerm.scopes` comment also states a term's scope limits (64 scopes,
+255 characters per scope); the 255-character limit is new in 1.1 and enforced on the field. The
+authentication page states that an entitlement grants at most 64 scopes of at most 255
+characters and fails Format over either, the issuer rule, the scope-spelling convention, and the
 covering entitlement: the first in presentation order that passes every entitlement check, whose
 issuer the site authorizes, and that covers the term; an entitlement ends at the earliest of its
 `exp`, its period end and its key's `not_after`. One hiding rule is new in 1.1: a URI with no
@@ -102,9 +103,9 @@ in 2.0: `Offer.subscription_id`, `TransactionResultItem.subscription_id` and
 `subscription_unit_value`, `SubscriptionQuotaInfo` with the three fields that carry it, and
 `RequestConstraints.max_hops`. A Go consumer that reads a deprecated field now gets the
 generated deprecation marker. The authentication page gains the Exchange's check table with the
-outcome of each failure, the period, quota and end-of-rights rules, the denial reasons at
-execution, and a list of the rules that change for existing readers and the rules new in profile
-1.1.
+outcome of each failure, the rules for an entitlement's end and its quotas, and a list of the
+rules that change for existing readers and the rules new in profile 1.1; `DenialReason` states
+which reason each failure gets at execution.
 
 **Profile 1.1: the protocol and manifest versions move to 1.1 (version constants).** The
 `(fora.v1.protocol_version)` and `(fora.v1.well_known_manifest_version)` options are `"1.1"`, so

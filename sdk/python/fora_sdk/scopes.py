@@ -29,13 +29,14 @@ def normalize_scopes(scopes: list[str]) -> list[str]:
 
 def scope_covers(granted: str, required: str) -> bool:
     """Report whether one granted scope covers one required scope under the
-    protocol's scope-matching rule (stated on LicenseTerm.scopes): split both on
-    ``:``; each granted segment equals the required segment or is ``*``; a
-    ``*`` in the last position of the grant covers every remaining required
-    segment and there must be at least one; no implicit prefix match; a grant
-    with more segments than the requirement never covers it; a ``*`` inside the
-    requirement is a literal segment; an empty string covers nothing and is
-    covered by nothing. Case-sensitive, no trimming.
+    protocol's scope-matching rule ("Scope Matching" on the authentication
+    page): split both on ``:``; each granted segment equals the required
+    segment or is ``*``; a ``*`` in the last position of the grant covers
+    every remaining required segment and there must be at least one; no
+    implicit prefix match; a grant with more segments than the requirement
+    never covers it; a ``*`` inside the requirement is a literal segment; an
+    empty string covers nothing and is covered by nothing. Case-sensitive, no
+    trimming.
     """
     if granted == "" or required == "":
         return False
