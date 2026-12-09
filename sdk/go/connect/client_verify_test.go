@@ -255,7 +255,7 @@ func TestExecute_AcceptsVerifiedOffer(t *testing.T) {
 // field; only observing the request at the origin can catch that.
 func TestExecute_StampsProtocolVersion(t *testing.T) {
 	t.Parallel()
-	client, offer, origin := servedVerifiedOffer(t)
+	client, offer, origin, _ := servedVerifiedOffer(t)
 	if _, err := client.Execute(context.Background(), offer); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}

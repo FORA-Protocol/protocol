@@ -6,6 +6,7 @@ package connect_test
 
 import (
 	"context"
+	"crypto/ed25519"
 	"net/http"
 	"sync"
 	"testing"
@@ -198,11 +199,12 @@ func newVerifyingServerStub(
 }
 
 // servedVerifiedOffer starts a verifying Exchange stub that offers one good offer, and
-// returns the agent's client of it, the offer discovered and verified through it, and
-// the stub, which records the purchase. Discover sends the caller's query unmodified,
+// returns the agent's client of it, the offer discovered and verified through it, the
+// stub, which records the purchase, and the agent's public key, which signs the
+// purchase's acceptances. Discover sends the caller's query unmodified,
 // so the query it sends is stamped with the version from the constant, as the contract
 // requires of a sender.
-func servedVerifiedOffer(t *testing.T) (*foraconnect.Client, core.VerifiedOffer, *stubExchange) {
+func servedVerifiedOffer(t *testing.T) (*foraconnect.Client, core.VerifiedOffer, *stubExchange, ed25519.PublicKey) {
 	t.Helper()
 	sig := newSigningFixture(t)
 	off := newOfferFixture(t)
@@ -214,5 +216,5 @@ func servedVerifiedOffer(t *testing.T) (*foraconnect.Client, core.VerifiedOffer,
 	if err != nil || len(res.Verified()) != 1 {
 		t.Fatalf("Discover: %v, %d verified; want one", err, len(res.Verified()))
 	}
-	return client, res.Verified()[0], origin
+	return client, res.Verified()[0], origin, sig.pub
 }
