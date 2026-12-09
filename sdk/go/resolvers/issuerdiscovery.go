@@ -45,7 +45,7 @@ func DiscoverIssuer(ctx context.Context, contentURL string, opts ReadOptions) (*
 	m := decodeMembers(members, &forav1.WellKnownManifest{})
 	endpoint, err := helpers.IssuerEndpoint(publisher, m)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("resolvers: discover issuer: %w", err)
 	}
 	return &IssuerDiscovery{Publisher: publisher, Manifest: m, Endpoint: endpoint}, nil
 }
