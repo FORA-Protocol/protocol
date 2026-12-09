@@ -589,13 +589,10 @@ languages.
   rule that no table states has one prose home, and the rows link to it.
   Reviewers enforce these two rules. The reference pages render each message's,
   enum's and service's proto comment above its table
-  (`website/plugins/proto-section.mjs`), and the site build fails on a
-  reference-page section that adds prose beside it other than a "See ..."
-  pointer: one sentence that starts with "See" and holds a link. The sections
-  that kept prose from before that rule are listed in
-  `website/proto-section-prose.json` and render the table alone. The list only
-  shrinks: the build fails on an entry whose section has no prose left or does
-  not exist, and `website/scripts/prose-list.mjs` (run by `make docs`) fails on
-  an entry the list did not hold at the merge base with the base branch.
+  (`website/plugins/proto-section.mjs`), and a section that holds prose beside it,
+  other than a "See ..." pointer (one sentence that starts with "See" and holds a
+  link), renders the table alone. The reference-page prose gate
+  (`scripts/gates/gate-proto-prose.sh`) reports each such section, and its baseline
+  holds the sections that kept prose from before that rule, so the set only shrinks.
 - Cite an external specification by its published name and section, at the
   version this repository implements.

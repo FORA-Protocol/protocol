@@ -10,8 +10,7 @@
     "astro": "astro",
     "test": "node --test plugins/*.test.mjs src/lib/onboarding/*.test.mjs scripts/*.test.mjs",
     "routes": "node scripts/routes.mjs write",
-    "routes:check": "node scripts/routes.mjs check",
-    "prose-list:check": "node scripts/prose-list.mjs check"
+    "routes:check": "node scripts/routes.mjs check"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.38.1",

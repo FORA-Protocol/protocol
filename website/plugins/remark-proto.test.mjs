@@ -5,8 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { visit } from "unist-util-visit";
-import { loadSchema } from "./proto-schema.mjs";
-import { prepareSections, proseSections, rendersComment } from "./proto-section.mjs";
+import { sectionsWithProse } from "./proto-section.mjs";
 import {
 	code,
 	directive,
@@ -188,7 +187,6 @@ test("proto-vocab directive renders the axis tokens", () => {
 
 // A section of a proto reference page shows the element's own proto comment, so the page
 // never carries a hand copy of it that can drift from the proto.
-// A reference page that proto-section-prose.json lists no section of.
 const REFERENCE = "src/content/docs/reference/proto-test.mdx";
 /**
  * Whether a rendered tree carries `text` in some text node.
@@ -234,81 +232,46 @@ test("a guide page renders the table alone", () => {
 	);
 });
 
-test("prose beside a directive that renders the comment fails the build", () => {
-	const message = root(
-		heading("ScopeLabel"),
-		paragraph(t("A display name for one scope.")),
-		structuredClone(scopeLabel),
-	);
-	assert.throws(() => run(message, REFERENCE), /restates the proto comment/);
-	const enumeration = root(
-		heading("IssuanceStatus"),
-		paragraph(t("Why an issuer answered.")),
-		directive("proto-enum", { name: "IssuanceStatus" }),
-	);
-	assert.throws(() => run(enumeration, REFERENCE), /restates the proto comment/);
-});
+// A section with prose beside its directive renders the table alone, through the plugin;
+// the reference-page prose gate holds such sections (scripts/gates/gate-proto-prose.sh).
+/**
+ * Whether the ScopeLabel section renders the comment, with `beside` before its directive.
+ * @param {import("mdast").RootContent} beside
+ */
+const rendersBeside = (beside) =>
+	shows(run(root(heading("ScopeLabel"), beside, structuredClone(scopeLabel)), REFERENCE), SCOPE_LABEL_DOC);
 
-test("a See pointer beside a directive that renders the comment passes, and only with a link", () => {
-	assert.doesNotThrow(() =>
-		run(root(heading("ScopeLabel"), structuredClone(pointer), structuredClone(scopeLabel)), REFERENCE),
-	);
-	const longer = paragraph(...structuredClone(pointer).children, t(" It grants nothing."));
-	assert.throws(() => run(root(heading("ScopeLabel"), longer, structuredClone(scopeLabel)), REFERENCE), /restates/);
-	const unlinked = paragraph(t("See Issuing entitlements."));
-	assert.throws(() => run(root(heading("ScopeLabel"), unlinked, structuredClone(scopeLabel)), REFERENCE), /restates/);
-});
-
-// The sections that keep hand prose are listed in proto-section-prose.json. A listed section
-// renders its table alone, and an entry with no prose left or no section fails the build;
-// scripts/prose-list.mjs fails on an entry the merge base does not hold.
-const LISTED = new Set(["proto-test#requester"]);
-const requester = () => directive("proto-message", { name: "Requester" });
-
-test("a listed section keeps its prose and renders the table alone", () => {
-	const node = requester();
-	const tableOnly = prepareSections(
-		root(heading("Requester"), paragraph(t("Hand-written prose.")), node),
+test("prose beside a directive makes the section render its table alone", () => {
+	assert.ok(!rendersBeside(paragraph(t("A display name for one scope."))), "a message section with prose");
+	const enumeration = run(
+		root(
+			heading("IssuanceStatus"),
+			paragraph(t("Why an issuer answered.")),
+			directive("proto-enum", { name: "IssuanceStatus" }),
+		),
 		REFERENCE,
-		LISTED,
 	);
-	assert.ok(!rendersComment(node, REFERENCE, tableOnly), "the listed section's directive renders its table alone");
+	assert.ok(!shows(enumeration, "IssueEntitlements"), "an enum section with prose");
 });
 
-test("a listed section with no prose left fails the build", () => {
-	assert.throws(() => prepareSections(root(heading("Requester"), requester()), REFERENCE, LISTED), /no prose left/);
-});
-
-test("a listed section that no longer exists fails the build", () => {
-	assert.throws(
-		() => prepareSections(root(heading("ScopeLabel"), structuredClone(scopeLabel)), REFERENCE, LISTED),
-		/no such section/,
+test("a See pointer with a link is not prose, a longer or unlinked one is", () => {
+	assert.ok(rendersBeside(structuredClone(pointer)), "a pointer keeps the comment");
+	assert.ok(
+		!rendersBeside(paragraph(...structuredClone(pointer).children, t(" It grants nothing."))),
+		"a longer sentence",
 	);
-});
-
-// The real list, through the plugin: a proto-fora page that holds every listed section with
-// hand prose builds, and none of those sections renders its element's comment.
-test("every listed section of a reference page renders its table alone", () => {
-	const { messages, enums, services, docs } = loadSchema();
-	/** @type {[string, string][]} */
-	const kinds = [
-		...Object.keys(messages).map((n) => /** @type {[string, string]} */ ([n, "proto-message"])),
-		...Object.keys(enums).map((n) => /** @type {[string, string]} */ ([n, "proto-enum"])),
-		...Object.keys(services).map((n) => /** @type {[string, string]} */ ([n, "proto-service"])),
-	];
-	const listed = [...proseSections()].filter((k) => k.startsWith("proto-fora#")).map((k) => k.slice(11));
-	const elements = listed.map((slug) => kinds.find(([n]) => n.toLowerCase() === slug));
-	assert.ok(elements.every(Boolean), "every listed slug names a proto element");
-	const present = /** @type {[string, string][]} */ (elements);
-	const tree = root(
-		...present.flatMap(([n, kind]) => [heading(n), paragraph(t("Hand-written prose.")), directive(kind, { name: n })]),
-	);
-	run(tree, "src/content/docs/reference/proto-fora.mdx");
-	const firstLines = present.map(([n]) => (docs[n] ?? "").trim().split("\n")[0]?.trim() ?? "").filter((l) => l);
-	assert.ok(!firstLines.some((l) => shows(tree, l)), "no listed section renders its element's comment");
+	assert.ok(!rendersBeside(paragraph(t("See Issuing entitlements."))), "a pointer without a link");
 });
 
 test("a proto-vocab directive is rendered content, not prose", () => {
-	const tree = root(heading("ScopeLabel"), structuredClone(scopeLabel), directive("proto-vocab", { axis: "function" }));
-	assert.doesNotThrow(() => run(tree, REFERENCE));
+	assert.ok(rendersBeside(directive("proto-vocab", { axis: "function" })));
+});
+
+test("the gate's scan and the plugin take the same decision", () => {
+	const tree = root(heading("ScopeLabel"), paragraph(t("Prose.")), structuredClone(scopeLabel));
+	assert.deepEqual(
+		sectionsWithProse(tree, REFERENCE).map((s) => s.key),
+		["proto-test#scopelabel"],
+	);
+	assert.deepEqual(sectionsWithProse(root(heading("ScopeLabel"), structuredClone(scopeLabel)), REFERENCE), []);
 });

@@ -109,7 +109,6 @@ release-build:
 docs:
 	cd website && npm ci --no-audit --no-fund && npm test && npm run build
 	cd website && ROUTES_BASE_REF="$(BASE_REF)" npm run routes:check
-	cd website && npm run prose-list:check -- --base-ref "$(BASE_REF)"
 
 gates:
 	scripts/gates/run.sh --base-ref "$(BASE_REF)"

@@ -6,9 +6,8 @@
 //   ::proto-enum{name=ObligationKind label=Kind} -> guide-style (name + description)
 //   ::proto-vocab{axis=function}               -> the registered token list for an axis
 // On a proto reference page, a message, enum or service directive also renders the
-// element's own leading comment above its table, and a section that restates that comment
-// in prose fails the build (proto-section.mjs; a section listed in
-// proto-section-prose.json renders the table alone).
+// element's own leading comment above its table, unless the section holds prose beside
+// it (proto-section.mjs; scripts/gates/gate-proto-prose.sh holds those sections).
 // Then every `Message.field` / `Service.Method` / `ENUM_VALUE` / `Type` inline-code
 // reference (in prose and in the generated cells) is resolved against the descriptor:
 // resolved + documented on SOME reference/proto-*.mdx -> a link to that page's anchor; a
@@ -29,11 +28,10 @@ import {
 	commentNodes,
 	pageSlugs,
 	plainText,
-	prepareSections,
-	proseSections,
 	REFERENCE_DIR,
 	REFERENCE_FILE,
 	rendersComment,
+	tableOnlyDirectives,
 } from "./proto-section.mjs";
 
 // Reference pages are DISCOVERED, not listed: every reference/proto-*.mdx is a proto
@@ -52,7 +50,6 @@ const RE_TYPE = /^[A-Z][A-Za-z0-9]+$/;
  *   pageOf: Map<string, string>,
  *   ignore: Set<string>,
  *   enumPrefixes: string[],
- *   prose: Set<string>,
  * }} State
  */
 
@@ -75,7 +72,7 @@ function setup() {
 	// value, so it must resolve (a renamed/removed value fails the build) — unlike a
 	// bare short form (PER_UNIT) or a non-proto ALL_CAPS token (RFC_9421).
 	const enumPrefixes = Object.keys(enums).map((n) => `${screamingSnake(n)}_`);
-	state = { ...schema, pageOf, ignore, enumPrefixes, prose: proseSections() };
+	state = { ...schema, pageOf, ignore, enumPrefixes };
 	return state;
 }
 
@@ -351,8 +348,8 @@ export default function remarkProto() {
 		const schema = setup();
 		const where = file?.path ?? "doc";
 
-		// 0. a reference-page section shows the proto comment, not a hand copy of it
-		const tableOnly = prepareSections(tree, where, schema.prose);
+		// 0. a reference-page section holding prose renders its table alone
+		const tableOnly = tableOnlyDirectives(tree, where);
 
 		// 1. expand directives into tables / token lists
 		visit(tree, (node, index, parent) => {
