@@ -211,13 +211,18 @@ const reasonSigningFault = "signing_fault"
 // unauthenticated is a signing fault, refused with the reason signing_fault.
 //
 // A failure is a *CallError, as the package's other calls report one, with its cause
-// in the chain. A failed issuer call is the CallError IssueEntitlements returns,
-// CallRefused when the issuer refused. A contentURL that is not an https URL, a
-// fora.json of a version this SDK does not read, or a site that names no usable
-// endpoint is CallNotSent, final. A fora.json that cannot be read, or an entitlement
-// that cannot be checked, is CallUnreachable, worth retrying. The error of the
-// caller's store, a panic in it or in its key source, and the caller's own context's
-// error when it ends first are returned as they are.
+// in the chain. A failed issuer call is the CallError IssueEntitlements returns, whose
+// Code is the issuer's and whose kind is the one the package gives that code:
+// CallRefused for permission_denied and unauthenticated, CallUnreachable for
+// unavailable, and CallTooLarge for resource_exhausted. For unauthenticated its Err is
+// a helpers.RefusalError with the reason signing_fault, which wraps the issuer's error.
+// A contentURL that is not an https URL, a fora.json of a version this SDK does not
+// read, or a site that names no usable endpoint is CallNotSent, final. A fora.json that
+// cannot be read, or an entitlement that cannot be checked, is CallUnreachable, worth
+// retrying. The error of the caller's store, a panic in it or in its key source, and
+// the caller's own context's error when it ends first are returned as they are, except
+// that a store error while a refusal is applied to the record is joined with that
+// refusal's CallError (errors.Join).
 //
 // The renewals of one record run one at a time: a call that asks while one is running
 // shares its answer, and the record is read after the issuer answers. The shared
@@ -228,6 +233,9 @@ const reasonSigningFault = "signing_fault"
 // read.
 func (r *Renewer) Renew(ctx context.Context, contentURL string) (*RenewResult, error) {
 	found, err := resolvers.DiscoverIssuer(ctx, contentURL, r.read)
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		return nil, readFailure(renewOp, err,
 			helpers.ErrInvalidHost, resolvers.ErrManifestVersionRefused, helpers.ErrNoEntitlementEndpoint)
@@ -356,9 +364,16 @@ func (r *Renewer) refusal(ctx context.Context, key SiteIssuer, err error) error 
 		now := r.cfg.Now()
 		rec.RenewAt = now.Add(retryAfter(call.Header, now))
 		rec.LastRefusal = call.Code.String()
-		return errors.Join(err, r.cfg.Store.Put(ctx, rec))
+		if perr := r.cfg.Store.Put(ctx, rec); perr != nil {
+			return errors.Join(err, perr)
+		}
+		return err
 	case connectrpc.CodeUnauthenticated:
-		return &helpers.RefusalError{Reason: reasonSigningFault, Err: err}
+		// The token goes on the CallError's Err, so the error stays the CallError, as
+		// every refusal of this package that carries a token is.
+		signed := *call
+		signed.Err = &helpers.RefusalError{Reason: reasonSigningFault, Err: call.Err}
+		return &signed
 	}
 	return err
 }

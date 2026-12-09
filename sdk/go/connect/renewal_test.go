@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -125,18 +126,20 @@ func TestRenewerFollowsTheIssuersStatus(t *testing.T) {
 // TestRenewerOnRefusals: unavailable and resource_exhausted keep the issuer's
 // entitlements, record the code as the last refusal, and renew after Retry-After, or a
 // minute later when it names no delay ahead; permission_denied deletes the
-// entitlements; unauthenticated is a signing fault.
+// entitlements; unauthenticated is a signing fault. Each refusal is the CallError
+// itself, of the kind the package gives the issuer's code.
 func TestRenewerOnRefusals(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	store := storeHolding(t, issuer, &helpers.VerifiedEntitlement{JWT: "held"})
 	for _, c := range []struct {
 		code       connectrpc.Code
+		kind       foraconnect.CallErrorKind
 		retryAfter string
 		renewAt    time.Time
 	}{
-		{connectrpc.CodeUnavailable, "30", issuerNow.Add(30 * time.Second)},
-		{connectrpc.CodeUnavailable, "soon", issuerNow.Add(time.Minute)},
-		{connectrpc.CodeResourceExhausted, "", issuerNow.Add(time.Minute)},
+		{connectrpc.CodeUnavailable, foraconnect.CallUnreachable, "30", issuerNow.Add(30 * time.Second)},
+		{connectrpc.CodeUnavailable, foraconnect.CallUnreachable, "soon", issuerNow.Add(time.Minute)},
+		{connectrpc.CodeResourceExhausted, foraconnect.CallTooLarge, "", issuerNow.Add(time.Minute)},
 	} {
 		issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
 			outage := connectrpc.NewError(c.code, errors.New("down"))
@@ -147,6 +150,7 @@ func TestRenewerOnRefusals(t *testing.T) {
 		})
 		_, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/a")
 		requireCode(t, err, c.code)
+		requireOwnCallError(t, err, c.kind)
 		rec, ok, _ := store.Get(t.Context(), issuer.ownSite())
 		if !ok || !slices.Equal(jwtsOf(rec), []string{"held"}) || !rec.RenewAt.Equal(c.renewAt) ||
 			rec.LastRefusal != c.code.String() {
@@ -159,12 +163,37 @@ func TestRenewerOnRefusals(t *testing.T) {
 	})
 	_, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/a")
 	requireCode(t, err, connectrpc.CodePermissionDenied)
+	requireOwnCallError(t, err, foraconnect.CallRefused)
 	if _, ok, _ := store.Get(t.Context(), issuer.ownSite()); ok {
 		t.Fatal("permission_denied kept the issuer's entitlements")
 	}
 	stranger := foraconnect.WithSigner(stack.SignerUnder(t, harness.Key(t, "stranger"), harness.AgentKeyID))
 	_, err = renewerFor(t, issuer, store, stranger).Renew(t.Context(), issuer.URL+"/a")
 	_ = stack.Refused(t, err, "signing_fault")
+	requireOwnCallError(t, err, foraconnect.CallRefused)
+}
+
+// requireOwnCallError fails t unless err is itself a *CallError, not an error that
+// wraps one, of kind want.
+func requireOwnCallError(t *testing.T, err error, want foraconnect.CallErrorKind) {
+	t.Helper()
+	if reflect.TypeOf(err) != reflect.TypeFor[*foraconnect.CallError]() {
+		t.Fatalf("err = %v, a %T; want a *CallError itself", err, err)
+	}
+	wantCallError(t, err, want)
+}
+
+// TestRenewerReturnsTheCallersContextError: a caller whose context ended before the
+// site's fora.json was read gets that context's error as it is, not a CallError.
+func TestRenewerReturnsTheCallersContextError(t *testing.T) {
+	issuer := newEntitlementIssuer(t, issuerNow)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := renewerFor(t, issuer, foraconnect.NewMemoryEntitlementStore()).Renew(ctx, issuer.URL+"/a")
+	var call *foraconnect.CallError
+	if !errors.Is(err, context.Canceled) || errors.As(err, &call) {
+		t.Fatalf("Renew with its context ended: %v, want context.Canceled as it is", err)
+	}
 }
 
 // TestRenewerReadsTheSiteAgain: each renewal reads the site's fora.json again, so an

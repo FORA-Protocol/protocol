@@ -208,7 +208,10 @@ record, `unavailable` and `resource_exhausted` keep its entitlements and back of
 `signing_fault`, and a purchase denied `ENTITLEMENT_INVALID` renews. An entitlement the agent cannot
 check, because
 its key directory cannot be read, fails the renewal and leaves the record held as it was. A failed
-renewal is a `connect.CallError`, as the package's other calls report one. The renewals of one
+renewal is a `connect.CallError`, as the package's other calls report one: an issuer's refusal is
+the issuer call's `CallError` itself, of the kind the package gives its code (`CallTooLarge` for
+`resource_exhausted`), with `signing_fault` on its `Err` for `unauthenticated`, and a caller whose
+context ends first gets that context's error as it is. The renewals of one
 record run one at a time, and each reads the record once the issuer has answered; one renewal is
 allowed three times what one call on that leg is allowed (`WithHTTPClient`'s `Timeout`, else
 `DefaultCallTimeout`): the issuer call, the key directory read and its revocation list read.
