@@ -40,10 +40,10 @@ import (
 // application/http-message-signatures-directory+json. Its response signature,
 // present or not, is not read: every key it lists is used. A revocation list is
 // fetched with no redirect too, and so is the manifest: profile 1.1 reads no
-// /.well-known/fora.json through a redirect. Only a license document read may follow
-// up to five.
-// Every failed read is
-// ErrDirectoryUnavailable, and a 404 on any of them is also ErrDocumentNotFound.
+// /.well-known/fora.json through a redirect. Of the reads here, only a license
+// document read may follow up to five; outside them, WellKnownKeyResolver's read of
+// its JWK Set follows them too. Every failed read is ErrDirectoryUnavailable, and a
+// 404 on any of them is also ErrDocumentNotFound.
 
 // ManifestMediaType is the media type /.well-known/fora.json is served under.
 const ManifestMediaType = "application/json"
@@ -98,11 +98,15 @@ var ErrDocumentNotFound error = &helpers.RefusalError{
 // the party serves, like ErrMediaTypeRefused; the error names the read and its status,
 // never the Location. A license document read follows redirects, and a hop it will not
 // follow is ErrDirectoryUnavailable alone, as is a Location the HTTP client cannot
-// parse. Its message, which names the key directory, is the one the Python
-// RedirectRefusedError and TypeScript RedirectRefused peers carry.
+// parse. Its message names every read that refuses a redirect. The Python
+// RedirectRefusedError and TypeScript RedirectRefused peers name only the key
+// directory, the one such read they have until they move to profile 1.1, as their
+// expected failures of the document-fetch corpus record.
 var ErrRedirectRefused error = &helpers.RefusalError{
 	Reason: "redirect_refused",
-	Err:    errors.New("resolvers: a key directory is never fetched through a redirect"),
+	Err: errors.New(
+		"resolvers: a key directory, a revocation list or a /.well-known/fora.json is never fetched through a redirect",
+	),
 }
 
 // maxDocumentFetch bounds one document read whatever client was injected: a
@@ -157,7 +161,7 @@ func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Docume
 	if bare, err := helpers.IsBareHost(domain); err != nil || !bare {
 		return nil, fmt.Errorf("resolvers: read manifest: %w: %q is not a bare host", helpers.ErrInvalidHost, domain)
 	}
-	f, err := fetchDocumentNoRedirect(ctx, opts.client(), "https://"+domain+helpers.WellKnownPath)
+	f, err := fetchManifest(ctx, opts.client(), domain)
 	if err != nil {
 		return nil, err
 	}

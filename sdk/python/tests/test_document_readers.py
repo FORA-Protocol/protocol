@@ -207,6 +207,14 @@ def test_read_wba_directory_by_domain_and_by_url(origin: Origin, keys: Keys) -> 
         assert doc.url == origin.url + WBA_DIRECTORY_PATH
 
 
+def test_read_wba_directory_warns_that_now_is_deprecated(origin: Origin, keys: Keys) -> None:
+    key = keys("key")
+    origin.directory(wba_directory([active_jwk(key.x)]))
+    with pytest.warns(DeprecationWarning, match="now="):
+        doc = read_wba_directory(origin.host, now=0, verify=origin.trust)
+    assert [k.x for k in doc.message.keys or []] == [key.x]
+
+
 @pytest.mark.parametrize("served", ["application/json", "application/jwk-set+json", None])
 def test_read_wba_directory_refuses_any_other_media_type(
     origin: Origin, keys: Keys, served: str | None

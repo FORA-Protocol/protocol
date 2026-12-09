@@ -51,7 +51,7 @@ func TestWBAKeyResolver_ErrKeyExpired(t *testing.T) {
 
 	r := wbaResolver(fx.origin.Trust)
 	_, err := r.Resolve(fx.ctx(), fx.tp)
-	if !errors.Is(err, resolvers.ErrKeyExpired) {
+	if !errors.Is(err, helpers.ErrKeyOutsideWindow) {
 		t.Fatalf("want ErrKeyExpired, got %v", err)
 	}
 }
@@ -85,7 +85,7 @@ func TestWBAKeyResolver_ErrKeyRevoked(t *testing.T) {
 
 	r := wbaResolver(fx.origin.Trust)
 	_, err := r.Resolve(fx.ctx(), fx.tp)
-	if !errors.Is(err, resolvers.ErrKeyRevoked) {
+	if !errors.Is(err, helpers.ErrKeyRevoked) {
 		t.Fatalf("want ErrKeyRevoked, got %v", err)
 	}
 }
@@ -139,7 +139,7 @@ func TestWBAKeyResolver_RevocationRollbackIgnored(t *testing.T) {
 	fx.origin.setRevocation(marshalRevocation(wbaAnchor.Add(-time.Hour)))
 	// Expire the TTL so the directory is re-fetched and revocation is refreshed.
 	now = wbaAnchor.Add(2 * time.Hour)
-	if _, err := r.Resolve(fx.ctx(), fx.tp); !errors.Is(err, resolvers.ErrKeyRevoked) {
+	if _, err := r.Resolve(fx.ctx(), fx.tp); !errors.Is(err, helpers.ErrKeyRevoked) {
 		t.Fatalf("rollback list (older as_of) must not un-revoke; got %v", err)
 	}
 }
@@ -187,7 +187,7 @@ func TestWBAKeyResolver_FirstPollFarFutureAsOfClamp(t *testing.T) {
 	// Advance past TTL; publish a real revocation snapshot.
 	now = wbaAnchor.Add(2 * time.Hour)
 	fx.origin.setRevocation(marshalRevocation(wbaAnchor.Add(2*time.Hour), fx.tp))
-	if _, err := r.Resolve(ctx, fx.tp); !errors.Is(err, resolvers.ErrKeyRevoked) {
+	if _, err := r.Resolve(ctx, fx.tp); !errors.Is(err, helpers.ErrKeyRevoked) {
 		t.Fatalf("far-future first as_of must not freeze later revocations; got %v", err)
 	}
 }
@@ -218,7 +218,7 @@ func TestWBAKeyResolver_RemovalIsNotRevocation(t *testing.T) {
 	if !errors.Is(err, helpers.ErrUnknownKey) {
 		t.Fatalf("removed key must be ErrUnknownKey, got %v", err)
 	}
-	if errors.Is(err, resolvers.ErrKeyRevoked) {
+	if errors.Is(err, helpers.ErrKeyRevoked) {
 		t.Fatal("removal must not be reported as revocation")
 	}
 }
@@ -259,7 +259,7 @@ func TestWBAKeyResolver_AnAnchoredListThatCannotBeReadFailsClosed(t *testing.T) 
 	if !errors.Is(err, resolvers.ErrRevocationUnevaluated) {
 		t.Fatalf("an unread anchored list must fail closed with ErrRevocationUnevaluated; got %v", err)
 	}
-	if errors.Is(err, resolvers.ErrKeyRevoked) {
+	if errors.Is(err, helpers.ErrKeyRevoked) {
 		t.Fatal("unevaluated must be distinct from revoked")
 	}
 	if got := helpers.RefusalReason(err); got != "revocation_unevaluated" {
@@ -314,7 +314,7 @@ func TestWBAKeyResolver_Run_PollerAppliesRevocation(t *testing.T) {
 	origin.setRevocation(marshalRevocation(wbaAnchor, tp))
 	poll.crossOne(2 * pollInterval)
 
-	if _, err := r.Resolve(ctxDir, tp); !errors.Is(err, resolvers.ErrKeyRevoked) {
+	if _, err := r.Resolve(ctxDir, tp); !errors.Is(err, helpers.ErrKeyRevoked) {
 		t.Fatalf("running poller did not apply the revocation; got %v", err)
 	}
 }

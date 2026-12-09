@@ -1,4 +1,4 @@
-"""Key-directory response signatures (WG-00 §5.5 and Appendix B.1) — pure, IO-free L1.
+"""Key-directory response signatures (WG-01 Appendix B.1) — pure, IO-free L1.
 
 A key directory's response may be signed once per key it lists, as WG-01 Appendix B.1
 RECOMMENDS. A FORA verifier does not check that signature: it uses every key the

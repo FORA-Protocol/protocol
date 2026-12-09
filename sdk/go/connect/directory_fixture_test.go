@@ -16,8 +16,9 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// directoryPeer serves doc as the profile requires: its own media type, and a
-// response signed by the key it lists for the authority it was fetched from.
+// directoryPeer serves doc under its own media type, with a response signed by the
+// key it lists for the authority it was fetched from, as WG-01 recommends; a reader
+// does not check that signature.
 func directoryPeer(
 	t *testing.T, keyID string, priv ed25519.PrivateKey, doc proto.Message, now time.Time,
 ) *harness.Peer {

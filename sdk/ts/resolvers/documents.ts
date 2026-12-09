@@ -19,11 +19,12 @@
 //   verify. They call the lenient functions below, which skip the strict check: a reader
 //   that must accept a newer protocol version cannot refuse a field it does not know.
 //
-// A key directory is read under the Web Bot Auth profile by both faces: it is fetched
-// with no redirect and must be served as application/http-message-signatures-directory+json.
-// Its response signature, present or not, is not read: every key it lists is used. A
-// revocation list and
-// the manifest may follow up to five redirects.
+// A key directory is read under the Web Bot Auth profile by both faces: it is fetched with
+// no redirect and must be served as application/http-message-signatures-directory+json. Its
+// response signature, present or not, is not read: every key it lists is used. A revocation
+// list and the manifest may follow up to five redirects here, though profile 1.1 reads both
+// with no redirect, as the Go SDK does; this SDK's expected failures of the document-fetch
+// corpus record the difference.
 //
 // Every fetch goes through the transport the caller passes as `fetch`. This module is
 // edge-safe and has no default: the edge entry (resolvers/edge.ts) exports these readers
@@ -117,9 +118,10 @@ export async function fetchManifest(fetchFn: FetchLike, url: string): Promise<{ 
 /** GET `url`, with no redirect, and decode the body as a WBAFile, leniently: an unknown
  * member is a newer minor version, not a reason to stop verifying. The media type must be
  * WBA_DIRECTORY_MEDIA_TYPE. The file returned lists every key the directory lists: a
- * response signature, present or not, is not read. The one read of a directory the WBA
- * key resolver and the offer-directory fetch share, so the two never drift. Every failure throws DirectoryUnavailable: a 404
- * as its subclass DocumentNotFound, and any 3xx as its subclass RedirectRefused. */
+ * response signature, present or not, is not read. The one read of a directory the WBA key
+ * resolver and the offer-directory fetch share, so the two never drift. Every failure
+ * throws DirectoryUnavailable: a 404 as its subclass DocumentNotFound, and any 3xx as its
+ * subclass RedirectRefused. */
 export async function fetchWBAFile(fetchFn: FetchLike, url: string): Promise<WBAFile> {
 	const fetched = await fetchDocument(fetchFn, url, { noRedirect: true });
 	if (fetched.mediaType !== WBA_DIRECTORY_MEDIA_TYPE) {
@@ -236,11 +238,11 @@ export async function readManifest(domain: string, opts: ReadDocumentOptions): P
  * The directory is fetched with no redirect: a redirect fails the fetch. The media type
  * must be application/http-message-signatures-directory+json and the body must pass the
  * strict WBAFile schema and the cross-field rules. A response signature, present or not,
- * is not read. Key validity windows and revocation are not evaluated: that is the WBA key resolver's job, and a directory
- * listing an expired key is still a well-formed directory. Throws an Error for a value
- * that is neither a URL nor a bare host; DirectoryUnavailable (its subclasses
- * DocumentNotFound for a 404 and RedirectRefused for any 3xx); MediaTypeRefused; and
- * StrictViolation.
+ * is not read. Key validity windows and revocation are not evaluated: that is the WBA key
+ * resolver's job, and a directory listing an expired key is still a well-formed directory.
+ * Throws an Error for a value that is neither a URL nor a bare host; DirectoryUnavailable
+ * (its subclasses DocumentNotFound for a 404 and RedirectRefused for any 3xx);
+ * MediaTypeRefused; and StrictViolation.
  */
 export async function readWBADirectory(urlOrDomain: string, opts: ReadDocumentOptions): Promise<Document<WBAFile>> {
 	let url = urlOrDomain;

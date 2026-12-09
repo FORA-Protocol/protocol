@@ -92,6 +92,15 @@ func (p *entitlementIssuer) answer(fn func(agent helpers.Host) (*forav1.IssueEnt
 	p.issue = fn
 }
 
+// issues scripts IssueEntitlements to answer ISSUED with jwts.
+func (p *entitlementIssuer) issues(jwts ...string) {
+	p.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+		return &forav1.IssueEntitlementsResponse{
+			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: jwts,
+		}, nil
+	})
+}
+
 // answerStatus scripts GetSubscriptionStatus.
 func (p *entitlementIssuer) answerStatus(fn func(agent helpers.Host) (*forav1.GetSubscriptionStatusResponse, error)) {
 	p.mu.Lock()
@@ -155,7 +164,12 @@ func (p *entitlementIssuer) entitlementClient(
 	t *testing.T, endpoint string, extra ...foraconnect.ClientOption,
 ) *foraconnect.EntitlementClient {
 	t.Helper()
-	return foraconnect.NewEntitlementClient(endpoint, append(stack.ClientOptions(t, p.Peer), extra...)...)
+	opts := append(stack.ClientOptions(t, p.Peer), extra...)
+	c, err := foraconnect.NewEntitlementClient(stack.EntitlementEndpoint(t, endpoint), opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
 // agentHost is the fixture agent's host, the sub of the entitlements it keeps.

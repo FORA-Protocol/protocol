@@ -28,7 +28,7 @@ func newIssuerOrigin(t *testing.T, opts ...harness.Option) *stack.Origin {
 // is nil.
 func entitlementResolver(o *stack.Origin, now func() time.Time, logs *harness.Logs) *resolvers.EntitlementKeyResolver {
 	return resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{
-		RootCAs: o.Trust, Now: now, Logger: logs.Logger(),
+		WBAKeyResolverOptions: resolvers.WBAKeyResolverOptions{RootCAs: o.Trust, Now: now, Logger: logs.Logger()},
 	})
 }
 

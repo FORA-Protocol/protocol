@@ -2,7 +2,6 @@ package resolvers
 
 import (
 	"context"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -33,41 +33,28 @@ const defaultMaxEntitlementDirectoryBytes = 1 << 20
 // key that carries one is never valid.
 var privateKeyMembers = []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k"}
 
-// EntitlementKeyResolverOptions tune an EntitlementKeyResolver. Zero values are safe
-// defaults: the SDK's guarded client, a 1 MiB directory limit, the 300 s revocation
-// poll, and a 5 s debounce of the unknown-kid refetch.
+// EntitlementKeyResolverOptions tune an EntitlementKeyResolver. The embedded
+// WBAKeyResolverOptions apply as they do to a WBAKeyResolver, with an entitlement's
+// iss as the host read: the client (nil builds the SDK's SSRF-guarded one, because the
+// token is unverified when its iss is read), its RootCAs, the cache TTL, the
+// revocation poll, the debounce of the unknown-kid refetch, the clock, the poll timer
+// and the logger, which also receives the refusal of every invalid directory key, at
+// error level. A client the caller supplies is used as given and is the caller's
+// responsibility (AGENTS.md, "SDK code"); the directory and its revocation list are
+// still read over https with no redirect. Zero values are safe defaults.
 type EntitlementKeyResolverOptions struct {
-	// HTTP overrides the client used for directory and revocation GETs. When nil, the
-	// resolver builds the SDK's SSRF-guarded client: an entitlement's iss names the host
-	// read, and the token is unverified when it is read. A client the caller supplies
-	// is used as given and is the caller's responsibility (AGENTS.md, "SDK code"); the
-	// directory and its revocation list are still read over https with no redirect.
-	HTTP *http.Client
-	// RootCAs, when non-nil, is the only set of roots the client the resolver builds
-	// verifies a directory's certificate chain against, in place of the system pool.
-	RootCAs *x509.CertPool
+	WBAKeyResolverOptions
 	// MaxDirectoryBytes is the largest directory body the resolver reads (≤0 → 1 MiB).
 	// The protocol sets no limit; each verifier configures its own.
 	MaxDirectoryBytes int64
-	// PollInterval is the base revocation-poll cadence for Run (≤0 → 300s).
-	PollInterval time.Duration
-	// SyncDebounce bounds how often an unknown kid may refetch a directory (≤0 → 5s).
-	SyncDebounce time.Duration
-	// Now is the clock for the cache and the validity windows (nil → the wall clock).
-	Now func() time.Time
-	// After is the poll-tick timer source (nil → time.After).
-	After func(time.Duration) <-chan time.Time
-	// Logger receives the refusal of every invalid directory key, at error level, and
-	// the revocation-refresh diagnostics (nil → slog.Default()).
-	Logger *slog.Logger
 }
 
 // EntitlementKeyResolver resolves the keys that verify entitlements: a
 // helpers.KeySource over each issuer's entitlement key directory. It is the WBA
-// resolver's code with the directory read as an input: the same one-hour cache, the
-// same unknown-kid refetch, the same revocation snapshot and poller, and the same fetch
-// rules (https, status 200 only, no redirect, through the guarded client unless one is
-// supplied).
+// resolver's code with the directory read as an input: the same cache (one hour unless
+// TTL says otherwise), the same unknown-kid refetch, the same revocation snapshot and
+// poller, and the same fetch rules (https, status 200 only, no redirect, through the
+// guarded client unless one is supplied).
 //
 // The entitlement key directory differs from a WBA directory as the profile states: it
 // is served as EntitlementKeyDirectoryMediaType, its response is not signed, it must
@@ -85,14 +72,11 @@ func NewEntitlementKeyResolver(o EntitlementKeyResolverOptions) *EntitlementKeyR
 	if limit <= 0 {
 		limit = defaultMaxEntitlementDirectoryBytes
 	}
-	logger := o.Logger
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &EntitlementKeyResolver{inner: newKeyDirectoryResolver(WBAKeyResolverOptions{
-		HTTP: o.HTTP, RootCAs: o.RootCAs, PollInterval: o.PollInterval, SyncDebounce: o.SyncDebounce,
-		Now: o.Now, After: o.After, Logger: logger,
-	}, entitlementDirectoryRead(limit, logger))}
+	// The resolver applies the options' defaults once; the directory read logs to the
+	// logger it settled on.
+	inner := newKeyDirectoryResolver(o.WBAKeyResolverOptions, nil)
+	inner.read = entitlementDirectoryRead(limit, inner.book.logger)
+	return &EntitlementKeyResolver{inner: inner}
 }
 
 // Key implements helpers.KeySource for the entitlement key directory of iss.
@@ -121,13 +105,17 @@ func (r *EntitlementKeyResolver) Run(ctx context.Context) { r.inner.Run(ctx) }
 // Key implements helpers.KeySource for the WBA directory of host, the agent and Broker
 // keys a presentation and an acceptance are verified with: the directory at
 // https://host/.well-known/http-message-signatures-directory, under the same rules as
-// Resolve.
+// Resolve, except that the key's validity window comes back with it for the caller to
+// judge.
 func (r *WBAKeyResolver) Key(ctx context.Context, host helpers.Host, kid string) (helpers.VerificationKey, error) {
 	return r.keyIn(ctx, host, kid)
 }
 
 // keyIn resolves kid in the directory of host, read from its https origin, as a
-// helpers.KeySource answers.
+// helpers.KeySource answers: the key with the window its directory states, which the
+// caller judges at its own clock (helpers checks it once, at the check's Now). A key
+// whose directory states no valid window has none to judge, and is refused as outside
+// it.
 func (r *WBAKeyResolver) keyIn(ctx context.Context, host helpers.Host, kid string) (helpers.VerificationKey, error) {
 	if host.IsZero() || kid == "" {
 		return helpers.VerificationKey{}, fmt.Errorf("%w: no host or kid", helpers.ErrUnknownKey)
@@ -140,8 +128,10 @@ func (r *WBAKeyResolver) keyIn(ctx context.Context, host helpers.Host, kid strin
 	if err != nil {
 		return helpers.VerificationKey{}, fmt.Errorf("%w: %w", helpers.ErrUnknownKey, err)
 	}
-	notBefore, _ := time.Parse(time.RFC3339, jwk.GetNotBefore())
-	notAfter, _ := time.Parse(time.RFC3339, jwk.GetNotAfter())
+	notBefore, notAfter, ok := wbaKeyWindow(jwk)
+	if !ok {
+		return helpers.VerificationKey{}, fmt.Errorf("%w: kid=%q states no valid window", helpers.ErrKeyOutsideWindow, kid)
+	}
 	return helpers.VerificationKey{Public: pub, NotBefore: notBefore, NotAfter: notAfter}, nil
 }
 
@@ -159,18 +149,12 @@ func entitlementDirectoryRead(limit int64, logger *slog.Logger) directoryRead {
 			return nil, fmt.Errorf("%w: %w: %s was served as %q",
 				ErrDirectoryUnavailable, ErrMediaTypeRefused, f.url, f.mediaType)
 		}
-		var dir struct {
-			Keys          []json.RawMessage `json:"keys"`
-			RevocationURL string            `json:"revocation_url"`
+		dir, keys, err := decodeEntitlementDirectory(f)
+		if err != nil {
+			return nil, err
 		}
-		if err := json.Unmarshal(f.body, &dir); err != nil {
-			return nil, fmt.Errorf("%w: decode %s: %w", ErrDirectoryUnavailable, f.url, err)
-		}
-		if dir.RevocationURL == "" {
-			return nil, fmt.Errorf("%w: %s names no revocation_url", ErrDirectoryUnavailable, f.url)
-		}
-		out := &forav1.WBAFile{RevocationUrl: &dir.RevocationURL}
-		for i, raw := range dir.Keys {
+		out := &forav1.WBAFile{RevocationUrl: proto.String(dir.GetRevocationUrl())}
+		for i, raw := range keys {
 			k, why := entitlementDirectoryKey(raw)
 			if why != "" {
 				logger.ErrorContext(ctx, "entitlement key directory lists an invalid key; it is never used",
@@ -181,6 +165,28 @@ func entitlementDirectoryRead(limit int64, logger *slog.Logger) directoryRead {
 		}
 		return out, nil
 	}
+}
+
+// decodeEntitlementDirectory decodes a fetched entitlement key directory as the
+// generated message, and its keys raw, one at a time: a key that breaks a rule is
+// skipped and logged rather than failing the directory, and the private-member rule
+// reads the members as served. A body that is not a JSON object, keys that are not a
+// list, or no revocation_url is ErrDirectoryUnavailable.
+func decodeEntitlementDirectory(f fetchedDocument) (*forav1.EntitlementKeyDirectory, []json.RawMessage, error) {
+	var members map[string]json.RawMessage
+	var keys []json.RawMessage
+	if err := json.Unmarshal(f.body, &members); err != nil {
+		return nil, nil, fmt.Errorf("%w: decode %s: %w", ErrDirectoryUnavailable, f.url, err)
+	}
+	if err := json.Unmarshal(members["keys"], &keys); members["keys"] != nil && err != nil {
+		return nil, nil, fmt.Errorf("%w: decode %s keys: %w", ErrDirectoryUnavailable, f.url, err)
+	}
+	delete(members, "keys")
+	dir := decodeMembers(members, &forav1.EntitlementKeyDirectory{})
+	if dir.GetRevocationUrl() == "" {
+		return nil, nil, fmt.Errorf("%w: %s names no revocation_url", ErrDirectoryUnavailable, f.url)
+	}
+	return dir, keys, nil
 }
 
 // entitlementDirectoryKey reads one directory key, or says why it is invalid: a private

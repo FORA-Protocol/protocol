@@ -10,6 +10,7 @@
 
 import { describe } from "vitest";
 import { checkStrict, StrictViolation } from "../client/index.ts";
+import type { DirectoryResponseWindow } from "../core/directory-response.ts";
 import {
 	DigestMismatch,
 	DirectoryUnavailable,
@@ -47,6 +48,8 @@ interface Served {
 	// Sign the response as a key directory, by every listed registered key or only by
 	// those named here. The signature headers are added beside contentType.
 	signedBy?: readonly string[] | "all";
+	// The window of that signature, unix seconds; the wide default when absent.
+	window?: DirectoryResponseWindow;
 	location?: string;
 }
 
@@ -75,6 +78,7 @@ function serve(origin: Origin, path: string, served: Served): void {
 				req.header("host") ?? origin.host,
 				served.body,
 				signedBy,
+				served.window,
 			);
 			Object.assign(fields, signature);
 		}
@@ -233,6 +237,16 @@ describe("readWBADirectory", () => {
 		await serveDirectory(origin, keys, {
 			body: JSON.stringify({ keys: [JWK] }),
 			contentType: WBA_DIRECTORY_MEDIA_TYPE,
+		});
+		expect((await readWBADirectory(origin.host, { ca: origin.trust })).message.keys).toHaveLength(1);
+	});
+
+	test("reads a directory whose response signature expired long before the clock", async ({ origin, keys }) => {
+		await serveDirectory(origin, keys, {
+			body: JSON.stringify({ keys: [JWK] }),
+			contentType: WBA_DIRECTORY_MEDIA_TYPE,
+			signedBy: "all",
+			window: { created: 1_000_000_000, expires: 1_000_000_060 },
 		});
 		expect((await readWBADirectory(origin.host, { ca: origin.trust })).message.keys).toHaveLength(1);
 	});

@@ -11,7 +11,7 @@ import (
 
 // Host is a party's identity host under the protocol's one host comparison
 // rule, the Request recipient rule. The only way to make one is to parse it,
-// with ParseHost or HostFromOrigin, and parsing applies the rule once: the
+// with ParseHost, HostFromOrigin or ParseHTTPSURL, and parsing applies the rule once: the
 // value is validated as sent, then lowercased, with an absent port counted as
 // 443. Two hosts name the same party exactly when they are equal with ==. The
 // zero Host names no party.
@@ -44,22 +44,38 @@ func ParseHost(s string) (Host, error) {
 	return Host{name: strings.ToLower(name), port: uint16(port)}, nil
 }
 
+// ParseHTTPSURL reads an https URL and the Host it names: "https://", a host that
+// ParseHost accepts, then any path and query. It refuses a value that does not
+// parse, another scheme, an opaque form, userinfo and a fragment (an empty one
+// included), with a refusal for invalid_host that wraps ErrInvalidHost. It is the
+// one reading of a URL's party: each caller adds its own rules on the returned URL,
+// such as no path for an origin or no port for a revocation_url.
+func ParseHTTPSURL(raw string) (*url.URL, Host, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || strings.Contains(raw, "#") {
+		return nil, Host{}, invalidHost(fmt.Errorf("%w: %q is not an https URL", ErrInvalidHost, hostredact.Userinfo(raw)))
+	}
+	h, err := ParseHost(u.Host)
+	if err != nil {
+		return nil, Host{}, err
+	}
+	return u, h, nil
+}
+
 // HostFromOrigin reads the host of an https origin, such as a Signature-Agent
 // member or an endpoint's origin: "https://", then a host that ParseHost
-// accepts, and nothing else. It refuses another scheme, userinfo, a path other
-// than "/", a query and a fragment, with a refusal for invalid_host that wraps
+// accepts, and nothing else. It refuses what ParseHTTPSURL refuses, a path other
+// than "/" and a query, with a refusal for invalid_host that wraps
 // ErrInvalidHost.
 func HostFromOrigin(s string) (Host, error) {
-	u, err := url.Parse(s)
-	switch {
-	case err != nil, strings.Contains(s, "#"):
-		return Host{}, invalidHost(fmt.Errorf("%w: %q is not an https origin", ErrInvalidHost, hostredact.Userinfo(s)))
-	case u.Scheme != "https" || u.User != nil:
-		return Host{}, invalidHost(fmt.Errorf("%w: %q is not an https origin", ErrInvalidHost, hostredact.Userinfo(s)))
-	case (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery:
+	u, h, err := ParseHTTPSURL(s)
+	if err != nil {
+		return Host{}, err
+	}
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery {
 		return Host{}, invalidHost(fmt.Errorf("%w: %q carries more than an origin", ErrInvalidHost, hostredact.Userinfo(s)))
 	}
-	return ParseHost(u.Host)
+	return h, nil
 }
 
 // IsZero reports whether h is the zero Host, which names no party.

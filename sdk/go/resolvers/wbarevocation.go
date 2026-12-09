@@ -2,10 +2,8 @@ package resolvers
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 	"log/slog"
-	"math/big"
 	"net/http"
 	"net/url"
 	"strings"
@@ -14,6 +12,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/jitter"
 )
 
 // revocationBook holds the revocation snapshot of each key directory a resolver has
@@ -96,37 +95,28 @@ func revocationOnOrigin(host, revURL string) error {
 	if err != nil {
 		return fmt.Errorf("the directory's host %q is not a bare host", host)
 	}
-	u, err := url.Parse(revURL)
+	u, listed, err := helpers.ParseHTTPSURL(revURL)
 	if err != nil {
-		return fmt.Errorf("revocation_url %q does not parse", revURL)
+		return fmt.Errorf("revocation_url %q: %w", revURL, err)
 	}
 	if err := revocationURLShape(u, revURL); err != nil {
 		return err
 	}
-	if listed, err := helpers.ParseHost(u.Host); err != nil || listed != dir {
+	if listed != dir {
 		return fmt.Errorf("revocation_url %q is off the directory's origin %s", revURL, dir)
 	}
 	return nil
 }
 
-// revocationURLShape refuses a revocation_url u, raw as written, that is anything but
-// "https://", a host and a path: another scheme, userinfo, a port, a query, a fragment
+// revocationURLShape refuses a revocation_url u, raw as written, that helpers.ParseHTTPSURL
+// accepted but that is anything more than "https://", a host and a path: a port, a query
 // or no path.
 func revocationURLShape(u *url.URL, raw string) error {
 	switch {
-	case u.Scheme != "https" || u.Opaque != "" || u.User != nil:
-		return fmt.Errorf("revocation_url %q is not an https URL without userinfo", raw)
 	case u.Port() != "" || strings.HasSuffix(u.Host, ":"):
 		return fmt.Errorf("revocation_url %q names a port", raw)
-	}
-	return revocationURLPath(u, raw)
-}
-
-// revocationURLPath refuses a revocation_url with a query, a fragment or no path.
-func revocationURLPath(u *url.URL, raw string) error {
-	switch {
-	case u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#"):
-		return fmt.Errorf("revocation_url %q carries a query or a fragment", raw)
+	case u.RawQuery != "" || u.ForceQuery:
+		return fmt.Errorf("revocation_url %q carries a query", raw)
 	case !strings.HasPrefix(u.EscapedPath(), "/") || u.EscapedPath() == "/":
 		return fmt.Errorf("revocation_url %q names no path", raw)
 	}
@@ -279,13 +269,6 @@ func (r *WBAKeyResolver) refreshAllRevocations(ctx context.Context) {
 
 // jitteredInterval returns PollInterval ±10% to avoid synchronized polling.
 func (r *WBAKeyResolver) jitteredInterval() time.Duration {
-	delta := int64(r.pollInterval) / 10
-	if delta <= 0 {
-		return r.pollInterval
-	}
-	n, err := rand.Int(rand.Reader, big.NewInt(2*delta+1))
-	if err != nil {
-		return r.pollInterval
-	}
-	return time.Duration(int64(r.pollInterval) + n.Int64() - delta)
+	delta := r.pollInterval / 10
+	return jitter.Within(r.pollInterval-delta, r.pollInterval+delta)
 }

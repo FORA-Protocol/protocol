@@ -72,13 +72,16 @@ func TestPackPresentation_entitlements(t *testing.T) {
 }
 
 // TestMaxPackedEntitlements: an Exchange's fora.json without
-// max_packed_entitlements means a cap of 5.
+// max_packed_entitlements, or with one below 1, means a cap of 5.
 func TestMaxPackedEntitlements(t *testing.T) {
 	if got := helpers.MaxPackedEntitlements(&forav1.WellKnownManifest{}); got != 5 {
 		t.Errorf("absent cap = %d, want 5", got)
 	}
 	if got := helpers.MaxPackedEntitlements(&forav1.WellKnownManifest{MaxPackedEntitlements: proto.Int32(3)}); got != 3 {
 		t.Errorf("published cap 3 = %d", got)
+	}
+	if got := helpers.MaxPackedEntitlements(&forav1.WellKnownManifest{MaxPackedEntitlements: proto.Int32(0)}); got != 5 {
+		t.Errorf("published cap 0 = %d, want 5", got)
 	}
 }
 
@@ -103,6 +106,9 @@ func TestPackPresentation_refusals(t *testing.T) {
 		},
 		{"3 entitlements under a cap of 2", func(p *helpers.Presentation) {
 			p.Entitlements, p.MaxPacked = six[:3], 2
+		}, helpers.ReasonTooManyEntitlements},
+		{"6 entitlements under a negative cap, which means 5", func(p *helpers.Presentation) {
+			p.Entitlements, p.MaxPacked = six, -1
 		}, helpers.ReasonTooManyEntitlements},
 		{
 			"one entitlement twice", func(p *helpers.Presentation) { p.Entitlements = []string{six[0], six[0]} },

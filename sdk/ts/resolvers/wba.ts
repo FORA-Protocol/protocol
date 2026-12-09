@@ -4,9 +4,10 @@
 // not_after) window and the host's revocation snapshot. The directory — the origin
 // the signature's own covered Signature-Agent member names, which Go threads through
 // ctx — is passed EXPLICITLY as the second resolve argument. A directory is fetched
-// with no redirect, must be served as WBA_DIRECTORY_MEDIA_TYPE, and only the keys that
-// signed its response are ever handed out. The gen Zod schemas decode the WBA docs (thumbprint-keyed,
-// need no kid); thumbprint reuses the byte-parity-pinned primitive.
+// with no redirect and must be served as WBA_DIRECTORY_MEDIA_TYPE; its response
+// signature, present or not, is not read, so every key it lists is used. The gen Zod
+// schemas decode the WBA docs (thumbprint-keyed, need no kid); thumbprint reuses the
+// byte-parity-pinned primitive.
 //
 // The monotonic revocation guard + far-future as_of clamp + revocation priming
 // live in the SHARED refresh routine (refreshRevocationFor), invoked by BOTH the

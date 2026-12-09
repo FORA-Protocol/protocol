@@ -1,9 +1,10 @@
 package resolvers_test
 
-// The key directory under the Web Bot Auth profile, through WBAKeyResolver: only
-// a key the response is signed by is handed out, the media type is the profile's,
-// a redirect fails the fetch, and a request carrying two signatures has each one
-// resolved in the directory its own Signature-Agent member names.
+// The key directory under the Web Bot Auth profile, through WBAKeyResolver: every
+// listed key is handed out whether or not the response is signed by it, the media
+// type is the profile's, a redirect fails the fetch, and a request carrying two
+// signatures has each one resolved in the directory its own Signature-Agent member
+// names.
 
 import (
 	"bytes"

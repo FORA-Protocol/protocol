@@ -39,7 +39,7 @@ const (
 // gated term, and no key is fetched for an iss it does not authorize for any
 // gated term; a nil AuthorizeIssuer authorizes nothing. AgentKeys resolves keys
 // in WBA directories, and EntitlementKeys in entitlement key directories.
-// MaxPacked is the cap this Exchange publishes, 5 when 0.
+// MaxPacked is the cap this Exchange publishes, 5 when 0 or below.
 // MaxEntitlementLifetime, when above 0, caps an entitlement's lifetime, from the
 // earlier of its iat and Now to its exp. A zero Now means the wall clock.
 type DelegationCheck struct {
@@ -84,12 +84,8 @@ func VerifyPresentation(ctx context.Context, c DelegationCheck) (*DelegationResu
 	}
 	res.Checked = true
 	now := clock.At(c.Now)
-	limit := c.MaxPacked
-	if limit <= 0 {
-		limit = defaultMaxPackedEntitlements
-	}
 	pres, err := checkPresentation(ctx, presentationRules{
-		delegation: c.Delegation, requesterDomain: c.RequesterDomain, maxPacked: limit,
+		delegation: c.Delegation, requesterDomain: c.RequesterDomain, maxPacked: packedCap(c.MaxPacked),
 		recipientOK: exchangeRecipient(c.Caller, c.Self), agentKeys: c.AgentKeys, now: now,
 	})
 	if err != nil {

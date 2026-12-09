@@ -114,8 +114,10 @@ receiver still accepts a `"1.0"` message: `ver` is advisory, and a minor revisio
 rejected. The committed corpora that stamp `ver` are regenerated.
 
 **Go SDK: the profile 1.1 entitlement helpers (Go SDK API additions; no wire change).** The one host
-comparison rule is a type, `helpers.Host`, made only by `helpers.ParseHost` (a bare host as sent)
-and `helpers.HostFromOrigin` (an https origin): parsing validates the value as sent, then lowercases
+comparison rule is a type, `helpers.Host`, made only by `helpers.ParseHost` (a bare host as sent),
+`helpers.HostFromOrigin` (an https origin) and `helpers.ParseHTTPSURL` (the host of an https URL,
+which every SDK reading of a URL's party goes through): parsing validates the value as sent, then
+lowercases
 it and counts an absent port as 443, and two hosts name the same party when they are equal.
 `helpers.CheckAudience` and the 1.0 delegation verifier compare hosts through it.
 `helpers.TermCovered` applies the 1.1 term rule to the scopes one entitlement grants: a term with no
@@ -140,38 +142,62 @@ revocation list sits on its directory's origin, is read with no redirect, and mu
 before a key counts, so a `revocation_url` off the origin is refused as `revocation_unevaluated`;
 `resolvers.ReadRevocationList` follows no redirect either. No Go read of `/.well-known/fora.json`
 follows a redirect (`resolvers.ReadManifest`, the endpoint resolver and the
-registration-requirements reader), which replaces the five-redirect allowance; a license document is
-the one read that still follows redirects. `resolvers.EntitlementKeyResolver` is a
+registration-requirements reader), which replaces the five-redirect allowance; a license document
+read and the JWK Set read of `resolvers.WellKnownKeyResolver` are the reads that still follow
+redirects. `resolvers.ErrRedirectRefused` now names in its message every read that refuses a
+redirect. The `document-fetch` corpus gains `manifest` and `revocation_list` reads, whose every
+redirect the Go SDK refuses as `redirect_refused`, and the `revocation-evaluation` corpus's
+off-origin rows now serve their list on the other host, so the list's origin is their one fault. `resolvers.EntitlementKeyResolver` is a
 `helpers.KeySource` over each issuer's entitlement key directory at
 `/.well-known/fora-entitlement-keys`, on the WBA resolver's code with the directory read as an
 input: served as `application/jwk-set+json`, not signed, naming a `revocation_url`, every key with a
-`kid` that is its thumbprint; a key that breaks a rule is never valid and is logged. Its body limit
-is the caller's, and `Prefetch` reads a publisher's and its contributors' directories ahead of use.
-`WBAKeyResolver.Key` serves agent and Broker keys by host the same way, and
+`kid` that is its thumbprint; a key that breaks a rule is never valid and is logged. Its options embed
+`resolvers.WBAKeyResolverOptions`, which apply as they do to the WBA resolver, its body limit is
+the caller's, and `Prefetch` reads a publisher's and its contributors' directories ahead of use.
+`WBAKeyResolver.Key` serves agent and Broker keys by host the same way; both return a key with the
+validity window its directory states, which the helpers judge once, at the check's `Now`, and
 `resolvers.ErrKeyRevoked` and `resolvers.ErrKeyExpired` are now `helpers.ErrKeyRevoked` and
-`helpers.ErrKeyOutsideWindow`. `resolvers.DiscoverIssuer` takes a publisher from a content URL,
-reads its `fora.json` with no redirect, and returns the `entitlement_endpoint` only when
-`helpers.IssuerEndpoint` finds it on the publisher or a listed contributor; `helpers.OnOrigin` tells
-whether an `enroll_uri` or a `manage_uri` is on the endpoint's origin. `connect.EntitlementClient`
-calls an issuer's `EntitlementService` (`IssueEntitlements`, `GetSubscriptionStatus`) signed with
-the agent's key, naming the endpoint's host as the issuer; it refuses an `enroll_uri` off the
-endpoint's origin and drops such a `manage_uri`. `connectserver.NewEntitlementServiceHandler` serves
+`helpers.ErrKeyOutsideWindow`, and are deprecated in their favour. `resolvers.DiscoverIssuer` takes
+a publisher from a content URL, reads its `fora.json` through the one manifest read the other Go
+faces use (no redirect, `ver` before any other member), leniently, so a member it does not read
+fails nothing, and returns the `entitlement_endpoint` only when `helpers.IssuerEndpoint` finds it on
+the publisher or a listed contributor, as a `helpers.EntitlementEndpoint`, whose host is parsed once
+and which only `helpers.IssuerEndpoint` makes; `helpers.OnOrigin` tells whether an `enroll_uri` or a
+`manage_uri` is on the endpoint's origin. `connect.EntitlementClient` calls an issuer's
+`EntitlementService` (`IssueEntitlements`, `GetSubscriptionStatus`) signed with the agent's key,
+over the SSRF-guarded leg an offer-derived call takes (`WithPeerTransport` substitutes it, and
+`WithHTTPClient` does not reach it), naming the endpoint's host as the issuer;
+`connect.NewEntitlementClient` refuses the zero endpoint, and the client refuses an `enroll_uri` off
+the endpoint's origin and drops such a `manage_uri`. `connectserver.NewEntitlementServiceHandler`
+serves
 it for an issuer's `connectserver.EntitlementIssuer`: it verifies the request signature, refuses a
 request addressed to another issuer, and passes the agent the outermost signature identifies.
 `connect.Renewer` keeps an agent's entitlements current in a `connect.EntitlementStore` (in memory
-by default, `connect.NewMemoryEntitlementStore`): each renewal reads the site's `fora.json` again,
-keeps the entitlements that pass `helpers.CheckReceivedEntitlement`, and renews at `renew_after` or
+by default, `connect.NewMemoryEntitlementStore`): each renewal reads the site's
+`fora.json` again, over that same leg, which its client options configure, keeps the entitlements
+that pass `helpers.CheckReceivedEntitlement`, and renews at `renew_after` or
 at 50 to 80 percent of the lifetime with jitter. `permission_denied` deletes the issuer's
-entitlements, `unavailable` and `resource_exhausted` keep them and back off by `Retry-After`,
-`unauthenticated` is refused as `signing_fault`, and a purchase denied `ENTITLEMENT_INVALID` renews.
-`connect.WithCallRequester` sets the requester of one purchase, so each carries a fresh delegation.
+entitlements, `unavailable` and `resource_exhausted` keep them and back off by
+`Retry-After` (seconds or an HTTP date, at most a day), `unauthenticated` is refused as
+`signing_fault`, and a purchase denied `ENTITLEMENT_INVALID` renews. An entitlement the agent cannot
+check, because
+its key directory cannot be read, fails the renewal and leaves the record held as it was. The
+renewals of one issuer run one at a time, and each reads the record once the issuer has answered.
+`connect.WithCallRequester` sets the requester of one purchase or discovery (`Client.Discover`,
+`BrokerClient.Resolve`), so each carries a fresh delegation.
 `connect.NewIdentifiedBrokerClient` builds a Broker client from its identity host and its endpoint,
-and refuses to unless the identity host serves a well-formed WBA directory;
+and refuses to, with a `connect.CallError` that wraps the reason, unless the identity host's WBA
+directory answers 200 with at least one key that verifies now: Ed25519 and not of low order, in its
+window, and not revoked, with its revocation list read when it names one
+(`resolvers.WBAKeyResolver.ActiveKey`). It reads the directory over the Broker calls' own leg
+(`WithHTTPClient`, or `WithRootCAs`);
 `BrokerClient.Identity` is the `aud` of a presentation sent through it. The Go SDK moves to go-jose
 v4.1.9, and `helpers.Thumbprint` refuses an Ed25519 key that is an encoding of a point of low order
-with the token `low_order_key`, as go-jose does, so no key resolver matches such a key to a key ID;
+with the token `low_order_key`, as go-jose does, and the Go resolvers' one JWK decoder refuses such
+a key, so no key resolver matches it to a key ID and no active-key selector returns it;
 the authentication page's Key Directory section states that such a key is never valid.
-The Python and TypeScript SDKs follow with their entitlement helpers.
+The Python and TypeScript SDKs follow with their entitlement helpers; until then, their expected
+failures record the `document-fetch` and `revocation-evaluation` rows they do not meet.
 
 **A verifier uses every key a WBA key directory lists, whether or not its response is signed
 (verifier rule; SDK API deprecations; no wire change).** A FORA verifier no longer requires a WBA
@@ -184,10 +210,13 @@ Appendix B.1 recommends. The Go, Python and TypeScript key resolvers and the WBA
 clock each reader judged response signatures at (Go `ReadOptions.Now`, Python
 `read_wba_directory(now=...)`, TypeScript `ReadDocumentOptions.now`) is deprecated and no longer
 read, and no reader raises the resolvers' unsigned-directory error (Python
-`fora_sdk.resolvers.DirectoryResponseUnsignedError`, TypeScript `DirectoryResponseUnsigned`). The
+`fora_sdk.resolvers.DirectoryResponseUnsignedError`, TypeScript `DirectoryResponseUnsigned`, which
+is deprecated). Python warns with `DeprecationWarning` when `now=` is passed. The
 response-signature helpers stay for a directory that signs its response. A new corpus,
-`directory-signature`, pins an unsigned directory and one whose response signature expired, each
-read by the WBA key resolver and by the offer-key resolver, and each accepted.
+`directory-signature`, pins an unsigned directory, one whose response signature expired, one whose
+response signature does not verify, and one that lists a second key, which signed the response,
+beside the key resolved, which did not; each is read by the WBA key resolver and by the offer-key
+resolver, and each is accepted.
 
 **Checks have no pinned order (comments, corpora and tests, and an internal Go SDK refactor; no wire
 change).** The

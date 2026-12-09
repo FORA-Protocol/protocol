@@ -11,8 +11,8 @@ Three public helpers, each closing one step a caller otherwise writes by hand:
   that identity: the keyid is the key's thumbprint and Signature-Agent is the directory.
 
 The proof is the verify path, end to end. The directory document is served by a real
-origin, signed by the keys it lists as the Web Bot Auth profile requires
-(the harness signs it with ``sign_directory_response``), and parsed by
+origin, signed by the keys it lists as WG-01 Appendix B.1 recommends (the harness signs
+it with ``sign_directory_response``; a verifier does not check that signature), and parsed by
 ``WBAKeyResolver``. A request signed through the client with the transport the third
 helper built reaches a peer that resolves the caller's key in the directory the
 signature's covered Signature-Agent member names, the way an Exchange does, and

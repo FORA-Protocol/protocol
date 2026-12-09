@@ -25,11 +25,7 @@ import (
 func TestEntitlementServiceIssues(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	jwt := issuer.mint(t, agentHost(t), "news:premium")
-	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
-		return &forav1.IssueEntitlementsResponse{
-			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: []string{jwt},
-		}, nil
-	})
+	issuer.issues(jwt)
 	res, err := issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
 	if err != nil {
 		t.Fatalf("IssueEntitlements: %v", err)
@@ -53,10 +49,8 @@ func TestEntitlementServiceIdentifiesTheAgentByItsDirectory(t *testing.T) {
 	kid := stack.Thumbprint(t, agent)
 	directory := directoryPeer(t, kid, agent.Private,
 		helpers.DirectoryDocument([]ed25519.PublicKey{agent.Public}, 0, now), now)
-	other := harness.NewPeer(t, harness.Named("exchange"))
-	other.Route(resolvers.WBADirectoryPath, harness.Bytes(harness.ProtoJSON(
-		helpers.DirectoryDocument([]ed25519.PublicKey{harness.Key(t, "other-agent").Public}, 0, now),
-	)).WithHeader("Content-Type", resolvers.WBADirectoryMediaType))
+	other := stack.NewOrigin(t, harness.Named("exchange"))
+	other.Directory(helpers.DirectoryDocument([]ed25519.PublicKey{harness.Key(t, "other-agent").Public}, 0, now))
 	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{RootCAs: directory.Trust})
 	issuer := newEntitlementIssuerOver(t, issuerNow, keys)
 	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
@@ -133,8 +127,8 @@ func TestEntitlementServiceStatus(t *testing.T) {
 
 // TestEntitlementServiceRefusals: the face refuses a request whose issuer field names
 // another issuer as invalid_argument, and one signed by a key other than the agent's
-// as unauthenticated, without asking the issuer; a refusal the issuer returns reaches the agent with its code. The
-// client refuses an endpoint that names no host before it sends anything.
+// as unauthenticated, without asking the issuer; a refusal the issuer returns reaches
+// the agent with its code.
 func TestEntitlementServiceRefusals(t *testing.T) {
 	other := newEntitlementIssuer(t, issuerNow, "exchange.fora.test")
 	_, err := other.entitlementClient(t, other.URL+"/").IssueEntitlements(t.Context())
@@ -157,8 +151,30 @@ func TestEntitlementServiceRefusals(t *testing.T) {
 	}
 	_, err = issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
 	requireCode(t, err, connectrpc.CodePermissionDenied)
-	_, err = issuer.entitlementClient(t, "https:///").IssueEntitlements(t.Context())
-	if call := callErrorFrom(t, err); call.Kind != foraconnect.CallNotSent {
-		t.Fatalf("an endpoint that names no host: %v, want a call refused before it is sent", err)
+}
+
+// TestNewEntitlementClientRefusesNoEndpoint: the zero endpoint names no issuer host,
+// so no client is built for it, and nothing is sent.
+func TestNewEntitlementClientRefusesNoEndpoint(t *testing.T) {
+	t.Parallel()
+	c, err := foraconnect.NewEntitlementClient(helpers.EntitlementEndpoint{})
+	wantCallError(t, err, foraconnect.CallMalformed)
+	if c != nil {
+		t.Fatal("NewEntitlementClient built a client for the zero endpoint")
 	}
+}
+
+// TestEntitlementClientKeepsTheGuard: an entitlement endpoint is a host a publisher
+// named, so the client dials it through the SDK's SSRF guard, which refuses a name that
+// resolves to a reserved address before anything is sent.
+func TestEntitlementClientKeepsTheGuard(t *testing.T) {
+	t.Parallel()
+	endpoint := stack.EntitlementEndpoint(t, "https://"+harness.ReservedHost(t, "metadata")+"/")
+	c, err := foraconnect.NewEntitlementClient(endpoint, foraconnect.WithSigner(stack.AgentSigner(t)),
+		foraconnect.WithSignatureAgent(harness.TheAgent(t).DirectoryURL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.IssueEntitlements(t.Context())
+	stack.RequireGuardRefusal(t, err, nil, "address_refused")
 }

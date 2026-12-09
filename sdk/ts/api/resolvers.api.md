@@ -72,7 +72,7 @@ export class DigestMismatch extends ResolverError {
     readonly reasonToken = "digest_mismatch";
 }
 
-// @public
+// @public @deprecated
 export class DirectoryResponseUnsigned extends ResolverError {
     constructor(message: string, options?: {
         cause?: unknown;

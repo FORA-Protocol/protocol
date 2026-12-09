@@ -81,20 +81,20 @@ func readProtectedHeader(tok *delegationToken, headers []jose.Header, where stri
 		return refuse(DelegationMalformed, 0, where+": not one signature")
 	}
 	h := headers[0]
-	if alg := jose.SignatureAlgorithm(h.Algorithm); alg != jose.EdDSA && alg != algRFC9864 {
+	if !isProfileAlg(jose.SignatureAlgorithm(h.Algorithm)) {
 		return refuse(DelegationBadAlg, 0, where+": alg must be EdDSA or Ed25519")
 	}
 	if typ, _ := h.ExtraHeaders[jose.HeaderType].(string); typ != DelegationTokenType {
 		return refuse(DelegationBadTyp, 0, where+": typ must be "+DelegationTokenType)
 	}
-	if _, has := h.ExtraHeaders["crit"]; has {
-		return refuse(DelegationCritPresent, 0, where+": crit is not allowed")
-	}
-	// RFC 7797 unencoded payloads are not part of the profile; a b64 parameter
-	// without crit is itself invalid under that RFC, and with crit it is caught
-	// above, so its presence is malformed either way.
-	if _, has := h.ExtraHeaders["b64"]; has {
-		return refuse(DelegationMalformed, 0, where+": b64 is not allowed")
+	// The 1.0 profile names its own token for crit; any other extension header is
+	// malformed.
+	if name, has := carriedHeader(h, extensionHeaders); has {
+		reason := DelegationMalformed
+		if name == headerCrit {
+			reason = DelegationCritPresent
+		}
+		return refuse(reason, 0, where+": "+string(name)+" is not allowed")
 	}
 	tok.jwk = h.JSONWebKey
 	return nil
@@ -274,18 +274,4 @@ func numericDate(v any) (float64, bool) {
 		return 0, false
 	}
 	return f, true
-}
-
-// isBase64URL reports whether s holds only the unpadded base64url alphabet, the
-// alphabet of a token segment and of a signature nonce. An empty s does.
-func isBase64URL(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '-', c == '_':
-		default:
-			return false
-		}
-	}
-	return true
 }

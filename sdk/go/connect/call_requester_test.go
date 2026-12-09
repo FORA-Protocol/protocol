@@ -71,3 +71,45 @@ func requireAcceptancesName(t *testing.T, sent *forav1.TransactionRequest, reque
 		}
 	}
 }
+
+// TestDiscover_TakesARequesterPerCall: a query that names no requester carries the one
+// the call names, with its delegation, in place of the client's; the next query without
+// one carries the client's again.
+func TestDiscover_TakesARequesterPerCall(t *testing.T) {
+	t.Parallel()
+	client, _, origin, _ := servedVerifiedOffer(t)
+	perCall := harness.Requester()
+	perCall.Delegation = &forav1.Delegation{Presentation: "a.b.c"}
+	query := stack.ValidQuery()
+	query.Requester = nil
+	if _, err := client.Discover(t.Context(), query, foraconnect.WithCallRequester(perCall)); err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	if got := origin.lastQuery().GetRequester(); !proto.Equal(got, perCall) {
+		t.Fatalf("the Exchange received requester %v, want the call's %v", got, perCall)
+	}
+	if _, err := client.Discover(t.Context(), query); err != nil {
+		t.Fatalf("Discover without a per-call requester: %v", err)
+	}
+	if got := origin.lastQuery().GetRequester(); got == nil || got.GetDelegation() != nil {
+		t.Fatalf("the next query sent %v, want the client's requester", got)
+	}
+}
+
+// TestBrokerResolve_TakesARequesterPerCall: a Broker discovery that names no requester
+// carries the one the call names in place of the client's.
+func TestBrokerResolve_TakesARequesterPerCall(t *testing.T) {
+	t.Parallel()
+	sig := newSigningFixture(t)
+	stub := &stubBroker{}
+	broker := brokerClient(serveBroker(t, sig, stub), sig)
+	perCall := harness.Requester()
+	perCall.Delegation = &forav1.Delegation{Presentation: "a.b.c"}
+	if _, err := broker.Resolve(t.Context(), &forav1.DiscoveryRequest{Uris: []string{"https://publisher.test/a"}},
+		foraconnect.WithCallRequester(perCall)); err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if got := stub.lastResolve().GetRequester(); !proto.Equal(got, perCall) {
+		t.Fatalf("the Broker received requester %v, want the call's %v", got, perCall)
+	}
+}

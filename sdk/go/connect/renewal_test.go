@@ -1,7 +1,9 @@
 package connect_test
 
 import (
+	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -28,9 +30,10 @@ func renewerFor(t *testing.T, issuer *entitlementIssuer, store foraconnect.Entit
 	return foraconnect.NewRenewer(foraconnect.RenewerConfig{
 		Store: store, Self: agentHost(t),
 		EntitlementKeys: resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{
-			RootCAs: issuer.Trust, Now: func() time.Time { return issuerNow },
+			WBAKeyResolverOptions: resolvers.WBAKeyResolverOptions{
+				RootCAs: issuer.Trust, Now: func() time.Time { return issuerNow },
+			},
 		}),
-		Read:          resolvers.ReadOptions{RootCAs: issuer.Trust},
 		ClientOptions: append(stack.ClientOptions(t, issuer.Peer), extra...),
 		Now:           func() time.Time { return issuerNow },
 	})
@@ -45,7 +48,7 @@ func TestRenewerKeepsWhatPassesItsChecks(t *testing.T) {
 	mine := issuer.mint(t, agentHost(t), "news:premium")
 	short := issuer.mintLasting(t, agentHost(t), 4*time.Hour, "news:daily")
 	theirs := issuer.mint(t, stack.Host(t, "other-agent.example"), "news:premium")
-	answerIssued(issuer, nil, mine, short, theirs)
+	issuer.issues(mine, short, theirs)
 	store := storeHolding(t, issuer, &helpers.VerifiedEntitlement{JWT: "held"})
 	res, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/articles/1")
 	if err != nil {
@@ -69,7 +72,12 @@ func TestRenewerRenewsAtRenewAfter(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	mine := issuer.mint(t, agentHost(t), "news:premium")
 	renewAfter := issuerNow.Add(10 * time.Minute)
-	answerIssued(issuer, timestamppb.New(renewAfter), mine)
+	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+		return &forav1.IssueEntitlementsResponse{
+			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: []string{mine},
+			RenewAfter: timestamppb.New(renewAfter),
+		}, nil
+	})
 	store := storeHolding(t, issuer, &helpers.VerifiedEntitlement{JWT: "held"})
 	if _, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/articles/1"); err != nil {
 		t.Fatalf("Renew: %v", err)
@@ -78,15 +86,6 @@ func TestRenewerRenewsAtRenewAfter(t *testing.T) {
 	if !slices.Equal(jwtsOf(rec), []string{mine}) || !rec.RenewAt.Equal(renewAfter) {
 		t.Fatalf("record %+v, want the one entitlement and RenewAt at renew_after %s", rec, renewAfter)
 	}
-}
-
-// answerIssued scripts the issuer to answer ISSUED with ents and renewAfter.
-func answerIssued(issuer *entitlementIssuer, renewAfter *timestamppb.Timestamp, ents ...string) {
-	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
-		return &forav1.IssueEntitlementsResponse{
-			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: ents, RenewAfter: renewAfter,
-		}, nil
-	})
 }
 
 // storeHolding is an entitlement store whose record for the issuer holds held.
@@ -213,4 +212,125 @@ func TestRenewerReadsTheSiteAgain(t *testing.T) {
 	if n := len(issuer.askedFor()); n != 1 {
 		t.Fatalf("a repointed endpoint was called: the issuer was asked %d times", n)
 	}
+}
+
+// TestRenewerKeepsTheRecordWhenItCannotCheck: an issued entitlement whose key directory
+// cannot be read is no verdict on it, so the renewal fails with directory_unavailable
+// and the record held is kept as it was.
+func TestRenewerKeepsTheRecordWhenItCannotCheck(t *testing.T) {
+	issuer := newEntitlementIssuer(t, issuerNow)
+	jwt := issuer.mint(t, agentHost(t), "news:premium")
+	issuer.issues(jwt)
+	store := storeHolding(t, issuer, &helpers.VerifiedEntitlement{JWT: "held"})
+	keys := stack.NewKeyBook(t)
+	keys.Down(issuer.host)
+	r := foraconnect.NewRenewer(foraconnect.RenewerConfig{
+		Store: store, Self: agentHost(t), EntitlementKeys: keys,
+		ClientOptions: stack.ClientOptions(t, issuer.Peer), Now: func() time.Time { return issuerNow },
+	})
+	_, err := r.Renew(t.Context(), issuer.URL+"/a")
+	_ = stack.Refused(t, err, "directory_unavailable")
+	if keys.Lookups(issuer.host) != 1 {
+		t.Fatalf("the issuer's key was looked up %d times, want once", keys.Lookups(issuer.host))
+	}
+	if rec, _, _ := store.Get(t.Context(), issuer.host); len(rec.Entitlements) != 1 ||
+		rec.Entitlements[0].JWT != "held" || rec.LastRefusal != "" {
+		t.Fatalf("record %+v, want the one held, unchanged", rec)
+	}
+}
+
+// TestRenewerReadsTheRecordOnceTheIssuerAnswers: a record another renewal stored while
+// the issuer was answering is the one a refusal and a PENDING answer update, not the
+// one held before the call. Retry-After may be an HTTP date, and is bounded at a day.
+func TestRenewerReadsTheRecordOnceTheIssuerAnswers(t *testing.T) {
+	issuer := newEntitlementIssuer(t, issuerNow)
+	store := foraconnect.NewMemoryEntitlementStore()
+	stored := func(jwt string) {
+		t.Helper()
+		if err := store.Put(t.Context(), foraconnect.IssuerRecord{
+			Issuer: issuer.host, Entitlements: []*helpers.VerifiedEntitlement{{JWT: jwt}},
+		}); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, c := range []struct {
+		name, retryAfter string
+		want             time.Time
+	}{
+		{"an HTTP date", issuerNow.Add(90 * time.Second).Format(http.TimeFormat), issuerNow.Add(90 * time.Second)},
+		{"seconds past a day", "9999999999", issuerNow.Add(24 * time.Hour)},
+		{"an HTTP date past a day", issuerNow.Add(48 * time.Hour).Format(http.TimeFormat), issuerNow.Add(24 * time.Hour)},
+	} {
+		stored("held")
+		issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+			stored("stored meanwhile")
+			busy := connectrpc.NewError(connectrpc.CodeResourceExhausted, errors.New("busy"))
+			busy.Meta().Set("Retry-After", c.retryAfter)
+			return nil, busy
+		})
+		_, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/a")
+		requireCode(t, err, connectrpc.CodeResourceExhausted)
+		if rec, _, _ := store.Get(t.Context(), issuer.host); len(rec.Entitlements) != 1 ||
+			rec.Entitlements[0].JWT != "stored meanwhile" || !rec.RenewAt.Equal(c.want) {
+			t.Fatalf("%s: record %+v, want the one stored meanwhile, renewing at %s", c.name, rec, c.want)
+		}
+	}
+	stored("held")
+	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+		stored("stored meanwhile")
+		return &forav1.IssueEntitlementsResponse{Status: forav1.IssuanceStatus_ISSUANCE_STATUS_PENDING}, nil
+	})
+	if _, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/a"); err != nil {
+		t.Fatalf("PENDING: %v", err)
+	}
+	if rec, _, _ := store.Get(t.Context(), issuer.host); len(rec.Entitlements) != 1 ||
+		rec.Entitlements[0].JWT != "stored meanwhile" {
+		t.Fatalf("PENDING: record %+v, want the one stored meanwhile", rec)
+	}
+}
+
+// TestRenewerOutlivesTheCallerThatStartedIt: a caller whose context ends stops waiting
+// at once, and the renewal it started still gets the issuer's answer, checks what it
+// issued and stores it, for the callers that share it and the next one.
+func TestRenewerOutlivesTheCallerThatStartedIt(t *testing.T) {
+	issuer := newEntitlementIssuer(t, issuerNow)
+	jwt := issuer.mint(t, agentHost(t), "news:premium")
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+		entered <- struct{}{}
+		<-release
+		return &forav1.IssueEntitlementsResponse{
+			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: []string{jwt},
+		}, nil
+	})
+	store := &announcingStore{EntitlementStore: foraconnect.NewMemoryEntitlementStore(), put: make(chan struct{}, 1)}
+	r := renewerFor(t, issuer, store)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.Renew(ctx, issuer.URL+"/a")
+		done <- err
+	}()
+	<-entered
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Renew after its context ended: %v, want context.Canceled", err)
+	}
+	close(release)
+	<-store.put
+	if rec, _, _ := store.Get(t.Context(), issuer.host); len(rec.Entitlements) != 1 || rec.Entitlements[0].JWT != jwt {
+		t.Fatalf("record %+v, want the entitlement the issuer issued", rec)
+	}
+}
+
+// announcingStore is an EntitlementStore that announces each record it stores.
+type announcingStore struct {
+	foraconnect.EntitlementStore
+	put chan struct{}
+}
+
+func (s *announcingStore) Put(ctx context.Context, rec foraconnect.IssuerRecord) error {
+	err := s.EntitlementStore.Put(ctx, rec)
+	s.put <- struct{}{}
+	return err
 }

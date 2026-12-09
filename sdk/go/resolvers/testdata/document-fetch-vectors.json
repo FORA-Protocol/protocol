@@ -1,5 +1,5 @@
 {
-  "note": "The verdict a document read reports for each status it can be answered with, derived by driving the shared GET. A key_directory read refuses every 3xx; a document read may follow redirects, so only the 3xx answers it does not follow are recorded. not_found and redirect_refused are also unavailable.",
+  "note": "The verdict a document read reports for each status it can be answered with, derived by driving the shared GET. A key_directory read refuses every 3xx; a document read may follow redirects, so only the 3xx answers it does not follow are recorded. Under profile 1.1 a manifest read and a revocation_list read refuse every 3xx too, each redirect pointing at the same document on the same origin. not_found and redirect_refused are also unavailable.",
   "vectors": [
     {
       "name": "key_directory_ok",
@@ -175,6 +175,90 @@
       "status": 304,
       "location": "",
       "outcome": "refused:document_unavailable"
+    },
+    {
+      "name": "manifest_ok",
+      "read": "manifest",
+      "status": 200,
+      "location": "",
+      "outcome": "accepted"
+    },
+    {
+      "name": "manifest_moved_permanently",
+      "read": "manifest",
+      "status": 301,
+      "location": "/moved",
+      "outcome": "refused:redirect_refused"
+    },
+    {
+      "name": "manifest_found",
+      "read": "manifest",
+      "status": 302,
+      "location": "/moved",
+      "outcome": "refused:redirect_refused"
+    },
+    {
+      "name": "manifest_see_other",
+      "read": "manifest",
+      "status": 303,
+      "location": "/moved",
+      "outcome": "refused:redirect_refused"
+    },
+    {
+      "name": "manifest_temporary_redirect",
+      "read": "manifest",
+      "status": 307,
+      "location": "/moved",
+      "outcome": "refused:redirect_refused"
+    },
+    {
+      "name": "manifest_permanent_redirect",
+      "read": "manifest",
+      "status": 308,
+      "location": "/moved",
+      "outcome": "refused:redirect_refused"
+    },
+    {
+      "name": "revocation_list_ok",
+      "read": "revocation_list",
+      "status": 200,
+      "location": "",
+      "outcome": "accepted"
+    },
+    {
+      "name": "revocation_list_moved_permanently",
+      "read": "revocation_list",
+      "status": 301,
+      "location": "/moved",
+      "outcome": "refused:redirect_refused"
+    },
+    {
+      "name": "revocation_list_found",
+      "read": "revocation_list",
+      "status": 302,
+      "location": "/moved",
+      "outcome": "refused:redirect_refused"
+    },
+    {
+      "name": "revocation_list_see_other",
+      "read": "revocation_list",
+      "status": 303,
+      "location": "/moved",
+      "outcome": "refused:redirect_refused"
+    },
+    {
+      "name": "revocation_list_temporary_redirect",
+      "read": "revocation_list",
+      "status": 307,
+      "location": "/moved",
+      "outcome": "refused:redirect_refused"
+    },
+    {
+      "name": "revocation_list_permanent_redirect",
+      "read": "revocation_list",
+      "status": 308,
+      "location": "/moved",
+      "outcome": "refused:redirect_refused"
     }
   ]
 }

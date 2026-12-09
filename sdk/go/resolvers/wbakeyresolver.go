@@ -31,14 +31,18 @@ var (
 	// scanned none) is checkable from this package — errors.Is-identical to the
 	// sentinel WBAKeyResolver.Resolve surfaces for an unknown thumbprint — without a
 	// caller importing helpers directly. It is the DISTINCT counterpart to
-	// ErrKeyExpired: no candidate at all, versus a candidate that was out of window.
+	// helpers.ErrKeyOutsideWindow: no candidate at all, versus a candidate that was out of window.
 	ErrUnknownKey = helpers.ErrUnknownKey
 	// ErrKeyRevoked signals the thumbprint is present in the directory host's
 	// current revocation snapshot. It is helpers.ErrKeyRevoked, the sentinel a
 	// helpers.KeySource reports, so one sentinel names a revoked key everywhere.
+	//
+	// Deprecated: use helpers.ErrKeyRevoked, the same sentinel.
 	ErrKeyRevoked = helpers.ErrKeyRevoked
 	// ErrKeyExpired signals the key exists but is outside its
 	// [not_before, not_after) validity window. It is helpers.ErrKeyOutsideWindow.
+	//
+	// Deprecated: use helpers.ErrKeyOutsideWindow, the same sentinel.
 	ErrKeyExpired = helpers.ErrKeyOutsideWindow
 	// ErrDirectoryUnavailable signals a document could not be fetched or parsed: a
 	// WBA directory, a well-known manifest, a revocation list or a license
@@ -46,9 +50,9 @@ var (
 	// fail-closed composite must be able to halt on a directory outage rather
 	// than fall through as if the key were merely unknown. Two of its failures
 	// also carry a sentinel of their own, wrapped together with it:
-	// ErrDocumentNotFound for a 404, and ErrRedirectRefused for a key directory
-	// that answers with a redirect. A check for ErrDirectoryUnavailable still
-	// matches both.
+	// ErrDocumentNotFound for a 404, and ErrRedirectRefused for a key directory, a
+	// revocation list or a /.well-known/fora.json that answers with a redirect. A
+	// check for ErrDirectoryUnavailable still matches both.
 	ErrDirectoryUnavailable = errors.New("resolvers: document unavailable")
 	// ErrRevocationUnevaluated signals that the key resolved, but its directory
 	// declares a revocation_url whose list has never been read (unreachable,
@@ -138,8 +142,9 @@ type WBAKeyResolverOptions struct {
 	// Signature-Agent. The TTL-cache refresh path is NOT gated by it; only the
 	// self-heal force-fetch on an unknown thumbprint is.
 	SyncDebounce time.Duration
-	// Now overrides the clock for TTL and validity-window comparisons (nil →
-	// time.Now). Tests inject.
+	// Now overrides the clock for TTL, revocation and Resolve's validity-window
+	// comparisons (nil → time.Now); Key returns a key's window for its caller to
+	// judge. Tests inject.
 	Now func() time.Time
 	// After overrides the poll-tick timer source (nil → time.After). Run calls it
 	// once each time it arms the next tick, after the previous refresh completed.
@@ -252,7 +257,7 @@ func newKeyDirectoryResolver(opts WBAKeyResolverOptions, read directoryRead) *WB
 // directory to resolve it against comes from SignatureAgentFromContext. On an
 // unknown thumbprint it performs one bounded directory re-fetch (rotation
 // self-heal) before giving up. A thumbprint merely ABSENT from the directory
-// (e.g. dropped during rotation) yields ErrUnknownKey, never ErrKeyRevoked:
+// (e.g. dropped during rotation) yields ErrUnknownKey, never helpers.ErrKeyRevoked:
 // removal is not revocation — the authoritative revocation channel is the
 // revocation list, so a composite resolver falls through on a removed key.
 func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.PublicKey, error) {
@@ -273,11 +278,17 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 	if err != nil {
 		return nil, err
 	}
+	// An RFC 9421 signature has no verifier clock of its own, so Resolve judges the
+	// key's window here, at the resolver's clock. Key leaves it to the caller.
+	if !wbaKeyActiveAt(key, r.now()) {
+		return nil, fmt.Errorf("%w: keyid=%q", helpers.ErrKeyOutsideWindow, keyID)
+	}
 	return wbaPublicKey(key)
 }
 
 // resolveIn finds keyID in the directory of host, read from base, and refuses it
-// when it is revoked, its revocation is unevaluated, or it is outside its window.
+// when it is revoked or its revocation is unevaluated. Its validity window is the
+// caller's to judge.
 func (r *WBAKeyResolver) resolveIn(ctx context.Context, base, host, keyID string) (*forav1.JsonWebKey, error) {
 	f, err := r.wbaFile(ctx, base, host)
 	if err != nil {
@@ -287,25 +298,19 @@ func (r *WBAKeyResolver) resolveIn(ctx context.Context, base, host, keyID string
 	if err != nil {
 		return nil, err
 	}
-	if err := r.usable(f, key, host, keyID); err != nil {
+	if err := r.usable(f, host, keyID); err != nil {
 		return nil, err
 	}
 	return key, nil
 }
 
-// usable refuses a key found in f that is revoked, whose revocation could not be
-// evaluated, or that is outside its validity window.
-func (r *WBAKeyResolver) usable(f *forav1.WBAFile, key *forav1.JsonWebKey, host, keyID string) error {
+// usable refuses a key found in f that is revoked, or whose revocation could not be
+// evaluated.
+func (r *WBAKeyResolver) usable(f *forav1.WBAFile, host, keyID string) error {
 	if r.book.isRevoked(host, keyID) {
-		return fmt.Errorf("%w: keyid=%q", ErrKeyRevoked, keyID)
+		return fmt.Errorf("%w: keyid=%q", helpers.ErrKeyRevoked, keyID)
 	}
-	if err := r.book.admit(host, f); err != nil {
-		return err
-	}
-	if !wbaKeyActiveAt(key, r.now()) {
-		return fmt.Errorf("%w: keyid=%q", ErrKeyExpired, keyID)
-	}
-	return nil
+	return r.book.admit(host, f)
 }
 
 // keyByThumbprint finds keyID in f, the directory just read. A thumbprint it does not hold

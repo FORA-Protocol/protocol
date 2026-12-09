@@ -11,13 +11,24 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// The key documents an Origin serves beside its manifest: an issuer's entitlement key
-// directory and the key revocation list it names. Profile 1.1 keeps that list on the
+// The key documents an Origin serves beside its manifest: a Web Bot Auth key directory,
+// an issuer's entitlement key directory, and the key revocation list either names. Profile 1.1 keeps that list on the
 // directory's origin, so an Origin that serves a directory with a list is started with
 // harness.OnPort443.
 
 // RevocationPath is the path an Origin serves its key revocation list at.
 const RevocationPath = "/.well-known/fora-key-revocations.json"
+
+// Directory serves doc as the origin's Web Bot Auth key directory, at
+// resolvers.WBADirectoryPath, with no response signature, and counts each fetch
+// (DirectoryHits). doc is what EntitlementKeys takes; a document value is served under
+// the directory's media type, resolvers.WBADirectoryMediaType.
+func (o *Origin) Directory(doc any) {
+	o.serveDocument(resolvers.WBADirectoryPath, doc, resolvers.WBADirectoryMediaType, &o.directoryHits)
+}
+
+// DirectoryHits returns how many times the Web Bot Auth key directory was fetched.
+func (o *Origin) DirectoryHits() int64 { return o.directoryHits.Load() }
 
 // EntitlementKeys serves doc as the origin's entitlement key directory, at
 // resolvers.EntitlementKeyDirectoryPath, and counts each fetch (EntitlementKeyHits). doc

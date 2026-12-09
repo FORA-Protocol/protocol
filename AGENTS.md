@@ -300,7 +300,9 @@ it does to a comment.
   - Every document read requires https on the first URL and on every redirect,
     follows at most five redirects and none that carries credentials, and a
     key-directory, revocation-list or `/.well-known/fora.json` read follows no
-    redirect.
+    redirect. Profile 1.1 added the last two; the Python and TypeScript SDKs
+    still follow redirects there, as their expected failures of the
+    `document-fetch` corpus record.
   - A face that builds a URL from a host builds an https one.
 
   In Go, a transport the SDK builds over a caller's base transport
@@ -524,7 +526,7 @@ languages.
 | Responsibility | Python, under `sdk/python/tests/harness/` | TypeScript, under `sdk/ts/tests/harness/` | Go, under `sdk/go/internal/` unless a path names another package |
 |---|---|---|---|
 | Peers: the TLS peer, its trust, its counted connections, the `blocked` listener | `peers.py`, `blocked.py` (`Blocked`, `blocked_target`), `loopback.py` (`CountingServer`), `quiet_log.py` | `peers.ts` (`Blocked`), `loopback.ts` | `harness/peers.go`, `port443.go` (`OnPort443`), `blocked.go`, `serverlog.go` |
-| The peer network's material, names and proxy contract | `peers.py` (`leaf_names`, `host_name`), `corpus.py` (`peer_network`), `proxy.py` | `peer-material.ts` (`RESERVED_NAMES`, `AGENT_IDENTITY`), `peernet-proxy.ts` | `harness/tls.go`, `network.go`, `proxy.go` |
+| The peer network's material, names and proxy contract | `peers.py` (`leaf_names`, `host_name`), `corpus.py` (`peer_network`), `proxy.py` | `peer-material.ts` (`RESERVED_NAMES`, `AGENT_IDENTITY`), `peernet-proxy.ts` | `harness/tls.go`, `network.go` (`ReservedHost`), `proxy.go` |
 | A host of the peer network or the cast as the SDK's typed host, which fails the test when it does not parse | | | `harness/stack/host.go` (`Host`) |
 | Answers and the requests a peer records, and an answer whose body stalls after its first bytes | `answers.py` (`Answer.stall`) | `answers.ts`, `peers.ts` (`Request`); `origin.ts` (`stalledBody`) | `harness/answers.go` (`Stall`), `requests.go`, `requests_replay.go` |
 | Keys and bytes, and an Ed25519 check of raw bytes | `keys.py`; `origin.py` (`ed25519_verifies`) | `keys.ts` (`ed25519Verifies`, which uses WebCrypto and no SDK verifier) | `harness/keys.go`, `jwk.go` (`JWK`, `Instant`); `harness/stack/signers.go` (`Thumbprint`) |
@@ -533,7 +535,7 @@ languages.
 | The Exchange, signed offers, and the verbs' sample requests and answers | `exchange.py`, `verbs.py` | `exchange.ts` (`verbMembers`, `verbAnswer`), `client.ts` (`samplePush`), `discovery.ts` (`discoveryClient`, `offerDiscovery`) | `harness/stack/origin.go` (`NewExchange`), `queries.go` (`ValidQuery`, `ValidPush`, `Discovery`) |
 | The fixed Exchange host and URL, the RFC 8037 and RFC 9421 seeds, and the documentation's example requests | `exchange.py` (`EXCHANGE_HOST`, `EXCHANGE_URL`) | `client.ts` (`EXCHANGE_HOST`, `EXCHANGE_URL`) | `vectorio/fixtures.go` (`ExchangeHost`, `ExchangeURL`, `RFC8037SeedHex`, `RFC9421SeedHex`) |
 | Served well-known documents and their keys, and a document rendered as the protocol serves it | `origin.py` | `origin.ts` | `harness/stack/origin.go` (`NewOrigin`); `harness/protojson.go` (`ProtoJSON`) |
-| An issuer's entitlement key directory, a key as it lists one (kid is the key's thumbprint), and the key revocation list an origin serves, each with a fetch count | | | `harness/stack/origin_keys.go` (`EntitlementKeys`, `ListEntitlementKeys`, `EntitlementKey`, `Revocations`, `RevocationList`) |
+| A Web Bot Auth key directory with no response signature, an issuer's entitlement key directory, a key as the latter lists one (kid is the key's thumbprint), and the key revocation list an origin serves, each with a fetch count | | | `harness/stack/origin_keys.go` (`Directory`, `EntitlementKeys`, `ListEntitlementKeys`, `EntitlementKey`, `Revocations`, `RevocationList`) |
 | Clients, their roles and configs | `clients.py`, `faces.py` (`Face`; `Face.closing` runs a call and closes the client), `plugin.py` (`client`, `face`) | `clients.ts`, `client.ts` | `harness/stack/clients.go` |
 | A client the user supplies, and the guard's own transport | `plugin.py` (`own_client`, `guard_client`) | `clients.ts` (`ownClientFor`) | `harness/peers.go` (`OwnClient`, `OwnTransport`), `ownoptions.go`, `clientover.go`, `basetransport.go`, `globaltransport.go` |
 | The trust cases, one for each request path that the SDK builds (`trust_legs`, `trust-legs`, and `trustlegs` name this code) | `trust_legs.py` | `trust-legs.ts`, `peernet.ts` | `harness/trustlegs.go`, `roots.go`; `harness/stack/keepguard.go`, `guardrefusal.go` (`RequireGuardRefusal`) |
@@ -551,6 +553,7 @@ languages.
 | Key resolvers, replay store, signed-URL and signature replays, the identity and key directory an accepted verdict names | `replay.py` | `requests.ts` | `harness/replaystore.go` (`ReplayStore`, `NewReplayStore`, `ReplayAll`) |
 | The resolver face a directory-reading corpus row names, the outcome of resolving a listed key through it, and those corpora's emit and replay | `replay.py` (`face_outcome`) | `resolver-faces.ts` (`faceOutcome`) | `sdk/go/resolvers/resolver_face_rows_test.go` (`faceOutcome`, `emitFaceRows`, `replayFaceRows`) |
 | A key source over the keys a test lists, with lookup counts, an unreadable directory and revoked keys, for the entitlement checks, which never dial | | | `harness/stack/keybook.go` (`KeyBook`, `NewKeyBook`) |
+| An entitlement endpoint on its own site's host, for a client of an issuer the test serves | | | `harness/stack/endpoint.go` (`EntitlementEndpoint`) |
 | A peer that verifies each request with the SDK's server-side verifier | `peers.py` (`verify_with`, `server_verdict`) | `peers.ts` (`verifyWith`); `signed-peer.ts` | |
 | The check, in an origin handler served behind the SDK's server face, that the face verified the caller | | | `harness/stack/verifiedcaller.go` (`RequireVerified`) |
 | A signer that names a key id and an algorithm and holds no key, for the algorithm refusals | | | `harness/stack/algorithmsigner.go` (`AlgorithmSigner`) |

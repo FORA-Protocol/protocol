@@ -137,9 +137,7 @@ func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionReque
 // buy sends the TransactionRequest built and signed from p, with the requester the
 // call names (WithCallRequester) in place of the client's.
 func buy[Res any](ctx context.Context, p purchase, send sendFunc[forav1.TransactionRequest, Res]) (*Res, error) {
-	if r := resolveCall(p.opts).requester; r != nil {
-		p.requester = r
-	}
+	p.requester = requesterFor(p.opts, p.requester)
 	req, err := buildTransaction(ctx, p)
 	if err != nil {
 		return nil, err

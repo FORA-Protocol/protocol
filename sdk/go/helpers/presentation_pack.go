@@ -17,12 +17,19 @@ import (
 const defaultMaxPackedEntitlements = 5
 
 // MaxPackedEntitlements returns the presentation cap an Exchange publishes in
-// its fora.json, 5 when it publishes none.
+// its fora.json, 5 when it publishes none or a value below 1.
 func MaxPackedEntitlements(m *forav1.WellKnownManifest) int {
-	if m == nil || m.MaxPackedEntitlements == nil || m.GetMaxPackedEntitlements() < 1 {
+	return packedCap(int(m.GetMaxPackedEntitlements()))
+}
+
+// packedCap is the presentation cap n states: n itself, or 5 when n is 0 or below.
+// It is the one reading of a cap, for the published one, the packer's and the
+// verifier's.
+func packedCap(n int) int {
+	if n < 1 {
 		return defaultMaxPackedEntitlements
 	}
-	return int(m.GetMaxPackedEntitlements())
+	return n
 }
 
 // Presentation is what PackPresentation signs. Key is a key the agent lists in
@@ -31,7 +38,7 @@ func MaxPackedEntitlements(m *forav1.WellKnownManifest) int {
 // Exchange on a direct call, or the Broker's identity host through a Broker.
 // Entitlements are the entitlement JWTs the caller chose, in its order of
 // preference. MaxPacked is the caller's cap, at or below the recipient's
-// (MaxPackedEntitlements); 0 means 5. ID is the jti; an empty ID gets a fresh
+// (MaxPackedEntitlements); 0 or below means 5. ID is the jti; an empty ID gets a fresh
 // random one. A zero Now means the wall clock, and a zero Lifetime 300 seconds,
 // the most allowed.
 type Presentation struct {
@@ -95,11 +102,7 @@ func checkPresentationInput(p Presentation) error {
 			return refuseCheck(ReasonInvalidInput, "an entitlement is empty")
 		}
 	}
-	limit := p.MaxPacked
-	if limit == 0 {
-		limit = defaultMaxPackedEntitlements
-	}
-	return checkPacked(p.Entitlements, limit)
+	return checkPacked(p.Entitlements, packedCap(p.MaxPacked))
 }
 
 // checkDelegationSize refuses a delegation over 32768 bytes serialized, ext

@@ -217,7 +217,8 @@ func interceptorStack(cfg clientConfig) []connectrpc.Interceptor {
 // The query is CLONED before ver and the requester are filled in, so the message
 // the caller built stays untouched — it crossed a package boundary as an
 // argument, not as a buffer. Both fields are filled only when EMPTY: a value the
-// caller set is theirs.
+// caller set is theirs. The requester filled in is the call's (WithCallRequester),
+// else the client's.
 //
 // `exchange` is NOT among them: the caller MUST set it to the bare host of the
 // Exchange being queried, because the contract now requires every addressed
@@ -229,13 +230,13 @@ func interceptorStack(cfg clientConfig) []connectrpc.Interceptor {
 func (c *Client) Discover(
 	ctx context.Context,
 	query *forav1.ResourceQuery,
-	_ ...CallOption,
+	opts ...CallOption,
 ) (core.DiscoveryResult, error) {
 	const op = "discover"
 	sent := &forav1.ResourceQuery{}
 	call := configuredCall[forav1.ResourceQuery, forav1.ResourceResponse]{
 		verb: newVerb(op, func(m *forav1.ResourceQuery) error {
-			stampDiscovery(&m.Ver, &m.Requester, c.cfg.requester)
+			stampDiscovery(&m.Ver, &m.Requester, requesterFor(opts, c.cfg.requester))
 			sent = m
 			return nil
 		}),
@@ -331,14 +332,25 @@ func WithIdempotencyKey(key string) CallOption {
 	return func(e *callConfig) { e.idempotencyKey = key }
 }
 
-// WithCallRequester sets the requester of one purchase, Execute or ExecuteBatch on
-// either client, in place of the one the client was built with (WithRequester). An
-// agent uses it to send each purchase with a fresh Requester.delegation, since a
-// presentation lives at most 300 seconds. The purchase checks it as it checks the
-// client's: its id and domain must be set, and through a Broker its domain must name
-// the directory the client signs as.
+// WithCallRequester sets the requester of one call, in place of the one the client was
+// built with (WithRequester): a purchase, Execute or ExecuteBatch on either client, and
+// a discovery, Client.Discover or BrokerClient.Resolve, whose message names no
+// requester of its own. An agent uses it to send each call with a fresh
+// Requester.delegation, since a presentation lives at most 300 seconds and discovery
+// and execution each carry one. The purchase checks it as it checks the client's: its
+// id and domain must be set, and through a Broker its domain must name the directory
+// the client signs as.
 func WithCallRequester(r *forav1.Requester) CallOption {
 	return func(e *callConfig) { e.requester = r }
+}
+
+// requesterFor is the requester of one call: the one the call names
+// (WithCallRequester), else configured, the client's.
+func requesterFor(opts []CallOption, configured *forav1.Requester) *forav1.Requester {
+	if r := resolveCall(opts).requester; r != nil {
+		return r
+	}
+	return configured
 }
 
 // idempotencyKeyFor resolves the key for one call, in precedence order: the key

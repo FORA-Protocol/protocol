@@ -18,6 +18,7 @@ type Origin struct {
 	manifestHits       atomic.Int64
 	entitlementKeyHits atomic.Int64
 	revocationHits     atomic.Int64
+	directoryHits      atomic.Int64
 }
 
 // NewOrigin starts an Origin. Its document routes answer 404 until a test serves one.

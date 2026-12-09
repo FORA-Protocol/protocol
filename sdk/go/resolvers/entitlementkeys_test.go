@@ -35,6 +35,21 @@ func TestEntitlementKeyResolver_resolves(t *testing.T) {
 	if o.RevocationHits() == 0 {
 		t.Fatal("the revocation list was never read")
 	}
+	// The directory decodes as the generated message, so revocation_url may also be
+	// spelled with its JSON name.
+	doc := harness.ProtoJSON(stack.EntitlementKeyDirectory(o.RevocationURL(), jwk))
+	o.EntitlementKeys(bytes.Replace(doc, []byte(`"revocation_url"`), []byte(`"revocationUrl"`), 1))
+	if _, err := entitlementResolver(o, func() time.Time { return wbaAnchor }, nil).
+		Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid()); err != nil {
+		t.Fatalf("a revocationUrl member: %v", err)
+	}
+	// The window is the caller's to judge, at its own clock: a resolver whose clock is
+	// past the key's not_after still returns the key with its window.
+	late := entitlementResolver(o, func() time.Time { return wbaAnchor.Add(2 * time.Hour) }, nil)
+	if k, err := late.Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid()); err != nil ||
+		!k.NotAfter.Equal(wbaAnchor.Add(time.Hour)) {
+		t.Fatalf("Key at a clock past not_after = %+v, %v; want the key with its window", k, err)
+	}
 	_, err = r.Key(t.Context(), stack.Host(t, o.Host), stack.Thumbprint(t, harness.Key(t, "issuer-unlisted")))
 	if !errors.Is(err, helpers.ErrUnknownKey) {
 		t.Fatalf("an unlisted kid: err = %v, want ErrUnknownKey", err)
@@ -42,9 +57,9 @@ func TestEntitlementKeyResolver_resolves(t *testing.T) {
 }
 
 // TestEntitlementKeyResolver_discoveryFailures: each failure is a discovery failure for
-// that issuer only, never an unknown key: another media type, no revocation_url, a
-// revocation_url off the origin, a list that cannot be read, a status other than 200,
-// and a redirect.
+// that issuer only, never an unknown key: another media type, no revocation_url (or
+// one under a name the generated message does not have), a revocation_url off the
+// origin, a list that cannot be read, a status other than 200, and a redirect.
 func TestEntitlementKeyResolver_discoveryFailures(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -57,6 +72,10 @@ func TestEntitlementKeyResolver_discoveryFailures(t *testing.T) {
 		}, resolvers.ErrMediaTypeRefused},
 		{"no revocation_url", func(o *stack.Origin, jwk *forav1.JsonWebKey) {
 			o.EntitlementKeys(stack.EntitlementKeyDirectory("", jwk))
+		}, resolvers.ErrDirectoryUnavailable},
+		{"a revocation_url under a name protojson does not read", func(o *stack.Origin, jwk *forav1.JsonWebKey) {
+			doc := harness.ProtoJSON(stack.EntitlementKeyDirectory(o.RevocationURL(), jwk))
+			o.EntitlementKeys(bytes.Replace(doc, []byte(`"revocation_url"`), []byte(`"Revocation_URL"`), 1))
 		}, resolvers.ErrDirectoryUnavailable},
 		{"a revocation_url on another host", func(o *stack.Origin, jwk *forav1.JsonWebKey) {
 			o.EntitlementKeys(stack.EntitlementKeyDirectory("https://exchange.fora.test"+stack.RevocationPath, jwk))
@@ -197,7 +216,8 @@ func TestEntitlementKeyResolver_cache(t *testing.T) {
 func TestEntitlementKeyResolver_bodyLimit(t *testing.T) {
 	o, _, jwk := servedIssuer(t, "issuer-k1")
 	small := resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{
-		RootCAs: o.Trust, Now: func() time.Time { return wbaAnchor }, MaxDirectoryBytes: 64,
+		WBAKeyResolverOptions: resolvers.WBAKeyResolverOptions{RootCAs: o.Trust, Now: func() time.Time { return wbaAnchor }},
+		MaxDirectoryBytes:     64,
 	})
 	_, err := small.Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid())
 	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, helpers.ErrUnknownKey) {
@@ -241,5 +261,12 @@ func TestWBAKeyResolverKey(t *testing.T) {
 	_, err = r.Key(t.Context(), helpers.Host{}, fx.tp)
 	if !errors.Is(err, helpers.ErrUnknownKey) {
 		t.Fatalf("the zero host: err = %v, want ErrUnknownKey", err)
+	}
+	// A key whose directory states no window has none for the caller to judge.
+	fx.jwk.NotAfter = ""
+	fx.origin.setWBA(marshalWBA(fx.jwk))
+	_, err = wbaResolver(fx.origin.Trust).Key(t.Context(), host, fx.tp)
+	if !errors.Is(err, helpers.ErrKeyOutsideWindow) {
+		t.Fatalf("a key with no not_after: err = %v, want ErrKeyOutsideWindow", err)
 	}
 }
