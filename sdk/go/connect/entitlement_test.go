@@ -132,8 +132,9 @@ func TestEntitlementServiceStatus(t *testing.T) {
 }
 
 // TestEntitlementServiceRefusals: the face refuses a request whose issuer field names
-// another issuer as invalid_argument, and an unsigned one as unauthenticated, without
-// asking the issuer; a refusal the issuer returns reaches the agent with its code.
+// another issuer as invalid_argument, and one signed by a key other than the agent's
+// as unauthenticated, without asking the issuer; a refusal the issuer returns reaches the agent with its code. The
+// client refuses an endpoint that names no host before it sends anything.
 func TestEntitlementServiceRefusals(t *testing.T) {
 	other := newEntitlementIssuer(t, issuerNow, "exchange.fora.test")
 	_, err := other.entitlementClient(t, other.URL+"/").IssueEntitlements(t.Context())
@@ -156,4 +157,8 @@ func TestEntitlementServiceRefusals(t *testing.T) {
 	}
 	_, err = issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
 	requireCode(t, err, connectrpc.CodePermissionDenied)
+	_, err = issuer.entitlementClient(t, "https:///").IssueEntitlements(t.Context())
+	if call := callErrorFrom(t, err); call.Kind != foraconnect.CallNotSent {
+		t.Fatalf("an endpoint that names no host: %v, want a call refused before it is sent", err)
+	}
 }

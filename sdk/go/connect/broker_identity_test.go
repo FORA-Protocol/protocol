@@ -15,7 +15,8 @@ import (
 
 // TestNewIdentifiedBrokerClient: the Broker's identity host is checked before the
 // client exists: a WBA directory that answers 200 with a well-formed body gives a
-// client that reports the identity, and one that cannot be read gives no client.
+// client that reports the identity; no identity host, a directory that cannot be read,
+// and one that answers 200 with a body that is not a directory each give no client.
 func TestNewIdentifiedBrokerClient(t *testing.T) {
 	t.Parallel()
 	now := harness.Wall()
@@ -37,6 +38,20 @@ func TestNewIdentifiedBrokerClient(t *testing.T) {
 		foraconnect.WithRootCAs(missing.Trust))
 	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
 		t.Fatalf("an identity with no directory: %v, want ErrDirectoryUnavailable", err)
+	}
+	_, err = foraconnect.NewIdentifiedBrokerClient(t.Context(), helpers.Host{}, "https://broker.fora.test/",
+		foraconnect.WithRootCAs(directory.Trust))
+	if call := callErrorFrom(t, err); call.Kind != foraconnect.CallMalformed {
+		t.Fatalf("no identity host: %v, want a malformed call", err)
+	}
+	garbled := harness.NewPeer(t, harness.Named("exchange-a"))
+	garbled.Route(resolvers.WBADirectoryPath, harness.Bytes([]byte(`{"keys":"x"}`)).
+		WithHeader("Content-Type", resolvers.WBADirectoryMediaType))
+	_, err = foraconnect.NewIdentifiedBrokerClient(t.Context(), stack.Host(t, garbled.Host),
+		"https://broker.fora.test/", foraconnect.WithRootCAs(garbled.Trust))
+	if !errors.Is(err, helpers.ErrStrictViolation) || len(garbled.Paths()) != 1 {
+		t.Fatalf("a directory that is not well-formed: %v after %d reads, want ErrStrictViolation after one",
+			err, len(garbled.Paths()))
 	}
 	if foraconnect.NewBrokerClient("https://broker.fora.test/").Identity() != (helpers.Host{}) {
 		t.Fatal("a client built without an identity reports one")
