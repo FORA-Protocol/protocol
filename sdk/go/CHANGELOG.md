@@ -19,8 +19,8 @@ path ends with its major (`/v2`), is not compared; list what it breaks the same 
 
 ### Breaking
 
-- `sdk/go/helpers.AcceptSignature` takes no argument. The `X-Entitlement-Token` header is no
-  longer part of the protocol, so the value never asks for it: call `AcceptSignature()`.
+- `sdk/go/helpers.AcceptSignature` takes no argument. The `X-Entitlement-Token` header is not
+  part of the protocol, so the value never asks for it: call `AcceptSignature()`.
 
 A check that a caller could turn off, or a symbol that existed only so a test could, is
 removed. Each bullet says what to do instead. "See" lines name the design:

@@ -113,19 +113,12 @@ re-export them, are `"1.1"`. Both numbers move because profile 1.1 adds manifest
 receiver still accepts a `"1.0"` message: `ver` is advisory, and a minor revision is never
 rejected. The committed corpora that stamp `ver` are regenerated.
 
-**Profile 1.1: the `X-Entitlement-Token` header is no longer part of the protocol, and the SDKs
-no longer treat it specially (rule removed; SDK API change).** The authentication page said that
-a request carrying an `X-Entitlement-Token` header must have its signature cover that header.
-The header was never in `fora.proto`, and profile 1.1 carries entitlements only in
-`Delegation.presentation`, so the rule is removed. A verifier treats the header like any other
-header it does not require: it checks the header only when a signature covers it, and every
-required component is checked as before. The SDKs no longer add the header to the covered set
-when they sign, and no longer refuse a request that carries it uncovered. Go
-`helpers.AcceptSignature`, Python `accept_signature` and TypeScript `acceptSignature` take no
-argument, and TypeScript drops `ENTITLEMENT_COVERED` and the `x-entitlement-token` member of
-`VerifyRequestHeaders`. The wire-constants corpus drops its `AcceptSignatureWithEntitlement`
-row, and the verify-request negative corpus drops `neg_entitlement_uncovered` and
-`neg_shadowed_entitlement`.
+**Fixed: the SDKs refused requests over a header the protocol never defined.** The Go, Python
+and TypeScript verifiers refused a request carrying an `X-Entitlement-Token` header that its
+signature did not cover, and the signers added that header to the covered set. No such header
+exists in the protocol; the SDKs no longer treat it specially. Go `helpers.AcceptSignature`,
+Python `accept_signature` and TypeScript `acceptSignature` take no argument, and TypeScript drops
+`ENTITLEMENT_COVERED` and the `x-entitlement-token` member of `VerifyRequestHeaders`.
 
 **Checks have no pinned order (comments, corpora and tests, and an internal Go SDK refactor; no wire
 change).** The

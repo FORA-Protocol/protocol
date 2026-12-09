@@ -22,7 +22,7 @@ compared; list what it breaks the same way.
 ### Breaking
 
 - `fora_sdk.wba.accept_signature` and `fora_sdk.accept_signature` take no `entitlement`
-  argument. The `X-Entitlement-Token` header is no longer part of the protocol, so the value
+  argument. The `X-Entitlement-Token` header is not part of the protocol, so the value
   never asks for it: call `accept_signature()`.
 - `fora_sdk.client.content.too_large` is removed. Nothing called it: the delivery fetch builds its
   size refusal through the same function the RPC reads use, so no caller loses a behavior.
