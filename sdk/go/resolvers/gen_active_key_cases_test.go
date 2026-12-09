@@ -1,9 +1,9 @@
 package resolvers_test
 
 // The cases of the active-Ed25519-key corpus, by edge: document order, the base64
-// forms of x, the JWK alg the selector does not read, the timestamp forms of the
-// bounds, the scan bound, and revocation. Each case names the index the oracle
-// must select; buildVector refuses a case where the oracle disagrees.
+// forms of x, the key's type and point, the JWK alg the selector does not read, the
+// timestamp forms of the bounds, the scan bound, and revocation. Each case names the
+// index the oracle must select; buildVector refuses a case where the oracle disagrees.
 
 import (
 	"encoding/base64"
@@ -83,6 +83,15 @@ func buildBase64Vectors(t *testing.T) []activeKeyVector {
 			keys:  []kb{paddedKB()},
 			want:  -1,
 		}),
+	}
+}
+
+// buildKeyTypeVectors pins which keys are Ed25519 keys at all: another kty or crv, an x
+// of the wrong length or that does not decode, and an x that encodes a point of low
+// order are skipped, and kty and crv are read in any letter case.
+func buildKeyTypeVectors(t *testing.T) []activeKeyVector {
+	t.Helper()
+	return []activeKeyVector{
 		buildVector(t, activeKeyCase{
 			label: "non-okp-then-valid",
 			note:  "a window-active non-OKP key is skipped; the next valid key wins",
@@ -102,6 +111,19 @@ func buildBase64Vectors(t *testing.T) []activeKeyVector {
 				mutateActive(
 					"short",
 					func(j *activeKeyJWK) { j.X = base64.RawURLEncoding.EncodeToString(make([]byte, 31)) },
+				),
+				activeKB("valid"),
+			},
+			want: 1,
+		}),
+		buildVector(t, activeKeyCase{
+			label: "low-order-x-then-valid",
+			note: "a window-active key whose x encodes a point of low order (the identity point) is " +
+				"skipped, as the authentication page's Key Directory section requires; the next valid key wins",
+			keys: []kb{
+				mutateActive(
+					"low-order",
+					func(j *activeKeyJWK) { j.X = base64.RawURLEncoding.EncodeToString(harness.LowOrderKey()) },
 				),
 				activeKB("valid"),
 			},

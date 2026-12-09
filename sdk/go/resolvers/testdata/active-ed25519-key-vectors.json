@@ -305,6 +305,32 @@
       "outcome": "accepted"
     },
     {
+      "label": "low-order-x-then-valid",
+      "note": "a window-active key whose x encodes a point of low order (the identity point) is skipped, as the authentication page's Key Directory section requires; the next valid key wins",
+      "max_scan": null,
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "not_before": "2026-05-01T11:00:00Z",
+          "not_after": "2026-05-01T13:00:00Z"
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
+          "not_before": "2026-05-01T11:00:00Z",
+          "not_after": "2026-05-01T13:00:00Z"
+        }
+      ],
+      "revoked": [],
+      "expected_index": 1,
+      "expected_pub": "GsUyO8BtnHtofO-Vb12WgVcBYfnFvKptDYNedDZ2TWA",
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
+    },
+    {
       "label": "undecodable-x-then-valid",
       "note": "a window-active key whose x is not base64url is skipped",
       "max_scan": null,
