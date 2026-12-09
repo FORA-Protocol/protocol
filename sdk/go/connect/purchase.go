@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
@@ -259,16 +258,36 @@ func requireRoutable(op string, offers []*forav1.Offer) error {
 // SIGNATURE_INVALID, and so does this client, before anything is sent.
 //
 // The comparison is the recipient-identity rule: exact, case-folded, with an
-// explicit :443 the same as no port. An unset Signature-Agent names no directory
-// at all (signature_agent_required). The value is read by wbadir.ReadKeyDirectory,
-// the reader the signer uses, so a value the signer would refuse is refused here
-// with its token (signature_agent_not_origin or signature_agent_not_key_directory),
-// as is one whose host is not a bare domain (signature_agent_not_origin).
+// explicit :443 the same as no port. The directory's host is signerHost's, and a
+// Signature-Agent it refuses is refused here with its token.
 func requireRequesterIsSigner(op string, requester *forav1.Requester, signatureAgent string) error {
+	host, err := signerHost(op, signatureAgent)
+	if err != nil {
+		return err
+	}
+	if verdict, _ := helpers.CheckAudience(host.String(), requester.GetDomain()); verdict != helpers.AudienceAccepted {
+		return refused(op, reasonRequesterNotSigner, fmt.Errorf(
+			"requester.domain %q is not %q, the host of the directory this client signs as; "+
+				"a Broker refuses the request (request_auth_failure SIGNATURE_INVALID)",
+			requester.GetDomain(), host))
+	}
+	return nil
+}
+
+// signerHost is the identity host of a client whose Signature-Agent is signatureAgent
+// (WithSignatureAgent): the host of the directory's origin, read by
+// wbadir.ReadKeyDirectory, the reader the signer uses, and parsed by
+// helpers.HostFromOrigin, as a verifier's VerifiedRequest.SignerHost parses it, so it
+// is the host an issuer or a Broker identifies the client by. An unset value names no
+// directory (signature_agent_required); a value the signer would refuse is refused with
+// its token (signature_agent_not_origin or signature_agent_not_key_directory), as is
+// one whose host is not a bare domain (signature_agent_not_origin). Each refusal is
+// local, of kind CallMalformed.
+func signerHost(op, signatureAgent string) (helpers.Host, error) {
 	if signatureAgent == "" {
-		return refused(op, reasonSignatureAgentRequired, fmt.Errorf(
-			"%w: a Broker checks that requester.domain names the directory the request is signed from "+
-				"(see WithSignatureAgent)", helpers.ErrSignatureAgentRequired))
+		return helpers.Host{}, refused(op, reasonSignatureAgentRequired, fmt.Errorf(
+			"%w: this client's own host is the host of the directory it signs from (see WithSignatureAgent)",
+			helpers.ErrSignatureAgentRequired))
 	}
 	origin, err := wbadir.ReadKeyDirectory(signatureAgent)
 	if err != nil {
@@ -276,19 +295,13 @@ func requireRequesterIsSigner(op string, requester *forav1.Requester, signatureA
 		if errors.Is(err, helpers.ErrSignatureAgentNotKeyDirectory) {
 			reason = reasonSignatureAgentNotKeyDirectory
 		}
-		return refused(op, reason, err)
+		return helpers.Host{}, refused(op, reason, err)
 	}
-	host := strings.TrimPrefix(origin, "https://")
-	verdict, err := helpers.CheckAudience(host, requester.GetDomain())
+	host, err := helpers.HostFromOrigin(origin)
 	if err != nil {
-		return refused(op, reasonSignatureAgentNotOrigin, fmt.Errorf(
-			"%w: signature agent host %q is not a bare domain: %w", helpers.ErrSignatureAgentNotOrigin, host, err))
+		return helpers.Host{}, refused(op, reasonSignatureAgentNotOrigin, fmt.Errorf(
+			"%w: signature agent origin %q does not name a bare domain: %w",
+			helpers.ErrSignatureAgentNotOrigin, origin, err))
 	}
-	if verdict != helpers.AudienceAccepted {
-		return refused(op, reasonRequesterNotSigner, fmt.Errorf(
-			"requester.domain %q is not %q, the host of the directory this client signs as; "+
-				"a Broker refuses the request (request_auth_failure SIGNATURE_INVALID)",
-			requester.GetDomain(), host))
-	}
-	return nil
+	return host, nil
 }

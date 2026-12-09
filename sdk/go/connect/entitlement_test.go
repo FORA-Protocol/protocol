@@ -27,7 +27,7 @@ import (
 // left as it was.
 func TestEntitlementServiceIssues(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
-	jwt := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
+	jwt := issuer.Mint(t, issuer.Grant(issuer.agentHost(t), "news:premium"))
 	shared := &forav1.IssueEntitlementsResponse{
 		Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: []string{jwt},
 	}

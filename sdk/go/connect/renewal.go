@@ -102,17 +102,17 @@ func (s *memoryStore) Delete(_ context.Context, key SiteIssuer) error {
 	return nil
 }
 
-// RenewerConfig is what a Renewer reads. Self is the agent's own host, the sub every
-// entitlement it keeps must name. EntitlementKeys resolves the issuers' entitlement
-// keys (resolvers.EntitlementKeyResolver). ClientOptions configure the signed
-// EntitlementService calls (the agent's signer and signature agent) and the network
-// both they and the fora.json read (resolvers.DiscoverIssuer) go over: each is a host a
-// publisher named, so both take the leg an offer-derived call takes, with
-// WithPeerTransport, WithGuardedBaseTransport and WithRootCAs as for that leg. A nil
-// Now means the wall clock.
+// RenewerConfig is what a Renewer reads. EntitlementKeys resolves the issuers'
+// entitlement keys (resolvers.EntitlementKeyResolver). ClientOptions configure the
+// signed EntitlementService calls (the agent's signer and signature agent) and the
+// network both they and the fora.json read (resolvers.DiscoverIssuer) go over: each is
+// a host a publisher named, so both take the leg an offer-derived call takes, with
+// WithPeerTransport, WithGuardedBaseTransport and WithRootCAs as for that leg. The
+// agent's own host, the sub every entitlement it keeps must name, is the host of the
+// directory its signature agent names (WithSignatureAgent), the host an issuer
+// identifies it by. A nil Now means the wall clock.
 type RenewerConfig struct {
 	Store           EntitlementStore
-	Self            helpers.Host
 	EntitlementKeys helpers.KeySource
 	ClientOptions   []ClientOption
 	Now             func() time.Time
@@ -124,6 +124,10 @@ type RenewerConfig struct {
 // never polls a key directory: it reads one only to check an entitlement it received.
 type Renewer struct {
 	cfg RenewerConfig
+	// self is the agent's own host (signerHost), and limit the bound of one shared
+	// renewal.
+	self  helpers.Host
+	limit time.Duration
 	// read is the fora.json read, and rpc and rpcOptions the signed client and the
 	// Connect options of every EntitlementClient a renewal makes: all on the
 	// offer-derived leg, built once, so renewals reuse its connections.
@@ -138,17 +142,27 @@ type Renewer struct {
 }
 
 // NewRenewer returns a Renewer. It builds the network leg of cfg.ClientOptions once,
-// and every renewal goes over it.
-func NewRenewer(cfg RenewerConfig) *Renewer {
+// and every renewal goes over it. It takes the agent's own host from the signature
+// agent of cfg.ClientOptions, and refuses to build a Renewer when that names no
+// directory it can read, with a CallError of kind CallMalformed whose reason is
+// signature_agent_required, signature_agent_not_origin or
+// signature_agent_not_key_directory.
+func NewRenewer(cfg RenewerConfig) (*Renewer, error) {
 	cfg.Now = clock.Or(cfg.Now)
 	client := resolvedConfig(cfg.ClientOptions...)
+	self, err := signerHost("new renewer", client.signatureAgent)
+	if err != nil {
+		return nil, err
+	}
 	peer := client.peerRoundTripper()
 	return &Renewer{
 		cfg:        cfg,
+		self:       self,
+		limit:      renewalSteps * client.peerTimeout(),
 		read:       client.peerReadOptions(peer),
 		rpc:        offerDerivedClient(client, peer),
 		rpcOptions: rpcOptions(client),
-	}
+	}, nil
 }
 
 // RenewResult is the outcome of one renewal: the issuance status the issuer answered,
@@ -164,9 +178,11 @@ const defaultBackoff = time.Minute
 // maxRetryAfter bounds the delay a Retry-After header sets: a day.
 const maxRetryAfter = 24 * time.Hour
 
-// maxRenewal bounds one shared renewal, which no single caller's deadline can bound:
-// the issuer call and the key directory reads that check what it answered.
-const maxRenewal = 2 * DefaultCallTimeout
+// renewalSteps is how many calls one shared renewal, which no single caller's deadline
+// can bound, is allowed the time of, each what one call on the leg is allowed
+// (peerTimeout): the issuer call, then the entitlement key directory read and its
+// revocation list read that check what it answered.
+const renewalSteps = 3
 
 // reasonSigningFault is the refusal of a renewal the issuer answered unauthenticated:
 // the agent's own signature, or its directory, is at fault.
@@ -205,8 +221,11 @@ const reasonSigningFault = "signing_fault"
 //
 // The renewals of one record run one at a time: a call that asks while one is running
 // shares its answer, and the record is read after the issuer answers. The shared
-// renewal does not end with the first caller's context, and is bounded by
-// maxRenewal; each caller stops waiting when its own context ends.
+// renewal does not end with the first caller's context; each caller stops waiting when
+// its own context ends. It is bounded by three times what one call on the leg is
+// allowed, WithHTTPClient's Timeout or else DefaultCallTimeout: one for the issuer
+// call, and one each for the entitlement key directory read and its revocation list
+// read.
 func (r *Renewer) Renew(ctx context.Context, contentURL string) (*RenewResult, error) {
 	found, err := resolvers.DiscoverIssuer(ctx, contentURL, r.read)
 	if err != nil {
@@ -215,7 +234,7 @@ func (r *Renewer) Renew(ctx context.Context, contentURL string) (*RenewResult, e
 	}
 	// The renewals are coalesced by the key the store keeps the record under.
 	key := SiteIssuer{Issuer: found.Endpoint.Host(), Publisher: found.Publisher}
-	res, err := r.inFlight.Do(ctx, key.String(), maxRenewal, func(ctx context.Context) (*RenewResult, error) {
+	res, err := r.inFlight.Do(ctx, key.String(), r.limit, func(ctx context.Context) (*RenewResult, error) {
 		return r.renew(ctx, key, newEntitlementClient(found.Endpoint, r.rpc, r.rpcOptions), found)
 	})
 	if err != nil {
@@ -296,7 +315,7 @@ func (r *Renewer) check(ctx context.Context, found *resolvers.IssuerDiscovery, j
 ) {
 	for _, jwt := range jwts {
 		v, cerr := helpers.CheckReceivedEntitlement(ctx, jwt, helpers.ReceiptCheck{
-			Self: r.cfg.Self, Publisher: found.Publisher, Manifest: found.Manifest,
+			Self: r.self, Publisher: found.Publisher, Manifest: found.Manifest,
 			Keys: r.cfg.EntitlementKeys, Now: r.cfg.Now(),
 		})
 		switch {

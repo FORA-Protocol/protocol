@@ -28,8 +28,8 @@ import (
 // of the shortest lifetime kept, drawn afresh at each renewal.
 func TestRenewerKeepsWhatPassesItsChecks(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
-	mine := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
-	daily := issuer.Grant(agentHost(t), "news:daily")
+	mine := issuer.Mint(t, issuer.Grant(issuer.agentHost(t), "news:premium"))
+	daily := issuer.Grant(issuer.agentHost(t), "news:daily")
 	daily.ExpiresAt = daily.IssuedAt.Add(4 * time.Hour)
 	short := issuer.Mint(t, daily)
 	theirs := issuer.Mint(t, issuer.Grant(stack.Host(t, "other-agent.example"), "news:premium"))
@@ -61,7 +61,7 @@ func TestRenewerKeepsWhatPassesItsChecks(t *testing.T) {
 // record and sets RenewAt to renew_after.
 func TestRenewerRenewsAtRenewAfter(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
-	mine := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
+	mine := issuer.Mint(t, issuer.Grant(issuer.agentHost(t), "news:premium"))
 	renewAfter := issuerNow.Add(10 * time.Minute)
 	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
 		return &forav1.IssueEntitlementsResponse{
@@ -203,7 +203,7 @@ func TestRenewerReadsTheSiteAgain(t *testing.T) {
 // and the record held is kept as it was.
 func TestRenewerKeepsTheRecordWhenItCannotCheck(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
-	jwt := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
+	jwt := issuer.Mint(t, issuer.Grant(issuer.agentHost(t), "news:premium"))
 	issuer.issues(jwt)
 	store := storeHolding(t, issuer, &helpers.VerifiedEntitlement{JWT: "held"})
 	issuer.EntitlementKeys(harness.Bytes(nil).WithStatus(http.StatusServiceUnavailable))
@@ -223,7 +223,7 @@ func TestRenewerKeepsTheRecordWhenItCannotCheck(t *testing.T) {
 // source's cause, so errors.Is finds it.
 func TestRenewerSaysWhyItCouldNotCheck(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
-	issuer.issues(issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium")))
+	issuer.issues(issuer.Mint(t, issuer.Grant(issuer.agentHost(t), "news:premium")))
 	issuer.EntitlementKeys(harness.Bytes(nil).WithStatus(http.StatusServiceUnavailable))
 	_, err := renewerFor(t, issuer, foraconnect.NewMemoryEntitlementStore()).Renew(t.Context(), issuer.URL+"/a")
 	_ = stack.Refused(t, err, "directory_unavailable")
@@ -266,6 +266,52 @@ func TestRenewerBoundsTheSiteRead(t *testing.T) {
 		t.Fatalf("Renew against a stalled site: %v after %v, want a failure at the leg's bound", err, elapsed)
 	}
 	wantCallError(t, err, foraconnect.CallUnreachable)
+}
+
+// TestRenewerBoundsTheRenewalByTheLeg: one shared renewal is allowed three times what
+// one call on the offer-derived leg is allowed, WithHTTPClient's Timeout here, so an
+// entitlement key directory that answers and then stalls fails the renewal at that
+// bound, as unreachable, with the renewal's deadline in its chain.
+func TestRenewerBoundsTheRenewalByTheLeg(t *testing.T) {
+	issuer := newEntitlementIssuer(t, issuerNow)
+	issuer.issues(issuer.Mint(t, issuer.Grant(issuer.agentHost(t), "news:premium")))
+	issuer.EntitlementKeys(harness.Stall(nil))
+	own := harness.OwnClient(t, issuer.Target)
+	own.Timeout = 500 * time.Millisecond
+	start := harness.Wall()
+	_, err := renewerFor(t, issuer, foraconnect.NewMemoryEntitlementStore(), foraconnect.WithHTTPClient(own)).
+		Renew(t.Context(), issuer.URL+"/a")
+	if elapsed := time.Since(start); err == nil || elapsed > 5*time.Second {
+		t.Fatalf("Renew against a stalled key directory: %v after %v, want a failure at the renewal's bound",
+			err, elapsed)
+	}
+	wantCallError(t, err, foraconnect.CallUnreachable)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want the renewal's deadline in its chain", err)
+	}
+}
+
+// TestNewRenewerNeedsASignatureAgent: the agent's own host, the sub of every
+// entitlement it keeps, is the host of the directory its signature agent names, so no
+// Renewer is built without a signature agent, or with one that names no key directory.
+func TestNewRenewerNeedsASignatureAgent(t *testing.T) {
+	for reason, opts := range map[string][]foraconnect.ClientOption{
+		"signature_agent_required": nil,
+		"signature_agent_not_key_directory": {
+			foraconnect.WithSignatureAgent(harness.AgentDirectory + "/elsewhere"),
+		},
+	} {
+		t.Run(reason, func(t *testing.T) {
+			r, err := foraconnect.NewRenewer(foraconnect.RenewerConfig{
+				Store: foraconnect.NewMemoryEntitlementStore(), ClientOptions: opts,
+			})
+			_ = stack.Refused(t, err, reason)
+			wantCallError(t, err, foraconnect.CallMalformed)
+			if r != nil {
+				t.Fatal("NewRenewer built a Renewer whose own host it could not read")
+			}
+		})
+	}
 }
 
 // TestRenewerReadsTheRecordOnceTheIssuerAnswers: a record another renewal stored while
@@ -401,7 +447,7 @@ func TestRenewerSharesOneRenewalPerSite(t *testing.T) {
 func heldIssuer(t *testing.T) (*entitlementIssuer, string, *harness.Gate) {
 	t.Helper()
 	issuer := newEntitlementIssuer(t, issuerNow)
-	jwt := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
+	jwt := issuer.Mint(t, issuer.Grant(issuer.agentHost(t), "news:premium"))
 	issuer.issues(jwt)
 	held := harness.NewGate(t)
 	issuer.Hold(forav1connect.EntitlementServiceIssueEntitlementsProcedure, held)

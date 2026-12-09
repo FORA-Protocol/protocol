@@ -22,8 +22,8 @@ import (
 func TestRenewerKeepsARecordPerSite(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	site, shared := issuer.sharedSite(t)
-	first := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
-	second := issuer.Mint(t, issuer.Grant(agentHost(t), "music:premium"))
+	first := issuer.Mint(t, issuer.Grant(issuer.agentHost(t), "news:premium"))
+	second := issuer.Mint(t, issuer.Grant(issuer.agentHost(t), "music:premium"))
 	store := foraconnect.NewMemoryEntitlementStore()
 	r := renewerFor(t, issuer, store)
 	issuer.issues(first)
@@ -53,7 +53,7 @@ func TestRenewerKeepsARecordPerSite(t *testing.T) {
 func TestRenewerDeletesOnlyTheRefusedSitesRecord(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	site, shared := issuer.sharedSite(t)
-	jwt := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
+	jwt := issuer.Mint(t, issuer.Grant(issuer.agentHost(t), "news:premium"))
 	issuer.issues(jwt)
 	store := foraconnect.NewMemoryEntitlementStore()
 	r := renewerFor(t, issuer, store)
@@ -82,7 +82,7 @@ func TestRenewerDeletesOnlyTheRefusedSitesRecord(t *testing.T) {
 func TestRenewerSharesNoRenewalAcrossSites(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	site, shared := issuer.sharedSite(t)
-	jwt := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
+	jwt := issuer.Mint(t, issuer.Grant(issuer.agentHost(t), "news:premium"))
 	issuer.issuesInPairs(jwt)
 	store := foraconnect.NewMemoryEntitlementStore()
 	r := renewerFor(t, issuer, store)

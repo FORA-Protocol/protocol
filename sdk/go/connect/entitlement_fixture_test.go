@@ -72,7 +72,7 @@ func (p *entitlementIssuer) agentOptions(t *testing.T) []foraconnect.ClientOptio
 }
 
 // agentHost is the host the issuer's EntitlementService identifies the fixture agent
-// by: its directory's host.
+// by, and the host the fixture agent's Renewer takes as its own: its directory's host.
 func (p *entitlementIssuer) agentHost(t *testing.T) helpers.Host {
 	t.Helper()
 	return stack.Host(t, p.agent.Host)
@@ -217,13 +217,14 @@ func (p *entitlementIssuer) entitlementClient(
 }
 
 // renewerFor is the fixture agent's Renewer, trusting the issuer's peers and at the
-// issuer's clock, with its store.
+// issuer's clock, with its store. It signs as the fixture agent, so its own host is
+// the agent's directory's host (entitlementIssuer.agentHost).
 func renewerFor(t *testing.T, issuer *entitlementIssuer, store foraconnect.EntitlementStore,
 	extra ...foraconnect.ClientOption,
 ) *foraconnect.Renewer {
 	t.Helper()
-	return foraconnect.NewRenewer(foraconnect.RenewerConfig{
-		Store: store, Self: agentHost(t),
+	r, err := foraconnect.NewRenewer(foraconnect.RenewerConfig{
+		Store: store,
 		EntitlementKeys: resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{
 			WBAKeyResolverOptions: resolvers.WBAKeyResolverOptions{
 				RootCAs: issuer.Trust, Now: func() time.Time { return issuerNow },
@@ -232,6 +233,10 @@ func renewerFor(t *testing.T, issuer *entitlementIssuer, store foraconnect.Entit
 		ClientOptions: append(issuer.agentOptions(t), extra...),
 		Now:           func() time.Time { return issuerNow },
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
 
 // jwtsOf returns the entitlements rec holds, in order.
@@ -242,9 +247,6 @@ func jwtsOf(rec foraconnect.IssuerRecord) []string {
 	}
 	return out
 }
-
-// agentHost is the fixture agent's host, the sub of the entitlements it keeps.
-func agentHost(t *testing.T) helpers.Host { return stack.Host(t, harness.AgentHost) }
 
 // issuerNow is the clock of the EntitlementService tests.
 var issuerNow = time.Date(2026, time.May, 1, 12, 0, 0, 0, time.UTC)

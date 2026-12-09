@@ -209,7 +209,12 @@ record, `unavailable` and `resource_exhausted` keep its entitlements and back of
 check, because
 its key directory cannot be read, fails the renewal and leaves the record held as it was. A failed
 renewal is a `connect.CallError`, as the package's other calls report one. The renewals of one
-record run one at a time, and each reads the record once the issuer has answered.
+record run one at a time, and each reads the record once the issuer has answered; one renewal is
+allowed three times what one call on that leg is allowed (`WithHTTPClient`'s `Timeout`, else
+`DefaultCallTimeout`): the issuer call, the key directory read and its revocation list read.
+`connect.NewRenewer` takes the agent's own host, the `sub` every entitlement it keeps must name,
+from the signature agent of its client options, the host an issuer identifies the agent by, and
+refuses to build a `Renewer` without one, with a `connect.CallError` that carries the reason.
 `connect.WithCallRequester` sets the requester of one purchase or discovery (`Client.Discover`,
 `BrokerClient.Resolve`), so each carries a fresh delegation.
 `connect.NewIdentifiedBrokerClient` builds a Broker client from its identity host and its endpoint,
