@@ -17,6 +17,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/coalesce"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/urlref"
 )
@@ -34,15 +35,17 @@ import (
 // (WBADirectoryPath) by RFC 7638 thumbprint with validity windows and
 // revocation; this resolver remains for fixed-URL JWKS documents.
 type WellKnownKeyResolver struct {
-	url         string
-	http        *http.Client
-	ttl         time.Duration
-	now         func() time.Time
-	allow       func(keyID string) bool
-	mu          sync.RWMutex
-	cache       map[string]ed25519.PublicKey
-	cacheExp    time.Time
-	fetchSingle sync.Mutex
+	url      string
+	http     *http.Client
+	ttl      time.Duration
+	now      func() time.Time
+	allow    func(keyID string) bool
+	mu       sync.RWMutex
+	cache    map[string]ed25519.PublicKey
+	cacheExp time.Time
+	// refreshes shares one JWK Set read among the callers whose cache misses at once
+	// (refresh).
+	refreshes coalesce.Group[struct{}]
 }
 
 // WellKnownOptions tune the resolver. Zero values are safe defaults.
@@ -172,14 +175,29 @@ func (r *WellKnownKeyResolver) cachedKey(keyID string) (ed25519.PublicKey, bool)
 	return pub, ok
 }
 
+// refresh reads the JWK Set again and caches its keys. A burst of callers whose cache
+// missed at once shares ONE read (coalesce.Group): the read does not end with the
+// context of the caller that started it, so one caller giving up fails no other, it is
+// bounded by maxDocumentFetch whatever client was supplied, and each caller stops
+// waiting when its own context ends.
 func (r *WellKnownKeyResolver) refresh(ctx context.Context) error {
-	r.fetchSingle.Lock()
-	defer r.fetchSingle.Unlock()
+	_, err := r.refreshes.Do(ctx, r.url, maxDocumentFetch, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, r.fetchKeys(ctx)
+	})
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("resolvers: well-known: %w", err)
+	}
+	return err
+}
+
+// fetchKeys is the body of the shared read. It checks the cache first: a caller that
+// missed may arrive after another read filled it.
+func (r *WellKnownKeyResolver) fetchKeys(ctx context.Context) error {
 	r.mu.RLock()
 	fresh := r.now().Before(r.cacheExp)
 	r.mu.RUnlock()
 	if fresh {
-		return nil // another goroutine refreshed while we waited
+		return nil
 	}
 	set, err := fetchJWKS(ctx, r.http, r.url)
 	if err != nil {

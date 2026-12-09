@@ -147,7 +147,9 @@ before a key counts, so a `revocation_url` off the origin is refused as `revocat
 follows a redirect (`resolvers.ReadManifest`, the endpoint resolver and the
 registration-requirements reader), which replaces the five-redirect allowance; a license document
 read and the JWK Set read of `resolvers.WellKnownKeyResolver` are the reads that still follow
-redirects. `resolvers.ErrRedirectRefused` now names in its message every read that refuses a
+redirects. `resolvers.WellKnownKeyResolver` shares one JWK Set read among the callers that miss its
+cache at once, as the other Go resolvers share theirs: the read no longer ends with the context of
+the caller that started it, and each caller stops waiting when its own context ends. `resolvers.ErrRedirectRefused` now names in its message every read that refuses a
 redirect. The `document-fetch` corpus gains `manifest` and `revocation_list` reads, whose every
 redirect the Go SDK refuses as `redirect_refused`, and the `revocation-evaluation` corpus's
 off-origin rows now serve their list on the other host, so the list's origin is their one fault. `resolvers.EntitlementKeyResolver` is a
