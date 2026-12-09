@@ -9,10 +9,10 @@ import (
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
-	"golang.org/x/sync/singleflight"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/coalesce"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/endpointrule"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/lrucache"
 )
@@ -192,14 +192,14 @@ const maxManifestFetch = 30 * time.Second
 //
 // Because that host space is caller-influenced, neither per-host structure may
 // grow without limit. The cache evicts least-recently-used at a fixed cap;
-// coalescing is a singleflight.Group, which drops a host's entry as soon as its
+// coalescing is a coalesce.Group, which drops a host's entry as soon as its
 // fetch completes and so holds nothing between calls.
 type WellKnownEndpointResolver struct {
 	http  *http.Client
 	ttl   time.Duration
 	now   func() time.Time
 	allow func(host string) bool
-	sf    singleflight.Group
+	sf    coalesce.Group[string]
 	cache *lrucache.Cache[string, endpointEntry]
 }
 
@@ -274,67 +274,28 @@ func (r *WellKnownEndpointResolver) ResolveEndpoint(ctx context.Context, host st
 	if ep, ok := r.cached(host); ok {
 		return ep, nil
 	}
-	// A concurrent burst for one host issues ONE fetch and shares its result. The
-	// group holds a key only while its call is in flight, so coalescing state
-	// cannot accumulate over the caller-influenced host space — including for the
-	// hosts whose fetches fail, which is where a hand-rolled per-host mutex map
-	// grows fastest.
-	//
-	// Two contexts, because one caller's deadline must not become everyone's and
-	// nobody's deadline must not become the fetch's:
-	//
-	//   - The SHARED fetch does not inherit the winning caller's cancellation.
-	//     Every waiter receives whatever the leader returns, so a leader that walks
-	//     away would otherwise fail a burst of callers whose own contexts are still
-	//     live, and each would read that as the Exchange being unreachable. It
-	//     carries maxManifestFetch instead, so it stays bounded whatever client was
-	//     injected — WellKnownOptions.HTTP admits one with no timeout at all.
-	//   - Each WAITER selects on its OWN context. singleflight is not
-	//     context-aware, so without this the call would honour nobody's deadline:
-	//     a caller with 200ms would sit until the shared fetch finished. The fetch
-	//     continues for the others; only this caller gives up.
-	shared := r.sf.DoChan(host, func() (v any, err error) {
-		// Derived INSIDE the closure, which singleflight runs for the leader alone.
-		// Built before DoChan instead, every coalesced follower would allocate a
-		// timer whose cancel func only the leader's closure ever calls — one live
-		// timer per waiter, held until its full expiry. go vet's lostcancel cannot
-		// see that, because cancelFetch is called on the path it can trace.
-		fetchCtx, cancelFetch := context.WithTimeout(
-			context.WithoutCancel(ctx), maxManifestFetch)
-		defer cancelFetch()
-		// A panic is turned into this call's error, HERE, because nowhere above can
-		// do it: when a coalesced call has waiting channels singleflight re-raises
-		// the panic on a fresh goroutine — `go panic(e)` followed by `select{}` — so
-		// no caller's recover can reach it and the process dies. The two seams that
-		// can panic are application-supplied (WellKnownOptions.HTTP and .Now), which
-		// makes "one lookup fails" the right blast radius, not "the process exits".
-		defer func() {
-			if p := recover(); p != nil {
-				v, err = "", fmt.Errorf("resolvers: resolve endpoint for %q: panic: %v", host, p)
-			}
-		}()
+	// A concurrent burst for one host issues ONE fetch and shares its result
+	// (coalesce.Group): the fetch outlives the caller that started it and carries
+	// maxManifestFetch, because WellKnownOptions.HTTP admits a client with no timeout
+	// at all, and each caller stops waiting when its own context ends. The group
+	// holds a key only while its call is in flight, so coalescing state cannot
+	// accumulate over the caller-influenced host space.
+	ep, err := r.sf.Do(ctx, host, maxManifestFetch, func(fetchCtx context.Context) (string, error) {
 		return r.fetchEndpoint(fetchCtx, host)
 	})
-	var (
-		v   any
-		err error
-	)
-	select {
-	case <-ctx.Done():
-		return "", fmt.Errorf("resolvers: resolve endpoint for %q: %w", host, ctx.Err())
-	case res := <-shared:
-		v, err = res.Val, res.Err
+	if err != nil && ctx.Err() != nil {
+		return "", fmt.Errorf("resolvers: resolve endpoint for %q: %w", host, err)
 	}
 	if err != nil {
 		return "", err
 	}
-	return v.(string), nil
+	return ep, nil
 }
 
 // fetchEndpoint reads host's endpoint out of its manifest and caches it. It is the body of
 // the shared fetch, so it re-checks the cache first: another goroutine may have fetched
 // while this one waited.
-func (r *WellKnownEndpointResolver) fetchEndpoint(ctx context.Context, host string) (any, error) {
+func (r *WellKnownEndpointResolver) fetchEndpoint(ctx context.Context, host string) (string, error) {
 	if ep, ok := r.cached(host); ok {
 		return ep, nil // another goroutine fetched while we waited
 	}

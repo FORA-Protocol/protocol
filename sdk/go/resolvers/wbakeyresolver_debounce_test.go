@@ -133,3 +133,40 @@ func TestWBAKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 			burst, got)
 	}
 }
+
+// TestWBAKeyResolver_LeaderCancellationDoesNotFailWaiters: the shared directory fetch
+// does not end with the context of the caller that started it, so a caller that asks
+// for the same host while it runs, with a live context of its own, still gets the key,
+// and the burst makes one fetch.
+func TestWBAKeyResolver_LeaderCancellationDoesNotFailWaiters(t *testing.T) {
+	t.Parallel()
+	origin, knownTP := knownKeyOrigin(t)
+	origin.gate = make(chan struct{})
+	origin.arrived = make(chan struct{}, 2)
+
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
+	r := wbaResolverTTL(origin.Trust, time.Hour, func() time.Time { return wbaAnchor })
+	leaderCtx, cancelLeader := context.WithCancel(ctx)
+	leader := make(chan error, 1)
+	go func() {
+		_, err := r.Resolve(leaderCtx, knownTP)
+		leader <- err
+	}()
+	<-origin.arrived
+	waiter := make(chan error, 1)
+	go func() {
+		_, err := r.Resolve(ctx, knownTP)
+		waiter <- err
+	}()
+	cancelLeader()
+	if err := <-leader; !errors.Is(err, context.Canceled) {
+		t.Fatalf("the caller whose context ended: %v, want context.Canceled", err)
+	}
+	close(origin.gate)
+	if err := <-waiter; err != nil {
+		t.Fatalf("a caller with a live context must still get the key: %v", err)
+	}
+	if got := origin.count(); got != 1 {
+		t.Fatalf("the burst made %d fetches, want 1", got)
+	}
+}

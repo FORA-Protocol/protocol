@@ -11,11 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sync/singleflight"
-
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/coalesce"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -178,9 +177,9 @@ type WBAKeyResolver struct {
 
 	// sf coalesces a concurrent burst of directory fetches for the same host into
 	// ONE in-flight GET (thundering-herd guard on the TTL-refresh AND unknown-
-	// thumbprint self-heal paths). syncMu/lastSync throttle the unknown-thumbprint
+	// thumbprint self-heal paths), which no single caller's context ends. syncMu/lastSync throttle the unknown-thumbprint
 	// force-refresh to one per SyncDebounce window per host (anti-amplification).
-	sf       singleflight.Group
+	sf       coalesce.Group[*forav1.WBAFile]
 	syncMu   sync.Mutex
 	lastSync map[string]time.Time
 
@@ -388,11 +387,13 @@ func (r *WBAKeyResolver) beginSync(host string) bool {
 
 // syncRefresh force-fetches host's WBA directory, bypassing the TTL cache, and
 // refreshes its revocation snapshot. A concurrent burst for the same host
-// coalesces to ONE in-flight fetch via singleflight — a thundering herd (many
+// coalesces to ONE in-flight fetch (coalesce.Group) — a thundering herd (many
 // callers crossing a TTL boundary, or an unknown-thumbprint burst) issues a
-// single GET and shares its result.
+// single GET and shares its result. The shared fetch does not end with the
+// context of the caller that started it, so one caller giving up fails no other,
+// and it is bounded by maxDirectoryRefresh whatever client was supplied.
 func (r *WBAKeyResolver) syncRefresh(ctx context.Context, base, host string) (*forav1.WBAFile, error) {
-	v, err, _ := r.sf.Do(host, func() (any, error) {
+	return r.sf.Do(ctx, host, maxDirectoryRefresh, func(ctx context.Context) (*forav1.WBAFile, error) {
 		f, ferr := r.read(ctx, r.http, base)
 		if ferr != nil {
 			return nil, ferr
@@ -403,12 +404,9 @@ func (r *WBAKeyResolver) syncRefresh(ctx context.Context, base, host string) (*f
 		r.book.refresh(ctx, host, f)
 		return f, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	f, ok := v.(*forav1.WBAFile)
-	if !ok {
-		return nil, fmt.Errorf("%w: internal fetch result type", ErrDirectoryUnavailable)
-	}
-	return f, nil
 }
+
+// maxDirectoryRefresh bounds one shared directory refresh, which no single caller's
+// deadline can bound: two document reads, the directory and its revocation list, each
+// allowed what a manifest read is.
+const maxDirectoryRefresh = 2 * maxManifestFetch
