@@ -65,7 +65,9 @@ func TestDiscoverIssuerRefusals(t *testing.T) {
 // TestDiscoverIssuerReadsLeniently: ver is read before any other member, so a fora.json
 // of an unsupported version is refused as such even when another member would not
 // decode; a member discovery does not read, served with the wrong type, fails nothing;
-// and a body that is not a JSON object is a document that cannot be read.
+// an endpoint served under both its proto and its JSON name is refused as protojson
+// refuses a duplicate field, so the site names none; and a body that is not a JSON
+// object is a document that cannot be read.
 func TestDiscoverIssuerReadsLeniently(t *testing.T) {
 	t.Parallel()
 	p := harness.NewPeer(t)
@@ -82,6 +84,9 @@ func TestDiscoverIssuerReadsLeniently(t *testing.T) {
 			"ver": helpers.WellKnownManifestVersion, "entitlement_endpoint": endpoint,
 			"max_packed_entitlements": "five", "terms_digest": 7,
 		}, nil},
+		{"the endpoint under both of its names", map[string]any{
+			"ver": helpers.WellKnownManifestVersion, "entitlement_endpoint": endpoint, "entitlementEndpoint": endpoint,
+		}, helpers.ErrNoEntitlementEndpoint},
 	} {
 		p.Route(helpers.WellKnownPath, harness.JSON(c.body))
 		got, err := resolvers.DiscoverIssuer(t.Context(), p.URL+"/a", reading(p))

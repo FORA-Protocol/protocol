@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
@@ -56,19 +57,37 @@ func readManifestMembers(ctx context.Context, client *http.Client, host string) 
 }
 
 // decodeMembers decodes the members of a document into msg, a generated message, one
-// member at a time, and returns msg. A member that does not decode as its field is
-// left out, so it is absent, as it is to the faces that read members raw; a member the
-// message does not know is ignored. The names are protojson's: the proto name or its
-// JSON name, never another spelling.
+// field at a time, and returns msg. A field whose members do not decode is left out,
+// so it is absent, as it is to the faces that read members raw; a member the message
+// does not know is ignored. The names are protojson's: the proto name or its JSON
+// name, never another spelling. A field a document carries under both names is
+// decoded from both together, so protojson refuses it as a duplicate field, as it
+// refuses the whole document, and the field is absent whichever order the members
+// come in.
 func decodeMembers[M proto.Message](members map[string]json.RawMessage, msg M) M {
+	fields := msg.ProtoReflect().Descriptor().Fields()
+	byField := map[protoreflect.FieldNumber]map[string]json.RawMessage{}
 	for name, raw := range members {
-		one, err := json.Marshal(map[string]json.RawMessage{name: raw})
+		fd := fields.ByJSONName(name)
+		if fd == nil {
+			fd = fields.ByName(protoreflect.Name(name))
+		}
+		if fd == nil {
+			continue
+		}
+		if byField[fd.Number()] == nil {
+			byField[fd.Number()] = map[string]json.RawMessage{}
+		}
+		byField[fd.Number()][name] = raw
+	}
+	for _, spelled := range byField {
+		one, err := json.Marshal(spelled)
 		if err != nil {
 			continue
 		}
-		member := msg.ProtoReflect().New().Interface()
-		if (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(one, member) == nil {
-			proto.Merge(msg, member)
+		field := msg.ProtoReflect().New().Interface()
+		if protojson.Unmarshal(one, field) == nil {
+			proto.Merge(msg, field)
 		}
 	}
 	return msg
