@@ -300,7 +300,9 @@ it does to a comment.
   - Every document read requires https on the first URL and on every redirect,
     follows at most five redirects and none that carries credentials, and a
     key-directory, revocation-list or `/.well-known/fora.json` read follows no
-    redirect.
+    redirect. Profile 1.1 added the last two; the Python and TypeScript SDKs
+    still follow redirects there, as their expected failures of the
+    `document-fetch` corpus record.
   - A face that builds a URL from a host builds an https one.
 
   In Go, a transport the SDK builds over a caller's base transport

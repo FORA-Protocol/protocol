@@ -1,4 +1,4 @@
-package resolvers
+package resolvers_test
 
 // Go replay of the document-fetch corpus (document-fetch-vectors.json).
 //
@@ -19,8 +19,8 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 func TestDocumentFetchCorpusReplay(t *testing.T) {
@@ -41,7 +41,7 @@ func TestDocumentFetchCorpusReplay(t *testing.T) {
 		}
 		t.Run(v.Name, func(t *testing.T) { replayDocumentFetch(t, v) })
 	}
-	for _, read := range []string{"key_directory", "document"} {
+	for _, read := range documentFetchReads {
 		if !controls[read] {
 			t.Errorf("no %s vector is read: the corpus has no control for that read", read)
 		}
@@ -51,9 +51,6 @@ func TestDocumentFetchCorpusReplay(t *testing.T) {
 // replayDocumentFetch reads v's answer and holds the error to v's recorded verdict.
 func replayDocumentFetch(t *testing.T, v documentFetchVector) {
 	t.Helper()
-	if v.Read != "key_directory" && v.Read != "document" {
-		t.Fatalf("read %q is neither key_directory nor document", v.Read)
-	}
 	err := readDocumentAnswer(t, v)
 	if v.Outcome == vectorio.Accepted {
 		if err != nil {
@@ -67,7 +64,7 @@ func replayDocumentFetch(t *testing.T, v documentFetchVector) {
 // checkDocumentRefusal holds the failure err of a read to v's recorded verdict.
 func checkDocumentRefusal(t *testing.T, v documentFetchVector, err error) {
 	t.Helper()
-	if !errors.Is(err, ErrDirectoryUnavailable) || errors.Is(err, ErrUnknownKey) {
+	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, resolvers.ErrUnknownKey) {
 		t.Fatalf("err = %v, want ErrDirectoryUnavailable and never ErrUnknownKey", err)
 	}
 	// Which of the two narrower sentinels the failure carries, by verdict.
@@ -82,7 +79,7 @@ func checkDocumentRefusal(t *testing.T, v documentFetchVector, err error) {
 	if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
 		t.Errorf("outcome = %q, want %q", got, v.Outcome)
 	}
-	got := [2]bool{errors.Is(err, ErrDocumentNotFound), errors.Is(err, ErrRedirectRefused)}
+	got := [2]bool{errors.Is(err, resolvers.ErrDocumentNotFound), errors.Is(err, resolvers.ErrRedirectRefused)}
 	if got != want {
 		t.Errorf("err = %v: ErrDocumentNotFound, ErrRedirectRefused = %v, want %v", err, got, want)
 	}
