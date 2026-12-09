@@ -9,7 +9,7 @@ directly with no `replace` directive.
 | **L0** | `gen/go/fora/v1`, `gen/go/vocab/*` | generated wire types (consumed, never rebuilt) |
 | **L1** | **`sdk/go/helpers`** | stateless, **IO-free** protocol helpers — RFC 9421/7638 crypto, offer/acceptance verify, static key resolution, validation |
 | L2 · I/O | **`sdk/go/resolvers`** | the network-fetching tier: well-known JWKS / WBA directory / `fora.json` endpoint / offer-key resolvers, the uncached registration-requirements reader, + the SSRF-guarded HTTP client. Runs on a maintained `net/http` client behind the SSRF guard; composes L1, never the reverse |
-| L2 · transport | `sdk/go/core` (transport-neutral: Verifier, {verified,rejected}, `DiscoveryResult` per-URI groups, VerifiedOffer guard, signing RoundTripper, ReplayStore — zero Connect) · `sdk/go/connect` (Connect **client** binding: `NewClient` + `NewBrokerClient` + `NewCatalogClient` + `NewAdminClient`; the agent verbs **`Discover` · `Resolve` · `Execute` · `ExecuteBatch` · `ReportUsage` · `Dispute` · `Fetch`**, the Broker purchase **`BrokerClient.Execute`** (offers from several Exchanges in one call), the account-setup verbs **`Register` · `GetAccountStatus`** and the publisher verbs **`PushResources` · `RemoveResources` · `RefreshCatalog`**, the operator verbs **`SetTenantFeeRate` · `SetReportingPolicy` · `RequestDomainVerification` · `ConfirmDomainVerification`** + client options + the `CallError` taxonomy + `ErrorDetailFrom`) · `sdk/go/connectserver` (Connect **server** binding: `NewExchangeServiceHandler` + `NewBrokerServiceHandler` + `NewCatalogServiceHandler` + server options + `AsConnectError` + `AttachErrorDetail`/`AttachDetail` + the reject answer **`RejectCode` · `IsBodyTooLarge` · `WriteReject`**, the one place the 413/429/401 split and the error-envelope body are decided) | transport-neutral core + Connect client/server bindings (state injected) |
+| L2 · transport | `sdk/go/core` (transport-neutral: Verifier, {verified,rejected}, `DiscoveryResult` per-URI groups, VerifiedOffer guard, signing RoundTripper, ReplayStore — zero Connect) · `sdk/go/connect` (Connect **client** binding: `NewClient` + `NewBrokerClient` + `NewIdentifiedBrokerClient` + `NewCatalogClient` + `NewAdminClient` + `NewEntitlementClient`; the agent verbs **`Discover` · `Resolve` · `Execute` · `ExecuteBatch` · `ReportUsage` · `Dispute` · `Fetch`**, the Broker purchase **`BrokerClient.Execute`** (offers from several Exchanges in one call), the account-setup verbs **`Register` · `GetAccountStatus`** and the publisher verbs **`PushResources` · `RemoveResources` · `RefreshCatalog`**, the operator verbs **`SetTenantFeeRate` · `SetReportingPolicy` · `RequestDomainVerification` · `ConfirmDomainVerification`**, the entitlement verbs **`IssueEntitlements` · `GetSubscriptionStatus`** and the **`Renewer`** (`NewRenewer`) that keeps an agent's entitlements current + client options + the `CallError` taxonomy + `ErrorDetailFrom`) · `sdk/go/connectserver` (Connect **server** binding: `NewExchangeServiceHandler` + `NewBrokerServiceHandler` + `NewCatalogServiceHandler` + `NewEntitlementServiceHandler` + server options + `AsConnectError` + `AttachErrorDetail`/`AttachDetail` + the reject answer **`RejectCode` · `IsBodyTooLarge` · `WriteReject`**, the one place the 413/429/401 split and the error-envelope body are decided) | transport-neutral core + Connect client/server bindings (state injected) |
 | L3 | separate packages | framework adapters (convert, never replace) — later |
 
 The `L2` tier is split by kind: the **I/O** package (`resolvers`) is the only tier
@@ -201,6 +201,22 @@ held there by a conformance guard. Reach for it wherever you vet a domain that
 arrived in a message; note that the client's own send path still vets with the wider
 `IsBareHost`, so passing that one is not yet evidence the wire will accept a value.
 
+**Profile 1.1 entitlements** — `helpers.Host` is the one host comparison rule. Only
+`ParseHost` (a bare host as sent), `HostFromOrigin` (an https origin) and `ParseHTTPSURL`
+(the host of an https URL) make one: parsing validates the value as sent, then lowercases
+it and counts an absent port as 443, and two hosts name the same party when they are
+equal. `MintEntitlement` signs a `fora-entitlement+jwt` and `PackPresentation` a
+`fora-presentation+jwt` in a `Delegation`, each with any Ed25519 `crypto.Signer`.
+`VerifyPresentation` runs the Exchange's checks and reports the delegation and each
+entitlement apart, with the covering entitlement, visibility and denial per term
+(`TermCovered` is the term rule). `CheckPresentationAtBroker`, `CheckExecutionHolder` and
+`CheckReceivedEntitlement` are the Broker's, the execution's and the receiving agent's
+checks, and `MayIssueFor` is the issuer rule. `IssuerEndpoint` returns a site's
+`entitlement_endpoint` when its host is the publisher or a listed contributor, and
+`OnOrigin` tells whether an `enroll_uri` or a `manage_uri` is on that endpoint's origin.
+A refusal carries a `CheckReason` token. These helpers ship in Go first; the Python and
+TypeScript helpers, and the shared entitlement corpus, follow.
+
 **Registration schema** — an Exchange MAY publish a JSON Schema for the
 `registration_data` it expects. Both ends of a registration validate against it, so
 the rules live here once: 2020-12 only, same-document `$ref` only and no reference
@@ -277,6 +293,17 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
   present or not, is not read, so every key it lists is used. A directory that
   answers 404 is also `ErrDocumentNotFound`, and one that answers with any 3xx
   `ErrRedirectRefused`, each wrapped with `ErrDirectoryUnavailable`.
+- **Entitlement keys and issuer discovery** — `NewEntitlementKeyResolver` is a
+  `helpers.KeySource` over each issuer's entitlement key directory at
+  `/.well-known/fora-entitlement-keys`, read on the WBA resolver's code: served as
+  `application/jwk-set+json`, not signed, naming a `revocation_url`, and every key with a
+  `kid` that is its thumbprint. A key that breaks a rule is never valid and is logged.
+  `Prefetch` reads a publisher's and its contributors' directories ahead of use.
+  `WBAKeyResolver.Key` serves agent and Broker keys by host the same way, and
+  `WBAKeyResolver.ActiveKey` returns a host's key that verifies now. `DiscoverIssuer`
+  takes the publisher from a content URL, reads its `/.well-known/fora.json` with no
+  redirect, and returns the `entitlement_endpoint` only when `helpers.IssuerEndpoint`
+  finds it on the publisher or a listed contributor.
 - **Endpoint resolver** — `NewWellKnownEndpointResolver` discovers an Exchange's
   own service endpoint (`WellKnownManifest.endpoint`) from `/.well-known/fora.json`,
   host-keyed and cached per host. Three sentinels, and the difference decides whether
@@ -382,6 +409,29 @@ variable (`HTTPS_PROXY` and the like); Go's system pool itself consults
 `SSL_CERT_FILE` and `SSL_CERT_DIR` on Unix systems other than macOS. Those transports
 start from settings the SDK writes out, not from `http.DefaultTransport`, so a change
 another package makes to that global does not reach them.
+
+## L2 · transport — entitlements
+
+- **`connect.NewEntitlementClient`** calls an issuer's `EntitlementService`
+  (`IssueEntitlements`, `GetSubscriptionStatus`) at the `helpers.EntitlementEndpoint`
+  that `resolvers.DiscoverIssuer` returns, signed with the agent's key and over the leg
+  an offer-derived call takes (`WithPeerTransport` substitutes it; `WithHTTPClient` does
+  not reach it). It refuses an `enroll_uri` off the endpoint's origin and drops such a
+  `manage_uri`.
+- **`connect.NewRenewer`** builds a `Renewer`, which keeps an agent's entitlements
+  current in a `connect.EntitlementStore` (in memory by default,
+  `connect.NewMemoryEntitlementStore`). Each renewal reads the site's `fora.json` again
+  over that same leg, keeps the entitlements that pass
+  `helpers.CheckReceivedEntitlement`, and records when to renew next.
+- **`connect.NewIdentifiedBrokerClient`** builds a Broker client from the Broker's
+  identity host and its endpoint, and refuses to unless the identity host's WBA
+  directory lists a key that verifies now. `BrokerClient.Identity` is the `aud` of a
+  presentation sent through it. **`connect.WithCallRequester`** sets the requester of one
+  purchase or discovery, so each carries a fresh delegation.
+- **`connectserver.NewEntitlementServiceHandler`** serves `EntitlementService` for an
+  issuer's `connectserver.EntitlementIssuer`. It verifies the request signature, refuses
+  a request addressed to another issuer, and passes the issuer the agent the outermost
+  signature identifies.
 
 ## Testing services through the client
 
