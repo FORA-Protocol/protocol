@@ -119,6 +119,10 @@ func TestPackPresentation_refusals(t *testing.T) {
 		{"no agent", func(p *helpers.Presentation) { p.Agent = helpers.Host{} }, helpers.ReasonInvalidInput},
 		{"no key", func(p *helpers.Presentation) { p.Key = nil }, helpers.ReasonInvalidInput},
 		{
+			"a key that is not Ed25519", func(p *helpers.Presentation) { p.Key = p256Signer(t) },
+			helpers.ReasonInvalidInput,
+		},
+		{
 			"a lifetime over 300 seconds", func(p *helpers.Presentation) { p.Lifetime = 301 * time.Second },
 			helpers.ReasonInvalidInput,
 		},

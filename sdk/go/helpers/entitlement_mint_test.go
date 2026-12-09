@@ -103,6 +103,11 @@ func TestMintEntitlement_refusals(t *testing.T) {
 			helpers.EntitlementSigningKey{Signer: w.paywall.Private},
 			helpers.ReasonInvalidInput,
 		},
+		{
+			"a signer whose key is not Ed25519", func(*helpers.Entitlement) {},
+			helpers.EntitlementSigningKey{Signer: p256Signer(t), NotAfter: key.NotAfter},
+			helpers.ReasonInvalidInput,
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := w.ent(hostPaywall, "news:premium")

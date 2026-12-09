@@ -9,6 +9,9 @@ package helpers_test
 // tests list them in.
 
 import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -235,6 +238,18 @@ func header(typ, kid, extra string) string {
 		h += "," + extra
 	}
 	return h + "}"
+}
+
+// p256Signer is a crypto.Signer over a P-256 key, as a KMS or an HSM may hold one: a
+// signer the profile's Ed25519 tokens refuse. Its scalar is the seed of the harness
+// key "p256-signer".
+func p256Signer(t *testing.T) crypto.Signer {
+	t.Helper()
+	k, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), harness.Key(t, "p256-signer").Private.Seed())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
 }
 
 // capitalized is host with the first letter of each label in upper case: the same
