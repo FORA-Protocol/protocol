@@ -140,13 +140,9 @@ func (r *WBAKeyResolver) keyIn(ctx context.Context, host helpers.Host, kid strin
 // kept; each invalid one is logged at error level.
 func entitlementDirectoryRead(limit int64, logger *slog.Logger) directoryRead {
 	return func(ctx context.Context, client *http.Client, base string) (*forav1.WBAFile, error) {
-		f, err := fetchDocumentNoRedirectUpTo(ctx, client, base+EntitlementKeyDirectoryPath, limit)
+		f, err := fetchKeyDirectory(ctx, client, base+EntitlementKeyDirectoryPath, EntitlementKeyDirectoryMediaType, limit)
 		if err != nil {
 			return nil, err
-		}
-		if f.mediaType != EntitlementKeyDirectoryMediaType {
-			return nil, fmt.Errorf("%w: %w: %s was served as %q",
-				ErrDirectoryUnavailable, ErrMediaTypeRefused, f.url, f.mediaType)
 		}
 		dir, keys, err := decodeEntitlementDirectory(f)
 		if err != nil {
