@@ -68,8 +68,9 @@ function listedSigners(body: string, signedBy?: readonly string[]): DirectoryRes
 /** The headers a key directory response carries: the profile's media type and a
  * response signature for `authority` by each listed key the harness registered (all of
  * them, or only those whose `x` is in `signedBy`), or by exactly the signers `signedBy`
- * gives. The signatures' window is the wide default unless `window` gives one: a test of
- * the clock a read judges them at signs for a narrow one (unix seconds). */
+ * gives. The signatures' window is the wide default unless `window` gives one: a test
+ * that shows a stale response signature is not refused signs for a narrow one (unix
+ * seconds). */
 export async function signedDirectoryHeaders(
 	authority: string,
 	body: string,

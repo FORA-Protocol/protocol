@@ -94,10 +94,10 @@ class WBAKeyResolver:
     thumbprint and enforcing validity windows + the host's revocation snapshot.
 
     The directory is the origin the signature's own covered Signature-Agent member
-    names. It is fetched with no redirect, must be served as
-    ``application/http-message-signatures-directory+json``, and only the keys that
-    signed its response are ever handed out: a listed key with no valid response
-    signature resolves as unknown."""
+    names. It is fetched with no redirect and must be served as
+    ``application/http-message-signatures-directory+json``. Its response signature,
+    present or not, is not read: every key it lists is handed out, subject to the
+    key's validity window, Ed25519, and the host's revocation list."""
 
     def __init__(self, options: WBAKeyResolverOptions | None = None) -> None:
         options = options or WBAKeyResolverOptions()

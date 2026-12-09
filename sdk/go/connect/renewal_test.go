@@ -142,7 +142,7 @@ func TestRenewerFollowsTheIssuersStatus(t *testing.T) {
 
 // TestRenewerOnRefusals: unavailable and resource_exhausted keep the issuer's
 // entitlements, record the code as the last refusal, and renew after Retry-After, or a
-// minute later when it names no number of seconds; permission_denied deletes the
+// minute later when it names no delay ahead; permission_denied deletes the
 // entitlements; unauthenticated is a signing fault.
 func TestRenewerOnRefusals(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)

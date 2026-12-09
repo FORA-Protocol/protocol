@@ -116,9 +116,9 @@ rejected. The committed corpora that stamp `ver` are regenerated.
 **Go SDK: the profile 1.1 entitlement helpers (Go SDK API additions; no wire change).** The one host
 comparison rule is a type, `helpers.Host`, made only by `helpers.ParseHost` (a bare host as sent),
 `helpers.HostFromOrigin` (an https origin) and `helpers.ParseHTTPSURL` (the host of an https URL,
-which every URL the profile 1.1 helpers read goes through): parsing validates the value as sent, then
-lowercases
-it and counts an absent port as 443, and two hosts name the same party when they are equal.
+through which the Go SDK reads the content URL, the `entitlement_endpoint`, an `enroll_uri` or
+`manage_uri`, and a `revocation_url`): parsing validates the value as sent, then lowercases it and
+counts an absent port as 443, and two hosts name the same party when they are equal.
 `Host.Origin` renders a host back as its https origin.
 `helpers.CheckAudience` and the 1.0 delegation verifier compare hosts through it.
 `helpers.TermCovered` applies the 1.1 term rule to the scopes one entitlement grants: a term with no
@@ -202,23 +202,25 @@ window, and not revoked, with its revocation list read when it names one
 v4.1.9, and `helpers.Thumbprint` refuses an Ed25519 key that is an encoding of a point of low order
 with the token `low_order_key`, as go-jose does, and the Go resolvers' one JWK decoder refuses such
 a key, so no key resolver matches it to a key ID and no active-key selector returns it;
-the authentication page's Key Directory section states that such a key is never valid.
+the authentication page's Key Directory section and `JsonWebKey.x` state that such a key is never
+valid, and three rows of the `thumbprint` corpus refuse one as `low_order_key`.
 The Python and TypeScript SDKs follow with their entitlement helpers; until then, their expected
-failures record the `document-fetch` and `revocation-evaluation` rows they do not meet.
+failures record the `document-fetch`, `revocation-evaluation` and `thumbprint` rows they do not
+meet.
 
 **A verifier uses every key a WBA key directory lists, whether or not its response is signed
 (verifier rule; SDK API deprecations; no wire change).** A FORA verifier no longer requires a WBA
 key directory's response to be signed, and does not check a response signature that is present,
 so a stale or invalid one is not refused either. The checks on each key still apply: its validity
-window, Ed25519, and revocation. The authentication page's Key Directory section states why, and
-FORA now departs from WG-01 in two places. A directory may still sign its response, as WG-01
+window, Ed25519, not of low order, and revocation. The authentication page's Key Directory section
+states why, and FORA now departs from WG-01 in two places. A directory may still sign its response, as WG-01
 Appendix B.1 recommends. The Go, Python and TypeScript key resolvers and the WBA directory readers
 (`resolvers.ReadWBADirectory`, `read_wba_directory`, `readWBADirectory`) read every listed key. The
 clock each reader judged response signatures at (Go `ReadOptions.Now`, Python
 `read_wba_directory(now=...)`, TypeScript `ReadDocumentOptions.now`) is deprecated and no longer
-read, and no reader raises the resolvers' unsigned-directory error (Python
-`fora_sdk.resolvers.DirectoryResponseUnsignedError`, TypeScript `DirectoryResponseUnsigned`, which
-is deprecated). Python warns with `DeprecationWarning` when `now=` is passed. The
+read, and no reader raises the resolvers' unsigned-directory error, which is deprecated in both
+ports (Python `fora_sdk.resolvers.DirectoryResponseUnsignedError`, TypeScript
+`DirectoryResponseUnsigned`). Python warns with `DeprecationWarning` when `now=` is passed. The
 response-signature helpers stay for a directory that signs its response. A new corpus,
 `directory-signature`, pins an unsigned directory, one whose response signature expired, one whose
 response signature does not verify, and one that lists a second key, which signed the response,
