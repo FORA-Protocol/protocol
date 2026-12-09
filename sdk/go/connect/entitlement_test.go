@@ -3,6 +3,7 @@ package connect_test
 import (
 	"crypto/ed25519"
 	"errors"
+	"net/http"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
@@ -10,6 +11,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
@@ -171,21 +173,34 @@ func TestEntitlementServiceRefusals(t *testing.T) {
 }
 
 // TestEntitlementServiceNeedsADirectoryKeyResolver: the agent's identity is the host of
-// the directory its Signature-Agent names only when its key came from that directory.
-// Mounted with a static key resolver, which answers from no directory, the face refuses
-// every request as unauthenticated, with the request_auth_failure detail, and never
-// asks the issuer, even for a signature the resolver verifies.
+// the directory its Signature-Agent names only when its key came from that directory, so
+// the face takes the agents' directory key resolver as its one key source. It is not
+// built without one, nor with a second key source from the options, which the static
+// resolver below would be.
 func TestEntitlementServiceNeedsADirectoryKeyResolver(t *testing.T) {
 	agent := harness.TheAgent(t)
-	keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{agent.KeyID: agent.Keys.Public})
-	issuer := newEntitlementIssuerOver(t, issuerNow, keys)
-	_, err := issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
-	requireCode(t, err, connectrpc.CodeUnauthenticated)
-	if d := callErrorFrom(t, err).Detail; d.GetRequestAuthFailure() == nil {
-		t.Fatalf("detail %v, want a request_auth_failure", d)
-	}
-	if got := issuer.askedFor(); len(got) != 0 {
-		t.Fatalf("the issuer was asked for %v on a key no directory listed", got)
+	static := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{agent.KeyID: agent.Keys.Public})
+	agents := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{})
+	replay := foraserver.WithReplayStore(harness.NewReplayStore())
+	issuer := stack.Host(t, "publisher.fora.test")
+	for name, build := range map[string]func(){
+		"no directory key resolver": func() { foraserver.NewEntitlementServiceHandler(issuer, nil, nil, replay) },
+		"WithKeyResolver": func() {
+			foraserver.NewEntitlementServiceHandler(issuer, nil, agents, replay, foraserver.WithKeyResolver(static))
+		},
+		"WithRequestKeyResolver": func() {
+			foraserver.NewEntitlementServiceHandler(issuer, nil, agents, replay, foraserver.WithRequestKeyResolver(
+				func(*http.Request, []byte) helpers.KeyResolver { return static }))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("the EntitlementService was built without the agents' directory key resolver as its one key source")
+				}
+			}()
+			build()
+		})
 	}
 }
 

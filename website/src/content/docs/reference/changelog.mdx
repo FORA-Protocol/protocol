@@ -189,8 +189,11 @@ endpoint's host as the issuer;
 the endpoint's origin and drops such a `manage_uri`. `connectserver.NewEntitlementServiceHandler`
 serves
 it for an issuer's `connectserver.EntitlementIssuer`: it verifies the request signature, refuses a
-request addressed to another issuer, and passes the agent the outermost signature identifies, which
-takes a `helpers.DirectoryKeyResolver`; each refusal carries an `ErrorDetail`. It stamps `ver` on a
+request addressed to another issuer, and passes the agent the outermost signature identifies; each
+refusal carries an `ErrorDetail`. It takes the agents' `helpers.DirectoryKeyResolver` as a
+parameter, its one key source, and panics when it is nil or when an option sets another key source
+(`WithKeyResolver`, `WithRequestKeyResolver`), so a handler that cannot identify the agent is never
+built. It stamps `ver` on a
 copy of each answer, so an issuer may answer several requests with one message.
 `connect.Renewer` keeps an agent's entitlements current in a `connect.EntitlementStore` (in memory
 by default, `connect.NewMemoryEntitlementStore`), which holds one `connect.IssuerRecord` per

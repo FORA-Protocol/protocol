@@ -433,7 +433,8 @@ another package makes to that global does not reach them.
 - **`connectserver.NewEntitlementServiceHandler`** serves `EntitlementService` for an
   issuer's `connectserver.EntitlementIssuer`. It verifies the request signature, refuses
   a request addressed to another issuer, and passes the issuer the agent the outermost
-  signature identifies.
+  signature identifies. It takes the agents' `helpers.DirectoryKeyResolver` as its one key
+  source, and is not built without one or with a second one.
 
 ## Testing services through the client
 

@@ -43,7 +43,7 @@ type entitlementIssuer struct {
 
 // newEntitlementIssuer starts the issuer, publisher.fora.test on port 443, at now. It serves
 // on port 443, so the test that takes one does not call t.Parallel. Its EntitlementService
-// verifies the agent's signatures with the WBA key resolver, as its doc requires, against
+// verifies the agent's signatures with the WBA key resolver against
 // the fixture agent's WBA directory (agent), so the agent it passes the issuer is that
 // directory's host; it names itself as self unless self is given.
 func newEntitlementIssuer(t *testing.T, now time.Time, self ...string) *entitlementIssuer {
@@ -81,7 +81,7 @@ func (p *entitlementIssuer) agentHost(t *testing.T) helpers.Host {
 // newEntitlementIssuerOver is newEntitlementIssuer with keys as its EntitlementService's
 // key resolver.
 func newEntitlementIssuerOver(
-	t *testing.T, now time.Time, keys helpers.KeyResolver, self ...string,
+	t *testing.T, now time.Time, keys helpers.DirectoryKeyResolver, self ...string,
 ) *entitlementIssuer {
 	t.Helper()
 	p := &entitlementIssuer{Issuer: stack.NewIssuer(t, now)}
@@ -89,8 +89,8 @@ func newEntitlementIssuerOver(
 	if len(self) > 0 {
 		named = stack.Host(t, self[0])
 	}
-	path, handler := foraserver.NewEntitlementServiceHandler(named, p,
-		foraserver.WithKeyResolver(keys), foraserver.WithReplayStore(harness.NewReplayStore()))
+	path, handler := foraserver.NewEntitlementServiceHandler(named, p, keys,
+		foraserver.WithReplayStore(harness.NewReplayStore()))
 	p.Serve(harness.Mount(path, handler))
 	p.endpoint = p.URL + "/"
 	p.Manifest(func() any {

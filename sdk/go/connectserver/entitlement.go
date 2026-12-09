@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	connectrpc "connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -35,13 +36,13 @@ type EntitlementIssuer interface {
 
 // NewEntitlementServiceHandler mounts EntitlementService for the issuer whose identity
 // host is self, under the same stack as the other services: request id, the request
-// signature verified with the configured key resolver, validation and the error
-// detail. The agent is the host of the directory the outermost signature's
-// Signature-Agent names, which is an identity only when the key that verified the
-// signature came from that directory, so the key resolver (WithKeyResolver) must be a
-// helpers.DirectoryKeyResolver, such as a resolvers.WBAKeyResolver over the agents'
-// WBA directories. With any other resolver, every request is refused as
-// unauthenticated, and the issuer is never asked.
+// signature verified with agents, validation and the error detail. The agent is the
+// host of the directory the outermost signature's Signature-Agent names, which is an
+// identity only when the key that verified the signature came from that directory, so
+// agents is a helpers.DirectoryKeyResolver, such as a resolvers.WBAKeyResolver over
+// the agents' WBA directories, and it is the handler's one key source. Like a handler
+// without a ReplayStore, it panics when agents is nil or when opts set another key
+// source (WithKeyResolver or WithRequestKeyResolver).
 //
 // A request whose issuer field does not name self is refused as invalid_argument,
 // with an ErrorDetail whose domain is the service, before the issuer is asked. A
@@ -49,10 +50,17 @@ type EntitlementIssuer interface {
 // unauthenticated, with the request_auth_failure detail every signature refusal
 // carries.
 func NewEntitlementServiceHandler(
-	self helpers.Host, issuer EntitlementIssuer, opts ...ServerOption,
+	self helpers.Host, issuer EntitlementIssuer, agents helpers.DirectoryKeyResolver, opts ...ServerOption,
 ) (string, http.Handler) {
-	return mount[forav1connect.EntitlementServiceHandler](
-		entitlementService{self: self, issuer: issuer}, forav1connect.NewEntitlementServiceHandler, opts)
+	if agents == nil {
+		panic("connectserver: the EntitlementService needs the agents' directory key resolver")
+	}
+	if cfg := applyServerOptions(opts); cfg.resolver != nil || cfg.requestKeys != nil {
+		panic("connectserver: the EntitlementService resolves keys only through agents; " +
+			"WithKeyResolver and WithRequestKeyResolver set a second key source")
+	}
+	return mount[forav1connect.EntitlementServiceHandler](entitlementService{self: self, issuer: issuer},
+		forav1connect.NewEntitlementServiceHandler, append(slices.Clip(opts), WithKeyResolver(agents)))
 }
 
 // entitlementService adapts an EntitlementIssuer to the generated handler.
