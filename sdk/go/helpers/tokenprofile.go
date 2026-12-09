@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	jose "github.com/go-jose/go-jose/v4"
@@ -44,12 +45,34 @@ const (
 // Ed25519. Verifiers accept it beside EdDSA; signers emit EdDSA.
 const algRFC9864 jose.SignatureAlgorithm = "Ed25519"
 
-// profileAlgorithms are the alg values a profile token may declare.
+// profileAlgorithms are the alg values a token may declare, under the 1.1 profile
+// and the 1.0 delegation profile alike.
 var profileAlgorithms = []jose.SignatureAlgorithm{jose.EdDSA, algRFC9864}
 
-// refusedHeaders are header parameters the profile never accepts: a header never
-// carries a key, and neither crit nor an unencoded payload is part of it.
-var refusedHeaders = []jose.HeaderKey{"jku", "x5u", "crit", "b64"}
+// isProfileAlg reports whether alg is one of profileAlgorithms.
+func isProfileAlg(alg jose.SignatureAlgorithm) bool { return slices.Contains(profileAlgorithms, alg) }
+
+// headerCrit is the crit header parameter.
+const headerCrit jose.HeaderKey = "crit"
+
+// extensionHeaders are the header parameters no token of either profile carries: crit,
+// and b64, since RFC 7797 unencoded payloads are part of neither. A b64 without crit is
+// itself invalid under that RFC.
+var extensionHeaders = []jose.HeaderKey{headerCrit, "b64"}
+
+// keyURLHeaders are the header parameters that point at a key, which a 1.1 header
+// never carries.
+var keyURLHeaders = []jose.HeaderKey{"jku", "x5u"}
+
+// carriedHeader returns the first of names that h carries.
+func carriedHeader(h jose.Header, names []jose.HeaderKey) (jose.HeaderKey, bool) {
+	for _, name := range names {
+		if _, ok := h.ExtraHeaders[name]; ok {
+			return name, true
+		}
+	}
+	return "", false
+}
 
 // profile is one token type: its typ and the reason a Format failure reports.
 type profile struct {
@@ -139,10 +162,11 @@ func (p profile) headerPolicy(headers []jose.Header) (string, error) {
 	if _, err := h.Certificates(x509.VerifyOptions{Roots: x509.NewCertPool()}); !errors.Is(err, jose.ErrMissingX5cHeader) {
 		return "", errors.New("the header carries a key (x5c)")
 	}
-	for _, name := range refusedHeaders {
-		if _, ok := h.ExtraHeaders[name]; ok {
-			return "", fmt.Errorf("the header carries %s", name)
-		}
+	if name, ok := carriedHeader(h, keyURLHeaders); ok {
+		return "", fmt.Errorf("the header carries %s", name)
+	}
+	if name, ok := carriedHeader(h, extensionHeaders); ok {
+		return "", fmt.Errorf("the header carries %s", name)
 	}
 	typ, _ := h.ExtraHeaders[jose.HeaderType].(string)
 	if !typMatches(typ, p.typ) {
@@ -171,7 +195,7 @@ func typMatches(got, want string) bool {
 type edVerifier struct{ key ed25519.PublicKey }
 
 func (v edVerifier) VerifyPayload(payload, signature []byte, alg jose.SignatureAlgorithm) error {
-	if alg != jose.EdDSA && alg != algRFC9864 {
+	if !isProfileAlg(alg) {
 		return fmt.Errorf("alg %s is not EdDSA", alg)
 	}
 	if len(v.key) != ed25519.PublicKeySize || !ed25519.Verify(v.key, payload, signature) {
