@@ -3,6 +3,8 @@ package connect
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
@@ -81,20 +83,33 @@ func NewBrokerClient(baseURL string, opts ...ClientOption) *BrokerClient {
 // NewIdentifiedBrokerClient builds a BrokerClient for the Broker whose identity host is
 // identity and whose BrokerService is at endpoint. The identity is what a presentation
 // the agent sends through this Broker names in aud, and it can differ from the
-// endpoint's host. Before it returns, it reads the WBA directory at identity, through
-// the SDK's guarded client with WithRootCAs as its roots, and requires it to answer 200
-// with a well-formed directory (resolvers.ReadWBADirectory); otherwise it returns that
-// error and no client. The other options are NewBrokerClient's.
+// endpoint's host. Before it returns, it reads the WBA directory at identity and
+// requires it to answer 200 with at least one key that verifies now, under the rules a
+// verifier applies (resolvers.WBAKeyResolver.ActiveKey): Ed25519 and not of low order,
+// inside its validity window, and not revoked, with the directory's revocation list
+// read when it names one. Otherwise it returns no client, and a CallError that wraps
+// the resolver's error: CallNotSent when the directory lists no key that verifies now,
+// CallUnreachable when it or its revocation list cannot be read.
+//
+// The identity host is the operator's, as the Broker's endpoint is, so the read takes
+// the Broker calls' own leg: WithHTTPClient's transport, used as given, or a transport
+// with no proxy that trusts WithRootCAs's pool. The other options are NewBrokerClient's.
 func NewIdentifiedBrokerClient(
 	ctx context.Context, identity helpers.Host, endpoint string, opts ...ClientOption,
 ) (*BrokerClient, error) {
+	const op = "broker identity"
 	if identity.IsZero() {
-		return nil, malformed("broker identity", errors.New("no identity host"))
+		return nil, malformed(op, errors.New("no identity host"))
 	}
 	cfg := resolvedConfig(opts...)
-	read := resolvers.ReadOptions{RootCAs: cfg.rootCAs}
-	if _, err := resolvers.ReadWBADirectory(ctx, identity.String(), read); err != nil {
-		return nil, err
+	home := &http.Client{Transport: cfg.homeTransport()}
+	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{HTTP: home})
+	if _, _, err := keys.ActiveKey(ctx, identity); err != nil {
+		return nil, &CallError{
+			Kind: resolutionKind(err, helpers.ErrUnknownKey, helpers.ErrKeyOutsideWindow),
+			Op:   op,
+			Err:  fmt.Errorf("the identity host %s: %w", identity, err),
+		}
 	}
 	b := NewBrokerClient(endpoint, opts...)
 	b.identity = identity

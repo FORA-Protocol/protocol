@@ -13,13 +13,12 @@ import (
 )
 
 // TestNewIdentifiedBrokerClient: the Broker's identity host is checked before the
-// client exists: a WBA directory that answers 200 with a well-formed body gives a
+// client exists: a WBA directory that answers 200 with a key that verifies now gives a
 // client that reports the identity, and one that cannot be read gives no client.
 func TestNewIdentifiedBrokerClient(t *testing.T) {
 	t.Parallel()
 	now := harness.Wall()
-	k := harness.Key(t, "broker-identity")
-	doc := &forav1.WBAFile{Keys: []*forav1.JsonWebKey{harness.JWK(k.Public, now.Add(-time.Hour), now.Add(time.Hour))}}
+	k, doc := identityDirectory(t, now)
 	keyID, err := helpers.Thumbprint(k.Public)
 	if err != nil {
 		t.Fatal(err)
@@ -34,10 +33,81 @@ func TestNewIdentifiedBrokerClient(t *testing.T) {
 	missing := harness.NewPeer(t, harness.Named("broker"))
 	_, err = foraconnect.NewIdentifiedBrokerClient(t.Context(), mustHost(t, missing.Host), "https://broker.fora.test/",
 		foraconnect.WithRootCAs(missing.Trust))
+	wantCallError(t, err, foraconnect.CallUnreachable)
 	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
 		t.Fatalf("an identity with no directory: %v, want ErrDirectoryUnavailable", err)
 	}
 	if foraconnect.NewBrokerClient("https://broker.fora.test/").Identity() != (helpers.Host{}) {
 		t.Fatal("a client built without an identity reports one")
 	}
+}
+
+// TestNewIdentifiedBrokerClientNeedsAKeyThatVerifiesNow: a directory that answers 200
+// but lists no key that verifies now gives no client: no key at all, only a key past
+// its not_after, and a key whose directory's revocation list cannot be read.
+func TestNewIdentifiedBrokerClientNeedsAKeyThatVerifiesNow(t *testing.T) {
+	t.Parallel()
+	now := harness.Wall()
+	k := harness.Key(t, "broker-identity")
+	for _, c := range []struct {
+		name string
+		doc  func(p *harness.Peer) *forav1.WBAFile
+		kind foraconnect.CallErrorKind
+		want error
+	}{
+		{
+			"no key", func(*harness.Peer) *forav1.WBAFile { return &forav1.WBAFile{} },
+			foraconnect.CallNotSent, helpers.ErrUnknownKey,
+		},
+		{"a key past its not_after", func(*harness.Peer) *forav1.WBAFile {
+			return &forav1.WBAFile{Keys: []*forav1.JsonWebKey{harness.JWK(k.Public, now.Add(-2*time.Hour), now.Add(-time.Hour))}}
+		}, foraconnect.CallNotSent, helpers.ErrKeyOutsideWindow},
+		{"a revocation list that cannot be read", func(p *harness.Peer) *forav1.WBAFile {
+			revocations := p.URL + "/revocations"
+			return &forav1.WBAFile{
+				Keys:          []*forav1.JsonWebKey{harness.JWK(k.Public, now.Add(-time.Hour), now.Add(time.Hour))},
+				RevocationUrl: &revocations,
+			}
+		}, foraconnect.CallUnreachable, resolvers.ErrRevocationUnevaluated},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			p := harness.NewPeer(t, harness.Named("broker"))
+			p.Route(resolvers.WBADirectoryPath, harness.Bytes(harness.ProtoJSON(c.doc(p))).
+				WithHeader("Content-Type", resolvers.WBADirectoryMediaType))
+			b, err := foraconnect.NewIdentifiedBrokerClient(t.Context(), mustHost(t, p.Host), "https://broker.fora.test/",
+				foraconnect.WithRootCAs(p.Trust))
+			wantCallError(t, err, c.kind)
+			if b != nil || !errors.Is(err, c.want) {
+				t.Fatalf("NewIdentifiedBrokerClient = %v, %v; want no client and %v", b, err, c.want)
+			}
+		})
+	}
+}
+
+// TestNewIdentifiedBrokerClientReadsThroughTheCallersClient: the identity read takes
+// the Broker calls' leg, so a client the caller supplies with WithHTTPClient makes it.
+// With no WithRootCAs, only that client trusts the run's test CA, so the read reaches
+// the directory through it or not at all.
+func TestNewIdentifiedBrokerClientReadsThroughTheCallersClient(t *testing.T) {
+	t.Parallel()
+	_, doc := identityDirectory(t, harness.Wall())
+	p := harness.NewPeer(t, harness.Named("broker"))
+	p.Route(resolvers.WBADirectoryPath, harness.Bytes(harness.ProtoJSON(doc)).
+		WithHeader("Content-Type", resolvers.WBADirectoryMediaType))
+	identity := mustHost(t, p.Host)
+	b, err := foraconnect.NewIdentifiedBrokerClient(t.Context(), identity, "https://broker.fora.test/",
+		foraconnect.WithHTTPClient(harness.OwnClient(t, p.Target)))
+	if err != nil || b.Identity() != identity {
+		t.Fatalf("NewIdentifiedBrokerClient = %v, %v; want a client for %s", b, err, identity)
+	}
+	p.Reached(t, resolvers.WBADirectoryPath, err)
+}
+
+// identityDirectory is the Broker's identity key and a WBA directory that lists it,
+// valid from an hour before now to an hour after.
+func identityDirectory(t *testing.T, now time.Time) (harness.KeyPair, *forav1.WBAFile) {
+	t.Helper()
+	k := harness.Key(t, "broker-identity")
+	return k, &forav1.WBAFile{Keys: []*forav1.JsonWebKey{harness.JWK(k.Public, now.Add(-time.Hour), now.Add(time.Hour))}}
 }

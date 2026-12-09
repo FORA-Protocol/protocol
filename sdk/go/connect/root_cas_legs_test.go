@@ -7,7 +7,8 @@ package connect_test
 //   - the home leg of each client, when WithHTTPClient supplies no transport:
 //     Client.Discover, BrokerClient.Resolve, CatalogClient.PushResources and
 //     AdminClient.SetTenantFeeRate. The home leg dials the base URL its caller
-//     configured, so it is built without the SSRF guard (Unguarded);
+//     configured, so it is built without the SSRF guard (Unguarded), and so is the read
+//     of the Broker's identity directory, NewIdentifiedBrokerClient, on the same leg;
 //   - the offer-derived leg: ReportUsage, routed through an injected endpoint
 //     resolver that fetches nothing, so the leg's own trust is the only one in
 //     play;
@@ -30,6 +31,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // reportAtTarget sends a ReportUsage naming the call's target as its Exchange, from a client
@@ -70,6 +72,16 @@ func clientLegs() []harness.Leg {
 			Drive:     func(c harness.Call) error { return face.call(c.T.Context(), c.Target.URL, roots(c)...) },
 		})
 	}
+	legs = append(legs, harness.Leg{
+		Name:      "home Broker identity",
+		Path:      resolvers.WBADirectoryPath,
+		Unguarded: true,
+		Drive: func(c harness.Call) error {
+			_, err := foraconnect.NewIdentifiedBrokerClient(c.T.Context(), mustHost(c.T, c.Target.Host),
+				"https://broker.test/", roots(c)...)
+			return err
+		},
+	})
 	return append(legs, offerLegs()...)
 }
 

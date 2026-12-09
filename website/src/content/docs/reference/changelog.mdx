@@ -181,7 +181,11 @@ entitlements, `unavailable` and `resource_exhausted` keep them and back off by `
 `unauthenticated` is refused as `signing_fault`, and a purchase denied `ENTITLEMENT_INVALID` renews.
 `connect.WithCallRequester` sets the requester of one purchase, so each carries a fresh delegation.
 `connect.NewIdentifiedBrokerClient` builds a Broker client from its identity host and its endpoint,
-and refuses to unless the identity host serves a well-formed WBA directory;
+and refuses to, with a `connect.CallError` that wraps the reason, unless the identity host's WBA
+directory answers 200 with at least one key that verifies now: Ed25519 and not of low order, in its
+window, and not revoked, with its revocation list read when it names one
+(`resolvers.WBAKeyResolver.ActiveKey`). It reads the directory over the Broker calls' own leg
+(`WithHTTPClient`, or `WithRootCAs`);
 `BrokerClient.Identity` is the `aud` of a presentation sent through it. The Go SDK moves to go-jose
 v4.1.9, and `helpers.Thumbprint` refuses an Ed25519 key that is an encoding of a point of low order
 with the token `low_order_key`, as go-jose does, so no key resolver matches such a key to a key ID;

@@ -1,6 +1,7 @@
 package resolvers
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"fmt"
@@ -316,4 +317,27 @@ func wbaKeyWindow(k *forav1.JsonWebKey) (notBefore, notAfter time.Time, ok bool)
 		return time.Time{}, time.Time{}, false
 	}
 	return notBefore, notAfter, true
+}
+
+// ActiveKey returns a key of host's WBA directory that verifies now, under the rules
+// Resolve applies: the first key in document order that is Ed25519 and not of low
+// order, inside its validity window at the resolver's clock, and not on the
+// directory's revocation list, with its not_after. The directory is read from host's
+// https origin as Key reads it, and a revocation_url it names must sit on that origin
+// and have been read. A directory that lists keys but none of them verifies now is
+// ErrKeyExpired, and one that lists none ErrUnknownKey; a directory that cannot be
+// read, or whose revocation was never evaluated, is that discovery failure.
+func (r *WBAKeyResolver) ActiveKey(ctx context.Context, host helpers.Host) (ed25519.PublicKey, time.Time, error) {
+	if host.IsZero() {
+		return nil, time.Time{}, fmt.Errorf("%w: no host", helpers.ErrUnknownKey)
+	}
+	name := host.String()
+	f, err := r.wbaFile(ctx, "https://"+name, name)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if err := r.book.admit(name, f); err != nil {
+		return nil, time.Time{}, err
+	}
+	return selectActiveEd25519Key(f, r.now(), func(thumbprint string) bool { return r.book.isRevoked(name, thumbprint) })
 }

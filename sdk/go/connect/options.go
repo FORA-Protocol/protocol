@@ -82,8 +82,9 @@ func WithKeyResolver(r helpers.KeyResolver) ClientOption {
 }
 
 // WithHTTPClient injects a custom *http.Client (proxy, mTLS, pooling) for the home
-// leg. The SDK composes its signing RoundTripper onto the client's transport, so a
-// custom transport is preserved as the base, used as given and the caller's
+// leg, which NewIdentifiedBrokerClient also reads the Broker's identity directory over.
+// The SDK composes its signing RoundTripper onto the client's transport, so a custom
+// transport is preserved as the base, used as given and the caller's
 // responsibility (AGENTS.md, "SDK code"), under the https check every signing leg
 // keeps: a home address that is not https is refused with scheme_refused before
 // anything is sent. The address itself is the operator's, so no address guard applies.
@@ -318,7 +319,8 @@ func contentFetchOptions(cfg clientConfig) resolvers.ContentFetchOptions {
 // WithRootCAs makes pool the only set of roots a peer's certificate chain is
 // verified against, in place of the system pool, on every leg a client builds
 // itself: the home leg of NewClient, NewBrokerClient, NewCatalogClient and
-// NewAdminClient when WithHTTPClient supplied no transport of its own, the exchange
+// NewAdminClient, and NewIdentifiedBrokerClient's read of the identity directory on
+// that leg, when WithHTTPClient supplied no transport of its own, the exchange
 // client's offer-derived leg, delivery fetch, and default endpoint resolver and
 // registration-requirements reader, and an EntitlementClient's calls and a Renewer's
 // fora.json read. A client, resolver, reader or
