@@ -19,7 +19,7 @@ from __future__ import annotations
 import threading
 import urllib.parse
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from fora_sdk.hosts import check_audience, host_anchored
@@ -41,7 +41,8 @@ _AS_OF_SKEW = timedelta(seconds=300)
 @dataclass
 class _RevSet:
     thumbprints: set[str]
-    as_of: datetime
+    # The list's as_of, clamped; None when the list carries none.
+    as_of: datetime | None
 
 
 def same_directory_host(a: str, b: str) -> bool:
@@ -160,16 +161,27 @@ class RevocationBook:
         self._store(host, snapshot)
 
     def _store(self, host: str, snapshot: KeyRevocationList) -> None:
+        """Keep ``snapshot`` as ``host``'s list unless it is a rollback.
+
+        Monotonic guard: when both the list held and the list just read carry ``as_of``,
+        the new one replaces the held one only when its ``as_of`` is strictly later; one
+        that is not is a rollback and is ignored, so a revoked thumbprint is never silently
+        un-revoked. ``as_of`` is optional in ``KeyRevocationList``, and a list without one
+        is never older than the list held, so it replaces it, as does any list that follows
+        a list without one. A host's first list is always stored. Port of the Go oracle's
+        ``revocationBook.store``.
+        """
         as_of = snapshot.as_of
-        if as_of is None:
-            as_of = datetime.fromtimestamp(0, tz=UTC)
-        as_of = min(as_of, self._now() + _AS_OF_SKEW)  # clamp a far-future baseline
+        if as_of is not None:
+            as_of = min(as_of, self._now() + _AS_OF_SKEW)  # clamp a far-future baseline
         with self._lock:
             prev = self._sets.get(host)
-            # Monotonic guard: a snapshot whose as_of is not STRICTLY newer than the one
-            # held is a rollback and is ignored — a revoked thumbprint is never silently
-            # un-revoked. The first seed is always accepted.
-            if prev is not None and as_of <= prev.as_of:
+            if (
+                prev is not None
+                and as_of is not None
+                and prev.as_of is not None
+                and as_of <= prev.as_of
+            ):
                 return
             self._make_room(host)
             self._sets[host] = _RevSet(set(snapshot.revoked or []), as_of)

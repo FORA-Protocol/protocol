@@ -5,7 +5,9 @@ package resolvers_test
 // no test (ADR-003 rule 5).
 
 import (
+	"crypto/ed25519"
 	"testing"
+	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 
@@ -26,7 +28,10 @@ type revocationEvaluationVector struct {
 	// 1.1 makes a discovery failure of the directory.
 	RevocationURL string `json:"revocation_url"`
 	// List says whether the list the revocation_url names can be read: served, or
-	// unreadable (the host answers 404).
+	// unreadable (the host answers 404); or replaced_without_as_of: served naming the key,
+	// then replaced by a list that carries no as_of and names nothing, which the resolver
+	// reads when it reads the directory again two hours on. as_of is optional, so that list
+	// replaces the first one and the key resolves.
 	List string `json:"list"`
 	// Outcome is accepted, the key resolves, or refused:<token>: a list that cannot be read,
 	// or that sits off the directory's origin, leaves revocation unevaluated, and no key is
@@ -43,15 +48,32 @@ const (
 	urlUnanchored = "unanchored"
 	listServed    = "served"
 	listMissing   = "unreadable"
+	listReplaced  = "replaced_without_as_of"
 )
 
 // resolveUnderRevocation serves the directory v describes and resolves its key through
-// v's face, and returns the outcome in the corpus format.
+// v's face, and returns the outcome in the corpus format. The key stays valid long after
+// wbaAnchor, so a row that reads the directory again later still finds it active.
 func resolveUnderRevocation(t *testing.T, v revocationEvaluationVector) string {
 	t.Helper()
-	pub, jwk := activeWindowJWK("revocation-evaluation")
+	priv, jwk := newSigningKey("revocation-evaluation", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
+	pub := priv.Public().(ed25519.PublicKey)
 	origin := serveRevocationVector(t, v, jwk)
-	return faceOutcome(t, v.Name, v.Face, origin.Peer, pub)
+	if v.List != listReplaced {
+		return faceOutcome(t, v.Name, v.Face, origin.Peer, pub)
+	}
+	origin.Revocations(marshalRevocation(wbaAnchor, mustThumbprint(t, pub)))
+	now := wbaAnchor
+	resolve := faceResolver(t, v.Face, origin.Peer, pub, &now)
+	if got, err := resolve(); err == nil && pub.Equal(got) {
+		t.Fatalf("%s: the first list names the key, so the resolver must not hand it out", v.Name)
+	}
+	origin.Revocations(harness.ProtoJSON(&forav1.KeyRevocationList{}))
+	// Past every resolver's cache lifetime, so the next resolve reads the directory and
+	// its list again.
+	now = wbaAnchor.Add(2 * time.Hour)
+	got, err := resolve()
+	return faceVerdict(t, v.Name, pub, got, err)
 }
 
 // serveRevocationVector serves the directory v describes, with the revocation list it

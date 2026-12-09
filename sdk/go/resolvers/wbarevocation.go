@@ -33,7 +33,8 @@ type revocationBook struct {
 
 type wbaRevSet struct {
 	thumbprints map[string]struct{}
-	asOf        time.Time
+	// asOf is the list's as_of, clamped; the zero time when the list carries none.
+	asOf time.Time
 }
 
 func newRevocationBook(client *http.Client, now func() time.Time, logger *slog.Logger, limit int) *revocationBook {
@@ -211,10 +212,13 @@ func (b *revocationBook) refresh(ctx context.Context, host string, f *forav1.WBA
 	}
 	// Clamp a future as_of to now+skew so a compromised origin cannot seed a
 	// far-future baseline that permanently freezes later (legitimately earlier)
-	// snapshots under the monotonic guard below — the first-poll integrity bug.
-	asOf := list.GetAsOf().AsTime()
-	if ceiling := b.now().Add(wbaRevocationAsOfSkew); asOf.After(ceiling) {
-		asOf = ceiling
+	// snapshots under the monotonic guard in store — the first-poll integrity bug.
+	var asOf time.Time
+	if list.GetAsOf() != nil {
+		asOf = list.GetAsOf().AsTime()
+		if ceiling := b.now().Add(wbaRevocationAsOfSkew); asOf.After(ceiling) {
+			asOf = ceiling
+		}
 	}
 	set := make(map[string]struct{}, len(list.GetRevoked()))
 	for _, tp := range list.GetRevoked() {
@@ -224,15 +228,18 @@ func (b *revocationBook) refresh(ctx context.Context, host string, f *forav1.WBA
 }
 
 // store keeps next as host's snapshot unless it is a rollback.
+//
+// Monotonic guard: when both the list held and the list just read carry as_of, the
+// new one replaces the held one only when its as_of is strictly later; one that is
+// not is a rollback (stale cache, replayed prior snapshot, regressed document) and
+// is ignored, so a revoked thumbprint is not silently un-revoked. as_of is optional
+// in KeyRevocationList, and a list without one is never older than the list held, so
+// it replaces it, as does any list that follows a list without one. A host's first
+// list is always stored.
 func (b *revocationBook) store(ctx context.Context, host string, next wbaRevSet) {
 	b.mu.Lock()
 	prev, ok := b.sets[host]
-	// Monotonic guard: a successful fetch whose as_of is not strictly newer than
-	// the snapshot already held is a rollback (stale cache, replayed prior
-	// snapshot, regressed document) and is ignored — a revoked thumbprint must
-	// not be silently un-revoked. The guard fires only once a real snapshot has
-	// been seeded; the first seed is always accepted.
-	rollback := ok && !next.asOf.After(prev.asOf)
+	rollback := ok && !next.asOf.IsZero() && !prev.asOf.IsZero() && !next.asOf.After(prev.asOf)
 	if !rollback {
 		b.makeRoom(host)
 		b.sets[host] = next

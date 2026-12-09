@@ -242,6 +242,13 @@ rows of the `thumbprint` corpus, one for each encoding go-jose refuses, refuse o
 `low_order_presented_key` refuses a proof that presents one, names that key's own RFC 7638
 thumbprint as its `agent_id` and `keyid`, and carries a signature the key verifies; all three SDKs
 meet them.
+A revocation list without `as_of` now replaces the list a key resolver holds, in the Go, Python
+and TypeScript SDKs: `as_of` is optional in `KeyRevocationList`, and a list without one is never
+older than the list held. Before, such a list never replaced the list held, so a resolver kept the
+last list that carried an `as_of`, or the first list it read. When both lists carry `as_of`, the
+new one still replaces the held one only when its `as_of` is later. The `revocation-evaluation`
+rows `replaced_without_as_of` serve a list that names the key, then one with no `as_of` that names
+nothing, and the key resolves; all three SDKs meet them.
 The Python and TypeScript SDKs follow with their entitlement helpers; until then, their expected
 failures record the `document-fetch` and `revocation-evaluation` rows they do not meet.
 
