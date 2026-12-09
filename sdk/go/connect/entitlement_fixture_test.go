@@ -93,6 +93,15 @@ func (p *entitlementIssuer) answer(fn func(agent helpers.Host) (*forav1.IssueEnt
 	p.issue = fn
 }
 
+// issues scripts IssueEntitlements to answer ISSUED with jwts.
+func (p *entitlementIssuer) issues(jwts ...string) {
+	p.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+		return &forav1.IssueEntitlementsResponse{
+			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: jwts,
+		}, nil
+	})
+}
+
 // answerStatus scripts GetSubscriptionStatus.
 func (p *entitlementIssuer) answerStatus(fn func(agent helpers.Host) (*forav1.GetSubscriptionStatusResponse, error)) {
 	p.mu.Lock()

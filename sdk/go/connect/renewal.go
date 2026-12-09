@@ -3,12 +3,14 @@ package connect
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"sync"
 	"time"
 
 	connectrpc "connectrpc.com/connect"
+	"golang.org/x/sync/singleflight"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -20,8 +22,10 @@ import (
 // IssuerRecord is what an agent holds from one issuer, the host of the
 // entitlement_endpoint it renews at: the entitlements that passed its checks, each with
 // its expiry (VerifiedEntitlement.ExpiresAt), the status of the last renewal, when to
-// renew next, the enrollment the issuer asked for, and the reason the last entitlement
-// or renewal from this issuer was refused.
+// renew next, and the enrollment the issuer asked for. LastRefusal is the reason the
+// agent's checks last refused an entitlement this issuer issued, or the code of the
+// last renewal the issuer refused as unavailable or resource_exhausted; a renewal
+// refused otherwise leaves it as it was, and permission_denied deletes the record.
 type IssuerRecord struct {
 	Issuer       helpers.Host
 	Entitlements []*helpers.VerifiedEntitlement
@@ -93,6 +97,10 @@ type RenewerConfig struct {
 // never polls a key directory: it reads one only to check an entitlement it received.
 type Renewer struct {
 	cfg RenewerConfig
+	// inFlight coalesces the renewals of one issuer: the calls that ask for its
+	// renewal while one is running share that one's answer, so neither a second call
+	// to the issuer nor a write of a record read before the first one's.
+	inFlight singleflight.Group
 }
 
 // NewRenewer returns a Renewer.
@@ -111,6 +119,13 @@ type RenewResult struct {
 // defaultBackoff is when to try again after an outage that names no Retry-After.
 const defaultBackoff = time.Minute
 
+// maxRetryAfter bounds the delay a Retry-After header sets: a day.
+const maxRetryAfter = 24 * time.Hour
+
+// maxRenewal bounds one shared renewal, which no single caller's deadline can bound:
+// the issuer call and the key directory reads that check what it answered.
+const maxRenewal = 2 * DefaultCallTimeout
+
 // reasonSigningFault is the refusal of a renewal the issuer answered unauthenticated:
 // the agent's own signature, or its directory, is at fault.
 const reasonSigningFault = "signing_fault"
@@ -121,15 +136,24 @@ const reasonSigningFault = "signing_fault"
 //   - ISSUED: the entitlements that pass helpers.CheckReceivedEntitlement replace the
 //     issuer's record; a refused one is dropped and its reason kept as LastRefusal.
 //     RenewAt is renew_after, or at 50 to 80 percent of the shortest lifetime kept,
-//     with jitter.
+//     with jitter. An entitlement the agent cannot check, because its key directory
+//     or revocation list cannot be read (directory_unavailable) or the renewal's time
+//     ran out, is no verdict on it: the renewal fails with that error and the record
+//     held is kept as it was.
 //   - ENROLLMENT_REQUIRED: the enrollment block (its enroll_uri on the endpoint's
 //     origin) is recorded for the caller to show its human.
 //   - PENDING: the entitlements held are kept, and RenewAt is renew_after.
 //
 // A refusal is returned as the error. permission_denied deletes the issuer's
 // entitlements; unavailable and resource_exhausted keep them until they expire and set
-// RenewAt from Retry-After, or a minute later; unauthenticated is a signing fault,
-// refused with the reason signing_fault.
+// RenewAt from Retry-After, as seconds or an HTTP date, at most maxRetryAfter (a day)
+// ahead, or a minute later when it names no delay ahead; unauthenticated is a signing
+// fault, refused with the reason signing_fault.
+//
+// The renewals of one issuer run one at a time: a call that asks while one is running
+// shares its answer, and the record is read after the issuer answers. The shared
+// renewal does not end with the first caller's context, and is bounded by
+// maxRenewal; each caller stops waiting when its own context ends.
 func (r *Renewer) Renew(ctx context.Context, contentURL string) (*RenewResult, error) {
 	cfg := resolvedConfig(r.cfg.ClientOptions...)
 	found, err := resolvers.DiscoverIssuer(ctx, contentURL, cfg.readOptions(cfg.peerRoundTripper()))
@@ -140,17 +164,48 @@ func (r *Renewer) Renew(ctx context.Context, contentURL string) (*RenewResult, e
 	if err != nil {
 		return nil, err
 	}
+	shared := r.inFlight.DoChan(found.Endpoint.Host().String(), func() (v any, err error) {
+		renewCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), maxRenewal)
+		defer cancel()
+		// A panic in the caller's store or key source is this renewal's error:
+		// singleflight would re-raise it where no caller can recover it.
+		defer func() {
+			if p := recover(); p != nil {
+				v, err = nil, fmt.Errorf("connect: renew: panic: %v", p)
+			}
+		}()
+		return r.renew(renewCtx, client, found)
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-shared:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		out := *res.Val.(*RenewResult)
+		return &out, nil
+	}
+}
+
+// renew asks the issuer at client for the agent's entitlements, and applies the
+// answer to the record the store holds once the issuer has answered.
+func (r *Renewer) renew(
+	ctx context.Context, client *EntitlementClient, found *resolvers.IssuerDiscovery,
+) (*RenewResult, error) {
 	issuer := found.Endpoint.Host()
+	res, err := client.IssueEntitlements(ctx)
+	if err != nil {
+		return nil, r.refusal(ctx, issuer, err)
+	}
 	rec, _, err := r.cfg.Store.Get(ctx, issuer)
 	if err != nil {
 		return nil, err
 	}
 	rec.Issuer = issuer
-	res, err := client.IssueEntitlements(ctx)
-	if err != nil {
-		return nil, r.refusal(ctx, rec, err)
+	if rec, err = r.record(ctx, rec, found, res); err != nil {
+		return nil, err
 	}
-	rec = r.record(ctx, rec, found, res)
 	if err := r.cfg.Store.Put(ctx, rec); err != nil {
 		return nil, err
 	}
@@ -169,10 +224,11 @@ func (r *Renewer) RenewOnDenial(ctx context.Context, contentURL string, reason f
 	return r.Renew(ctx, contentURL)
 }
 
-// record applies an OK answer to the issuer's record.
+// record applies an OK answer to the issuer's record. It fails, and changes nothing,
+// when an entitlement cannot be checked: its key could not be read, or ctx ended.
 func (r *Renewer) record(
 	ctx context.Context, rec IssuerRecord, found *resolvers.IssuerDiscovery, res *forav1.IssueEntitlementsResponse,
-) IssuerRecord {
+) (IssuerRecord, error) {
 	rec.Status = res.GetStatus()
 	rec.Enrollment = res.GetEnrollment()
 	rec.RenewAt = res.GetRenewAfter().AsTime()
@@ -180,40 +236,65 @@ func (r *Renewer) record(
 		rec.RenewAt = time.Time{}
 	}
 	if rec.Status != forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED {
-		return rec
+		return rec, nil
 	}
-	rec.Entitlements, rec.LastRefusal = nil, ""
-	for _, jwt := range res.GetEntitlements() {
-		v, err := helpers.CheckReceivedEntitlement(ctx, jwt, helpers.ReceiptCheck{
-			Self: r.cfg.Self, Publisher: found.Publisher, Manifest: found.Manifest,
-			Keys: r.cfg.EntitlementKeys, Now: r.cfg.Now(),
-		})
-		if err != nil {
-			rec.LastRefusal = helpers.RefusalReason(err)
-			continue
-		}
-		rec.Entitlements = append(rec.Entitlements, v)
+	kept, lastRefusal, err := r.check(ctx, found, res.GetEntitlements())
+	if err != nil {
+		return IssuerRecord{}, err
 	}
+	rec.Entitlements, rec.LastRefusal = kept, lastRefusal
 	if rec.RenewAt.IsZero() {
 		rec.RenewAt = renewalTime(rec.Entitlements)
 	}
-	return rec
+	return rec, nil
 }
 
-// refusal applies a refused renewal to the issuer's record and returns the error.
-func (r *Renewer) refusal(ctx context.Context, rec IssuerRecord, err error) error {
+// check runs the agent's checks on each received entitlement, and returns the ones
+// that pass and the reason the last refused one was refused. An entitlement it cannot
+// check is an error, not a refusal.
+func (r *Renewer) check(ctx context.Context, found *resolvers.IssuerDiscovery, jwts []string) (
+	kept []*helpers.VerifiedEntitlement, lastRefusal string, err error,
+) {
+	for _, jwt := range jwts {
+		v, cerr := helpers.CheckReceivedEntitlement(ctx, jwt, helpers.ReceiptCheck{
+			Self: r.cfg.Self, Publisher: found.Publisher, Manifest: found.Manifest,
+			Keys: r.cfg.EntitlementKeys, Now: r.cfg.Now(),
+		})
+		switch {
+		case cerr == nil:
+			kept = append(kept, v)
+		case ctx.Err() != nil:
+			return nil, "", fmt.Errorf("connect: renew: %w: %w", ctx.Err(), cerr)
+		case helpers.RefusalReason(cerr) == string(helpers.ReasonDirectoryUnavailable):
+			return nil, "", fmt.Errorf("connect: renew: an entitlement could not be checked: %w", cerr)
+		default:
+			lastRefusal = helpers.RefusalReason(cerr)
+		}
+	}
+	return kept, lastRefusal, nil
+}
+
+// refusal applies a refused renewal to the issuer's record, read once the issuer has
+// answered, and returns the error.
+func (r *Renewer) refusal(ctx context.Context, issuer helpers.Host, err error) error {
 	var call *CallError
 	if !errors.As(err, &call) {
 		return err
 	}
 	switch call.Code {
 	case connectrpc.CodePermissionDenied:
-		if derr := r.cfg.Store.Delete(ctx, rec.Issuer); derr != nil {
+		if derr := r.cfg.Store.Delete(ctx, issuer); derr != nil {
 			return errors.Join(err, derr)
 		}
 		return err
 	case connectrpc.CodeUnavailable, connectrpc.CodeResourceExhausted:
-		rec.RenewAt = r.cfg.Now().Add(retryAfter(call.Header))
+		rec, _, gerr := r.cfg.Store.Get(ctx, issuer)
+		if gerr != nil {
+			return errors.Join(err, gerr)
+		}
+		rec.Issuer = issuer
+		now := r.cfg.Now()
+		rec.RenewAt = now.Add(retryAfter(call.Header, now))
 		rec.LastRefusal = call.Code.String()
 		return errors.Join(err, r.cfg.Store.Put(ctx, rec))
 	case connectrpc.CodeUnauthenticated:
@@ -222,12 +303,21 @@ func (r *Renewer) refusal(ctx context.Context, rec IssuerRecord, err error) erro
 	return err
 }
 
-// retryAfter is the delay a Retry-After header in seconds names, or defaultBackoff.
-func retryAfter(h http.Header) time.Duration {
-	if secs, err := strconv.Atoi(h.Get("Retry-After")); err == nil && secs > 0 {
-		return time.Duration(secs) * time.Second
+// retryAfter is the delay a Retry-After header names, in either form RFC 9110 section
+// 10.2.3 allows: delay-seconds, or an HTTP date, measured from now. The delay is at
+// most maxRetryAfter; a header that names no delay ahead of now gives defaultBackoff.
+func retryAfter(h http.Header, now time.Time) time.Duration {
+	v := h.Get("Retry-After")
+	var d time.Duration
+	if secs, err := strconv.ParseInt(v, 10, 64); err == nil {
+		d = time.Duration(min(secs, int64(maxRetryAfter/time.Second))) * time.Second
+	} else if at, err := http.ParseTime(v); err == nil {
+		d = at.Sub(now)
 	}
-	return defaultBackoff
+	if d <= 0 {
+		return defaultBackoff
+	}
+	return min(d, maxRetryAfter)
 }
 
 // renewalTime is when to renew ents: at 50 to 80 percent, with jitter, of the shortest

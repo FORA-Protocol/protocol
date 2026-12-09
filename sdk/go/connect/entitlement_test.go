@@ -23,11 +23,7 @@ import (
 func TestEntitlementServiceIssues(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	jwt := issuer.mint(t, agentHost(t), "news:premium")
-	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
-		return &forav1.IssueEntitlementsResponse{
-			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: []string{jwt},
-		}, nil
-	})
+	issuer.issues(jwt)
 	res, err := issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
 	if err != nil {
 		t.Fatalf("IssueEntitlements: %v", err)

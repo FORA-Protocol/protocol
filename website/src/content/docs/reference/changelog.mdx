@@ -177,8 +177,11 @@ by default, `connect.NewMemoryEntitlementStore`): each renewal reads the site's 
 configure,
 keeps the entitlements that pass `helpers.CheckReceivedEntitlement`, and renews at `renew_after` or
 at 50 to 80 percent of the lifetime with jitter. `permission_denied` deletes the issuer's
-entitlements, `unavailable` and `resource_exhausted` keep them and back off by `Retry-After`,
-`unauthenticated` is refused as `signing_fault`, and a purchase denied `ENTITLEMENT_INVALID` renews.
+entitlements, `unavailable` and `resource_exhausted` keep them and back off by `Retry-After` (seconds or an HTTP
+date, at most a day),
+`unauthenticated` is refused as `signing_fault`, and a purchase denied `ENTITLEMENT_INVALID` renews. An entitlement the agent cannot check, because
+its key directory cannot be read, fails the renewal and leaves the record held as it was. The
+renewals of one issuer run one at a time, and each reads the record once the issuer has answered.
 `connect.WithCallRequester` sets the requester of one purchase or discovery (`Client.Discover`,
 `BrokerClient.Resolve`), so each carries a fresh delegation.
 `connect.NewIdentifiedBrokerClient` builds a Broker client from its identity host and its endpoint,
