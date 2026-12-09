@@ -87,7 +87,7 @@ func entitlementKey(t *testing.T, seed string, notBefore, notAfter time.Time) (e
 // run's test CA, with its clock now and its diagnostics in logs.
 func entitlementResolver(o *issuerOrigin, now func() time.Time, logs *slogBuffer) *resolvers.EntitlementKeyResolver {
 	return resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{
-		RootCAs: o.Trust, Now: now, Logger: logs.logger(),
+		WBAKeyResolverOptions: resolvers.WBAKeyResolverOptions{RootCAs: o.Trust, Now: now, Logger: logs.logger()},
 	})
 }
 

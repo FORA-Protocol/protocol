@@ -192,7 +192,8 @@ func TestEntitlementKeyResolver_cache(t *testing.T) {
 func TestEntitlementKeyResolver_bodyLimit(t *testing.T) {
 	o, _, jwk := servedIssuer(t, "issuer-k1")
 	small := resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{
-		RootCAs: o.Trust, Now: func() time.Time { return wbaAnchor }, MaxDirectoryBytes: 64,
+		WBAKeyResolverOptions: resolvers.WBAKeyResolverOptions{RootCAs: o.Trust, Now: func() time.Time { return wbaAnchor }},
+		MaxDirectoryBytes:     64,
 	})
 	_, err := small.Key(t.Context(), mustHost(t, o.Host), jwk.GetKid())
 	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, helpers.ErrUnknownKey) {

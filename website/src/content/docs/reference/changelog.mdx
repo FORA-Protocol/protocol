@@ -152,8 +152,9 @@ the one read that still follows redirects. `resolvers.EntitlementKeyResolver` is
 `helpers.KeySource` over each issuer's entitlement key directory at
 `/.well-known/fora-entitlement-keys`, on the WBA resolver's code with the directory read as an
 input: served as `application/jwk-set+json`, not signed, naming a `revocation_url`, every key with a
-`kid` that is its thumbprint; a key that breaks a rule is never valid and is logged. Its body limit
-is the caller's, and `Prefetch` reads a publisher's and its contributors' directories ahead of use.
+`kid` that is its thumbprint; a key that breaks a rule is never valid and is logged. Its options embed
+`resolvers.WBAKeyResolverOptions`, which apply as they do to the WBA resolver, its body limit is
+the caller's, and `Prefetch` reads a publisher's and its contributors' directories ahead of use.
 `WBAKeyResolver.Key` serves agent and Broker keys by host the same way, and
 `resolvers.ErrKeyRevoked` and `resolvers.ErrKeyExpired` are now `helpers.ErrKeyRevoked` and
 `helpers.ErrKeyOutsideWindow`. `resolvers.DiscoverIssuer` takes a publisher from a content URL,

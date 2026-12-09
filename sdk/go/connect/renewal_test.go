@@ -27,7 +27,9 @@ func renewerFor(t *testing.T, issuer *entitlementIssuer, store foraconnect.Entit
 	return foraconnect.NewRenewer(foraconnect.RenewerConfig{
 		Store: store, Self: agentHost(t),
 		EntitlementKeys: resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{
-			RootCAs: issuer.Trust, Now: func() time.Time { return issuerNow },
+			WBAKeyResolverOptions: resolvers.WBAKeyResolverOptions{
+				RootCAs: issuer.Trust, Now: func() time.Time { return issuerNow },
+			},
 		}),
 		Read:          resolvers.ReadOptions{RootCAs: issuer.Trust},
 		ClientOptions: append(stack.ClientOptions(t, issuer.Peer), extra...),
