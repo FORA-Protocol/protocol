@@ -16,8 +16,8 @@ import (
 type CheckReason string
 
 // The reasons the entitlement helpers report. The first group refuses a whole
-// delegation, the second one entitlement, and the third an input to mint or
-// pack.
+// delegation, the second one entitlement, the third an input to mint or pack,
+// and the fourth a site's entitlement_endpoint.
 const (
 	ReasonDelegationTooLarge    CheckReason = "delegation_too_large"
 	ReasonNoDelegation          CheckReason = "no_delegation"
@@ -46,6 +46,8 @@ const (
 	ReasonInvalidInput   CheckReason = "invalid_input"
 	ReasonOutlivesPeriod CheckReason = "outlives_period"
 	ReasonOutlivesKey    CheckReason = "outlives_key"
+
+	ReasonNoEntitlementEndpoint CheckReason = "no_entitlement_endpoint"
 )
 
 // refuseCheck is the refusal of an entitlement helper: a RefusalError with the

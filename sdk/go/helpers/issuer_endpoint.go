@@ -42,7 +42,7 @@ func IssuerEndpoint(publisher Host, manifest *forav1.WellKnownManifest) (string,
 }
 
 func refuseNoEndpoint(err error) error {
-	return &RefusalError{Reason: "no_entitlement_endpoint", Err: err}
+	return refusedFor(ReasonNoEntitlementEndpoint, err)
 }
 
 // OnOrigin reports whether uri is an https URL on the origin of endpoint, an https
