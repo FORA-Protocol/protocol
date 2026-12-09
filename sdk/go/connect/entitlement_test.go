@@ -21,17 +21,24 @@ import (
 // TestEntitlementServiceIssues: the agent's signed call reaches the issuer's
 // EntitlementService, which passes the issuer the agent its signature identifies, and
 // the ISSUED answer comes back with the entitlements, stamped with the protocol
-// version.
+// version on a copy: the issuer's own message, which it may give every request, is
+// left as it was.
 func TestEntitlementServiceIssues(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	jwt := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
-	issuer.issues(jwt)
+	shared := &forav1.IssueEntitlementsResponse{
+		Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: []string{jwt},
+	}
+	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) { return shared, nil })
 	res, err := issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
 	if err != nil {
 		t.Fatalf("IssueEntitlements: %v", err)
 	}
 	if len(res.GetEntitlements()) != 1 || res.GetEntitlements()[0] != jwt || res.GetVer() != helpers.ProtocolVersion {
 		t.Fatalf("response %v, want the entitlement and ver %s", res, helpers.ProtocolVersion)
+	}
+	if shared.GetVer() != "" {
+		t.Fatalf("the issuer's own message was stamped with ver %q", shared.GetVer())
 	}
 	if got := issuer.askedFor(); len(got) != 1 || got[0] != issuer.agentHost(t) {
 		t.Fatalf("the issuer was asked for %v, want the signing agent %s", got, issuer.agentHost(t))
@@ -100,11 +107,13 @@ func TestEntitlementServiceEnrollment(t *testing.T) {
 }
 
 // TestEntitlementServiceStatus: GetSubscriptionStatus returns the subscriptions, keeps
-// a manage_uri on the endpoint's origin and drops one on another.
+// a manage_uri on the endpoint's origin and drops one on another. The answer carries
+// the protocol version, stamped on a copy of the issuer's message.
 func TestEntitlementServiceStatus(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
+	var shared *forav1.GetSubscriptionStatusResponse
 	issuer.answerStatus(func(helpers.Host) (*forav1.GetSubscriptionStatusResponse, error) {
-		return &forav1.GetSubscriptionStatusResponse{Subscriptions: []*forav1.Subscription{
+		shared = &forav1.GetSubscriptionStatusResponse{Subscriptions: []*forav1.Subscription{
 			{
 				Reference: "s1", Status: forav1.SubscriptionStatus_SUBSCRIPTION_STATUS_ACTIVE,
 				ManageUri: proto.String("https://publisher.fora.test/manage"),
@@ -113,7 +122,8 @@ func TestEntitlementServiceStatus(t *testing.T) {
 				Reference: "s2", Status: forav1.SubscriptionStatus_SUBSCRIPTION_STATUS_ENDING,
 				ManageUri: proto.String("https://exchange.fora.test/manage"),
 			},
-		}}, nil
+		}}
+		return shared, nil
 	})
 	res, err := issuer.entitlementClient(t, issuer.URL+"/").GetSubscriptionStatus(t.Context())
 	if err != nil {
@@ -122,6 +132,10 @@ func TestEntitlementServiceStatus(t *testing.T) {
 	subs := res.GetSubscriptions()
 	if len(subs) != 2 || subs[0].ManageUri == nil || subs[1].ManageUri != nil {
 		t.Fatalf("subscriptions %v, want the on-origin manage_uri kept and the other dropped", subs)
+	}
+	if res.GetVer() != helpers.ProtocolVersion || shared.GetVer() != "" {
+		t.Fatalf("ver %q, and %q on the issuer's message; want %s on the answer alone",
+			res.GetVer(), shared.GetVer(), helpers.ProtocolVersion)
 	}
 }
 

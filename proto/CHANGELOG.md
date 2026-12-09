@@ -184,7 +184,8 @@ the endpoint's origin and drops such a `manage_uri`. `connectserver.NewEntitleme
 serves
 it for an issuer's `connectserver.EntitlementIssuer`: it verifies the request signature, refuses a
 request addressed to another issuer, and passes the agent the outermost signature identifies, which
-takes a `helpers.DirectoryKeyResolver`; each refusal carries an `ErrorDetail`.
+takes a `helpers.DirectoryKeyResolver`; each refusal carries an `ErrorDetail`. It stamps `ver` on a
+copy of each answer, so an issuer may answer several requests with one message.
 `connect.Renewer` keeps an agent's entitlements current in a `connect.EntitlementStore` (in memory
 by default, `connect.NewMemoryEntitlementStore`), which holds one `connect.IssuerRecord` per
 `connect.SiteIssuer`: the entitlement endpoint's host and the publisher whose site named it, so two

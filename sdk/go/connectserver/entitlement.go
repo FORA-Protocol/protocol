@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	connectrpc "connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
@@ -25,7 +26,8 @@ import (
 // and returns the agent's subscriptions, an empty list for an agent the issuer does not
 // know. A refusal is a *connect.Error with the standard code: permission_denied (not
 // entitled), unavailable with a Retry-After header (an outage), or resource_exhausted
-// (back off). The SDK stamps ver on each answer.
+// (back off). The SDK stamps ver on a copy of each answer, so one message may answer
+// several requests.
 type EntitlementIssuer interface {
 	IssueEntitlements(ctx context.Context, agent helpers.Host) (*forav1.IssueEntitlementsResponse, error)
 	GetSubscriptionStatus(ctx context.Context, agent helpers.Host) (*forav1.GetSubscriptionStatusResponse, error)
@@ -70,8 +72,7 @@ func (s entitlementService) IssueEntitlements(
 	if err != nil {
 		return nil, err
 	}
-	res.Ver = helpers.ProtocolVersion
-	return connectrpc.NewResponse(res), nil
+	return stamped(res, func(m *forav1.IssueEntitlementsResponse) *string { return &m.Ver }), nil
 }
 
 func (s entitlementService) GetSubscriptionStatus(
@@ -85,8 +86,19 @@ func (s entitlementService) GetSubscriptionStatus(
 	if err != nil {
 		return nil, err
 	}
-	res.Ver = helpers.ProtocolVersion
-	return connectrpc.NewResponse(res), nil
+	return stamped(res, func(m *forav1.GetSubscriptionStatusResponse) *string { return &m.Ver }), nil
+}
+
+// stamped is the response that carries the issuer's answer res: a copy of it, with ver,
+// the field ver returns, set to the protocol version. The issuer's own message is never
+// written, so an issuer may answer several requests with one message.
+func stamped[T any, M interface {
+	*T
+	proto.Message
+}](res M, ver func(M) *string) *connectrpc.Response[T] {
+	out := proto.CloneOf(res)
+	*ver(out) = helpers.ProtocolVersion
+	return connectrpc.NewResponse((*T)(out))
 }
 
 // caller checks that the request names this issuer and returns the agent: the host of
