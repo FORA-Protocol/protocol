@@ -3152,7 +3152,10 @@ type Offer struct {
 	//
 	// See: Universal Licensing Core section.
 	Terms []*LicenseTerm `protobuf:"bytes,19,rep,name=terms,proto3" json:"terms,omitempty"`
-	// Profile 1.1. See EntitlementPeriod.
+	// Profile 1.1. The covering entitlement's fora_period_start and
+	// fora_period_end, for the offer's gated term (for the covering entitlement,
+	// see "Scope-Based Access" on the authentication page). Unset when that
+	// entitlement carries no period, and for a public term.
 	EntitlementPeriod *EntitlementPeriod `protobuf:"bytes,20,opt,name=entitlement_period,json=entitlementPeriod,proto3,oneof" json:"entitlement_period,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
@@ -5839,7 +5842,8 @@ type TransactionResultItem struct {
 	// never sets this field, and a Broker never replaces it with a denial_reason:
 	// an upstream refusal is not a per-item access decision.
 	Refusal *UpstreamRefusal `protobuf:"bytes,14,opt,name=refusal,proto3,oneof" json:"refusal,omitempty"`
-	// Profile 1.1. See EntitlementPeriod.
+	// Profile 1.1. What Offer.entitlement_period holds, for the gated term the
+	// item was bought under.
 	EntitlementPeriod *EntitlementPeriod `protobuf:"bytes,15,opt,name=entitlement_period,json=entitlementPeriod,proto3,oneof" json:"entitlement_period,omitempty"`
 	// Profile 1.1. When the rights this purchase grants end; absent when they
 	// never end. Every term grants rights for its Pricing.license_duration_months
@@ -11009,13 +11013,6 @@ func (x *Subscription) GetManageUri() string {
 }
 
 // EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive.
-//
-// On an offer (Offer.entitlement_period) and on a transaction result item
-// (TransactionResultItem.entitlement_period) it is the covering entitlement's
-// fora_period_start and fora_period_end: of the offer's gated term, or of the
-// gated term the item was bought under (for the covering entitlement, see
-// "Scope-Based Access" on the authentication page). It is unset when that
-// entitlement carries no period and for a public term.
 type EntitlementPeriod struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Start         *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=start,proto3" json:"start,omitempty"`

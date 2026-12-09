@@ -138,7 +138,7 @@
     },
     "fora.v1.EntitlementPeriod": {
       "additionalProperties": false,
-      "description": "On an offer (Offer.entitlement_period) and on a transaction result item\n (TransactionResultItem.entitlement_period) it is the covering entitlement's\n fora_period_start and fora_period_end: of the offer's gated term, or of the\n gated term the item was bought under (for the covering entitlement, see\n \"Scope-Based Access\" on the authentication page). It is unset when that\n entitlement carries no period and for a public term.",
+      "description": "EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive.",
       "properties": {
         "end": {
           "format": "date-time",
@@ -149,7 +149,7 @@
           "type": "string"
         }
       },
-      "title": "EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive.",
+      "title": "Entitlement Period",
       "type": "object"
     },
     "fora.v1.ErrorDetail": {
@@ -591,7 +591,7 @@
         },
         "entitlement_period": {
           "$ref": "#/$defs/fora.v1.EntitlementPeriod",
-          "description": "Profile 1.1. See EntitlementPeriod."
+          "description": "Profile 1.1. What Offer.entitlement_period holds, for the gated term the\n item was bought under."
         },
         "expires_at": {
           "description": "When retrieval_endpoint expires.",

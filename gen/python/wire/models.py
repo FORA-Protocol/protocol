@@ -2086,7 +2086,8 @@ class Offer(WireModel):
         | None
     ) = Field(0, description='How resource will be delivered.')
     entitlement_period: EntitlementPeriod | None = Field(
-        None, description='Profile 1.1. See EntitlementPeriod.'
+        None,
+        description='Profile 1.1. The covering entitlement\'s fora_period_start and\n fora_period_end, for the offer\'s gated term (for the covering entitlement,\n see "Scope-Based Access" on the authentication page). Unset when that\n entitlement carries no period, and for a public term.',
     )
     exchange: constr(
         pattern=r'^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$',
@@ -2398,7 +2399,8 @@ class TransactionResultItem(WireModel):
         description='Set if this specific item was denied (others may succeed). Every per-item\n denial is answered here, in a successful response, also when the request\n carried only this item: a denied one-item purchase is never a non-OK error.',
     )
     entitlement_period: EntitlementPeriod | None = Field(
-        None, description='Profile 1.1. See EntitlementPeriod.'
+        None,
+        description='Profile 1.1. What Offer.entitlement_period holds, for the gated term the\n item was bought under.',
     )
     expires_at: AwareDatetime | None = Field(
         None, description='When retrieval_endpoint expires.'

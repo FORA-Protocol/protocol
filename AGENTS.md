@@ -601,8 +601,8 @@ languages.
   as either goes on the page when it states an outcome a verifier computes, and
   in the proto when it states what the bytes mean. The outcome of breaking a
   wire rule (the refusal a field's or an envelope's rule triggers) is part of
-  that wire rule and stays with it; the page rule is for a check that is itself
-  a procedure across elements. The claim tables of the JWTs,
+  that wire rule and stays with it; the tie-break above sends to the page only
+  a check that is itself a procedure across elements. The claim tables of the JWTs,
   which are not wire elements, live on the page. On
   a page, a table row (a claim table, a check table, a denial table) is the home
   of the rule it states only when no proto comment states the same rule: the

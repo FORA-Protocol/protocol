@@ -1023,7 +1023,10 @@ message Offer {
     (buf.validate.field).repeated.max_items = 1
   ];
 
-  // Profile 1.1. See EntitlementPeriod.
+  // Profile 1.1. The covering entitlement's fora_period_start and
+  // fora_period_end, for the offer's gated term (for the covering entitlement,
+  // see "Scope-Based Access" on the authentication page). Unset when that
+  // entitlement carries no period, and for a public term.
   optional EntitlementPeriod entitlement_period = 20;
 
   // Extension point
@@ -2644,7 +2647,8 @@ message TransactionResultItem {
   // an upstream refusal is not a per-item access decision.
   optional UpstreamRefusal refusal = 14;
 
-  // Profile 1.1. See EntitlementPeriod.
+  // Profile 1.1. What Offer.entitlement_period holds, for the gated term the
+  // item was bought under.
   optional EntitlementPeriod entitlement_period = 15;
 
   // Profile 1.1. When the rights this purchase grants end; absent when they
@@ -5251,13 +5255,6 @@ message Subscription {
 }
 
 // EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive.
-//
-// On an offer (Offer.entitlement_period) and on a transaction result item
-// (TransactionResultItem.entitlement_period) it is the covering entitlement's
-// fora_period_start and fora_period_end: of the offer's gated term, or of the
-// gated term the item was bought under (for the covering entitlement, see
-// "Scope-Based Access" on the authentication page). It is unset when that
-// entitlement carries no period and for a public term.
 message EntitlementPeriod {
   google.protobuf.Timestamp start = 1;
   google.protobuf.Timestamp end = 2;
