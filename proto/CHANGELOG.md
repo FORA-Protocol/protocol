@@ -140,8 +140,12 @@ revocation list sits on its directory's origin, is read with no redirect, and mu
 before a key counts, so a `revocation_url` off the origin is refused as `revocation_unevaluated`;
 `resolvers.ReadRevocationList` follows no redirect either. No Go read of `/.well-known/fora.json`
 follows a redirect (`resolvers.ReadManifest`, the endpoint resolver and the
-registration-requirements reader), which replaces the five-redirect allowance; a license document is
-the one read that still follows redirects. `resolvers.EntitlementKeyResolver` is a
+registration-requirements reader), which replaces the five-redirect allowance; a license document
+read and the JWK Set read of `resolvers.WellKnownKeyResolver` are the reads that still follow
+redirects. `resolvers.ErrRedirectRefused` now names in its message every read that refuses a
+redirect. The `document-fetch` corpus gains `manifest` and `revocation_list` reads, whose every
+redirect the Go SDK refuses as `redirect_refused`, and the `revocation-evaluation` corpus's
+off-origin rows now serve their list on the other host, so the list's origin is their one fault. `resolvers.EntitlementKeyResolver` is a
 `helpers.KeySource` over each issuer's entitlement key directory at
 `/.well-known/fora-entitlement-keys`, on the WBA resolver's code with the directory read as an
 input: served as `application/jwk-set+json`, not signed, naming a `revocation_url`, every key with a
@@ -171,7 +175,8 @@ and refuses to unless the identity host serves a well-formed WBA directory;
 v4.1.9, and `helpers.Thumbprint` refuses an Ed25519 key that is an encoding of a point of low order
 with the token `low_order_key`, as go-jose does, so no key resolver matches such a key to a key ID;
 the authentication page's Key Directory section states that such a key is never valid.
-The Python and TypeScript SDKs follow with their entitlement helpers.
+The Python and TypeScript SDKs follow with their entitlement helpers; until then, their expected
+failures record the `document-fetch` and `revocation-evaluation` rows they do not meet.
 
 **A verifier uses every key a WBA key directory lists, whether or not its response is signed
 (verifier rule; SDK API deprecations; no wire change).** A FORA verifier no longer requires a WBA
@@ -184,10 +189,13 @@ Appendix B.1 recommends. The Go, Python and TypeScript key resolvers and the WBA
 clock each reader judged response signatures at (Go `ReadOptions.Now`, Python
 `read_wba_directory(now=...)`, TypeScript `ReadDocumentOptions.now`) is deprecated and no longer
 read, and no reader raises the resolvers' unsigned-directory error (Python
-`fora_sdk.resolvers.DirectoryResponseUnsignedError`, TypeScript `DirectoryResponseUnsigned`). The
+`fora_sdk.resolvers.DirectoryResponseUnsignedError`, TypeScript `DirectoryResponseUnsigned`, which
+is deprecated). Python warns with `DeprecationWarning` when `now=` is passed. The
 response-signature helpers stay for a directory that signs its response. A new corpus,
-`directory-signature`, pins an unsigned directory and one whose response signature expired, each
-read by the WBA key resolver and by the offer-key resolver, and each accepted.
+`directory-signature`, pins an unsigned directory, one whose response signature expired, one whose
+response signature does not verify, and one that lists a second key, which signed the response,
+beside the key resolved, which did not; each is read by the WBA key resolver and by the offer-key
+resolver, and each is accepted.
 
 **Checks have no pinned order (comments, corpora and tests, and an internal Go SDK refactor; no wire
 change).** The
