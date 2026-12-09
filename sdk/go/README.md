@@ -426,7 +426,8 @@ another package makes to that global does not reach them.
   one record per `connect.SiteIssuer`, the endpoint's host and the site's publisher, so
   two sites that share an issuer keep their entitlements apart. The agent's own host,
   which each entitlement it keeps must name, is the host of the directory its
-  `WithSignatureAgent` names, and `NewRenewer` refuses to build a `Renewer` without one.
+  `WithSignatureAgent` names, and `NewRenewer` refuses to build a `Renewer` without one,
+  or without `RenewerConfig.EntitlementKeys`, the key source it checks entitlements with.
 - **`connect.NewIdentifiedBrokerClient`** builds a Broker client from the Broker's
   identity host and its endpoint, and refuses to unless the identity host's WBA
   directory lists a key that verifies now. `BrokerClient.Identity` is the `aud` of a

@@ -8,8 +8,9 @@ import "errors"
 // conformance corpus records it once and every SDK's replay compares it as it is. The
 // profile 1.1 entitlement helpers and the connect package's entitlement client and
 // Renewer exist only in Go, so their tokens, the CheckReason values and the connect
-// package's signing_fault and enroll_uri_off_origin, are the Go SDK's own: no other SDK
-// reports these refusals, and no shared corpus records them.
+// package's signing_fault, enroll_uri_off_origin and entitlement_keys_required, are
+// the Go SDK's own: no other SDK reports these refusals, and no shared corpus records
+// them.
 //
 // Err is the error the operation refused with. Unwrap returns it, and Error returns its
 // message unchanged.

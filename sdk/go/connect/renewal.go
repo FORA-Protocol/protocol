@@ -102,8 +102,10 @@ func (s *memoryStore) Delete(_ context.Context, key SiteIssuer) error {
 	return nil
 }
 
-// RenewerConfig is what a Renewer reads. EntitlementKeys resolves the issuers'
-// entitlement keys (resolvers.EntitlementKeyResolver). ClientOptions configure the
+// RenewerConfig is what a Renewer reads. Store keeps its records; a nil Store is a
+// NewMemoryEntitlementStore of its own. EntitlementKeys resolves the issuers'
+// entitlement keys (resolvers.EntitlementKeyResolver), and is required: without it no
+// entitlement can be checked. ClientOptions configure the
 // signed EntitlementService calls (the agent's signer and signature agent) and the
 // network both they and the fora.json read (resolvers.DiscoverIssuer) go over: each is
 // a host a publisher named, so both take the leg an offer-derived call takes, with
@@ -142,15 +144,24 @@ type Renewer struct {
 }
 
 // NewRenewer returns a Renewer. It builds the network leg of cfg.ClientOptions once,
-// and every renewal goes over it. It takes the agent's own host from the signature
-// agent of cfg.ClientOptions, and refuses to build a Renewer when that names no
-// directory it can read, with a CallError of kind CallMalformed whose reason is
-// signature_agent_required, signature_agent_not_origin or
-// signature_agent_not_key_directory.
+// and every renewal goes over it. A nil cfg.Store is a NewMemoryEntitlementStore. It
+// takes the agent's own host from the signature agent of cfg.ClientOptions, and refuses
+// to build a Renewer, with a CallError of kind CallMalformed that carries the reason,
+// when that names no directory it can read (signature_agent_required,
+// signature_agent_not_origin or signature_agent_not_key_directory), or when
+// cfg.EntitlementKeys is nil (entitlement_keys_required).
 func NewRenewer(cfg RenewerConfig) (*Renewer, error) {
+	const op = "new renewer"
 	cfg.Now = clock.Or(cfg.Now)
+	if cfg.Store == nil {
+		cfg.Store = NewMemoryEntitlementStore()
+	}
+	if cfg.EntitlementKeys == nil {
+		return nil, refused(op, reasonEntitlementKeysRequired,
+			errors.New("no key source for the issuers' entitlement keys (RenewerConfig.EntitlementKeys)"))
+	}
 	client := resolvedConfig(cfg.ClientOptions...)
-	self, err := signerHost("new renewer", client.signatureAgent)
+	self, err := signerHost(op, client.signatureAgent)
 	if err != nil {
 		return nil, err
 	}
@@ -183,6 +194,10 @@ const maxRetryAfter = 24 * time.Hour
 // (peerTimeout): the issuer call, then the entitlement key directory read and its
 // revocation list read that check what it answered.
 const renewalSteps = 3
+
+// reasonEntitlementKeysRequired is the refusal of a Renewer configured with no key
+// source for the issuers' entitlement keys.
+const reasonEntitlementKeysRequired = "entitlement_keys_required"
 
 // reasonSigningFault is the refusal of a renewal the issuer answered unauthenticated:
 // the agent's own signature, or its directory, is at fault.

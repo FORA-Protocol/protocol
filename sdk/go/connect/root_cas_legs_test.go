@@ -117,8 +117,8 @@ func offerLegs() []harness.Leg {
 		{Name: "entitlement client", Path: forav1connect.EntitlementServiceIssueEntitlementsProcedure, Drive: issueAtTarget},
 		{Name: "renewal's fora.json read", Path: helpers.WellKnownPath, Drive: func(c harness.Call) error {
 			r, err := foraconnect.NewRenewer(foraconnect.RenewerConfig{
-				Store:         foraconnect.NewMemoryEntitlementStore(),
-				ClientOptions: append(roots(c), foraconnect.WithSignatureAgent(harness.AgentDirectory)),
+				EntitlementKeys: resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{}),
+				ClientOptions:   append(roots(c), foraconnect.WithSignatureAgent(harness.AgentDirectory)),
 			})
 			if err != nil {
 				return err
