@@ -486,7 +486,7 @@ type CatalogServiceClient interface {
 	// the Exchange resolves /.well-known/fora.json from its domain and checks
 	// that the signer of the request is authorized to push for that domain,
 	// exactly as for PushResources, and refuses the request as a push is refused
-	// when it is not. The caller is the party that signs the request.
+	// when it is not. The caller: see "The caller of a request" in the file header.
 	RemoveResources(context.Context, *connect.Request[v1.RemoveResourcesRequest]) (*connect.Response[v1.RemoveResourcesResponse], error)
 	// Trigger a full catalog refresh from configured sources.
 	RefreshCatalog(context.Context, *connect.Request[v1.RefreshCatalogRequest]) (*connect.Response[v1.RefreshCatalogResponse], error)
@@ -555,7 +555,7 @@ type CatalogServiceHandler interface {
 	// the Exchange resolves /.well-known/fora.json from its domain and checks
 	// that the signer of the request is authorized to push for that domain,
 	// exactly as for PushResources, and refuses the request as a push is refused
-	// when it is not. The caller is the party that signs the request.
+	// when it is not. The caller: see "The caller of a request" in the file header.
 	RemoveResources(context.Context, *connect.Request[v1.RemoveResourcesRequest]) (*connect.Response[v1.RemoveResourcesResponse], error)
 	// Trigger a full catalog refresh from configured sources.
 	RefreshCatalog(context.Context, *connect.Request[v1.RefreshCatalogRequest]) (*connect.Response[v1.RefreshCatalogResponse], error)

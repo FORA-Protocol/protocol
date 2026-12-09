@@ -939,7 +939,7 @@ const (
 	DenialReason_DENIAL_REASON_QUOTA_EXCEEDED DenialReason = 9
 	// On a gated item (profile 1.1): the request carries no delegation, its
 	// delegation carries no presentation, or the Exchange ignores the delegation
-	// because the presentation or a link fails a check (see Delegation).
+	// (see Delegation).
 	DenialReason_DENIAL_REASON_DELEGATION_INVALID DenialReason = 10
 	// DEPRECATED, never sent: an Exchange MUST NOT send this value (see the
 	// entitlement family below, and the existence-hiding rule on
@@ -995,8 +995,8 @@ const (
 	// is denied with this reason, in the body.
 	DenialReason_DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION DenialReason = 20
 	// Profile 1.1. The entitlement fails verification: a bad signature, an unknown
-	// or revoked key, a key outside its validity window, an issuer the site does
-	// not authorize or this Exchange blocks, or a time outside the entitlement's
+	// or revoked key, a key outside its validity window, an `iss` that fails the
+	// issuer rule (see LicenseTerm.scopes), or a time outside the entitlement's
 	// period. Also sent when no packed entitlement's scopes cover the term.
 	DenialReason_DENIAL_REASON_ENTITLEMENT_INVALID DenialReason = 21
 	// Profile 1.1. A discovery failure for the issuer: its entitlement key
@@ -2381,7 +2381,7 @@ type ResourceQuery struct {
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Requester identity — who is making this request, and its optional
-	// delegation, which carries the agent's presentation of its entitlements.
+	// delegation.
 	// REQUIRED: a query names its requester, whose
 	// Requester.id and Requester.domain are required in turn.
 	Requester *Requester `protobuf:"bytes,3,opt,name=requester,proto3" json:"requester,omitempty"`
@@ -2820,10 +2820,10 @@ func (x *RateLimitInfo) GetWindow() *durationpb.Duration {
 // signals subscription consumption quotas. Enables agents to throttle
 // proactively instead of discovering exhaustion via denial.
 //
-// Returned on Offer (per-offer quota visibility) and TransactionResponse
-// (post-transaction remaining quota). A subscription may have multiple
-// independent quotas (access count + spend cap + burst limit), so this
-// message is used as a repeated field.
+// In 1.0 it was carried on Offer (per-offer quota visibility) and
+// TransactionResponse (post-transaction remaining quota). A subscription may
+// have multiple independent quotas (access count + spend cap + burst limit), so
+// this message is used as a repeated field.
 //
 // Quota decrement timing: the counter increments at ExecuteTransaction
 // (optimistic decrement, before delivery). If delivery fails, the agent
@@ -3623,12 +3623,12 @@ type ResourceAttestation struct {
 	//
 	//	https://{verifier}/.well-known/http-message-signatures-directory
 	Verifier string `protobuf:"bytes,1,opt,name=verifier,proto3" json:"verifier,omitempty"`
-	// RFC 7638 JWK Thumbprint (the RFC 9421 keyid) of the verifier's
-	// attestation-signing key, resolved against the verifier's WBA directory
-	// (WBAFile.keys). Identifies which Ed25519 key signed this attestation.
-	// Enables key rotation: new keys are published with overlapping validity,
-	// new attestations use the new key's thumbprint, old attestations remain
-	// verifiable while the old key is still published.
+	// The keyid (see JsonWebKey) of the verifier's attestation-signing key,
+	// resolved against the verifier's WBA directory (WBAFile.keys). Identifies
+	// which Ed25519 key signed this attestation. Enables key rotation: new keys
+	// are published with overlapping validity, new attestations use the new key's
+	// thumbprint, old attestations remain verifiable while the old key is still
+	// published.
 	Keyid string `protobuf:"bytes,2,opt,name=keyid,proto3" json:"keyid,omitempty"`
 	// When this attestation was created. Agents use this to assess freshness
 	// (e.g., "I accept attestations up to N hours old for breaking news").
@@ -4255,9 +4255,8 @@ type LicenseTerm struct {
 	// unlocks lists both tiers' scopes. Only entitlements satisfy the rule.
 	//
 	// Changed in profile 1.1. In 1.0, Requester.scopes had to cover ALL of a
-	// term's scopes. Under the 1.1 rule above, every scoped term is
-	// entitlement-gated, including a scope such as "dist:US" that an agent used
-	// to state for itself. Deprecated in 1.1, and
+	// term's scopes. So a scope such as "dist:US", which an agent used to state
+	// for itself, now needs an entitlement. Deprecated in 1.1, and
 	// removed in 2.0 with the other 1.1 deprecations: the 1.0 sentence "A
 	// subscription term is Pricing{model:FREE} + scopes:["subscription:..."]".
 	// A gated term carries its own Pricing like any other term.
@@ -4727,18 +4726,16 @@ type Requester struct {
 	//     the agent sent the request itself. The verifier resolves the agent's
 	//     keys from the COVERED `Signature-Agent` member, never from this field.
 	//     It then MUST require this field to name that same directory: the host
-	//     of the key directory URL that member names, compared by
-	//     the identity rule "Request recipient" defines (the shape check first,
-	//     then case-folded, an absent port the same as ":443", a subdomain a
-	//     different party). A mismatch is refused as UNAUTHENTICATED with
-	//     `request_auth_failure` SIGNATURE_INVALID: the signature verifies, but
-	//     not for the requester the body names. A Broker applies this rule at
-	//     BrokerService.ExecuteTransaction. At BrokerService.Resolve it refuses
-	//     nothing for this field: every query it originates names the host of
-	//     the key directory URL that member names (see DiscoveryRequest.requester). An
-	//     Exchange applies it on every request whose signer it does not admit as
-	//     a Broker; a mismatch from a signer it does admit is a relayed request,
-	//     one of the two cases below.
+	//     of the key directory URL that member names, compared by the identity
+	//     rule "Request recipient" defines. A mismatch is refused as
+	//     UNAUTHENTICATED with `request_auth_failure` SIGNATURE_INVALID: the
+	//     signature verifies, but not for the requester the body names. A Broker
+	//     applies this rule at BrokerService.ExecuteTransaction. At
+	//     BrokerService.Resolve it refuses nothing for this field: every query it
+	//     originates names the host of the key directory URL that member names
+	//     (see DiscoveryRequest.requester). An Exchange applies it on every
+	//     request whose signer it does not admit as a Broker; a mismatch from a
+	//     signer it does admit is a relayed request, one of the two cases below.
 	//   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction
 	//     re-packages the purchase, so the request signature and the covered
 	//     `Signature-Agent` member are the Broker's. They say only that the call comes
@@ -4750,10 +4747,10 @@ type Requester struct {
 	//     purchase belongs to the account of the directory they verify under
 	//     (see "Accounts" in the file header).
 	//   - Broker-led discovery. A ResourceQuery a Broker originated carries no agent
-	//     signature, so nothing on that leg authenticates this field: it is the
-	//     Broker's statement, under the Broker's own signature, of whom it
-	//     queries for. The agent's presentation authenticates it for entitlements
-	//     (see Delegation.presentation).
+	//     signature, so no request signature on that leg authenticates this
+	//     field; for entitlements, the presentation is tied to it (see
+	//     Delegation.presentation). It is the Broker's statement, under the
+	//     Broker's own signature, of whom it queries for.
 	Domain string `protobuf:"bytes,2,opt,name=domain,proto3" json:"domain,omitempty"`
 	// What kind of entity is making this request.
 	Type RequesterType `protobuf:"varint,3,opt,name=type,proto3,enum=fora.v1.RequesterType" json:"type,omitempty"`
@@ -4946,24 +4943,25 @@ type Delegation struct {
 	//
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	Issuer *string `protobuf:"bytes,11,opt,name=issuer,proto3,oneof" json:"issuer,omitempty"`
-	// The agent's presentation: one fora-presentation+jwt in compact
-	// serialization, signed with a key that the agent's WBA directory (the one
-	// Requester.domain names) lists, and whose `iss` equals Requester.domain. It
-	// packs the agent's entitlements, each intact and none twice, in its
-	// `fora_ent` claim (the cap is WellKnownManifest.max_packed_entitlements),
-	// and names one recipient in `aud` (the recipient rule in the message
-	// comment). Before it relays, a Broker checks that the last JWT of the chain
-	// names it in `aud` and was signed by its verified caller, the presentation's
-	// `iss`, and the signatures and windows of the presentation and its links; it
-	// sends a failing presentation to no Exchange, and forwards a passing one
-	// unchanged in each query and purchase it signs. Empty: no presentation, so the request gets public terms only.
+	// The agent's presentation: one fora-presentation+jwt, signed with a key that
+	// the agent's WBA directory (the one Requester.domain names) lists, and whose
+	// `iss` equals Requester.domain. It packs the agent's entitlements, each
+	// intact and none twice, in its `fora_ent` claim (the cap is
+	// WellKnownManifest.max_packed_entitlements), and names one recipient in
+	// `aud` (the recipient rule in the message comment). Before it relays, a
+	// Broker checks that the last JWT of the chain names it in `aud` and was
+	// signed by its verified caller, the presentation's `iss`, and the signatures
+	// and windows of the presentation and its links; it sends a failing
+	// presentation to no Exchange, and forwards a passing one unchanged in each
+	// query and purchase it signs. Empty: no presentation, so the request gets
+	// public terms only.
 	Presentation string `protobuf:"bytes,12,opt,name=presentation,proto3" json:"presentation,omitempty"`
-	// The Broker-to-Broker links, in order: each a fora-link+jwt in compact
-	// serialization, signed with the WBA key of the Broker that hands the query
-	// on, whose `aud` names the next Broker. A Broker that hands the query to
-	// another Broker appends one link and never edits the earlier entries. Their
-	// limit: see WellKnownManifest.max_intermediary_hops. A direct call or a
-	// route through one Broker carries none.
+	// The Broker-to-Broker links, in order: each a fora-link+jwt, signed with the
+	// WBA key of the Broker that hands the query on, whose `aud` names the next
+	// Broker. A Broker that hands the query to another Broker appends one link
+	// and never edits the earlier entries. Their limit: see
+	// WellKnownManifest.max_intermediary_hops. A direct call or a route through
+	// one Broker carries none.
 	Links []string `protobuf:"bytes,13,rep,name=links,proto3" json:"links,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
@@ -5229,13 +5227,13 @@ func (x *AgentAcceptance) GetSignatureAlgorithm() string {
 // mixed-Exchange set — computes that subrequest's Content-Digest and signs it
 // with its own RFC 9421 request signature. The agent's original RFC 9421
 // signature covered the body the agent sent and does not travel with a
-// projected body; that is expected, not a gap, and it is why this proof
-// exists: like AgentAcceptance, it is a detached body signature that stays
-// valid however the request travels. If a delegation rides a projected request,
-// the Broker is the caller, and the recipient rule on Delegation decides whether
-// the presentation counts. The presentation proves which agent
-// holds the entitlements; the acceptances prove that the agent buys these items.
-// A Broker never becomes the holder of an entitlement.
+// projected body; that is expected, not a gap, and it is why this proof exists:
+// like AgentAcceptance, it is a detached body signature that stays valid
+// however the request travels. If a delegation rides a projected request, the
+// recipient rule on Delegation decides whether the presentation counts, with
+// the projector as the caller (see "The caller of a request"). The presentation
+// proves which agent holds the entitlements; the acceptances prove that the
+// agent buys these items. A Broker never becomes the holder of an entitlement.
 //
 // The payload names the requester exactly as AgentAcceptancePayload does, with
 // the same rule: a non-empty requester_id and requester_domain, which a signer
@@ -5895,7 +5893,7 @@ type TransactionResultItem struct {
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	SubscriptionId *string `protobuf:"bytes,6,opt,name=subscription_id,json=subscriptionId,proto3,oneof" json:"subscription_id,omitempty"`
 	// DEPRECATED in profile 1.1, and removed in 2.0. A 1.0 accounting value for
-	// a zero-cost subscription item. In 1.1 a gated term carries its own price.
+	// a zero-cost subscription item (for 1.1, see LicenseTerm.scopes).
 	//
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	SubscriptionUnitValue *Cost `protobuf:"bytes,11,opt,name=subscription_unit_value,json=subscriptionUnitValue,proto3,oneof" json:"subscription_unit_value,omitempty"`
@@ -6268,8 +6266,8 @@ type PushResourcesRequest struct {
 	// catalog_rejection, because no entry was examined.
 	Entries []*ResourceEntry `protobuf:"bytes,3,rep,name=entries,proto3" json:"entries,omitempty"`
 	// DEPRECATED, never needed. Each entry's domain names whose resource it is,
-	// and the caller is the party that signs the request: the Exchange checks
-	// that the verified signer may push for each entry's domain (see
+	// and the Exchange checks that the verified signer (the caller, see "The
+	// caller of a request") may push for each entry's domain (see
 	// CATALOG_REJECTION_REASON_NOT_CATALOG_CONTRIBUTOR), and a receiver does not
 	// rely on this field. The field is retained because removing it would break
 	// the v1 wire contract. It does not yet carry the `deprecated` field option,
@@ -6431,7 +6429,7 @@ type ResourceEntry struct {
 	// (via catalog_contributors in the provider's WellKnownManifest) and validates the
 	// attestation signature against the verifier's public key from its WBA
 	// directory (the JWK Set at /.well-known/http-message-signatures-directory;
-	// the keyid is the key's RFC 7638 thumbprint). The verifier's fora.json
+	// for the keyid, see JsonWebKey). The verifier's fora.json
 	// carries only its role, determined by the verifier's operator.
 	Attestations []*ResourceAttestation `protobuf:"bytes,12,rep,name=attestations,proto3" json:"attestations,omitempty"`
 	// Publisher-declared licensing terms for this resource.
@@ -7809,7 +7807,7 @@ type RequestConstraints struct {
 	ReportingCapable *bool `protobuf:"varint,5,opt,name=reporting_capable,json=reportingCapable,proto3,oneof" json:"reporting_capable,omitempty"`
 	// Exchanges the agent has existing relationships with (subscriptions,
 	// contracts). The Broker SHOULD prefer these when resource is
-	// available — subscription resource has zero marginal cost.
+	// available.
 	PreferredExchanges []string `protobuf:"bytes,6,rep,name=preferred_exchanges,json=preferredExchanges,proto3" json:"preferred_exchanges,omitempty"`
 	// Budget scope identifier: whose budget this is.
 	// E.g. "user:u-12345" for per-user budgets, "team:eng" for per-team.
@@ -7832,7 +7830,8 @@ type RequestConstraints struct {
 	//	30 days  — "drug interaction database updated this month"
 	MaxDataAge *durationpb.Duration `protobuf:"bytes,10,opt,name=max_data_age,json=maxDataAge,proto3,oneof" json:"max_data_age,omitempty"`
 	// DEPRECATED in profile 1.1, and removed in 2.0. The hops the agent would
-	// allow its discovery to travel. No party enforced it.
+	// allow its discovery to travel. It rides only on DiscoveryRequest, so no
+	// Exchange sees it, and no party enforces it.
 	//
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	MaxHops       *int32 `protobuf:"varint,11,opt,name=max_hops,json=maxHops,proto3,oneof" json:"max_hops,omitempty"`
@@ -7953,7 +7952,7 @@ func (x *RequestConstraints) GetMaxHops() int32 {
 // FORA v1.0 supports Ed25519 only: kty="OKP", crv="Ed25519", alg="EdDSA".
 // Additional curves are a later concern. `alg` is the JOSE name RFC 7517 §4.4
 // defines, which is what WG-01 §5.5.1 requires of a JWK alg member. A verifier
-// selects a key by its thumbprint, kty, crv and validity window and does not
+// selects a key by its keyid, kty, crv and validity window and does not
 // read `alg`, so a directory that writes the HTTP Message Signatures name
 // (`ed25519`) or no alg at all still verifies. The RFC 9421 signature
 // parameter `alg` in Signature-Input is a different field: a FORA signer sets
@@ -8325,7 +8324,7 @@ func (x *AccountRegistration) GetDataSchema() *structpb.Struct {
 // Commercial graph only: role, authorized exchanges/contributors, and exchange
 // capability fields. Identity keys are NOT here — they live in the WBA directory
 // (WBAFile) served at /.well-known/http-message-signatures-directory and are
-// referenced by RFC 7638 thumbprint, never republished here.
+// referenced by keyid (see JsonWebKey), never republished here.
 // Per-role fields are populated only when that role applies; consumers
 // MUST ignore non-applicable fields based on `role`.
 type WellKnownManifest struct {
@@ -8441,8 +8440,7 @@ type WellKnownManifest struct {
 	//
 	// Links (new in profile 1.1). The same number also bounds the Broker links in
 	// Delegation.links, counted separately from the signatures. Over the link
-	// limit, the Exchange ignores the delegation (see Delegation) and refuses
-	// nothing.
+	// limit the links fail (see Delegation), and the Exchange refuses nothing.
 	MaxIntermediaryHops *int32 `protobuf:"varint,28,opt,name=max_intermediary_hops,json=maxIntermediaryHops,proto3,oneof" json:"max_intermediary_hops,omitempty"`
 	// Exchange-only. How to open an account here — see AccountRegistration, which
 	// owns the contract. Absent: registration_data is accepted uninspected,
@@ -8480,7 +8478,7 @@ type WellKnownManifest struct {
 	// Exchange publishes its cap here, agents read it, and agents and Brokers
 	// never pack above the recipient's cap. Which entitlements to pack is the
 	// agent's decision, up to that cap. A presentation that packs more fails
-	// Format, and the Exchange ignores the delegation.
+	// Format (see Delegation).
 	MaxPackedEntitlements *int32 `protobuf:"varint,33,opt,name=max_packed_entitlements,json=maxPackedEntitlements,proto3,oneof" json:"max_packed_entitlements,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
@@ -8742,16 +8740,14 @@ func (x *WellKnownManifest) GetExtCritical() []string {
 // WBAFile — Pure Web Bot Auth directory served at the WBA-canonical well-known
 // path (/.well-known/http-message-signatures-directory), over https, with
 // status 200 (for redirects, see "Redirects" under Well-Known Discovery), as
-// application/http-message-signatures-directory+json.
-// The response is signed once per listed key under
-// tag="http-message-signatures-directory", covering "@authority";req and
-// content-digest. A JOSE JWK Set per RFC 7517 §5 plus a directory-level
-// revocation pointer. For `kid`, see JsonWebKey.kid; the
-// RFC 9421 keyid is the RFC 7638 JWK Thumbprint. Off-the-shelf WBA verifiers
-// read the `keys` array and ignore FORA's extra members (per-key
-// not_before/not_after, and revocation_url) per RFC 7517 §5. A FORA verifier
-// does not: it requires each key's bounds and uses only the keys whose
-// response signature verifies (see `keys`).
+// application/http-message-signatures-directory+json. The response is signed
+// once per listed key under tag="http-message-signatures-directory", covering
+// "@authority";req and content-digest. A JOSE JWK Set per RFC 7517 §5 plus a
+// directory-level revocation pointer. For `kid` and the keyid, see JsonWebKey.
+// Off-the-shelf WBA verifiers read the `keys` array and ignore FORA's extra
+// members (per-key not_before/not_after, and revocation_url) per RFC 7517 §5. A
+// FORA verifier does not: it requires each key's bounds and uses only the keys
+// whose response signature verifies (see `keys`).
 type WBAFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with
@@ -8785,8 +8781,7 @@ type WBAFile struct {
 	//
 	// Reading the list (new in profile 1.1). A key of a directory that names a
 	// revocation_url counts only after the consumer has read that list once: a
-	// first read that fails (a redirect included, see "Redirects" under
-	// Well-Known Discovery) is a discovery failure for the directory. A later
+	// first read that fails is a discovery failure for the directory. A later
 	// poll that fails leaves the last list read in force. A consumer re-checks a
 	// cached verification against the current list at every use. Revoking a key
 	// means listing its thumbprint; removing it from the directory is not
@@ -8843,14 +8838,13 @@ func (x *WBAFile) GetRevocationUrl() string {
 // KeyRevocationList — Body served at WBAFile.revocation_url.
 //
 // Snapshot semantics: `revoked` is the complete list of revoked key thumbprints
-// (RFC 7638, base64url-no-pad) at `as_of`. Consumers replace their local
-// revocation set on each successful poll (no diff protocol). A revoked
+// (RFC 7638, base64url-no-pad) at `as_of`; consumers poll it as
+// WBAFile.revocation_url states (no diff protocol). A revoked
 // thumbprint stays revoked permanently; once dropped from the list, consumers
 // MAY drop it from their local set but the corresponding key SHOULD NOT be
 // re-introduced into WBAFile.keys.
 //
-// Scope: a list revokes only keys of the directory whose revocation_url names
-// it. A thumbprint of another party's key in this list revokes nothing.
+// Scope: see WBAFile.revocation_url.
 type KeyRevocationList struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Server's response time (RFC3339, UTC). Consumers use this to detect
@@ -9154,7 +9148,7 @@ type DiscoveryResponse struct {
 	// DiscoverResources.
 	//
 	// Existence-oracle note: an authorization-flavored reason (NOT_AUTHORIZED,
-	// NOT_IN_CATALOG, CONTENT_BLOCKED) confirms a resource exists
+	// CONTENT_BLOCKED) confirms a resource exists
 	// and why access was refused. Resolve surfaces the same oracle at the broker
 	// that OfferGroup.absence_reason does at the Exchange, so the same mitigation
 	// applies: where existence itself must stay hidden, the Broker MAY omit the
@@ -10749,7 +10743,7 @@ type IssueEntitlementsResponse struct {
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// What this answer carries.
 	Status IssuanceStatus `protobuf:"varint,2,opt,name=status,proto3,enum=fora.v1.IssuanceStatus" json:"status,omitempty"`
-	// ISSUED only: each a fora-entitlement+jwt in compact serialization, whose
+	// ISSUED only: each a fora-entitlement+jwt, whose
 	// `sub` is the calling agent's host. The agent verifies each one on receipt,
 	// including the issuer rule (see LicenseTerm.scopes).
 	Entitlements []string `protobuf:"bytes,3,rep,name=entitlements,proto3" json:"entitlements,omitempty"`

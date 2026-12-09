@@ -45,7 +45,7 @@
       "description": "ENROLLMENT_REQUIRED only."
     },
     "entitlements": {
-      "description": "ISSUED only: each a fora-entitlement+jwt in compact serialization, whose\n `sub` is the calling agent's host. The agent verifies each one on receipt,\n including the issuer rule (see LicenseTerm.scopes).",
+      "description": "ISSUED only: each a fora-entitlement+jwt, whose\n `sub` is the calling agent's host. The agent verifies each one on receipt,\n including the issuer rule (see LicenseTerm.scopes).",
       "items": {
         "type": "string"
       },

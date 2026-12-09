@@ -15,7 +15,7 @@
     },
     "keyid": {
       "default": "",
-      "description": "RFC 7638 JWK Thumbprint (the RFC 9421 keyid) of the verifier's\n attestation-signing key, resolved against the verifier's WBA directory\n (WBAFile.keys). Identifies which Ed25519 key signed this attestation.\n Enables key rotation: new keys are published with overlapping validity,\n new attestations use the new key's thumbprint, old attestations remain\n verifiable while the old key is still published.",
+      "description": "The keyid (see JsonWebKey) of the verifier's attestation-signing key,\n resolved against the verifier's WBA directory (WBAFile.keys). Identifies\n which Ed25519 key signed this attestation. Enables key rotation: new keys\n are published with overlapping validity, new attestations use the new key's\n thumbprint, old attestations remain verifiable while the old key is still\n published.",
       "type": "string"
     },
     "signature": {

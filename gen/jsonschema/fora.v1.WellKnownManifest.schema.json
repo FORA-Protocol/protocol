@@ -83,7 +83,7 @@
   },
   "$id": "fora.v1.WellKnownManifest.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Commercial graph only: role, authorized exchanges/contributors, and exchange\n capability fields. Identity keys are NOT here — they live in the WBA directory\n (WBAFile) served at /.well-known/http-message-signatures-directory and are\n referenced by RFC 7638 thumbprint, never republished here.\n Per-role fields are populated only when that role applies; consumers\n MUST ignore non-applicable fields based on `role`.",
+  "description": "Commercial graph only: role, authorized exchanges/contributors, and exchange\n capability fields. Identity keys are NOT here — they live in the WBA directory\n (WBAFile) served at /.well-known/http-message-signatures-directory and are\n referenced by keyid (see JsonWebKey), never republished here.\n Per-role fields are populated only when that role applies; consumers\n MUST ignore non-applicable fields based on `role`.",
   "properties": {
     "accepted_verifiers": {
       "description": "Exchange-only. Trusted attestation verification vendors (domains).",
@@ -185,14 +185,14 @@
       "type": "string"
     },
     "max_intermediary_hops": {
-      "description": "Links (new in profile 1.1). The same number also bounds the Broker links in\n Delegation.links, counted separately from the signatures. Over the link\n limit, the Exchange ignores the delegation (see Delegation) and refuses\n nothing.",
+      "description": "Links (new in profile 1.1). The same number also bounds the Broker links in\n Delegation.links, counted separately from the signatures. Over the link\n limit the links fail (see Delegation), and the Exchange refuses nothing.",
       "maximum": 2147483647,
       "minimum": -2147483648,
       "title": "Exchange-only. Maximum number of RFC 9421 HTTP Message Signatures this\n Exchange accepts on an inbound request. Every signature counts, whether or\n not it covers another. A request signed only by the party that sent it — an\n agent, or a Broker for a request it authored — carries one, so the cap\n bounds a request that a party forwarded unchanged and signed again. An\n Exchange refuses a request carrying more before it verifies any signature,\n with the Connect code resource_exhausted (HTTP 429) and no typed reason.\n Lets Exchanges publish their tolerance so a sender stays within it.\n Absent = no published limit (Exchange applies its own default policy).",
       "type": "integer"
     },
     "max_packed_entitlements": {
-      "description": "Exchange-only (profile 1.1). The most entitlements this Exchange accepts in\n one presentation; 5 when absent. Every party configures its own cap. The\n Exchange publishes its cap here, agents read it, and agents and Brokers\n never pack above the recipient's cap. Which entitlements to pack is the\n agent's decision, up to that cap. A presentation that packs more fails\n Format, and the Exchange ignores the delegation.",
+      "description": "Exchange-only (profile 1.1). The most entitlements this Exchange accepts in\n one presentation; 5 when absent. Every party configures its own cap. The\n Exchange publishes its cap here, agents read it, and agents and Brokers\n never pack above the recipient's cap. Which entitlements to pack is the\n agent's decision, up to that cap. A presentation that packs more fails\n Format (see Delegation).",
       "exclusiveMaximum": 2147483648,
       "minimum": 1,
       "type": "integer"

@@ -659,7 +659,7 @@
     },
     "subscription_unit_value": {
       "$ref": "#/$defs/fora.v1.Cost",
-      "description": "DEPRECATED in profile 1.1, and removed in 2.0. A 1.0 accounting value for\n a zero-cost subscription item. In 1.1 a gated term carries its own price."
+      "description": "DEPRECATED in profile 1.1, and removed in 2.0. A 1.0 accounting value for\n a zero-cost subscription item (for 1.1, see LicenseTerm.scopes)."
     },
     "transaction_id": {
       "default": "",
