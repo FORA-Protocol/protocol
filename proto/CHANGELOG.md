@@ -210,8 +210,9 @@ TypeScript `thumbprint` refuse such a key with a `RefusalError` whose reason is 
 Python also a `ValueError`), and each port's one WBA key-directory decoder refuses it, so its WBA
 key resolver and active-key selectors pass it over. Python checks the key against the encodings that
 go-jose refuses, and TypeScript asks @noble/curves for the order of the point. A delivery proof
-whose presented key is such a key is refused as `thumbprint_mismatch` in all three SDKs. Three rows
-of the `thumbprint` corpus refuse one as `low_order_key`, the `active-ed25519-key` row
+whose presented key is such a key is refused as `thumbprint_mismatch` in all three SDKs. Fourteen
+rows of the `thumbprint` corpus, one for each encoding go-jose refuses, refuse one as
+`low_order_key`, the `active-ed25519-key` row
 `low-order-x-then-valid` selects the valid key listed after one, and the `pop` row
 `low_order_presented_key` refuses a proof that presents one; all three SDKs meet them.
 The Python and TypeScript SDKs follow with their entitlement helpers; until then, their expected
