@@ -11,7 +11,8 @@ import (
 
 // Host is a party's identity host under the protocol's one host comparison
 // rule, the Request recipient rule. The only way to make one is to parse it,
-// with ParseHost, HostFromOrigin or ParseHTTPSURL, and parsing applies the rule once: the
+// with ParseHost, HostFromOrigin or ParseHTTPSURL, or to decode its text, which
+// UnmarshalText parses with ParseHost, and parsing applies the rule once: the
 // value is validated as sent, then lowercased, with an absent port counted as
 // 443. Two hosts name the same party exactly when they are equal with ==. The
 // zero Host names no party.
@@ -99,6 +100,26 @@ func (h Host) Origin() string {
 		return ""
 	}
 	return "https://" + h.String()
+}
+
+// MarshalText renders h as String does, so a record that an encoder writes as text,
+// such as encoding/json, keeps the host. The zero Host renders as the empty text.
+func (h Host) MarshalText() ([]byte, error) { return []byte(h.String()), nil }
+
+// UnmarshalText reads text through ParseHost, so a decoded Host passed the host rule
+// as one that is parsed does, and a value ParseHost refuses is refused with its error.
+// The empty text is the zero Host, which MarshalText renders it as.
+func (h *Host) UnmarshalText(text []byte) error {
+	if len(text) == 0 {
+		*h = Host{}
+		return nil
+	}
+	parsed, err := ParseHost(string(text))
+	if err != nil {
+		return err
+	}
+	*h = parsed
+	return nil
 }
 
 // sameHost compares two values that arrive as strings under the one host rule:

@@ -125,7 +125,9 @@ comparison rule is a type, `helpers.Host`, made only by `helpers.ParseHost` (a b
 through which the Go SDK reads the content URL, the `entitlement_endpoint`, an `enroll_uri` or
 `manage_uri`, and a `revocation_url`): parsing validates the value as sent, then lowercases it and
 counts an absent port as 443, and two hosts name the same party when they are equal.
-`Host.Origin` renders a host back as its https origin.
+`Host.Origin` renders a host back as its https origin. A `Host` is written as text as its bare host
+(`MarshalText`), and read from text through `ParseHost` (`UnmarshalText`), so a record a store
+writes as JSON keeps its hosts.
 `helpers.CheckAudience` and the 1.0 delegation verifier compare hosts through it.
 `helpers.TermCovered` applies the 1.1 term rule to the scopes one entitlement grants: a term with no
 scopes is public, and a gated term is covered when one grant covers any one of its scopes under

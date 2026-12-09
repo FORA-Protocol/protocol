@@ -1,6 +1,7 @@
 package helpers_test
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -127,5 +128,33 @@ func TestParseHTTPSURL(t *testing.T) {
 				t.Errorf("ParseHTTPSURL(%q) = %v, %v; want nothing", s, u, h)
 			}
 		})
+	}
+}
+
+// TestHost_textEncoding: a Host written as JSON is its bare host, and reads back as
+// the same Host, the zero Host included; a text that ParseHost refuses is refused
+// for invalid_host when it is read.
+func TestHost_textEncoding(t *testing.T) {
+	type record struct{ Issuer, Publisher, None helpers.Host }
+	issuer, _ := helpers.ParseHost("Issuer.Example:8443")
+	publisher, _ := helpers.ParseHost("paywall.example")
+	data, err := json.Marshal(record{Issuer: issuer, Publisher: publisher})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"Issuer":"issuer.example:8443","Publisher":"paywall.example","None":""}`; string(data) != want {
+		t.Errorf("JSON = %s, want %s", data, want)
+	}
+	var back record
+	if err := json.Unmarshal(data, &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.Issuer != issuer || back.Publisher != publisher || !back.None.IsZero() {
+		t.Errorf("read back %+v, want the hosts written", back)
+	}
+	err = json.Unmarshal([]byte(`{"Issuer":"https://issuer.example"}`), &back)
+	_ = stack.Refused(t, err, "invalid_host")
+	if !errors.Is(err, helpers.ErrInvalidHost) {
+		t.Errorf("error = %v, want ErrInvalidHost", err)
 	}
 }
