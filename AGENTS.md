@@ -590,14 +590,17 @@ languages.
   a page links to the reference entry instead of restating it. In the proto, a
   field's content is on its field comment, and a message comment lists its parts
   and points to them; a rule that spans several fields of one message is on the
-  message comment. A wire rule that spans several messages (the recipient
-  rule, direct and relayed requests, critical extensions, the protocol version,
-  idempotency) is stated in a section of the proto file header, and a page links
-  to it. A rule that is a procedure across elements (signature
-  verification, key lookup, directory reading, revocation, addressing, host
-  comparison, the checks a party runs), and the claim tables of the JWTs, which
-  are not wire elements, are stated in a section of a protocol page, and the
-  proto comment points to it (`see "<section>" on the authentication page`). On
+  message comment. A wire rule that applies to several messages lives in a
+  section of the proto file header, and a page points to it. A wire rule says
+  what a field, a value or an envelope means or must hold, for example
+  "Protocol version", "Critical extensions" or "Request recipient". A procedure
+  (what a verifier or a party does, step by step) lives in a section of a
+  protocol page, even when it reads several messages, for example signature
+  verification, key lookup, directory reading and revocation; the proto points
+  to it (`see "<section>" on the authentication page`). A rule that could read
+  as either goes on the page when it states an outcome a verifier computes, and
+  in the proto when it states what the bytes mean. The claim tables of the JWTs,
+  which are not wire elements, live on the page. On
   a page, a table row (a claim table, a check table, a denial table) is the home
   of the rule it states only when no proto comment states the same rule: the
   prose around it explains and links to the row, and a rule that no table
