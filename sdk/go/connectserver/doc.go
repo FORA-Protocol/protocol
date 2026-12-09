@@ -1,7 +1,8 @@
 // Package connectserver is the opt-in Connect-Go SERVER binding over the
 // transport-neutral sdk/go/core L2 substance: the verify http-seam handlers
-// (NewExchangeServiceHandler, NewBrokerServiceHandler and NewCatalogServiceHandler
-// — request-id outermost · verify · validate · error-detail), the
+// (NewExchangeServiceHandler, NewBrokerServiceHandler, NewCatalogServiceHandler and
+// NewEntitlementServiceHandler — request-id outermost · verify · validate ·
+// error-detail), the
 // reject→connect.Code mapping (RejectCode · IsBodyTooLarge · WriteReject), and the
 // EMIT direction of the
 // reference-implementation ADR-019 ErrorDetail↔Connect bridge (AsConnectError — a server emits a typed error
