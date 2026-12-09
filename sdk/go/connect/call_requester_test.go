@@ -23,25 +23,12 @@ import (
 func TestExecute_TakesARequesterPerCall(t *testing.T) {
 	t.Parallel()
 	client, offer, origin, agentKey := servedVerifiedOffer(t)
-	perCall := harness.Requester()
-	perCall.Id = "agent-per-call"
-	perCall.Delegation = &forav1.Delegation{Presentation: "a.b.c"}
-	if _, err := client.Execute(context.Background(), offer,
-		foraconnect.WithCallRequester(perCall)); err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
-	sent := origin.lastExecute()
-	if sent == nil || !proto.Equal(sent.GetRequester(), perCall) {
-		t.Fatalf("the Exchange received requester %v, want the call's %v", sent.GetRequester(), perCall)
-	}
-	requireAcceptancesName(t, sent, perCall, agentKey)
-	if _, err := client.Execute(context.Background(), offer); err != nil {
-		t.Fatalf("Execute without a per-call requester: %v", err)
-	}
+	requireRequesterPerCall(t, func(opts ...foraconnect.CallOption) error {
+		_, err := client.Execute(context.Background(), offer, opts...)
+		return err
+	}, func() *forav1.Requester { return origin.lastExecute().GetRequester() },
+		func(perCall *forav1.Requester) { requireAcceptancesName(t, origin.lastExecute(), perCall, agentKey) })
 	next := origin.lastExecute()
-	if !proto.Equal(next.GetRequester(), harness.Requester()) {
-		t.Fatalf("the next call sent %v, want the client's requester", next.GetRequester())
-	}
 	unnamed := &forav1.Requester{Domain: harness.AgentHost}
 	_, err := client.Execute(context.Background(), offer, foraconnect.WithCallRequester(unnamed))
 	_ = stack.Refused(t, err, "unnamed_requester")
@@ -73,29 +60,46 @@ func requireAcceptancesName(t *testing.T, sent *forav1.TransactionRequest, reque
 	}
 }
 
+// requireRequesterPerCall drives the per-call requester through one call: send with a
+// requester of its own id and delegation, which sent must report as the one the peer
+// received, then send without one, which sent must report as the client's requester.
+// Each check of onSent runs on the per-call requester after the first send.
+func requireRequesterPerCall(t *testing.T, send func(...foraconnect.CallOption) error,
+	sent func() *forav1.Requester, onSent ...func(perCall *forav1.Requester),
+) {
+	t.Helper()
+	perCall := harness.Requester()
+	perCall.Id = "agent-per-call"
+	perCall.Delegation = &forav1.Delegation{Presentation: "a.b.c"}
+	if err := send(foraconnect.WithCallRequester(perCall)); err != nil {
+		t.Fatalf("a call with a per-call requester: %v", err)
+	}
+	if got := sent(); !proto.Equal(got, perCall) {
+		t.Fatalf("the peer received requester %v, want the call's %v", got, perCall)
+	}
+	for _, check := range onSent {
+		check(perCall)
+	}
+	if err := send(); err != nil {
+		t.Fatalf("a call without a per-call requester: %v", err)
+	}
+	if got := sent(); !proto.Equal(got, harness.Requester()) {
+		t.Fatalf("the next call sent %v, want the client's requester", got)
+	}
+}
+
 // TestDiscover_TakesARequesterPerCall: a query that names no requester carries the one
 // the call names, with its own id and its delegation, in place of the client's; the next
 // query without one carries the client's again.
 func TestDiscover_TakesARequesterPerCall(t *testing.T) {
 	t.Parallel()
 	client, _, origin, _ := servedVerifiedOffer(t)
-	perCall := harness.Requester()
-	perCall.Id = "agent-per-call"
-	perCall.Delegation = &forav1.Delegation{Presentation: "a.b.c"}
 	query := stack.ValidQuery()
 	query.Requester = nil
-	if _, err := client.Discover(t.Context(), query, foraconnect.WithCallRequester(perCall)); err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
-	if got := origin.lastQuery().GetRequester(); !proto.Equal(got, perCall) {
-		t.Fatalf("the Exchange received requester %v, want the call's %v", got, perCall)
-	}
-	if _, err := client.Discover(t.Context(), query); err != nil {
-		t.Fatalf("Discover without a per-call requester: %v", err)
-	}
-	if got := origin.lastQuery().GetRequester(); !proto.Equal(got, harness.Requester()) {
-		t.Fatalf("the next query sent %v, want the client's requester", got)
-	}
+	requireRequesterPerCall(t, func(opts ...foraconnect.CallOption) error {
+		_, err := client.Discover(t.Context(), query, opts...)
+		return err
+	}, func() *forav1.Requester { return origin.lastQuery().GetRequester() })
 }
 
 // TestBrokerResolve_TakesARequesterPerCall: a Broker discovery that names no requester
@@ -106,22 +110,11 @@ func TestBrokerResolve_TakesARequesterPerCall(t *testing.T) {
 	sig := newSigningFixture(t)
 	stub := &stubBroker{}
 	broker := brokerClient(serveBroker(t, sig, stub), sig)
-	perCall := harness.Requester()
-	perCall.Id = "agent-per-call"
-	perCall.Delegation = &forav1.Delegation{Presentation: "a.b.c"}
 	req := &forav1.DiscoveryRequest{Uris: []string{"https://publisher.test/a"}}
-	if _, err := broker.Resolve(t.Context(), req, foraconnect.WithCallRequester(perCall)); err != nil {
-		t.Fatalf("Resolve: %v", err)
-	}
-	if got := stub.lastResolve().GetRequester(); !proto.Equal(got, perCall) {
-		t.Fatalf("the Broker received requester %v, want the call's %v", got, perCall)
-	}
-	if _, err := broker.Resolve(t.Context(), req); err != nil {
-		t.Fatalf("Resolve without a per-call requester: %v", err)
-	}
-	if got := stub.lastResolve().GetRequester(); !proto.Equal(got, harness.Requester()) {
-		t.Fatalf("the next discovery sent %v, want the client's requester", got)
-	}
+	requireRequesterPerCall(t, func(opts ...foraconnect.CallOption) error {
+		_, err := broker.Resolve(t.Context(), req, opts...)
+		return err
+	}, func() *forav1.Requester { return stub.lastResolve().GetRequester() })
 }
 
 // TestBrokerExecute_TakesARequesterPerCall: a Broker purchase sends the requester the
@@ -135,23 +128,11 @@ func TestBrokerExecute_TakesARequesterPerCall(t *testing.T) {
 	origin := &relayBroker{answer: &forav1.BrokerTransactionResponse{Ver: helpers.ProtocolVersion}}
 	broker := brokerClient(serveBroker(t, sig, origin), sig)
 	offers := []core.VerifiedOffer{signedOfferAt(t, "offer-a", "exchange-a.test", "USD")}
-	perCall := harness.Requester()
-	perCall.Id = "agent-per-call"
-	perCall.Delegation = &forav1.Delegation{Presentation: "a.b.c"}
-	if _, err := broker.Execute(t.Context(), offers, foraconnect.WithCallRequester(perCall)); err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
-	sent := origin.received()
-	if !proto.Equal(sent.GetRequester(), perCall) {
-		t.Fatalf("the Broker received requester %v, want the call's %v", sent.GetRequester(), perCall)
-	}
-	requireAcceptancesName(t, sent, perCall, sig.pub)
-	if _, err := broker.Execute(t.Context(), offers); err != nil {
-		t.Fatalf("Execute without a per-call requester: %v", err)
-	}
-	if got := origin.received().GetRequester(); !proto.Equal(got, harness.Requester()) {
-		t.Fatalf("the next purchase sent %v, want the client's requester", got)
-	}
+	requireRequesterPerCall(t, func(opts ...foraconnect.CallOption) error {
+		_, err := broker.Execute(t.Context(), offers, opts...)
+		return err
+	}, func() *forav1.Requester { return origin.received().GetRequester() },
+		func(perCall *forav1.Requester) { requireAcceptancesName(t, origin.received(), perCall, sig.pub) })
 	elsewhere := harness.Requester()
 	elsewhere.Domain = "someone-else.test"
 	hits := origin.hits.Load()
