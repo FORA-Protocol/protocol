@@ -129,7 +129,7 @@ func (r *WBAKeyResolver) keyIn(ctx context.Context, host helpers.Host, kid strin
 	}
 	notBefore, notAfter, ok := wbaKeyWindow(jwk)
 	if !ok {
-		return helpers.VerificationKey{}, fmt.Errorf("%w: kid=%q states no valid window", ErrKeyExpired, kid)
+		return helpers.VerificationKey{}, fmt.Errorf("%w: kid=%q states no valid window", helpers.ErrKeyOutsideWindow, kid)
 	}
 	return helpers.VerificationKey{Public: pub, NotBefore: notBefore, NotAfter: notAfter}, nil
 }

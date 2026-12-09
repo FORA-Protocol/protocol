@@ -108,7 +108,7 @@ func TestCachedOfferKeyResolver_ClampsExpiryToNotAfter(t *testing.T) {
 	// rather than at now+TTL.
 	now = wbaAnchor.Add(time.Minute)
 	_, err := r.Resolve(context.Background(), origin.Host)
-	if !errors.Is(err, resolvers.ErrKeyExpired) {
+	if !errors.Is(err, helpers.ErrKeyOutsideWindow) {
 		t.Fatalf("want ErrKeyExpired once the window closed, got %v", err)
 	}
 	if origin.count() != 2 {
@@ -198,7 +198,7 @@ func TestCachedOfferKeyResolver_RejectsWhenNoActiveKey(t *testing.T) {
 	origin := exchangeServing(t, nil, expiredWindowJWK("dead"))
 	now := wbaAnchor
 	if _, err := offerKeyResolver(origin.Trust, 0, &now).Resolve(context.Background(), origin.Host); !errors.Is(
-		err, resolvers.ErrKeyExpired) {
+		err, helpers.ErrKeyOutsideWindow) {
 		t.Fatalf("want ErrKeyExpired, got %v", err)
 	}
 }

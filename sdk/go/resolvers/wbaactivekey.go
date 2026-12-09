@@ -100,7 +100,7 @@ type ActiveKeyScanOptions struct {
 // By default the WHOLE directory is scanned; pass ActiveKeyScanOptions.MaxScan to
 // bound it. It returns (nil, ErrUnknownKey) when NO well-formed candidate key exists
 // in the scanned range (empty / nil / all-malformed / bound scans none), or
-// (nil, ErrKeyExpired) when a well-formed candidate existed but none was selectable
+// (nil, helpers.ErrKeyOutsideWindow) when a well-formed candidate existed but none was selectable
 // (all out of window / all revoked). Byte-parity with the Python active_ed25519_key /
 // TS activeEd25519Key oracles.
 //
@@ -129,7 +129,7 @@ func ActiveEd25519Key(
 // time.Time so a cached key never outlives its validity window; the plain
 // ActiveEd25519Key drops it. The not_after is guaranteed parseable because
 // selection required it (wbaKeyActiveAt rejects a key whose window bounds do not
-// parse). It returns the same (ErrUnknownKey / ErrKeyExpired) not-found sentinels
+// parse). It returns the same (ErrUnknownKey / helpers.ErrKeyOutsideWindow) not-found sentinels
 // ActiveEd25519Key surfaces when no key qualifies. Byte-parity with the Python
 // active_ed25519_key_with_expiry / TS activeEd25519KeyWithExpiry oracles.
 //
@@ -159,7 +159,7 @@ func ActiveEd25519KeyWithExpiry(
 // explicit func(string) bool { return false } to make the waiver visible. The
 // thumbprint is computed with helpers.Thumbprint (RFC 7638) — the SAME primitive
 // WBAKeyResolver.Resolve keys on. Returns (nil, ErrUnknownKey) when no well-formed
-// candidate existed, else (nil, ErrKeyExpired) when every candidate was out of window
+// candidate existed, else (nil, helpers.ErrKeyOutsideWindow) when every candidate was out of window
 // or revoked.
 func ActiveEd25519KeyScreened(
 	directory *forav1.WBAFile,
@@ -177,7 +177,7 @@ func ActiveEd25519KeyScreened(
 // true, returned with the selected key's not_after for cache-TTL clamping. This is
 // the selector CachedOfferKeyResolver composes so a cached offer-signing key is
 // both window-active AND not revoked. `revoked` is REQUIRED (see the screened plain
-// face). Returns the same (ErrUnknownKey / ErrKeyExpired) not-found sentinels when no
+// face). Returns the same (ErrUnknownKey / helpers.ErrKeyOutsideWindow) not-found sentinels when no
 // examined, non-revoked key qualifies.
 func ActiveEd25519KeyWithExpiryScreened(
 	directory *forav1.WBAFile,
@@ -199,7 +199,7 @@ func ActiveEd25519KeyWithExpiryScreened(
 // A nil directory yields ErrUnknownKey, never a panic. Well-formedness (kty/crv/x)
 // is checked BEFORE the window so the not-found sentinel can distinguish "no
 // candidate" (ErrUnknownKey) from "a candidate existed but none was selectable"
-// (ErrKeyExpired) — mirroring WBAKeyResolver.Resolve's ErrUnknownKey/ErrKeyExpired
+// (helpers.ErrKeyOutsideWindow) — mirroring WBAKeyResolver.Resolve's ErrUnknownKey/helpers.ErrKeyOutsideWindow
 // split. Reordering the two checks does NOT change WHICH key is selected (a selected
 // key must pass both regardless of order), so byte-parity with py/ts holds.
 func selectActiveEd25519Key(
@@ -238,7 +238,7 @@ func selectActiveEd25519Key(
 	if sawCandidate {
 		// A well-formed key existed but none was selectable (all out of window / all
 		// revoked): the "expired" sentinel, matching Resolve's out-of-window verdict.
-		return nil, time.Time{}, fmt.Errorf("%w: no active key in directory", ErrKeyExpired)
+		return nil, time.Time{}, fmt.Errorf("%w: no active key in directory", helpers.ErrKeyOutsideWindow)
 	}
 	// No well-formed candidate at all (empty / nil / all-malformed / bound scanned
 	// none): the "unknown" sentinel, matching Resolve's no-such-key verdict.
@@ -325,7 +325,7 @@ func wbaKeyWindow(k *forav1.JsonWebKey) (notBefore, notAfter time.Time, ok bool)
 // directory's revocation list, with its not_after. The directory is read from host's
 // https origin as Key reads it, and a revocation_url it names must sit on that origin
 // and have been read. A directory that lists keys but none of them verifies now is
-// ErrKeyExpired, and one that lists none ErrUnknownKey; a directory that cannot be
+// helpers.ErrKeyOutsideWindow, and one that lists none ErrUnknownKey; a directory that cannot be
 // read, or whose revocation was never evaluated, is that discovery failure.
 func (r *WBAKeyResolver) ActiveKey(ctx context.Context, host helpers.Host) (ed25519.PublicKey, time.Time, error) {
 	if host.IsZero() {

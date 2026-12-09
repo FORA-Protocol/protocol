@@ -31,14 +31,18 @@ var (
 	// scanned none) is checkable from this package — errors.Is-identical to the
 	// sentinel WBAKeyResolver.Resolve surfaces for an unknown thumbprint — without a
 	// caller importing helpers directly. It is the DISTINCT counterpart to
-	// ErrKeyExpired: no candidate at all, versus a candidate that was out of window.
+	// helpers.ErrKeyOutsideWindow: no candidate at all, versus a candidate that was out of window.
 	ErrUnknownKey = helpers.ErrUnknownKey
 	// ErrKeyRevoked signals the thumbprint is present in the directory host's
 	// current revocation snapshot. It is helpers.ErrKeyRevoked, the sentinel a
 	// helpers.KeySource reports, so one sentinel names a revoked key everywhere.
+	//
+	// Deprecated: use helpers.ErrKeyRevoked, the same sentinel.
 	ErrKeyRevoked = helpers.ErrKeyRevoked
 	// ErrKeyExpired signals the key exists but is outside its
 	// [not_before, not_after) validity window. It is helpers.ErrKeyOutsideWindow.
+	//
+	// Deprecated: use helpers.ErrKeyOutsideWindow, the same sentinel.
 	ErrKeyExpired = helpers.ErrKeyOutsideWindow
 	// ErrDirectoryUnavailable signals a document could not be fetched or parsed: a
 	// WBA directory, a well-known manifest, a revocation list or a license
@@ -253,7 +257,7 @@ func newKeyDirectoryResolver(opts WBAKeyResolverOptions, read directoryRead) *WB
 // directory to resolve it against comes from SignatureAgentFromContext. On an
 // unknown thumbprint it performs one bounded directory re-fetch (rotation
 // self-heal) before giving up. A thumbprint merely ABSENT from the directory
-// (e.g. dropped during rotation) yields ErrUnknownKey, never ErrKeyRevoked:
+// (e.g. dropped during rotation) yields ErrUnknownKey, never helpers.ErrKeyRevoked:
 // removal is not revocation — the authoritative revocation channel is the
 // revocation list, so a composite resolver falls through on a removed key.
 func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.PublicKey, error) {
@@ -277,7 +281,7 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 	// An RFC 9421 signature has no verifier clock of its own, so Resolve judges the
 	// key's window here, at the resolver's clock. Key leaves it to the caller.
 	if !wbaKeyActiveAt(key, r.now()) {
-		return nil, fmt.Errorf("%w: keyid=%q", ErrKeyExpired, keyID)
+		return nil, fmt.Errorf("%w: keyid=%q", helpers.ErrKeyOutsideWindow, keyID)
 	}
 	return wbaPublicKey(key)
 }
@@ -304,7 +308,7 @@ func (r *WBAKeyResolver) resolveIn(ctx context.Context, base, host, keyID string
 // evaluated.
 func (r *WBAKeyResolver) usable(f *forav1.WBAFile, host, keyID string) error {
 	if r.book.isRevoked(host, keyID) {
-		return fmt.Errorf("%w: keyid=%q", ErrKeyRevoked, keyID)
+		return fmt.Errorf("%w: keyid=%q", helpers.ErrKeyRevoked, keyID)
 	}
 	return r.book.admit(host, f)
 }

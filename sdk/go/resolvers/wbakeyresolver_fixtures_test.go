@@ -54,7 +54,7 @@ func (f *wbaFixture) revokedResolver(t *testing.T, now *time.Time) *resolvers.WB
 	t.Helper()
 	f.revoke(wbaAnchor, f.tp)
 	r := wbaResolverTTL(f.origin.Trust, time.Hour, func() time.Time { return *now })
-	if _, err := r.Resolve(f.ctx(), f.tp); !errors.Is(err, resolvers.ErrKeyRevoked) {
+	if _, err := r.Resolve(f.ctx(), f.tp); !errors.Is(err, helpers.ErrKeyRevoked) {
 		t.Fatalf("precondition: want ErrKeyRevoked, got %v", err)
 	}
 	return r

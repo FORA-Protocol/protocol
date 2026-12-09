@@ -21,6 +21,7 @@ import (
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -79,7 +80,7 @@ func TestActiveEd25519Key_OffsetLessBoundOnlyNoneQualifies(t *testing.T) {
 	if got != nil {
 		t.Fatal("expected a nil key when the only member has offset-less bounds")
 	}
-	if !errors.Is(err, resolvers.ErrKeyExpired) {
+	if !errors.Is(err, helpers.ErrKeyOutsideWindow) {
 		t.Fatalf("want ErrKeyExpired, got %v", err)
 	}
 }
@@ -164,7 +165,7 @@ func TestActiveEd25519Key_ExplicitBoundExhaustionReturnsNoneAndLogs(t *testing.T
 	}
 	// The 10 fillers are well-formed candidates (out of window), so the sentinel is
 	// ErrKeyExpired, not ErrUnknownKey.
-	if !errors.Is(err, resolvers.ErrKeyExpired) {
+	if !errors.Is(err, helpers.ErrKeyOutsideWindow) {
 		t.Fatalf("want ErrKeyExpired on bounded exhaustion, got %v", err)
 	}
 	if !strings.Contains(buf.String(), "max_scan") {
@@ -217,7 +218,7 @@ func TestActiveEd25519Key_NoneQualifies(t *testing.T) {
 	}{
 		{"empty", wbaDirectory(), resolvers.ErrUnknownKey},
 		{"nil", nil, resolvers.ErrUnknownKey},
-		{"all-inactive", wbaDirectory(expiredWindowJWK("x"), futureWindowJWK("y")), resolvers.ErrKeyExpired},
+		{"all-inactive", wbaDirectory(expiredWindowJWK("x"), futureWindowJWK("y")), helpers.ErrKeyOutsideWindow},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -281,7 +282,7 @@ func TestActiveEd25519KeyWithExpiry_NoneQualifies(t *testing.T) {
 	if !notAfter.IsZero() {
 		t.Fatalf("expected a zero not_after when none qualifies, got %v", notAfter)
 	}
-	if !errors.Is(err, resolvers.ErrKeyExpired) {
+	if !errors.Is(err, helpers.ErrKeyOutsideWindow) {
 		t.Fatalf("want ErrKeyExpired, got %v", err)
 	}
 }
@@ -331,7 +332,7 @@ func TestActiveEd25519KeyScreened_OnlyKeyRevokedNone(t *testing.T) {
 	if got != nil {
 		t.Fatal("expected a nil key when the only active key is revoked")
 	}
-	if !errors.Is(err, resolvers.ErrKeyExpired) {
+	if !errors.Is(err, helpers.ErrKeyOutsideWindow) {
 		t.Fatalf("want ErrKeyExpired, got %v", err)
 	}
 }

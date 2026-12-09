@@ -764,16 +764,14 @@
       "ts": null
     },
     "helpers.ErrKeyOutsideWindow": {
-      "allowlist_reason": "Go-first entitlement helper — OPEN DECISION in docs/sdk-parity-matrix.md: the profile 1.1 entitlement helpers ship in Go first, because the Exchange, the Broker, the publisher console and the Identity service build on the Go SDK. The Python and TypeScript helpers follow and replace these entries, and the shared entitlement corpus lands with them, when all three SDKs can replay it.",
-      "decision_anchor": "entitlement helpers",
-      "python": null,
-      "ts": null
+      "allowlist_reason": null,
+      "python": "KeyExpiredError",
+      "ts": "KeyExpired"
     },
     "helpers.ErrKeyRevoked": {
-      "allowlist_reason": "Go-first entitlement helper — OPEN DECISION in docs/sdk-parity-matrix.md: the profile 1.1 entitlement helpers ship in Go first, because the Exchange, the Broker, the publisher console and the Identity service build on the Go SDK. The Python and TypeScript helpers follow and replace these entries, and the shared entitlement corpus lands with them, when all three SDKs can replay it.",
-      "decision_anchor": "entitlement helpers",
-      "python": null,
-      "ts": null
+      "allowlist_reason": null,
+      "python": "KeyRevokedError",
+      "ts": "KeyRevoked"
     },
     "helpers.ErrNoEntitlementEndpoint": {
       "allowlist_reason": "Go-first entitlement helper — OPEN DECISION in docs/sdk-parity-matrix.md: the profile 1.1 entitlement helpers ship in Go first, because the Exchange, the Broker, the publisher console and the Identity service build on the Go SDK. The Python and TypeScript helpers follow and replace these entries, and the shared entitlement corpus lands with them, when all three SDKs can replay it.",
