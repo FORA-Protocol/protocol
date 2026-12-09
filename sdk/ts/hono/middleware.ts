@@ -84,15 +84,18 @@ async function refusalOf(req: Request, opts: ForaVerifyOptions): Promise<Respons
 	// The presented key is the PoP authority; its thumbprint is the identity the
 	// 3-way check anchors on (keyid == thumbprint(presented) == agent_id). Derive
 	// agent_id from the presented key so a request that omits the URL param still
-	// verifies self-consistently.
+	// verifies self-consistently. A presented key that has no thumbprint, one of low
+	// order, identifies no agent and is denied.
 	const presentedRaw = req.headers.get(AGENT_KEY_HEADER);
 	const presented = presentedRaw ? decodeBase64Url(presentedRaw) : undefined;
 	if (!presented || presented.length !== ED25519_PUBLIC_KEY_BYTES) return deny();
+	const agentId = await thumbprint(presented).catch(() => undefined);
+	if (agentId === undefined) return deny();
 	const result = await verifyAgentBinding({
 		url: req.url,
 		method: req.method,
 		headers: req.headers,
-		agentId: await thumbprint(presented),
+		agentId,
 		...(opts.now ? { now: opts.now } : {}),
 	});
 	if (!result.ok || result.proof === undefined) {

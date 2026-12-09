@@ -16,12 +16,14 @@
 // answered 401 with Accept-Signature; any other refusal is 403.
 //
 import { describe } from "vitest";
+import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 import type { ReplayStore } from "../core/replay.ts";
 import { type ForaVerifyOptions, foraVerify } from "../hono/middleware.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import type { Agent } from "./harness/agent.ts";
 import type { WireResponse } from "./harness/answers.ts";
-import { memoryReplayStore } from "./harness/requests.ts";
+import { namedCases } from "./harness/corpus.ts";
+import { memoryReplayStore, popRowHeaders } from "./harness/requests.ts";
 import { expect, test } from "./harness/test.ts";
 
 /** A Hono-style context around a request that carries no signature. */
@@ -151,6 +153,28 @@ describe("sdk/ts Hono server-verify binding — Accept-Signature on a fixable re
 		expect(res?.status).toBe(403);
 		expect(res?.headers.get("Accept-Signature")).toBeNull();
 	});
+});
+
+describe("sdk/ts Hono server-verify binding — a presented key of low order", () => {
+	// The row presents the identity point, names its RFC 7638 thumbprint as the agent and the
+	// keyid, and carries a signature that key verifies. The binding takes the agent from the
+	// presented key, so only the refusal of a key of low order keeps the proof out.
+	for (const { pointer, row: v } of namedCases("pop", popVectors, ["low_order_presented_key"])) {
+		test(`${pointer} is answered 403 and never reaches the guarded handler`, async ({ clock }) => {
+			const mw = foraVerify({ replayStore: memoryReplayStore(), now: clock(v.now_unix * 1000).now });
+			const ctx = {
+				req: { raw: new Request(v.url, { method: v.method, headers: popRowHeaders(v) }) },
+				res: undefined as WireResponse | undefined,
+			};
+			let reachedHandler = false;
+			await mw(ctx, async () => {
+				reachedHandler = true;
+			});
+			expect(reachedHandler).toBe(false);
+			expect(ctx.res?.status).toBe(403);
+			expect(ctx.res?.headers.get("Accept-Signature")).toBeNull();
+		});
+	}
 });
 
 // signInboundRequest produces a Web Bot Auth delivery-proof-signed inbound Request the
