@@ -590,7 +590,10 @@ languages.
   a page links to the reference entry instead of restating it. In the proto, a
   field's content is on its field comment, and a message comment lists its parts
   and points to them; a rule that spans several fields of one message is on the
-  message comment. A rule that is a procedure across elements (signature
+  message comment. A wire rule that spans several messages (the recipient
+  rule, direct and relayed requests, critical extensions, the protocol version,
+  idempotency) is stated in a section of the proto file header, and a page links
+  to it. A rule that is a procedure across elements (signature
   verification, key lookup, directory reading, revocation, addressing, host
   comparison, the checks a party runs), and the claim tables of the JWTs, which
   are not wire elements, are stated in a section of a protocol page, and the
