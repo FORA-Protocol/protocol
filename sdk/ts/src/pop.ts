@@ -2,12 +2,11 @@ import { algAccepted, type ParsedSignature, parseSignatureHeaders } from "../cor
 import { buildSignatureBase, ComponentUnavailable, requestComponentValue } from "../core/sign-request.ts";
 import { MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC, MAX_FUTURE_SKEW_SEC } from "../core/verify-signature.ts";
 import { keyed, plain, renderComponent, signatureDirectory } from "../core/wba.ts";
-import { decodeBase64Url, utf8Bytes } from "./base64url.ts";
+import { utf8Bytes } from "./base64url.ts";
 import { unixSeconds } from "./clock.ts";
 import { verifyEd25519 } from "./ed25519.ts";
-import { ED25519_PUBLIC_KEY_BYTES } from "./ed25519-key.ts";
 import { opaqueUrl } from "./opaque-url.ts";
-import { thumbprint } from "./thumbprint.ts";
+import { readPresentedKey } from "./presented-key.ts";
 import { AgentKeyHeader, SignatureAgentHeader, WBATag } from "./wire.ts";
 
 // Proof-of-possession verification for delivery-URL identity binding (reference-implementation ADR-013),
@@ -119,8 +118,8 @@ const failAccept = (reason: PopFailure): PopResult => ({
  * the same way in every SDK.
  */
 export async function verifyAgentBinding(input: PopInput): Promise<PopResult> {
-	const presented = readPresentedKey(input.headers);
-	if (!presented.ok) return presented.result;
+	const presented = await readPresentedKey(input.headers);
+	if (!presented.ok) return fail(presented.reason);
 
 	const parsed = parseProof(input.headers);
 	if (!parsed.ok) return parsed.result;
@@ -145,8 +144,7 @@ export async function verifyAgentBinding(input: PopInput): Promise<PopResult> {
 	// URL-bound agent_id before any signature work is trusted. A presented key that has
 	// no thumbprint, one of low order, matches no agent_id.
 	if (sig.keyid !== input.agentId) return fail("keyid_mismatch");
-	const presentedThumb = await thumbprint(presented.key).catch(() => undefined);
-	if (presentedThumb !== input.agentId) return fail("thumbprint_mismatch");
+	if (presented.agentId !== input.agentId) return fail("thumbprint_mismatch");
 
 	const stale = freshnessFailure(sig, input.now);
 	if (stale) return fail(stale);
@@ -179,18 +177,6 @@ function proofBase(input: PopInput, sig: ParsedSignature): string | undefined {
 		if (err instanceof ComponentUnavailable || err instanceof TypeError) return undefined;
 		throw err;
 	}
-}
-
-type PresentedKey = { ok: true; key: Uint8Array<ArrayBuffer> } | { ok: false; result: PopResult };
-
-function readPresentedKey(headers: Headers): PresentedKey {
-	const raw = headers.get(AGENT_KEY_HEADER);
-	if (!raw) return { ok: false, result: fail("missing_agent_key") };
-	const bytes = decodeBase64Url(raw);
-	if (!bytes || bytes.length !== ED25519_PUBLIC_KEY_BYTES) {
-		return { ok: false, result: fail("bad_agent_key") };
-	}
-	return { ok: true, key: bytes };
 }
 
 type ParsedProof = { ok: true; sig: ParsedSignature; count: number } | { ok: false; result: PopResult };
