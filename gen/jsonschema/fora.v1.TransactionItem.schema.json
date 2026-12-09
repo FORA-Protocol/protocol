@@ -17,7 +17,7 @@
       "required": [
         "signature"
       ],
-      "title": "AgentAcceptance — the agent's DETACHED acceptance signature over an accepted\n Offer. Distinct from the transport (RFC 9421) request signature:\n it is topology-independent and content-bound, so it stays valid no matter how\n many brokers relay the request, and binds the agent to THIS specific offer +\n requester + transaction. It travels in the execute body alongside the\n reflected Offer; the Exchange verifies it against an Ed25519 key currently\n valid in the WBA directory `requester.domain` names, and binds the delivery\n URL to that key (RFC 7638 thumbprint of the acceptance key).",
+      "title": "AgentAcceptance — the agent's DETACHED acceptance signature over an accepted\n Offer. Distinct from the transport (RFC 9421) request signature:\n it is topology-independent and content-bound, so it stays valid no matter how\n many brokers relay the request, and binds the agent to THIS specific offer +\n requester + transaction. It travels in the execute body alongside the\n reflected Offer; the Exchange verifies it against an Ed25519 key currently\n valid in the WBA directory `requester.domain` names (for the delivery URL\n bound to that key, see TransactionResponse.agent_identity_hash).",
       "type": "object"
     },
     "fora.v1.EntitlementPeriod": {

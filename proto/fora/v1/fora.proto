@@ -82,27 +82,9 @@ import "fora/v1/vocab.proto";
 // "GET\n<canonical URL>"; the delivery endpoint verifies it with the Exchange's
 // published public key. No shared secret (separate concern).
 //
-// Retrieval-URL identity binding (OPTIONAL, DPoP-style — RFC 9449):
-//   The Exchange MAY bind a signed retrieval_endpoint to the requesting agent
-//   by embedding agent_identity_hash — the RFC 7638 JWK Thumbprint (SHA-256)
-//   of the agent's Ed25519 request-signing key; on a purchase a Broker
-//   re-packaged, where the request signer is the Broker, the agent key the
-//   item's AgentAcceptance verifies under — as the URL's agent_id query
-//   parameter, which the URL signature covers, and echoing it in the response.
-//   A capable delivery endpoint (edge function) verifies the binding without
-//   contacting the fetcher's directory: verify the URL's Ed25519 signature
-//   against the Exchange's published public key (proves the hash is
-//   Exchange-issued and untampered), then require the fetcher to present its
-//   public key and an RFC 9421 signature over the retrieval request, and check
-//   thumbprint(presented key) == agent_identity_hash. The fetcher's key arrives
-//   in the request, so no JWKS fetch is needed for it; the edge still resolves
-//   kid to the Exchange's public key, from a cached directory or pinned config.
-//   The fetcher is whoever holds the agent's request-signing key: an agent
-//   embedding the SDK fetches for itself, while a custodial agent does not
-//   fetch at all and its identity service fetches on its behalf.
-//   Enforcement is NOT mandatory: a bearer-only signed-URL CDN that cannot run
-//   code falls back to the URL signature + short TTL + TLS. FORA reference
-//   implementations run on edge functions and DO enforce it.
+// Retrieval-URL identity binding (optional, DPoP-style, RFC 9449): see
+// "Retrieval-URL Identity Binding" on the authentication page. The value a
+// delivery URL is bound to: see TransactionResponse.agent_identity_hash.
 // ============================================================================
 
 // ============================================================================
@@ -2340,8 +2322,8 @@ enum ResourceMutability {
 // many brokers relay the request, and binds the agent to THIS specific offer +
 // requester + transaction. It travels in the execute body alongside the
 // reflected Offer; the Exchange verifies it against an Ed25519 key currently
-// valid in the WBA directory `requester.domain` names, and binds the delivery
-// URL to that key (RFC 7638 thumbprint of the acceptance key).
+// valid in the WBA directory `requester.domain` names (for the delivery URL
+// bound to that key, see TransactionResponse.agent_identity_hash).
 //
 // The acceptance MUST name a requester. Its canonical bytes carry a non-empty
 // requester_id and a non-empty requester_domain, taken from the enclosing
@@ -2390,15 +2372,10 @@ message AgentAcceptance {
 // set the agent signed still executes. A direct request from the agent is the
 // degenerate projection, the whole set, and is held to the same rule.
 //
-// A projected subrequest is a NEW HTTP request its sender authors. The party
-// that projects — a Broker, or the agent itself when it splits its own
-// mixed-Exchange set — computes that subrequest's Content-Digest and signs it
-// with its own RFC 9421 request signature. The agent's original RFC 9421
-// signature covered the body the agent sent and does not travel with a
-// projected body; that is expected, not a gap, and it is why this proof exists:
-// like AgentAcceptance, it is a detached body signature that stays valid
-// however the request travels. For a delegation on a projected request, see
-// "Projected execute requests" on the authentication page.
+// Like AgentAcceptance, it is a detached body signature that stays valid
+// however the request travels, which a projected subrequest needs: how a
+// subrequest is projected and signed, and a delegation on it, see "Projected
+// execute requests" on the authentication page.
 //
 // The payload names the requester exactly as AgentAcceptancePayload does, with
 // the same rule: a non-empty requester_id and requester_domain, which a signer
@@ -2596,8 +2573,9 @@ message TransactionResponse {
   string ver = 1;
 
   // Identity that a delivered retrieval_endpoint is bound to: the RFC 7638 JWK
-  // Thumbprint of the agent's Ed25519 request-signing key (see "Retrieval-URL
-  // identity binding" above). On a sub-request a Broker re-packaged, the request
+  // Thumbprint of the agent's Ed25519 request-signing key (for the binding, see
+  // "Retrieval-URL Identity Binding" on the authentication page). On a
+  // sub-request a Broker re-packaged, the request
   // signer is the Broker, and this is the thumbprint of the agent key the
   // AgentAcceptances verify under instead. Shared across the request; set once.
   string agent_identity_hash = 10;
@@ -3743,14 +3721,7 @@ message RequestConstraints {
 // Redirects: see "Fetching directories, revocation lists and manifests" on the
 // authentication page.
 //
-// Domainless requesters — an individual agent with no public domain of its
-// own — are accommodated without a protocol change: a registry (operated by
-// an Exchange/Broker or a third party) hosts the agent's WellKnownManifest,
-// and the agent sets Requester.domain to that registry host
-// (e.g. "agent-7.registry.example"). The agent generates its own keypair; the
-// registry publishes the public half in its WBA directory (the JWK Set at
-// {registry}/.well-known/http-message-signatures-directory). The
-// domain + well-known paradigm is preserved end to end.
+// Domainless requesters: see "Domainless Agents" on the authentication page.
 // ============================================================================
 
 // Role — Identifies which kind of FORA participant a WellKnownManifest
@@ -4815,11 +4786,8 @@ message DomainVerificationResult {
 // To transact for paid content it must REGISTER: the Exchange creates the
 // agent's account and mints billing_ref — the opaque, long-lived,
 // per-Exchange account handle. The agent never has to carry billing_ref
-// afterwards; the Exchange resolves the account on every call from what
-// authenticates the agent, never from anything the caller merely states: the
-// request signature on the account RPCs, which the agent always sends itself,
-// and the agent's acceptances on a purchase a Broker relays (see "Accounts" on
-// the authentication page).
+// afterwards; how the Exchange resolves the account on every call: see
+// "Accounts" on the authentication page.
 //
 // Whether the Exchange inspects the business payload (registration_data)
 // follows its manifest — see AccountRegistration.data_schema, which states that

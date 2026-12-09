@@ -5070,8 +5070,8 @@ func (x *Delegation) GetExtCritical() []string {
 // many brokers relay the request, and binds the agent to THIS specific offer +
 // requester + transaction. It travels in the execute body alongside the
 // reflected Offer; the Exchange verifies it against an Ed25519 key currently
-// valid in the WBA directory `requester.domain` names, and binds the delivery
-// URL to that key (RFC 7638 thumbprint of the acceptance key).
+// valid in the WBA directory `requester.domain` names (for the delivery URL
+// bound to that key, see TransactionResponse.agent_identity_hash).
 //
 // The acceptance MUST name a requester. Its canonical bytes carry a non-empty
 // requester_id and a non-empty requester_domain, taken from the enclosing
@@ -5166,15 +5166,10 @@ func (x *AgentAcceptance) GetSignatureAlgorithm() string {
 // set the agent signed still executes. A direct request from the agent is the
 // degenerate projection, the whole set, and is held to the same rule.
 //
-// A projected subrequest is a NEW HTTP request its sender authors. The party
-// that projects — a Broker, or the agent itself when it splits its own
-// mixed-Exchange set — computes that subrequest's Content-Digest and signs it
-// with its own RFC 9421 request signature. The agent's original RFC 9421
-// signature covered the body the agent sent and does not travel with a
-// projected body; that is expected, not a gap, and it is why this proof exists:
-// like AgentAcceptance, it is a detached body signature that stays valid
-// however the request travels. For a delegation on a projected request, see
-// "Projected execute requests" on the authentication page.
+// Like AgentAcceptance, it is a detached body signature that stays valid
+// however the request travels, which a projected subrequest needs: how a
+// subrequest is projected and signed, and a delegation on it, see "Projected
+// execute requests" on the authentication page.
 //
 // The payload names the requester exactly as AgentAcceptancePayload does, with
 // the same rule: a non-empty requester_id and requester_domain, which a signer
@@ -5703,8 +5698,9 @@ type TransactionResponse struct {
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Identity that a delivered retrieval_endpoint is bound to: the RFC 7638 JWK
-	// Thumbprint of the agent's Ed25519 request-signing key (see "Retrieval-URL
-	// identity binding" above). On a sub-request a Broker re-packaged, the request
+	// Thumbprint of the agent's Ed25519 request-signing key (for the binding, see
+	// "Retrieval-URL Identity Binding" on the authentication page). On a
+	// sub-request a Broker re-packaged, the request
 	// signer is the Broker, and this is the thumbprint of the agent key the
 	// AgentAcceptances verify under instead. Shared across the request; set once.
 	AgentIdentityHash string `protobuf:"bytes,10,opt,name=agent_identity_hash,json=agentIdentityHash,proto3" json:"agent_identity_hash,omitempty"`

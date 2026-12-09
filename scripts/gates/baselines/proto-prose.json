@@ -66,41 +66,6 @@
     {
       "path": "website/src/content/docs/reference/proto-fora.mdx",
       "rule": "proto-prose",
-      "message": "section proto-fora#agentacceptance holds prose beside the proto comment its directive would render",
-      "source": "### AgentAcceptance",
-      "count": 1
-    },
-    {
-      "path": "website/src/content/docs/reference/proto-fora.mdx",
-      "rule": "proto-prose",
-      "message": "section proto-fora#agentacceptancepayload holds prose beside the proto comment its directive would render",
-      "source": "### AgentAcceptancePayload",
-      "count": 1
-    },
-    {
-      "path": "website/src/content/docs/reference/proto-fora.mdx",
-      "rule": "proto-prose",
-      "message": "section proto-fora#agentrequestacceptance holds prose beside the proto comment its directive would render",
-      "source": "### AgentRequestAcceptance",
-      "count": 1
-    },
-    {
-      "path": "website/src/content/docs/reference/proto-fora.mdx",
-      "rule": "proto-prose",
-      "message": "section proto-fora#agentrequestacceptanceitem holds prose beside the proto comment its directive would render",
-      "source": "### AgentRequestAcceptanceItem",
-      "count": 1
-    },
-    {
-      "path": "website/src/content/docs/reference/proto-fora.mdx",
-      "rule": "proto-prose",
-      "message": "section proto-fora#agentrequestacceptancepayload holds prose beside the proto comment its directive would render",
-      "source": "### AgentRequestAcceptancePayload",
-      "count": 1
-    },
-    {
-      "path": "website/src/content/docs/reference/proto-fora.mdx",
-      "rule": "proto-prose",
       "message": "section proto-fora#attributiondetail holds prose beside the proto comment its directive would render",
       "source": "### AttributionDetail",
       "count": 1
