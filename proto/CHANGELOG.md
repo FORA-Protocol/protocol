@@ -259,7 +259,8 @@ set's other keys still resolve; `kty` and `crv` match in any letter case, as in 
 readers. Before, Go read the set through go-jose's `JSONWebKeySet` and failed the whole set on
 such a key, and Python and TypeScript handed out a key of low order. The `wellknown-key-set`
 rows `low_order_beside_valid` and `wrong_length_beside_valid` resolve the valid key, and
-`low_order_only` resolves no key, as an empty set does; all three SDKs meet them.
+`low_order_only` resolves no key, as an empty set does, and `mixed_case_type` resolves a valid key
+whose `kty` and `crv` are written in mixed letter case; all three SDKs meet them.
 Each SDK's key directory resolver (Go `resolvers.WBAKeyResolver` and
 `resolvers.EntitlementKeyResolver`, Python `WBAKeyResolver`, TypeScript `createWBAKeyResolver`)
 keeps a directory only once its revocation list has been read. A lookup that arrives while the
