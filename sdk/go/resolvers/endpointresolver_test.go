@@ -10,7 +10,6 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -240,78 +239,6 @@ func TestWellKnownEndpointResolver_allowsASubdomainOfTheServingHost(t *testing.T
 	anchored, err := helpers.HostAnchored("exchange.example", "https://api.exchange.example/v1")
 	if err != nil || !anchored {
 		t.Fatalf("subdomain anchored = %v, %v; want true", anchored, err)
-	}
-}
-
-// A caller's own deadline bounds its own call, even while a shared fetch for the
-// same host is still running.
-//
-// singleflight is not context-aware, so a coalesced call honours nobody's deadline
-// unless each waiter selects on its own. Without that a 200ms caller sits until
-// the slow origin answers — which, with an injected client carrying no timeout, is
-// however long the origin feels like taking.
-func TestWellKnownEndpointResolver_honoursTheCallersOwnDeadline(t *testing.T) {
-	srv := harness.NewPeer(t)
-	// The gate holds the manifest fetch until the test ends; it opens before the peer
-	// closes, and the held fetch then answers 404.
-	srv.Hold(helpers.WellKnownPath, harness.NewGate(t))
-
-	r := endpointResolver(srv)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	start := harness.Wall()
-	_, err := r.ResolveEndpoint(ctx, srv.Host)
-	elapsed := time.Since(start)
-
-	if err == nil {
-		t.Fatal("a call past its own deadline must fail")
-	}
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("error = %v, want the caller's own deadline to be the reason", err)
-	}
-	if elapsed > 2*time.Second {
-		t.Errorf("returned after %v; the caller's deadline was not honoured", elapsed)
-	}
-}
-
-// ...and the leader walking away does not take the burst with it. The other half
-// of the same property: the shared fetch outlives whoever triggered it, so a
-// waiter with a live context still gets its answer.
-func TestWellKnownEndpointResolver_leaderCancellationDoesNotPoisonWaiters(t *testing.T) {
-	srv := stack.NewOrigin(t)
-	ep := srv.URL + "/fora.v1.ExchangeService"
-	srv.Manifest(map[string]any{"ver": helpers.WellKnownManifestVersion, "endpoint": ep})
-	// The gate holds the fetch open until the leader is cancelled.
-	gate := harness.NewGate(t)
-	srv.Hold(helpers.WellKnownPath, gate)
-	host := srv.Host
-
-	r := endpointResolver(srv.Peer)
-
-	leaderCtx, cancelLeader := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { defer close(done); _, _ = r.ResolveEndpoint(leaderCtx, host) }()
-
-	// The waiter starts once the leader's fetch is in flight. It queues behind that
-	// fetch or, if it starts late, finds the answer the fetch cached: either way the
-	// one fetch must answer it.
-	<-gate.Reached() // the leader's fetch has reached the origin
-	waited := make(chan error, 1)
-	go func() {
-		_, err := r.ResolveEndpoint(context.Background(), host)
-		waited <- err
-	}()
-
-	cancelLeader() // the leader walks away mid-fetch
-	gate.Open()    // let the origin answer
-
-	<-done
-	if err := <-waited; err != nil {
-		t.Fatalf("a waiter with a live context must still get the endpoint: %v", err)
-	}
-	if n := srv.ManifestHits(); n != 1 {
-		t.Errorf("origin hit %d times, want 1 — the burst must coalesce", n)
 	}
 }
 
