@@ -3,7 +3,7 @@
   "domain": "fora.test",
   "dns_zone": "dns.fora.test",
   "agent": { "host": "agent.test", "keyid": "agent.v1", "requester_id": "agent-1" },
-  "cast": ["peer", "lists.peer", "exchange", "exchange-a", "exchange-b", "broker", "agent", "publisher"],
+  "cast": ["peer", "lists.peer", "exchange", "exchange-a", "exchange-b", "broker", "agent", "publisher", "publisher-b"],
   "reserved": [
     { "name": "private-10", "label": "private IPv4 (10/8)", "address": "10.0.0.5" },
     { "name": "private-192", "label": "private IPv4 (192.168/16)", "address": "192.168.1.10" },

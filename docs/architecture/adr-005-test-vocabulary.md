@@ -275,8 +275,10 @@ The cast is the set of named hosts of the peer network. `sdk/parity/peer-network
 lists them once, and `scripts/peer-suites.sh` reads the file. The run's leaf
 certificate names every host of the cast as a Domain Name System (DNS) name, with no IP
 address: `peer`, `lists.peer`, `exchange`, `exchange-a`, `exchange-b`, `broker`,
-`agent`, and `publisher`, each under `fora.test`. `lists.peer` is a subdomain of `peer`,
-for the tests that a rule comparing hosts exactly refuses a subdomain. The container's
+`agent`, `publisher`, and `publisher-b`, each under `fora.test`. `lists.peer` is a
+subdomain of `peer`, for the tests that a rule comparing hosts exactly refuses a
+subdomain. `publisher-b` is a second publisher's site, for the tests in which two sites
+share one issuer. The container's
 hosts file maps each of them to the container's own address. `peers(name)` takes one of these names and nothing else.
 A harness fails when the leaf does not name the host that the test asks for.
 
