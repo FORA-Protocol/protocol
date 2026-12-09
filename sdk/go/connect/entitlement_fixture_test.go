@@ -9,7 +9,6 @@ package connect_test
 import (
 	"context"
 	"crypto/ed25519"
-	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -149,11 +148,11 @@ func agentHost(t *testing.T) helpers.Host { return stack.Host(t, harness.AgentHo
 // issuerNow is the clock of the EntitlementService tests.
 var issuerNow = time.Date(2026, time.May, 1, 12, 0, 0, 0, time.UTC)
 
-// requireCode fails t unless err is a CallError with the Connect code want.
+// requireCode fails t unless err is a CallError (callErrorFrom) with the Connect code
+// want.
 func requireCode(t *testing.T, err error, want connectrpc.Code) {
 	t.Helper()
-	var call *foraconnect.CallError
-	if !errors.As(err, &call) || call.Code != want {
+	if call := callErrorFrom(t, err); call.Code != want {
 		t.Fatalf("err = %v, want a CallError with code %s", err, want)
 	}
 }
