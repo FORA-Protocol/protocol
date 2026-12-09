@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -190,8 +189,8 @@ func decodeEntitlementDirectory(f fetchedDocument) (*forav1.EntitlementKeyDirect
 }
 
 // entitlementDirectoryKey reads one directory key, or says why it is invalid: a private
-// member, a key that is not Ed25519, no valid not_before or not_after, or a kid that is
-// not the key's RFC 7638 thumbprint.
+// member, a key that is not Ed25519, no valid not_before or not_after (wbaKeyWindow),
+// or a kid that is not the key's RFC 7638 thumbprint.
 func entitlementDirectoryKey(raw json.RawMessage) (*forav1.JsonWebKey, string) {
 	var members map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &members); err != nil {
@@ -210,14 +209,12 @@ func entitlementDirectoryKey(raw json.RawMessage) (*forav1.JsonWebKey, string) {
 	if err != nil {
 		return nil, "is not an Ed25519 key"
 	}
-	if _, err := time.Parse(time.RFC3339, k.GetNotBefore()); err != nil {
-		return nil, "has no valid not_before"
-	}
-	if _, err := time.Parse(time.RFC3339, k.GetNotAfter()); err != nil {
-		return nil, "has no valid not_after"
+	if _, _, ok := wbaKeyWindow(&k); !ok {
+		return nil, "has no valid not_before or not_after"
 	}
 	if thumb, err := helpers.Thumbprint(pub); err != nil || k.GetKid() != thumb {
 		return nil, "has no kid, or a kid that is not its thumbprint"
 	}
 	return &k, ""
 }
+

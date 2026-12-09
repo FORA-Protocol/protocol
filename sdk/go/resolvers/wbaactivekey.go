@@ -135,7 +135,7 @@ func ActiveEd25519Key(
 // cache — clamps its cache TTL to min(now+ttl, not_after) with the returned
 // time.Time so a cached key never outlives its validity window; the plain
 // ActiveEd25519Key drops it. The not_after is guaranteed parseable because
-// selection required it (wbaKeyActiveAt rejects a key whose window bounds do not
+// selection required it (wbaKeyWindow refuses a key whose window bounds do not
 // parse). It returns the same (ErrUnknownKey / helpers.ErrKeyOutsideWindow) not-found sentinels
 // ActiveEd25519Key surfaces when no key qualifies. Byte-parity with the Python
 // active_ed25519_key_with_expiry / TS activeEd25519KeyWithExpiry oracles.
@@ -198,8 +198,8 @@ func ActiveEd25519KeyWithExpiryScreened(
 // selectActiveEd25519Key is the shared selector behind all four active-key faces:
 // the FIRST window-active, well-formed OKP/Ed25519, non-revoked key in document
 // order (UNBOUNDED by default; ActiveKeyScanOptions.MaxScan caps it), returned with
-// its not_after. It parses not_after with the SAME time.Parse(RFC3339) wbaKeyActiveAt
-// used, so the faces never disagree on the selected key. `revoked` nil disables
+// its not_after, read by the same window parse (wbaKeyWindow) wbaKeyActiveAt uses, so
+// the faces never disagree on the selected key. `revoked` nil disables
 // revocation screening (the bare faces); non-nil skips any key whose RFC 7638
 // thumbprint it reports true (the screened faces).
 //
@@ -272,7 +272,8 @@ func classifyActiveKey(
 	if err != nil {
 		return nil, time.Time{}, false, false // malformed / wrong key type — not a candidate
 	}
-	if !wbaKeyActiveAt(k, now) {
+	notBefore, notAfter, ok := wbaKeyWindow(k)
+	if !ok || !inWindow(notBefore, notAfter, now) {
 		return nil, time.Time{}, true, false // a candidate, but outside its validity window
 	}
 	// Revocation screen (verification-path callers): skip a window-active key
@@ -285,12 +286,6 @@ func classifyActiveKey(
 		if err != nil || revoked(tp) {
 			return nil, time.Time{}, true, false
 		}
-	}
-	// not_after is guaranteed parseable: wbaKeyActiveAt above rejects any key
-	// whose window bounds do not parse, so the selected key always has one.
-	notAfter, err = time.Parse(time.RFC3339, k.GetNotAfter())
-	if err != nil { // unreachable: wbaKeyActiveAt required a parseable bound
-		return nil, time.Time{}, true, false
 	}
 	return pub, notAfter, true, true
 }
@@ -309,7 +304,12 @@ func activeKeyScanLogger(opt ActiveKeyScanOptions) *slog.Logger {
 // inactive — validity must be explicit.
 func wbaKeyActiveAt(k *forav1.JsonWebKey, now time.Time) bool {
 	notBefore, notAfter, ok := wbaKeyWindow(k)
-	return ok && !now.Before(notBefore) && now.Before(notAfter)
+	return ok && inWindow(notBefore, notAfter, now)
+}
+
+// inWindow reports whether now falls inside the half-open window [notBefore, notAfter).
+func inWindow(notBefore, notAfter, now time.Time) bool {
+	return !now.Before(notBefore) && now.Before(notAfter)
 }
 
 // wbaKeyWindow is k's [not_before, not_after) validity window, and false when either
