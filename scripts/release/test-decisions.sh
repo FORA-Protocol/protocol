@@ -3,13 +3,16 @@
 # Drives version.py, check-versions.py, out-dir.sh, npm-view.sh, the publish
 # scripts, build.sh, smoke-python.sh and the verify scripts unchanged. curl, uv,
 # npm, gh and sleep are stubs on PATH: each registry is a directory the stubs read
-# and write, and every stub call is appended to $LOG.
+# and write, as is uv's cache, and every stub call is appended to $LOG.
 # The npm stub refuses a prerelease published without --tag, as npm 11 does, and
 # applies that rule to a dry run too, so a dry run cannot pass a command the real
 # publish would have refused. It answers a range lookup (npm view <pkg>@>X
 # version) with the final versions above X, or E404 when there is none, as npm 10
 # and 11 do. The uv stub refuses a prerelease pin the install
-# does not name, as uv before 0.12.0 does (see smoke-python.sh).
+# does not name, as uv before 0.12.0 does (see smoke-python.sh). It answers an
+# install from the package list it last read, as uv answers from its cache, unless
+# the install passes --refresh (smoke-python.sh says why), and it refuses an option
+# it does not model.
 # A uv, npm or gh stub that fails exits 3, a status no release script uses for
 # its own refusals. A case that expects 1 or 2 therefore shows that the script
 # decided the status itself rather than passing a tool's status through, which
@@ -29,8 +32,9 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-export LOG="$work/log" PYPI="$work/pypi" NPM="$work/npm" RELEASE="$work/release"
+export LOG="$work/log" PYPI="$work/pypi" NPM="$work/npm" RELEASE="$work/release" UVCACHE="$work/uv-cache"
 export STUB_PYPI_STATUS="" STUB_PYPI_UPLOAD_FAIL="" STUB_NPM_FAIL="" STUB_NPM_PUBLISH_FAIL="" STUB_GH_FAIL="" STUB_GH_UPLOAD_FAIL=""
+export STUB_PYPI_LATE="" STUB_UV_INSTALL_FAIL=""
 v=1.2.3; tag=v$v
 # A prerelease: npm and Go spell it $b, Python (PEP 440) spells it $bpy.
 b=1.3.0-beta.1; btag=v$b; bpy=1.3.0b1
@@ -47,6 +51,7 @@ cat > "$work/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 # PyPI JSON: curl -s -w '\n%{http_code}' <url> (the status on the last line)
 #            curl -sSf <url> (an error status fails with 22, as -f does)
+# index:     curl -sf --compressed -H <accept> https://pypi.org/simple/<name>/ (PEP 691 JSON)
 # download:  curl -sSfL -o <file> https://files.example/<name>/<file>
 # npm:       curl -sf -H <accept> https://registry.npmjs.org/@fora-protocol/sdk
 set -euo pipefail; shopt -s nullglob; echo "curl $*" >> "$LOG"
@@ -62,6 +67,10 @@ case "$url" in
     vs=$(stub-npm-versions | jq -R . | jq -s 'map({key: ., value: {}}) | from_entries')
     answer 200 "$(jq -n --argjson vs "$vs" --argjson t "$(cat "$NPM/dist-tags.json" 2>/dev/null || echo '{}')" \
       '{name: "@fora-protocol/sdk", "dist-tags": $t, versions: $vs}')" ;;
+  https://pypi.org/simple/*) # the index page of <name>: every file the stub PyPI holds for it, else 404
+    name=${url#https://pypi.org/simple/}; name=${name%/}
+    body=$(for f in "$PYPI/$name"/*; do printf '%s\n' "${f##*/}"; done | jq -R '{filename: .}' | jq -s '{files: .}')
+    if [ "$(jq '.files | length' <<<"$body")" = 0 ]; then answer 404; else answer 200 "$body"; fi ;;
   https://pypi.org/pypi/*) # https://pypi.org/pypi/<name>/<version>/json: that version's files, else 404
     [ -z "$STUB_PYPI_STATUS" ] || answer "$STUB_PYPI_STATUS"
     p=${url#https://pypi.org/pypi/}; name=${p%%/*}; ver=${p#*/}; ver=${ver%/json}
@@ -79,30 +88,39 @@ cat > "$work/bin/uv" <<'STUB'
 # uv publish --trusted-publishing always <file>: the file lands on the stub PyPI
 # uv venv <dir>: an interpreter that reads its script from stdin and succeeds
 # uv build ...: builds nothing
-# uv pip install [-q] [--python <venv>] [-c <file>] <requirement>...: logs each
-#   constraint as "uv constraint <spec>". Refuses a name==version the stub PyPI
-#   does not hold, and, as uv before 0.12.0 does, a fora-protocol-sdk prerelease
-#   whose exact fora-protocol pin the install names neither as a requirement nor
-#   as a constraint.
+# uv pip install [-q] [--refresh] [--python <venv>] [-c <file>] <requirement>...:
+#   logs each constraint as "uv constraint <spec>". Answers each name==version from
+#   the file list $UVCACHE keeps for the package, as uv answers from its cache; with
+#   --refresh, or with no list yet, it first lists the stub PyPI into $UVCACHE and
+#   logs "uv asked PyPI for <name>". Refuses a name==version the list does not hold,
+#   any other option, every install while STUB_UV_INSTALL_FAIL is set, and, as uv
+#   before 0.12.0 does, a fora-protocol-sdk prerelease whose exact fora-protocol pin
+#   the install names neither as a requirement nor as a constraint.
 set -euo pipefail; echo "uv $*" >> "$LOG"
 case "$1" in
   publish) if [ -n "$STUB_PYPI_UPLOAD_FAIL" ]; then echo "error: upload refused" >&2; exit 3; fi
     f=${*: -1}; n=$(basename "$f"); n=${n%%-*}; n=${n//_/-}
     mkdir -p "$PYPI/$n"; cp "$f" "$PYPI/$n/" ;;
   venv) d=${*: -1}; mkdir -p "$d/bin"; printf '#!/bin/sh\ncat >/dev/null\n' > "$d/bin/python"; chmod +x "$d/bin/python" ;;
-  pip) shift 2; named=(); reqs=()
+  pip) shift 2; named=(); reqs=(); refresh=false
+    if [ -n "$STUB_UV_INSTALL_FAIL" ]; then echo "error: install refused" >&2; exit 3; fi
     while [ $# -gt 0 ]; do
       case "$1" in
         -q) ;;
+        --refresh) refresh=true ;;
         --python) shift ;;
         -c) shift; while read -r c; do echo "uv constraint $c" >> "$LOG"; named+=("$c"); done < "$1" ;;
+        -*) echo "uv stub: $1 is not modeled" >&2; exit 3 ;;
         *) reqs+=("$1"); named+=("$1") ;;
       esac; shift
     done
     for r in ${reqs[@]+"${reqs[@]}"}; do
       case "$r" in *==*) ;; *) continue ;; esac
-      n=${r%%==*}; ver=${r#*==}
-      [ -e "$PYPI/$n/${n//-/_}-$ver-py3-none-any.whl" ] || { echo "error: there is no version of $r" >&2; exit 3; }
+      n=${r%%==*}; ver=${r#*==}; list="$UVCACHE/$n"
+      if $refresh || [ ! -e "$list" ]; then
+        mkdir -p "$UVCACHE"; ls "$PYPI/$n" > "$list" 2>/dev/null || true; echo "uv asked PyPI for $n" >> "$LOG"
+      fi
+      grep -qxF "${n//-/_}-$ver-py3-none-any.whl" "$list" || { echo "error: there is no version of $r" >&2; exit 3; }
       case "$n $ver" in "fora-protocol-sdk "*[a-z]*)
         [[ " ${named[*]} " == *" fora-protocol==$ver "* ]] \
           || { echo "error: fora-protocol==$ver is a prerelease and the install does not name fora-protocol" >&2; exit 3; } ;;
@@ -174,10 +192,12 @@ case "$1 $2" in
 esac
 STUB
 # The verify scripts wait between tries; the stub returns at once, so a case can
-# run out every retry.
+# run out every retry. While STUB_PYPI_LATE names a registry, it first copies that
+# registry into the stub PyPI, so a release reaches PyPI between two tries.
 cat > "$work/bin/sleep" <<'STUB'
 #!/usr/bin/env bash
-echo "sleep $*" >> "$LOG"
+set -euo pipefail; echo "sleep $*" >> "$LOG"
+if [ -n "$STUB_PYPI_LATE" ]; then mkdir -p "$PYPI"; cp -R "$STUB_PYPI_LATE"/. "$PYPI"/; fi
 STUB
 # build.sh and verify-npm.sh resolve their siblings from their own directory: a
 # copy of build.sh next to a stub build-artifacts.sh runs the real decisions over
@@ -334,10 +354,16 @@ not_called "curl"; not_called "uv publish"
 
 # smoke-python.sh and verify-pypi.sh, against what the cases above left on PyPI
 installs_with_constraint() { # installs_with_constraint <version>: the SDK requested, fora-protocol a constraint only
-  called "^uv pip install -q --python .venv -c [^ ]*/constraints.txt fora-protocol-sdk==$1$"
+  called "^uv pip install -q --refresh --python .venv -c [^ ]*/constraints.txt fora-protocol-sdk==$1$"
   called "^uv constraint fora-protocol==$1$"
   [ "$(grep -c '^uv constraint ' "$LOG")" = 1 ] || { echo "FAIL: expected exactly one constraint"; cat "$LOG"; exit 1; }
   not_called "^uv pip install .* fora-protocol==$1"
+}
+waits_once_then_installs() { # waits_once_then_installs: one 30-second wait, then the one install of the SDK
+  local install="^uv pip install .* fora-protocol-sdk=="
+  [ "$(grep -c '^sleep 30$' "$LOG")" = 1 ] && [ "$(grep -c "$install" "$LOG")" = 1 ] \
+    && [ "$(grep -n '^sleep 30$' "$LOG" | cut -d: -f1)" -lt "$(grep -n "$install" "$LOG" | cut -d: -f1)" ] \
+    || { echo "FAIL: expected one wait, then one install"; cat "$LOG"; exit 1; }
 }
 smoke="$here/smoke-python.sh"
 run "smoke-python: --constraint -> a constraints file, not a requirement" 0 "$smoke" --constraint "fora-protocol==$bpy" "fora-protocol-sdk==$bpy"
@@ -346,7 +372,12 @@ run "smoke-python: prerelease pin not named -> refused, as uv before 0.12.0 does
 said "the install does not name fora-protocol"; said "smoke-python: cannot install fora-protocol-sdk==$bpy"
 run "smoke-python: --constraint without a spec -> usage, no install" 2 "$smoke" --constraint
 said "::error::--constraint needs a requirement spec"; not_called "uv pip install"
-run "verify-pypi: final -> wheel through the pin, sdists rebuilt" 0 "$here/verify-pypi.sh" "$tag"
+# verify-pypi.sh asks for PyPI's index page as uv does: the same URL, the same Accept header, compressed.
+index="^curl -sf --compressed -H Accept: application/vnd.pypi.simple.v1+json, application/vnd.pypi.simple.v1+html;q=0.2,"
+index="$index text/html;q=0.01 https://pypi.org/simple"
+run "verify-pypi: final -> both wheels on the index, the wheel through the pin, sdists rebuilt" 0 \
+  "$here/verify-pypi.sh" "$tag"
+called "$index/fora-protocol/$"; called "$index/fora-protocol-sdk/$"
 installs_with_constraint "$v"
 for n in fora_protocol fora_protocol_sdk; do
   called "^curl -sSfL -o [^ ]*/$n-$v.tar.gz https://files.example/${n//_/-}/$n-$v.tar.gz$"
@@ -357,11 +388,49 @@ run "verify-pypi: prerelease -> the PEP 440 spelling, fora-protocol a constraint
 installs_with_constraint "$bpy"
 called "^curl -sSf https://pypi.org/pypi/fora-protocol-sdk/$bpy/json$"
 called "^curl -sSfL -o [^ ]*/fora_protocol_sdk-$bpy.tar.gz "
-run "verify-pypi: version never installs -> failure after 6 tries, no sdist lookup" 1 "$here/verify-pypi.sh" v1.3.0-beta.2
-said "::error::fora-protocol-sdk 1.3.0b2 does not install from PyPI after 3 minutes"; one_error
-[ "$(grep -c '^uv pip install ' "$LOG")" = 6 ] && [ "$(grep -c '^sleep 30$' "$LOG")" = 5 ] \
-  || { echo "FAIL: expected 6 install tries 30 seconds apart"; cat "$LOG"; exit 1; }
-not_called "^curl"
+run "verify-pypi: wheels never on PyPI's index -> failure after 30 lookups, nothing installed" 1 \
+  "$here/verify-pypi.sh" v1.3.0-beta.2
+said "::error::PyPI's index does not list fora_protocol-1.3.0b2-py3-none-any.whl fora_protocol_sdk-1.3.0b2-py3-none-any.whl"
+one_error
+[ "$(grep -c "$index/fora-protocol/$" "$LOG")" = 30 ] && [ "$(grep -c '^sleep 30$' "$LOG")" = 29 ] \
+  || { echo "FAIL: expected 30 index lookups 30 seconds apart"; cat "$LOG"; exit 1; }
+not_called "^uv "; not_called "^curl -sSf"
+# A package list uv cached before the release reached PyPI, as a warm or a restored
+# uv cache holds one: the install still asks PyPI.
+stale="$work/uv-stale"; mkdir -p "$stale"; : > "$stale/fora-protocol-sdk"
+[ -e "$PYPI/fora-protocol-sdk/fora_protocol_sdk-$v-py3-none-any.whl" ] \
+  || { echo "FAIL: precondition: the release is on the stub PyPI"; exit 1; }
+UVCACHE="$stale" run "verify-pypi: uv's cached list lacks the release -> the install asks PyPI again" 0 \
+  "$here/verify-pypi.sh" "$tag"
+called "^uv asked PyPI for fora-protocol-sdk$"; installs_with_constraint "$v"
+# The release reaches PyPI's index between the first lookup and the second.
+[ ! -e "$work/pypi-late" ] && [ -e "$PYPI/fora-protocol/fora_protocol-$v-py3-none-any.whl" ] \
+  || { echo "FAIL: precondition: no late registry yet, the release on the stub PyPI"; exit 1; }
+STUB_PYPI_LATE=$PYPI PYPI="$work/pypi-late" UVCACHE="$work/uv-late" run \
+  "verify-pypi: the wheels reach the index after the first lookup -> installed once, after the wait" 0 \
+  "$here/verify-pypi.sh" "$tag"
+waits_once_then_installs
+# One wheel on PyPI's index at the first lookup and the other only at the second, in
+# either order: the wait asks for the missing page again, then installs once.
+one_wheel_first() { # one_wheel_first <listed> <late>: only <listed>'s wheel on the index at the first lookup
+  local part="$work/pypi-only-$1" listed="${1//-/_}-$v-py3-none-any.whl" late="${2//-/_}-$v-py3-none-any.whl"
+  [ ! -e "$part" ] && [ -e "$PYPI/$1/$listed" ] && [ -e "$PYPI/$2/$late" ] \
+    || { echo "FAIL: precondition: no partial registry yet, both wheels on the stub PyPI"; exit 1; }
+  mkdir -p "$part"; cp -R "$PYPI/$1" "$part/"
+  [ -e "$part/$1/$listed" ] && [ ! -e "$part/$2" ] || { echo "FAIL: precondition: only $1 on the partial registry"; exit 1; }
+  STUB_PYPI_LATE=$PYPI PYPI="$part" UVCACHE="$work/uv-only-$1" run \
+    "verify-pypi: only $1's wheel on the index at the first lookup -> the wait asks again, then installs once" 0 \
+    "$here/verify-pypi.sh" "$tag"
+  waits_once_then_installs
+  [ "$(grep -c "$index/$2/$" "$LOG")" = 2 ] || { echo "FAIL: expected $2's index page asked at both lookups"; cat "$LOG"; exit 1; }
+}
+one_wheel_first fora-protocol fora-protocol-sdk
+one_wheel_first fora-protocol-sdk fora-protocol
+STUB_UV_INSTALL_FAIL=1 run "verify-pypi: on the index, the install fails -> failure at once, no retry" 1 \
+  "$here/verify-pypi.sh" "$tag"
+said "::error::fora-protocol-sdk $v is on PyPI's index but does not install and import"; one_error
+[ "$(grep -c '^uv pip install ' "$LOG")" = 1 ] || { echo "FAIL: expected exactly one install"; cat "$LOG"; exit 1; }
+not_called "^sleep"; not_called "^curl -sSf"
 STUB_PYPI_STATUS=404 run "verify-pypi: sdist page never appears -> failure after 6 tries, nothing downloaded" 1 "$here/verify-pypi.sh" "$tag"
 said "::error::fora-protocol $v sdist not visible on PyPI after 3 minutes"; one_error
 [ "$(grep -c '^sleep 30$' "$LOG")" = 5 ] || { echo "FAIL: expected 6 lookups 30 seconds apart"; cat "$LOG"; exit 1; }

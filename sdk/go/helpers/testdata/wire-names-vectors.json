@@ -50,13 +50,13 @@
     },
     {
       "name": "embedded_space",
-      "hex": "00 ff",
+      "hex": "00 ff 11",
       "outcome": "refused:bad_signature_hex",
       "bytes": ""
     },
     {
       "name": "embedded_tab",
-      "hex": "00\tff",
+      "hex": "00\tff\t11",
       "outcome": "refused:bad_signature_hex",
       "bytes": ""
     },

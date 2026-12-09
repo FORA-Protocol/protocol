@@ -139,11 +139,10 @@ def check_registration_data(data: dict[str, Any] | None) -> RegistrationDataVerd
     REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA, which names non-conformance
     to a published schema and applies only when one is published.
     """
-    # Members first: it is a length check, and it bounds the document the canonical
-    # encoding below then has to walk.
+    # The member count is a length check, the cheapest of the four.
     if data is not None and len(data) > MAX_REGISTRATION_DATA_MEMBERS:
         return "too_many_members"
-    # Depth SECOND, and before anything walks the payload recursively. The check is
+    # Depth before anything walks the payload recursively, as canonicalising does. The check is
     # iterative for that reason: a recursive one would hit the very limit it exists to
     # keep the caller away from, raising while discovering that the payload is too deep.
     if _registration_data_depth(data) > MAX_REGISTRATION_DATA_DEPTH:

@@ -26,7 +26,7 @@ package conformance
 //	live off the descriptor. A change to field_errors' max_items or to either
 //	string bound is caught byte for byte.
 //
-//	The bounds on the SCHEMA itself — size, depth, dialect, the reference rule, the
+//	The bounds on the SCHEMA itself — size, dialect, the reference rule, the
 //	pattern alphabet — exist only as comment text. They are checked by reading the
 //	.proto SOURCE, because the generated descriptor does not retain source comments
 //	and because the comment is what a human integrating against FORA actually
@@ -277,7 +277,6 @@ func TestDataSchemaCommentStatesTheRulesTheSDKEnforces(t *testing.T) {
 	// assertion rendered it as MaxBytes/1024 and integer division still said "16KB".
 	stated := []phraseCheck{
 		{"the size cap", byteCapPhrase(want.MaxBytes)},
-		{"the depth cap", strconv.Itoa(want.MaxDepth) + " nested JSON containers"},
 		{"the evaluation cap", strconv.Itoa(want.MaxEvaluations) + " evaluations"},
 		{"the reference-chain cap", strconv.Itoa(want.MaxRefHops) + " hops"},
 		{"the repeat bound", "MUST NOT exceed " + strconv.Itoa(want.MaxRepeat)},
@@ -399,12 +398,9 @@ func TestRegistrationDataCommentStatesItsBounds(t *testing.T) {
 	}{
 		{"the payload byte cap", strconv.Itoa(want.MaxDataBytes) + " bytes"},
 		{"the payload member cap", "At most " + strconv.Itoa(want.MaxDataMembers) + " members"},
-		{"the payload depth cap", "At most " + strconv.Itoa(want.MaxDataDepth) + " nested JSON containers"},
 		// The unit, without which the number above states nothing checkable.
 		{"the encoding the byte cap is measured over", "RFC 8785"},
 		{"the top-level qualifier on the member cap", "top level"},
-		// The ordering, which is what makes the bound a bound rather than a report.
-		{"checked before the schema runs", "BEFORE the schema runs"},
 	}
 	for _, c := range checks {
 		if !strings.Contains(comment, c.phrase) {

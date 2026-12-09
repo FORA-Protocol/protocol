@@ -687,10 +687,14 @@ type BrokerServiceClient interface {
 	// itself is still bounded by the signed offer the Exchange verified.
 	//
 	// The Broker's own refusals are non-OK Connect errors carrying an
-	// ErrorDetail, and when the Broker refuses, it has sent no sub-request, so
-	// nothing was bought. They come first, in this order, and only a request that
-	// passes them reaches the critical-extension check (see "Critical extensions"
-	// in the file header), then routing:
+	// ErrorDetail. The Broker decides each of them before it sends any
+	// sub-request, so when it refuses, nothing was bought. A request with more
+	// than one fault, a key in ext_critical the Broker does not understand (see
+	// "Critical extensions" in the file header) included, gets the answer for any
+	// one of them: which one is the Broker's choice. One check depends on
+	// another: the requester.domain check compares the body with the directory
+	// the request-signing key resolved from, so the Broker decides it only for a
+	// request whose signature verifies. The refusals are:
 	//   - The agent's request signature does not verify: UNAUTHENTICATED with
 	//     `request_auth_failure`, exactly as at an Exchange.
 	//   - `requester.domain` is not the agent's verified signing directory — the
@@ -858,10 +862,14 @@ type BrokerServiceHandler interface {
 	// itself is still bounded by the signed offer the Exchange verified.
 	//
 	// The Broker's own refusals are non-OK Connect errors carrying an
-	// ErrorDetail, and when the Broker refuses, it has sent no sub-request, so
-	// nothing was bought. They come first, in this order, and only a request that
-	// passes them reaches the critical-extension check (see "Critical extensions"
-	// in the file header), then routing:
+	// ErrorDetail. The Broker decides each of them before it sends any
+	// sub-request, so when it refuses, nothing was bought. A request with more
+	// than one fault, a key in ext_critical the Broker does not understand (see
+	// "Critical extensions" in the file header) included, gets the answer for any
+	// one of them: which one is the Broker's choice. One check depends on
+	// another: the requester.domain check compares the body with the directory
+	// the request-signing key resolved from, so the Broker decides it only for a
+	// request whose signature verifies. The refusals are:
 	//   - The agent's request signature does not verify: UNAUTHENTICATED with
 	//     `request_auth_failure`, exactly as at an Exchange.
 	//   - `requester.domain` is not the agent's verified signing directory — the

@@ -37,7 +37,7 @@ Review enforces what those checks miss: a switch read that no forbid entry names
 or that sits outside the files forbidigo checks, a write that a test undoes before
 it ends, a write to a file that matches `.gitignore` and was staged with
 `git add -f` but never committed, and a corpus that no program renders and that
-rule 7 does not name. Review also enforces rule 8, the pointer as a test name in
+rule 7 does not name. Review also enforces rules 8 and 9, the pointer as a test name in
 rule 5, and one operation per row in rule 3.
 
 Every case list states its outcome in the one format, so the gate's baseline holds no finding. A
@@ -185,6 +185,16 @@ its own conventions:
    (`gen_*_vectors_peer_test.go`). Its comparison runs, and fails, in
    `scripts/peer-suites.sh go`, which `scripts/vectors.sh` runs for it.
 8. A replay drives the SDK's public API, the same entry point a user calls.
+9. A row whose operation answers with one refusal carries one fault. The
+   protocol states what is checked, not in what order, so an input that breaks
+   two rules may get either refusal, and a row with two faults would pin a
+   choice each implementation makes for itself. A row whose operation reports
+   every fault it finds may carry several, and expects all of them. The
+   one exception is a dependency the protocol states, where one check needs
+   another check's result: such a row pins that dependency, and its emitter says
+   which one and why. For example, `signedurl#expired_and_tampered` pins that
+   `expired` is decided only for a URL whose signature verifies. The rule holds
+   for every row in every corpus.
 
 ## Consequences
 

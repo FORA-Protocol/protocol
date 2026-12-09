@@ -323,11 +323,6 @@ func malformedExchangeHintRows() []discoveryHintParseVector {
 		// X-FORA-Exchange malformed.
 		{"exchange_is_a_url", 403, [][2]string{cr(hintManifestURL), ex("https://exchange.example")}, exMalformed},
 		{"exchange_has_a_path", 403, [][2]string{cr(hintManifestURL), ex("exchange.example/v1")}, exMalformed},
-		{
-			"exchange_endpoint_url", 403,
-			[][2]string{cr(hintManifestURL), ex("https://exchange.example/fora.v1.ExchangeService")},
-			exMalformed,
-		},
 		{"exchange_underscore", 403, [][2]string{cr(hintManifestURL), ex("ex_change.example")}, exMalformed},
 		{
 			"exchange_port_out_of_range",

@@ -38,9 +38,7 @@ func writeCrossField(v protovalidate.Validator) {
 			die("cross-field mutant %s did not violate any rule", mt.id)
 		}
 		ids := ruleIDs(verr)
-		if !contains(ids, mt.want) {
-			die("cross-field mutant %s expected rule %q, got %v", mt.id, mt.want, ids)
-		}
+		requireOneFault(mt.id, mt.want, ids)
 		short := string(mt.msg.ProtoReflect().Descriptor().Name())
 		cases = append(cases, mkCrossFieldCase(mt.id, short, mt.msg, ids))
 	}

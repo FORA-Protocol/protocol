@@ -41,22 +41,6 @@
     }
   },
   {
-    "id": "AcceptableRestriction/values/item_too_short",
-    "message": "AcceptableRestriction",
-    "valid": false,
-    "rules": [
-      "string.min_len",
-      "string.pattern"
-    ],
-    "json": {
-      "axis": "RESTRICTION_KIND_FUNCTION",
-      "values": [
-        "ai-train",
-        ""
-      ]
-    }
-  },
-  {
     "id": "AcceptableRestriction/values/too_many",
     "message": "AcceptableRestriction",
     "valid": false,
@@ -67,70 +51,70 @@
       "axis": "RESTRICTION_KIND_FUNCTION",
       "values": [
         "ai-train",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x"
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train",
+        "ai-train"
       ]
     }
   },
@@ -246,1028 +230,1028 @@
           "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         },
         {
-          "exchange": "x",
-          "offer_sig": "x"
+          "exchange": "exchange.example",
+          "offer_sig": "offer-signature"
         }
       ],
       "requester_id": "agent-seed"
@@ -1684,11 +1668,10 @@
     "message": "Cost",
     "valid": false,
     "rules": [
-      "string.max_len",
-      "string.pattern"
+      "string.max_len"
     ],
     "json": {
-      "amount": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "amount": "000000000000000000000000000000000",
       "unit_cost": "0"
     }
   },
@@ -1814,12 +1797,11 @@
     "message": "Cost",
     "valid": false,
     "rules": [
-      "string.max_len",
-      "string.pattern"
+      "string.max_len"
     ],
     "json": {
       "amount": "0",
-      "unit_cost": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      "unit_cost": "000000000000000000000000000000000"
     }
   },
   {
@@ -5734,7 +5716,6 @@
     "message": "Offer",
     "valid": false,
     "rules": [
-      "offer.terms.pricing_unset",
       "repeated.max_items"
     ],
     "json": {
@@ -5751,10 +5732,6 @@
           "semantics": "TERM_SEMANTICS_ENUMERATED"
         },
         {
-          "pricing": {
-            "model": "PRICING_MODEL_FREE",
-            "rate": "0"
-          },
           "semantics": "TERM_SEMANTICS_ENUMERATED"
         }
       ]
@@ -5796,7 +5773,8 @@
     "message": "Pricing",
     "valid": true,
     "json": {
-      "model": "PRICING_MODEL_FREE"
+      "currency": "USD",
+      "model": "PRICING_MODEL_FLAT"
     }
   },
   {
@@ -5804,11 +5782,11 @@
     "message": "Pricing",
     "valid": false,
     "rules": [
-      "pricing.free.zero_rate",
       "string.pattern"
     ],
     "json": {
-      "model": "PRICING_MODEL_FREE",
+      "currency": "USD",
+      "model": "PRICING_MODEL_FLAT",
       "rate": "two words"
     }
   },
@@ -5817,11 +5795,11 @@
     "message": "Pricing",
     "valid": false,
     "rules": [
-      "pricing.free.zero_rate",
       "string.pattern"
     ],
     "json": {
-      "model": "PRICING_MODEL_FREE",
+      "currency": "USD",
+      "model": "PRICING_MODEL_FLAT",
       "rate": "1.2.3"
     }
   },
@@ -5830,11 +5808,11 @@
     "message": "Pricing",
     "valid": false,
     "rules": [
-      "pricing.free.zero_rate",
       "string.pattern"
     ],
     "json": {
-      "model": "PRICING_MODEL_FREE",
+      "currency": "USD",
+      "model": "PRICING_MODEL_FLAT",
       "rate": "!!bad!!"
     }
   },
@@ -5843,11 +5821,11 @@
     "message": "Pricing",
     "valid": false,
     "rules": [
-      "pricing.free.zero_rate",
       "string.pattern"
     ],
     "json": {
-      "model": "PRICING_MODEL_FREE",
+      "currency": "USD",
+      "model": "PRICING_MODEL_FLAT",
       "rate": "\u0000ctl\u0000"
     }
   },
@@ -5856,11 +5834,11 @@
     "message": "Pricing",
     "valid": false,
     "rules": [
-      "pricing.free.zero_rate",
       "string.pattern"
     ],
     "json": {
-      "model": "PRICING_MODEL_FREE",
+      "currency": "USD",
+      "model": "PRICING_MODEL_FLAT",
       "rate": " "
     }
   },
@@ -5869,11 +5847,11 @@
     "message": "Pricing",
     "valid": false,
     "rules": [
-      "pricing.free.zero_rate",
       "string.pattern"
     ],
     "json": {
-      "model": "PRICING_MODEL_FREE",
+      "currency": "USD",
+      "model": "PRICING_MODEL_FLAT",
       "rate": "-5"
     }
   },
@@ -5882,11 +5860,11 @@
     "message": "Pricing",
     "valid": false,
     "rules": [
-      "pricing.free.zero_rate",
       "string.pattern"
     ],
     "json": {
-      "model": "PRICING_MODEL_FREE",
+      "currency": "USD",
+      "model": "PRICING_MODEL_FLAT",
       "rate": "NaN"
     }
   },
@@ -5895,11 +5873,11 @@
     "message": "Pricing",
     "valid": false,
     "rules": [
-      "pricing.free.zero_rate",
       "string.pattern"
     ],
     "json": {
-      "model": "PRICING_MODEL_FREE",
+      "currency": "USD",
+      "model": "PRICING_MODEL_FLAT",
       "rate": "Infinity"
     }
   },
@@ -5908,11 +5886,11 @@
     "message": "Pricing",
     "valid": false,
     "rules": [
-      "pricing.free.zero_rate",
       "string.pattern"
     ],
     "json": {
-      "model": "PRICING_MODEL_FREE",
+      "currency": "USD",
+      "model": "PRICING_MODEL_FLAT",
       "rate": "1E3"
     }
   },
@@ -5921,13 +5899,12 @@
     "message": "Pricing",
     "valid": false,
     "rules": [
-      "pricing.free.zero_rate",
-      "string.max_len",
-      "string.pattern"
+      "string.max_len"
     ],
     "json": {
-      "model": "PRICING_MODEL_FREE",
-      "rate": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      "currency": "USD",
+      "model": "PRICING_MODEL_FLAT",
+      "rate": "000000000000000000000000000000000"
     }
   },
   {
@@ -6189,13 +6166,12 @@
     "message": "Pricing",
     "valid": false,
     "rules": [
-      "string.max_len",
-      "string.pattern"
+      "string.max_len"
     ],
     "json": {
       "model": "PRICING_MODEL_FREE",
       "rate": "0",
-      "unit_cost": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      "unit_cost": "000000000000000000000000000000000"
     }
   },
   {
@@ -14699,260 +14675,196 @@
           "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         },
         {
-          "error": "x",
-          "path": "x"
+          "error": "matched 2 branches of oneOf, exactly 1 required"
         }
       ],
       "reason": "REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA"
@@ -14963,31 +14875,18 @@
     "message": "RegistrationFailure",
     "valid": false,
     "rules": [
-      "enum.not_in",
-      "registration_failure.field_errors_scoped_to_invalid_data"
+      "enum.not_in"
     ],
-    "json": {
-      "field_errors": [
-        {
-          "error": "matched 2 branches of oneOf, exactly 1 required"
-        }
-      ]
-    }
+    "json": {}
   },
   {
     "id": "RegistrationFailure/reason/undefined",
     "message": "RegistrationFailure",
     "valid": false,
     "rules": [
-      "enum.defined_only",
-      "registration_failure.field_errors_scoped_to_invalid_data"
+      "enum.defined_only"
     ],
     "json": {
-      "field_errors": [
-        {
-          "error": "matched 2 branches of oneOf, exactly 1 required"
-        }
-      ],
       "reason": 9
     }
   },
@@ -15558,36 +15457,13 @@
     "message": "RemoveResourcesRequest",
     "valid": false,
     "rules": [
-      "string.max_len",
-      "string.pattern"
+      "string.max_len"
     ],
     "json": {
       "exchange": "x",
       "paths": [
         "/x",
-        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-      ],
-      "resources": [
-        {
-          "domain": "x",
-          "path": "/x"
-        }
-      ]
-    }
-  },
-  {
-    "id": "RemoveResourcesRequest/paths/item_too_short",
-    "message": "RemoveResourcesRequest",
-    "valid": false,
-    "rules": [
-      "string.min_len",
-      "string.pattern"
-    ],
-    "json": {
-      "exchange": "x",
-      "paths": [
-        "/x",
-        ""
+        "/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
       ],
       "resources": [
         {
@@ -17010,64 +16886,47 @@
     }
   },
   {
-    "id": "ReportingPolicy/required_fields/item_too_short",
-    "message": "ReportingPolicy",
-    "valid": false,
-    "rules": [
-      "string.min_len",
-      "string.pattern"
-    ],
-    "json": {
-      "required_fields": [
-        "x",
-        ""
-      ],
-      "tenant_id": "tenant-seed"
-    }
-  },
-  {
     "id": "ReportingPolicy/required_fields/too_many",
     "message": "ReportingPolicy",
     "valid": false,
     "rules": [
-      "repeated.max_items",
-      "repeated.unique"
+      "repeated.max_items"
     ],
     "json": {
       "required_fields": [
         "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x"
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5",
+        "x6",
+        "x7",
+        "x8",
+        "x9",
+        "x10",
+        "x11",
+        "x12",
+        "x13",
+        "x14",
+        "x15",
+        "x16",
+        "x17",
+        "x18",
+        "x19",
+        "x20",
+        "x21",
+        "x22",
+        "x23",
+        "x24",
+        "x25",
+        "x26",
+        "x27",
+        "x28",
+        "x29",
+        "x30",
+        "x31",
+        "x32"
       ],
       "tenant_id": "tenant-seed"
     }
@@ -17640,8 +17499,7 @@
     "message": "RequestConstraints",
     "valid": false,
     "rules": [
-      "string.max_len",
-      "string.pattern"
+      "string.max_len"
     ],
     "json": {
       "budget_period": "90s",
@@ -17649,7 +17507,7 @@
         "x"
       ],
       "max_data_age": "90s",
-      "max_unit_cost": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "max_unit_cost": "000000000000000000000000000000000",
       "preferred_exchanges": [
         "x"
       ]
@@ -19600,41 +19458,6 @@
     }
   },
   {
-    "id": "ResourceEntry/path/missing_empty",
-    "message": "ResourceEntry",
-    "valid": false,
-    "rules": [
-      "string.min_len",
-      "string.pattern"
-    ],
-    "json": {
-      "attestations": [
-        {
-          "attested_at": "2026-01-02T03:04:05Z"
-        }
-      ],
-      "content_hash": "x",
-      "content_id": "x",
-      "domain": "x",
-      "estimated_quantity": 0,
-      "hash_method": "x",
-      "provenance_source": "x",
-      "provenance_timestamp": "2026-01-02T03:04:05Z",
-      "resource_mutability": "RESOURCE_MUTABILITY_STATIC",
-      "terms": [
-        {
-          "pricing": {
-            "model": "PRICING_MODEL_FREE",
-            "rate": "0"
-          },
-          "semantics": "TERM_SEMANTICS_ENUMERATED"
-        }
-      ],
-      "title": "x",
-      "word_count": 0
-    }
-  },
-  {
     "id": "ResourceEntry/path/pattern#0",
     "message": "ResourceEntry",
     "valid": false,
@@ -19954,8 +19777,7 @@
     "message": "ResourceEntry",
     "valid": false,
     "rules": [
-      "string.max_len",
-      "string.pattern"
+      "string.max_len"
     ],
     "json": {
       "attestations": [
@@ -19968,42 +19790,7 @@
       "domain": "x",
       "estimated_quantity": 0,
       "hash_method": "x",
-      "path": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "provenance_source": "x",
-      "provenance_timestamp": "2026-01-02T03:04:05Z",
-      "resource_mutability": "RESOURCE_MUTABILITY_STATIC",
-      "terms": [
-        {
-          "pricing": {
-            "model": "PRICING_MODEL_FREE",
-            "rate": "0"
-          },
-          "semantics": "TERM_SEMANTICS_ENUMERATED"
-        }
-      ],
-      "title": "x",
-      "word_count": 0
-    }
-  },
-  {
-    "id": "ResourceEntry/path/too_short",
-    "message": "ResourceEntry",
-    "valid": false,
-    "rules": [
-      "string.min_len",
-      "string.pattern"
-    ],
-    "json": {
-      "attestations": [
-        {
-          "attested_at": "2026-01-02T03:04:05Z"
-        }
-      ],
-      "content_hash": "x",
-      "content_id": "x",
-      "domain": "x",
-      "estimated_quantity": 0,
-      "hash_method": "x",
+      "path": "/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "provenance_source": "x",
       "provenance_timestamp": "2026-01-02T03:04:05Z",
       "resource_mutability": "RESOURCE_MUTABILITY_STATIC",
@@ -21537,18 +21324,6 @@
     }
   },
   {
-    "id": "ResourceRef/path/missing_empty",
-    "message": "ResourceRef",
-    "valid": false,
-    "rules": [
-      "string.min_len",
-      "string.pattern"
-    ],
-    "json": {
-      "domain": "x"
-    }
-  },
-  {
     "id": "ResourceRef/path/pattern#0",
     "message": "ResourceRef",
     "valid": false,
@@ -21661,24 +21436,11 @@
     "message": "ResourceRef",
     "valid": false,
     "rules": [
-      "string.max_len",
-      "string.pattern"
+      "string.max_len"
     ],
     "json": {
       "domain": "x",
-      "path": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    }
-  },
-  {
-    "id": "ResourceRef/path/too_short",
-    "message": "ResourceRef",
-    "valid": false,
-    "rules": [
-      "string.min_len",
-      "string.pattern"
-    ],
-    "json": {
-      "domain": "x"
+      "path": "/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
     }
   },
   {
@@ -21963,22 +21725,6 @@
     }
   },
   {
-    "id": "Restriction/permitted/item_too_short",
-    "message": "Restriction",
-    "valid": false,
-    "rules": [
-      "string.min_len",
-      "string.pattern"
-    ],
-    "json": {
-      "kind": "RESTRICTION_KIND_FUNCTION",
-      "permitted": [
-        "ai-input",
-        ""
-      ]
-    }
-  },
-  {
     "id": "Restriction/permitted/too_many",
     "message": "Restriction",
     "valid": false,
@@ -21989,70 +21735,70 @@
       "kind": "RESTRICTION_KIND_FUNCTION",
       "permitted": [
         "ai-input",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x",
-        "x"
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input",
+        "ai-input"
       ]
     }
   },
@@ -22087,24 +21833,6 @@
       ],
       "prohibited": [
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-      ]
-    }
-  },
-  {
-    "id": "Restriction/prohibited/item_too_short",
-    "message": "Restriction",
-    "valid": false,
-    "rules": [
-      "string.min_len",
-      "string.pattern"
-    ],
-    "json": {
-      "kind": "RESTRICTION_KIND_FUNCTION",
-      "permitted": [
-        "ai-input"
-      ],
-      "prohibited": [
-        ""
       ]
     }
   },

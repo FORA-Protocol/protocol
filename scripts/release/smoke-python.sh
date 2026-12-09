@@ -17,8 +17,13 @@
 # releases before falling back to pre-releases"). The pin still has to pull
 # fora-protocol in, and a pin on another version conflicts with the constraint.
 #   scripts/release/smoke-python.sh --constraint fora-protocol==1.3.0b1 fora-protocol-sdk==1.3.0b1
+# The install revalidates everything uv has cached (--refresh). PyPI lets a client
+# reuse a package's index page for 10 minutes (Cache-Control: max-age=600) and uv
+# does, without asking PyPI again, so a page uv cached before a release reached
+# PyPI, on a maintainer's machine or in a cache a CI job restored, would hide the
+# release until the page is 10 minutes old.
 # A failed install or rebuild exits 1, whatever status uv returned, with a plain
-# message: verify-pypi.sh retries it, so a failed try is not yet an error.
+# message rather than an ::error:: annotation: the caller decides how to report it.
 set -euo pipefail
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -39,7 +44,7 @@ for r in "$@"; do
 done
 cd "$work"
 uv venv -q .venv || { echo "smoke-python: cannot create a virtualenv" >&2; exit 1; }
-uv pip install -q --python .venv ${constraints[@]+"${constraints[@]}"} "${reqs[@]}" \
+uv pip install -q --refresh --python .venv ${constraints[@]+"${constraints[@]}"} "${reqs[@]}" \
   || { echo "smoke-python: cannot install $*" >&2; exit 1; }
 env -u PYTHONPATH .venv/bin/python -I - <<'PY'
 import fora_sdk

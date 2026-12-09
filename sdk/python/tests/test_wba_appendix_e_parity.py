@@ -4,12 +4,13 @@ the JSON file its Appendix F.3 points to.
 
 For every request vector the Python face must rebuild ``expected_base`` byte for byte,
 through the same parser and base builder its verifiers use. An Ed25519 vector's
-signature must verify over that base under the injected key; an RSASSA-PSS vector's alg
-must be refused, since the SDK verifies Ed25519 only. ``verify_request``, the verifier
-the symbol map pairs with Go ``helpers.VerifyRequest``, must refuse every request vector
-with the reason the corpus pins, read from its verdict: ``unsupported_alg``, or
-``missing_component`` naming ``@method``, because the vectors cover @authority and at most
-Signature-Agent. The signed directory response (E.2.3) is a vector of
+signature must verify over that base under the injected key, the row's ``accepted``
+outcome; an RSASSA-PSS vector's alg must be refused, its ``refused:unsupported_alg``
+outcome, since the SDK verifies Ed25519 only. ``verify_request``, the verifier the symbol
+map pairs with Go ``helpers.VerifyRequest``, must refuse every request vector, and the
+corpus pins no reason for it: every vector fails it more than one way (the vectors cover
+@authority and at most Signature-Agent), and the protocol orders none of those checks.
+The signed directory response (E.2.3) is a vector of
 directory-response-vectors.json, replayed with its base by
 test_directory_response_parity.py.
 """
@@ -59,11 +60,11 @@ def test_request_vector_base_and_signature(v: dict[str, Any]) -> None:
     base = build_signature_base(v["method"], v["url"], headers, p)
     assert base == v["expected_base"]
     assert p.alg == v["alg"]
-    if v["alg"] == "ed25519":
+    if row_refusal(v) == "":
         assert alg_accepted(p)
         assert ed25519_verifies(_pubkey(v), sig_map[p.label], base.encode())
     else:
-        assert v["alg"] == "rsa-pss-sha512"
+        assert row_refusal(v) == "unsupported_alg"
         assert not alg_accepted(p)
 
 
@@ -86,7 +87,5 @@ def test_request_vector_is_refused_by_the_fora_request_verifier(v: dict[str, Any
         now=v["now"],
     )
     assert not verdict.valid
-    assert verdict.reason == row_refusal(v)
-    assert verdict.missing_component == v.get("expected_missing_component")
     # A missing component is answered with Accept-Signature; an unsupported alg is not.
     assert (verdict.accept_signature is not None) == (verdict.reason == "missing_component")

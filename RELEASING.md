@@ -119,7 +119,8 @@ GOPROXY=https://proxy.golang.org go list -m \
   "github.com/FORA-Protocol/protocol@vX.Y.Z"
 ```
 
-`verify-pypi.sh` installs the SDK wheel from PyPI and rebuilds both sdists.
+`verify-pypi.sh` waits up to 15 minutes for both wheels on PyPI's index, then installs
+the SDK wheel from PyPI once and rebuilds both sdists.
 `verify-npm.sh` waits for the version on npm, checks that its dist-tag points at it,
 and installs the package. `verify-github-release.sh` checks the release's prerelease
 mark.

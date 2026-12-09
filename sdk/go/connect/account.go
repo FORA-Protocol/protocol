@@ -43,9 +43,9 @@ const clientErrorDomain = "fora.v1.Client"
 // is registering, and the business payload is not an identity claim — so a client
 // with no signer can build this request and cannot usefully send it.
 //
-// Four bounds on registration_data are checked before anything is signed, in the
-// order the contract fixes: top-level member count, nesting depth, whether the
-// payload has a canonical JSON form at all, and the size of that form. They run
+// Four bounds on registration_data are checked before anything is signed:
+// top-level member count, nesting depth, whether the payload has a canonical JSON
+// form at all, and the size of that form. They run
 // here because a limit that exists to stop work belongs before the work it would
 // stop, and because a payload breaking one is a MALFORMED request rather than a
 // schema failure — a distinction the Exchange also makes.

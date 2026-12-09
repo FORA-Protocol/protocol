@@ -20,10 +20,14 @@ package helpers
 //     signature verifies over expected_base, so the base the SDKs must rebuild is
 //     the one the signer signed;
 //   - the FORA request verifier (VerifyRequest, and the Python and TypeScript
-//     functions the symbol map pairs with it) refuses every request vector, the RSA
-//     ones for their algorithm and the Ed25519 ones for want of @method: the vectors
-//     cover @authority and at most Signature-Agent, the minimum the draft requires,
-//     and a FORA RPC signature must cover more.
+//     functions the symbol map pairs with it) refuses every request vector, and the
+//     corpus does not pin which check the refusal names. The vectors cover
+//     @authority and at most Signature-Agent, the minimum the draft requires, so
+//     each fails the FORA RPC profile more than one way: none covers @method,
+//     @target-uri, content-digest or authorization, an RSA one also names its alg,
+//     and an F.3 authority_only one also covers no Signature-Agent member. The
+//     protocol orders none of these checks, so no column records the refusal's
+//     reason and a replay asserts only that the vector is refused.
 //
 // E.2.3, the signed directory response, is a directory-response vector: it is
 // emitted into directory-response-vectors.json as e2_3_signed_directory_response,
@@ -44,7 +48,6 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -56,12 +59,12 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// The outcomes a vector pins.
+// The algorithms a vector is signed with, and the refusal of the one the SDKs do not
+// implement.
 const (
-	algEd25519               = "ed25519"
-	algRSAPSS                = "rsa-pss-sha512"
-	appendixUnsupportedAlg   = "unsupported_alg"
-	appendixMissingComponent = "missing_component"
+	algEd25519             = "ed25519"
+	algRSAPSS              = "rsa-pss-sha512"
+	appendixUnsupportedAlg = "unsupported_alg"
 )
 
 // appendixERequestVector is one signed request.
@@ -80,17 +83,14 @@ type appendixERequestVector struct {
 	PubKeyB64URL string `json:"pubkey_b64url,omitempty"`
 	Now          int64  `json:"now"`
 	ExpectedBase string `json:"expected_base"`
-	// Alg is the algorithm the signature is made with: "ed25519", which verifies over
-	// expected_base under the injected key, or "rsa-pss-sha512", which the SDKs do not
-	// implement.
+	// Alg is the algorithm the signature is made with: "ed25519" or "rsa-pss-sha512".
 	Alg string `json:"alg"`
-	// Outcome is the FORA request verifier's refusal, which every vector earns:
-	// "refused:unsupported_alg", or "refused:missing_component" with the component named
-	// in ExpectedMissingComponent. Go reports it as ErrUnsupportedAlgorithm or a
-	// MissingComponentError, Python as verify_request's reason and missing_component, and
-	// TypeScript as verifyRequestServer's refusal and missingComponent.
-	Outcome                  string `json:"outcome"`
-	ExpectedMissingComponent string `json:"expected_missing_component,omitempty"`
+	// Outcome is what the SDKs' signature check reaches over expected_base: "accepted"
+	// for an Ed25519 signature, which verifies under the injected key, or
+	// "refused:unsupported_alg" for an RSASSA-PSS one, whose alg the SDKs do not
+	// implement. Each vector fails that check at most one way. The FORA request
+	// verifier's refusal, which every vector earns, is not recorded: see above.
+	Outcome string `json:"outcome"`
 }
 
 type appendixESource struct {
@@ -104,17 +104,17 @@ type appendixESource struct {
 }
 
 // withEd25519Outcome states what an Ed25519 request vector must reach: its
-// signature verifies under pub, and the FORA request verifier refuses it for want of
-// @method, since the vectors cover @authority and at most Signature-Agent.
+// signature verifies under pub. The FORA request verifier refuses it with no reason
+// pinned: it covers none of @method, @target-uri, content-digest and authorization.
 func (v appendixERequestVector) withEd25519Outcome(pub string) appendixERequestVector {
 	v.PubKeyB64URL = pub
-	v.Alg, v.Outcome = algEd25519, vectorio.Outcome(appendixMissingComponent)
-	v.ExpectedMissingComponent = "@method"
+	v.Alg, v.Outcome = algEd25519, vectorio.Accepted
 	return v
 }
 
-// withRSAOutcome states what an RSASSA-PSS request vector must reach: the SDKs and
-// the FORA request verifier both refuse it for its alg.
+// withRSAOutcome states what an RSASSA-PSS request vector must reach: the SDKs
+// refuse its signature for its alg. The FORA request verifier refuses it with no
+// reason pinned: it fails the alg and the covered components alike.
 func (v appendixERequestVector) withRSAOutcome() appendixERequestVector {
 	v.Alg, v.Outcome = algRSAPSS, vectorio.Outcome(appendixUnsupportedAlg)
 	return v
@@ -310,21 +310,24 @@ func checkAppendixERequest(t *testing.T, v appendixERequestVector, rsaKey *rsa.P
 	checkAppendixERefusal(t, v, req, pub)
 }
 
-// checkAppendixESignature holds the draft's signature to v.ExpectedSignature over
-// v.ExpectedBase, and returns the Ed25519 key the request verifier is handed: the
-// vector's own, or an all-zero key for an RSA vector.
+// checkAppendixESignature holds the SDK's signature check over v.ExpectedBase to
+// v.Outcome, and returns the Ed25519 key the request verifier is handed: the vector's
+// own, or an all-zero key for an RSA vector.
 func checkAppendixESignature(
 	t *testing.T, v appendixERequestVector, p sigParams, sig []byte, rsaKey *rsa.PublicKey,
 ) ed25519.PublicKey {
 	t.Helper()
-	switch v.Alg {
-	case algEd25519:
+	if p.Alg != v.Alg {
+		t.Fatalf("%s: alg %q, the vector states %q", v.Name, p.Alg, v.Alg)
+	}
+	switch v.Outcome {
+	case vectorio.Accepted:
 		pub := mustB64URL(v.PubKeyB64URL)
 		if !p.algAccepted() || !ed25519.Verify(pub, []byte(v.ExpectedBase), sig) {
 			t.Fatalf("%s: the Ed25519 signature does not verify over the base", v.Name)
 		}
 		return pub
-	case algRSAPSS:
+	case vectorio.Outcome(appendixUnsupportedAlg):
 		if p.algAccepted() {
 			t.Fatalf("%s: alg %q accepted", v.Name, p.Alg)
 		}
@@ -334,28 +337,18 @@ func checkAppendixESignature(
 		}
 		return make(ed25519.PublicKey, ed25519.PublicKeySize)
 	default:
-		t.Fatalf("%s: alg %q", v.Name, v.Alg)
+		t.Fatalf("%s: outcome %q", v.Name, v.Outcome)
 		return nil
 	}
 }
 
-// checkAppendixERefusal holds VerifyRequest to v.ExpectedVerifyRequestRefusal.
+// checkAppendixERefusal holds VerifyRequest to refuse v. No reason is pinned: every
+// vector fails more than one of its checks, and the protocol orders none of them.
 func checkAppendixERefusal(t *testing.T, v appendixERequestVector, req *http.Request, pub ed25519.PublicKey) {
 	t.Helper()
-	_, err := VerifyRequest(req, nil, pub, VerifyOptions{Now: time.Unix(v.Now, 0)})
-	var missing *MissingComponentError
-	switch v.Outcome {
-	case vectorio.Outcome(appendixUnsupportedAlg):
-		if errors.Is(err, ErrUnsupportedAlgorithm) {
-			return
-		}
-	case vectorio.Outcome(appendixMissingComponent):
-		if errors.As(err, &missing) && missing.Component == v.ExpectedMissingComponent {
-			return
-		}
+	if _, err := VerifyRequest(req, nil, pub, VerifyOptions{Now: time.Unix(v.Now, 0)}); err == nil {
+		t.Fatalf("%s: VerifyRequest accepted a vector it must refuse", v.Name)
 	}
-	t.Fatalf("%s: VerifyRequest answered %v, want %s %s", v.Name, err,
-		v.Outcome, v.ExpectedMissingComponent)
 }
 
 // TestGenerateWBAAppendixEVectors emits the Appendix E corpus: it only compares (it
@@ -374,8 +367,10 @@ func TestGenerateWBAAppendixEVectors(t *testing.T) {
 				"E.2.3, the signed directory response, is e2_3_signed_directory_response in directory-response-vectors.json.",
 			F3URL: appendixF3URL, F3SHA256: appendixF3SHA256,
 			Outcomes: "The draft states no verifier outcome. The expected_* fields and the outcome are this corpus's: " +
-				"the base rebuilt byte for byte, an Ed25519 signature verified under the injected key, " +
-				"an RSASSA-PSS signature refused for its alg, and the FORA request verifier's refusal.",
+				"the base rebuilt byte for byte, and the signature check over it, accepted for an Ed25519 " +
+				"signature under the injected key and refused for its alg for an RSASSA-PSS one. " +
+				"The FORA request verifier refuses every request vector, which fails it more than one way, " +
+				"and the protocol orders none of those checks, so no reason for that refusal is pinned.",
 			Unwrapped: "RFC 8792 line wrapping undone; the request vectors sign RFC 9421 Appendix B.2's " +
 				"test-request, of which only @authority is covered.",
 		},

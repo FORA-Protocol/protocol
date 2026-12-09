@@ -97,19 +97,6 @@ func TestVerifyURL_wrongKey(t *testing.T) {
 	}
 }
 
-// TestVerifyURL_anExpWithASignIsBadExpEncoding refuses an exp written with a sign, "-"
-// or a percent-encoded "+", as bad_exp_encoding, before the signature is checked.
-func TestVerifyURL_anExpWithASignIsBadExpEncoding(t *testing.T) {
-	_, pub := harness.Key(t, "helpers/TestVerifyURL_anExpWithASignIsBadExpEncoding/1").Pair()
-	for _, exp := range []string{"-5", "%2B1700000300"} {
-		_, err := helpers.VerifyURLEd25519(
-			"https://cdn.example/d?exp="+exp+"&kid=k&sig=AAAA", pub, time.Unix(1700000100, 0))
-		if got := helpers.RefusalReason(err); got != string(helpers.URLBadExpiryEncoding) {
-			t.Errorf("exp=%s: RefusalReason = %q, want %q (err=%v)", exp, got, helpers.URLBadExpiryEncoding, err)
-		}
-	}
-}
-
 // TestVerifyURLEd25519_KeepsARefusalBeforeExpiryPastExp verifies each signedurl row
 // refused for something other than expiry again at a clock past every row's exp, and
 // requires the same refusal.

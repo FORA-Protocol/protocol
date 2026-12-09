@@ -32,7 +32,6 @@
     "media_type_refused": "A document is served under a media type other than the one the protocol names for it.",
     "mismatch": "An audience check found a claimed recipient that is another party than this Exchange.",
     "missing_agent_key": "The edge's own token for a delivery refusal because the request carries no agent key.",
-    "missing_component": "A signature does not cover a component the profile requires, and the refusal names it.",
     "missing_exp": "No `exp` parameter.",
     "missing_sig": "There is no signature to verify: the request carries no Signature-Input or Signature header, or the URL has no sig parameter.",
     "mixed_exchanges": "A direct purchase's offers were issued by more than one Exchange. A direct purchase goes to one Exchange, which refuses an item addressed to anyone else; a Broker buys across Exchanges.",

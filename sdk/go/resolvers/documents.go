@@ -139,10 +139,10 @@ type LicenseDocument struct {
 
 // ReadManifest fetches and checks domain's /.well-known/fora.json.
 //
-// The checks run in the order the contract reads the document: the media type
-// must be application/json; the body must be JSON; ver must carry a recognised
-// major version before any other member is read; and the whole document must pass
-// helpers.CheckStrict as a WellKnownManifest.
+// The media type must be application/json, the body JSON, ver a recognised major
+// version, and the document must pass helpers.CheckStrict as a WellKnownManifest. The
+// body is read only when served as this document, and other members only under a
+// recognised ver, which decides what they mean.
 //
 // A domain that is not a bare host (a port is allowed) wraps
 // helpers.ErrInvalidHost and is refused before anything is dialled. Otherwise a
@@ -285,12 +285,12 @@ var (
 	revocationListKind = docKind{message: "fora.v1.KeyRevocationList"}
 )
 
-// acceptDocument checks a fetched document as kind and decodes it into msg. The
-// checks run in the order the contract reads a document: the media type, when the
-// protocol names one; the body as JSON; for the manifest, ver before any other
-// member; then the strict contract. Pure: the document-check corpus replays it
-// with the bytes and the label it carries, so the three languages answer one
-// document with one verdict.
+// acceptDocument checks a fetched document as kind and decodes it into msg: the media
+// type the protocol names, if any; the body as JSON; the manifest's ver; the strict
+// contract. The body is read only when served as this document, and the manifest's
+// other members only under a recognised ver, which decides what they mean. Pure: the
+// document-check corpus replays it with the bytes and the label it carries, so the
+// three languages answer one document with one verdict.
 func acceptDocument[M proto.Message](kind docKind, f fetchedDocument, msg M) (*Document[M], error) {
 	if kind.mediaType != "" && f.mediaType != kind.mediaType {
 		served := "no media type"
