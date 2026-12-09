@@ -39,9 +39,21 @@ type entitlementIssuer struct {
 
 // newEntitlementIssuer starts the issuer, publisher.fora.test on port 443, at now. It serves
 // on port 443, so the test that takes one does not call t.Parallel. Its EntitlementService
-// verifies the fixture agent's signatures with a static key resolver; it names itself
-// as self unless self is given.
+// verifies the fixture agent's signatures with a static key resolver, so the agent it
+// passes the issuer is the host its Signature-Agent names; it names itself as self
+// unless self is given.
 func newEntitlementIssuer(t *testing.T, now time.Time, self ...string) *entitlementIssuer {
+	t.Helper()
+	agent := harness.TheAgent(t)
+	keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{agent.KeyID: agent.Keys.Public})
+	return newEntitlementIssuerOver(t, now, keys, self...)
+}
+
+// newEntitlementIssuerOver is newEntitlementIssuer with keys as its EntitlementService's
+// key resolver.
+func newEntitlementIssuerOver(
+	t *testing.T, now time.Time, keys helpers.KeyResolver, self ...string,
+) *entitlementIssuer {
 	t.Helper()
 	p := &entitlementIssuer{
 		Origin: stack.NewOrigin(t, harness.Named("publisher"), harness.OnPort443()),
@@ -52,10 +64,8 @@ func newEntitlementIssuer(t *testing.T, now time.Time, self ...string) *entitlem
 	if len(self) > 0 {
 		named = stack.Host(t, self[0])
 	}
-	agent := harness.TheAgent(t)
-	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{agent.KeyID: agent.Keys.Public})
 	path, handler := foraserver.NewEntitlementServiceHandler(named, p,
-		foraserver.WithKeyResolver(resolver), foraserver.WithReplayStore(harness.NewReplayStore()))
+		foraserver.WithKeyResolver(keys), foraserver.WithReplayStore(harness.NewReplayStore()))
 	p.Serve(harness.Mount(path, handler))
 	p.endpoint = p.URL + "/"
 	p.Manifest(func() any {

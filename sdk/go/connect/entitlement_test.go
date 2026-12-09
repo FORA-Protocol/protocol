@@ -1,6 +1,7 @@
 package connect_test
 
 import (
+	"crypto/ed25519"
 	"errors"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // The tests of this file serve the issuer on port 443, so none calls t.Parallel.
@@ -37,6 +39,42 @@ func TestEntitlementServiceIssues(t *testing.T) {
 	}
 	if got := issuer.askedFor(); len(got) != 1 || got[0] != agentHost(t) {
 		t.Fatalf("the issuer was asked for %v, want the signing agent %s", got, agentHost(t))
+	}
+}
+
+// TestEntitlementServiceIdentifiesTheAgentByItsDirectory: wired as documented, with the
+// WBA key resolver, the face verifies the agent's signature against the directory its
+// Signature-Agent names and passes the issuer that directory's host. The agent's key
+// under a Signature-Agent that names another host, whose directory does not list the
+// key, is refused as unauthenticated, and the issuer is not asked.
+func TestEntitlementServiceIdentifiesTheAgentByItsDirectory(t *testing.T) {
+	now := harness.Wall()
+	agent := harness.TheAgent(t).Keys
+	kid := stack.Thumbprint(t, agent)
+	directory := directoryPeer(t, kid, agent.Private,
+		helpers.DirectoryDocument([]ed25519.PublicKey{agent.Public}, 0, now), now)
+	other := harness.NewPeer(t, harness.Named("exchange"))
+	other.Route(resolvers.WBADirectoryPath, harness.Bytes(harness.ProtoJSON(
+		helpers.DirectoryDocument([]ed25519.PublicKey{harness.Key(t, "other-agent").Public}, 0, now),
+	)).WithHeader("Content-Type", resolvers.WBADirectoryMediaType))
+	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{RootCAs: directory.Trust})
+	issuer := newEntitlementIssuerOver(t, issuerNow, keys)
+	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+		return &forav1.IssueEntitlementsResponse{Status: forav1.IssuanceStatus_ISSUANCE_STATUS_PENDING}, nil
+	})
+	signer := foraconnect.WithSigner(stack.SignerUnder(t, agent, kid))
+	_, err := issuer.entitlementClient(t, issuer.URL+"/", signer,
+		foraconnect.WithSignatureAgent(other.URL)).IssueEntitlements(t.Context())
+	requireCode(t, err, connectrpc.CodeUnauthenticated)
+	if got := issuer.askedFor(); len(got) != 0 {
+		t.Fatalf("the issuer was asked for %v on a signature the named directory does not list", got)
+	}
+	if _, err := issuer.entitlementClient(t, issuer.URL+"/", signer,
+		foraconnect.WithSignatureAgent(directory.URL)).IssueEntitlements(t.Context()); err != nil {
+		t.Fatalf("IssueEntitlements: %v", err)
+	}
+	if got := issuer.askedFor(); len(got) != 1 || got[0] != stack.Host(t, directory.Host) {
+		t.Fatalf("the issuer was asked for %v, want the directory's host %s", got, directory.Host)
 	}
 }
 
