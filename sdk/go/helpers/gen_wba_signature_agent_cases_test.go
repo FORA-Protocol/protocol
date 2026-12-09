@@ -181,6 +181,14 @@ func wbaRefusedCases() []wbaCase {
 			refusal: wbadir.ReasonNotOrigin,
 		},
 		{
+			name: "bare_origin_with_trailing_dot", lines: []string{wbaMember(negAgent + ".")}, edit: noEdit,
+			refusal: wbadir.ReasonNotOrigin,
+		},
+		{
+			name: "well_known_url_with_trailing_dot", lines: []string{wbaMember(wbadir.URL(negAgent + "."))}, edit: noEdit,
+			refusal: wbadir.ReasonNotOrigin,
+		},
+		{
 			name: "credentials", lines: []string{wbaMember(wbadir.URL("https://user@agent.example"))}, edit: noEdit,
 			refusal: wbadir.ReasonNotOrigin,
 		},

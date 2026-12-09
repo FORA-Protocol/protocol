@@ -217,6 +217,7 @@ func buildWBASignerVectors(t *testing.T) []vectorio.WBASignerRow {
 		{"no_value", "", wbadir.ReasonRequired},
 		{"http_origin", "http://agent.example", wbadir.ReasonNotOrigin},
 		{"bare_host", "agent.example", wbadir.ReasonNotOrigin},
+		{"origin_with_trailing_dot", negAgent + ".", wbadir.ReasonNotOrigin},
 		{"http_well_known_url", wbadir.URL("http://agent.example"), wbadir.ReasonNotOrigin},
 		{"other_path", negAgent + "/jwks.json", wbadir.ReasonNotKeyDirectory},
 		{"query", wbaWellKnown + "?v=1", wbadir.ReasonNotKeyDirectory},

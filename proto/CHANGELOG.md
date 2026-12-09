@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+**A Signature-Agent host that ends in a dot is refused (Go SDK behavior, corpora and docs; no wire
+change).** The Go SDK refuses `https://agent.example.` and
+`https://agent.example./.well-known/http-message-signatures-directory` wherever it reads a
+Signature-Agent value: its signers, its request verifiers and `helpers.CheckHTTPSOrigin` refuse
+them as `signature_agent_not_origin`, and its delivery-proof verifier refuses such a member too. The
+dot is the root label of a fully qualified name, so the value is another spelling of
+`https://agent.example`, and WG-01 §5.5 compares identifiers after the RFC 3986 normalization,
+which keeps the dot: accepting it would give one key directory a second identity. A request
+recipient's host already refused a trailing dot, and so did a purchase relayed through a Broker.
+`wba-signature-agent-vectors.json` gains
+`wba-signature-agent.vectors#bare_origin_with_trailing_dot`,
+`wba-signature-agent.vectors#well_known_url_with_trailing_dot` and
+`wba-signature-agent.signer#origin_with_trailing_dot`. The Python and TypeScript SDKs still
+accept such an origin, and each lists the two rows it does not meet yet with the other WG-01 rows
+it waits for; both already refuse the well-known URL form, as they refuse any URL member. The
+authentication page and the meaning of `signature_agent_not_origin` in `sdk/parity/reasons.json`
+say so.
+
 **Signature-Agent refusals carry their reason token in the Go SDK (Go SDK behavior; no wire
 change).** `helpers.ErrSignatureAgentForm`, `ErrSignatureAgentIgnored`,
 `ErrSignatureAgentNotOrigin`, `ErrSignatureAgentNotKeyDirectory` and `ErrSignatureAgentRequired`

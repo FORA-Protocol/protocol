@@ -84,7 +84,8 @@ var (
 	}
 	// ErrSignatureAgentNotOrigin signals a Signature-Agent value whose scheme and
 	// authority are not the ASCII serialization of an https origin:
-	// https://host[:port], lowercase, with no credentials and no default port.
+	// https://host[:port], lowercase, with no credentials, no default port and no
+	// trailing dot on the host.
 	// CheckHTTPSOrigin also returns it for a value that carries anything after the
 	// origin. Its reason token is signature_agent_not_origin.
 	ErrSignatureAgentNotOrigin error = &RefusalError{
@@ -140,7 +141,8 @@ func (e *MissingComponentError) Is(target error) bool { return target == ErrMiss
 // "https://" followed by a lowercase host (an IP literal allowed, an IPv6 one in
 // brackets) and, only when it is not 443, ":port". Anything else wraps
 // ErrSignatureAgentNotOrigin: another scheme, uppercase, a path (even "/"), a
-// query, a fragment, credentials, or a non-ASCII host, which an origin carries
+// query, a fragment, credentials, a host that ends in a dot (agent.example.,
+// another spelling of agent.example), or a non-ASCII host, which an origin carries
 // punycoded.
 func CheckHTTPSOrigin(s string) error { return signatureAgentValues.CheckHTTPSOrigin(s) }
 

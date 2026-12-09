@@ -91,8 +91,8 @@ func URL(origin string) string { return origin + Path }
 // "https://" followed by a lowercase host (an IP literal allowed, an IPv6 one in
 // brackets) and, only when it is not 443, ":port". Anything else wraps the
 // reader's notOrigin error: another scheme, uppercase, a path (even "/"), a
-// query, a fragment, credentials, or a non-ASCII host, which an origin carries
-// punycoded.
+// query, a fragment, credentials, a host that ends in a dot, or a non-ASCII host,
+// which an origin carries punycoded.
 func (r Reader) CheckHTTPSOrigin(s string) error {
 	rest, ok := strings.CutPrefix(s, "https://")
 	if !ok {
@@ -154,9 +154,13 @@ func (r Reader) checkOriginPort(s, rest, port string) error {
 }
 
 // isOriginHostName reports whether name is a lowercase registered name or IPv4
-// literal: letters, digits, '-', '.' and '_' only, with no empty label.
+// literal: letters, digits, '-', '.' and '_' only, with no empty label. A name
+// that ends in a dot, the root label of a fully qualified name, is refused:
+// "agent.example." and "agent.example" name one host, and WG-01 §5.5 compares
+// identifiers after the RFC 3986 normalization, which keeps the dot, so accepting
+// it would give one key directory a second identity.
 func isOriginHostName(name string) bool {
-	if name == "" || strings.HasPrefix(name, ".") || strings.Contains(name, "..") {
+	if name == "" || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".") || strings.Contains(name, "..") {
 		return false
 	}
 	for _, c := range name {

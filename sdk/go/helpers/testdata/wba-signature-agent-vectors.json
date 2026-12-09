@@ -526,6 +526,40 @@
       "outcome": "refused:signature_agent_not_origin"
     },
     {
+      "name": "bare_origin_with_trailing_dot",
+      "method": "POST",
+      "url": "https://broker.example/fora.v1.BrokerService/Fetch",
+      "body_hex": "7b22757269223a2268747470733a2f2f63646e2e6578616d706c652f6e6567227d",
+      "authorization": "",
+      "signature_agent": "sig1=\"https://agent.example.\"",
+      "content_digest": "sha-256=:pSx23M9GN/aTAKrW28T63jwIll86OG1oADLVexKgy/o=:",
+      "signature_input": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created=1700000000;expires=1700000300;keyid=\"mcp.v1\";alg=\"ed25519\";tag=\"web-bot-auth\"",
+      "signature": "sig1=:asLcfy8eE+TlP9+F6nJlp2f/tHT20e1/CTtKNxeiqZH2sSqgDW4v89CSuu73fuijcXHJWaIyLAbofnXwFkvvCw==:",
+      "keyid": "mcp.v1",
+      "resolver_keyid": "mcp.v1",
+      "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
+      "now": 1700000100,
+      "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "well_known_url_with_trailing_dot",
+      "method": "POST",
+      "url": "https://broker.example/fora.v1.BrokerService/Fetch",
+      "body_hex": "7b22757269223a2268747470733a2f2f63646e2e6578616d706c652f6e6567227d",
+      "authorization": "",
+      "signature_agent": "sig1=\"https://agent.example./.well-known/http-message-signatures-directory\"",
+      "content_digest": "sha-256=:pSx23M9GN/aTAKrW28T63jwIll86OG1oADLVexKgy/o=:",
+      "signature_input": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created=1700000000;expires=1700000300;keyid=\"mcp.v1\";alg=\"ed25519\";tag=\"web-bot-auth\"",
+      "signature": "sig1=:BGTNTgnfsPFGK1smcZ+cY3iSOM8sT/PZ5oNBIDjqpqf7c2EMaSPjnUym+ZSdafiLz1tXKwCQW1oZv4a8SWUmCw==:",
+      "keyid": "mcp.v1",
+      "resolver_keyid": "mcp.v1",
+      "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
+      "now": 1700000100,
+      "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
       "name": "credentials",
       "method": "POST",
       "url": "https://broker.example/fora.v1.BrokerService/Fetch",
@@ -612,6 +646,11 @@
     {
       "name": "bare_host",
       "configured": "agent.example",
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "origin_with_trailing_dot",
+      "configured": "https://agent.example.",
       "outcome": "refused:signature_agent_not_origin"
     },
     {

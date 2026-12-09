@@ -152,7 +152,7 @@ func TestCheckHTTPSOrigin(t *testing.T) {
 		"https://agent.example#f", "https://user@agent.example", "https://agent.example:443",
 		"https://agent.example:0", "https://agent.example:99999", "https://agent.example:",
 		"https://bücher.example", "https://", "https://a..example", "https://agent.example%2F",
-		`https://agent.example"`, "https://[::1", "https://agent.example:08443",
+		`https://agent.example"`, "https://[::1", "https://agent.example:08443", "https://agent.example.",
 	} {
 		if err := helpers.CheckHTTPSOrigin(bad); helpers.RefusalReason(err) != "signature_agent_not_origin" {
 			t.Errorf("CheckHTTPSOrigin(%q) = %v, want refused:signature_agent_not_origin", bad, err)
