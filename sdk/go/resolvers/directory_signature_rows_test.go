@@ -6,10 +6,12 @@ package resolvers_test
 
 import (
 	"crypto/ed25519"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -47,7 +49,9 @@ const (
 const otherAuthority = "elsewhere.example"
 
 // resolveUnderResponseSignature serves the directory v describes and resolves its key
-// through v's face, and returns the outcome in the corpus format.
+// through v's face, and returns the outcome in the corpus format. Before it resolves, it
+// checks that the response carries the fault v names (servedDirectory.carries), so a fixture that
+// stopped signing, or signed for the authority it serves under, fails the row.
 func resolveUnderResponseSignature(t *testing.T, v directorySignatureVector) string {
 	t.Helper()
 	signer, jwk := activeWindowJWK("directory-signature")
@@ -78,6 +82,63 @@ func resolveUnderResponseSignature(t *testing.T, v directorySignatureVector) str
 			t.Fatalf("%s: sign the directory response: %v", v.Name, err)
 		}
 	}
+	served := servedDirectory{authority: origin.Host, header: h, body: body, signer: signer, resolved: resolved}
+	served.carries(t, v)
 	origin.Directory(answerOf(h, body))
 	return faceOutcome(t, v.Name, v.Face, origin.Peer, resolved)
+}
+
+// servedDirectory is the response a row serves under authority: its header and body,
+// the listed key that signs it (signer) and the key the row resolves (resolved).
+type servedDirectory struct {
+	authority        string
+	header           http.Header
+	body             []byte
+	signer, resolved ed25519.PublicKey
+}
+
+// carries fails t unless the response carries the fault v names, as
+// helpers.VerifyDirectoryResponse judges it at the row's clock: no response signature
+// at all; a signature by signer that verifies only at an instant inside its window,
+// which ended before the clock; one by signer that verifies only for another authority;
+// or one by signer and none by resolved.
+func (d servedDirectory) carries(t *testing.T, v directorySignatureVector) {
+	t.Helper()
+	byKey, byResolved := mustThumbprint(t, d.signer), mustThumbprint(t, d.resolved)
+	var ok bool
+	switch v.Response {
+	case responseUnsigned:
+		_, err := helpers.VerifyDirectoryResponse(d.authority, d.header, d.body, d.keys(), wbaAnchor)
+		ok = errors.Is(err, helpers.ErrDirectoryResponseUnsigned)
+	case responseStale:
+		ok = len(d.signedBy(t, d.authority, wbaAnchor)) == 0 &&
+			d.signedBy(t, d.authority, wbaAnchor.Add(-90*time.Minute))[byKey]
+	case responseInvalid:
+		ok = len(d.signedBy(t, d.authority, wbaAnchor)) == 0 && d.signedBy(t, otherAuthority, wbaAnchor)[byKey]
+	case responseSignedByOther:
+		verified := d.signedBy(t, d.authority, wbaAnchor)
+		ok = verified[byKey] && !verified[byResolved]
+	}
+	if !ok {
+		t.Fatalf("%s: the served response does not carry the fault %s", v.Name, v.Response)
+	}
+}
+
+// keys are the keys the directory lists.
+func (d servedDirectory) keys() []ed25519.PublicKey {
+	if d.resolved.Equal(d.signer) {
+		return []ed25519.PublicKey{d.signer}
+	}
+	return []ed25519.PublicKey{d.signer, d.resolved}
+}
+
+// signedBy is the thumbprints of the listed keys whose response signature verifies for
+// authority at the instant at, and fails t when the response does not verify at all.
+func (d servedDirectory) signedBy(t *testing.T, authority string, at time.Time) map[string]bool {
+	t.Helper()
+	verified, err := helpers.VerifyDirectoryResponse(authority, d.header, d.body, d.keys(), at)
+	if err != nil {
+		t.Fatalf("the served response does not verify at all: %v", err)
+	}
+	return verified
 }
