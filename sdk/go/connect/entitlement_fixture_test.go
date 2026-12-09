@@ -159,11 +159,8 @@ func (p *entitlementIssuer) entitlementClient(
 	t *testing.T, endpoint string, extra ...foraconnect.ClientOption,
 ) *foraconnect.EntitlementClient {
 	t.Helper()
-	e, err := helpers.ParseEntitlementEndpoint(endpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, err := foraconnect.NewEntitlementClient(e, append(stack.ClientOptions(t, p.Peer), extra...)...)
+	opts := append(stack.ClientOptions(t, p.Peer), extra...)
+	c, err := foraconnect.NewEntitlementClient(stack.EntitlementEndpoint(t, endpoint), opts...)
 	if err != nil {
 		t.Fatal(err)
 	}

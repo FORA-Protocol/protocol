@@ -14,19 +14,19 @@ import (
 var ErrNoEntitlementEndpoint = errors.New("helpers: the site names no usable entitlement endpoint")
 
 // EntitlementEndpoint is an entitlement_endpoint as an agent calls it: an https URL
-// with no userinfo, query or fragment, and the Host it names, parsed once. The only
-// ways to make one are ParseEntitlementEndpoint and IssuerEndpoint. The zero value
-// names no endpoint.
+// with no userinfo, query or fragment, and the Host it names, parsed once. The only way
+// to make one is IssuerEndpoint, from the fora.json of the site it serves; for an
+// endpoint on the publisher's own host, that fora.json need name nothing else. The
+// zero value names no endpoint.
 type EntitlementEndpoint struct {
 	url  string
 	host Host
 }
 
-// ParseEntitlementEndpoint reads raw as an entitlement endpoint: an https URL that
+// parseEntitlementEndpoint reads raw as an entitlement endpoint: an https URL that
 // ParseHTTPSURL accepts, with no query. It refuses anything else with
-// ErrNoEntitlementEndpoint and the reason no_entitlement_endpoint. It does not apply
-// the issuer rule; IssuerEndpoint does, for an endpoint a site names.
-func ParseEntitlementEndpoint(raw string) (EntitlementEndpoint, error) {
+// ErrNoEntitlementEndpoint and the reason no_entitlement_endpoint.
+func parseEntitlementEndpoint(raw string) (EntitlementEndpoint, error) {
 	u, h, err := ParseHTTPSURL(raw)
 	if err != nil || u.RawQuery != "" || u.ForceQuery {
 		return EntitlementEndpoint{}, refuseNoEndpoint(fmt.Errorf("%w: %q is not an https URL with no query",
@@ -46,8 +46,8 @@ func (e EntitlementEndpoint) IsZero() bool { return e.host.IsZero() }
 
 // IssuerEndpoint returns the entitlement_endpoint of the site whose fora.json is
 // manifest, served by the host publisher: the one URL where agents subscribe and
-// renew. It returns the endpoint only when the site names one that
-// ParseEntitlementEndpoint accepts, and its host is publisher itself or a host the
+// renew. It returns the endpoint only when the site names one that is an https URL
+// (ParseHTTPSURL) with no query, and its host is publisher itself or a host the
 // manifest lists in catalog_contributors, under the one host comparison rule. Any
 // other endpoint is ignored, as the protocol requires, and IssuerEndpoint refuses with
 // ErrNoEntitlementEndpoint and the reason no_entitlement_endpoint. The endpoint names
@@ -57,7 +57,7 @@ func IssuerEndpoint(publisher Host, manifest *forav1.WellKnownManifest) (Entitle
 	if raw == "" {
 		return EntitlementEndpoint{}, refuseNoEndpoint(fmt.Errorf("%w: %s names none", ErrNoEntitlementEndpoint, publisher))
 	}
-	e, err := ParseEntitlementEndpoint(raw)
+	e, err := parseEntitlementEndpoint(raw)
 	if err != nil {
 		return EntitlementEndpoint{}, err
 	}

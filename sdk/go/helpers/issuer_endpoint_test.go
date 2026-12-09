@@ -54,10 +54,7 @@ func TestIssuerEndpoint(t *testing.T) {
 // TestOnOrigin: a URI is on the endpoint's origin when both are https on one host and
 // port under the one host rule; anything else is not.
 func TestOnOrigin(t *testing.T) {
-	endpoint, err := helpers.ParseEntitlementEndpoint("https://paywall.example/fora")
-	if err != nil {
-		t.Fatal(err)
-	}
+	endpoint := stack.EntitlementEndpoint(t, "https://paywall.example/fora")
 	for _, c := range []struct {
 		uri  string
 		want bool

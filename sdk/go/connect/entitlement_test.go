@@ -132,10 +132,7 @@ func TestNewEntitlementClientRefusesNoEndpoint(t *testing.T) {
 // resolves to a reserved address before anything is sent.
 func TestEntitlementClientKeepsTheGuard(t *testing.T) {
 	t.Parallel()
-	endpoint, err := helpers.ParseEntitlementEndpoint("https://" + harness.ReservedHost(t, "metadata") + "/")
-	if err != nil {
-		t.Fatal(err)
-	}
+	endpoint := stack.EntitlementEndpoint(t, "https://"+harness.ReservedHost(t, "metadata")+"/")
 	c, err := foraconnect.NewEntitlementClient(endpoint, foraconnect.WithSigner(stack.AgentSigner(t)),
 		foraconnect.WithSignatureAgent(harness.TheAgent(t).DirectoryURL))
 	if err != nil {

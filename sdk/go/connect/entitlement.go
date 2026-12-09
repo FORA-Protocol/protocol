@@ -22,11 +22,10 @@ type EntitlementClient struct {
 }
 
 // NewEntitlementClient builds an EntitlementClient against endpoint, which
-// resolvers.DiscoverIssuer finds in a site's fora.json (helpers.IssuerEndpoint) or
-// helpers.ParseEntitlementEndpoint reads. The issuer each call names as its recipient
-// is the endpoint's host. A zero endpoint names no host, and is refused as malformed
-// before anything is built. Pass the agent's signer and signature agent (WithSigner,
-// WithSignatureAgent).
+// resolvers.DiscoverIssuer finds in a site's fora.json (helpers.IssuerEndpoint). The
+// issuer each call names as its recipient is the endpoint's host. A zero endpoint names
+// no host, and is refused as malformed before anything is built. Pass the agent's
+// signer and signature agent (WithSigner, WithSignatureAgent).
 //
 // The endpoint is a host a publisher named, so the calls go over the leg an
 // offer-derived call takes, never the home leg: the SDK's SSRF-guarded transport, over

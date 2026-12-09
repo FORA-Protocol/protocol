@@ -31,6 +31,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -127,11 +128,7 @@ func offerLegs() []harness.Leg {
 // issueAtTarget calls IssueEntitlements at the call's target, from an EntitlementClient
 // built with the call's trust parameter.
 func issueAtTarget(c harness.Call) error {
-	endpoint, err := helpers.ParseEntitlementEndpoint(c.Target.URL + "/")
-	if err != nil {
-		return err
-	}
-	client, err := foraconnect.NewEntitlementClient(endpoint, roots(c)...)
+	client, err := foraconnect.NewEntitlementClient(stack.EntitlementEndpoint(c.T, c.Target.URL+"/"), roots(c)...)
 	if err != nil {
 		return err
 	}

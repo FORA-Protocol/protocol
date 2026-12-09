@@ -122,7 +122,8 @@ rejected. The committed corpora that stamp `ver` are regenerated.
 **Go SDK: the profile 1.1 entitlement helpers (Go SDK API additions; no wire change).** The one host
 comparison rule is a type, `helpers.Host`, made only by `helpers.ParseHost` (a bare host as sent),
 `helpers.HostFromOrigin` (an https origin) and `helpers.ParseHTTPSURL` (the host of an https URL,
-which every SDK reading of a URL's party goes through): parsing validates the value as sent, then lowercases
+which every SDK reading of a URL's party goes through): parsing validates the value as sent, then
+lowercases
 it and counts an absent port as 443, and two hosts name the same party when they are equal.
 `helpers.CheckAudience` and the 1.0 delegation verifier compare hosts through it.
 `helpers.TermCovered` applies the 1.1 term rule to the scopes one entitlement grants: a term with no
@@ -158,28 +159,30 @@ the caller's, and `Prefetch` reads a publisher's and its contributors' directori
 `WBAKeyResolver.Key` serves agent and Broker keys by host the same way; both return a key with the
 validity window its directory states, which the helpers judge once, at the check's `Now`, and
 `resolvers.ErrKeyRevoked` and `resolvers.ErrKeyExpired` are now `helpers.ErrKeyRevoked` and
-`helpers.ErrKeyOutsideWindow`, and are deprecated in their favour. `resolvers.DiscoverIssuer` takes a publisher from a content URL,
-reads its `fora.json` through the one manifest read the other Go faces use (no redirect, `ver`
-before any other member), leniently, so a member it does not read fails nothing, and returns the `entitlement_endpoint` only when
-`helpers.IssuerEndpoint` finds it on the publisher or a listed contributor, as a
-`helpers.EntitlementEndpoint` whose host is parsed once (`helpers.ParseEntitlementEndpoint` reads one
-a caller configures); `helpers.OnOrigin` tells whether an `enroll_uri` or a `manage_uri` is on the
-endpoint's origin. `connect.EntitlementClient`
-calls an issuer's `EntitlementService` (`IssueEntitlements`, `GetSubscriptionStatus`) signed with
-the agent's key, over the SSRF-guarded leg an offer-derived call takes (`WithPeerTransport`
-substitutes it, and `WithHTTPClient` does not reach it), naming the endpoint's host as the issuer; `connect.NewEntitlementClient` refuses
-the zero endpoint, and the client refuses an `enroll_uri` off the
-endpoint's origin and drops such a `manage_uri`. `connectserver.NewEntitlementServiceHandler` serves
+`helpers.ErrKeyOutsideWindow`, and are deprecated in their favour. `resolvers.DiscoverIssuer` takes
+a publisher from a content URL, reads its `fora.json` through the one manifest read the other Go
+faces use (no redirect, `ver` before any other member), leniently, so a member it does not read
+fails nothing, and returns the `entitlement_endpoint` only when `helpers.IssuerEndpoint` finds it on
+the publisher or a listed contributor, as a `helpers.EntitlementEndpoint`, whose host is parsed once
+and which only `helpers.IssuerEndpoint` makes; `helpers.OnOrigin` tells whether an `enroll_uri` or a
+`manage_uri` is on the endpoint's origin. `connect.EntitlementClient` calls an issuer's
+`EntitlementService` (`IssueEntitlements`, `GetSubscriptionStatus`) signed with the agent's key,
+over the SSRF-guarded leg an offer-derived call takes (`WithPeerTransport` substitutes it, and
+`WithHTTPClient` does not reach it), naming the endpoint's host as the issuer;
+`connect.NewEntitlementClient` refuses the zero endpoint, and the client refuses an `enroll_uri` off
+the endpoint's origin and drops such a `manage_uri`. `connectserver.NewEntitlementServiceHandler`
+serves
 it for an issuer's `connectserver.EntitlementIssuer`: it verifies the request signature, refuses a
 request addressed to another issuer, and passes the agent the outermost signature identifies.
 `connect.Renewer` keeps an agent's entitlements current in a `connect.EntitlementStore` (in memory
-by default, `connect.NewMemoryEntitlementStore`): each renewal reads the site's `fora.json` again, over that same leg, which its client options
-configure,
-keeps the entitlements that pass `helpers.CheckReceivedEntitlement`, and renews at `renew_after` or
+by default, `connect.NewMemoryEntitlementStore`): each renewal reads the site's
+`fora.json` again, over that same leg, which its client options configure, keeps the entitlements
+that pass `helpers.CheckReceivedEntitlement`, and renews at `renew_after` or
 at 50 to 80 percent of the lifetime with jitter. `permission_denied` deletes the issuer's
-entitlements, `unavailable` and `resource_exhausted` keep them and back off by `Retry-After` (seconds or an HTTP
-date, at most a day),
-`unauthenticated` is refused as `signing_fault`, and a purchase denied `ENTITLEMENT_INVALID` renews. An entitlement the agent cannot check, because
+entitlements, `unavailable` and `resource_exhausted` keep them and back off by
+`Retry-After` (seconds or an HTTP date, at most a day), `unauthenticated` is refused as
+`signing_fault`, and a purchase denied `ENTITLEMENT_INVALID` renews. An entitlement the agent cannot
+check, because
 its key directory cannot be read, fails the renewal and leaves the record held as it was. The
 renewals of one issuer run one at a time, and each reads the record once the issuer has answered.
 `connect.WithCallRequester` sets the requester of one purchase or discovery (`Client.Discover`,
