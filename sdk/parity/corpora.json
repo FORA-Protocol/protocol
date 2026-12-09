@@ -362,6 +362,11 @@
       "list": "vectors",
       "row_key": "label"
     },
+    "wellknown-key-set": {
+      "file": "sdk/go/resolvers/testdata/wellknown-key-set-vectors.json",
+      "list": "vectors",
+      "row_key": "name"
+    },
     "wire-canonical": {
       "file": "sdk/go/helpers/testdata/wire-canonical-vectors.json",
       "list": "vectors",
