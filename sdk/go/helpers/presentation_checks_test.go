@@ -15,8 +15,8 @@ import (
 // atBroker is the check broker-one.example runs on d, which the agent sent it.
 func (w *world) atBroker(d *forav1.Delegation) helpers.BrokerCheck {
 	return helpers.BrokerCheck{
-		Delegation: d, RequesterDomain: host(w.t, hostAgent), Caller: host(w.t, hostAgent),
-		Self: host(w.t, hostBroker), AgentKeys: w.agentKeys, Now: w.now,
+		Delegation: d, RequesterDomain: stack.Host(w.t, hostAgent), Caller: stack.Host(w.t, hostAgent),
+		Self: stack.Host(w.t, hostBroker), AgentKeys: w.agentKeys, Now: w.now,
 	}
 }
 
@@ -33,7 +33,7 @@ func TestCheckPresentationAtBroker_passes(t *testing.T) {
 		ents = append(ents, w.mint(w.news, w.ent(hostNews, "news:"+string(rune('a'+i)))))
 	}
 	p := presentation(w, ents...)
-	p.Audience, p.MaxPacked = host(t, hostBroker), len(ents)
+	p.Audience, p.MaxPacked = stack.Host(t, hostBroker), len(ents)
 	d, err := helpers.PackPresentation(p)
 	if err != nil {
 		t.Fatal(err)
@@ -43,14 +43,14 @@ func TestCheckPresentationAtBroker_passes(t *testing.T) {
 		t.Fatalf("check: %v", err)
 	}
 	want := make([]helpers.Host, 0, 7)
-	want = append(want, host(t, hostPaywall), helpers.Host{})
+	want = append(want, stack.Host(t, hostPaywall), helpers.Host{})
 	for range 5 {
-		want = append(want, host(t, hostNews))
+		want = append(want, stack.Host(t, hostNews))
 	}
 	if !slices.Equal(issuers, want) {
 		t.Errorf("packed issuers = %q, want %q", issuers, want)
 	}
-	if w.entitlementKeys.Lookups(host(t, hostPaywall)) != 0 {
+	if w.entitlementKeys.Lookups(stack.Host(t, hostPaywall)) != 0 {
 		t.Error("the Broker check looked up an entitlement key")
 	}
 }
@@ -72,16 +72,16 @@ func TestCheckPresentationAtBroker_refusals(t *testing.T) {
 		want helpers.CheckReason
 	}{
 		{"a presentation for broker-one checked by broker-two", func(b *helpers.BrokerCheck) {
-			b.Self = host(t, "broker-two.example")
+			b.Self = stack.Host(t, "broker-two.example")
 		}, helpers.ReasonAudienceMismatch},
 		{"a direct-call presentation through a Broker", func(b *helpers.BrokerCheck) {
 			b.Delegation = w.pack(hostExchange, e)
 		}, helpers.ReasonAudienceMismatch},
 		{"Requester.domain other than the verified caller", func(b *helpers.BrokerCheck) {
-			b.RequesterDomain, b.Caller = host(t, "thief.example"), host(t, "thief.example")
+			b.RequesterDomain, b.Caller = stack.Host(t, "thief.example"), stack.Host(t, "thief.example")
 		}, helpers.ReasonAudienceMismatch},
 		{"iss other than Requester.domain", func(b *helpers.BrokerCheck) {
-			b.RequesterDomain = host(t, "bot2.example")
+			b.RequesterDomain = stack.Host(t, "bot2.example")
 		}, helpers.ReasonAgentMismatch},
 		{
 			"a passed window", func(b *helpers.BrokerCheck) { b.Now = w.now.Add(360 * time.Second) },
@@ -115,7 +115,7 @@ func TestCheckPresentationAtBroker_refusals(t *testing.T) {
 func TestCheckExecutionHolder(t *testing.T) {
 	w := newWorld(t)
 	second := harness.Key(t, "bot-second")
-	w.agentKeys.List(t, host(t, hostAgent), second, w.now.Add(-year), w.now.Add(year))
+	w.agentKeys.List(t, stack.Host(t, hostAgent), second, w.now.Add(-year), w.now.Add(year))
 	covering := w.verifyAt(w.now, w.mint(w.paywall, w.ent(hostPaywall, "news:premium"))).Covering("premium")
 	if covering == nil {
 		t.Fatal("no covering entitlement to check")
@@ -132,7 +132,7 @@ func TestCheckExecutionHolder(t *testing.T) {
 		{"a key the directory does not list", hostAgent, harness.Key(t, "bot-unlisted"), helpers.ReasonUnknownKey},
 	} {
 		err := helpers.CheckExecutionHolder(t.Context(), helpers.ExecutionCheck{
-			Entitlement: covering, RequesterDomain: host(t, c.requester), AcceptanceKey: c.key.Public,
+			Entitlement: covering, RequesterDomain: stack.Host(t, c.requester), AcceptanceKey: c.key.Public,
 			AgentKeys: w.agentKeys, Now: w.now,
 		})
 		if c.want == "" {
@@ -165,13 +165,13 @@ func TestCheckExecutionHolder_zeroHosts(t *testing.T) {
 func TestCheckReceivedEntitlement(t *testing.T) {
 	w := newWorld(t)
 	second := harness.Key(t, "second-vendor.example")
-	w.entitlementKeys.List(t, host(t, "second-vendor.example"), second, w.now.Add(-year), w.now.Add(year))
+	w.entitlementKeys.List(t, stack.Host(t, "second-vendor.example"), second, w.now.Add(-year), w.now.Add(year))
 	receipt := helpers.ReceiptCheck{
-		Self: host(t, hostAgent), Publisher: host(t, hostNews),
+		Self: stack.Host(t, hostAgent), Publisher: stack.Host(t, hostNews),
 		Manifest: listing(hostPaywall, "Second-Vendor.Example"), Keys: w.entitlementKeys, Now: w.now,
 	}
 	forOther := w.ent(hostPaywall, "news:premium")
-	forOther.Subject = host(t, "other-agent.example")
+	forOther.Subject = stack.Host(t, "other-agent.example")
 	forger := harness.Key(t, "paywall-forger")
 	for _, c := range []struct {
 		name string

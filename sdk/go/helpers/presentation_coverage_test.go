@@ -7,6 +7,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // TestVerifyPresentation_workedExample is the profile's example of one issuer
@@ -38,10 +39,10 @@ func TestVerifyPresentation_workedExample(t *testing.T) {
 			t.Errorf("term %s: covering %q, want %q", c.term, got, c.want)
 		}
 	}
-	if w.entitlementKeys.Lookups(host(t, hostPaywall)) == 0 {
+	if w.entitlementKeys.Lookups(stack.Host(t, hostPaywall)) == 0 {
 		t.Fatal("paywall.example's key was never looked up")
 	}
-	if w.entitlementKeys.Lookups(host(t, hostOther)) != 0 {
+	if w.entitlementKeys.Lookups(stack.Host(t, hostOther)) != 0 {
 		t.Error("other.example's key was looked up")
 	}
 }
@@ -56,7 +57,7 @@ func TestVerifyPresentation_issuerReach(t *testing.T) {
 	if res.Visible("de") || res.Entitlements[0].Reason != helpers.ReasonIssuerNotListed {
 		t.Errorf("news.example's entitlement on music.example: %v", outcomes(res))
 	}
-	if w.entitlementKeys.Lookups(host(t, hostNews)) != 0 {
+	if w.entitlementKeys.Lookups(stack.Host(t, hostNews)) != 0 {
 		t.Error("news.example's key was looked up for a site that does not list it")
 	}
 	both := w.verify(w.direct(w.pack(hostExchange, w.mint(w.paywall, w.ent(hostPaywall, "s:premium"))),
@@ -142,7 +143,7 @@ func TestVerifyPresentation_issuerSpelling(t *testing.T) {
 	} {
 		raw := w.craftEntBy(c.signer, "", with(w.entClaims("news:premium"), "iss", c.iss), "")
 		v := w.verify(w.direct(w.pack(hostExchange, raw), premium(w))).Covering("premium")
-		if v == nil || v.Issuer != host(t, c.want) {
+		if v == nil || v.Issuer != stack.Host(t, c.want) {
 			t.Errorf("iss %q: covering %+v, want issuer %q", c.iss, v, c.want)
 		}
 	}
@@ -164,11 +165,17 @@ func TestMayIssueFor(t *testing.T) {
 		{"cms.example", "news.example", false},
 		{"endpoint.example", "news.example", false},
 		{"sub.news.example", "news.example", false},
-		{"news.example.", "news.example", false},
+		{"", "news.example", false},
 		{"", "", false},
 	} {
-		iss, _ := helpers.ParseHost(c.iss)
-		publisher, _ := helpers.ParseHost(c.publisher)
+		// An empty case is the zero Host, which names no party.
+		iss, publisher := helpers.Host{}, helpers.Host{}
+		if c.iss != "" {
+			iss = stack.Host(t, c.iss)
+		}
+		if c.publisher != "" {
+			publisher = stack.Host(t, c.publisher)
+		}
 		if got := helpers.MayIssueFor(iss, publisher, m); got != c.want {
 			t.Errorf("MayIssueFor(%q, %q) = %v, want %v", c.iss, c.publisher, got, c.want)
 		}

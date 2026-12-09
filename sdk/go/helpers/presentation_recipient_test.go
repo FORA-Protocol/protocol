@@ -27,7 +27,7 @@ func TestVerifyPresentation_recipient(t *testing.T) {
 		{"aud in another letter case", "Exchange.Example", hostAgent, ""},
 	} {
 		check := w.direct(w.pack(c.aud, e), premium(w))
-		check.Caller = host(t, c.caller)
+		check.Caller = stack.Host(t, c.caller)
 		if res := w.verify(check); res.Reason != c.want {
 			t.Errorf("%s: Reason = %q, want %q", c.name, res.Reason, c.want)
 		}
@@ -52,7 +52,7 @@ func TestVerifyPresentation_agent(t *testing.T) {
 		{"Requester.domain in another letter case", "Bot.Example", "BOT.example", ""},
 	} {
 		check := w.direct(d, premium(w))
-		check.RequesterDomain, check.Caller = host(t, c.requester), host(t, c.caller)
+		check.RequesterDomain, check.Caller = stack.Host(t, c.requester), stack.Host(t, c.caller)
 		if res := w.verify(check); res.Reason != c.want {
 			t.Errorf("%s: Reason = %q, want %q", c.name, res.Reason, c.want)
 		}
@@ -85,7 +85,7 @@ func TestVerifyPresentation_agentKeys(t *testing.T) {
 	w := newWorld(t)
 	e := w.mint(w.paywall, w.ent(hostPaywall, "news:premium"))
 	rotated := harness.Key(t, "bot-rotated")
-	w.agentKeys.List(t, host(t, hostAgent), rotated, w.now.Add(-year), w.now.Add(year))
+	w.agentKeys.List(t, stack.Host(t, hostAgent), rotated, w.now.Add(-year), w.now.Add(year))
 	p := presentation(w, e)
 	p.Key = rotated.Private
 	rd, err := helpers.PackPresentation(p)
@@ -105,7 +105,7 @@ func TestVerifyPresentation_agentKeys(t *testing.T) {
 	if res := w.verify(w.direct(d, premium(w))); res.Reason != helpers.ReasonRevokedKey {
 		t.Errorf("revoked agent key: Reason = %q", res.Reason)
 	}
-	w.agentKeys.Down(host(t, hostAgent))
+	w.agentKeys.Down(stack.Host(t, hostAgent))
 	if res := w.verify(w.direct(d, premium(w))); res.Reason != helpers.ReasonDirectoryUnavailable {
 		t.Errorf("agent directory down: Reason = %q", res.Reason)
 	}

@@ -41,7 +41,7 @@ func renewerFor(t *testing.T, issuer *entitlementIssuer, store foraconnect.Entit
 func TestRenewerKeepsWhatPassesItsChecks(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	mine := issuer.mint(t, agentHost(t), "news:premium")
-	theirs := issuer.mint(t, mustHost(t, "other-agent.example"), "news:premium")
+	theirs := issuer.mint(t, stack.Host(t, "other-agent.example"), "news:premium")
 	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
 		return &forav1.IssueEntitlementsResponse{
 			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: []string{mine, theirs},

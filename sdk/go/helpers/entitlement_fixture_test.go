@@ -36,16 +36,6 @@ const (
 // year is how long before and after the clock a listed key is valid.
 const year = 365 * 24 * time.Hour
 
-// host parses a host of the cast.
-func host(t *testing.T, s string) helpers.Host {
-	t.Helper()
-	h, err := helpers.ParseHost(s)
-	if err != nil {
-		t.Fatalf("host %q: %v", s, err)
-	}
-	return h
-}
-
 // world is one Exchange's view of the cast at one instant: the keys, both key
 // books with every party's key listed for a year around now, the sites' issuer
 // rules and the operator's blocklist.
@@ -74,9 +64,9 @@ func newWorld(t *testing.T) *world {
 		},
 		blocked: map[helpers.Host]bool{},
 	}
-	w.agentKeys.List(t, host(t, hostAgent), w.agent, w.now.Add(-year), w.now.Add(year))
+	w.agentKeys.List(t, stack.Host(t, hostAgent), w.agent, w.now.Add(-year), w.now.Add(year))
 	for name, k := range map[string]harness.KeyPair{hostPaywall: w.paywall, hostNews: w.news, hostOther: w.other} {
-		w.entitlementKeys.List(t, host(t, name), k, w.now.Add(-year), w.now.Add(year))
+		w.entitlementKeys.List(t, stack.Host(t, name), k, w.now.Add(-year), w.now.Add(year))
 	}
 	return w
 }
@@ -107,7 +97,7 @@ func (w *world) verdict(iss helpers.Host, t helpers.Term) helpers.IssuerVerdict 
 // cases share: iat an hour before now and exp a day after.
 func (w *world) ent(issuer string, scopes ...string) helpers.Entitlement {
 	return helpers.Entitlement{
-		Issuer: host(w.t, issuer), Subject: host(w.t, hostAgent), Scopes: scopes,
+		Issuer: stack.Host(w.t, issuer), Subject: stack.Host(w.t, hostAgent), Scopes: scopes,
 		IssuedAt: w.now.Add(-time.Hour), ExpiresAt: w.now.Add(24 * time.Hour),
 	}
 }
@@ -126,7 +116,7 @@ func (w *world) mint(key harness.KeyPair, e helpers.Entitlement) string {
 func (w *world) pack(aud string, ents ...string) *forav1.Delegation {
 	w.t.Helper()
 	p := presentation(w, ents...)
-	p.Audience = host(w.t, aud)
+	p.Audience = stack.Host(w.t, aud)
 	d, err := helpers.PackPresentation(p)
 	if err != nil {
 		w.t.Fatalf("pack: %v", err)
@@ -140,7 +130,7 @@ func premium(w *world) helpers.Term { return w.term("premium", hostNews, "news:p
 // presentation is the agent's presentation of ents to the Exchange, signed now.
 func presentation(w *world, ents ...string) helpers.Presentation {
 	return helpers.Presentation{
-		Key: w.agent.Private, Agent: host(w.t, hostAgent), Audience: host(w.t, hostExchange),
+		Key: w.agent.Private, Agent: stack.Host(w.t, hostAgent), Audience: stack.Host(w.t, hostExchange),
 		Entitlements: ents, Now: w.now,
 	}
 }
@@ -148,8 +138,8 @@ func presentation(w *world, ents ...string) helpers.Presentation {
 // direct is a check of d on the agent's own call to the Exchange, against terms.
 func (w *world) direct(d *forav1.Delegation, terms ...helpers.Term) helpers.DelegationCheck {
 	return helpers.DelegationCheck{
-		Delegation: d, RequesterDomain: host(w.t, hostAgent), Caller: host(w.t, hostAgent),
-		Self: host(w.t, hostExchange), Terms: terms, AuthorizeIssuer: w.verdict,
+		Delegation: d, RequesterDomain: stack.Host(w.t, hostAgent), Caller: stack.Host(w.t, hostAgent),
+		Self: stack.Host(w.t, hostExchange), Terms: terms, AuthorizeIssuer: w.verdict,
 		AgentKeys: w.agentKeys, EntitlementKeys: w.entitlementKeys, Now: w.now,
 	}
 }
@@ -166,7 +156,7 @@ func (w *world) verify(c helpers.DelegationCheck) *helpers.DelegationResult {
 
 // term is a candidate term of publisher with scopes.
 func (w *world) term(id, publisher string, scopes ...string) helpers.Term {
-	return helpers.Term{ID: id, Publisher: host(w.t, publisher), Scopes: scopes}
+	return helpers.Term{ID: id, Publisher: stack.Host(w.t, publisher), Scopes: scopes}
 }
 
 // rawJWS signs header and payload JSON, exactly as written, with key: the

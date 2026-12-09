@@ -9,6 +9,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -25,14 +26,14 @@ func TestNewIdentifiedBrokerClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	directory := directoryPeer(t, keyID, k.Private, doc, now)
-	identity := mustHost(t, directory.Host)
+	identity := stack.Host(t, directory.Host)
 	b, err := foraconnect.NewIdentifiedBrokerClient(t.Context(), identity, "https://broker.fora.test/",
 		foraconnect.WithRootCAs(directory.Trust))
 	if err != nil || b.Identity() != identity {
 		t.Fatalf("NewIdentifiedBrokerClient = %v, %v; want a client for %s", b, err, identity)
 	}
 	missing := harness.NewPeer(t, harness.Named("broker"))
-	_, err = foraconnect.NewIdentifiedBrokerClient(t.Context(), mustHost(t, missing.Host), "https://broker.fora.test/",
+	_, err = foraconnect.NewIdentifiedBrokerClient(t.Context(), stack.Host(t, missing.Host), "https://broker.fora.test/",
 		foraconnect.WithRootCAs(missing.Trust))
 	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
 		t.Fatalf("an identity with no directory: %v, want ErrDirectoryUnavailable", err)

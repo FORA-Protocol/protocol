@@ -26,7 +26,7 @@ func TestVerifyPresentation_entitlementKeys(t *testing.T) {
 	if got := outcomes(res); !slices.Equal(got, []helpers.CheckReason{helpers.ReasonUnknownKey, "ok"}) {
 		t.Errorf("a WBA key signing an entitlement: %v", got)
 	}
-	if n := w.entitlementKeys.Lookups(host(t, hostPaywall)); n != 1 {
+	if n := w.entitlementKeys.Lookups(stack.Host(t, hostPaywall)); n != 1 {
 		t.Errorf("an unknown kid made %d lookups at the issuer, want 1", n)
 	}
 
@@ -49,7 +49,7 @@ func TestVerifyPresentation_entitlementKeys(t *testing.T) {
 // denied ENTITLEMENT_UNAVAILABLE, so the agent retries.
 func TestVerifyPresentation_directoryUnavailable(t *testing.T) {
 	w := newWorld(t)
-	w.entitlementKeys.Down(host(t, hostPaywall))
+	w.entitlementKeys.Down(stack.Host(t, hostPaywall))
 	res := w.verifyAt(w.now, w.mint(w.paywall, w.ent(hostPaywall, "news:premium")))
 	if got := outcomes(res); !slices.Equal(got, []helpers.CheckReason{helpers.ReasonDirectoryUnavailable}) {
 		t.Errorf("issuer directory down: %v", got)
@@ -65,8 +65,8 @@ func TestVerifyPresentation_directoryUnavailable(t *testing.T) {
 func TestVerifyPresentation_keyWindow(t *testing.T) {
 	w := newWorld(t)
 	early, late := harness.Key(t, "paywall-early"), harness.Key(t, "paywall-late")
-	w.entitlementKeys.List(t, host(t, hostPaywall), early, w.now.Add(time.Hour), w.now.Add(48*time.Hour))
-	w.entitlementKeys.List(t, host(t, hostPaywall), late, w.now.Add(-time.Hour), w.now.Add(2*time.Hour))
+	w.entitlementKeys.List(t, stack.Host(t, hostPaywall), early, w.now.Add(time.Hour), w.now.Add(48*time.Hour))
+	w.entitlementKeys.List(t, stack.Host(t, hostPaywall), late, w.now.Add(-time.Hour), w.now.Add(2*time.Hour))
 	before := w.mint(early, w.ent(hostPaywall, "news:premium"))
 	outlives := w.mint(late, w.ent(hostPaywall, "news:premium"))
 	if got := outcomes(w.verifyAt(w.now, before)); !slices.Equal(got,
@@ -89,13 +89,13 @@ func TestVerifyPresentation_keyWindow(t *testing.T) {
 func TestVerifyPresentation_sharedAndPerAgentKeys(t *testing.T) {
 	w := newWorld(t)
 	perAgent := harness.Key(t, "paywall-for-bot")
-	w.entitlementKeys.List(t, host(t, hostPaywall), perAgent, w.now.Add(-year), w.now.Add(year))
+	w.entitlementKeys.List(t, stack.Host(t, hostPaywall), perAgent, w.now.Add(-year), w.now.Add(year))
 	for name, key := range map[string]harness.KeyPair{"shared": w.paywall, "per agent": perAgent} {
 		e := w.ent(hostPaywall, "news:premium")
 		e.ID = "jti-" + name
 		raw := w.mint(key, e)
 		c := w.verifyAt(w.now, raw).Covering("premium")
-		if c == nil || c.JWT != raw || c.Issuer != host(t, hostPaywall) || c.Subject != host(t, hostAgent) ||
+		if c == nil || c.JWT != raw || c.Issuer != stack.Host(t, hostPaywall) || c.Subject != stack.Host(t, hostAgent) ||
 			c.ID != e.ID || !c.ExpiresAt.Equal(e.ExpiresAt) || !bytes.Equal(c.IssuerKey, key.Public) {
 			t.Errorf("%s key: covering = %+v", name, c)
 		}
@@ -107,7 +107,7 @@ func TestVerifyPresentation_sharedAndPerAgentKeys(t *testing.T) {
 func TestVerifyPresentation_holder(t *testing.T) {
 	w := newWorld(t)
 	shared := w.ent(hostPaywall, "news:premium")
-	shared.Subject = host(t, "other-agent.example")
+	shared.Subject = stack.Host(t, "other-agent.example")
 	res := w.verifyAt(w.now, w.mint(w.paywall, shared))
 	if got := outcomes(res); !slices.Equal(got, []helpers.CheckReason{helpers.ReasonHolderMismatch}) {
 		t.Errorf("another agent's entitlement: %v", got)
@@ -121,17 +121,18 @@ func TestVerifyPresentation_holder(t *testing.T) {
 // one this Exchange's operator blocks, is skipped before any key lookup.
 func TestVerifyPresentation_issuer(t *testing.T) {
 	w := newWorld(t)
-	w.blocked[host(t, hostPaywall)] = true
+	w.blocked[stack.Host(t, hostPaywall)] = true
 	res := w.verifyAt(w.now, w.mint(w.other, w.ent(hostOther, "*")),
 		w.mint(w.paywall, w.ent(hostPaywall, "news:premium")))
 	if got := outcomes(res); !slices.Equal(got,
 		[]helpers.CheckReason{helpers.ReasonIssuerNotListed, helpers.ReasonIssuerBlocked}) {
 		t.Errorf("outcomes = %v", got)
 	}
-	if res.Entitlements[0].Issuer != host(t, hostOther) || res.Entitlements[1].Issuer != host(t, hostPaywall) {
+	other, paywall := stack.Host(t, hostOther), stack.Host(t, hostPaywall)
+	if res.Entitlements[0].Issuer != other || res.Entitlements[1].Issuer != paywall {
 		t.Errorf("issuers = %q, %q", res.Entitlements[0].Issuer, res.Entitlements[1].Issuer)
 	}
-	if a, b := w.entitlementKeys.Lookups(host(t, hostOther)), w.entitlementKeys.Lookups(host(t, hostPaywall)); a+b != 0 {
+	if a, b := w.entitlementKeys.Lookups(other), w.entitlementKeys.Lookups(paywall); a+b != 0 {
 		t.Errorf("unauthorized issuers were looked up: other %d, paywall %d", a, b)
 	}
 	if got := res.Denial("premium"); got != forav1.DenialReason_DENIAL_REASON_ENTITLEMENT_INVALID {
@@ -146,7 +147,7 @@ func TestVerifyPresentation_issuer(t *testing.T) {
 // ENTITLEMENT_INVALID.
 func TestVerifyPresentation_denialNamesOwnItems(t *testing.T) {
 	w := newWorld(t)
-	w.entitlementKeys.Down(host(t, hostNews))
+	w.entitlementKeys.Down(stack.Host(t, hostNews))
 	news, music := w.term("news", hostNews, "news:premium"), w.term("music", hostMusic, "music:eu:de")
 	res := w.verify(w.direct(w.pack(hostExchange,
 		w.mint(w.news, w.ent(hostNews, "*")), w.mint(w.paywall, w.ent(hostPaywall, "music:us"))), news, music))

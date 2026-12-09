@@ -12,6 +12,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -23,7 +24,7 @@ import (
 func TestEntitlementKeyResolver_resolves(t *testing.T) {
 	o, priv, jwk := servedIssuer(t, "issuer-k1")
 	r := entitlementResolver(o, func() time.Time { return wbaAnchor }, nil)
-	k, err := r.Key(t.Context(), mustHost(t, o.Host), jwk.GetKid())
+	k, err := r.Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid())
 	if err != nil {
 		t.Fatalf("Key: %v", err)
 	}
@@ -35,7 +36,7 @@ func TestEntitlementKeyResolver_resolves(t *testing.T) {
 		t.Fatal("the revocation list was never read")
 	}
 	other, _ := entitlementKey(t, "issuer-unlisted", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	_, err = r.Key(t.Context(), mustHost(t, o.Host), mustThumbprint(t, other.Public().(ed25519.PublicKey)))
+	_, err = r.Key(t.Context(), stack.Host(t, o.Host), mustThumbprint(t, other.Public().(ed25519.PublicKey)))
 	if !errors.Is(err, helpers.ErrUnknownKey) {
 		t.Fatalf("an unlisted kid: err = %v, want ErrUnknownKey", err)
 	}
@@ -71,12 +72,12 @@ func TestEntitlementKeyResolver_discoveryFailures(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			o, _, jwk := servedIssuer(t, "issuer-k1")
 			r := entitlementResolver(o, func() time.Time { return wbaAnchor }, nil)
-			if _, err := r.Key(t.Context(), mustHost(t, o.Host), jwk.GetKid()); err != nil {
+			if _, err := r.Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid()); err != nil {
 				t.Fatalf("precondition: the unedited issuer: %v", err)
 			}
 			c.edit(o, jwk)
 			_, err := entitlementResolver(o, func() time.Time { return wbaAnchor }, nil).
-				Key(t.Context(), mustHost(t, o.Host), jwk.GetKid())
+				Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid())
 			if !errors.Is(err, c.want) || errors.Is(err, helpers.ErrUnknownKey) {
 				t.Fatalf("err = %v, want %v and no unknown key", err, c.want)
 			}
@@ -118,10 +119,10 @@ func TestEntitlementKeyResolver_invalidKeys(t *testing.T) {
 			o.setRevocation(marshalRevocation(wbaAnchor))
 			logs := &slogBuffer{}
 			r := entitlementResolver(o, func() time.Time { return wbaAnchor }, logs)
-			if _, err := r.Key(t.Context(), mustHost(t, o.Host), good.GetKid()); err != nil {
+			if _, err := r.Key(t.Context(), stack.Host(t, o.Host), good.GetKid()); err != nil {
 				t.Fatalf("the valid key beside it: %v", err)
 			}
-			if _, err := r.Key(t.Context(), mustHost(t, o.Host), badKid); !errors.Is(err, helpers.ErrUnknownKey) {
+			if _, err := r.Key(t.Context(), stack.Host(t, o.Host), badKid); !errors.Is(err, helpers.ErrUnknownKey) {
 				t.Fatalf("the invalid key: err = %v, want ErrUnknownKey", err)
 			}
 			if got := logs.String(); !strings.Contains(got, "level=ERROR") || !strings.Contains(got, c.why) {
@@ -139,7 +140,7 @@ func TestEntitlementKeyResolver_revokedKey(t *testing.T) {
 	o.setKeys(jwk)
 	o.setRevocation(marshalRevocation(wbaAnchor, jwk.GetKid()))
 	_, err := entitlementResolver(o, func() time.Time { return wbaAnchor }, nil).
-		Key(t.Context(), mustHost(t, o.Host), jwk.GetKid())
+		Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid())
 	if !errors.Is(err, helpers.ErrKeyRevoked) {
 		t.Fatalf("err = %v, want helpers.ErrKeyRevoked", err)
 	}
@@ -157,7 +158,7 @@ func TestEntitlementKeyResolver_cache(t *testing.T) {
 	o.setRevocation(marshalRevocation(wbaAnchor))
 	clk := harness.NewClock(t, wbaAnchor)
 	r := entitlementResolver(o, clk.Now, nil)
-	iss := mustHost(t, o.Host)
+	iss := stack.Host(t, o.Host)
 	steps := []struct {
 		name    string
 		advance time.Duration
@@ -194,7 +195,7 @@ func TestEntitlementKeyResolver_bodyLimit(t *testing.T) {
 	small := resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{
 		RootCAs: o.Trust, Now: func() time.Time { return wbaAnchor }, MaxDirectoryBytes: 64,
 	})
-	_, err := small.Key(t.Context(), mustHost(t, o.Host), jwk.GetKid())
+	_, err := small.Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid())
 	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, helpers.ErrUnknownKey) {
 		t.Fatalf("err = %v, want ErrDirectoryUnavailable", err)
 	}
@@ -206,15 +207,15 @@ func TestEntitlementKeyResolver_prefetch(t *testing.T) {
 	publisher, _, _ := servedIssuer(t, "publisher-k1")
 	contributor, _, ck := servedIssuer(t, "contributor-k1", harness.Named("exchange-a"))
 	r := entitlementResolver(publisher, func() time.Time { return wbaAnchor }, nil)
-	down := mustHost(t, newIssuerOrigin(t, harness.Named("exchange-b")).Host)
-	err := r.Prefetch(t.Context(), mustHost(t, publisher.Host), mustHost(t, contributor.Host), down)
+	down := stack.Host(t, newIssuerOrigin(t, harness.Named("exchange-b")).Host)
+	err := r.Prefetch(t.Context(), stack.Host(t, publisher.Host), stack.Host(t, contributor.Host), down)
 	if err == nil || !strings.Contains(err.Error(), down.String()) {
 		t.Fatalf("Prefetch err = %v, want the unreadable host reported", err)
 	}
 	if publisher.keyFetches.Load() != 1 || contributor.keyFetches.Load() != 1 {
 		t.Fatalf("prefetch fetches: %d, %d; want one each", publisher.keyFetches.Load(), contributor.keyFetches.Load())
 	}
-	if _, err := r.Key(t.Context(), mustHost(t, contributor.Host), ck.GetKid()); err != nil {
+	if _, err := r.Key(t.Context(), stack.Host(t, contributor.Host), ck.GetKid()); err != nil {
 		t.Fatalf("Key after prefetch: %v", err)
 	}
 	if contributor.keyFetches.Load() != 1 {
@@ -227,10 +228,7 @@ func TestEntitlementKeyResolver_prefetch(t *testing.T) {
 func TestWBAKeyResolverKey(t *testing.T) {
 	t.Parallel()
 	fx := newWBAFixture(t, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	host, err := helpers.ParseHost(fx.origin.Host)
-	if err != nil {
-		t.Fatal(err)
-	}
+	host := stack.Host(t, fx.origin.Host)
 	r := wbaResolver(fx.origin.Trust)
 	k, err := r.Key(t.Context(), host, fx.tp)
 	if err != nil || !bytes.Equal(k.Public, fx.priv.Public().(ed25519.PublicKey)) {

@@ -13,7 +13,7 @@ import (
 // URL on the publisher's own host or a listed contributor's, under the one host rule;
 // every other endpoint is ignored and refused as no_entitlement_endpoint.
 func TestIssuerEndpoint(t *testing.T) {
-	publisher := host(t, hostNews)
+	publisher := stack.Host(t, hostNews)
 	for _, c := range []struct {
 		name, endpoint string
 		ok             bool

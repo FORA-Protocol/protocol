@@ -23,7 +23,7 @@ func TestVerifyPresentation_size(t *testing.T) {
 	over := &forav1.Delegation{Presentation: strings.Repeat("a", 32765)}
 	_, err := helpers.VerifyPresentation(t.Context(), w.direct(over, premium(w)))
 	_ = stack.Refused(t, err, string(helpers.ReasonDelegationTooLarge))
-	if n := w.agentKeys.Lookups(host(t, hostAgent)); n != 0 {
+	if n := w.agentKeys.Lookups(stack.Host(t, hostAgent)); n != 0 {
 		t.Errorf("an oversized delegation made %d key lookups", n)
 	}
 }
@@ -36,7 +36,7 @@ func TestVerifyPresentation_noGatedTerm(t *testing.T) {
 	if res.Checked || res.Reason != "" || !res.Visible("free") {
 		t.Errorf("Checked %v, Reason %q, Visible %v", res.Checked, res.Reason, res.Visible("free"))
 	}
-	if w.agentKeys.Lookups(host(t, hostAgent)) != 0 {
+	if w.agentKeys.Lookups(stack.Host(t, hostAgent)) != 0 {
 		t.Error("a request with no gated term looked up a key")
 	}
 }
@@ -116,12 +116,12 @@ func TestVerifyPresentation_format(t *testing.T) {
 		{"one entitlement twice", "", "", with(base, "fora_ent", []string{e, e}), helpers.ReasonDuplicateEntitlement},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			before := w.agentKeys.Lookups(host(t, hostAgent))
+			before := w.agentKeys.Lookups(stack.Host(t, hostAgent))
 			res := w.verify(w.direct(w.craft(c.hdr, c.claims, c.extra), premium(w)))
 			if res.Reason != c.want {
 				t.Fatalf("Reason = %q, want %q", res.Reason, c.want)
 			}
-			if w.agentKeys.Lookups(host(t, hostAgent)) != before {
+			if w.agentKeys.Lookups(stack.Host(t, hostAgent)) != before {
 				t.Error("a malformed presentation looked up the agent's key")
 			}
 		})

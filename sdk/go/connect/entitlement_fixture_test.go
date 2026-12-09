@@ -50,10 +50,10 @@ func newEntitlementIssuer(t *testing.T, now time.Time, self ...string) *entitlem
 		Peer: harness.NewPeer(t, harness.Named("publisher"), harness.OnPort443()),
 		key:  harness.Key(t, "publisher-entitlements"), now: now,
 	}
-	p.host = mustHost(t, p.Host)
+	p.host = stack.Host(t, p.Host)
 	named := p.host
 	if len(self) > 0 {
-		named = mustHost(t, self[0])
+		named = stack.Host(t, self[0])
 	}
 	agent := harness.TheAgent(t)
 	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{agent.KeyID: agent.Keys.Public})
@@ -153,18 +153,8 @@ func (p *entitlementIssuer) entitlementClient(
 	return foraconnect.NewEntitlementClient(endpoint, append(stack.ClientOptions(t, p.Peer), extra...)...)
 }
 
-// mustHost parses a host of the peer network.
-func mustHost(t *testing.T, s string) helpers.Host {
-	t.Helper()
-	h, err := helpers.ParseHost(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return h
-}
-
 // agentHost is the fixture agent's host, the sub of the entitlements it keeps.
-func agentHost(t *testing.T) helpers.Host { return mustHost(t, harness.AgentHost) }
+func agentHost(t *testing.T) helpers.Host { return stack.Host(t, harness.AgentHost) }
 
 // issuerNow is the clock of the EntitlementService tests.
 var issuerNow = time.Date(2026, time.May, 1, 12, 0, 0, 0, time.UTC)

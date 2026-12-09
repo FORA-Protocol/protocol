@@ -16,7 +16,6 @@ import (
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -115,16 +114,6 @@ func (s *slogBuffer) logger() *slog.Logger {
 		return slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	return slog.New(slog.NewTextHandler(s, nil))
-}
-
-// mustHost parses a host of the peer network.
-func mustHost(t *testing.T, s string) helpers.Host {
-	t.Helper()
-	h, err := helpers.ParseHost(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return h
 }
 
 // servedIssuer starts an issuer origin (newIssuerOrigin) that lists one key, seeded by

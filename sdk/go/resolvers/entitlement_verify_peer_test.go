@@ -6,6 +6,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // TestVerifyPresentationOverTheResolvers drives the Exchange's check end to end over
@@ -23,8 +24,8 @@ func TestVerifyPresentationOverTheResolvers(t *testing.T) {
 	agentPriv, agentKey := newSigningKey("agent-k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(48*time.Hour))
 	agent.setWBA(marshalWBA(agentKey))
 
-	iss, agentHost := mustHost(t, issuer.Host), mustHost(t, agent.Host)
-	exchange := mustHost(t, "exchange.fora.test")
+	iss, agentHost := stack.Host(t, issuer.Host), stack.Host(t, agent.Host)
+	exchange := stack.Host(t, "exchange.fora.test")
 	signing := helpers.EntitlementSigningKey{Signer: issuerPriv, NotAfter: wbaAnchor.Add(48 * time.Hour)}
 	ent, err := helpers.MintEntitlement(signing,
 		helpers.Entitlement{
