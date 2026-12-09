@@ -285,7 +285,7 @@ Every failure other than Size hides gated terms as the existence-hiding rule on 
 
 **End.** An entitlement ends at the earliest of its `exp`, its `fora_period_end` and its signing key's `not_after`. For the offer bound, see `Offer.expires_at`.
 
-**Offers and results:** see `Offer.entitlement_period` and `TransactionResultItem.license_ends_at` ([reference](/reference/proto-fora/#offer)).
+**Offers and results.** For the period and the end of the rights they carry, see [`Offer`](/reference/proto-fora/#offer) and [`TransactionResultItem`](/reference/proto-fora/#transactionresultitem).
 
 **Quotas.** `fora_quotas` is an array of allowance entries. Each entry uses the canonical proto-JSON mapping of a license term's `Quota`: a metric, a limit and a window. An entry's optional scope is matched as [Scope Matching](#scope-matching) states. The entitlement needs no further canonicalization, because its signature covers its exact bytes. A profile 1.1 Exchange accepts `fora_quotas` and does not count it, so an allowance produces no `DENIAL_REASON_QUOTA_EXCEEDED`. It returns no `EntitlementQuotaInfo`, the message a later profile adds with quota counting.
 

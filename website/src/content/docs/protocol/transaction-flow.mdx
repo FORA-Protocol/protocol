@@ -57,7 +57,7 @@ Content-Type: application/json
 ```
 
 Key fields:
-- `requester.domain` -- required; the host of the agent's key directory. On this direct request the Exchange fetches the Ed25519 public key from the signer's key directory at `{origin}/.well-known/http-message-signatures-directory` (the origin named by the `Signature-Agent` member the signature covers), verifies the request's RFC 9421 HTTP Message Signature, and then requires `requester.domain` to name that same directory: a mismatch is refused as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID` (see [Requester domain and the key directory](/protocol/authentication/#requester-domain-and-the-key-directory))
+- `requester.domain` -- required; the host of the agent's key directory. How the Exchange binds it to the request signature on this direct request: see [`Requester.domain`](/reference/proto-fora/#requester)
 - `requester.id` -- required; a free label the agent chooses for attribution, such as which sub-agent or end customer is asking. It is never identity and never used to find keys
 - `ResourceQuery.uris` -- the content URI(s) being requested
 - `acceptable_restrictions` -- the restrictions the agent is willing to accept, grouped by axis; axis `FUNCTION` carries the intended use (RAG, training, search, etc.)
@@ -568,7 +568,7 @@ Re-packaging and combining are safe because each item is atomic and its integrit
 - `DENIAL_REASON_RELAY_NOT_ACCEPTED` on an item means the provider that sells that item's resource at that Exchange does not accept purchases relayed by a Broker. It is decided per item, by each offer's provider, and answered in the body: other items of the same sub-request may succeed. It is never a refusal of the whole sub-request. Buy that offer directly.
 - A sub-request whose items are not exactly the agent's signed `AgentRequestAcceptance` projected onto that Exchange has every item denied with `DENIAL_REASON_SIGNATURE_INVALID`, in the body, and nothing is purchased.
 
-The Broker's own refusals are non-OK Connect errors carrying an `ErrorDetail`, and nothing was bought: an invalid agent signature is `unauthenticated` with `request_auth_failure`; a `requester.domain` that is not the agent's signing directory is `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID`; a malformed request is `invalid_argument`; an Exchange the Broker cannot route to or does not approve is `failed_precondition`, with `metadata["exchange"]` naming it.
+The Broker's own refusals, and the answer to each, are listed on [`BrokerService.ExecuteTransaction`](/reference/proto-fora/#brokerservice).
 
 A retry is safe. The Broker forwards the agent's `idempotency_key` unchanged to every Exchange, so each Exchange answers a repeated sub-request from its stored result. A refusal with the code `unavailable` or `deadline_exceeded` is an ambiguous outcome, and retrying the same request with the same key is how the agent resolves it, on any route: through the same Broker, another one, or directly to each Exchange.
 

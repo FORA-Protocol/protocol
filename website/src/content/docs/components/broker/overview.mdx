@@ -125,7 +125,7 @@ Through the Broker, the purchase is re-packaged. What holds it together is the a
 
 Every per-item denial is the Exchange's result item, in the body. Whether relayed purchases are accepted is decided per item, by the provider of each offer's resource. An item whose provider does not accept them is denied with `DENIAL_REASON_RELAY_NOT_ACCEPTED`, the other items may succeed, and the agent buys that offer directly.
 
-**The Broker's own refusals** are non-OK errors with an `ErrorDetail`: `unauthenticated` with `request_auth_failure` for a bad agent signature, and `SIGNATURE_INVALID` for a `requester.domain` that is not the signing directory; `invalid_argument` for a malformed request; `failed_precondition` for an Exchange it does not route to or approve.
+**The Broker's own refusals**, and the answer to each, are listed on [`BrokerService.ExecuteTransaction`](/reference/proto-fora/#brokerservice).
 
 **Idempotency.** The Broker forwards the agent's `idempotency_key` unchanged to every Exchange. It cannot change it, because the acceptances sign it. A retry through the Broker therefore reaches each Exchange as a replay and is answered from that Exchange's stored result. Each Exchange scopes the key to the agent whatever the route, so two agents behind one Broker never collide, and the same key with different items is refused with `already_exists`.
 

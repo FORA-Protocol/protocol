@@ -2400,7 +2400,7 @@ class TransactionResultItem(WireModel):
     )
     entitlement_period: EntitlementPeriod | None = Field(
         None,
-        description='Profile 1.1. What Offer.entitlement_period holds, for the gated term the\n item was bought under.',
+        description="Profile 1.1. The period Offer.entitlement_period describes, taken from the\n entitlement that covers this item's gated term at purchase.",
     )
     expires_at: AwareDatetime | None = Field(
         None, description='When retrieval_endpoint expires.'
