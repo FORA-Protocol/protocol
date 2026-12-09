@@ -12,9 +12,9 @@ import (
 // delegation or an input. Each value is a stable token: a refusal error carries
 // it as RefusalError.Reason, and a verdict (DelegationResult,
 // EntitlementOutcome) in its Reason field. DelegationResult.Denial maps a
-// purchase's failure to the wire. The tokens are the Go SDK's own until the shared
-// entitlement corpus records them, when they enter sdk/parity/reasons.json: the
-// Python and TypeScript SDKs have no entitlement helpers yet.
+// purchase's failure to the wire. The tokens are the Go SDK's own: the entitlement
+// helpers exist only in Go, so no other SDK reports these refusals, and no shared
+// corpus records them.
 type CheckReason string
 
 // The reasons the entitlement helpers report. The first group refuses a whole
