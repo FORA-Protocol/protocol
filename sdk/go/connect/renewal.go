@@ -48,8 +48,8 @@ func (k SiteIssuer) String() string {
 // LastRefusal holds one of two kinds of value. After an ISSUED renewal it is the
 // helpers.CheckReason token the agent's checks refused the last refused entitlement
 // with, or empty when they kept every one. After a renewal the issuer refused as
-// unavailable or resource_exhausted it is that Connect code's name, as
-// connect.Code.String renders it. A PENDING or ENROLLMENT_REQUIRED answer and a
+// unavailable or resource_exhausted it is that Connect code's name, as the String
+// method of CallError.Code renders it. A PENDING or ENROLLMENT_REQUIRED answer and a
 // renewal refused otherwise leave it as it was, and permission_denied deletes the
 // record.
 type IssuerRecord struct {
