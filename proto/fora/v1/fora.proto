@@ -315,8 +315,9 @@ option (fora.v1.well_known_manifest_version) = "1.1";
 // A Broker relays to Exchanges. Until Broker link support lands (see
 // Delegation.links), a Broker treats every request it receives as direct, and a
 // Broker-to-Broker route hides its gated offers. What a Broker does with
-// Requester.domain: see BrokerService.ExecuteTransaction and
-// DiscoveryRequest.requester.
+// Requester.domain: see BrokerService.ExecuteTransaction,
+// DiscoveryRequest.requester, and Delegation.presentation for the presentation
+// it relays.
 // ============================================================================
 
 // ============================================================================
@@ -2288,8 +2289,8 @@ message Requester {
   //     "Request recipient" defines. A mismatch is refused as UNAUTHENTICATED
   //     with `request_auth_failure` SIGNATURE_INVALID: the signature verifies,
   //     but not for the requester the body names. For what a Broker does with
-  //     this field, see BrokerService.ExecuteTransaction and
-  //     DiscoveryRequest.requester.
+  //     this field, see BrokerService.ExecuteTransaction,
+  //     DiscoveryRequest.requester and Delegation.presentation.
   //   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction
   //     re-packages the purchase, so the request signature and the covered
   //     `Signature-Agent` member are the Broker's. They say only that the call comes
@@ -4531,7 +4532,7 @@ message WBAFile {
 // WBAFile.revocation_url states (no diff protocol). A revoked
 // thumbprint stays revoked permanently; once dropped from the list, consumers
 // MAY drop it from their local set but the corresponding key SHOULD NOT be
-// re-introduced into WBAFile.keys.
+// re-introduced into the keys of the directory that names the list.
 //
 // Scope: see WBAFile.revocation_url.
 message KeyRevocationList {

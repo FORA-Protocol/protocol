@@ -4730,8 +4730,8 @@ type Requester struct {
 	//     "Request recipient" defines. A mismatch is refused as UNAUTHENTICATED
 	//     with `request_auth_failure` SIGNATURE_INVALID: the signature verifies,
 	//     but not for the requester the body names. For what a Broker does with
-	//     this field, see BrokerService.ExecuteTransaction and
-	//     DiscoveryRequest.requester.
+	//     this field, see BrokerService.ExecuteTransaction,
+	//     DiscoveryRequest.requester and Delegation.presentation.
 	//   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction
 	//     re-packages the purchase, so the request signature and the covered
 	//     `Signature-Agent` member are the Broker's. They say only that the call comes
@@ -8831,7 +8831,7 @@ func (x *WBAFile) GetRevocationUrl() string {
 // WBAFile.revocation_url states (no diff protocol). A revoked
 // thumbprint stays revoked permanently; once dropped from the list, consumers
 // MAY drop it from their local set but the corresponding key SHOULD NOT be
-// re-introduced into WBAFile.keys.
+// re-introduced into the keys of the directory that names the list.
 //
 // Scope: see WBAFile.revocation_url.
 type KeyRevocationList struct {

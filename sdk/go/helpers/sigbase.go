@@ -116,8 +116,8 @@ func (p sigParams) algAccepted() bool {
 // Web Bot Auth base, by name. The signature's Signature-Agent member is checked
 // on its own (signatureDirectory).
 var requiredCoveredComponents = []string{
-	"@method",        // binds the verb, so a signature cannot be replayed as another RPC
-	"@target-uri",    // binds the destination, so it cannot be replayed against another path
+	"@method",        // binds the verb
+	"@target-uri",    // binds the destination, so it cannot be replayed against another RPC or path
 	"content-digest", // binds the body
 	"authorization",  // binds the bearer, so a token cannot be swapped under a signed envelope
 }
