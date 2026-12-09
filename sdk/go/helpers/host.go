@@ -47,9 +47,11 @@ func ParseHost(s string) (Host, error) {
 // ParseHTTPSURL reads an https URL and the Host it names: "https://", a host that
 // ParseHost accepts, then any path and query. It refuses a value that does not
 // parse, another scheme, an opaque form, userinfo and a fragment (an empty one
-// included), with a refusal for invalid_host that wraps ErrInvalidHost. It is the
-// one reading of a URL's party: each caller adds its own rules on the returned URL,
-// such as no path for an origin or no port for a revocation_url.
+// included), with a refusal for invalid_host that wraps ErrInvalidHost. Every URL the
+// profile 1.1 helpers read goes through it: the content URL, an entitlement_endpoint,
+// an enroll_uri and a manage_uri, a revocation_url, and an origin (HostFromOrigin,
+// which SignerHost reads a Signature-Agent with). Each caller adds its own rules on the
+// returned URL, such as no path for an origin or no port for a revocation_url.
 func ParseHTTPSURL(raw string) (*url.URL, Host, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.User != nil || strings.Contains(raw, "#") {
