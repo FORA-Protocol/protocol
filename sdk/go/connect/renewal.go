@@ -2,9 +2,7 @@ package connect
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
-	"math/big"
 	"net/http"
 	"strconv"
 	"sync"
@@ -15,6 +13,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/jitter"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -235,22 +234,10 @@ func renewalTime(ents []*helpers.VerifiedEntitlement) time.Time {
 	var at time.Time
 	for _, e := range ents {
 		life := e.ExpiresAt.Sub(e.IssuedAt)
-		t := e.IssuedAt.Add(life/2 + jitter(life*3/10))
+		t := e.IssuedAt.Add(life/2 + jitter.Within(0, life*3/10))
 		if at.IsZero() || t.Before(at) {
 			at = t
 		}
 	}
 	return at
-}
-
-// jitter is a random duration in [0, max].
-func jitter(maxJitter time.Duration) time.Duration {
-	if maxJitter <= 0 {
-		return 0
-	}
-	n, err := rand.Int(rand.Reader, big.NewInt(int64(maxJitter)+1))
-	if err != nil {
-		return maxJitter / 2
-	}
-	return time.Duration(n.Int64())
 }

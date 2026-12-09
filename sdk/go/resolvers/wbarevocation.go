@@ -2,10 +2,8 @@ package resolvers
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 	"log/slog"
-	"math/big"
 	"net/http"
 	"net/url"
 	"strings"
@@ -14,6 +12,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/jitter"
 )
 
 // revocationBook holds the revocation snapshot of each key directory a resolver has
@@ -270,13 +269,6 @@ func (r *WBAKeyResolver) refreshAllRevocations(ctx context.Context) {
 
 // jitteredInterval returns PollInterval ±10% to avoid synchronized polling.
 func (r *WBAKeyResolver) jitteredInterval() time.Duration {
-	delta := int64(r.pollInterval) / 10
-	if delta <= 0 {
-		return r.pollInterval
-	}
-	n, err := rand.Int(rand.Reader, big.NewInt(2*delta+1))
-	if err != nil {
-		return r.pollInterval
-	}
-	return time.Duration(int64(r.pollInterval) + n.Int64() - delta)
+	delta := r.pollInterval / 10
+	return jitter.Within(r.pollInterval-delta, r.pollInterval+delta)
 }
