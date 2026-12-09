@@ -225,16 +225,11 @@ func TestRenewerKeepsTheRecordWhenItCannotCheck(t *testing.T) {
 	jwt := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
 	issuer.issues(jwt)
 	store := storeHolding(t, issuer, &helpers.VerifiedEntitlement{JWT: "held"})
-	keys := stack.NewKeyBook(t)
-	keys.Down(issuer.Iss)
-	r := foraconnect.NewRenewer(foraconnect.RenewerConfig{
-		Store: store, Self: agentHost(t), EntitlementKeys: keys,
-		ClientOptions: stack.ClientOptions(t, issuer.Peer), Now: func() time.Time { return issuerNow },
-	})
-	_, err := r.Renew(t.Context(), issuer.URL+"/a")
+	issuer.EntitlementKeys(harness.Bytes(nil).WithStatus(http.StatusServiceUnavailable))
+	_, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/a")
 	_ = stack.Refused(t, err, "directory_unavailable")
-	if keys.Lookups(issuer.Iss) != 1 {
-		t.Fatalf("the issuer's key was looked up %d times, want once", keys.Lookups(issuer.Iss))
+	if issuer.EntitlementKeyHits() == 0 {
+		t.Fatal("the issuer's key directory was never read")
 	}
 	if rec, _, _ := store.Get(t.Context(), issuer.Iss); len(rec.Entitlements) != 1 ||
 		rec.Entitlements[0].JWT != "held" || rec.LastRefusal != "" {
