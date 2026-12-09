@@ -415,9 +415,9 @@ another package makes to that global does not reach them.
 - **`connect.NewEntitlementClient`** calls an issuer's `EntitlementService`
   (`IssueEntitlements`, `GetSubscriptionStatus`) at the `helpers.EntitlementEndpoint`
   that `resolvers.DiscoverIssuer` returns, signed with the agent's key and over the leg
-  an offer-derived call takes (`WithPeerTransport` substitutes it; `WithHTTPClient` does
-  not reach it). It refuses an `enroll_uri` off the endpoint's origin and drops such a
-  `manage_uri`.
+  an offer-derived call takes (`WithPeerTransport` substitutes it, and of `WithHTTPClient`
+  only its `Timeout` reaches it, in place of `DefaultCallTimeout`). It refuses an
+  `enroll_uri` off the endpoint's origin and drops such a `manage_uri`.
 - **`connect.NewRenewer`** builds a `Renewer`, which keeps an agent's entitlements
   current in a `connect.EntitlementStore` (in memory by default,
   `connect.NewMemoryEntitlementStore`). Each renewal reads the site's `fora.json` again
