@@ -47,9 +47,9 @@ func TestVerifyPresentation_agent(t *testing.T) {
 		requester, caller string
 		want              helpers.CheckReason
 	}{
-		// The thief calls with its own Requester.domain: aud names the Exchange,
-		// but the thief, not the presentation's iss, is the caller.
-		{"another agent's call", "thief.example", "thief.example", helpers.ReasonAudienceMismatch},
+		// The thief replays the agent's presentation on its own call: aud names the
+		// Exchange, but the thief, not the presentation's iss, is the caller.
+		{"another agent's call", harness.AgentHost, "thief.example", helpers.ReasonAudienceMismatch},
 		{"iss not Requester.domain", "bot2.example", harness.AgentHost, helpers.ReasonAgentMismatch},
 		{
 			"Requester.domain in another letter case", capitalized(harness.AgentHost),

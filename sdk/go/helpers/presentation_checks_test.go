@@ -78,8 +78,8 @@ func TestCheckPresentationAtBroker_refusals(t *testing.T) {
 		{"a direct-call presentation through a Broker", func(b *helpers.BrokerCheck) {
 			b.Delegation = w.pack(vectorio.ExchangeHost, e)
 		}, helpers.ReasonAudienceMismatch},
-		{"Requester.domain other than the verified caller", func(b *helpers.BrokerCheck) {
-			b.RequesterDomain, b.Caller = stack.Host(t, "thief.example"), stack.Host(t, "thief.example")
+		{"a verified caller other than the presentation's iss", func(b *helpers.BrokerCheck) {
+			b.Caller = stack.Host(t, "thief.example")
 		}, helpers.ReasonAudienceMismatch},
 		{"iss other than Requester.domain", func(b *helpers.BrokerCheck) {
 			b.RequesterDomain = stack.Host(t, "bot2.example")
@@ -117,6 +117,8 @@ func TestCheckExecutionHolder(t *testing.T) {
 	w := newWorld(t)
 	second := harness.Key(t, "bot-second")
 	w.agentKeys.List(t, stack.Host(t, harness.AgentHost), second, w.now.Add(-year), w.now.Add(year))
+	broker := harness.Key(t, hostBroker)
+	w.agentKeys.List(t, stack.Host(t, hostBroker), broker, w.now.Add(-year), w.now.Add(year))
 	covering := w.verifyAt(w.now, w.mint(w.paywall, w.ent(hostPaywall, "news:premium"))).Covering("premium")
 	if covering == nil {
 		t.Fatal("no covering entitlement to check")
@@ -129,7 +131,7 @@ func TestCheckExecutionHolder(t *testing.T) {
 	}{
 		{"the agent's key", harness.AgentHost, w.agent, ""},
 		{"a second listed key", harness.AgentHost, second, ""},
-		{"a Broker buying for the agent", hostBroker, w.agent, helpers.ReasonHolderMismatch},
+		{"a Broker buying for the agent with its own listed key", hostBroker, broker, helpers.ReasonHolderMismatch},
 		{"a key the directory does not list", harness.AgentHost, harness.Key(t, "bot-unlisted"), helpers.ReasonUnknownKey},
 	} {
 		err := helpers.CheckExecutionHolder(t.Context(), helpers.ExecutionCheck{
