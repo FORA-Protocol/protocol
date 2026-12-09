@@ -17,6 +17,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
@@ -153,8 +154,8 @@ func TestCheckHTTPSOrigin(t *testing.T) {
 		"https://bücher.example", "https://", "https://a..example", "https://agent.example%2F",
 		`https://agent.example"`, "https://[::1", "https://agent.example:08443",
 	} {
-		if err := helpers.CheckHTTPSOrigin(bad); !errors.Is(err, helpers.ErrSignatureAgentNotOrigin) {
-			t.Errorf("CheckHTTPSOrigin(%q) = %v, want ErrSignatureAgentNotOrigin", bad, err)
+		if err := helpers.CheckHTTPSOrigin(bad); helpers.RefusalReason(err) != "signature_agent_not_origin" {
+			t.Errorf("CheckHTTPSOrigin(%q) = %v, want refused:signature_agent_not_origin", bad, err)
 		}
 	}
 }
@@ -207,44 +208,50 @@ func TestVerifyRequest_refusesWhatTheProfileDoesNot(t *testing.T) {
 	body := []byte("x")
 	member := `sig1="` + tWellKnown + `"`
 	plainAgent := func(r *helpers.RawSignature) { r.Covered = plainCovered(append(foraRPC, "signature-agent")...) }
+	const form = "signature_agent_form"
 	for _, tc := range []struct {
-		name       string
-		header     string
-		edit       func(*helpers.RawSignature)
+		name   string
+		header string
+		edit   func(*helpers.RawSignature)
+		// want is the error a refusal that carries no reason token wraps; token is the
+		// reason token of one that carries it, a Signature-Agent refusal.
 		want       error
+		token      string
 		wantAccept bool
 	}{
 		{
 			"an alg other than ed25519", member, func(r *helpers.RawSignature) { r.Alg = "rsa-pss-sha512" },
-			helpers.ErrUnsupportedAlgorithm, false,
+			helpers.ErrUnsupportedAlgorithm, "", false,
 		},
-		{"no tag", member, func(r *helpers.RawSignature) { r.Tag = "" }, helpers.ErrSignatureTag, true},
-		{"another tag", member, func(r *helpers.RawSignature) { r.Tag = "fora" }, helpers.ErrSignatureTag, true},
-		{"the bare unquoted value v1.0.8 sent", "https://agent.example", plainAgent, helpers.ErrSignatureAgentForm, true},
-		{"the dictionary covered as plain signature-agent", member, plainAgent, helpers.ErrSignatureAgentForm, true},
+		{"no tag", member, func(r *helpers.RawSignature) { r.Tag = "" }, helpers.ErrSignatureTag, "", true},
+		{"another tag", member, func(r *helpers.RawSignature) { r.Tag = "fora" }, helpers.ErrSignatureTag, "", true},
+		{"the bare unquoted value v1.0.8 sent", "https://agent.example", plainAgent, nil, form, true},
+		{"the dictionary covered as plain signature-agent", member, plainAgent, nil, form, true},
 		{"the named member is absent", member, func(r *helpers.RawSignature) {
 			r.Label = "swap" // signed over sig1's member, then the header loses it
-		}, helpers.ErrSignatureAgentForm, true},
+		}, nil, form, true},
 		{
 			"two members covered, neither keyed to the label", `a="https://agent.example", b="https://agent.example"`,
 			func(r *helpers.RawSignature) {
 				r.Covered = append(plainCovered(foraRPC...), memberCovered("a"), memberCovered("b"))
-			}, helpers.ErrSignatureAgentForm, true,
+			}, nil, form, true,
 		},
 		{
 			"no Signature-Agent covered", member, func(r *helpers.RawSignature) { r.Covered = plainCovered(foraRPC...) },
-			helpers.ErrMissingRequiredComponent, true,
+			helpers.ErrMissingRequiredComponent, "", true,
 		},
 		{"authorization not covered", member, func(r *helpers.RawSignature) {
 			r.Covered = append(plainCovered("@method", "@target-uri", "content-digest"), memberCovered("sig1"))
-		}, helpers.ErrMissingRequiredComponent, true},
+		}, helpers.ErrMissingRequiredComponent, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := profileRequest(t, body, tc.header)
 			signWithEdit(t, req, signer, tc.edit)
 			_, err := helpers.VerifyRequest(req, body, pub, helpers.VerifyOptions{Now: tNow})
-			if !errors.Is(err, tc.want) {
-				t.Fatalf("VerifyRequest error = %v, want %v", err, tc.want)
+			if tc.token != "" {
+				_ = stack.Refused(t, err, tc.token)
+			} else if !errors.Is(err, tc.want) || helpers.RefusalReason(err) != "" {
+				t.Fatalf("VerifyRequest error = %v, want %v with no reason token", err, tc.want)
 			}
 			requireAcceptAnswer(t, err, tc.wantAccept)
 		})

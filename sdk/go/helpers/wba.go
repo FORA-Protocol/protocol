@@ -56,6 +56,10 @@ const MaxSignatureLifetime = 5 * time.Minute
 
 // Profile errors. Each is a refusal of the signature's form; see
 // AcceptSignatureFor for which of them a verifier answers with Accept-Signature.
+// The five Signature-Agent errors are each a *RefusalError carrying the reason
+// token of its rule, so a refusal that wraps one reports that token through
+// RefusalReason: the signers', the request verifiers' and the Broker purchase
+// check's.
 var (
 	// ErrSignatureTag signals a signature with no tag, or a tag other than
 	// "web-bot-auth".
@@ -65,30 +69,45 @@ var (
 	// not carry, a member that is not a String, a member that carries parameters
 	// (ErrSignatureAgentIgnored), the legacy String form on a request carrying more
 	// than one signature, or a signature covering several members none of which is
-	// keyed to its label.
-	ErrSignatureAgentForm = errors.New("helpers: Signature-Agent is not in a form the Web Bot Auth profile accepts")
+	// keyed to its label. Its reason token is signature_agent_form.
+	ErrSignatureAgentForm error = &RefusalError{
+		Reason: wbadir.ReasonForm,
+		Err:    errors.New("helpers: Signature-Agent is not in a form the Web Bot Auth profile accepts"),
+	}
 	// ErrSignatureAgentIgnored signals that the Signature-Agent member a signature
 	// covers carries parameters. WG-01 §5.2.1 has a verifier ignore such
 	// a member, so the signature names no key directory. It wraps
-	// ErrSignatureAgentForm.
-	ErrSignatureAgentIgnored = fmt.Errorf("%w: the covered member carries parameters, so it is ignored",
-		ErrSignatureAgentForm)
+	// ErrSignatureAgentForm, and its own reason token is signature_agent_ignored.
+	ErrSignatureAgentIgnored error = &RefusalError{
+		Reason: wbadir.ReasonIgnored,
+		Err:    fmt.Errorf("%w: the covered member carries parameters, so it is ignored", ErrSignatureAgentForm),
+	}
 	// ErrSignatureAgentNotOrigin signals a Signature-Agent value whose scheme and
 	// authority are not the ASCII serialization of an https origin:
 	// https://host[:port], lowercase, with no credentials and no default port.
 	// CheckHTTPSOrigin also returns it for a value that carries anything after the
-	// origin.
-	ErrSignatureAgentNotOrigin = wbadir.ErrNotOrigin
+	// origin. Its reason token is signature_agent_not_origin.
+	ErrSignatureAgentNotOrigin error = &RefusalError{
+		Reason: wbadir.ReasonNotOrigin,
+		Err:    errors.New("helpers: Signature-Agent is not an https origin"),
+	}
 	// ErrSignatureAgentNotKeyDirectory signals a Signature-Agent value that is an
 	// https origin followed by something other than the well-known key directory
 	// path: another path (even "/"), a query or a fragment. WG-01 lets
 	// a key set live at any URL, but an arbitrary path does not name the host's
 	// operator, and FORA identity is the host, so FORA accepts only the well-known
-	// URL and the bare origin.
-	ErrSignatureAgentNotKeyDirectory = wbadir.ErrNotKeyDirectory
+	// URL and the bare origin. Its reason token is signature_agent_not_key_directory.
+	ErrSignatureAgentNotKeyDirectory error = &RefusalError{
+		Reason: wbadir.ReasonNotKeyDirectory,
+		Err:    errors.New("helpers: Signature-Agent is not the well-known key directory URL of an https origin"),
+	}
 	// ErrSignatureAgentRequired signals a signing call given no Signature-Agent
-	// value. Every Web Bot Auth signature names its signer's key directory.
-	ErrSignatureAgentRequired = errors.New("helpers: a signature needs the signer's Signature-Agent key directory")
+	// value. Every Web Bot Auth signature names its signer's key directory. Its
+	// reason token is signature_agent_required.
+	ErrSignatureAgentRequired error = &RefusalError{
+		Reason: wbadir.ReasonRequired,
+		Err:    errors.New("helpers: a signature needs the signer's Signature-Agent key directory"),
+	}
 	// ErrSignatureLabel signals a signature label that is not a structured-field
 	// key, or one already used by a signature or a Signature-Agent member on the
 	// request.
@@ -123,7 +142,12 @@ func (e *MissingComponentError) Is(target error) bool { return target == ErrMiss
 // ErrSignatureAgentNotOrigin: another scheme, uppercase, a path (even "/"), a
 // query, a fragment, credentials, or a non-ASCII host, which an origin carries
 // punycoded.
-func CheckHTTPSOrigin(s string) error { return wbadir.CheckHTTPSOrigin(s) }
+func CheckHTTPSOrigin(s string) error { return signatureAgentValues.CheckHTTPSOrigin(s) }
+
+// signatureAgentValues is the package's reader of a Signature-Agent value. Its
+// refusals wrap ErrSignatureAgentNotOrigin and ErrSignatureAgentNotKeyDirectory, so
+// they carry those errors' reason tokens.
+var signatureAgentValues = wbadir.NewReader(ErrSignatureAgentNotOrigin, ErrSignatureAgentNotKeyDirectory)
 
 // validLabel reports whether label is a structured-field key (RFC 8941 §3.1.2):
 // lowercase letter or '*' first, then lowercase letters, digits, '_', '-', '.' or
@@ -154,8 +178,8 @@ func labelByteOK(c byte, notFirst bool) bool {
 func keyDirectoryURL(origin string) string { return wbadir.URL(origin) }
 
 // signatureAgentMember renders one Signature-Agent dictionary member for label.
-// The signers pass a value that has passed wbadir.ReadKeyDirectory, so it carries no
-// character a String would have to escape.
+// The signers pass a value that has passed the Signature-Agent reader, so it
+// carries no character a String would have to escape.
 func signatureAgentMember(label, value string) string {
 	return label + `="` + value + `"`
 }
@@ -230,7 +254,8 @@ func directoryFromMember(m httpsfv.Member, key string) (string, error) {
 // that carries parameters is ignored (WG-01 §5.2.1), which leaves the signature
 // covering it with no directory (ErrSignatureAgentIgnored); an item that is not a
 // String is refused (ErrSignatureAgentForm); and a String must be a value
-// wbadir.ReadKeyDirectory accepts. what names the item in the error.
+// the Signature-Agent reader accepts (signatureAgentValues). what names the item in
+// the error.
 func itemDirectory(item httpsfv.Item, what string) (string, error) {
 	if p := item.Params; p != nil && len(p.Names()) > 0 {
 		return "", fmt.Errorf("%w: %s", ErrSignatureAgentIgnored, what)
@@ -239,7 +264,7 @@ func itemDirectory(item httpsfv.Item, what string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("%w: %s is not a String", ErrSignatureAgentForm, what)
 	}
-	return wbadir.ReadKeyDirectory(value)
+	return signatureAgentValues.ReadKeyDirectory(value)
 }
 
 // legacyDirectory reads a Signature-Agent carried in the legacy form, a single
@@ -366,18 +391,16 @@ func AcceptSignature(entitlement bool) string {
 // among them), and a Signature-Agent value that is neither the well-known key
 // directory URL nor the bare origin of an https host. All of them get the same
 // value: Accept-Signature cannot say which URL FORA accepts or which rule refused
-// the member, so the error carries that (ErrSignatureAgentIgnored,
-// ErrSignatureAgentNotKeyDirectory, ErrSignatureAgentNotOrigin). It does not for a
-// signature that is well formed and fails for any other reason: a bad signature,
-// an unknown key, a stale window or a replay.
+// the member, so the error's reason token says that (RefusalReason). It does not
+// for a signature that is well formed and fails for any other reason: a bad
+// signature, an unknown key, a stale window or a replay.
 func AcceptSignatureFor(err error) (string, bool) {
 	var missing *MissingComponentError
 	switch {
 	case errors.As(err, &missing):
 		return AcceptSignature(missing.Component == entitlementHeaderLower), true
 	case errors.Is(err, ErrMissingSignatureInput), errors.Is(err, ErrMissingSignature),
-		errors.Is(err, ErrSignatureTag), errors.Is(err, ErrSignatureAgentForm),
-		errors.Is(err, ErrSignatureAgentNotOrigin), errors.Is(err, ErrSignatureAgentNotKeyDirectory):
+		errors.Is(err, ErrSignatureTag), wbadir.MemberRule(RefusalReason(err)):
 		return AcceptSignature(false), true
 	default:
 		return "", false

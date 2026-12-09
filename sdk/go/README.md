@@ -67,6 +67,12 @@ may do. `helpers.VerifyMultisigRequestResolved` verifies every signature on its 
 counts them against `VerifyOptions.MaxSignatures`, and refuses a partial coverage. A
 refusal for a missing component or a refused form is answered with
 `helpers.AcceptSignatureFor(err)`, which `connectserver` writes as `Accept-Signature`.
+Every Signature-Agent refusal of a signer or of a request verifier is a
+`helpers.RefusalError` whose token names the rule that refused the value
+(`signature_agent_form`, `signature_agent_ignored`, `signature_agent_not_origin`,
+`signature_agent_not_key_directory`, `signature_agent_required`):
+`helpers.RefusalReason(err)` reads it, and `errors.Is` still matches the `helpers`
+error of the same rule.
 
 **License-term pre-check** — the two tiers an Exchange applies to a pushed entry,
 runnable by a publisher before signing: the wire rules over the entry as given, then

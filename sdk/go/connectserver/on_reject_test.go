@@ -9,8 +9,6 @@ package connectserver_test
 import (
 	"context"
 	"errors"
-	"net/http"
-	"sync"
 	"testing"
 
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
@@ -18,27 +16,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
-
-// capturedReject records the last (request, error) the gate observer received.
-type capturedReject struct {
-	mu   sync.Mutex
-	errs []error
-}
-
-func (c *capturedReject) observe(_ *http.Request, err error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.errs = append(c.errs, err)
-}
-
-func (c *capturedReject) last() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if len(c.errs) == 0 {
-		return nil
-	}
-	return c.errs[len(c.errs)-1]
-}
 
 func serveWithOnReject(
 	t *testing.T, f serverFixture, replay core.ReplayStore, obs *capturedReject,

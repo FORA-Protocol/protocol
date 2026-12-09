@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+**Signature-Agent refusals carry their reason token in the Go SDK (Go SDK behavior; no wire
+change).** `helpers.ErrSignatureAgentForm`, `ErrSignatureAgentIgnored`,
+`ErrSignatureAgentNotOrigin`, `ErrSignatureAgentNotKeyDirectory` and `ErrSignatureAgentRequired`
+are each a `helpers.RefusalError` now, carrying the token of its rule: `signature_agent_form`,
+`signature_agent_ignored`, `signature_agent_not_origin`, `signature_agent_not_key_directory` and
+`signature_agent_required`, the tokens `wba-signature-agent-vectors.json` records. So
+`helpers.RefusalReason` reads the rule of every Signature-Agent refusal that the signers make
+(`SignRequest`, `AppendSignature`, `SignAgentBinding`, the `core` signing transport and the
+`connect` clients), that the request verifiers make (`VerifyRequest`, `VerifyRequestResolved`,
+`VerifyMultisigRequestResolved`, and the `connectserver` verify face, which hands the error to a
+`WithOnReject` observer), and that the Broker purchase check makes. `errors.Is` still matches each
+error, and no message changes. The Python and TypeScript SDKs are unchanged.
+
 **Checks have no pinned order (comments, corpora and tests, and an internal Go SDK refactor; no wire
 change).** The
 protocol states what is checked, not in what order. When a request or a document breaks more than
@@ -165,8 +178,9 @@ before sending as `signature_agent_not_origin` (in Go, an https origin followed 
 `signature_agent_not_key_directory`); before, it passed the check and the signer refused it with no
 token. A value whose host is not a bare domain, which no `requester.domain` can name, gets
 `signature_agent_not_origin` too. A direct purchase has no such check: the signer refuses an unusable Signature-Agent when the
-request is signed, as for every signed call, without a `RefusalError` (in TypeScript the cause is the
-signer's `WebBotAuthError`, whose `reason` names the token). Schema validation of the built request, which every client
+request is signed, as for every signed call. In Go that refusal is the signer's `RefusalError`, which carries the token;
+in Python it carries no `RefusalError`, and in TypeScript the cause is the signer's `WebBotAuthError`, whose `reason`
+names the token. Schema validation of the built request, which every client
 of the three SDKs runs, refuses with no
 token either. An item that carries
 no offer, such as Go's zero `core.VerifiedOffer{}`, is refused as malformed with "item N carries no offer". The verbs gave

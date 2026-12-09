@@ -36,20 +36,25 @@ type purchase struct {
 // The reason tokens of a purchase's local refusals, from the conformance
 // vocabulary (sdk/parity/reasons.json). Each refusal is a CallError whose cause
 // is a helpers.RefusalError carrying one of them; the purchase-refusal corpus
-// records them, and the Python and TypeScript clients report the same tokens.
+// records them, and the Python and TypeScript clients report the same tokens. A
+// Signature-Agent refusal carries the token of the helpers sentinel it wraps
+// (requireRequesterIsSigner), so it has no constant here.
 const (
-	reasonNoRequester                   = "no_requester"
-	reasonUnnamedRequester              = "unnamed_requester"
-	reasonNoSigner                      = "no_signer"
-	reasonNoOffers                      = "no_offers"
-	reasonNoOffer                       = "no_offer"
-	reasonMixedExchanges                = "mixed_exchanges"
-	reasonUnaddressedOffer              = "unaddressed_offer"
-	reasonSignatureAgentRequired        = "signature_agent_required"
-	reasonSignatureAgentNotOrigin       = "signature_agent_not_origin"
-	reasonSignatureAgentNotKeyDirectory = "signature_agent_not_key_directory"
-	reasonRequesterNotSigner            = "requester_not_signer"
+	reasonNoRequester        = "no_requester"
+	reasonUnnamedRequester   = "unnamed_requester"
+	reasonNoSigner           = "no_signer"
+	reasonNoOffers           = "no_offers"
+	reasonNoOffer            = "no_offer"
+	reasonMixedExchanges     = "mixed_exchanges"
+	reasonUnaddressedOffer   = "unaddressed_offer"
+	reasonRequesterNotSigner = "requester_not_signer"
 )
+
+// signatureAgentValues reads a Signature-Agent value with the reader the helpers
+// signers use, built from the same two helpers errors, so a value the signer would
+// refuse is refused here with the same token.
+var signatureAgentValues = wbadir.NewReader(
+	helpers.ErrSignatureAgentNotOrigin, helpers.ErrSignatureAgentNotKeyDirectory)
 
 // refused is a purchase's local refusal of kind CallMalformed: nothing sent, the
 // reason named by its token. The one refusal of another kind, no signer, builds its
@@ -74,12 +79,12 @@ func refused(op, reason string, err error) *CallError {
 //
 // The purchase verbs make all their own checks here, for every verb, so each check has
 // one implementation: on the configuration they read (admitConfiguration), then on the
-// offers (admitOffers). The transport can still refuse the call locally afterwards,
-// without a helpers.RefusalError: on a direct purchase, for example, the signer refuses
-// a Signature-Agent it cannot use when it signs the request, as for every signed call,
-// with CallMalformed wrapping its helpers.ErrSignatureAgent* sentinel. A Broker
-// purchase reads that value here first (requireRequesterIsSigner), so there it is
-// refused with its token.
+// offers (admitOffers). The transport can still refuse the call locally afterwards: on
+// a direct purchase, for example, the signer refuses a Signature-Agent it cannot use
+// when it signs the request, as for every signed call, with CallMalformed wrapping its
+// helpers.ErrSignatureAgent* sentinel, which carries the rule's token. A Broker
+// purchase reads that value here first (requireRequesterIsSigner), with the same
+// reader and the same tokens.
 //
 // Which check runs first is not part of the contract: an input with several faults
 // may be refused for any of them, unless one check needs another's result. The order
@@ -258,28 +263,25 @@ func requireRoutable(op string, offers []*forav1.Offer) error {
 //
 // The comparison is the recipient-identity rule: exact, case-folded, with an
 // explicit :443 the same as no port. An unset Signature-Agent names no directory
-// at all (signature_agent_required). The value is read by wbadir.ReadKeyDirectory,
-// the reader the signer uses, so a value the signer would refuse is refused here
-// with its token (signature_agent_not_origin or signature_agent_not_key_directory),
-// as is one whose host is not a bare domain (signature_agent_not_origin).
+// at all (helpers.ErrSignatureAgentRequired). The value is read by the reader the
+// signer uses (signatureAgentValues), so a value the signer would refuse is refused
+// here with the error and token the signer gives it, as is one whose host is not a
+// bare domain (helpers.ErrSignatureAgentNotOrigin). Each of these refusals carries
+// the token of the helpers error it wraps.
 func requireRequesterIsSigner(op string, requester *forav1.Requester, signatureAgent string) error {
 	if signatureAgent == "" {
-		return refused(op, reasonSignatureAgentRequired, fmt.Errorf(
+		return malformed(op, fmt.Errorf(
 			"%w: a Broker checks that requester.domain names the directory the request is signed from "+
 				"(see WithSignatureAgent)", helpers.ErrSignatureAgentRequired))
 	}
-	origin, err := wbadir.ReadKeyDirectory(signatureAgent)
+	origin, err := signatureAgentValues.ReadKeyDirectory(signatureAgent)
 	if err != nil {
-		reason := reasonSignatureAgentNotOrigin
-		if errors.Is(err, helpers.ErrSignatureAgentNotKeyDirectory) {
-			reason = reasonSignatureAgentNotKeyDirectory
-		}
-		return refused(op, reason, err)
+		return malformed(op, err)
 	}
 	host := strings.TrimPrefix(origin, "https://")
 	verdict, err := helpers.CheckAudience(host, requester.GetDomain())
 	if err != nil {
-		return refused(op, reasonSignatureAgentNotOrigin, fmt.Errorf(
+		return malformed(op, fmt.Errorf(
 			"%w: signature agent host %q is not a bare domain: %w", helpers.ErrSignatureAgentNotOrigin, host, err))
 	}
 	if verdict != helpers.AudienceAccepted {

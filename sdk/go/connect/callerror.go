@@ -10,6 +10,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/failure"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // A refusal and a failure are different things, and a caller handles four
@@ -296,13 +297,14 @@ func localRefusal(op string, err error) *CallError {
 }
 
 // signingRefused reports whether err is the signer refusing the request before
-// anything was sent: no Signature-Agent configured (WithSignatureAgent), a
-// value that names no key directory, a window longer than the profile allows, an
-// unusable label or nonce, or a request whose Signature-Agent cannot take another
-// member. Each is a malformed call, never a peer that did not answer.
+// anything was sent: no Signature-Agent configured (WithSignatureAgent), a value
+// that names no key directory or a request whose Signature-Agent cannot take
+// another member (each read from its reason token), a window longer than the
+// profile allows, or an unusable label or nonce. Each is a malformed call, never a
+// peer that did not answer. Only those tokens count: another refusal the call ends
+// in, such as the SSRF guard's, keeps its own class.
 func signingRefused(err error) bool {
-	return isAny(err,
-		helpers.ErrSignatureAgentRequired, helpers.ErrSignatureAgentNotOrigin,
-		helpers.ErrSignatureAgentNotKeyDirectory, helpers.ErrSignatureLifetime,
-		helpers.ErrSignatureLabel, helpers.ErrSignatureAgentForm, helpers.ErrInvalidNonce)
+	reason := helpers.RefusalReason(err)
+	return wbadir.MemberRule(reason) || reason == wbadir.ReasonRequired ||
+		isAny(err, helpers.ErrSignatureLifetime, helpers.ErrSignatureLabel, helpers.ErrInvalidNonce)
 }
