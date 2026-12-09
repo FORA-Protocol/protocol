@@ -22,10 +22,20 @@ import (
 // IssuerRecord is what an agent holds from one issuer, the host of the
 // entitlement_endpoint it renews at: the entitlements that passed its checks, each with
 // its expiry (VerifiedEntitlement.ExpiresAt), the status of the last renewal, when to
-// renew next, and the enrollment the issuer asked for. LastRefusal is the reason the
-// agent's checks last refused an entitlement this issuer issued, or the code of the
-// last renewal the issuer refused as unavailable or resource_exhausted; a renewal
-// refused otherwise leaves it as it was, and permission_denied deletes the record.
+// renew next, and the enrollment the issuer asked for.
+//
+// RenewAt is the issuer's renew_after when it named one. Without one, an ISSUED answer
+// times it from the entitlements kept (Renewer.Renew), and leaves it the zero time
+// when it kept none; a PENDING or ENROLLMENT_REQUIRED answer leaves it the zero time.
+// A zero RenewAt is no time at all: when to ask again is the caller's choice.
+//
+// LastRefusal holds one of two kinds of value. After an ISSUED renewal it is the
+// helpers.CheckReason token the agent's checks refused the last refused entitlement
+// with, or empty when they kept every one. After a renewal the issuer refused as
+// unavailable or resource_exhausted it is that Connect code's name, as
+// connect.Code.String renders it. A PENDING or ENROLLMENT_REQUIRED answer and a
+// renewal refused otherwise leave it as it was, and permission_denied deletes the
+// record.
 type IssuerRecord struct {
 	Issuer       helpers.Host
 	Entitlements []*helpers.VerifiedEntitlement
