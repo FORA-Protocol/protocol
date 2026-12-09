@@ -190,9 +190,7 @@ func refusesRedirectedDirectory(t *testing.T, status int, location string) {
 		answer = answer.WithHeader("Location", location)
 	}
 	srv.Route(resolvers.WBADirectoryPath, answer)
-	srv.Handle("/elsewhere", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeSignedDirectory(w, r, []byte(`{"keys":[`+readerJWK+`]}`))
-	}))
+	srv.Route("/elsewhere", directoryAnswer(t, srv.Host, []byte(`{"keys":[`+readerJWK+`]}`), directorySigned))
 	plain := reading(srv)
 	if _, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/elsewhere", plain); err != nil {
 		t.Fatalf("the document the redirect names, fetched directly: %v", err)
@@ -231,26 +229,21 @@ func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
 }
 
 // TestReadWBADirectoryReadsAnyResponseSignature: the reader does not check a
-// directory's response signature. A response with none, one whose window ended long
-// before the wall clock, and one whose Content-Digest does not match its body are each
-// read, with the key they list. The positive control is the signed response.
+// directory's response signature. A response with none, one whose window ended before
+// the reader's clock, one signed for another authority, and one whose Content-Digest
+// does not match its body are each read, with the key they list. The positive control
+// is the signed response.
 func TestReadWBADirectoryReadsAnyResponseSignature(t *testing.T) {
 	body := []byte(`{"keys":[` + readerJWK + `]}`)
 	srv := harness.NewPeer(t)
-	for path, serve := range map[string]func(http.ResponseWriter, *http.Request){
-		"/signed": func(w http.ResponseWriter, r *http.Request) { writeSignedDirectory(w, r, body) },
-		"/unsigned": func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", resolvers.WBADirectoryMediaType)
-			_, _ = w.Write(body)
-		},
-		"/stale": func(w http.ResponseWriter, r *http.Request) {
-			writeSignedDirectoryWindow(w, r, body, 1_000_000_000, 1_000_000_060)
-		},
-		"/wrong-digest": func(w http.ResponseWriter, r *http.Request) { writeDirectoryWithWrongDigest(w, r, body) },
-	} {
-		srv.Handle(path, http.HandlerFunc(serve))
+	paths := map[string]directoryFault{
+		"/signed": directorySigned, "/unsigned": directoryUnsigned, "/stale": directoryStale,
+		"/other-authority": directoryOtherAuthority, "/wrong-digest": directoryWrongDigest,
 	}
-	for _, path := range []string{"/signed", "/unsigned", "/stale", "/wrong-digest"} {
+	for path, fault := range paths {
+		srv.Route(path, directoryAnswer(t, srv.Host, body, fault))
+	}
+	for path := range paths {
 		doc, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+path, reading(srv))
 		if err != nil || len(doc.Message.GetKeys()) != 1 {
 			t.Fatalf("%s: doc %v, err %v; want the one key it lists", path, doc, err)

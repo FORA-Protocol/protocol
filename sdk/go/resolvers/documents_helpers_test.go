@@ -1,7 +1,6 @@
 package resolvers_test
 
 import (
-	"net/http"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
@@ -16,7 +15,7 @@ type served struct {
 	contentType string // "" sends no Content-Type
 	status      int
 	// signed answers as a key directory: signed by every listed key a test
-	// registered, under the profile's media type (writeSignedDirectory).
+	// registered, under the profile's media type (directorySigned).
 	signed bool
 }
 
@@ -27,9 +26,7 @@ func documentOrigin(t *testing.T, docs map[string]served) *harness.Peer {
 	peer := harness.NewPeer(t)
 	for path, doc := range docs {
 		if doc.signed {
-			peer.Handle(path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				writeSignedDirectory(w, r, []byte(doc.body))
-			}))
+			peer.Route(path, directoryAnswer(t, peer.Host, []byte(doc.body), directorySigned))
 			continue
 		}
 		answer := harness.Bytes([]byte(doc.body))

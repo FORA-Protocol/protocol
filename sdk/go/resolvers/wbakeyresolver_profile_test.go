@@ -13,7 +13,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -35,8 +34,7 @@ func TestWBAKeyResolver_handsOutEveryListedKey(t *testing.T) {
 	unsignedJWK.X = jwkX(unsignedPub)
 
 	origin := stack.NewOrigin(t)
-	origin.Directory(signedDirectory(t, origin.Host, marshalWBA(signedJWK, unsignedJWK),
-		directoryResponseCreated, directoryResponseExpires))
+	origin.Directory(directoryAnswer(t, origin.Host, marshalWBA(signedJWK, unsignedJWK), directorySigned))
 	r := wbaResolver(origin.Trust)
 	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 
@@ -58,24 +56,20 @@ func TestWBAKeyResolver_refusesTheWrongMediaTypeAndRedirects(t *testing.T) {
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
 	body := marshalWBA(jwk)
 	for name, tc := range map[string]struct {
-		handler http.HandlerFunc
-		also    error
+		serve func(t *testing.T, srv *harness.Peer)
+		also  error
 	}{
-		"the JWK Set media type": {
-			func(w http.ResponseWriter, r *http.Request) { writeDirectoryAsJWKSet(w, r, body) },
-			resolvers.ErrMediaTypeRefused,
-		},
-		"a redirect": {func(w http.ResponseWriter, r *http.Request) {
-			if strings.HasSuffix(r.URL.Path, "/moved") {
-				writeSignedDirectory(w, r, body)
-				return
-			}
-			http.Redirect(w, r, "/moved", http.StatusFound)
+		"the JWK Set media type": {func(t *testing.T, srv *harness.Peer) {
+			srv.Route(resolvers.WBADirectoryPath, directoryAnswer(t, srv.Host, body, directoryJWKSetMediaType))
+		}, resolvers.ErrMediaTypeRefused},
+		"a redirect": {func(t *testing.T, srv *harness.Peer) {
+			srv.Route(resolvers.WBADirectoryPath, harness.Redirect("/moved"))
+			srv.Route("/moved", directoryAnswer(t, srv.Host, body, directorySigned))
 		}, resolvers.ErrRedirectRefused},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := harness.NewPeer(t)
-			srv.Serve(tc.handler)
+			tc.serve(t, srv)
 			ctx := helpers.WithSignatureAgent(context.Background(), srv.URL)
 			_, err := wbaResolver(srv.Trust).Resolve(ctx, tp)
 			if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || !errors.Is(err, tc.also) {
