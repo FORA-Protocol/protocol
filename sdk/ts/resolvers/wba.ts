@@ -143,11 +143,14 @@ class WBAResolverImpl implements WBAKeyResolver {
 		if (!key) {
 			// The self-heal force-refresh below bypasses the TTL cache — the lever an
 			// unauthenticated caller pulls once per unknown thumbprint. Gate it to one
-			// fetch per debounce window per host: outside the window the thumbprint is
-			// reported unknown WITHOUT a fetch (removal-vs-rotation self-heal still
+			// fetch per debounce window per host: inside the window a lookup starts no
+			// fetch. It waits for a read of the host's directory that is running, and is
+			// judged by what that read returns, never by the copy it holds; with no read
+			// running, the thumbprint is unknown (removal-vs-rotation self-heal still
 			// works — the first unknown lookup in each window refetches).
-			if (!this.beginSync(host)) return undefined;
-			file = await this.syncRefresh(base, host);
+			const refetch = this.beginSync(host) ? this.syncRefresh(base, host) : this.inflight.join(host);
+			if (!refetch) return undefined;
+			file = await refetch;
 			key = await keyByThumbprint(file, keyID);
 			if (!key) return undefined; // removal is fall-through, never revocation
 		}

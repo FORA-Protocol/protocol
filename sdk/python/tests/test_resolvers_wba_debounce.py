@@ -19,7 +19,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
-from harness.bursts import Burst
+from harness.bursts import Burst, call_twice
 from harness.clocks import ANCHOR, HOUR
 from harness.origin import long_jwk, wba_directory, wba_resolver
 
@@ -90,3 +90,23 @@ def test_concurrent_refresh_singleflight(
         assert origin.hits(WBA_DIRECTORY_PATH) == 1
     finally:
         gate.opened.set()
+
+
+def test_lookups_during_a_rotation_both_get_the_new_key(
+    origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
+) -> None:
+    """The directory rotates to a key the cached copy does not list. The first lookup for
+    it refetches the directory. A second lookup for it, inside the debounce window while
+    that refetch is held, starts no fetch of its own: it waits for the refetch and gets the
+    new key, where answering from the old copy would raise ``UnknownKeyError``."""
+    old, new = keys("rotation-old"), keys("rotation-new")
+    origin.directory(wba_directory([long_jwk(old.x)]))
+    r = wba_resolver(own_client(origin), clock, ttl=HOUR)
+    assert r.resolve(old.thumbprint, origin.url) == old.public
+    origin.directory(wba_directory([long_jwk(new.x)]))
+    gate = origin.hold(WBA_DIRECTORY_PATH)
+
+    got = call_twice(gate, lambda: r.resolve(new.thumbprint, origin.url))
+
+    assert got == [new.public, new.public]
+    assert origin.hits(WBA_DIRECTORY_PATH) == 2

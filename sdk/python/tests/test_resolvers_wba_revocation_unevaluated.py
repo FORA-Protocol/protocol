@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from harness.answers import Answer
-from harness.bursts import JOIN_WINDOW, Burst
+from harness.bursts import call_twice
 from harness.clocks import ANCHOR, HOUR
 from harness.origin import REVOCATION_PATH, revocations, wba_directory, wba_jwk, wba_resolver
 
@@ -93,23 +93,12 @@ def test_a_lookup_during_the_first_list_read_waits_for_it(
     )
     origin.revocations(revocations(ANCHOR, []))
     gate = origin.hold(REVOCATION_PATH)
-    try:
-        resolver = wba_resolver(own_client(origin), clock)
-        first = Burst(1, lambda: resolver.resolve(key.thumbprint, origin.url))
-        first.start()
-        gate.arrived.get(timeout=5)
-        second = Burst(1, lambda: resolver.resolve(key.thumbprint, origin.url))
-        second.start()
-        assert second.waiting(JOIN_WINDOW), f"the second lookup answered: {second.errors}"
-        gate.opened.set()
-        first.join()
-        second.join()
+    resolver = wba_resolver(own_client(origin), clock)
 
-        assert (first.errors, second.errors) == ([None], [None])
-        assert first.results == second.results == [key.public]
-        assert (origin.hits(WBA_DIRECTORY_PATH), origin.hits(REVOCATION_PATH)) == (1, 1)
-    finally:
-        gate.opened.set()
+    got = call_twice(gate, lambda: resolver.resolve(key.thumbprint, origin.url))
+
+    assert got == [key.public, key.public]
+    assert (origin.hits(WBA_DIRECTORY_PATH), origin.hits(REVOCATION_PATH)) == (1, 1)
 
 
 def test_a_list_on_another_host_names_no_channel(

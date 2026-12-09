@@ -265,6 +265,11 @@ list is read now waits for that read, where before it was refused as `revocation
 directory whose first list read fails is a discovery failure that the resolver keeps nothing of,
 so the next request reads the directory and its list again; before, the resolver kept the
 directory for its cache lifetime and refused each of its keys until the next poll.
+Inside the window in which those resolvers start no second read of a directory for an unknown
+key (five seconds by default), a lookup for a key the held copy does not list now waits for a read of that
+directory that is running and is judged by what it returns; before, it was refused as an unknown
+key from the held copy, so a lookup for an issuer's new key during a rotation could fail while
+the read that lists it was running. With no read running, the key is still unknown.
 The Python and TypeScript SDKs follow with their entitlement helpers; until then, their expected
 failures record the `document-fetch` and `revocation-evaluation` rows they do not meet.
 

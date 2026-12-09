@@ -331,15 +331,17 @@ func (r *WBAKeyResolver) keyByThumbprint(
 	}
 	// The force-refresh below bypasses the TTL cache, so it is the lever an
 	// unauthenticated caller could pull once per unknown thumbprint. Gate it
-	// to one fetch per SyncDebounce window per host: outside the window the
-	// thumbprint is reported unknown WITHOUT a fetch. Removal-vs-rotation
-	// self-heal still works — the first unknown lookup in each window refetches.
-	if !r.beginSync(host) {
-		return nil, nil, fmt.Errorf("%w: keyid=%q host=%q (refresh debounced)", helpers.ErrUnknownKey, keyID, host)
-	}
-	f, err := r.syncRefresh(ctx, base, host)
+	// to one fetch per SyncDebounce window per host: inside the window a lookup
+	// starts no fetch. It waits for a read of host's directory that is running, and
+	// is judged by what that read returns, never by the copy it holds; with no read
+	// running, the thumbprint is reported unknown. Removal-vs-rotation self-heal
+	// still works — the first unknown lookup in each window refetches.
+	f, err := r.refetch(ctx, base, host)
 	if err != nil {
 		return nil, nil, err
+	}
+	if f == nil {
+		return nil, nil, fmt.Errorf("%w: keyid=%q host=%q (refresh debounced)", helpers.ErrUnknownKey, keyID, host)
 	}
 	key, ok := wbaKeyByThumbprint(f, keyID)
 	if !ok {
@@ -374,6 +376,18 @@ func (r *WBAKeyResolver) wbaFile(ctx context.Context, base, host string) (*forav
 	}
 	r.dirMu.Unlock()
 	return r.syncRefresh(ctx, base, host)
+}
+
+// refetch reads host's directory again for a thumbprint the copy at hand does not list.
+// Outside the debounce window it starts a read (syncRefresh); inside it, it waits for a
+// read of host that is running and starts none. It returns a nil directory and no error
+// when neither applies.
+func (r *WBAKeyResolver) refetch(ctx context.Context, base, host string) (*forav1.WBAFile, error) {
+	if r.beginSync(host) {
+		return r.syncRefresh(ctx, base, host)
+	}
+	f, _, err := r.sf.Join(ctx, host)
+	return f, err
 }
 
 // beginSync reports whether an unknown-thumbprint force-refresh for host may

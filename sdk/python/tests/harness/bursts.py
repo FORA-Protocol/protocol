@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from harness.peers import Gate
+
 
 #: How long a test lets a caller run while the read it must wait for is held. A caller
 #: that waits cannot return within it; one that starts late finds what the read cached,
@@ -54,3 +56,23 @@ class Burst:
         """Wait up to five seconds for each caller to finish."""
         for t in self._threads:
             t.join(timeout=5)
+
+
+def call_twice(gate: Gate, call: Callable[[], bytes | None]) -> list[bytes | None]:
+    """Run ``call``, and once ``gate`` holds the read it makes, run it again; require the
+    second call to wait for that read, open the gate, and return both results, the first
+    call's first: how a test shows that a call arriving during a held read shares it. A
+    call that raised fails the test."""
+    first = Burst(1, call)
+    second = Burst(1, call)
+    try:
+        first.start()
+        gate.arrived.get(timeout=5)
+        second.start()
+        assert second.waiting(JOIN_WINDOW), f"the second call returned: {second.errors}"
+    finally:
+        gate.opened.set()
+    first.join()
+    second.join()
+    assert (first.errors, second.errors) == ([None], [None])
+    return first.results + second.results

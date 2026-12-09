@@ -26,6 +26,20 @@ export class Gate {
 		this.release();
 	}
 
+	/** Runs `call`, and once the gate holds the read it makes, runs it again. Throws unless the
+	 * second call waits for that read (`waiting`), then opens the gate and resolves to both
+	 * results, the first call's first: how a test shows that a call arriving during a held read
+	 * shares it. */
+	async callTwice<T>(call: () => Promise<T>): Promise<[T, T]> {
+		const first = call();
+		await Promise.race([this.reached, first]);
+		const second = call();
+		const waited = await waiting(second);
+		this.open();
+		if (!waited) throw new Error("the second call settled while the read it must wait for was held");
+		return [await first, await second];
+	}
+
 	/** Records a request's arrival and resolves once the gate opens. The peer calls it. */
 	async pass(): Promise<void> {
 		this.arrive();

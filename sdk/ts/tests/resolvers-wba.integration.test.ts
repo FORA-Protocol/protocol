@@ -16,7 +16,6 @@ import { refusalReason } from "../src/refusal.ts";
 import { Answer } from "./harness/answers.ts";
 import { rejection } from "./harness/client.ts";
 import type { Clock } from "./harness/clocks.ts";
-import { waiting } from "./harness/gate.ts";
 import type { KeyPair } from "./harness/keys.ts";
 import {
 	ANCHOR_MS,
@@ -228,14 +227,7 @@ describe("createWBAKeyResolver's shared directory read", () => {
 		const gate = origin.hold(REVOCATION_PATH);
 		const r = resolverOf(origin, clock());
 
-		const first = r.resolve(k.thumbprint, origin.url);
-		await gate.reached;
-		const second = r.resolve(k.thumbprint, origin.url);
-		expect(await waiting(second)).toBe(true);
-		gate.open();
-
-		expect(await first).toEqual(k.pub);
-		expect(await second).toEqual(k.pub);
+		expect(await gate.callTwice(() => r.resolve(k.thumbprint, origin.url))).toEqual([k.pub, k.pub]);
 		expect([origin.hits(WBA_DIRECTORY_PATH), origin.hits(REVOCATION_PATH)]).toEqual([1, 1]);
 	});
 });

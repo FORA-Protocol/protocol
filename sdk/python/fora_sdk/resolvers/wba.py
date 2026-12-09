@@ -148,12 +148,15 @@ class WBAKeyResolver:
         if key is None:
             # The self-heal force-refresh bypasses the TTL cache — the lever an
             # unauthenticated caller pulls once per unknown thumbprint. Gate it to
-            # one fetch per debounce window per host: outside the window the
-            # thumbprint is reported unknown WITHOUT a fetch (rotation self-heal
-            # still works — the first unknown lookup in each window refetches).
-            if not self._begin_sync(host):
+            # one fetch per debounce window per host: inside the window a lookup starts
+            # no fetch. It waits for a read of the host's directory that is running, and
+            # is judged by what that read returns, never by the copy it holds; with no
+            # read running, the thumbprint is reported unknown (rotation self-heal still
+            # works — the first unknown lookup in each window refetches).
+            refetched = self._refetch(base, host)
+            if refetched is None:
                 raise UnknownKeyError(f"keyid={keyid!r} host={host!r} (refresh debounced)")
-            file = self._sync_refresh(base, host)
+            file = refetched
             key = _key_by_thumbprint(file, keyid)
             if key is None:
                 # Removal is fall-through (unknown), never revocation.
@@ -183,6 +186,16 @@ class WBAKeyResolver:
             if entry is not None and self._now() < entry.exp:
                 return entry.file
         return self._sync_refresh(base, host)
+
+    def _refetch(self, base: str, host: str) -> WBAFile | None:
+        """Read ``host``'s directory again for a thumbprint the copy at hand does not
+        list: outside the debounce window start a read; inside it, wait for a read of
+        ``host`` that is running and start none. ``None`` when neither applies."""
+        if self._begin_sync(host):
+            return self._sync_refresh(base, host)
+        with self._inflight_lock:
+            pending = self._inflight.get(host)
+        return None if pending is None else _await_inflight(pending)
 
     def _begin_sync(self, host: str) -> bool:
         """Whether an unknown-thumbprint force-refresh for ``host`` may proceed

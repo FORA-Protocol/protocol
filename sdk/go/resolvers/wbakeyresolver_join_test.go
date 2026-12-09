@@ -5,6 +5,7 @@ package resolvers_test
 
 import (
 	"context"
+	"crypto/ed25519"
 	"testing"
 	"time"
 
@@ -25,15 +26,9 @@ func TestWBAKeyResolver_ALookupDuringTheFirstListReadWaitsForIt(t *testing.T) {
 	fx.origin.Hold(stack.RevocationPath, gate)
 	r := wbaResolver(fx.origin.Trust)
 
-	first := resolveAsync(fx.ctx(), r, fx.tp)
-	<-gate.Reached()
-	second := resolveAsync(fx.ctx(), r, fx.tp)
-	harness.RequireWaiting(t, second)
-	gate.Open()
-
-	for name, done := range map[string]<-chan error{"first": first, "second": second} {
-		if err := <-done; err != nil {
-			t.Fatalf("the %s lookup: %v, want the key", name, err)
+	for i, err := range gate.CallTwice(t, resolving(fx.ctx(), r, fx.tp)) {
+		if err != nil {
+			t.Fatalf("lookup %d: %v, want the key", i+1, err)
 		}
 	}
 	if d, l := fx.origin.DirectoryHits(), fx.origin.RevocationHits(); d != 1 || l != 1 {
@@ -41,12 +36,38 @@ func TestWBAKeyResolver_ALookupDuringTheFirstListReadWaitsForIt(t *testing.T) {
 	}
 }
 
-// resolveAsync starts r.Resolve of keyID under ctx and delivers its error.
-func resolveAsync(ctx context.Context, r *resolvers.WBAKeyResolver, keyID string) <-chan error {
-	done := make(chan error, 1)
-	go func() {
+// TestWBAKeyResolver_LookupsDuringARotationBothGetTheNewKey: the directory rotates to a
+// key the resolver's cached copy does not list. The first lookup for it refetches the
+// directory. A second lookup for it, inside the debounce window while that refetch is
+// held, starts no fetch of its own: it waits for the refetch and gets the new key, where
+// answering from the old copy would refuse it as unknown_key.
+func TestWBAKeyResolver_LookupsDuringARotationBothGetTheNewKey(t *testing.T) {
+	fx := newWBAFixture(t, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
+	origin, ctx := fx.origin, fx.ctx()
+	r := wbaResolverTTL(origin.Trust, time.Hour, func() time.Time { return wbaAnchor })
+	if _, err := r.Resolve(ctx, fx.tp); err != nil {
+		t.Fatalf("precondition: the cached copy serves the old key: %v", err)
+	}
+	priv, jwk := newSigningKey("rotated.v2", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
+	newTP := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
+	origin.Directory(marshalWBA(jwk))
+	gate := harness.NewGate(t)
+	origin.Hold(resolvers.WBADirectoryPath, gate)
+
+	for i, err := range gate.CallTwice(t, resolving(ctx, r, newTP)) {
+		if err != nil {
+			t.Fatalf("lookup %d: %v, want the new key", i+1, err)
+		}
+	}
+	if n := origin.DirectoryHits(); n != 2 {
+		t.Fatalf("the directory was read %d times, want 2: the cached copy and one refetch", n)
+	}
+}
+
+// resolving is one r.Resolve of keyID under ctx, reporting its error.
+func resolving(ctx context.Context, r *resolvers.WBAKeyResolver, keyID string) func() error {
+	return func() error {
 		_, err := r.Resolve(ctx, keyID)
-		done <- err
-	}()
-	return done
+		return err
+	}
 }

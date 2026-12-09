@@ -84,3 +84,26 @@ func RequireWaiting[T any](tb testing.TB, done <-chan T) {
 	case <-time.After(JoinWindow):
 	}
 }
+
+// CallTwice runs call, and once the gate holds the read that call makes, runs it
+// again. It requires the second call to wait for that read (RequireWaiting), opens the
+// gate, and returns both calls' errors, the first call's first: how a test shows that a
+// call arriving during a held read shares it.
+func (g *Gate) CallTwice(tb testing.TB, call func() error) [2]error {
+	tb.Helper()
+	start := func() <-chan error {
+		done := make(chan error, 1)
+		go func() { done <- call() }()
+		return done
+	}
+	first := start()
+	select {
+	case <-g.Reached():
+	case err := <-first:
+		tb.Fatalf("the first call answered before the gate held its read: %v", err)
+	}
+	second := start()
+	RequireWaiting(tb, second)
+	g.Open()
+	return [2]error{<-first, <-second}
+}
