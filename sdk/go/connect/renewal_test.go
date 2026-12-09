@@ -22,24 +22,6 @@ import (
 
 // The tests of this file serve the issuer on port 443, so none calls t.Parallel.
 
-// renewerFor is the fixture agent's Renewer for the issuer's site, at the issuer's
-// clock, with its store.
-func renewerFor(t *testing.T, issuer *entitlementIssuer, store foraconnect.EntitlementStore,
-	extra ...foraconnect.ClientOption,
-) *foraconnect.Renewer {
-	t.Helper()
-	return foraconnect.NewRenewer(foraconnect.RenewerConfig{
-		Store: store, Self: agentHost(t),
-		EntitlementKeys: resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{
-			WBAKeyResolverOptions: resolvers.WBAKeyResolverOptions{
-				RootCAs: issuer.Trust, Now: func() time.Time { return issuerNow },
-			},
-		}),
-		ClientOptions: append(issuer.agentOptions(t), extra...),
-		Now:           func() time.Time { return issuerNow },
-	})
-}
-
 // TestRenewerKeepsWhatPassesItsChecks: an ISSUED answer replaces the issuer's record
 // with the entitlements that pass the agent's checks; one for another agent is dropped
 // and its reason kept. With no renew_after, the next renewal falls at 50 to 80 percent
@@ -57,7 +39,7 @@ func TestRenewerKeepsWhatPassesItsChecks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Renew: %v", err)
 	}
-	rec, ok, _ := store.Get(t.Context(), issuer.Iss)
+	rec, ok, _ := store.Get(t.Context(), issuer.ownSite())
 	if !ok || !slices.Equal(jwtsOf(rec), []string{mine, short}) || rec.LastRefusal != "holder_mismatch" ||
 		res.Status != forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED {
 		t.Fatalf("record %+v, want the agent's two entitlements in place of the one held, and the other "+
@@ -70,7 +52,7 @@ func TestRenewerKeepsWhatPassesItsChecks(t *testing.T) {
 	if _, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/articles/1"); err != nil {
 		t.Fatalf("the second Renew: %v", err)
 	}
-	if again, _, _ := store.Get(t.Context(), issuer.Iss); again.RenewAt.Equal(rec.RenewAt) {
+	if again, _, _ := store.Get(t.Context(), issuer.ownSite()); again.RenewAt.Equal(rec.RenewAt) {
 		t.Fatalf("two renewals both set RenewAt %s, want a fresh draw in the window each time", rec.RenewAt)
 	}
 }
@@ -91,7 +73,7 @@ func TestRenewerRenewsAtRenewAfter(t *testing.T) {
 	if _, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/articles/1"); err != nil {
 		t.Fatalf("Renew: %v", err)
 	}
-	rec, _, _ := store.Get(t.Context(), issuer.Iss)
+	rec, _, _ := store.Get(t.Context(), issuer.ownSite())
 	if !slices.Equal(jwtsOf(rec), []string{mine}) || !rec.RenewAt.Equal(renewAfter) {
 		t.Fatalf("record %+v, want the one entitlement and RenewAt at renew_after %s", rec, renewAfter)
 	}
@@ -103,19 +85,10 @@ func storeHolding(
 ) foraconnect.EntitlementStore {
 	t.Helper()
 	store := foraconnect.NewMemoryEntitlementStore()
-	if err := store.Put(t.Context(), foraconnect.IssuerRecord{Issuer: issuer.Iss, Entitlements: held}); err != nil {
+	if err := store.Put(t.Context(), foraconnect.IssuerRecord{Key: issuer.ownSite(), Entitlements: held}); err != nil {
 		t.Fatal(err)
 	}
 	return store
-}
-
-// jwtsOf returns the entitlements rec holds, in order.
-func jwtsOf(rec foraconnect.IssuerRecord) []string {
-	out := make([]string, len(rec.Entitlements))
-	for i, e := range rec.Entitlements {
-		out[i] = e.JWT
-	}
-	return out
 }
 
 // TestRenewerFollowsTheIssuersStatus: PENDING keeps what the agent holds and renews at
@@ -133,7 +106,7 @@ func TestRenewerFollowsTheIssuersStatus(t *testing.T) {
 	if _, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/a"); err != nil {
 		t.Fatalf("Renew: %v", err)
 	}
-	rec, _, _ := store.Get(t.Context(), issuer.Iss)
+	rec, _, _ := store.Get(t.Context(), issuer.ownSite())
 	if len(rec.Entitlements) != 1 || rec.Entitlements[0] != held || !rec.RenewAt.Equal(renewAfter) {
 		t.Fatalf("PENDING: record %+v, want what was held and RenewAt at renew_after", rec)
 	}
@@ -174,7 +147,7 @@ func TestRenewerOnRefusals(t *testing.T) {
 		})
 		_, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/a")
 		requireCode(t, err, c.code)
-		rec, ok, _ := store.Get(t.Context(), issuer.Iss)
+		rec, ok, _ := store.Get(t.Context(), issuer.ownSite())
 		if !ok || !slices.Equal(jwtsOf(rec), []string{"held"}) || !rec.RenewAt.Equal(c.renewAt) ||
 			rec.LastRefusal != c.code.String() {
 			t.Fatalf("%s, Retry-After %q: record %+v, want the entitlements kept, RenewAt %s and the code "+
@@ -186,7 +159,7 @@ func TestRenewerOnRefusals(t *testing.T) {
 	})
 	_, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/a")
 	requireCode(t, err, connectrpc.CodePermissionDenied)
-	if _, ok, _ := store.Get(t.Context(), issuer.Iss); ok {
+	if _, ok, _ := store.Get(t.Context(), issuer.ownSite()); ok {
 		t.Fatal("permission_denied kept the issuer's entitlements")
 	}
 	stranger := foraconnect.WithSigner(stack.SignerUnder(t, harness.Key(t, "stranger"), harness.AgentKeyID))
@@ -239,7 +212,7 @@ func TestRenewerKeepsTheRecordWhenItCannotCheck(t *testing.T) {
 	if issuer.EntitlementKeyHits() == 0 {
 		t.Fatal("the issuer's key directory was never read")
 	}
-	if rec, _, _ := store.Get(t.Context(), issuer.Iss); len(rec.Entitlements) != 1 ||
+	if rec, _, _ := store.Get(t.Context(), issuer.ownSite()); len(rec.Entitlements) != 1 ||
 		rec.Entitlements[0].JWT != "held" || rec.LastRefusal != "" {
 		t.Fatalf("record %+v, want the one held, unchanged", rec)
 	}
@@ -304,7 +277,7 @@ func TestRenewerReadsTheRecordOnceTheIssuerAnswers(t *testing.T) {
 	stored := func(jwt string) {
 		t.Helper()
 		if err := store.Put(t.Context(), foraconnect.IssuerRecord{
-			Issuer: issuer.Iss, Entitlements: []*helpers.VerifiedEntitlement{{JWT: jwt}},
+			Key: issuer.ownSite(), Entitlements: []*helpers.VerifiedEntitlement{{JWT: jwt}},
 		}); err != nil {
 			t.Error(err)
 		}
@@ -326,7 +299,7 @@ func TestRenewerReadsTheRecordOnceTheIssuerAnswers(t *testing.T) {
 		})
 		_, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/a")
 		requireCode(t, err, connectrpc.CodeResourceExhausted)
-		if rec, _, _ := store.Get(t.Context(), issuer.Iss); len(rec.Entitlements) != 1 ||
+		if rec, _, _ := store.Get(t.Context(), issuer.ownSite()); len(rec.Entitlements) != 1 ||
 			rec.Entitlements[0].JWT != "stored meanwhile" || !rec.RenewAt.Equal(c.want) {
 			t.Fatalf("%s: record %+v, want the one stored meanwhile, renewing at %s", c.name, rec, c.want)
 		}
@@ -339,7 +312,7 @@ func TestRenewerReadsTheRecordOnceTheIssuerAnswers(t *testing.T) {
 	if _, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/a"); err != nil {
 		t.Fatalf("PENDING: %v", err)
 	}
-	if rec, _, _ := store.Get(t.Context(), issuer.Iss); len(rec.Entitlements) != 1 ||
+	if rec, _, _ := store.Get(t.Context(), issuer.ownSite()); len(rec.Entitlements) != 1 ||
 		rec.Entitlements[0].JWT != "stored meanwhile" {
 		t.Fatalf("PENDING: record %+v, want the one stored meanwhile", rec)
 	}
@@ -365,7 +338,8 @@ func TestRenewerOutlivesTheCallerThatStartedIt(t *testing.T) {
 	}
 	held.Open()
 	<-store.put
-	if rec, _, _ := store.Get(t.Context(), issuer.Iss); len(rec.Entitlements) != 1 || rec.Entitlements[0].JWT != jwt {
+	if rec, _, _ := store.Get(t.Context(), issuer.ownSite()); len(rec.Entitlements) != 1 ||
+		rec.Entitlements[0].JWT != jwt {
 		t.Fatalf("record %+v, want the entitlement the issuer issued", rec)
 	}
 }
@@ -382,13 +356,13 @@ func (s *announcingStore) Put(ctx context.Context, rec foraconnect.IssuerRecord)
 	return err
 }
 
-// TestRenewerSharesOneRenewalPerIssuer: a renewal asked for while another of the same
-// issuer runs makes no call to the issuer of its own, and both callers get the one
+// TestRenewerSharesOneRenewalPerSite: a renewal asked for while another through the
+// same site runs makes no call to the issuer of its own, and both callers get the one
 // answer. The first renewal is held in the issuer until the second caller has read the
 // site's fora.json; once released, the first renewal still reads the issuer's key
 // directory and its revocation list before it ends, while the second caller has only
 // the fora.json answer to read before it asks.
-func TestRenewerSharesOneRenewalPerIssuer(t *testing.T) {
+func TestRenewerSharesOneRenewalPerSite(t *testing.T) {
 	issuer, jwt, held := heldIssuer(t)
 	reads := make(chan struct{}, 2)
 	issuer.Manifest(func() any {

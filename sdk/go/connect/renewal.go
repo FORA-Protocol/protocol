@@ -19,10 +19,26 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// IssuerRecord is what an agent holds from one issuer, the host of the
-// entitlement_endpoint it renews at: the entitlements that passed its checks, each with
-// its expiry (VerifiedEntitlement.ExpiresAt), the status of the last renewal, when to
-// renew next, and the enrollment the issuer asked for.
+// SiteIssuer is the key of an IssuerRecord: the host of the entitlement_endpoint an
+// agent renews at, and the publisher whose site's fora.json named it. An agent checks a
+// received entitlement against that publisher's fora.json, so the entitlements kept
+// through one site are held apart from those kept through another site that names the
+// same endpoint, and a refusal through one site changes only that site's record.
+type SiteIssuer struct {
+	Issuer    helpers.Host
+	Publisher helpers.Host
+}
+
+// String renders k for logs and errors: the issuer's host, " for ", and the
+// publisher's host.
+func (k SiteIssuer) String() string {
+	return k.Issuer.String() + " for " + k.Publisher.String()
+}
+
+// IssuerRecord is what an agent holds from one issuer for one publisher's site (Key):
+// the entitlements that passed its checks, each with its expiry
+// (VerifiedEntitlement.ExpiresAt), the status of the last renewal, when to renew next,
+// and the enrollment the issuer asked for.
 //
 // RenewAt is the issuer's renew_after when it named one. Without one, an ISSUED answer
 // times it from the entitlements kept (Renewer.Renew), and leaves it the zero time
@@ -37,7 +53,7 @@ import (
 // renewal refused otherwise leave it as it was, and permission_denied deletes the
 // record.
 type IssuerRecord struct {
-	Issuer       helpers.Host
+	Key          SiteIssuer
 	Entitlements []*helpers.VerifiedEntitlement
 	Status       forav1.IssuanceStatus
 	RenewAt      time.Time
@@ -45,43 +61,44 @@ type IssuerRecord struct {
 	LastRefusal  string
 }
 
-// EntitlementStore keeps an agent's IssuerRecord per issuer. The SDK's default is
+// EntitlementStore keeps an agent's IssuerRecord per SiteIssuer: per issuer and the
+// publisher whose site named it. Put stores rec under rec.Key. The SDK's default is
 // NewMemoryEntitlementStore; a service that keeps entitlements across restarts plugs
 // in its own persistence.
 type EntitlementStore interface {
-	Get(ctx context.Context, issuer helpers.Host) (IssuerRecord, bool, error)
+	Get(ctx context.Context, key SiteIssuer) (IssuerRecord, bool, error)
 	Put(ctx context.Context, rec IssuerRecord) error
-	Delete(ctx context.Context, issuer helpers.Host) error
+	Delete(ctx context.Context, key SiteIssuer) error
 }
 
 // NewMemoryEntitlementStore returns an EntitlementStore held in memory.
 func NewMemoryEntitlementStore() EntitlementStore {
-	return &memoryStore{records: map[helpers.Host]IssuerRecord{}}
+	return &memoryStore{records: map[SiteIssuer]IssuerRecord{}}
 }
 
 type memoryStore struct {
 	mu      sync.Mutex
-	records map[helpers.Host]IssuerRecord
+	records map[SiteIssuer]IssuerRecord
 }
 
-func (s *memoryStore) Get(_ context.Context, issuer helpers.Host) (IssuerRecord, bool, error) {
+func (s *memoryStore) Get(_ context.Context, key SiteIssuer) (IssuerRecord, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, ok := s.records[issuer]
+	rec, ok := s.records[key]
 	return rec, ok, nil
 }
 
 func (s *memoryStore) Put(_ context.Context, rec IssuerRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.records[rec.Issuer] = rec
+	s.records[rec.Key] = rec
 	return nil
 }
 
-func (s *memoryStore) Delete(_ context.Context, issuer helpers.Host) error {
+func (s *memoryStore) Delete(_ context.Context, key SiteIssuer) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.records, issuer)
+	delete(s.records, key)
 	return nil
 }
 
@@ -113,9 +130,10 @@ type Renewer struct {
 	read       resolvers.ReadOptions
 	rpc        *http.Client
 	rpcOptions []connectrpc.ClientOption
-	// inFlight coalesces the renewals of one issuer: the calls that ask for its
-	// renewal while one is running share that one's answer, so neither a second call
-	// to the issuer nor a write of a record read before the first one's.
+	// inFlight coalesces the renewals of one record, keyed by its SiteIssuer: the
+	// calls that ask for its renewal while one is running share that one's answer, so
+	// neither a second call to the issuer nor a write of a record read before the
+	// first one's.
 	inFlight coalesce.Group[*RenewResult]
 }
 
@@ -134,7 +152,7 @@ func NewRenewer(cfg RenewerConfig) *Renewer {
 }
 
 // RenewResult is the outcome of one renewal: the issuance status the issuer answered,
-// and the record the store now holds for that issuer.
+// and the record the store now holds for that issuer and the site's publisher.
 type RenewResult struct {
 	Status forav1.IssuanceStatus
 	Record IssuerRecord
@@ -155,10 +173,12 @@ const maxRenewal = 2 * DefaultCallTimeout
 const reasonSigningFault = "signing_fault"
 
 // Renew renews the agent's entitlements for the site of contentURL. It returns the
-// issuer's status and the record it stored:
+// issuer's status and the record it stored, keyed by the endpoint's host and the
+// site's publisher (SiteIssuer), so a renewal through one site never changes the
+// record of another site that names the same endpoint:
 //
 //   - ISSUED: the entitlements that pass helpers.CheckReceivedEntitlement replace the
-//     issuer's record; a refused one is dropped and its reason kept as LastRefusal.
+//     record; a refused one is dropped and its reason kept as LastRefusal.
 //     RenewAt is renew_after, or at 50 to 80 percent of the shortest lifetime kept,
 //     with jitter. An entitlement the agent cannot check, because its key directory
 //     or revocation list cannot be read (directory_unavailable) or the renewal's time
@@ -168,11 +188,11 @@ const reasonSigningFault = "signing_fault"
 //     origin) is recorded for the caller to show its human.
 //   - PENDING: the entitlements held are kept, and RenewAt is renew_after.
 //
-// A refusal is returned as the error. permission_denied deletes the issuer's
-// entitlements; unavailable and resource_exhausted keep them until they expire and set
-// RenewAt from Retry-After, as seconds or an HTTP date, at most maxRetryAfter (a day)
-// ahead, or a minute later when it names no delay ahead; unauthenticated is a signing
-// fault, refused with the reason signing_fault.
+// A refusal is returned as the error. permission_denied deletes the record, and with
+// it the entitlements held for this site; unavailable and resource_exhausted keep them
+// until they expire and set RenewAt from Retry-After, as seconds or an HTTP date, at
+// most maxRetryAfter (a day) ahead, or a minute later when it names no delay ahead;
+// unauthenticated is a signing fault, refused with the reason signing_fault.
 //
 // A failure is a *CallError, as the package's other calls report one, with its cause
 // in the chain. A failed issuer call is the CallError IssueEntitlements returns,
@@ -183,7 +203,7 @@ const reasonSigningFault = "signing_fault"
 // caller's store, a panic in it or in its key source, and the caller's own context's
 // error when it ends first are returned as they are.
 //
-// The renewals of one issuer run one at a time: a call that asks while one is running
+// The renewals of one record run one at a time: a call that asks while one is running
 // shares its answer, and the record is read after the issuer answers. The shared
 // renewal does not end with the first caller's context, and is bounded by
 // maxRenewal; each caller stops waiting when its own context ends.
@@ -194,9 +214,9 @@ func (r *Renewer) Renew(ctx context.Context, contentURL string) (*RenewResult, e
 			helpers.ErrInvalidHost, resolvers.ErrManifestVersionRefused, helpers.ErrNoEntitlementEndpoint)
 	}
 	// The renewals are coalesced by the key the store keeps the record under.
-	issuer := found.Endpoint.Host()
-	res, err := r.inFlight.Do(ctx, issuer.String(), maxRenewal, func(ctx context.Context) (*RenewResult, error) {
-		return r.renew(ctx, issuer, newEntitlementClient(found.Endpoint, r.rpc, r.rpcOptions), found)
+	key := SiteIssuer{Issuer: found.Endpoint.Host(), Publisher: found.Publisher}
+	res, err := r.inFlight.Do(ctx, key.String(), maxRenewal, func(ctx context.Context) (*RenewResult, error) {
+		return r.renew(ctx, key, newEntitlementClient(found.Endpoint, r.rpc, r.rpcOptions), found)
 	})
 	if err != nil {
 		return nil, err
@@ -209,19 +229,19 @@ func (r *Renewer) Renew(ctx context.Context, contentURL string) (*RenewResult, e
 const renewOp = "renew"
 
 // renew asks the issuer at client for the agent's entitlements, and applies the
-// answer to issuer's record, read from the store once the issuer has answered.
+// answer to key's record, read from the store once the issuer has answered.
 func (r *Renewer) renew(
-	ctx context.Context, issuer helpers.Host, client *EntitlementClient, found *resolvers.IssuerDiscovery,
+	ctx context.Context, key SiteIssuer, client *EntitlementClient, found *resolvers.IssuerDiscovery,
 ) (*RenewResult, error) {
 	res, err := client.IssueEntitlements(ctx)
 	if err != nil {
-		return nil, r.refusal(ctx, issuer, err)
+		return nil, r.refusal(ctx, key, err)
 	}
-	rec, _, err := r.cfg.Store.Get(ctx, issuer)
+	rec, _, err := r.cfg.Store.Get(ctx, key)
 	if err != nil {
 		return nil, err
 	}
-	rec.Issuer = issuer
+	rec.Key = key
 	if rec, err = r.record(ctx, rec, found, res); err != nil {
 		return nil, err
 	}
@@ -243,7 +263,7 @@ func (r *Renewer) RenewOnDenial(ctx context.Context, contentURL string, reason f
 	return r.Renew(ctx, contentURL)
 }
 
-// record applies an OK answer to the issuer's record. It fails, and changes nothing,
+// record applies an OK answer to the record. It fails, and changes nothing,
 // when an entitlement cannot be checked: its key could not be read, or ctx ended.
 func (r *Renewer) record(
 	ctx context.Context, rec IssuerRecord, found *resolvers.IssuerDiscovery, res *forav1.IssueEntitlementsResponse,
@@ -295,25 +315,25 @@ func (r *Renewer) check(ctx context.Context, found *resolvers.IssuerDiscovery, j
 	return kept, lastRefusal, nil
 }
 
-// refusal applies a refused renewal to the issuer's record, read once the issuer has
+// refusal applies a refused renewal to key's record, read once the issuer has
 // answered, and returns the error.
-func (r *Renewer) refusal(ctx context.Context, issuer helpers.Host, err error) error {
+func (r *Renewer) refusal(ctx context.Context, key SiteIssuer, err error) error {
 	var call *CallError
 	if !errors.As(err, &call) {
 		return err
 	}
 	switch call.Code {
 	case connectrpc.CodePermissionDenied:
-		if derr := r.cfg.Store.Delete(ctx, issuer); derr != nil {
+		if derr := r.cfg.Store.Delete(ctx, key); derr != nil {
 			return errors.Join(err, derr)
 		}
 		return err
 	case connectrpc.CodeUnavailable, connectrpc.CodeResourceExhausted:
-		rec, _, gerr := r.cfg.Store.Get(ctx, issuer)
+		rec, _, gerr := r.cfg.Store.Get(ctx, key)
 		if gerr != nil {
 			return errors.Join(err, gerr)
 		}
-		rec.Issuer = issuer
+		rec.Key = key
 		now := r.cfg.Now()
 		rec.RenewAt = now.Add(retryAfter(call.Header, now))
 		rec.LastRefusal = call.Code.String()

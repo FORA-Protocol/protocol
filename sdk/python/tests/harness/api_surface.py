@@ -80,12 +80,12 @@ Entry = dict[str, Any]
 # Then 29 -> 28, a RESOLUTION: Python has a WBAKeyResolverOptions class, so
 # resolvers.WBAKeyResolverOptions is a real 1:1 mapping.
 #
-# Then 28 -> 84, a NEW decision class: the profile 1.1 entitlement helpers ship in Go first,
+# Then 28 -> 85, a NEW decision class: the profile 1.1 entitlement helpers ship in Go first,
 # because the Exchange, the Broker, the publisher console and the Identity service build on the
 # Go SDK. Every entry carries the "entitlement helpers" decision_anchor, so the gap is a DECISION
 # bullet in the matrix, never a silent null; their token constants sit in go_exclusions. Shrinks
 # back when the Python and TypeScript entitlement helpers land.
-BASELINE_ALLOWLIST = 84
+BASELINE_ALLOWLIST = 85
 
 
 # HARD ZERO (was a shrink-only ratchet at 19) — undocumented TS-present / Python-null

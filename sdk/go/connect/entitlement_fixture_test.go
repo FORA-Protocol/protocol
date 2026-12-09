@@ -4,8 +4,10 @@ package connect_test
 // publisher and its issuer. Beside the issuer's key documents it serves the site's
 // fora.json, naming the peer's own EntitlementService as entitlement_endpoint, and the
 // SDK's EntitlementService face over a scripted EntitlementIssuer. Beside it, the fixture
-// agent's WBA directory, in which the EntitlementService resolves the agent's key. It
-// sits in a file that declares no test (ADR-003 rule 5).
+// agent's WBA directory, in which the EntitlementService resolves the agent's key. On
+// request, a second publisher's site whose fora.json names the issuer's endpoint
+// (sharedSite); and the fixture agent's Renewer (renewerFor). It sits in a file that
+// declares no test (ADR-003 rule 5).
 
 import (
 	"context"
@@ -99,6 +101,22 @@ func newEntitlementIssuerOver(
 	return p
 }
 
+// ownSite is the key of the record an agent keeps for the issuer's own site: the
+// issuer's endpoint, named by its own fora.json.
+func (p *entitlementIssuer) ownSite() foraconnect.SiteIssuer {
+	return foraconnect.SiteIssuer{Issuer: p.Iss, Publisher: p.Iss}
+}
+
+// sharedSite starts a second publisher's site, publisher-b, whose fora.json names the
+// issuer's endpoint and lists the issuer as a catalog contributor, so the two sites
+// share the issuer. It returns the site and the key of the record an agent keeps for it.
+func (p *entitlementIssuer) sharedSite(t *testing.T) (*stack.Origin, foraconnect.SiteIssuer) {
+	t.Helper()
+	site := stack.NewOrigin(t, harness.Named("publisher-b"))
+	site.Manifest(stack.PublisherManifest(p.URL+"/", p.Iss.String()))
+	return site, foraconnect.SiteIssuer{Issuer: p.Iss, Publisher: stack.Host(t, site.Host)}
+}
+
 // setEndpoint names endpoint as the site's entitlement_endpoint.
 func (p *entitlementIssuer) setEndpoint(endpoint string) {
 	p.mu.Lock()
@@ -116,6 +134,33 @@ func (p *entitlementIssuer) answer(fn func(agent helpers.Host) (*forav1.IssueEnt
 // issues scripts IssueEntitlements to answer ISSUED with jwts.
 func (p *entitlementIssuer) issues(jwts ...string) {
 	p.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+		return &forav1.IssueEntitlementsResponse{
+			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: jwts,
+		}, nil
+	})
+}
+
+// issuesInPairs scripts IssueEntitlements to answer ISSUED with jwts, and holds the
+// first call until a second one arrives, or for at most five seconds: how a test
+// keeps two renewals running at once. A renewal that shared the first one's call sends
+// no second one, and the first call then waits out its bound.
+func (p *entitlementIssuer) issuesInPairs(jwts ...string) {
+	var mu sync.Mutex
+	calls, second := 0, make(chan struct{})
+	p.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		switch n {
+		case 1:
+			select {
+			case <-second:
+			case <-time.After(5 * time.Second):
+			}
+		case 2:
+			close(second)
+		}
 		return &forav1.IssueEntitlementsResponse{
 			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: jwts,
 		}, nil
@@ -169,6 +214,33 @@ func (p *entitlementIssuer) entitlementClient(
 		t.Fatal(err)
 	}
 	return c
+}
+
+// renewerFor is the fixture agent's Renewer, trusting the issuer's peers and at the
+// issuer's clock, with its store.
+func renewerFor(t *testing.T, issuer *entitlementIssuer, store foraconnect.EntitlementStore,
+	extra ...foraconnect.ClientOption,
+) *foraconnect.Renewer {
+	t.Helper()
+	return foraconnect.NewRenewer(foraconnect.RenewerConfig{
+		Store: store, Self: agentHost(t),
+		EntitlementKeys: resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{
+			WBAKeyResolverOptions: resolvers.WBAKeyResolverOptions{
+				RootCAs: issuer.Trust, Now: func() time.Time { return issuerNow },
+			},
+		}),
+		ClientOptions: append(issuer.agentOptions(t), extra...),
+		Now:           func() time.Time { return issuerNow },
+	})
+}
+
+// jwtsOf returns the entitlements rec holds, in order.
+func jwtsOf(rec foraconnect.IssuerRecord) []string {
+	out := make([]string, len(rec.Entitlements))
+	for i, e := range rec.Entitlements {
+		out[i] = e.JWT
+	}
+	return out
 }
 
 // agentHost is the fixture agent's host, the sub of the entitlements it keeps.
