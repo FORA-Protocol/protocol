@@ -249,6 +249,15 @@ last list that carried an `as_of`, or the first list it read. When both lists ca
 new one still replaces the held one only when its `as_of` is later. The `revocation-evaluation`
 rows `replaced_without_as_of` serve a list that names the key, then one with no `as_of` that names
 nothing, and the key resolves; all three SDKs meet them.
+Each SDK's well-known key resolver (Go `resolvers.WellKnownKeyResolver`, Python
+`WellKnownKeyResolver`, TypeScript `createWellKnownKeyResolver`) decides each key of its JWK
+Set on its own: it decodes every key through that SDK's one JWK decoder, so a key of low order,
+a key whose `x` has the wrong length, or any other key the decoder refuses is skipped, and the
+set's other keys still resolve; `kty` and `crv` match in any letter case, as in the directory
+readers. Before, Go read the set through go-jose's `JSONWebKeySet` and failed the whole set on
+such a key, and Python and TypeScript handed out a key of low order. The `wellknown-key-set`
+rows `low_order_beside_valid` and `wrong_length_beside_valid` resolve the valid key, and
+`low_order_only` resolves no key, as an empty set does; all three SDKs meet them.
 The Python and TypeScript SDKs follow with their entitlement helpers; until then, their expected
 failures record the `document-fetch` and `revocation-evaluation` rows they do not meet.
 

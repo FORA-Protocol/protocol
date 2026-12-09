@@ -1,0 +1,59 @@
+{
+  "note": "Which key a WellKnownKeyResolver hands out for kid when the JWK Set at its URL lists keys, one of which has a fault: a key that encodes a point of low order beside a valid key (low_order_beside_valid); a key whose x is 31 bytes beside a valid key (wrong_length_beside_valid); or a low-order key alone (low_order_only). Each key is decided on its own, so the valid key resolves, and a set with no usable key under kid resolves to no key (resolved empty), as an empty set does.",
+  "vectors": [
+    {
+      "name": "low_order_beside_valid",
+      "keys": [
+        {
+          "kid": "low-order.v1",
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        {
+          "kid": "valid.v1",
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "K4i6ErkBkE_xgWh49sIThldQxpKcxPfjjZ3ndAjBlCY"
+        }
+      ],
+      "kid": "valid.v1",
+      "resolved": "K4i6ErkBkE_xgWh49sIThldQxpKcxPfjjZ3ndAjBlCY",
+      "outcome": "accepted"
+    },
+    {
+      "name": "wrong_length_beside_valid",
+      "keys": [
+        {
+          "kid": "short.v1",
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "iLoSuQGQT_GBaHj2whOGV1DGkpzE9-ONned0CMGUJg"
+        },
+        {
+          "kid": "valid.v1",
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "K4i6ErkBkE_xgWh49sIThldQxpKcxPfjjZ3ndAjBlCY"
+        }
+      ],
+      "kid": "valid.v1",
+      "resolved": "K4i6ErkBkE_xgWh49sIThldQxpKcxPfjjZ3ndAjBlCY",
+      "outcome": "accepted"
+    },
+    {
+      "name": "low_order_only",
+      "keys": [
+        {
+          "kid": "low-order.v1",
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      ],
+      "kid": "low-order.v1",
+      "resolved": "",
+      "outcome": "accepted"
+    }
+  ]
+}
