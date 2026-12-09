@@ -213,11 +213,17 @@ class WBAKeyResolver:
         return self._lead_refresh(base, host, pending)
 
     def _lead_refresh(self, base: str, host: str, pending: _Inflight) -> WBAFile:
+        """Fetch the directory and its revocation list, and cache the directory only once
+        its list has been read, so a caller that arrives during the list read waits for
+        this fetch. A directory whose list was never read is a discovery failure: it raises
+        ``RevocationUnevaluatedError`` and is kept nowhere, so the next request reads it
+        again."""
         try:
             file = self._fetch_directory(base)
+            self._book.refresh(base, host, file)
+            self._book.admit(base, host, file)
             with self._dir_lock:
                 self._dir_cache[host] = _DirEntry(file=file, base=base, exp=self._now() + self._ttl)
-            self._book.refresh(base, host, file)
             pending.file = file
             return file
         except Exception as exc:  # published to waiters, then re-raised

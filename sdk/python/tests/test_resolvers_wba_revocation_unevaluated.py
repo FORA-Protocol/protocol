@@ -14,11 +14,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 from harness.answers import Answer
+from harness.bursts import JOIN_WINDOW, Burst
 from harness.clocks import ANCHOR, HOUR
-from harness.origin import revocations, wba_directory, wba_jwk, wba_resolver
+from harness.origin import REVOCATION_PATH, revocations, wba_directory, wba_jwk, wba_resolver
 
 from fora_sdk import refusal_reason
 from fora_sdk.resolvers import (
+    WBA_DIRECTORY_PATH,
     KeyRevokedError,
     RevocationUnevaluatedError,
 )
@@ -54,7 +56,10 @@ def test_an_anchored_list_that_cannot_be_read_fails_closed(
 def test_a_list_that_becomes_readable_lifts_the_refusal(
     origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
 ) -> None:
-    """The refusal is about the list never having been read, not a verdict on the key."""
+    """The refusal is about the list never having been read, not a verdict on the key. A
+    failed first read is a discovery failure, so the resolver keeps nothing from it: the
+    same resolver's next lookup reads the directory and its list again, within the
+    directory's cache lifetime."""
     key = keys("unevaluated-then-read")
     origin.directory(
         wba_directory(
@@ -63,13 +68,48 @@ def test_a_list_that_becomes_readable_lifts_the_refusal(
         )
     )
     origin.revocations(Answer.bytes(status=503))
-    resolver = wba_resolver(own_client(origin), clock)
+    resolver = wba_resolver(own_client(origin), clock, ttl=HOUR)
     with pytest.raises(RevocationUnevaluatedError):
         resolver.resolve(key.thumbprint, origin.url)
+    assert origin.hits(REVOCATION_PATH) == 1, "the list was never asked for"
 
     origin.revocations(revocations(ANCHOR, []))
-    clock.advance(2 * HOUR)  # past the directory's own cache: the directory is read again
     assert resolver.resolve(key.thumbprint, origin.url) == key.public
+    assert origin.hits(WBA_DIRECTORY_PATH) == 2, "the directory of a failed first read was kept"
+
+
+def test_a_lookup_during_the_first_list_read_waits_for_it(
+    origin: Origin, own_client: Callable[..., Any], keys: Keys, clock: Clock
+) -> None:
+    """A directory is cached only once its list has been read. A second lookup that
+    arrives while the first lookup's list read is held does not find a directory whose
+    list is unread, which it would refuse: it waits for the shared read and gets the key.
+    Both lookups share one directory read and one list read."""
+    key = keys("first-list-read")
+    origin.directory(
+        wba_directory(
+            [wba_jwk(key.x, ANCHOR - HOUR, ANCHOR + HOUR)], revocation_url=origin.revocation_url()
+        )
+    )
+    origin.revocations(revocations(ANCHOR, []))
+    gate = origin.hold(REVOCATION_PATH)
+    try:
+        resolver = wba_resolver(own_client(origin), clock)
+        first = Burst(1, lambda: resolver.resolve(key.thumbprint, origin.url))
+        first.start()
+        gate.arrived.get(timeout=5)
+        second = Burst(1, lambda: resolver.resolve(key.thumbprint, origin.url))
+        second.start()
+        assert second.waiting(JOIN_WINDOW), f"the second lookup answered: {second.errors}"
+        gate.opened.set()
+        first.join()
+        second.join()
+
+        assert (first.errors, second.errors) == ([None], [None])
+        assert first.results == second.results == [key.public]
+        assert (origin.hits(WBA_DIRECTORY_PATH), origin.hits(REVOCATION_PATH)) == (1, 1)
+    finally:
+        gate.opened.set()
 
 
 def test_a_list_on_another_host_names_no_channel(

@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Gate holds the requests a peer receives for a path (Peer.Hold) until the test opens
@@ -65,5 +66,21 @@ func (g *Gate) pass(ctx context.Context) {
 	select {
 	case <-g.open:
 	case <-ctx.Done():
+	}
+}
+
+// JoinWindow is how long a test lets a call run while the read it must wait for is held
+// at a Gate. A call that waits cannot answer within it; one that starts late finds what
+// the read cached, so a slow start never fails a test.
+const JoinWindow = 200 * time.Millisecond
+
+// RequireWaiting fails tb when the call behind done answers within JoinWindow, while the
+// read it must wait for is held.
+func RequireWaiting[T any](tb testing.TB, done <-chan T) {
+	tb.Helper()
+	select {
+	case v := <-done:
+		tb.Fatalf("a call answered while the read it must wait for was held: %v", v)
+	case <-time.After(JoinWindow):
 	}
 }

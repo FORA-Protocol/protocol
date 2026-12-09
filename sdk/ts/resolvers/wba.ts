@@ -195,11 +195,16 @@ class WBAResolverImpl implements WBAKeyResolver {
 		return this.inflight.run(host, () => this.doRefresh(base, host));
 	}
 
+	// doRefresh caches the directory only once its revocation list has been read, so a
+	// caller that arrives during the list read shares this fetch. A directory whose list
+	// was never read is a discovery failure: admit throws RevocationUnevaluated and the
+	// directory is kept nowhere, so the next request reads it again.
 	private async doRefresh(base: string, host: string): Promise<WBAFile> {
 		const file = await this.fetchDirectory(base);
+		await this.book.refresh(base, host, file);
+		this.book.admit(base, host, file);
 		this.dirCache.set(host, { file, exp: this.now() + this.ttlMs });
 		this.dirBase.set(host, base);
-		await this.book.refresh(base, host, file);
 		return file;
 	}
 

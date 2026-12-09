@@ -248,14 +248,18 @@ func TestWBAKeyResolver_RevocationURLOffOriginFailsDiscovery(t *testing.T) {
 
 // TestWBAKeyResolver_AnAnchoredListThatCannotBeReadFailsClosed: a directory that
 // declares a revocation_url on its own host whose list never lands (the host answers
-// 404) leaves revocation UNEVALUATED, and Resolve fails closed with
+// 503) leaves revocation UNEVALUATED, and Resolve fails closed with
 // ErrRevocationUnevaluated and its refusal token, distinct from ErrKeyRevoked
-// ("evaluated, revoked"). Once the list is readable, the next read serves the key.
+// ("evaluated, revoked"). A failed first read is a discovery failure, so the resolver
+// keeps nothing from it: once the list is readable, the same resolver's next lookup
+// reads the directory and its list again, and serves the key.
 func TestWBAKeyResolver_AnAnchoredListThatCannotBeReadFailsClosed(t *testing.T) {
 	fx := newWBAFixture(t, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour), harness.OnPort443())
 	fx.origin.Directory(marshalWBAWithRevocation(fx.jwk, fx.origin.RevocationURL()))
+	fx.origin.Revocations(harness.Bytes(nil).WithStatus(http.StatusServiceUnavailable))
+	r := wbaResolver(fx.origin.Trust)
 
-	_, err := wbaResolver(fx.origin.Trust).Resolve(fx.ctx(), fx.tp)
+	_, err := r.Resolve(fx.ctx(), fx.tp)
 	if !errors.Is(err, resolvers.ErrRevocationUnevaluated) {
 		t.Fatalf("an unread anchored list must fail closed with ErrRevocationUnevaluated; got %v", err)
 	}
@@ -266,9 +270,15 @@ func TestWBAKeyResolver_AnAnchoredListThatCannotBeReadFailsClosed(t *testing.T) 
 		t.Fatalf("refusal token = %q, want revocation_unevaluated", got)
 	}
 
+	if n := fx.origin.RevocationHits(); n != 1 {
+		t.Fatalf("precondition: the list was asked for %d times, want 1", n)
+	}
 	fx.origin.Revocations(marshalRevocation(wbaAnchor))
-	if _, err := wbaResolver(fx.origin.Trust).Resolve(fx.ctx(), fx.tp); err != nil {
-		t.Fatalf("with the list readable the key resolves: %v", err)
+	if _, err := r.Resolve(fx.ctx(), fx.tp); err != nil {
+		t.Fatalf("with the list readable the same resolver serves the key: %v", err)
+	}
+	if n := fx.origin.DirectoryHits(); n != 2 {
+		t.Fatalf("the directory was read %d times, want 2: nothing is kept from a failed first read", n)
 	}
 }
 

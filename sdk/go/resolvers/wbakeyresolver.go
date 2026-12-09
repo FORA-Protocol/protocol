@@ -53,13 +53,13 @@ var (
 	// revocation list or a /.well-known/fora.json that answers with a redirect. A
 	// check for ErrDirectoryUnavailable still matches both.
 	ErrDirectoryUnavailable = errors.New("resolvers: document unavailable")
-	// ErrRevocationUnevaluated signals that the key resolved, but its directory
-	// declares a revocation_url whose list has never been read (unreachable,
-	// unreadable, or off the directory's origin) — so revocation was NEVER EVALUATED,
-	// which is
-	// distinct from "evaluated and not revoked". Every resolver fails closed on
-	// it. The refusal carries the token revocation_unevaluated
-	// (helpers.RefusalReason).
+	// ErrRevocationUnevaluated signals that a key directory declares a
+	// revocation_url whose list has never been read (unreachable, unreadable, or
+	// off the directory's origin) — so revocation was NEVER EVALUATED, which is
+	// distinct from "evaluated and not revoked". The directory is then a discovery
+	// failure: every resolver fails closed on it, and none keeps the directory, so
+	// the next request reads it again. The refusal carries the token
+	// revocation_unevaluated (helpers.RefusalReason).
 	ErrRevocationUnevaluated = errors.New("resolvers: key revocation unevaluated")
 )
 
@@ -400,16 +400,25 @@ func (r *WBAKeyResolver) beginSync(host string) bool {
 // single GET and shares its result. The shared fetch does not end with the
 // context of the caller that started it, so one caller giving up fails no other,
 // and it is bounded by maxDirectoryRefresh whatever client was supplied.
+//
+// The directory is cached only once its revocation list has been read, so a caller
+// that arrives while the list is read joins this fetch instead of finding a
+// directory whose list is not read yet. A directory whose list was never read, or
+// whose revocation_url is off its origin, is a discovery failure: it is refused
+// with ErrRevocationUnevaluated and kept nowhere, so the next request reads it again.
 func (r *WBAKeyResolver) syncRefresh(ctx context.Context, base, host string) (*forav1.WBAFile, error) {
 	return r.sf.Do(ctx, host, maxDirectoryRefresh, func(ctx context.Context) (*forav1.WBAFile, error) {
 		f, ferr := r.read(ctx, r.http, base)
 		if ferr != nil {
 			return nil, ferr
 		}
+		r.book.refresh(ctx, host, f)
+		if err := r.book.admit(host, f); err != nil {
+			return nil, err
+		}
 		r.dirMu.Lock()
 		r.dirCache[host] = wbaDirEntry{file: f, exp: r.now().Add(r.ttl)}
 		r.dirMu.Unlock()
-		r.book.refresh(ctx, host, f)
 		return f, nil
 	})
 }

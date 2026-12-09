@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import threading
+import time
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+
+#: How long a test lets a caller run while the read it must wait for is held. A caller
+#: that waits cannot return within it; one that starts late finds what the read cached,
+#: so a slow start never fails a test.
+JOIN_WINDOW = 0.2
 
 
 class Burst:
@@ -34,6 +41,14 @@ class Burst:
         """Start every caller."""
         for t in self._threads:
             t.start()
+
+    def waiting(self, seconds: float) -> bool:
+        """Whether every caller is still running ``seconds`` from now: a caller that waits
+        for a read the test holds has not returned by then."""
+        deadline = time.monotonic() + seconds
+        for t in self._threads:
+            t.join(timeout=max(0.0, deadline - time.monotonic()))
+        return all(t.is_alive() for t in self._threads)
 
     def join(self) -> None:
         """Wait up to five seconds for each caller to finish."""

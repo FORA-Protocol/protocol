@@ -258,6 +258,13 @@ readers. Before, Go read the set through go-jose's `JSONWebKeySet` and failed th
 such a key, and Python and TypeScript handed out a key of low order. The `wellknown-key-set`
 rows `low_order_beside_valid` and `wrong_length_beside_valid` resolve the valid key, and
 `low_order_only` resolves no key, as an empty set does; all three SDKs meet them.
+Each SDK's key directory resolver (Go `resolvers.WBAKeyResolver` and
+`resolvers.EntitlementKeyResolver`, Python `WBAKeyResolver`, TypeScript `createWBAKeyResolver`)
+keeps a directory only once its revocation list has been read. A lookup that arrives while the
+list is read now waits for that read, where before it was refused as `revocation_unevaluated`. A
+directory whose first list read fails is a discovery failure that the resolver keeps nothing of,
+so the next request reads the directory and its list again; before, the resolver kept the
+directory for its cache lifetime and refused each of its keys until the next poll.
 The Python and TypeScript SDKs follow with their entitlement helpers; until then, their expected
 failures record the `document-fetch` and `revocation-evaluation` rows they do not meet.
 
