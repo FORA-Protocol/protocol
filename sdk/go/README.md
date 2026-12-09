@@ -354,8 +354,8 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
   (so this tier holds no key material). Bounded body, bounded error body, media
   type reported rather than sniffed, and a typed `FetchError` class.
 
-**Redirects: the guarded client follows, a signed leg and the well-known documents
-refuse.** The guarded client follows up to five hops, re-pinning the address and
+**Redirects: the guarded client follows; a signed leg, a key directory, a revocation
+list and `/.well-known/fora.json` refuse.** The guarded client follows up to five hops, re-pinning the address and
 re-vetting the scheme on each, and two reads use that: a license document read and
 `WellKnownKeyResolver`'s read of its JWK Set. Following is wrong for anything carrying
 a credential, so the content fetch and the RPC legs take the guarded transport, not the
