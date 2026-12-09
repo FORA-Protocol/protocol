@@ -104,13 +104,17 @@ func (r *EntitlementKeyResolver) Run(ctx context.Context) { r.inner.Run(ctx) }
 // Key implements helpers.KeySource for the WBA directory of host, the agent and Broker
 // keys a presentation and an acceptance are verified with: the directory at
 // https://host/.well-known/http-message-signatures-directory, under the same rules as
-// Resolve.
+// Resolve, except that the key's validity window comes back with it for the caller to
+// judge.
 func (r *WBAKeyResolver) Key(ctx context.Context, host helpers.Host, kid string) (helpers.VerificationKey, error) {
 	return r.keyIn(ctx, host, kid)
 }
 
 // keyIn resolves kid in the directory of host, read from its https origin, as a
-// helpers.KeySource answers.
+// helpers.KeySource answers: the key with the window its directory states, which the
+// caller judges at its own clock (helpers checks it once, at the check's Now). A key
+// whose directory states no valid window has none to judge, and is refused as outside
+// it.
 func (r *WBAKeyResolver) keyIn(ctx context.Context, host helpers.Host, kid string) (helpers.VerificationKey, error) {
 	if host.IsZero() || kid == "" {
 		return helpers.VerificationKey{}, fmt.Errorf("%w: no host or kid", helpers.ErrUnknownKey)
@@ -123,8 +127,10 @@ func (r *WBAKeyResolver) keyIn(ctx context.Context, host helpers.Host, kid strin
 	if err != nil {
 		return helpers.VerificationKey{}, fmt.Errorf("%w: %w", helpers.ErrUnknownKey, err)
 	}
-	notBefore, _ := time.Parse(time.RFC3339, jwk.GetNotBefore())
-	notAfter, _ := time.Parse(time.RFC3339, jwk.GetNotAfter())
+	notBefore, notAfter, ok := wbaKeyWindow(jwk)
+	if !ok {
+		return helpers.VerificationKey{}, fmt.Errorf("%w: kid=%q states no valid window", ErrKeyExpired, kid)
+	}
 	return helpers.VerificationKey{Public: pub, NotBefore: notBefore, NotAfter: notAfter}, nil
 }
 

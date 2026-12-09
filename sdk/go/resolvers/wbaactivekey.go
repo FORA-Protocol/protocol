@@ -300,13 +300,20 @@ func activeKeyScanLogger(opt ActiveKeyScanOptions) *slog.Logger {
 // half-open validity window. A missing or unparseable bound makes the key
 // inactive — validity must be explicit.
 func wbaKeyActiveAt(k *forav1.JsonWebKey, now time.Time) bool {
+	notBefore, notAfter, ok := wbaKeyWindow(k)
+	return ok && !now.Before(notBefore) && now.Before(notAfter)
+}
+
+// wbaKeyWindow is k's [not_before, not_after) validity window, and false when either
+// bound is missing or does not parse as RFC 3339.
+func wbaKeyWindow(k *forav1.JsonWebKey) (notBefore, notAfter time.Time, ok bool) {
 	notBefore, err := time.Parse(time.RFC3339, k.GetNotBefore())
 	if err != nil {
-		return false
+		return time.Time{}, time.Time{}, false
 	}
-	notAfter, err := time.Parse(time.RFC3339, k.GetNotAfter())
+	notAfter, err = time.Parse(time.RFC3339, k.GetNotAfter())
 	if err != nil {
-		return false
+		return time.Time{}, time.Time{}, false
 	}
-	return !now.Before(notBefore) && now.Before(notAfter)
+	return notBefore, notAfter, true
 }

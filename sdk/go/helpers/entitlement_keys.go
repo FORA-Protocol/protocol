@@ -70,12 +70,14 @@ type VerificationKey struct {
 // an entitlement key directory for an entitlement's iss, a WBA directory for an
 // agent or a Broker. One Host is one directory, however the value it was parsed from was spelled.
 // It checks the key against the directory's current revocation list on every
-// call, so a verification that reuses it never outlives a revocation.
+// call, so a verification that reuses it never outlives a revocation. It returns
+// the key with the validity window its directory states and does not judge it: the
+// helpers judge the window once, at the check's Now.
 //
 // Its errors are classified with errors.Is: ErrUnknownKey for a kid the
-// directory does not list, ErrKeyRevoked, ErrKeyOutsideWindow, and any other
-// error as a directory or revocation list that cannot be read, a discovery
-// failure for that host only.
+// directory does not list, ErrKeyRevoked, ErrKeyOutsideWindow for a key whose
+// directory states no window it can read, and any other error as a directory or
+// revocation list that cannot be read, a discovery failure for that host only.
 type KeySource interface {
 	Key(ctx context.Context, host Host, kid string) (VerificationKey, error)
 }
@@ -102,7 +104,8 @@ func keyReason(err error) CheckReason {
 }
 
 // lookupKey asks source for kid in host's directory, and checks that the key is
-// inside its window at now.
+// inside its window at now: the one place the window of a key a KeySource found is
+// judged.
 func lookupKey(ctx context.Context, source KeySource, host Host, kid string, now time.Time) (VerificationKey, error) {
 	if source == nil || host.IsZero() {
 		return VerificationKey{}, refuseCheck(ReasonDirectoryUnavailable, "no key source for %q", host)

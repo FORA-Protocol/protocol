@@ -138,8 +138,9 @@ type WBAKeyResolverOptions struct {
 	// Signature-Agent. The TTL-cache refresh path is NOT gated by it; only the
 	// self-heal force-fetch on an unknown thumbprint is.
 	SyncDebounce time.Duration
-	// Now overrides the clock for TTL and validity-window comparisons (nil →
-	// time.Now). Tests inject.
+	// Now overrides the clock for TTL, revocation and Resolve's validity-window
+	// comparisons (nil → time.Now); Key returns a key's window for its caller to
+	// judge. Tests inject.
 	Now func() time.Time
 	// After overrides the poll-tick timer source (nil → time.After). Run calls it
 	// once each time it arms the next tick, after the previous refresh completed.
@@ -273,11 +274,17 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 	if err != nil {
 		return nil, err
 	}
+	// An RFC 9421 signature has no verifier clock of its own, so Resolve judges the
+	// key's window here, at the resolver's clock. Key leaves it to the caller.
+	if !wbaKeyActiveAt(key, r.now()) {
+		return nil, fmt.Errorf("%w: keyid=%q", ErrKeyExpired, keyID)
+	}
 	return wbaPublicKey(key)
 }
 
 // resolveIn finds keyID in the directory of host, read from base, and refuses it
-// when it is revoked, its revocation is unevaluated, or it is outside its window.
+// when it is revoked or its revocation is unevaluated. Its validity window is the
+// caller's to judge.
 func (r *WBAKeyResolver) resolveIn(ctx context.Context, base, host, keyID string) (*forav1.JsonWebKey, error) {
 	f, err := r.wbaFile(ctx, base, host)
 	if err != nil {
@@ -287,25 +294,19 @@ func (r *WBAKeyResolver) resolveIn(ctx context.Context, base, host, keyID string
 	if err != nil {
 		return nil, err
 	}
-	if err := r.usable(f, key, host, keyID); err != nil {
+	if err := r.usable(f, host, keyID); err != nil {
 		return nil, err
 	}
 	return key, nil
 }
 
-// usable refuses a key found in f that is revoked, whose revocation could not be
-// evaluated, or that is outside its validity window.
-func (r *WBAKeyResolver) usable(f *forav1.WBAFile, key *forav1.JsonWebKey, host, keyID string) error {
+// usable refuses a key found in f that is revoked, or whose revocation could not be
+// evaluated.
+func (r *WBAKeyResolver) usable(f *forav1.WBAFile, host, keyID string) error {
 	if r.book.isRevoked(host, keyID) {
 		return fmt.Errorf("%w: keyid=%q", ErrKeyRevoked, keyID)
 	}
-	if err := r.book.admit(host, f); err != nil {
-		return err
-	}
-	if !wbaKeyActiveAt(key, r.now()) {
-		return fmt.Errorf("%w: keyid=%q", ErrKeyExpired, keyID)
-	}
-	return nil
+	return r.book.admit(host, f)
 }
 
 // keyByThumbprint finds keyID in f, the directory just read. A thumbprint it does not hold

@@ -34,6 +34,13 @@ func TestEntitlementKeyResolver_resolves(t *testing.T) {
 	if !strings.Contains(strings.Join(o.Paths(), " "), wbaRevocationPath) {
 		t.Fatal("the revocation list was never read")
 	}
+	// The window is the caller's to judge, at its own clock: a resolver whose clock is
+	// past the key's not_after still returns the key with its window.
+	late := entitlementResolver(o, func() time.Time { return wbaAnchor.Add(2 * time.Hour) }, nil)
+	if k, err := late.Key(t.Context(), mustHost(t, o.Host), jwk.GetKid()); err != nil ||
+		!k.NotAfter.Equal(wbaAnchor.Add(time.Hour)) {
+		t.Fatalf("Key at a clock past not_after = %+v, %v; want the key with its window", k, err)
+	}
 	other, _ := entitlementKey(t, "issuer-unlisted", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	_, err = r.Key(t.Context(), mustHost(t, o.Host), mustThumbprint(t, other.Public().(ed25519.PublicKey)))
 	if !errors.Is(err, helpers.ErrUnknownKey) {
@@ -240,5 +247,12 @@ func TestWBAKeyResolverKey(t *testing.T) {
 	_, err = r.Key(t.Context(), helpers.Host{}, fx.tp)
 	if !errors.Is(err, helpers.ErrUnknownKey) {
 		t.Fatalf("the zero host: err = %v, want ErrUnknownKey", err)
+	}
+	// A key whose directory states no window has none for the caller to judge.
+	fx.jwk.NotAfter = ""
+	fx.origin.setWBA(marshalWBA(fx.jwk))
+	_, err = wbaResolver(fx.origin.Trust).Key(t.Context(), host, fx.tp)
+	if !errors.Is(err, helpers.ErrKeyOutsideWindow) {
+		t.Fatalf("a key with no not_after: err = %v, want ErrKeyOutsideWindow", err)
 	}
 }

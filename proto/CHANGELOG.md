@@ -149,7 +149,8 @@ input: served as `application/jwk-set+json`, not signed, naming a `revocation_ur
 `kid` that is its thumbprint; a key that breaks a rule is never valid and is logged. Its options embed
 `resolvers.WBAKeyResolverOptions`, which apply as they do to the WBA resolver, its body limit is
 the caller's, and `Prefetch` reads a publisher's and its contributors' directories ahead of use.
-`WBAKeyResolver.Key` serves agent and Broker keys by host the same way, and
+`WBAKeyResolver.Key` serves agent and Broker keys by host the same way; both return a key with the
+validity window its directory states, which the helpers judge once, at the check's `Now`, and
 `resolvers.ErrKeyRevoked` and `resolvers.ErrKeyExpired` are now `helpers.ErrKeyRevoked` and
 `helpers.ErrKeyOutsideWindow`. `resolvers.DiscoverIssuer` takes a publisher from a content URL,
 reads its `fora.json` through the one manifest read the other Go faces use (no redirect, `ver`
