@@ -18,7 +18,7 @@
       "description": "AuthorizedExchange — A Exchange authorized to sell this provider's resources.",
       "properties": {
         "domain": {
-          "description": "Canonical domain of the Exchange, in the shape \"Request recipient\" defines\n in the file header.",
+          "description": "Canonical domain of the Exchange, in the shape of the one host comparison\n rule (see \"The one host comparison rule\" on the authentication page).",
           "maxLength": 260,
           "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$",
           "type": "string"
@@ -87,7 +87,7 @@
   "$id": "fora.v1.WellKnownManifest.schema.strict.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Commercial graph only: role, authorized exchanges/contributors, and exchange\n capability fields. Identity keys are NOT here — they live in the WBA directory\n (WBAFile) served at /.well-known/http-message-signatures-directory and are\n referenced by keyid (see JsonWebKey), never republished here.\n Per-role fields are populated only when that role applies; consumers\n MUST ignore non-applicable fields based on `role`.",
+  "description": "Commercial graph only: role, authorized exchanges/contributors, and exchange\n capability fields. For keys, see \"Where Keys Are Published\" on the\n authentication page.\n Per-role fields are populated only when that role applies; consumers\n MUST ignore non-applicable fields based on `role`.",
   "properties": {
     "accepted_verifiers": {
       "description": "Exchange-only. Trusted attestation verification vendors (domains).",
@@ -152,7 +152,7 @@
       "type": "string"
     },
     "entitlement_endpoint": {
-      "description": "Publisher-only, optional (profile 1.1). The one URL where agents subscribe\n and renew: the EntitlementService endpoint of an issuer for this site. It is\n https, on the origin of an authorized issuer of this site (see the issuer\n rule on LicenseTerm.scopes). A site with no entitlements names none. It is\n discovery only, and agents ignore an endpoint on any other host.",
+      "description": "Publisher-only, optional (profile 1.1). The one URL where agents subscribe\n and renew: the EntitlementService endpoint of an issuer for this site. It is\n https, on the origin of an authorized issuer of this site (see \"Who may\n issue, and which scopes unlock a term\" on the authentication page). A site\n with no entitlements names none. It is\n discovery only, and agents ignore an endpoint on any other host.",
       "type": "string"
     },
     "exchanges": {
@@ -189,14 +189,14 @@
       "type": "string"
     },
     "max_intermediary_hops": {
-      "description": "Links (new in profile 1.1). The same number also bounds the Broker links in\n Delegation.links, counted separately from the signatures. Over the link\n limit the links fail (see Delegation), and the Exchange refuses nothing.",
+      "description": "Links (new in profile 1.1). The same number also bounds the Broker links in\n Delegation.links, counted separately from the signatures. Over the link\n limit the Exchange refuses nothing (for the outcome, see the Links check\n under \"What the Exchange checks\" on the authentication page).",
       "maximum": 2147483647,
       "minimum": -2147483648,
       "title": "Exchange-only. Maximum number of RFC 9421 HTTP Message Signatures this\n Exchange accepts on an inbound request. Every signature counts, whether or\n not it covers another. A request signed only by the party that sent it — an\n agent, or a Broker for a request it authored — carries one, so the cap\n bounds a request that a party forwarded unchanged and signed again. An\n Exchange refuses a request carrying more before it verifies any signature,\n with the Connect code resource_exhausted (HTTP 429) and no typed reason.\n Lets Exchanges publish their tolerance so a sender stays within it.\n Absent = no published limit (Exchange applies its own default policy).",
       "type": "integer"
     },
     "max_packed_entitlements": {
-      "description": "Exchange-only (profile 1.1). The most entitlements this Exchange accepts in\n one presentation; 5 when absent. Every party configures its own cap. The\n Exchange publishes its cap here, agents read it, and agents and Brokers\n never pack above the recipient's cap. Which entitlements to pack is the\n agent's decision, up to that cap. A presentation that packs more fails\n Format (see Delegation).",
+      "description": "Exchange-only (profile 1.1). The most entitlements this Exchange accepts in\n one presentation; 5 when absent. Every party configures its own cap. The\n Exchange publishes its cap here, agents read it, and agents and Brokers\n never pack above the recipient's cap. Which entitlements to pack is the\n agent's decision, up to that cap. For the check on a presentation that\n packs more, see \"What the Exchange checks\" on the authentication page.",
       "exclusiveMaximum": 2147483648,
       "minimum": 1,
       "type": "integer"

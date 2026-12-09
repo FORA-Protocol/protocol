@@ -2,10 +2,10 @@
   "$id": "fora.v1.Delegation.schema.strict.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Profile 1.1 defines three token types, each a JWT (RFC 7519) in compact\n serialization, signed with EdDSA over Ed25519, with a required `kid` that is\n the RFC 7638 thumbprint of the signing key: fora-entitlement+jwt, which an\n issuer signs for one agent (see the issuer rule on LicenseTerm.scopes);\n fora-presentation+jwt, which carries the entitlements (see `presentation`);\n and fora-link+jwt (see `links`).\n\n The claims, the header rules, the recipient rule, the checks an Exchange\n runs and the outcome of each failure are the \"Subscription entitlements\"\n section of the authentication page. What a field reader must know: the\n presentation counts only where the last JWT of the chain (the presentation,\n or the last link) names in `aud` the caller of the request (see \"The caller\n of a request\" in the file header), or names this Exchange when the agent\n itself is the caller. Every `aud` a verifier reads, on the presentation and\n on each link, is one string. A failed presentation or link makes the\n Exchange ignore the delegation (see the existence-hiding rule on\n LicenseTerm.scopes, and DENIAL_REASON_DELEGATION_INVALID).\n\n Size. The whole serialized delegation, `ext` included, is at most 32768\n bytes, the token limit of profile 1.0 applied to the whole message. A larger\n delegation is refused as INVALID_ARGUMENT for the whole request.\n\n The fields of profile 1.0 (1 to 11: the cnf-chained delegation token and its\n mirrors) are deprecated in 1.1. A 1.1 verifier ignores them (for a\n delegation with no presentation, see `presentation`), and 2.0 removes them.",
+  "description": "Profile 1.1 carries JWTs in two fields: the agent's presentation in\n `presentation`, and the Brokers' links in `links`. Every JWT travels as one\n protobuf string, and the string is ASCII, so binary protobuf and proto-JSON\n carry the same bytes. The three token types, their header rules and claims,\n the recipient rule, the checks an Exchange runs and the outcome of each\n failure are the \"Subscription entitlements\" section of the authentication\n page.\n\n Size. The whole serialized delegation, `ext` included, is at most 32768\n bytes, the token limit of profile 1.0 applied to the whole message. A larger\n delegation is refused as INVALID_ARGUMENT for the whole request.\n\n The fields of profile 1.0 (1 to 11: the cnf-chained delegation token and its\n mirrors) are deprecated in 1.1. A 1.1 verifier ignores them (for a\n delegation with no presentation, see `presentation`), and 2.0 removes them.",
   "properties": {
     "expires_at": {
-      "description": "Deprecated in 1.1. Mirror of the 1.0 chain's earliest `exp`.",
+      "description": "Deprecated in 1.1. For its 1.0 meaning, see \"The Delegation Message\" on\n the authentication page.",
       "format": "date-time",
       "type": "string"
     },
@@ -21,18 +21,18 @@
       "type": "array"
     },
     "issuer": {
-      "description": "Deprecated in 1.1. Mirror of the 1.0 root token's `iss`.",
+      "description": "Deprecated in 1.1. For its 1.0 meaning, see \"The Delegation Message\" on\n the authentication page.",
       "type": "string"
     },
     "links": {
-      "description": "The Broker-to-Broker links, in order: each a fora-link+jwt, signed with the\n WBA key of the Broker that hands the query on, whose `aud` names the next\n Broker. A Broker that hands the query to another Broker appends one link\n and never edits the earlier entries. Their limit: see\n WellKnownManifest.max_intermediary_hops. A direct call or a route through\n one Broker carries none.",
+      "description": "The Broker-to-Broker links, in order, each a fora-link+jwt (see \"Link\n claims\" on the authentication page). A Broker that hands the query to\n another Broker appends one link and never edits the earlier entries. Their\n limit: see\n WellKnownManifest.max_intermediary_hops. A direct call or a route through\n one Broker carries none.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "max_accesses": {
-      "description": "Deprecated in 1.1. An access cap of the 1.0 chain. In 1.1 an entitlement\n states its allowance in its `fora_quotas` claim.",
+      "description": "Deprecated in 1.1 (for its 1.0 meaning, see \"The Delegation Message\" on\n the authentication page). In 1.1 an entitlement states its allowance in its\n `fora_quotas` claim.",
       "maximum": 2147483647,
       "minimum": -2147483648,
       "type": "integer"
@@ -47,34 +47,34 @@
           "type": "string"
         }
       ],
-      "description": "Deprecated in 1.1. A spend cap of the 1.0 chain, in currency minor units."
+      "description": "Deprecated in 1.1. For its 1.0 meaning, see \"The Delegation Message\" on\n the authentication page."
     },
     "presentation": {
       "default": "",
-      "description": "The agent's presentation: one fora-presentation+jwt, signed with a key that\n the agent's WBA directory (the one Requester.domain names) lists, and whose\n `iss` equals Requester.domain. It packs the agent's entitlements, each intact\n and none twice, in its `fora_ent` claim (the cap is\n WellKnownManifest.max_packed_entitlements), and names one recipient in `aud`\n (the recipient rule in the message comment). Before it relays, a Broker\n checks that the last JWT of the chain names it in `aud` and was signed by its\n verified caller, the presentation's `iss`, and the signatures and windows of\n the presentation and its links, and, when it received the presentation\n straight from the agent, Requester.domain against the caller it verified; it\n sends a failing presentation to no Exchange, and forwards a passing one\n unchanged in each query and purchase it signs. Empty: no presentation, so the\n request gets public terms only.",
+      "description": "The agent's presentation: one fora-presentation+jwt (see \"Presentation\n claims\" on the authentication page; for what a Broker does with it, see\n \"What a Broker does with a presentation\" there). Empty: no presentation, so\n the request gets public terms only.",
       "type": "string"
     },
     "principal_domain": {
       "default": "",
-      "description": "Deprecated in 1.1 (see the message comment). Mirror of the ROOT token's\n `iss`, the configured trust anchor's identity.",
+      "description": "Deprecated in 1.1 (see the message comment). For its 1.0 meaning, see\n \"The Delegation Message\" on the authentication page.",
       "type": "string"
     },
     "principal_id": {
       "default": "",
-      "description": "Deprecated in 1.1. Principal's identifier (e.g., \"user@publisher.example\").",
+      "description": "Deprecated in 1.1. For its 1.0 meaning, see \"The Delegation Message\" on\n the authentication page.",
       "type": "string"
     },
     "quota_period": {
-      "description": "Deprecated in 1.1. The reset period of the 1.0 caps. In 1.1 a quota\n entry's window and the entitlement's period decide it.",
+      "description": "Deprecated in 1.1 (for its 1.0 meaning, see \"The Delegation Message\" on\n the authentication page). In 1.1 a quota entry's window and the\n entitlement's period decide it.",
       "format": "duration",
       "type": "string"
     },
     "revocation_uri": {
-      "description": "Deprecated in 1.1. Informational in 1.0; the verifier never fetched it.",
+      "description": "Deprecated in 1.1. For its 1.0 meaning, see \"The Delegation Message\" on\n the authentication page.",
       "type": "string"
     },
     "scopes": {
-      "description": "Deprecated in 1.1. Mirror of the 1.0 chain's effective scopes. In 1.1 the\n entitlements in `presentation` carry the scopes.",
+      "description": "Deprecated in 1.1 (for its 1.0 meaning, see \"The Delegation Message\" on\n the authentication page). In 1.1 the entitlements in `presentation` carry\n the scopes.",
       "items": {
         "type": "string"
       },
@@ -82,14 +82,14 @@
     },
     "token": {
       "default": null,
-      "description": "Deprecated in 1.1. The 1.0 delegation chain as one compact JWS, at most\n 32768 bytes.",
+      "description": "Deprecated in 1.1. For its 1.0 meaning, see \"The Delegation Message\" on\n the authentication page.",
       "maxLength": 43692,
       "pattern": "^[A-Za-z0-9+/]{0,43691}={0,2}$",
       "type": "string"
     },
     "token_format": {
       "default": "",
-      "description": "Deprecated in 1.1. The 1.0 token format, \"jwt\".",
+      "description": "Deprecated in 1.1. For its 1.0 meaning, see \"The Delegation Message\" on\n the authentication page.",
       "type": "string"
     }
   },

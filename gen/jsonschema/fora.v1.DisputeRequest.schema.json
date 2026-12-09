@@ -1,7 +1,7 @@
 {
   "$id": "fora.v1.DisputeRequest.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "DisputeRequest — Agent signals a problem with delivered resource. Filed by\n the agent itself, with the Exchange that executed the transaction, for a\n purchase a Broker relayed as for a direct one: a Broker files no dispute for\n an agent. The Exchange accepts it only for a transaction recorded under the\n agent's account (see \"Accounts\" in the file header).",
+  "description": "DisputeRequest — Agent signals a problem with delivered resource. Filed by\n the agent itself, with the Exchange that executed the transaction, for a\n purchase a Broker relayed as for a direct one: a Broker files no dispute for\n an agent. The Exchange accepts it only for a transaction recorded under the\n agent's account (see \"Accounts\" on the authentication page).",
   "properties": {
     "billing_id": {
       "default": "",

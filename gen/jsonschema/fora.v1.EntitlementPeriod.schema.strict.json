@@ -2,7 +2,7 @@
   "$id": "fora.v1.EntitlementPeriod.schema.strict.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive. On\n an offer for a gated term (Offer.entitlement_period) and on an item bought\n under one (TransactionResultItem.entitlement_period), it is the covering\n entitlement's fora_period_start and fora_period_end (see LicenseTerm.scopes),\n unset when that entitlement carries no period and for a public term. On a\n Subscription, it is the period the issuer reports.",
+  "description": "EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive. On\n an offer for a gated term (Offer.entitlement_period) and on an item bought\n under one (TransactionResultItem.entitlement_period), it is the covering\n entitlement's fora_period_start and fora_period_end (see \"Scope-Based\n Access\" on the authentication page),\n unset when that entitlement carries no period and for a public term. On a\n Subscription, it is the period the issuer reports.",
   "properties": {
     "end": {
       "format": "date-time",

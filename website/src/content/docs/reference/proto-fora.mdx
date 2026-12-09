@@ -52,7 +52,7 @@ The Broker entry point. It has two methods.
 
 ### EntitlementService
 
-See [Issuing entitlements](/protocol/authentication/#issuing-entitlements).
+See [Subscription entitlements](/protocol/authentication/#subscription-entitlements).
 
 ::proto-service{name=EntitlementService}
 
@@ -86,7 +86,7 @@ Rate limit status modeled after IETF RateLimit header fields.
 
 ### Requester
 
-See [Requester domain and the key directory](/protocol/authentication/#requester-domain-and-the-key-directory) and [Accounts](/protocol/authentication/#accounts).
+See [Direct and relayed requests](/protocol/authentication/#direct-and-relayed-requests) and [Accounts](/protocol/authentication/#accounts).
 
 ::proto-message{name=Requester}
 
@@ -765,7 +765,7 @@ How the citation is presented to the user.
 
 ### OfferAbsenceReason
 
-See [Existence hiding](/protocol/authentication/#existence-hiding).
+See [`LicenseTerm`](#licenseterm) for the existence-hiding rule.
 
 ::proto-enum{name=OfferAbsenceReason numbers}
 

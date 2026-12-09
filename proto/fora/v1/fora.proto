@@ -5,8 +5,8 @@
 // resource identity, transactions, and post-usage reporting.
 //
 // The ExchangeService is the core protocol. AI agents and Brokers call the same
-// RPCs; an Exchange tells a request a Broker relayed from an agent's own as
-// "Direct and relayed requests" below states.
+// RPCs; how an Exchange tells a request a Broker relayed from an agent's own:
+// see "Direct and relayed requests" on the authentication page.
 //
 // Wire format: the canonical wire is snake_case proto-JSON — the field names as
 // declared here (idempotency_key, unit_cost), used by the generated Pydantic/Zod
@@ -39,8 +39,9 @@ import "fora/v1/vocab.proto";
 // ============================================================================
 // FORA Authentication Architecture
 //
-// Entitlements (profile 1.1): see Delegation for the tokens, LicenseTerm.scopes
-// for which terms they unlock, and Requester.scopes for the deprecated field.
+// Entitlements (profile 1.1): see Delegation for the fields that carry the
+// tokens, LicenseTerm.scopes for which terms they unlock, and Requester.scopes
+// for the deprecated field.
 // The "Subscription entitlements" section of the authentication page states
 // the profile in full.
 //
@@ -51,74 +52,31 @@ import "fora/v1/vocab.proto";
 // Authorization flows: GNAP (RFC 9635) recommended, OAuth 2.0 + DPoP
 // as enterprise adoption path. Exchange advertises supported methods.
 //
-// Token format: see Delegation.
+// Token format (profile 1.1): see "The three tokens" on the authentication page.
 //
 // Key announcement endpoint (RFC 7517 JWKs, inline) — unified across roles:
 //   Commercial overlay (all roles): {domain}/.well-known/fora.json
 //   Identity (WBA directory, all):  {domain}/.well-known/http-message-signatures-directory
 //
-// Identity keys appear as JsonWebKey objects (with not_before/not_after time
-// bounds) in the WBA directory (WBAFile.keys), NOT in fora.json. For the keyid,
-// see JsonWebKey; for revocation, see WBAFile.revocation_url. How a verifier
-// keeps a directory and refetches it on an unknown thumbprint is the "Caching
-// contract" under Well-Known Discovery.
+// Where each party publishes its keys, how a verifier reads, keeps and
+// refetches a key directory, and revocation: see "Key Management" on the
+// authentication page. For a key itself, see JsonWebKey.
 //
 // Entitlement keys (profile 1.1) are a third file, on each issuer's origin:
 //   Entitlement key directory:      https://{iss}/.well-known/fora-entitlement-keys
 //                                   (see EntitlementKeyDirectory)
-// It is a separate directory because one key serves one purpose: a service
-// that holds an issuer's entitlement keys cannot sign requests as that issuer.
-//
-// For revocation scope, see WBAFile.revocation_url. A request signed only by
-// the agent never depends on the Broker's directory being reachable.
 //
 // Request authentication via RFC 9421 HTTP Message Signatures (alg=ed25519),
 // following the Web Bot Auth profile of draft-ietf-webbotauth-httpsig-protocol-01
-// (WG-01; the authentication page states FORA's profile of it in full). Each signature is labeled, and
-// the `Signature-Agent` header is a structured-field dictionary with one member
-// per signature, the URL of the signer's key directory,
-// `<label>="https://<host>/.well-known/http-message-signatures-directory"`,
-// covered as "signature-agent";key="<label>". A verifier resolves each
-// signature's keyid in the key directory that its own covered member names, and
-// in no other, and the signer's identity is the host of that URL. A verifier
-// also accepts a member that is a bare https origin, read as naming that
-// origin's well-known key directory, and refuses any other URL: FORA identity is
-// a host, and an arbitrary path does not name the host's operator. A member that
-// carries parameters is ignored, as WG-01 §5.2.1 requires, so a signature whose
-// covered member carries any names no key directory and is refused.
-// Every request carries the signature of the party that AUTHORED it:
-//   Agent → Exchange:  the agent's signature. A direct purchase is this shape.
-//   Agent → Broker:    the agent's signature over the Broker's URL. Both Broker
-//                      RPCs, Resolve and ExecuteTransaction, terminate at the
-//                      Broker; neither request is forwarded on.
-//   Broker → Exchange: the Broker's OWN signature over a request the Broker
-//                      authored — a ResourceQuery it originated (discovery
-//                      through a Broker is Broker-led), or a TransactionRequest
-//                      re-packaged from the agent's purchase. The signature
-//                      covers the Broker's own request and only its own
-//                      Signature-Agent member, never another signature.
-//                      The agent's consent to a purchase does not travel as a
-//                      request signature: it travels in the body, as each item's
-//                      AgentAcceptance and the request's AgentRequestAcceptance,
-//                      detached signatures that stay valid however the purchase
-//                      was re-packaged. Each Exchange verifies those against the
-//                      keys published in the directory requester.domain names
-//                      (see Requester.domain and AgentRequestAcceptance).
-// A Broker never forwards an agent's request unchanged. The general rule for a
-// party that does (WG-01 §5.2.2): it MAY cover an earlier signature, and if it
-// covers "signature";key=X it MUST also cover "signature-input";key=X and every
-// component X lists. A party that changed any value X was computed over MUST
-// NOT cover X. Every signature on a request must verify. For the signature
-// count, see WellKnownManifest.max_intermediary_hops; for
-// RequestConstraints.max_hops, see that field.
-//
-// The caller of a request (new in profile 1.1). On a request that carries
-// several signatures, the caller is the OUTERMOST signer: the party whose
-// signature no other signature on the request covers. On a request with one
-// signature, the caller is its signer. A request on which more than one
-// signature is left uncovered names no caller, so a presentation on it counts
-// for no one. Every rule that names the caller of a request, such as the
-// recipient rule for a presentation (see Delegation), means this party.
+// (WG-01). How a signature is made and verified, and which key directory its
+// key is resolved in: see "Signature Verification" and "The Web Bot Auth
+// Profile" on the authentication page. Which party signs each request, the
+// rules for a party that forwards a request unchanged, and the checks on a
+// request as a whole: see "Multi-hop forwarding" on the authentication page.
+// For the signature count, see WellKnownManifest.max_intermediary_hops; for
+// RequestConstraints.max_hops, see that field. The caller of a request, which
+// every rule that names the caller means: see "Addressing" on the
+// authentication page.
 //
 // Signed delivery URLs carry an Ed25519 signature made by the Exchange over
 // "GET\n<canonical URL>"; the delivery endpoint verifies it with the Exchange's
@@ -197,45 +155,10 @@ option (fora.v1.well_known_manifest_version) = "1.1";
 // Every addressed request names its recipient in one field, its recipient
 // field: `exchange`, or `issuer` on EntitlementService. The value is the bare
 // host of the recipient the request is meant for — "exchange.example" or
-// "exchange.example:8081". A port
-// is allowed and must be a usable one, 1-65535: the rule spells the range out
-// rather than counting digits, so ":0" and ":99999" are refused like any other
-// value that cannot name a listening service. A scheme, path, query, userinfo
-// or trailing root dot is not allowed, and the alphabet is ASCII: an
-// internationalised name travels in its punycode (A-label) form, and a consumer
-// MUST NOT widen the rule with an IDN or Unicode-folding pre-pass.
-//
-// The value is case-normalised — sender and recipient lowercase it before
-// comparing — but ONLY AFTER it satisfies the shape rule above, which applies to
-// the value exactly as sent. The order is load-bearing, not incidental: several
-// non-ASCII codepoints lowercase or NFKC-fold INTO ASCII letters (U+212A KELVIN
-// SIGN becomes "k"), so a consumer that normalises first turns a homograph into
-// an exact match on somebody else's identity.
-//
-// A recipient's identity is ONE domain, matched exactly. A subdomain of it is a
-// different party: "eu.exchange.example" does not name "exchange.example". This
-// is deliberately narrower than the `WellKnownManifest.endpoint` rule below,
-// which does admit a subdomain — that rule answers which addresses one Exchange
-// can be reached at, this one answers who the Exchange is, and reusing one
-// anchored match for both would let anyone holding a subdomain claim the parent.
-//
-// The PORT is part of the identity and is compared, with one
-// folding: an absent port and an explicit ":443" are the same port, so
-// "exchange.example" and "exchange.example:443" name the same recipient while
-// "exchange.example:8443" names a different one. 443 and no other, because the
-// value carries no scheme to take a default from — the field forbids one — and a
-// bare domain is read as https. ":80" is therefore a distinct port here even on a
-// deployment serving plaintext. Stated because it is otherwise the obvious place
-// for two implementations to disagree — another port is another service, which
-// the party answering for the first need not control.
-//
-// The one host comparison rule. The steps above, in that order, are the
-// protocol's one way to decide whether two hosts name the same party, and every
-// such comparison in the protocol and in every implementation uses them: the
-// recipient field, and every host an entitlement, a presentation or a link
-// names (see Delegation). Any other identity comparison is a bug. Where
-// a party can be reached is a different question, which the
-// WellKnownManifest.endpoint rule answers, and that rule admits a subdomain.
+// "exchange.example:8081". Its shape, and how the recipient compares it with
+// its own identity, are the one host comparison rule (see "The one host
+// comparison rule" on the authentication page); each recipient field also
+// carries that shape as its validation pattern.
 //
 // The recipient field is NOT an endpoint URL. The endpoint is resolved from a
 // /.well-known/fora.json (the recipient's own, or for EntitlementService the
@@ -286,65 +209,6 @@ option (fora.v1.well_known_manifest_version) = "1.1";
 // ============================================================================
 
 // ============================================================================
-// Direct and relayed requests
-//
-// Agents and Brokers call the same ExchangeService RPCs. Of the requests an
-// Exchange receives, ResourceQuery and TransactionRequest name a requester, and
-// on those two the Exchange tells a relayed request from a direct one by
-// comparing two hosts: Requester.domain, and the host of the key directory that
-// the verified signature's covered `Signature-Agent` member names, under the
-// identity rule "Request recipient" defines.
-//
-//   - Equal: a DIRECT request. The signer is the requester, and the rule for a
-//     direct request in Requester.domain applies.
-//   - Different: a RELAYED request, one a Broker authored for that requester —
-//     a ResourceQuery it originated for Broker-led discovery, or a
-//     TransactionRequest it re-packaged from the agent's purchase. The Exchange
-//     acts on it only when it ADMITS THE SIGNER AS A BROKER. Which Brokers an
-//     Exchange admits is its own policy, for example the Brokers registered
-//     with it, just as which Exchanges a Broker routes to is the Broker's. An
-//     admitted Broker's request follows the relayed rules in Requester.domain.
-//     A request from a signer the Exchange does not admit is refused the way a
-//     direct request with a mismatched requester is (see Requester.domain).
-//
-// Nothing else decides it. No field marks a request as relayed, and neither
-// WellKnownManifest.role nor Requester.type admits a Broker: both are the
-// sender's own statements. The decision rests on what the signature proves,
-// which directory signed, and on the Exchange's own admission policy.
-//
-// A Broker relays to Exchanges. Until Broker link support lands (see
-// Delegation.links), a Broker treats every request it receives as direct, and a
-// Broker-to-Broker route hides its gated offers. What a Broker does with
-// Requester.domain: see BrokerService.ExecuteTransaction,
-// DiscoveryRequest.requester, and Delegation.presentation for the presentation
-// it relays.
-// ============================================================================
-
-// ============================================================================
-// Accounts
-//
-// An account at an Exchange belongs to an agent's key directory, the one
-// Requester.domain names. Every currently valid key that directory publishes
-// acts for the account, and a key rotation keeps the account and its
-// billing_ref. The Exchange learns the directory only from what authenticates
-// it: on a request the agent sends itself, the request signature, whose
-// directory Requester.domain must name (see "Direct and relayed requests"); on
-// a purchase a Broker relays through BrokerService.ExecuteTransaction, the
-// agent's acceptances, verified against that directory's keys. Requester.id is
-// an attribution label and never selects an account.
-//
-// A purchase a Broker relays is the agent's. Billing, the account checks
-// (DENIAL_REASON_ACCOUNT_NOT_REGISTERED, DENIAL_REASON_ACCOUNT_INACTIVE,
-// DENIAL_REASON_REPORTING_OVERDUE), ownership of the transaction, and the right
-// to report on it and dispute it all refer to the agent's account, as on a
-// direct purchase. The agent files its usage reports and disputes with the
-// issuing Exchange itself; a Broker files none for it. The Exchange keeps the
-// Broker, the verified request signer, with the transaction record for
-// attribution; no field carries it. Which Brokers an Exchange admits stays its
-// own policy.
-// ============================================================================
-
-// ============================================================================
 // Idempotency
 //
 // The requests that change state — TransactionRequest, UsageReport and
@@ -353,7 +217,7 @@ option (fora.v1.well_known_manifest_version) = "1.1";
 //
 // Scope. A key is scoped to the agent that authenticated the request, never
 // global: its authenticated key directory, which is also what its account
-// belongs to (see "Accounts"). On a request the agent signed itself, the
+// belongs to (see "Accounts" on the authentication page). On a request the agent signed itself, the
 // request signature authenticates it; on a purchase relayed through
 // BrokerService.ExecuteTransaction, the agent's acceptances authenticate the
 // directory Requester.domain names. The route does not change the scope: the
@@ -461,8 +325,9 @@ option (fora.v1.well_known_manifest_version) = "1.1";
 // X-Content-Rules — the publisher's manifest. The value is the absolute URL of
 // the publisher's /.well-known/fora.json, exactly "https://", a domain, and
 // "/.well-known/fora.json", with nothing else: no userinfo, query, fragment,
-// trailing slash or other path. The domain is the publisher's, in the shape
-// "Request recipient" defines above (a port allowed), and is the host the
+// trailing slash or other path. The domain is the publisher's, in the shape of
+// the one host comparison rule (see "The one host comparison rule" on the
+// authentication page), and is the host the
 // refused request was sent to. "http://" is admitted only on a deployment that
 // serves plaintext, which an agent's transport refuses. The manifest is where the agent reads the licensing terms and, in
 // WellKnownManifest.exchanges, the Exchanges that sell this content. An agent
@@ -471,8 +336,9 @@ option (fora.v1.well_known_manifest_version) = "1.1";
 // that authorises Exchanges to sell is the one the content's own domain serves.
 //
 // X-FORA-Exchange — an Exchange that sells this content directly. The value is
-// that Exchange's bare domain, in the same form as Offer.exchange: the
-// "Request recipient" shape, a port allowed, no scheme, path or other part. It
+// that Exchange's bare domain, in the same form as Offer.exchange: the shape
+// of the one host comparison rule (see "The one host comparison rule" on the
+// authentication page). It
 // names exactly one Exchange, and that Exchange MUST be listed in the
 // publisher's WellKnownManifest.exchanges.
 //
@@ -511,7 +377,7 @@ option (fora.v1.well_known_manifest_version) = "1.1";
 //
 // This is what SSPs, providers, or third parties deploy.
 // Agents and Brokers are both valid clients; see "Direct and relayed requests"
-// in the file header for how an Exchange tells their requests apart.
+// on the authentication page for how an Exchange tells their requests apart.
 // ============================================================================
 
 service ExchangeService {
@@ -693,8 +559,9 @@ message ResourceResponse {
   // constant; advisory on receive. See "Protocol version" in the file header.
   string ver = 1;
 
-  // Canonical domain of the responding Exchange, in the shape "Request
-  // recipient" defines in the file header. The response counterpart of the
+  // Canonical domain of the responding Exchange, in the shape of the one host
+  // comparison rule (see "The one host comparison rule" on the authentication
+  // page). The response counterpart of the
   // recipient field on the request: it names who answered.
   string exchange = 3 [
     (buf.validate.field).string = {
@@ -846,7 +713,8 @@ message RateLimitInfo {
 //
 // DEPRECATED in profile 1.1, and removed in 2.0: it belongs to the 1.0
 // subscription model, keyed by subscription_id. A 1.1 Exchange never returns it
-// (see DENIAL_REASON_QUOTA_EXCEEDED for an entitlement's allowance).
+// (for an entitlement's allowance, see "Periods, quotas, and the end of the
+// rights" on the authentication page).
 //
 // Analogous to RateLimitInfo (which signals API request rate limits), this
 // signals subscription consumption quotas. Enables agents to throttle
@@ -976,7 +844,8 @@ message Offer {
   optional ReportingObligation reporting = 5;
 
   // When this offer expires (ISO 8601). For a gated term, see the offer bound
-  // on LicenseTerm.scopes.
+  // under "Periods, quotas, and the end of the rights" on the authentication
+  // page.
   optional google.protobuf.Timestamp expires_at = 6;
 
   // Resource identity for cross-exchange deduplication.
@@ -985,8 +854,9 @@ message Offer {
   optional ResourceIdentity identity = 7;
 
   // REQUIRED. Bare host of the Exchange that issued this offer (e.g.
-  // "exchange.example" or "exchange.example:8081"), in the form "Request
-  // recipient" defines in the file header. This is the execute-routing target:
+  // "exchange.example" or "exchange.example:8081"), in the shape of the one
+  // host comparison rule (see "The one host comparison rule" on the
+  // authentication page). This is the execute-routing target:
   // the agent, or a relaying Broker, sends the ExecuteTransaction call for this
   // offer to this Exchange, and a Broker relaying a mixed batch groups the items
   // by this value. Because it is an ordinary Offer field it falls inside the
@@ -1348,7 +1218,8 @@ message ResourceIdentity {
 // Verifiers MUST publish their attestation-signing keys in their WBA directory
 // (WBAFile.keys) at:
 //   https://{verifier-domain}/.well-known/http-message-signatures-directory
-// identified by keyid (see JsonWebKey). Verifiers publish the claims-schema
+// identified by keyid (see "Every signature: the WG-01 base" on the
+// authentication page). Verifiers publish the claims-schema
 // structure at WellKnownManifest.ext["fora.attestation.claims_schema"].
 message ResourceAttestation {
   // Canonical domain of the attesting party (e.g., "dailymeridian.example" for
@@ -1358,7 +1229,8 @@ message ResourceAttestation {
   //   https://{verifier}/.well-known/http-message-signatures-directory
   string verifier = 1;
 
-  // The keyid (see JsonWebKey) of the verifier's attestation-signing key,
+  // The keyid (see "Every signature: the WG-01 base" on the authentication
+  // page) of the verifier's attestation-signing key,
   // resolved against the verifier's WBA directory (WBAFile.keys). Identifies
   // which Ed25519 key signed this attestation. Enables key rotation: new keys
   // are published with overlapping validity, new attestations use the new key's
@@ -1964,7 +1836,11 @@ message LicenseTerm {
   // term with one or more scopes is GATED: it is visible when at least one
   // verified entitlement covers ANY ONE of these scopes. The scopes are
   // alternatives, never combined with AND, so a term that either of two tiers
-  // unlocks lists both tiers' scopes. Only entitlements satisfy the rule.
+  // unlocks lists both tiers' scopes. Only entitlements satisfy the rule, and
+  // this field is the only gate. Which entitlements count for a term (the
+  // covering entitlement and the issuer rule), how a granted scope covers a
+  // required one, and the limits on an entitlement's scopes: see "Scope-Based
+  // Access" on the authentication page.
   //
   // Changed in profile 1.1. In 1.0, Requester.scopes had to cover ALL of a
   // term's scopes. So a scope such as "dist:US", which an agent used to state
@@ -1973,65 +1849,15 @@ message LicenseTerm {
   // subscription term is Pricing{model:FREE} + scopes:["subscription:..."]".
   // A gated term carries its own Pricing like any other term.
   //
-  // The issuer rule. An entitlement counts for a term only when its `iss` is an
-  // authorized issuer of the term's site: the term's publisher
-  // (ResourceEntry.domain) or a host the publisher's /.well-known/fora.json lists
-  // in catalog_contributors, the parties allowed to push the entry. This is the
-  // push authorization check with `iss` in place of the push signer, under the
-  // one host comparison rule ("Request recipient" in the file header). A
-  // publisher or contributor that the Exchange operator blocks from pushing has
-  // an invalid `iss` at that Exchange. The Exchange never compares `iss` with
-  // WellKnownManifest.entitlement_endpoint, so an entitlement counts whether or
-  // not the site names an endpoint; it never takes the list of issuers from the
-  // push body, and fetches no key for an `iss` the site does not authorize.
-  // PushResources and ResourceEntry are unchanged: this field is the only gate.
-  //
-  // The scope-matching rule, the protocol's one rule for comparing a granted
-  // scope with a required one: an entitlement's `scope` claim against these
-  // scopes, and the scope of a fora_quotas entry. A scope is colon-separated
-  // segments, such as "news:premium" or "dist:US:CA". Matching is SEGMENT-WISE
-  // (":" separated). A granted scope G covers a required scope R iff, segment by
-  // segment, each G segment equals the corresponding R segment or is "*"; a
-  // terminal "*" matches all remaining segments, of which there must be at least
-  // one. There is NO implicit prefix match, and a grant NARROWER than the
-  // requirement does not cover it (G must be equal-to-or-broader than R), so a
-  // grant with more segments than the requirement never covers it, even when its
-  // last segment is "*". A "*" in R is a literal segment: a narrow grant never
-  // covers a wildcard requirement. Matching is case-sensitive and never trims.
-  // Examples: "s:eu:*" covers "s:eu:de" and "s:eu:de:berlin" but not "s:eu";
-  // "publisher:*:read" covers "publisher:news:read" but not "publisher:news:*";
-  // bare "news" covers only "news"; granted "dist:US:CA" does NOT cover required
-  // "dist:US"; a grant of "*" covers every gated term on every site that
-  // authorizes its issuer. The protocol reserves no scope prefix, and a bare
-  // scope such as "premium" is valid.
-  //
-  // The covering entitlement of a term is the first entitlement, in
-  // presentation order, that passes every entitlement check (format,
-  // signature, holder and period; see the check table of the authentication
-  // page), whose `iss` passes the issuer rule above for this term's site, and
-  // whose scopes cover any of the term's scopes. An entitlement ends at the
-  // earliest of
-  // its `exp`, its fora_period_end and its signing key's not_after, and a gated
-  // offer expires no later than the end of its covering entitlement.
-  //
-  // Scope spelling is a convention the protocol does not enforce: sites that
-  // share an issuer spell their scopes apart, such as "news:premium" and
-  // "music:premium", because one grant of a shared spelling unlocks the term
-  // on every site that lists that issuer.
-  //
   // Limits: at most 64 scopes per term and at most 255 characters in one scope
-  // (the rule below; a push that breaks either is refused as INVALID_ARGUMENT),
-  // and at most 64 scopes, each at most 255 characters, in one entitlement (an
-  // entitlement over either limit fails Format and is skipped). The 255-character
-  // limit on a term's scope is new in 1.1.
+  // (the rule below; a push that breaks either is refused as INVALID_ARGUMENT).
+  // The 255-character limit is new in 1.1.
   //
   // The existence-hiding rule. Any failure (an ignored delegation, a skipped
   // entitlement, a scope no entitlement covers) hides the affected gated terms
   // as if they did not exist, and changes nothing else in the answer. For a URI
   // left with no visible term, see OFFER_ABSENCE_REASON_NOT_IN_CATALOG.
-  // No reason code, absence reason or error reveals a gated offer. At
-  // execution the Exchange re-runs the entitlement checks against the term the
-  // signed offer carries, and that term's scopes, until the offer expires.
+  // No reason code, absence reason or error reveals a gated offer.
   repeated string scopes = 7 [(buf.validate.field).repeated = {
     max_items: 64,
     items: {string: {max_len: 255}}
@@ -2253,10 +2079,8 @@ enum DeliveryMethod {
 // limits they will operate within (acceptable_restrictions) belong to the ask,
 // not the identity, and live on ResourceQuery / DiscoveryRequest. The Exchange
 // verifies identity via the RFC 9421 request signature, then presents the
-// terms LicenseTerm.scopes allows. Billing needs nothing from this message:
-// the Exchange resolves the agent's account (RegisterResponse.billing_ref) from
-// what authenticates the agent, never from a value the caller merely states
-// (see "Accounts" in the file header).
+// terms LicenseTerm.scopes allows. Billing needs nothing from this message
+// (see "Accounts" on the authentication page).
 message Requester {
   // REQUIRED. A free label the agent chooses for attribution (e.g.
   // "agent-research-bot-001"), 1 to 255 characters. Use it to tell apart the
@@ -2272,25 +2096,27 @@ message Requester {
 
   // REQUIRED. Bare host of the requester's key directory: the WBA directory at
   // {domain}/.well-known/http-message-signatures-directory that publishes the
-  // agent's Ed25519 keys. It carries the bare-host shape "Request recipient"
-  // defines in the file header (a port allowed), for the same structural
-  // reason: a scheme, path or query smuggled in here would choose what gets
-  // fetched, not merely from where. It is never a free label. Every verifier
-  // reads it as the name of that directory, and the rule that binds it depends
-  // on whether the request is direct or relayed, which the receiver decides as
-  // "Direct and relayed requests" in the file header states:
+  // agent's Ed25519 keys. It carries the bare-host shape of the one host
+  // comparison rule (see "The one host comparison rule" on the authentication
+  // page), a port allowed, because a scheme, path or query smuggled in here
+  // would choose what gets fetched, not merely from where. It is never a free
+  // label. Every verifier reads it as the name of that directory, and the rule
+  // that binds it depends on whether the request is direct or relayed, which
+  // the receiver decides as "Direct and relayed requests" on the authentication
+  // page states:
   //
   //   - Direct request. The agent's own RFC 9421 signature arrives because
   //     the agent sent the request itself. The verifier resolves the agent's
-  //     keys as "FORA Authentication Architecture" in the file header states,
+  //     keys as "Signature Verification" on the authentication page states,
   //     never from this field. It then MUST require this field to name that
   //     same directory: the host of the key directory URL the signature's
-  //     covered `Signature-Agent` member names, compared by the identity rule
-  //     "Request recipient" defines. A mismatch is refused as UNAUTHENTICATED
+  //     covered `Signature-Agent` member names, compared under the one host
+  //     comparison rule. A mismatch is refused as UNAUTHENTICATED
   //     with `request_auth_failure` SIGNATURE_INVALID: the signature verifies,
   //     but not for the requester the body names. For what a Broker does with
   //     this field, see BrokerService.ExecuteTransaction,
-  //     DiscoveryRequest.requester and Delegation.presentation.
+  //     DiscoveryRequest.requester and "What a Broker does with a
+  //     presentation" on the authentication page.
   //   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction
   //     re-packages the purchase, so the request signature and the covered
   //     `Signature-Agent` member are the Broker's. They say only that the call comes
@@ -2300,12 +2126,13 @@ message Requester {
   //     (see AgentRequestAcceptance), never against the Broker's key. Those
   //     acceptances are the only agent signatures the Exchange sees, and the
   //     purchase belongs to the account of the directory they verify under
-  //     (see "Accounts" in the file header).
+  //     (see "Accounts" on the authentication page).
   //   - Broker-led discovery. A ResourceQuery a Broker originated carries no agent
   //     signature, so no request signature on that leg authenticates this
-  //     field; for entitlements, the presentation is tied to it (see
-  //     Delegation.presentation). It is the Broker's statement, under the
-  //     Broker's own signature, of whom it queries for.
+  //     field; for entitlements, the Agent check ties the presentation to it
+  //     (see "What the Exchange checks" on the authentication page). It is the
+  //     Broker's statement, under the Broker's own signature, of whom it
+  //     queries for.
   string domain = 2 [
     (buf.validate.field).string = {
       max_len: 260,
@@ -2321,8 +2148,8 @@ message Requester {
   optional string name = 4;
 
   // DEPRECATED in profile 1.1, and removed in 2.0. It grants nothing, and the
-  // Exchange ignores it (which terms entitlements unlock, the scope-matching
-  // rule and what changed from 1.0 are LicenseTerm.scopes). The field
+  // Exchange ignores it (which terms entitlements unlock, and what changed from
+  // 1.0: see LicenseTerm.scopes). The field
   // carries no `deprecated` option: with
   // it, the Go lint gate reports the SDK helper that still sets the field.
   repeated string scopes = 6 [(buf.validate.field).repeated.max_items = 64];
@@ -2363,23 +2190,13 @@ enum RequesterType {
 
 // Delegation — the agent's proof that it holds its entitlements (profile 1.1).
 //
-// Profile 1.1 defines three token types, each a JWT (RFC 7519) in compact
-// serialization, signed with EdDSA over Ed25519, with a required `kid` that is
-// the RFC 7638 thumbprint of the signing key: fora-entitlement+jwt, which an
-// issuer signs for one agent (see the issuer rule on LicenseTerm.scopes);
-// fora-presentation+jwt, which carries the entitlements (see `presentation`);
-// and fora-link+jwt (see `links`).
-//
-// The claims, the header rules, the recipient rule, the checks an Exchange
-// runs and the outcome of each failure are the "Subscription entitlements"
-// section of the authentication page. What a field reader must know: the
-// presentation counts only where the last JWT of the chain (the presentation,
-// or the last link) names in `aud` the caller of the request (see "The caller
-// of a request" in the file header), or names this Exchange when the agent
-// itself is the caller. Every `aud` a verifier reads, on the presentation and
-// on each link, is one string. A failed presentation or link makes the
-// Exchange ignore the delegation (see the existence-hiding rule on
-// LicenseTerm.scopes, and DENIAL_REASON_DELEGATION_INVALID).
+// Profile 1.1 carries JWTs in two fields: the agent's presentation in
+// `presentation`, and the Brokers' links in `links`. Every JWT travels as one
+// protobuf string, and the string is ASCII, so binary protobuf and proto-JSON
+// carry the same bytes. The three token types, their header rules and claims,
+// the recipient rule, the checks an Exchange runs and the outcome of each
+// failure are the "Subscription entitlements" section of the authentication
+// page.
 //
 // Size. The whole serialized delegation, `ext` included, is at most 32768
 // bytes, the token limit of profile 1.0 applied to the whole message. A larger
@@ -2389,66 +2206,66 @@ enum RequesterType {
 // mirrors) are deprecated in 1.1. A 1.1 verifier ignores them (for a
 // delegation with no presentation, see `presentation`), and 2.0 removes them.
 message Delegation {
-  // Deprecated in 1.1 (see the message comment). Mirror of the ROOT token's
-  // `iss`, the configured trust anchor's identity.
+  // Deprecated in 1.1 (see the message comment). For its 1.0 meaning, see
+  // "The Delegation Message" on the authentication page.
   string principal_domain = 1 [deprecated = true];
 
-  // Deprecated in 1.1. Principal's identifier (e.g., "user@publisher.example").
+  // Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on
+  // the authentication page.
   string principal_id = 2 [deprecated = true];
 
-  // Deprecated in 1.1. Mirror of the 1.0 chain's effective scopes. In 1.1 the
-  // entitlements in `presentation` carry the scopes.
+  // Deprecated in 1.1 (for its 1.0 meaning, see "The Delegation Message" on
+  // the authentication page). In 1.1 the entitlements in `presentation` carry
+  // the scopes.
   repeated string scopes = 3 [deprecated = true];
 
-  // Deprecated in 1.1. Mirror of the 1.0 chain's earliest `exp`.
+  // Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on
+  // the authentication page.
   google.protobuf.Timestamp expires_at = 4 [deprecated = true];
 
-  // Deprecated in 1.1. A spend cap of the 1.0 chain, in currency minor units.
+  // Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on
+  // the authentication page.
   optional int64 max_spend_cents = 5 [deprecated = true];
 
-  // Deprecated in 1.1. An access cap of the 1.0 chain. In 1.1 an entitlement
-  // states its allowance in its `fora_quotas` claim.
+  // Deprecated in 1.1 (for its 1.0 meaning, see "The Delegation Message" on
+  // the authentication page). In 1.1 an entitlement states its allowance in its
+  // `fora_quotas` claim.
   optional int32 max_accesses = 9 [deprecated = true];
 
-  // Deprecated in 1.1. The reset period of the 1.0 caps. In 1.1 a quota
-  // entry's window and the entitlement's period decide it.
+  // Deprecated in 1.1 (for its 1.0 meaning, see "The Delegation Message" on
+  // the authentication page). In 1.1 a quota entry's window and the
+  // entitlement's period decide it.
   optional google.protobuf.Duration quota_period = 10 [deprecated = true];
 
-  // Deprecated in 1.1. The 1.0 delegation chain as one compact JWS, at most
-  // 32768 bytes.
+  // Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on
+  // the authentication page.
   bytes token = 6 [
     deprecated = true,
     (buf.validate.field).bytes.max_len = 32768
   ];
 
-  // Deprecated in 1.1. The 1.0 token format, "jwt".
+  // Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on
+  // the authentication page.
   string token_format = 7 [deprecated = true];
 
-  // Deprecated in 1.1. Informational in 1.0; the verifier never fetched it.
+  // Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on
+  // the authentication page.
   optional string revocation_uri = 8 [deprecated = true];
 
-  // Deprecated in 1.1. Mirror of the 1.0 root token's `iss`.
+  // Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on
+  // the authentication page.
   optional string issuer = 11 [deprecated = true];
 
-  // The agent's presentation: one fora-presentation+jwt, signed with a key that
-  // the agent's WBA directory (the one Requester.domain names) lists, and whose
-  // `iss` equals Requester.domain. It packs the agent's entitlements, each intact
-  // and none twice, in its `fora_ent` claim (the cap is
-  // WellKnownManifest.max_packed_entitlements), and names one recipient in `aud`
-  // (the recipient rule in the message comment). Before it relays, a Broker
-  // checks that the last JWT of the chain names it in `aud` and was signed by its
-  // verified caller, the presentation's `iss`, and the signatures and windows of
-  // the presentation and its links, and, when it received the presentation
-  // straight from the agent, Requester.domain against the caller it verified; it
-  // sends a failing presentation to no Exchange, and forwards a passing one
-  // unchanged in each query and purchase it signs. Empty: no presentation, so the
-  // request gets public terms only.
+  // The agent's presentation: one fora-presentation+jwt (see "Presentation
+  // claims" on the authentication page; for what a Broker does with it, see
+  // "What a Broker does with a presentation" there). Empty: no presentation, so
+  // the request gets public terms only.
   string presentation = 12;
 
-  // The Broker-to-Broker links, in order: each a fora-link+jwt, signed with the
-  // WBA key of the Broker that hands the query on, whose `aud` names the next
-  // Broker. A Broker that hands the query to another Broker appends one link
-  // and never edits the earlier entries. Their limit: see
+  // The Broker-to-Broker links, in order, each a fora-link+jwt (see "Link
+  // claims" on the authentication page). A Broker that hands the query to
+  // another Broker appends one link and never edits the earlier entries. Their
+  // limit: see
   // WellKnownManifest.max_intermediary_hops. A direct call or a route through
   // one Broker carries none.
   repeated string links = 13;
@@ -2580,11 +2397,8 @@ message AgentAcceptance {
 // signature covered the body the agent sent and does not travel with a
 // projected body; that is expected, not a gap, and it is why this proof exists:
 // like AgentAcceptance, it is a detached body signature that stays valid
-// however the request travels. If a delegation rides a projected request, the
-// recipient rule on Delegation decides whether the presentation counts, with
-// the projector as the caller (see "The caller of a request"). The presentation
-// proves which agent holds the entitlements; the acceptances prove that the
-// agent buys these items. A Broker never becomes the holder of an entitlement.
+// however the request travels. For a delegation on a projected request, see
+// "Projected execute requests" on the authentication page.
 //
 // The payload names the requester exactly as AgentAcceptancePayload does, with
 // the same rule: a non-empty requester_id and requester_domain, which a signer
@@ -2914,7 +2728,8 @@ message TransactionResultItem {
 // report of what the refusing party answered.
 message UpstreamRefusal {
   // Bare host of the party that refused the call made on the caller's behalf,
-  // in the form "Request recipient" defines in the file header.
+  // in the shape of the one host comparison rule (see "The one host comparison
+  // rule" on the authentication page).
   string party = 1 [
     (buf.validate.field).string = {
       max_len: 260,
@@ -2949,8 +2764,14 @@ message Cost {
 // Logged as enum values, not strings. Enables automated processing
 // of denial patterns across the ecosystem.
 //
-// The entitlement family below states when an ENTITLEMENT_* reason applies;
-// what no value may reveal is the existence-hiding rule (see LicenseTerm.scopes).
+// Profile 1.1: at execution, a gated item that has no covering entitlement
+// (see "Scope-Based Access" on the authentication page) is denied with
+// DENIAL_REASON_DELEGATION_INVALID or a value of the entitlement family
+// (DENIAL_REASON_ENTITLEMENT_*), as each value states; each check a value
+// names is in "What the Exchange checks" on the authentication page. Only
+// those items are denied, and the other items proceed. When several reasons
+// apply, any one of them conforms. What no value may reveal is the
+// existence-hiding rule (see LicenseTerm.scopes).
 enum DenialReason {
   DENIAL_REASON_UNSPECIFIED = 0;  // output enum; zero = not-applicable on TransactionResultItem.denial_reason, rejected (not_in:[0]) where set on TransactionDenial.reason
   DENIAL_REASON_ACCOUNT_INACTIVE = 1;     // the requester's account (the billing_ref minted at Register) exists but is not active — typically awaiting the Exchange operator's out-of-band activation; the remedy is to wait or contact the operator, NOT to register again
@@ -2966,7 +2787,7 @@ enum DenialReason {
   // contract, and it MUST NOT be reused or given a new meaning.
   DENIAL_REASON_RESTRICTION_NOT_SATISFIED = 5 [deprecated = true];
   DENIAL_REASON_REPORTING_OVERDUE = 6;    // Requester has >20% overdue reports (MAY threshold)
-  DENIAL_REASON_OFFER_EXPIRED = 7;        // the offer's own expires_at has passed (a gated offer's bound is on LicenseTerm.scopes)
+  DENIAL_REASON_OFFER_EXPIRED = 7;        // the offer's own expires_at has passed (for a gated offer's bound, see "Periods, quotas, and the end of the rights" on the authentication page)
   // A signature this item depends on does not verify, or does not cover what
   // arrived: the offer's Exchange signature (Offer.signature), the item's
   // AgentAcceptance, or the agent's AgentRequestAcceptance over the request's
@@ -2978,14 +2799,13 @@ enum DenialReason {
   // this reason, in the body, exactly as for the AgentRequestAcceptance: the item
   // is denied and the whole request is not refused.
   DENIAL_REASON_SIGNATURE_INVALID = 8;
-  // A term's own quota is exhausted for this window. A profile 1.1 Exchange
-  // accepts an entitlement's fora_quotas claim and does not count it, so an
-  // allowance never produces this reason; it returns no EntitlementQuotaInfo,
-  // the message a later profile adds with quota counting.
+  // A term's own quota is exhausted for this window. For an entitlement's
+  // fora_quotas allowance, see "Periods, quotas, and the end of the rights" on
+  // the authentication page.
   DENIAL_REASON_QUOTA_EXCEEDED = 9;
   // On a gated item (profile 1.1): the request carries no delegation, its
   // delegation carries no presentation, or the Exchange ignores the delegation
-  // (see Delegation).
+  // (see "What the Exchange checks" on the authentication page).
   DENIAL_REASON_DELEGATION_INVALID = 10;
   // DEPRECATED, never sent: an Exchange MUST NOT send this value (see the
   // entitlement family below, and the existence-hiding rule on
@@ -2995,16 +2815,10 @@ enum DenialReason {
   // contract, and it MUST NOT be reused or given a new meaning.
   DENIAL_REASON_SCOPE_INSUFFICIENT = 11 [deprecated = true];
 
-  // Entitlement family (profile 1.1) — a gated item that has no covering
-  // entitlement (see LicenseTerm.scopes) because an entitlement fails or none
-  // is packed or covers the term (see each value; for the presentation's own
-  // failures, see DENIAL_REASON_DELEGATION_INVALID). Only the items without a covering entitlement
-  // are denied, and the other items proceed. When several reasons apply, any
-  // one of them conforms.
   DENIAL_REASON_ENTITLEMENT_MISSING = 12;            // the presentation packs no entitlement
-  DENIAL_REASON_ENTITLEMENT_MALFORMED = 13;          // the entitlement fails Format (see the check table of the authentication page)
-  DENIAL_REASON_ENTITLEMENT_EXPIRED = 14;            // the entitlement's exp plus the 60-second leeway has passed
-  DENIAL_REASON_ENTITLEMENT_WRONG_BUYER = 15;        // the entitlement's sub does not equal the presentation's iss
+  DENIAL_REASON_ENTITLEMENT_MALFORMED = 13;          // the Format check on the entitlement fails
+  DENIAL_REASON_ENTITLEMENT_EXPIRED = 14;            // the Format check on the entitlement fails because the entitlement has expired
+  DENIAL_REASON_ENTITLEMENT_WRONG_BUYER = 15;        // the Holder check fails
   // DEPRECATED in profile 1.1, never sent, and removed in 2.0: 1.1 keeps no
   // subscription contract at the Exchange (see DENIAL_REASON_ENTITLEMENT_INVALID).
   DENIAL_REASON_SUBSCRIPTION_LAPSED = 16 [deprecated = true];
@@ -3018,7 +2832,7 @@ enum DenialReason {
   // different remedies — call Register, which an agent can do unattended,
   // versus wait for a human. Neither value discloses the Exchange's internal
   // billing state; both describe the agent's own account, also on a purchase a
-  // Broker relayed (see "Accounts" in the file header), which the agent may
+  // Broker relayed (see "Accounts" on the authentication page), which the agent may
   // already query with GetAccountStatus. TransactionDenial.exchange names WHERE
   // to register, so the
   // agent converges without fetching a manifest first.
@@ -3037,15 +2851,14 @@ enum DenialReason {
   // (see "Critical extensions" in the file header). Every item of the request
   // is denied with this reason, in the body.
   DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION = 20;
-  // Profile 1.1. The entitlement fails verification: a bad signature, an unknown
-  // or revoked key, a key outside its validity window, an `iss` that fails the
-  // issuer rule (see LicenseTerm.scopes), or a time outside the entitlement's
-  // period. Also sent when no packed entitlement's scopes cover the term.
+  // Profile 1.1. The Issuer, Entitlement signature or Period check fails, or
+  // Match fails because no packed entitlement's scopes cover the term.
   DENIAL_REASON_ENTITLEMENT_INVALID = 21;
   // Profile 1.1. A discovery failure for the issuer: its entitlement key
   // directory or revocation list, or the publisher's fora.json that lists it,
-  // cannot be read (see EntitlementKeyDirectory and the "Caching contract"
-  // under Well-Known Discovery), so the agent retries.
+  // cannot be read (see "Entitlement key directory" and "Who may issue, and
+  // which scopes unlock a term" on the authentication page), so the agent
+  // retries.
   DENIAL_REASON_ENTITLEMENT_UNAVAILABLE = 22;
 }
 
@@ -3105,7 +2918,7 @@ service CatalogService {
   // the Exchange resolves /.well-known/fora.json from its domain and checks
   // that the signer of the request is authorized to push for that domain,
   // exactly as for PushResources, and refuses the request as a push is refused
-  // when it is not. The caller: see "The caller of a request" in the file header.
+  // when it is not. The caller: see "Addressing" on the authentication page.
   rpc RemoveResources(RemoveResourcesRequest) returns (RemoveResourcesResponse);
   // Trigger a full catalog refresh from configured sources.
   rpc RefreshCatalog(RefreshCatalogRequest) returns (RefreshCatalogResponse);
@@ -3244,7 +3057,7 @@ service BrokerService {
   // item whose refusal left the outcome unknown (code "unavailable" or
   // "deadline_exceeded"): it retries the same request with the same key,
   // through the same Broker, another one, or directly. The purchase is the
-  // agent's (see "Accounts" in the file header).
+  // agent's (see "Accounts" on the authentication page).
   rpc ExecuteTransaction(TransactionRequest) returns (BrokerTransactionResponse);
 }
 
@@ -3272,8 +3085,8 @@ message PushResourcesRequest {
   ];
 
   // DEPRECATED, never needed. Each entry's domain names whose resource it is,
-  // and the Exchange checks that the verified signer (the caller, see "The
-  // caller of a request") may push for each entry's domain (see
+  // and the Exchange checks that the verified signer (the caller, see
+  // "Addressing" on the authentication page) may push for each entry's domain (see
   // CATALOG_REJECTION_REASON_NOT_CATALOG_CONTRIBUTOR), and a receiver does not
   // rely on this field. The field is retained because removing it would break
   // the v1 wire contract. It does not yet carry the `deprecated` field option,
@@ -3330,9 +3143,9 @@ message ResourceEntry {
     expression: "this.terms.all(t, has(t.pricing))"
   };
 
-  // Provider domain — the bare host the resource lives on, in the shape
-  // "Request recipient" defines in the file header: a port is allowed, a
-  // scheme, path, query or userinfo is not. With path it forms the catalog URI
+  // Provider domain — the bare host the resource lives on, in the shape of the
+  // one host comparison rule (see "The one host comparison rule" on the
+  // authentication page). With path it forms the catalog URI
   // by concatenation, so a value carrying anything but a host would choose the
   // URI rather than merely name the host.
   string domain = 1 [
@@ -3385,7 +3198,8 @@ message ResourceEntry {
   // (via catalog_contributors in the provider's WellKnownManifest) and validates the
   // attestation signature against the verifier's public key from its WBA
   // directory (the JWK Set at /.well-known/http-message-signatures-directory;
-  // for the keyid, see JsonWebKey). The verifier's fora.json
+  // for the keyid, see "Every signature: the WG-01 base" on the authentication
+  // page). The verifier's fora.json
   // carries only its role, determined by the verifier's operator.
   repeated ResourceAttestation attestations = 12 [(buf.validate.field).repeated.max_items = 64];
 
@@ -3595,8 +3409,8 @@ message ReportingObligation {
 //
 // Filed by the agent itself after the resource is used, with the Exchange that
 // issued the offer (UsageReport.exchange), for a purchase a Broker relayed as for
-// a direct one: a Broker files no report for an agent (see "Accounts" in the
-// file header). Failure to report may result in the Exchange blocking
+// a direct one: a Broker files no report for an agent (see "Accounts" on the
+// authentication page). Failure to report may result in the Exchange blocking
 // subsequent access.
 //
 // The report is a record of the quantity consumed (Usage.consumed_quantity).
@@ -3841,8 +3655,9 @@ message DiscoveryRequest {
 
 // RequestConstraints — Budget and preference constraints.
 message RequestConstraints {
-  // Authorized Exchange domains, in the shape "Request recipient" defines in the
-  // file header. Broker queries only these. This is a FILTER over third parties,
+  // Authorized Exchange domains, in the shape of the one host comparison rule
+  // (see "The one host comparison rule" on the authentication page). Broker
+  // queries only these. This is a FILTER over third parties,
   // not an address — the recipient of the request carrying it is a separate
   // question.
   repeated string exchanges = 1 [
@@ -3914,83 +3729,19 @@ message RequestConstraints {
 // /.well-known/fora.json is the FORA commercial overlay, served by every FORA
 // participant. For publishers it carries authorization data (exchanges[],
 // catalog_contributors[]); for exchanges, capability fields (pricing, delivery,
-// auth methods). Identity keys are NOT here — every participant serves them in
-// the pure WBA directory (WBAFile) at
-// /.well-known/http-message-signatures-directory, referenced by keyid (see
-// JsonWebKey). See WellKnownManifest and WBAFile below. A publisher's edge points
+// auth methods). For keys, see "Where Keys Are Published" on the
+// authentication page. A publisher's edge points
 // an agent it refuses at the publisher's fora.json with the X-Content-Rules
 // header; see "Edge discovery headers" in the file header.
 //
-// Caching contract:
-//   /.well-known/fora.json MAY be cached by consumers and CDNs for routine
-//   periods (minutes to hours), except a publisher's fora.json, which the "A
-//   publisher's fora.json" paragraph below bounds. How long a verifier keeps a
-//   key directory is stated below too. The WBAFile.revocation_url body, by
-//   contrast, SHOULD be served with a short or zero freshness lifetime (e.g.
-//   Cache-Control: max-age=60, or no-store) so the consumer poll (see
-//   WBAFile.revocation_url) is not defeated by an intermediary cache.
-//   Emergency-revocation latency is bounded by the freshness of that list. An
-//   issuer serves the revocation list of its entitlement key directory with
-//   max-age of 60 seconds or less, or no-store, and purges it from every cache
-//   on each revocation.
+// Caching contract: how long consumers and caches keep a fora.json, a key
+// directory and a revocation list, see "Caching Contract" on the
+// authentication page; how a publisher serves its fora.json and how long an
+// Exchange keeps a copy, see "Who may issue, and which scopes unlock a term"
+// there.
 //
-//   Enforcement is operational, not protocol-guaranteed: a consumer that
-//   grants access against a stale revocation set bears that as its own
-//   business risk — it is not a protocol deficiency.
-//
-//   Key directories (profile 1.1). A verifier keeps each key directory, a WBA
-//   directory or an entitlement key directory, for one hour, and refetches it
-//   when its copy is an hour old; that refetch is how it learns a changed
-//   revocation_url. A key removed from a directory stops counting when the copy
-//   that held it expires. On a key ID it does not have, the verifier refetches
-//   the directory once, and refuses the signature or token if the key is still
-//   absent; within 5 seconds of the last such refetch for the same host, it
-//   refuses an unknown key without fetching. This holds for every key, a
-//   presentation's included. The request path never retries a directory fetch,
-//   and nothing is kept from a failed one: the next request that needs the
-//   directory fetches it again. Only revocation lists are polled in the
-//   background.
-//
-//   A publisher's fora.json (profile 1.1). The publisher serves it with an
-//   explicit freshness lifetime of at most one hour for every cache in front of
-//   it, a CDN included: Cache-Control max-age of 3600 or less, an s-maxage, if
-//   present, of 3600 or less, and must-revalidate; or no-cache; or no-store. A
-//   targeted cache field such as CDN-Cache-Control, which a cache that
-//   implements it reads in place of Cache-Control, carries the same bounds or
-//   is absent (RFC 9213 §2.2). A shared cache then takes its lifetime from
-//   those directives, uses no heuristic lifetime, and serves no stale copy;
-//   no-cache makes it revalidate the file before each use, and no-store keeps
-//   it from storing one (RFC 9111 §4.2.1, §4.2.2, §4.2.4, §5.2.2.1, §5.2.2.2,
-//   §5.2.2.4, §5.2.2.5, §5.2.2.10). A cache in front of the file that removes
-//   Age or resets Date (RFC 9213 §2.3) is the publisher's to configure so that
-//   no copy it serves is older than one hour. The Exchange reads
-//   catalog_contributors from its copy of the file. It computes the freshness
-//   lifetime as a shared cache does (s-maxage first), keeps a copy only while
-//   the response is fresh, its freshness lifetime greater than its current age,
-//   which it computes in the conservative form, with corrected_initial_age =
-//   max(apparent_age, corrected_age_value), so it counts the Age a cache
-//   reports and also an age the Date reveals when a cache drops Age (RFC 9111
-//   §4.2.1, §4.2, §4.2.3), and never longer than one hour, and it reads an
-//   expired copy again before it uses it. A copy that is already stale when it
-//   arrives serves the request that read it and is not kept; under no-cache or
-//   no-store the Exchange keeps no copy it may reuse, so it reads the file, a
-//   conditional request under no-cache, at each use. A change to
-//   catalog_contributors therefore takes effect within one hour. No last good
-//   list is kept: a failed read refuses the push, and a 404 erases the cached
-//   list for five minutes. At discovery and execution a failed read leaves the
-//   contributor list unknown, so an entitlement whose `iss` is not the site's
-//   publisher is a discovery failure for that site (see
-//   DENIAL_REASON_ENTITLEMENT_UNAVAILABLE). The publisher's own entitlements are
-//   unaffected.
-//
-// Redirects: no FORA well-known document (a key directory, a revocation list or
-// a /.well-known/fora.json) is fetched through a redirect. A redirect fails the
-// read like any status other than 200, with the outcome each document's rules
-// state. For revocation lists and fora.json the rule is new in
-// profile 1.1, and it replaces the five-redirect allowance of 1.0. A WBA
-// directory's address (see WBAFile) is the key directory URL the signer
-// committed to in its covered Signature-Agent member, so a redirect would hand
-// key lookup to another origin.
+// Redirects: see "Fetching directories, revocation lists and manifests" on the
+// authentication page.
 //
 // Domainless requesters — an individual agent with no public domain of its
 // own — are accommodated without a protocol change: a registry (operated by
@@ -4007,14 +3758,13 @@ message RequestConstraints {
 // them (typically EXCHANGE or PUBLISHER); they are not a distinct role.
 //
 // A role describes the document. It is the publisher's own statement, so no
-// party authorizes anything from it: an Exchange admits a Broker by its own
-// policy, never because a manifest says ROLE_BROKER (see "Direct and relayed
-// requests" in the file header).
+// party authorizes anything from it (for how an Exchange admits a Broker, see
+// "Direct and relayed requests" on the authentication page).
 enum Role {
   ROLE_UNSPECIFIED = 0;  // unset — rejected at ingest
   ROLE_AGENT = 1;        // an agent's manifest
   ROLE_EXCHANGE = 2;     // an Exchange's manifest
-  ROLE_BROKER = 3;       // a Broker's manifest; the role never admits the Broker anywhere
+  ROLE_BROKER = 3;       // a Broker's manifest
   ROLE_PUBLISHER = 4;    // a publisher's manifest
 }
 
@@ -4026,9 +3776,8 @@ enum Role {
 // selects a key by its keyid, kty, crv and validity window and does not
 // read `alg`, so a directory that writes the HTTP Message Signatures name
 // (`ed25519`) or no alg at all still verifies. The RFC 9421 signature
-// parameter `alg` in Signature-Input is a different field: a FORA signer sets
-// it to "ed25519", and a verifier also accepts a signature without it, the
-// Ed25519 key deciding the algorithm.
+// parameter `alg` in Signature-Input is a different field (see "Every
+// signature: the WG-01 base" on the authentication page).
 //
 // Time bounds are RFC3339 strings (sortable, ops-debuggable, avoids the
 // JWT nbf/exp collision). At least one key in the served key set (WBAFile.keys)
@@ -4038,10 +3787,10 @@ enum Role {
 // no such members, so this is a deliberate departure: a directory written to
 // WG-01 alone must add them before a FORA verifier uses its keys.
 //
-// The RFC 9421 keyid is the RFC 7638 JWK Thumbprint, computed locally by the
-// verifier. A `kid` that could differ from the thumbprint was a drift surface
-// and was removed in 1.0; profile 1.1 brings it back under the rule on `kid`,
-// which keeps it from drifting.
+// For the RFC 9421 keyid that selects a key, see "Every signature: the WG-01
+// base" on the authentication page. A `kid` that could differ from the
+// thumbprint was a drift surface and was removed in 1.0; profile 1.1 brings it
+// back under the rule on `kid`, which keeps it from drifting.
 message JsonWebKey {
   // The key's RFC 7638 thumbprint (RFC 7517 §4.5). In an entitlement key
   // directory it is REQUIRED, and a key whose `kid` is absent or is not its
@@ -4266,9 +4015,8 @@ message AccountRegistration {
 // by every FORA participant (agent, exchange, broker, publisher).
 //
 // Commercial graph only: role, authorized exchanges/contributors, and exchange
-// capability fields. Identity keys are NOT here — they live in the WBA directory
-// (WBAFile) served at /.well-known/http-message-signatures-directory and are
-// referenced by keyid (see JsonWebKey), never republished here.
+// capability fields. For keys, see "Where Keys Are Published" on the
+// authentication page.
 // Per-role fields are populated only when that role applies; consumers
 // MUST ignore non-applicable fields based on `role`.
 message WellKnownManifest {
@@ -4419,7 +4167,8 @@ message WellKnownManifest {
   //
   // Links (new in profile 1.1). The same number also bounds the Broker links in
   // Delegation.links, counted separately from the signatures. Over the link
-  // limit the links fail (see Delegation), and the Exchange refuses nothing.
+  // limit the Exchange refuses nothing (for the outcome, see the Links check
+  // under "What the Exchange checks" on the authentication page).
   optional int32 max_intermediary_hops = 28;
 
   // Exchange-only. How to open an account here — see AccountRegistration, which
@@ -4452,8 +4201,9 @@ message WellKnownManifest {
 
   // Publisher-only, optional (profile 1.1). The one URL where agents subscribe
   // and renew: the EntitlementService endpoint of an issuer for this site. It is
-  // https, on the origin of an authorized issuer of this site (see the issuer
-  // rule on LicenseTerm.scopes). A site with no entitlements names none. It is
+  // https, on the origin of an authorized issuer of this site (see "Who may
+  // issue, and which scopes unlock a term" on the authentication page). A site
+  // with no entitlements names none. It is
   // discovery only, and agents ignore an endpoint on any other host.
   optional string entitlement_endpoint = 32;
 
@@ -4461,8 +4211,8 @@ message WellKnownManifest {
   // one presentation; 5 when absent. Every party configures its own cap. The
   // Exchange publishes its cap here, agents read it, and agents and Brokers
   // never pack above the recipient's cap. Which entitlements to pack is the
-  // agent's decision, up to that cap. A presentation that packs more fails
-  // Format (see Delegation).
+  // agent's decision, up to that cap. For the check on a presentation that
+  // packs more, see "What the Exchange checks" on the authentication page.
   optional int32 max_packed_entitlements = 33 [(buf.validate.field).int32.gte = 1];
 
   // Extension point
@@ -4474,53 +4224,18 @@ message WellKnownManifest {
   repeated string ext_critical = 90;
 }
 
-// WBAFile — Pure Web Bot Auth directory served at the WBA-canonical well-known
-// path (/.well-known/http-message-signatures-directory), over https, with
-// status 200 (for redirects, see "Redirects" under Well-Known Discovery), as
-// application/http-message-signatures-directory+json. The response is signed
-// once per listed key under tag="http-message-signatures-directory", covering
-// "@authority";req and content-digest. A JOSE JWK Set per RFC 7517 §5 plus a
-// directory-level revocation pointer. For `kid` and the keyid, see JsonWebKey.
-// Off-the-shelf WBA verifiers read the `keys` array and ignore FORA's extra
-// members (per-key not_before/not_after, and revocation_url) per RFC 7517 §5. A
-// FORA verifier does not (see `keys` and `revocation_url`).
+// WBAFile — Pure Web Bot Auth key directory, a JOSE JWK Set per RFC 7517 §5
+// plus a directory-level revocation pointer. Where it is served, its media type
+// and signed response, and how a verifier reads it: see "Key Directory" on the
+// authentication page.
 message WBAFile {
-  // RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with
-  // not_before/not_after FORA extension members (see JsonWebKey). A verifier
-  // uses only the keys whose response signature verifies; WG-01 Appendix B.1
-  // only RECOMMENDS signing the response, and FORA requires it.
+  // RFC 7517 JWK Set "keys" member: the directory's keys (see JsonWebKey).
   repeated JsonWebKey keys = 1;
 
-  // Directory-level emergency revocation channel. One per directory; the list
-  // it points to enumerates revoked key thumbprints. Consumers poll on a 300s
-  // cadence (±10% jitter) and replace their local revoked set with the response.
-  // The list revokes keys of this directory only: a consumer checks a
-  // signature against the list of the directory that published its key, and
-  // never applies this list to another party's key.
-  //
-  // Same origin (new in profile 1.1). The URL is `https://`, then the host
-  // that serves this directory, then a path, and nothing else: userinfo, a
-  // port, a query, a fragment, or another host makes it invalid. Origins are
-  // compared as parsed scheme, host and port, never as string prefixes, so the
-  // list is always on port 443, and a directory served on another port names no
-  // valid revocation_url. A directory that names an invalid revocation_url is a
-  // discovery failure: none of its keys verifies anything. A consumer MUST NOT
-  // poll a revocation_url anywhere else: a directory is fetched from whichever
-  // host a signature names, before that signature is checked, so a list on
-  // another host would let any party aim every verifier's poller at a host of
-  // its choosing. 1.0 also admitted a subdomain of the directory's host; 1.1
-  // does not. A party that serves one directory per host advertises a separate
-  // revocation_url in each. The protocol names no path for the list: the
-  // publishing party chooses it, and a consumer reads it from this field and
-  // never derives it.
-  //
-  // Reading the list (new in profile 1.1). A key of a directory that names a
-  // revocation_url counts only after the consumer has read that list once: a
-  // first read that fails is a discovery failure for the directory. A later
-  // poll that fails leaves the last list read in force. A consumer re-checks a
-  // cached verification against the current list at every use. Removing a key
-  // from the directory is not revocation (see "Caching contract" under
-  // Well-Known Discovery).
+  // Directory-level emergency revocation channel, one per directory: the URL
+  // of a KeyRevocationList. Where it may sit, how consumers poll and read it,
+  // and whose keys it revokes: see "Emergency Revocation" and "Whose list
+  // revokes whose key" on the authentication page.
   optional string revocation_url = 2;
 }
 
@@ -4528,13 +4243,13 @@ message WBAFile {
 // (WBAFile.revocation_url, EntitlementKeyDirectory.revocation_url).
 //
 // Snapshot semantics: `revoked` is the complete list of revoked key thumbprints
-// (RFC 7638, base64url-no-pad) at `as_of`; consumers poll it as
-// WBAFile.revocation_url states (no diff protocol). A revoked
+// (RFC 7638, base64url-no-pad) at `as_of`; consumers poll it as "Emergency
+// Revocation" on the authentication page states (no diff protocol). A revoked
 // thumbprint stays revoked permanently; once dropped from the list, consumers
 // MAY drop it from their local set but the corresponding key SHOULD NOT be
 // re-introduced into the keys of the directory that names the list.
 //
-// Scope: see WBAFile.revocation_url.
+// Scope: see "Whose list revokes whose key" on the authentication page.
 message KeyRevocationList {
   // Server's response time (RFC3339, UTC). Consumers use this to detect
   // clock skew.
@@ -4545,31 +4260,18 @@ message KeyRevocationList {
   repeated string revoked = 2;
 }
 
-// EntitlementKeyDirectory — an issuer's entitlement keys (profile 1.1).
-//
-// Each issuer serves the keys it signs entitlements with at the fixed path
-// /.well-known/fora-entitlement-keys on its own origin, https://{iss}, where
-// {iss} is the entitlement's `iss`. Its keys are JsonWebKey entries, each with
-// the `kid` that JsonWebKey.kid requires here, and it differs from a WBA
-// directory in these ways: its media type is application/jwk-set+json, any
-// other being a discovery failure; its response is not signed; and it carries
-// a revocation_url (see that field). A key with a private key member such as `d`
-// is never valid. An issuer keeps a key listed until every entitlement it
-// signed has expired. It is fetched under "Redirects" and kept under the
-// "Caching contract" (both under Well-Known Discovery).
-//
-// A discovery failure for one issuer leaves the other issuers' entitlements
-// unaffected. Besides the failures above and those that "Redirects" and
-// WBAFile.revocation_url state, a status other than 200 and a timeout are
-// discovery failures. The protocol sets no size limit on a directory; each
-// verifier configures the largest body it fetches.
+// EntitlementKeyDirectory — an issuer's entitlement keys (profile 1.1). Where
+// an issuer serves it, how it differs from a WBA directory, how a verifier
+// fetches and keeps it, and what is a discovery failure: see "Entitlement key
+// directory" on the authentication page.
 message EntitlementKeyDirectory {
-  // The issuer's entitlement-signing keys.
+  // The issuer's entitlement-signing keys (see JsonWebKey).
   repeated JsonWebKey keys = 1;
 
   // REQUIRED, and a directory without it is a discovery failure. The revocation
-  // list of these keys, under the rules of WBAFile.revocation_url; one list may
-  // serve both of an issuer's directories, because thumbprints are unique.
+  // list of these keys (see "Emergency Revocation" on the authentication page);
+  // one list may serve both of an issuer's directories, because thumbprints are
+  // unique.
   string revocation_url = 2;
 }
 
@@ -4587,8 +4289,8 @@ message CatalogContributor {
 
 // AuthorizedExchange — A Exchange authorized to sell this provider's resources.
 message AuthorizedExchange {
-  // Canonical domain of the Exchange, in the shape "Request recipient" defines
-  // in the file header.
+  // Canonical domain of the Exchange, in the shape of the one host comparison
+  // rule (see "The one host comparison rule" on the authentication page).
   string domain = 1 [
     (buf.validate.field).string = {
       max_len: 260,
@@ -4735,8 +4437,9 @@ message BrokerTransactionResponse {
 // sub-request a Broker sent it on BrokerService.ExecuteTransaction: the fields
 // of its TransactionResponse that are not per item.
 message ExchangeOutcome {
-  // Bare host of the Exchange, in the form "Request recipient" defines in the
-  // file header: the offer.exchange its items share.
+  // Bare host of the Exchange, in the shape of the one host comparison rule
+  // (see "The one host comparison rule" on the authentication page): the
+  // offer.exchange its items share.
   string exchange = 1 [
     (buf.validate.field).string = {
       max_len: 260,
@@ -4775,7 +4478,7 @@ message ExchangeOutcome {
 // the agent itself, with the Exchange that executed the transaction, for a
 // purchase a Broker relayed as for a direct one: a Broker files no dispute for
 // an agent. The Exchange accepts it only for a transaction recorded under the
-// agent's account (see "Accounts" in the file header).
+// agent's account (see "Accounts" on the authentication page).
 message DisputeRequest {
   // FORA protocol version — "1.1". Stamped by the sender from a single
   // constant; advisory on receive. See "Protocol version" in the file header.
@@ -5115,8 +4818,8 @@ message DomainVerificationResult {
 // afterwards; the Exchange resolves the account on every call from what
 // authenticates the agent, never from anything the caller merely states: the
 // request signature on the account RPCs, which the agent always sends itself,
-// and the agent's acceptances on a purchase a Broker relays (see "Accounts" in
-// the file header).
+// and the agent's acceptances on a purchase a Broker relays (see "Accounts" on
+// the authentication page).
 //
 // Whether the Exchange inspects the business payload (registration_data)
 // follows its manifest — see AccountRegistration.data_schema, which states that
@@ -5537,9 +5240,10 @@ message IssueEntitlementsResponse {
   // What this answer carries.
   IssuanceStatus status = 2 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
 
-  // ISSUED only: each a fora-entitlement+jwt, whose
-  // `sub` is the calling agent's host. The agent verifies each one on receipt,
-  // including the issuer rule (see LicenseTerm.scopes).
+  // ISSUED only: each a fora-entitlement+jwt for the calling agent (see
+  // "Entitlement claims" on the authentication page). The agent verifies each
+  // one on receipt, including the issuer rule (see "Who may issue, and which
+  // scopes unlock a term" on the authentication page).
   repeated string entitlements = 3;
 
   // When the agent asks again: to renew before the entitlements expire, or to
@@ -5670,7 +5374,8 @@ message Subscription {
 // EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive. On
 // an offer for a gated term (Offer.entitlement_period) and on an item bought
 // under one (TransactionResultItem.entitlement_period), it is the covering
-// entitlement's fora_period_start and fora_period_end (see LicenseTerm.scopes),
+// entitlement's fora_period_start and fora_period_end (see "Scope-Based
+// Access" on the authentication page),
 // unset when that entitlement carries no period and for a public term. On a
 // Subscription, it is the period the issuer reports.
 message EntitlementPeriod {
@@ -5759,8 +5464,8 @@ message ErrorDetail {
 // (ACCOUNT_NOT_REGISTERED), its account is not active (ACCOUNT_INACTIVE), it has
 // overdue reports (REPORTING_OVERDUE), or the call is rate limited
 // (RATE_LIMITED). On a purchase a Broker relayed, the requester is the agent and
-// the account is the agent's, never the Broker's (see "Accounts" in the file
-// header). Nothing is
+// the account is the agent's, never the Broker's (see "Accounts" on the
+// authentication page). Nothing is
 // purchased. Every decision about an item is answered in the body instead, on
 // TransactionResultItem.denial_reason, whatever the item count: a denied
 // one-item purchase is a successful response whose one item is denied, never
@@ -5784,8 +5489,9 @@ message TransactionDenial {
   // receiver ignores it.
   optional string offer_id = 3 [deprecated = true];
 
-  // Bare host of the Exchange that PRODUCED this denial, in the form "Request
-  // recipient" defines in the file header. Not an echo of what the caller sent:
+  // Bare host of the Exchange that PRODUCED this denial, in the shape of the one
+  // host comparison rule (see "The one host comparison rule" on the
+  // authentication page). Not an echo of what the caller sent:
   // on a relayed or fanned-out execute the request went to a Broker, so the
   // Exchange that refused may not be one the agent named (through
   // BrokerService.ExecuteTransaction this detail reaches the agent inside

@@ -145,7 +145,8 @@ class Cost(WireModel):
 
 class Delegation(WireModel):
     expires_at: AwareDatetime | None = Field(
-        None, description="Deprecated in 1.1. Mirror of the 1.0 chain's earliest `exp`."
+        None,
+        description='Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on\n the authentication page.',
     )
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
@@ -153,52 +154,54 @@ class Delegation(WireModel):
         description='Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.',
     )
     issuer: str | None = Field(
-        None, description="Deprecated in 1.1. Mirror of the 1.0 root token's `iss`."
+        None,
+        description='Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on\n the authentication page.',
     )
     links: list[str] | None = Field(
         None,
-        description='The Broker-to-Broker links, in order: each a fora-link+jwt, signed with the\n WBA key of the Broker that hands the query on, whose `aud` names the next\n Broker. A Broker that hands the query to another Broker appends one link\n and never edits the earlier entries. Their limit: see\n WellKnownManifest.max_intermediary_hops. A direct call or a route through\n one Broker carries none.',
+        description='The Broker-to-Broker links, in order, each a fora-link+jwt (see "Link\n claims" on the authentication page). A Broker that hands the query to\n another Broker appends one link and never edits the earlier entries. Their\n limit: see\n WellKnownManifest.max_intermediary_hops. A direct call or a route through\n one Broker carries none.',
     )
     max_accesses: conint(ge=-2147483648, le=2147483647) | None = Field(
         None,
-        description='Deprecated in 1.1. An access cap of the 1.0 chain. In 1.1 an entitlement\n states its allowance in its `fora_quotas` claim.',
+        description='Deprecated in 1.1 (for its 1.0 meaning, see "The Delegation Message" on\n the authentication page). In 1.1 an entitlement states its allowance in its\n `fora_quotas` claim.',
     )
     max_spend_cents: int | None = Field(
         None,
-        description='Deprecated in 1.1. A spend cap of the 1.0 chain, in currency minor units.',
+        description='Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on\n the authentication page.',
     )
     presentation: str | None = Field(
         '',
-        description="The agent's presentation: one fora-presentation+jwt, signed with a key that\n the agent's WBA directory (the one Requester.domain names) lists, and whose\n `iss` equals Requester.domain. It packs the agent's entitlements, each intact\n and none twice, in its `fora_ent` claim (the cap is\n WellKnownManifest.max_packed_entitlements), and names one recipient in `aud`\n (the recipient rule in the message comment). Before it relays, a Broker\n checks that the last JWT of the chain names it in `aud` and was signed by its\n verified caller, the presentation's `iss`, and the signatures and windows of\n the presentation and its links, and, when it received the presentation\n straight from the agent, Requester.domain against the caller it verified; it\n sends a failing presentation to no Exchange, and forwards a passing one\n unchanged in each query and purchase it signs. Empty: no presentation, so the\n request gets public terms only.",
+        description='The agent\'s presentation: one fora-presentation+jwt (see "Presentation\n claims" on the authentication page; for what a Broker does with it, see\n "What a Broker does with a presentation" there). Empty: no presentation, so\n the request gets public terms only.',
     )
     principal_domain: str | None = Field(
         '',
-        description="Deprecated in 1.1 (see the message comment). Mirror of the ROOT token's\n `iss`, the configured trust anchor's identity.",
+        description='Deprecated in 1.1 (see the message comment). For its 1.0 meaning, see\n "The Delegation Message" on the authentication page.',
     )
     principal_id: str | None = Field(
         '',
-        description='Deprecated in 1.1. Principal\'s identifier (e.g., "user@publisher.example").',
+        description='Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on\n the authentication page.',
     )
     quota_period: str | None = Field(
         None,
-        description="Deprecated in 1.1. The reset period of the 1.0 caps. In 1.1 a quota\n entry's window and the entitlement's period decide it.",
+        description='Deprecated in 1.1 (for its 1.0 meaning, see "The Delegation Message" on\n the authentication page). In 1.1 a quota entry\'s window and the\n entitlement\'s period decide it.',
     )
     revocation_uri: str | None = Field(
         None,
-        description='Deprecated in 1.1. Informational in 1.0; the verifier never fetched it.',
+        description='Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on\n the authentication page.',
     )
     scopes: list[str] | None = Field(
         None,
-        description="Deprecated in 1.1. Mirror of the 1.0 chain's effective scopes. In 1.1 the\n entitlements in `presentation` carry the scopes.",
+        description='Deprecated in 1.1 (for its 1.0 meaning, see "The Delegation Message" on\n the authentication page). In 1.1 the entitlements in `presentation` carry\n the scopes.',
     )
     token: (
         constr(pattern=r'^[A-Za-z0-9+/]{0,43691}={0,2}$', max_length=43692) | None
     ) = Field(
         '',
-        description='Deprecated in 1.1. The 1.0 delegation chain as one compact JWS, at most\n 32768 bytes.',
+        description='Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on\n the authentication page.',
     )
     token_format: str | None = Field(
-        '', description='Deprecated in 1.1. The 1.0 token format, "jwt".'
+        '',
+        description='Deprecated in 1.1. For its 1.0 meaning, see "The Delegation Message" on\n the authentication page.',
     )
 
 
@@ -947,7 +950,7 @@ class RequestConstraints(WireModel):
         | None
     ) = Field(
         None,
-        description='Authorized Exchange domains, in the shape "Request recipient" defines in the\n file header. Broker queries only these. This is a FILTER over third parties,\n not an address — the recipient of the request carrying it is a separate\n question.',
+        description='Authorized Exchange domains, in the shape of the one host comparison rule\n (see "The one host comparison rule" on the authentication page). Broker\n queries only these. This is a FILTER over third parties,\n not an address — the recipient of the request carrying it is a separate\n question.',
     )
     max_data_age: str | None = Field(
         None,
@@ -1012,7 +1015,7 @@ class ResourceAttestation(WireModel):
     )
     keyid: str | None = Field(
         '',
-        description="The keyid (see JsonWebKey) of the verifier's attestation-signing key,\n resolved against the verifier's WBA directory (WBAFile.keys). Identifies\n which Ed25519 key signed this attestation. Enables key rotation: new keys\n are published with overlapping validity, new attestations use the new key's\n thumbprint, old attestations remain verifiable while the old key is still\n published.",
+        description='The keyid (see "Every signature: the WG-01 base" on the authentication\n page) of the verifier\'s attestation-signing key,\n resolved against the verifier\'s WBA directory (WBAFile.keys). Identifies\n which Ed25519 key signed this attestation. Enables key rotation: new keys\n are published with overlapping validity, new attestations use the new key\'s\n thumbprint, old attestations remain verifiable while the old key is still\n published.',
     )
     signature: str | None = Field(
         '',
@@ -1183,7 +1186,7 @@ class TransactionDenial(WireModel):
         | None
     ) = Field(
         None,
-        description='Bare host of the Exchange that PRODUCED this denial, in the form "Request\n recipient" defines in the file header. Not an echo of what the caller sent:\n on a relayed or fanned-out execute the request went to a Broker, so the\n Exchange that refused may not be one the agent named (through\n BrokerService.ExecuteTransaction this detail reaches the agent inside\n UpstreamRefusal.detail, beside UpstreamRefusal.party). Carrying it here is\n what lets ACCOUNT_NOT_REGISTERED be actionable — the agent learns where to\n call Register without fetching a manifest to work it out. NOTHING SIGNS THIS\n VALUE: it rides in a response, and on a relayed path the response passed\n through an intermediary, so this field is exactly the unsigned addressing\n the request-side `exchange` field exists to refuse. Treat it as a HINT, not\n an instruction. Before acting on it — and registering is a consequential act,\n handing an operator\'s business data and a signed acceptance of that\n Exchange\'s terms to whoever answers — a caller MUST check the value against\n a domain it already trusts for this transaction: the signed `offer.exchange`\n of the items in the refused request, or its own RequestConstraints.exchanges\n set. A value matching neither is reported to the caller and never dialled,\n because a hostile intermediary that could choose it would be choosing where\n an unattended agent registers.',
+        description='Bare host of the Exchange that PRODUCED this denial, in the shape of the one\n host comparison rule (see "The one host comparison rule" on the\n authentication page). Not an echo of what the caller sent:\n on a relayed or fanned-out execute the request went to a Broker, so the\n Exchange that refused may not be one the agent named (through\n BrokerService.ExecuteTransaction this detail reaches the agent inside\n UpstreamRefusal.detail, beside UpstreamRefusal.party). Carrying it here is\n what lets ACCOUNT_NOT_REGISTERED be actionable — the agent learns where to\n call Register without fetching a manifest to work it out. NOTHING SIGNS THIS\n VALUE: it rides in a response, and on a relayed path the response passed\n through an intermediary, so this field is exactly the unsigned addressing\n the request-side `exchange` field exists to refuse. Treat it as a HINT, not\n an instruction. Before acting on it — and registering is a consequential act,\n handing an operator\'s business data and a signed acceptance of that\n Exchange\'s terms to whoever answers — a caller MUST check the value against\n a domain it already trusts for this transaction: the signed `offer.exchange`\n of the items in the refused request, or its own RequestConstraints.exchanges\n set. A value matching neither is reported to the caller and never dialled,\n because a hostile intermediary that could choose it would be choosing where\n an unattended agent registers.',
     )
     offer_id: str | None = Field(
         None,
@@ -1240,11 +1243,11 @@ class UsageReportResponse(WireModel):
 class WBAFile(WireModel):
     keys: list[JsonWebKey] | None = Field(
         None,
-        description='RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with\n not_before/not_after FORA extension members (see JsonWebKey). A verifier\n uses only the keys whose response signature verifies; WG-01 Appendix B.1\n only RECOMMENDS signing the response, and FORA requires it.',
+        description='RFC 7517 JWK Set "keys" member: the directory\'s keys (see JsonWebKey).',
     )
     revocation_url: str | None = Field(
         None,
-        description='Directory-level emergency revocation channel. One per directory; the list\n it points to enumerates revoked key thumbprints. Consumers poll on a 300s\n cadence (±10% jitter) and replace their local revoked set with the response.\n The list revokes keys of this directory only: a consumer checks a\n signature against the list of the directory that published its key, and\n never applies this list to another party\'s key.\n\nSame origin (new in profile 1.1). The URL is `https://`, then the host\n that serves this directory, then a path, and nothing else: userinfo, a\n port, a query, a fragment, or another host makes it invalid. Origins are\n compared as parsed scheme, host and port, never as string prefixes, so the\n list is always on port 443, and a directory served on another port names no\n valid revocation_url. A directory that names an invalid revocation_url is a\n discovery failure: none of its keys verifies anything. A consumer MUST NOT\n poll a revocation_url anywhere else: a directory is fetched from whichever\n host a signature names, before that signature is checked, so a list on\n another host would let any party aim every verifier\'s poller at a host of\n its choosing. 1.0 also admitted a subdomain of the directory\'s host; 1.1\n does not. A party that serves one directory per host advertises a separate\n revocation_url in each. The protocol names no path for the list: the\n publishing party chooses it, and a consumer reads it from this field and\n never derives it.\n\n Reading the list (new in profile 1.1). A key of a directory that names a\n revocation_url counts only after the consumer has read that list once: a\n first read that fails is a discovery failure for the directory. A later\n poll that fails leaves the last list read in force. A consumer re-checks a\n cached verification against the current list at every use. Removing a key\n from the directory is not revocation (see "Caching contract" under\n Well-Known Discovery).',
+        description='Directory-level emergency revocation channel, one per directory: the URL\n of a KeyRevocationList. Where it may sit, how consumers poll and read it,\n and whose keys it revokes: see "Emergency Revocation" and "Whose list\n revokes whose key" on the authentication page.',
     )
 
 
@@ -1299,7 +1302,7 @@ class AuthorizedExchange(WireModel):
         max_length=260,
     ) = Field(
         ...,
-        description='Canonical domain of the Exchange, in the shape "Request recipient" defines\n in the file header.',
+        description='Canonical domain of the Exchange, in the shape of the one host comparison\n rule (see "The one host comparison rule" on the authentication page).',
     )
     endpoint: str | None = Field('', description='FORA ExchangeService endpoint URL.')
     ext: dict[str, Any] | None = Field(None, description='Extension point')
@@ -1367,11 +1370,11 @@ class DomainVerificationFailure(WireModel):
 
 class EntitlementKeyDirectory(WireModel):
     keys: list[JsonWebKey] | None = Field(
-        None, description="The issuer's entitlement-signing keys."
+        None, description="The issuer's entitlement-signing keys (see JsonWebKey)."
     )
     revocation_url: str | None = Field(
         '',
-        description="REQUIRED, and a directory without it is a discovery failure. The revocation\n list of these keys, under the rules of WBAFile.revocation_url; one list may\n serve both of an issuer's directories, because thumbprints are unique.",
+        description='REQUIRED, and a directory without it is a discovery failure. The revocation\n list of these keys (see "Emergency Revocation" on the authentication page);\n one list may serve both of an issuer\'s directories, because thumbprints are\n unique.',
     )
 
 
@@ -1385,7 +1388,7 @@ class ExchangeOutcome(WireModel):
         max_length=260,
     ) = Field(
         ...,
-        description='Bare host of the Exchange, in the form "Request recipient" defines in the\n file header: the offer.exchange its items share.',
+        description='Bare host of the Exchange, in the shape of the one host comparison rule\n (see "The one host comparison rule" on the authentication page): the\n offer.exchange its items share.',
     )
     offer_ids: list[str] | None = Field(
         None,
@@ -1402,7 +1405,7 @@ class IssueEntitlementsResponse(WireModel):
     enrollment: Enrollment | None = Field(None, description='ENROLLMENT_REQUIRED only.')
     entitlements: list[str] | None = Field(
         None,
-        description="ISSUED only: each a fora-entitlement+jwt, whose\n `sub` is the calling agent's host. The agent verifies each one on receipt,\n including the issuer rule (see LicenseTerm.scopes).",
+        description='ISSUED only: each a fora-entitlement+jwt for the calling agent (see\n "Entitlement claims" on the authentication page). The agent verifies each\n one on receipt, including the issuer rule (see "Who may issue, and which\n scopes unlock a term" on the authentication page).',
     )
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
@@ -1551,7 +1554,7 @@ class Requester(WireModel):
         max_length=260,
     ) = Field(
         ...,
-        description='REQUIRED. Bare host of the requester\'s key directory: the WBA directory at\n {domain}/.well-known/http-message-signatures-directory that publishes the\n agent\'s Ed25519 keys. It carries the bare-host shape "Request recipient"\n defines in the file header (a port allowed), for the same structural\n reason: a scheme, path or query smuggled in here would choose what gets\n fetched, not merely from where. It is never a free label. Every verifier\n reads it as the name of that directory, and the rule that binds it depends\n on whether the request is direct or relayed, which the receiver decides as\n "Direct and relayed requests" in the file header states:\n\n- Direct request. The agent\'s own RFC 9421 signature arrives because\n     the agent sent the request itself. The verifier resolves the agent\'s\n     keys as "FORA Authentication Architecture" in the file header states,\n     never from this field. It then MUST require this field to name that\n     same directory: the host of the key directory URL the signature\'s\n     covered `Signature-Agent` member names, compared by the identity rule\n     "Request recipient" defines. A mismatch is refused as UNAUTHENTICATED\n     with `request_auth_failure` SIGNATURE_INVALID: the signature verifies,\n     but not for the requester the body names. For what a Broker does with\n     this field, see BrokerService.ExecuteTransaction,\n     DiscoveryRequest.requester and Delegation.presentation.\n   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction\n     re-packages the purchase, so the request signature and the covered\n     `Signature-Agent` member are the Broker\'s. They say only that the call comes\n     from the Broker, and they sign no purchase. The Exchange MUST verify\n     each item\'s AgentAcceptance, and the AgentRequestAcceptance, against\n     the Ed25519 keys currently valid in the directory this field names\n     (see AgentRequestAcceptance), never against the Broker\'s key. Those\n     acceptances are the only agent signatures the Exchange sees, and the\n     purchase belongs to the account of the directory they verify under\n     (see "Accounts" in the file header).\n   - Broker-led discovery. A ResourceQuery a Broker originated carries no agent\n     signature, so no request signature on that leg authenticates this\n     field; for entitlements, the presentation is tied to it (see\n     Delegation.presentation). It is the Broker\'s statement, under the\n     Broker\'s own signature, of whom it queries for.',
+        description='REQUIRED. Bare host of the requester\'s key directory: the WBA directory at\n {domain}/.well-known/http-message-signatures-directory that publishes the\n agent\'s Ed25519 keys. It carries the bare-host shape of the one host\n comparison rule (see "The one host comparison rule" on the authentication\n page), a port allowed, because a scheme, path or query smuggled in here\n would choose what gets fetched, not merely from where. It is never a free\n label. Every verifier reads it as the name of that directory, and the rule\n that binds it depends on whether the request is direct or relayed, which\n the receiver decides as "Direct and relayed requests" on the authentication\n page states:\n\n- Direct request. The agent\'s own RFC 9421 signature arrives because\n     the agent sent the request itself. The verifier resolves the agent\'s\n     keys as "Signature Verification" on the authentication page states,\n     never from this field. It then MUST require this field to name that\n     same directory: the host of the key directory URL the signature\'s\n     covered `Signature-Agent` member names, compared under the one host\n     comparison rule. A mismatch is refused as UNAUTHENTICATED\n     with `request_auth_failure` SIGNATURE_INVALID: the signature verifies,\n     but not for the requester the body names. For what a Broker does with\n     this field, see BrokerService.ExecuteTransaction,\n     DiscoveryRequest.requester and "What a Broker does with a\n     presentation" on the authentication page.\n   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction\n     re-packages the purchase, so the request signature and the covered\n     `Signature-Agent` member are the Broker\'s. They say only that the call comes\n     from the Broker, and they sign no purchase. The Exchange MUST verify\n     each item\'s AgentAcceptance, and the AgentRequestAcceptance, against\n     the Ed25519 keys currently valid in the directory this field names\n     (see AgentRequestAcceptance), never against the Broker\'s key. Those\n     acceptances are the only agent signatures the Exchange sees, and the\n     purchase belongs to the account of the directory they verify under\n     (see "Accounts" on the authentication page).\n   - Broker-led discovery. A ResourceQuery a Broker originated carries no agent\n     signature, so no request signature on that leg authenticates this\n     field; for entitlements, the Agent check ties the presentation to it\n     (see "What the Exchange checks" on the authentication page). It is the\n     Broker\'s statement, under the Broker\'s own signature, of whom it\n     queries for.',
     )
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
@@ -1568,7 +1571,7 @@ class Requester(WireModel):
     )
     scopes: list[str] | None = Field(
         None,
-        description='DEPRECATED in profile 1.1, and removed in 2.0. It grants nothing, and the\n Exchange ignores it (which terms entitlements unlock, the scope-matching\n rule and what changed from 1.0 are LicenseTerm.scopes). The field\n carries no `deprecated` option: with\n it, the Go lint gate reports the SDK helper that still sets the field.',
+        description='DEPRECATED in profile 1.1, and removed in 2.0. It grants nothing, and the\n Exchange ignores it (which terms entitlements unlock, and what changed from\n 1.0: see LicenseTerm.scopes). The field\n carries no `deprecated` option: with\n it, the Go lint gate reports the SDK helper that still sets the field.',
         max_length=64,
     )
     type: RequesterType = Field(
@@ -1853,7 +1856,7 @@ class WellKnownManifest(WireModel):
     )
     entitlement_endpoint: str | None = Field(
         None,
-        description='Publisher-only, optional (profile 1.1). The one URL where agents subscribe\n and renew: the EntitlementService endpoint of an issuer for this site. It is\n https, on the origin of an authorized issuer of this site (see the issuer\n rule on LicenseTerm.scopes). A site with no entitlements names none. It is\n discovery only, and agents ignore an endpoint on any other host.',
+        description='Publisher-only, optional (profile 1.1). The one URL where agents subscribe\n and renew: the EntitlementService endpoint of an issuer for this site. It is\n https, on the origin of an authorized issuer of this site (see "Who may\n issue, and which scopes unlock a term" on the authentication page). A site\n with no entitlements names none. It is\n discovery only, and agents ignore an endpoint on any other host.',
     )
     exchanges: list[AuthorizedExchange] | None = Field(
         None,
@@ -1877,11 +1880,11 @@ class WellKnownManifest(WireModel):
     )
     max_intermediary_hops: conint(ge=-2147483648, le=2147483647) | None = Field(
         None,
-        description='Exchange-only. Maximum number of RFC 9421 HTTP Message Signatures this\n Exchange accepts on an inbound request. Every signature counts, whether or\n not it covers another. A request signed only by the party that sent it — an\n agent, or a Broker for a request it authored — carries one, so the cap\n bounds a request that a party forwarded unchanged and signed again. An\n Exchange refuses a request carrying more before it verifies any signature,\n with the Connect code resource_exhausted (HTTP 429) and no typed reason.\n Lets Exchanges publish their tolerance so a sender stays within it.\n Absent = no published limit (Exchange applies its own default policy).\n\nLinks (new in profile 1.1). The same number also bounds the Broker links in\n Delegation.links, counted separately from the signatures. Over the link\n limit the links fail (see Delegation), and the Exchange refuses nothing.',
+        description='Exchange-only. Maximum number of RFC 9421 HTTP Message Signatures this\n Exchange accepts on an inbound request. Every signature counts, whether or\n not it covers another. A request signed only by the party that sent it — an\n agent, or a Broker for a request it authored — carries one, so the cap\n bounds a request that a party forwarded unchanged and signed again. An\n Exchange refuses a request carrying more before it verifies any signature,\n with the Connect code resource_exhausted (HTTP 429) and no typed reason.\n Lets Exchanges publish their tolerance so a sender stays within it.\n Absent = no published limit (Exchange applies its own default policy).\n\nLinks (new in profile 1.1). The same number also bounds the Broker links in\n Delegation.links, counted separately from the signatures. Over the link\n limit the Exchange refuses nothing (for the outcome, see the Links check\n under "What the Exchange checks" on the authentication page).',
     )
     max_packed_entitlements: conint(ge=1, lt=2147483648) | None = Field(
         None,
-        description="Exchange-only (profile 1.1). The most entitlements this Exchange accepts in\n one presentation; 5 when absent. Every party configures its own cap. The\n Exchange publishes its cap here, agents read it, and agents and Brokers\n never pack above the recipient's cap. Which entitlements to pack is the\n agent's decision, up to that cap. A presentation that packs more fails\n Format (see Delegation).",
+        description='Exchange-only (profile 1.1). The most entitlements this Exchange accepts in\n one presentation; 5 when absent. Every party configures its own cap. The\n Exchange publishes its cap here, agents read it, and agents and Brokers\n never pack above the recipient\'s cap. Which entitlements to pack is the\n agent\'s decision, up to that cap. For the check on a presentation that\n packs more, see "What the Exchange checks" on the authentication page.',
     )
     name: str | None = Field(
         None, description='Exchange-only. Human-readable Exchange name.'
@@ -2059,7 +2062,7 @@ class LicenseTerm(WireModel):
     )
     scopes: list[constr(max_length=255)] | None = Field(
         None,
-        description='Scope-gating. A term with no scopes is public and visible to everyone. A\n term with one or more scopes is GATED: it is visible when at least one\n verified entitlement covers ANY ONE of these scopes. The scopes are\n alternatives, never combined with AND, so a term that either of two tiers\n unlocks lists both tiers\' scopes. Only entitlements satisfy the rule.\n\nChanged in profile 1.1. In 1.0, Requester.scopes had to cover ALL of a\n term\'s scopes. So a scope such as "dist:US", which an agent used to state\n for itself, now needs an entitlement. Deprecated in 1.1, and\n removed in 2.0 with the other 1.1 deprecations: the 1.0 sentence "A\n subscription term is Pricing{model:FREE} + scopes:["subscription:..."]".\n A gated term carries its own Pricing like any other term.\n\n The issuer rule. An entitlement counts for a term only when its `iss` is an\n authorized issuer of the term\'s site: the term\'s publisher\n (ResourceEntry.domain) or a host the publisher\'s /.well-known/fora.json lists\n in catalog_contributors, the parties allowed to push the entry. This is the\n push authorization check with `iss` in place of the push signer, under the\n one host comparison rule ("Request recipient" in the file header). A\n publisher or contributor that the Exchange operator blocks from pushing has\n an invalid `iss` at that Exchange. The Exchange never compares `iss` with\n WellKnownManifest.entitlement_endpoint, so an entitlement counts whether or\n not the site names an endpoint; it never takes the list of issuers from the\n push body, and fetches no key for an `iss` the site does not authorize.\n PushResources and ResourceEntry are unchanged: this field is the only gate.\n\n The scope-matching rule, the protocol\'s one rule for comparing a granted\n scope with a required one: an entitlement\'s `scope` claim against these\n scopes, and the scope of a fora_quotas entry. A scope is colon-separated\n segments, such as "news:premium" or "dist:US:CA". Matching is SEGMENT-WISE\n (":" separated). A granted scope G covers a required scope R iff, segment by\n segment, each G segment equals the corresponding R segment or is "*"; a\n terminal "*" matches all remaining segments, of which there must be at least\n one. There is NO implicit prefix match, and a grant NARROWER than the\n requirement does not cover it (G must be equal-to-or-broader than R), so a\n grant with more segments than the requirement never covers it, even when its\n last segment is "*". A "*" in R is a literal segment: a narrow grant never\n covers a wildcard requirement. Matching is case-sensitive and never trims.\n Examples: "s:eu:*" covers "s:eu:de" and "s:eu:de:berlin" but not "s:eu";\n "publisher:*:read" covers "publisher:news:read" but not "publisher:news:*";\n bare "news" covers only "news"; granted "dist:US:CA" does NOT cover required\n "dist:US"; a grant of "*" covers every gated term on every site that\n authorizes its issuer. The protocol reserves no scope prefix, and a bare\n scope such as "premium" is valid.\n\n The covering entitlement of a term is the first entitlement, in\n presentation order, that passes every entitlement check (format,\n signature, holder and period; see the check table of the authentication\n page), whose `iss` passes the issuer rule above for this term\'s site, and\n whose scopes cover any of the term\'s scopes. An entitlement ends at the\n earliest of\n its `exp`, its fora_period_end and its signing key\'s not_after, and a gated\n offer expires no later than the end of its covering entitlement.\n\n Scope spelling is a convention the protocol does not enforce: sites that\n share an issuer spell their scopes apart, such as "news:premium" and\n "music:premium", because one grant of a shared spelling unlocks the term\n on every site that lists that issuer.\n\n Limits: at most 64 scopes per term and at most 255 characters in one scope\n (the rule below; a push that breaks either is refused as INVALID_ARGUMENT),\n and at most 64 scopes, each at most 255 characters, in one entitlement (an\n entitlement over either limit fails Format and is skipped). The 255-character\n limit on a term\'s scope is new in 1.1.\n\n The existence-hiding rule. Any failure (an ignored delegation, a skipped\n entitlement, a scope no entitlement covers) hides the affected gated terms\n as if they did not exist, and changes nothing else in the answer. For a URI\n left with no visible term, see OFFER_ABSENCE_REASON_NOT_IN_CATALOG.\n No reason code, absence reason or error reveals a gated offer. At\n execution the Exchange re-runs the entitlement checks against the term the\n signed offer carries, and that term\'s scopes, until the offer expires.',
+        description='Scope-gating. A term with no scopes is public and visible to everyone. A\n term with one or more scopes is GATED: it is visible when at least one\n verified entitlement covers ANY ONE of these scopes. The scopes are\n alternatives, never combined with AND, so a term that either of two tiers\n unlocks lists both tiers\' scopes. Only entitlements satisfy the rule, and\n this field is the only gate. Which entitlements count for a term (the\n covering entitlement and the issuer rule), how a granted scope covers a\n required one, and the limits on an entitlement\'s scopes: see "Scope-Based\n Access" on the authentication page.\n\nChanged in profile 1.1. In 1.0, Requester.scopes had to cover ALL of a\n term\'s scopes. So a scope such as "dist:US", which an agent used to state\n for itself, now needs an entitlement. Deprecated in 1.1, and\n removed in 2.0 with the other 1.1 deprecations: the 1.0 sentence "A\n subscription term is Pricing{model:FREE} + scopes:["subscription:..."]".\n A gated term carries its own Pricing like any other term.\n\n Limits: at most 64 scopes per term and at most 255 characters in one scope\n (the rule below; a push that breaks either is refused as INVALID_ARGUMENT).\n The 255-character limit is new in 1.1.\n\n The existence-hiding rule. Any failure (an ignored delegation, a skipped\n entitlement, a scope no entitlement covers) hides the affected gated terms\n as if they did not exist, and changes nothing else in the answer. For a URI\n left with no visible term, see OFFER_ABSENCE_REASON_NOT_IN_CATALOG.\n No reason code, absence reason or error reveals a gated offer.',
         max_length=64,
     )
     semantics: TermSemantics = Field(
@@ -2090,11 +2093,11 @@ class Offer(WireModel):
         max_length=260,
     ) = Field(
         ...,
-        description='REQUIRED. Bare host of the Exchange that issued this offer (e.g.\n "exchange.example" or "exchange.example:8081"), in the form "Request\n recipient" defines in the file header. This is the execute-routing target:\n the agent, or a relaying Broker, sends the ExecuteTransaction call for this\n offer to this Exchange, and a Broker relaying a mixed batch groups the items\n by this value. Because it is an ordinary Offer field it falls inside the\n signed bytes (see `signature` below — the signature covers every field\n except `signature` / `signature_algorithm`), so an intermediary cannot\n redirect the execute call to a different Exchange without invalidating the\n offer, and it is what retires the X-FORA-Exchange-Endpoint transport header.\n It is also the audience statement of an ExecuteTransaction, which is why\n TransactionRequest carries no top-level `exchange`: on receipt, an Exchange\n MUST reject the request unless EVERY item\'s offer.exchange names its own\n domain. Presence is enforced because an empty value is unroutable — a\n relaying Broker has nothing to group or dial on, and the swap-protection\n above is vacuous when the signed bytes carry no recipient at all.',
+        description='REQUIRED. Bare host of the Exchange that issued this offer (e.g.\n "exchange.example" or "exchange.example:8081"), in the shape of the one\n host comparison rule (see "The one host comparison rule" on the\n authentication page). This is the execute-routing target:\n the agent, or a relaying Broker, sends the ExecuteTransaction call for this\n offer to this Exchange, and a Broker relaying a mixed batch groups the items\n by this value. Because it is an ordinary Offer field it falls inside the\n signed bytes (see `signature` below — the signature covers every field\n except `signature` / `signature_algorithm`), so an intermediary cannot\n redirect the execute call to a different Exchange without invalidating the\n offer, and it is what retires the X-FORA-Exchange-Endpoint transport header.\n It is also the audience statement of an ExecuteTransaction, which is why\n TransactionRequest carries no top-level `exchange`: on receipt, an Exchange\n MUST reject the request unless EVERY item\'s offer.exchange names its own\n domain. Presence is enforced because an empty value is unroutable — a\n relaying Broker has nothing to group or dial on, and the swap-protection\n above is vacuous when the signed bytes carry no recipient at all.',
     )
     expires_at: AwareDatetime | None = Field(
         None,
-        description='When this offer expires (ISO 8601). For a gated term, see the offer bound\n on LicenseTerm.scopes.',
+        description='When this offer expires (ISO 8601). For a gated term, see the offer bound\n under "Periods, quotas, and the end of the rights" on the authentication\n page.',
     )
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
@@ -2178,7 +2181,7 @@ class OfferGroup(WireModel):
 class ResourceEntry(WireModel):
     attestations: list[ResourceAttestation] | None = Field(
         None,
-        description="Signed attestations about this resource entry.\n Same semantics as Offer.attestations — see ResourceAttestation message\n for verification levels and claim vocabulary. Attestations pushed via\n CatalogService are verified at push time: the Exchange checks that\n the attestation verifier is authorized to push for this provider\n (via catalog_contributors in the provider's WellKnownManifest) and validates the\n attestation signature against the verifier's public key from its WBA\n directory (the JWK Set at /.well-known/http-message-signatures-directory;\n for the keyid, see JsonWebKey). The verifier's fora.json\n carries only its role, determined by the verifier's operator.",
+        description='Signed attestations about this resource entry.\n Same semantics as Offer.attestations — see ResourceAttestation message\n for verification levels and claim vocabulary. Attestations pushed via\n CatalogService are verified at push time: the Exchange checks that\n the attestation verifier is authorized to push for this provider\n (via catalog_contributors in the provider\'s WellKnownManifest) and validates the\n attestation signature against the verifier\'s public key from its WBA\n directory (the JWK Set at /.well-known/http-message-signatures-directory;\n for the keyid, see "Every signature: the WG-01 base" on the authentication\n page). The verifier\'s fora.json\n carries only its role, determined by the verifier\'s operator.',
         max_length=64,
     )
     content_hash: constr(max_length=255) | None = Field(
@@ -2193,7 +2196,7 @@ class ResourceEntry(WireModel):
         max_length=260,
     ) = Field(
         ...,
-        description='Provider domain — the bare host the resource lives on, in the shape\n "Request recipient" defines in the file header: a port is allowed, a\n scheme, path, query or userinfo is not. With path it forms the catalog URI\n by concatenation, so a value carrying anything but a host would choose the\n URI rather than merely name the host.',
+        description='Provider domain — the bare host the resource lives on, in the shape of the\n one host comparison rule (see "The one host comparison rule" on the\n authentication page). With path it forms the catalog URI\n by concatenation, so a value carrying anything but a host would choose the\n URI rather than merely name the host.',
     )
     estimated_quantity: conint(ge=0, lt=2147483648) | None = Field(
         None, description='Estimated quantity in the metering unit'
@@ -2243,7 +2246,7 @@ class ResourceResponse(WireModel):
         max_length=260,
     ) = Field(
         ...,
-        description='Canonical domain of the responding Exchange, in the shape "Request\n recipient" defines in the file header. The response counterpart of the\n recipient field on the request: it names who answered.',
+        description='Canonical domain of the responding Exchange, in the shape of the one host\n comparison rule (see "The one host comparison rule" on the authentication\n page). The response counterpart of the\n recipient field on the request: it names who answered.',
     )
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
@@ -2321,7 +2324,7 @@ class UpstreamRefusal(WireModel):
         max_length=260,
     ) = Field(
         ...,
-        description='Bare host of the party that refused the call made on the caller\'s behalf,\n in the form "Request recipient" defines in the file header.',
+        description='Bare host of the party that refused the call made on the caller\'s behalf,\n in the shape of the one host comparison rule (see "The one host comparison\n rule" on the authentication page).',
     )
 
 
@@ -2348,7 +2351,7 @@ class DiscoveryResponse(WireModel):
 class PushResourcesRequest(WireModel):
     caller_id: str | None = Field(
         '',
-        description='DEPRECATED, never needed. Each entry\'s domain names whose resource it is,\n and the Exchange checks that the verified signer (the caller, see "The\n caller of a request") may push for each entry\'s domain (see\n CATALOG_REJECTION_REASON_NOT_CATALOG_CONTRIBUTOR), and a receiver does not\n rely on this field. The field is retained because removing it would break\n the v1 wire contract. It does not yet carry the `deprecated` field option,\n so implementations that still read it keep building; the option follows\n once they no longer do.',
+        description='DEPRECATED, never needed. Each entry\'s domain names whose resource it is,\n and the Exchange checks that the verified signer (the caller, see\n "Addressing" on the authentication page) may push for each entry\'s domain (see\n CATALOG_REJECTION_REASON_NOT_CATALOG_CONTRIBUTOR), and a receiver does not\n rely on this field. The field is retained because removing it would break\n the v1 wire contract. It does not yet carry the `deprecated` field option,\n so implementations that still read it keep building; the option follows\n once they no longer do.',
     )
     entries: list[ResourceEntry] | None = Field(
         None,
