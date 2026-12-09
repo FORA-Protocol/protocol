@@ -63,8 +63,7 @@ export interface FetchInit {
  * not the transport stops, or was handed a signal at all. */
 export type FetchLike = (url: string, init?: FetchInit) => Promise<FetchResponse>;
 
-/** One document as it was served: its bytes, the media type it was labelled with, and
- * its response headers. */
+/** One document as it was served: its bytes and the media type it was labelled with. */
 export interface Fetched {
 	/** The URL the read was asked for, whatever redirects it followed. */
 	url: string;
@@ -72,9 +71,6 @@ export interface Fetched {
 	/** The Content-Type essence (type/subtype), lowercased, parameters stripped;
 	 * undefined when the response carried none. */
 	mediaType: string | undefined;
-	/** A response header's value, or null when absent. A key directory's response
-	 * signatures are read through it. */
-	header?: (name: string) => string | null;
 }
 
 /** The type/subtype of a Content-Type value, lowercased, parameters dropped. */
@@ -157,13 +153,7 @@ export async function fetchDocument(
 			}
 			refuseStatus(resp, url);
 			const body = await deadline.before(readCapped(resp, url, deadline.onExpiry));
-			const headers = resp.headers;
-			return {
-				url,
-				body,
-				mediaType: mediaTypeEssence(headers?.get("content-type")),
-				header: (name) => headers?.get(name) ?? null,
-			};
+			return { url, body, mediaType: mediaTypeEssence(resp.headers?.get("content-type")) };
 		}
 	} catch (err) {
 		// The deadline and every bound refuse with a DirectoryUnavailable of their own; any
