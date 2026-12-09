@@ -230,10 +230,18 @@ TypeScript `thumbprint` refuse such a key with a `RefusalError` whose reason is 
 Python also a `ValueError`), and each port's one WBA key-directory decoder refuses it, so its WBA
 key resolver and active-key selectors pass it over. Python checks the key against the encodings that
 go-jose refuses, and TypeScript asks @noble/curves for the order of the point. A delivery proof
-whose presented key is such a key is refused as `thumbprint_mismatch` in all three SDKs. Three rows
-of the `thumbprint` corpus refuse one as `low_order_key`, the `active-ed25519-key` row
+whose presented key is such a key is refused as `thumbprint_mismatch` in all three SDKs, and the
+TypeScript Hono middleware (`foraVerify`) answers a request that presents one with 403. A
+directory response verifier skips a listed key of low order and still judges the other keys:
+TypeScript `verifyDirectoryResponse` now does so as Go `helpers.VerifyDirectoryResponse` and Python
+`verify_directory_response` do, and the `directory-response` row `low_order_key_listed` lists one
+before the key that signed the response, which verifies. Fourteen
+rows of the `thumbprint` corpus, one for each encoding go-jose refuses, refuse one as
+`low_order_key`, the `active-ed25519-key` row
 `low-order-x-then-valid` selects the valid key listed after one, and the `pop` row
-`low_order_presented_key` refuses a proof that presents one; all three SDKs meet them.
+`low_order_presented_key` refuses a proof that presents one, names that key's own RFC 7638
+thumbprint as its `agent_id` and `keyid`, and carries a signature the key verifies; all three SDKs
+meet them.
 The Python and TypeScript SDKs follow with their entitlement helpers; until then, their expected
 failures record the `document-fetch` and `revocation-evaluation` rows they do not meet.
 

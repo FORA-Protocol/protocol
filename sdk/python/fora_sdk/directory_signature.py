@@ -168,7 +168,9 @@ def verify_directory_response(
 
     ``authority`` is the host[:port] the directory was fetched from, ``headers`` the
     response headers (matched case-insensitively), ``body`` the exact response body and
-    ``keys`` the raw 32-byte Ed25519 keys the body lists; ``now`` is unix seconds.
+    ``keys`` the raw 32-byte Ed25519 keys the body lists; ``now`` is unix seconds. A listed
+    key that has no thumbprint, one that is not 32 bytes or that is an encoding of a point of
+    low order, is skipped: it verifies no signature, and the other keys are still judged.
 
     Raises :class:`DirectoryResponseUnsignedError` when the response carries no
     Content-Digest or no signature, and :class:`DirectoryResponseDigestError` when the

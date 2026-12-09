@@ -1,5 +1,5 @@
 {
-  "_note": "RFC 7638 JWK Thumbprint vectors for Ed25519 keys (reference-implementation ADR-013 D4). Shared by the three SDK implementations, Go helpers.Thumbprint, TypeScript thumbprint (sdk/ts/src/thumbprint.ts) and Python fora_sdk.thumbprint, so all three prove byte-identical output. Each entry: a base64url-no-pad raw 32-byte Ed25519 public key, its outcome, and, for an accepted key, its expected base64url-no-pad thumbprint = base64url(SHA-256(canonical JWK)). A key that encodes a point of low order is refused as low_order_key, because anyone can forge a signature such a key verifies; the refused rows are the point (0, 1) of order 1 and points of order 4 and 8. Canonical JWK is {\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"<base64url-nopad(pubkey)>\"} with members in lexicographic order, no whitespace. The values are checked against two independent constructions of the canonical JWK: the Go implementation builds it with go-jose, and the TypeScript and Python implementations write the canonical string themselves. The last vector uses the RFC 8032 Ed25519 test-vector public key.",
+  "_note": "RFC 7638 JWK Thumbprint vectors for Ed25519 keys (reference-implementation ADR-013 D4). Shared by the three SDK implementations, Go helpers.Thumbprint, TypeScript thumbprint (sdk/ts/src/thumbprint.ts) and Python fora_sdk.thumbprint, so all three prove byte-identical output. Each entry: a base64url-no-pad raw 32-byte Ed25519 public key, its outcome, and, for an accepted key, its expected base64url-no-pad thumbprint = base64url(SHA-256(canonical JWK)). A key that encodes a point of low order is refused as low_order_key, because anyone can forge a signature such a key verifies; the refused rows are the fourteen encodings go-jose v4.1.9 refuses as a key (weakEd25519PublicKeys in its jwk.go), one row each: the eight canonical encodings of the points of order 1, 2, 4 and 8, and six non-canonical ones, which are the points with x = 0 written with the sign bit set and the encodings that write y as p or p + 1, with either sign bit. Canonical JWK is {\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"<base64url-nopad(pubkey)>\"} with members in lexicographic order, no whitespace. The values are checked against two independent constructions of the canonical JWK: the Go implementation builds it with go-jose, and the TypeScript and Python implementations write the canonical string themselves. The last vector uses the RFC 8032 Ed25519 test-vector public key.",
   "vectors": [
     {
       "outcome": "refused:low_order_key",
@@ -7,11 +7,55 @@
     },
     {
       "outcome": "refused:low_order_key",
+      "public_key_b64url": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA"
+    },
+    {
+      "outcome": "refused:low_order_key",
       "public_key_b64url": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     },
     {
       "outcome": "refused:low_order_key",
+      "public_key_b64url": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA"
+    },
+    {
+      "outcome": "refused:low_order_key",
       "public_key_b64url": "JuiVj8KyJ7BFw_SJ8u-Y8NXfrAXTxjM5sTgCiG1T_AU"
+    },
+    {
+      "outcome": "refused:low_order_key",
+      "public_key_b64url": "JuiVj8KyJ7BFw_SJ8u-Y8NXfrAXTxjM5sTgCiG1T_IU"
+    },
+    {
+      "outcome": "refused:low_order_key",
+      "public_key_b64url": "xxdqcD1N2E-6PAt2DRBnDyogU_osOczGTsf9d5KsA3o"
+    },
+    {
+      "outcome": "refused:low_order_key",
+      "public_key_b64url": "xxdqcD1N2E-6PAt2DRBnDyogU_osOczGTsf9d5KsA_o"
+    },
+    {
+      "outcome": "refused:low_order_key",
+      "public_key_b64url": "7P_______________________________________38"
+    },
+    {
+      "outcome": "refused:low_order_key",
+      "public_key_b64url": "7P________________________________________8"
+    },
+    {
+      "outcome": "refused:low_order_key",
+      "public_key_b64url": "7f_______________________________________38"
+    },
+    {
+      "outcome": "refused:low_order_key",
+      "public_key_b64url": "7f________________________________________8"
+    },
+    {
+      "outcome": "refused:low_order_key",
+      "public_key_b64url": "7v_______________________________________38"
+    },
+    {
+      "outcome": "refused:low_order_key",
+      "public_key_b64url": "7v________________________________________8"
     },
     {
       "outcome": "accepted",
