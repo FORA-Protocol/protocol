@@ -179,9 +179,7 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 ) (RegistrationRequirements, error) {
 	host, err := helpers.ParseHost(exchange)
 	if err != nil {
-		return RegistrationRequirements{}, fmt.Errorf(
-			"resolvers: registration requirements: %w: %q is not a bare domain",
-			helpers.ErrInvalidHost, exchange)
+		return RegistrationRequirements{}, fmt.Errorf("resolvers: registration requirements: %w", err)
 	}
 	if r.allow != nil && !r.allow(exchange) {
 		return RegistrationRequirements{}, fmt.Errorf("%w: %q", ErrExchangeNotPermitted, exchange)
