@@ -17,9 +17,11 @@ type fetchedDocument struct {
 	mediaType string // the Content-Type essence, lowercased; "" when absent
 }
 
-// fetchDocumentNoRedirect is the read of a key directory, which answers 200
-// itself: its address is the origin its signer committed to, and a redirect would
-// hand key lookup to another one. It reads over a copy of client that takes every
+// fetchDocumentNoRedirect is the read of every document profile 1.1 reads with no
+// redirect: a key directory, an entitlement key directory, a revocation list and a
+// /.well-known/fora.json. A key directory answers 200 itself: its address is the
+// origin its signer committed to, and a redirect would hand key lookup to another
+// one. It reads over a copy of client that takes every
 // redirect back as the answer, whatever policy the injected client carries, and
 // refuses any 3xx as ErrRedirectRefused. The client's own redirect hook would see
 // only a 301, 302, 303, 307 or 308 carrying a Location, and would carry that
@@ -76,9 +78,10 @@ func vettedClient(client *http.Client) *http.Client {
 // mismatch it is not. A 404 also wraps ErrDocumentNotFound, and a URL that does not
 // form a request the malformed_url refusal (helpers.RefusalReason).
 //
-// It is the one GET every document read shares: the public readers, the three
-// well-known faces through fetchWellKnownDoc, and the WBA directory and revocation
-// reads of WBAKeyResolver and CachedOfferKeyResolver.
+// It is the GET of the two document reads that may follow redirects:
+// ReadLicenseDocument, and WellKnownKeyResolver's read of its JWK Set
+// (fetchWellKnownDoc). Every other document read is fetchDocumentNoRedirect, and both
+// share getDocument.
 func fetchDocument(ctx context.Context, client *http.Client, url string) (fetchedDocument, error) {
 	return getDocument(ctx, vettedClient(client), url, false, maxWellKnownDocBytes)
 }

@@ -53,10 +53,14 @@ type WellKnownOptions struct {
 	// port through the SSRF guard; WellKnownEndpointResolver and WellKnownRequirementsReader fetch a
 	// REQUEST-DERIVED or caller-named host, so they default to the SSRF-guarded
 	// client NewGuardedClient builds (same threat shape as the WBA directory
-	// fetch). No default client takes a proxy from the environment. Every default
-	// follows at most five redirects and gives up after ten seconds. On a client the
-	// caller supplies, the address check and TLS trust are the caller's (AGENTS.md,
-	// "SDK code"); every read still requires https and caps the redirects.
+	// fetch). No default client takes a proxy from the environment, and every default
+	// gives up after ten seconds. WellKnownKeyResolver's JWK Set read follows at most
+	// five redirects; the endpoint resolver and the requirements reader read
+	// /.well-known/fora.json with no redirect, and refuse any 3xx as
+	// ErrRedirectRefused. On a client the caller supplies, the address check and TLS
+	// trust are the caller's (AGENTS.md, "SDK code"); every read still requires https,
+	// the JWK Set read still caps the redirects, and a fora.json read still follows
+	// none.
 	HTTP *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies the
 	// server's certificate chain against, in place of the system pool. It applies to

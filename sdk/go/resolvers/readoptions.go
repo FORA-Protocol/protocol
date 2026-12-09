@@ -13,8 +13,9 @@ type ReadOptions struct {
 	// the dial-time SSRF guard refuses loopback, private and metadata addresses and
 	// the scheme guard refuses anything but https. That client takes no proxy from
 	// the environment. On a client the caller supplies, the address check and TLS
-	// trust are the caller's (AGENTS.md, "SDK code"); the read still requires https
-	// on the first URL and every redirect, and caps the redirects.
+	// trust are the caller's (AGENTS.md, "SDK code"); the read still requires https.
+	// ReadLicenseDocument follows at most five redirects, each over https, and the
+	// manifest, key-directory and revocation-list reads follow none.
 	Client *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies the
 	// server's certificate chain against, in place of the system pool. It applies

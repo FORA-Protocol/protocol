@@ -46,9 +46,9 @@ var (
 	// fail-closed composite must be able to halt on a directory outage rather
 	// than fall through as if the key were merely unknown. Two of its failures
 	// also carry a sentinel of their own, wrapped together with it:
-	// ErrDocumentNotFound for a 404, and ErrRedirectRefused for a key directory
-	// that answers with a redirect. A check for ErrDirectoryUnavailable still
-	// matches both.
+	// ErrDocumentNotFound for a 404, and ErrRedirectRefused for a key directory, a
+	// revocation list or a /.well-known/fora.json that answers with a redirect. A
+	// check for ErrDirectoryUnavailable still matches both.
 	ErrDirectoryUnavailable = errors.New("resolvers: document unavailable")
 	// ErrRevocationUnevaluated signals that the key resolved, but its directory
 	// declares a revocation_url whose list has never been read (unreachable,
