@@ -13,8 +13,6 @@ import (
 	"sync"
 	"time"
 
-	jose "github.com/go-jose/go-jose/v4"
-
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/coalesce"
@@ -199,11 +197,11 @@ func (r *WellKnownKeyResolver) fetchKeys(ctx context.Context) error {
 	if fresh {
 		return nil
 	}
-	set, err := fetchJWKS(ctx, r.http, r.url)
+	keys, err := fetchJWKS(ctx, r.http, r.url)
 	if err != nil {
 		return err
 	}
-	next := ed25519KeysFromJWKS(set)
+	next := ed25519KeysFromJWKS(keys)
 	r.mu.Lock()
 	r.cache = next
 	r.cacheExp = r.now().Add(r.ttl)
@@ -211,41 +209,38 @@ func (r *WellKnownKeyResolver) fetchKeys(ctx context.Context) error {
 	return nil
 }
 
-// fetchJWKS GETs url and decodes it as an RFC 7517 JWK Set: the key face's read, which
-// may follow redirects within the document reads' rules (fetchDocument). Lenient by
-// design: only `keys` is read, and no media type is checked. go-jose (the canonical
-// JOSE library) parses each JWK, decoding the OKP/Ed25519 `x` member into an
-// ed25519.PublicKey on JSONWebKey.Key, rather than the SDK writing the kty/crv match
-// and the base64url `x` decode by hand.
-func fetchJWKS(ctx context.Context, client *http.Client, url string) (jose.JSONWebKeySet, error) {
+// fetchJWKS GETs url and reads the keys member of the RFC 7517 JWK Set it serves: the
+// key face's read, which may follow redirects within the document reads' rules
+// (fetchDocument). Lenient by design: only `keys` is read, and no media type is checked.
+// Each key stays a raw JSON member, for ed25519KeysFromJWKS to decide on its own. A body
+// that is not a JSON object, or whose keys member is not a list, is
+// ErrDirectoryUnavailable.
+func fetchJWKS(ctx context.Context, client *http.Client, url string) ([]json.RawMessage, error) {
 	f, err := fetchDocument(ctx, client, url)
 	if err != nil {
-		return jose.JSONWebKeySet{}, fmt.Errorf("resolvers: well-known: %w", err)
+		return nil, fmt.Errorf("resolvers: well-known: %w", err)
 	}
-	var set jose.JSONWebKeySet
+	var set struct {
+		Keys []json.RawMessage `json:"keys"`
+	}
 	if err := json.Unmarshal(f.body, &set); err != nil {
-		return jose.JSONWebKeySet{}, fmt.Errorf("resolvers: well-known decode: %w: %w", ErrDirectoryUnavailable, err)
+		return nil, fmt.Errorf("resolvers: well-known decode: %w: %w", ErrDirectoryUnavailable, err)
 	}
-	return set, nil
+	return set.Keys, nil
 }
 
-// ed25519KeysFromJWKS extracts the Ed25519 (OKP/crv=Ed25519) public keys from a
-// go-jose-parsed JWK Set, keyed by kid. go-jose decodes the JWK `x` member into
-// an ed25519.PublicKey on the JSONWebKey.Key field when kty=OKP and
-// crv=Ed25519; any other key type (or a missing kid) is skipped, preserving the
-// resolver's accept-only-Ed25519-keyed-by-kid behavior.
-func ed25519KeysFromJWKS(set jose.JSONWebKeySet) map[string]ed25519.PublicKey {
-	out := make(map[string]ed25519.PublicKey, len(set.Keys))
-	for i := range set.Keys {
-		k := set.Keys[i]
-		if k.KeyID == "" {
+// ed25519KeysFromJWKS decodes each key of a JWK Set through the one JWK decoder
+// (decodeJWK) and keeps the keys that carry a kid, keyed by it. Each key is decided on
+// its own: one the decoder refuses, or one with no kid, is skipped, and the set's other
+// keys still resolve.
+func ed25519KeysFromJWKS(keys []json.RawMessage) map[string]ed25519.PublicKey {
+	out := make(map[string]ed25519.PublicKey, len(keys))
+	for _, raw := range keys {
+		k, pub, err := decodeJWK(raw)
+		if err != nil || k.GetKid() == "" {
 			continue
 		}
-		pub, ok := k.Key.(ed25519.PublicKey)
-		if !ok || len(pub) != ed25519.PublicKeySize {
-			continue
-		}
-		out[k.KeyID] = pub
+		out[k.GetKid()] = pub
 	}
 	return out
 }

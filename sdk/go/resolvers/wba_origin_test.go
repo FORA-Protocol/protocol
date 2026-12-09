@@ -32,12 +32,10 @@ func marshalRevocation(asOf time.Time, revoked ...string) []byte {
 }
 
 // jwksAnswer is the key set of keys as a well-known endpoint serves it. RFC 7517
-// member names are lowercase (kty/crv/x/kid). The json tags are required: go-jose
-// parses JWK members case-sensitively, so a tag-less struct (capitalized
-// "Kty"/"Crv"/"X") produces a non-RFC document that a spec-conformant parser
-// rejects. The prior hand-rolled decoder accepted it via Go's case-insensitive
-// struct-tag matching — a leniency bug, not a contract; a real well-known endpoint
-// emits lowercase members.
+// member names are lowercase (kty/crv/x/kid). The json tags are required: the resolver
+// decodes each key with protojson, which reads JWK members case-sensitively, so a
+// tag-less struct (capitalized "Kty"/"Crv"/"X") produces a non-RFC document whose keys
+// it skips. A real well-known endpoint emits lowercase members.
 func jwksAnswer(keys map[string]ed25519.PublicKey) harness.Answer {
 	type jwk struct {
 		Kid string `json:"kid"`

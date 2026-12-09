@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -185,9 +184,10 @@ func decodeEntitlementDirectory(f fetchedDocument) (*forav1.EntitlementKeyDirect
 }
 
 // entitlementDirectoryKey reads one directory key, or says why it is invalid: a private
-// member, a key the one JWK decoder refuses (another type, a malformed x, or a point of
-// low order, low_order_key), no valid not_before or not_after (wbaKeyWindow), or a kid
-// that is not the key's RFC 7638 thumbprint.
+// member, a key that does not decode or that the one JWK decoder refuses (decodeJWK:
+// another type, a malformed x, or a point of low order, low_order_key), no valid
+// not_before or not_after (wbaKeyWindow), or a kid that is not the key's RFC 7638
+// thumbprint.
 func entitlementDirectoryKey(raw json.RawMessage) (*forav1.JsonWebKey, string) {
 	var members map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &members); err != nil {
@@ -198,21 +198,17 @@ func entitlementDirectoryKey(raw json.RawMessage) (*forav1.JsonWebKey, string) {
 			return nil, "carries the private member " + m
 		}
 	}
-	var k forav1.JsonWebKey
-	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(raw, &k); err != nil {
-		return nil, "does not decode: " + err.Error()
-	}
-	pub, err := wbaPublicKey(&k)
+	k, pub, err := decodeJWK(raw)
 	if err != nil {
 		return nil, unusableKey(err)
 	}
-	if _, _, ok := wbaKeyWindow(&k); !ok {
+	if _, _, ok := wbaKeyWindow(k); !ok {
 		return nil, "has no valid not_before or not_after"
 	}
 	if thumb, err := helpers.Thumbprint(pub); err != nil || k.GetKid() != thumb {
 		return nil, "has no kid, or a kid that is not its thumbprint"
 	}
-	return &k, ""
+	return k, ""
 }
 
 // unusableKey is the logged reason of a key the one JWK decoder refuses: the decoder's

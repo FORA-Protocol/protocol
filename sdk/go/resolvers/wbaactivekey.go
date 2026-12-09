@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -61,6 +64,22 @@ func wbaPublicKey(k *forav1.JsonWebKey) (ed25519.PublicKey, error) {
 		return nil, fmt.Errorf("resolvers: jwk x: %w", err)
 	}
 	return ed25519.PublicKey(raw), nil
+}
+
+// decodeJWK decodes one key of a JWK Set as served, a raw JSON member, as the generated
+// message (unknown members ignored), and its public key through wbaPublicKey. A reader
+// that takes a set's keys one at a time decodes each through it, so one key that does
+// not decode, or that wbaPublicKey refuses, is that key's failure and not the set's.
+func decodeJWK(raw json.RawMessage) (*forav1.JsonWebKey, ed25519.PublicKey, error) {
+	var k forav1.JsonWebKey
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(raw, &k); err != nil {
+		return nil, nil, fmt.Errorf("resolvers: decode jwk: %w", err)
+	}
+	pub, err := wbaPublicKey(&k)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &k, pub, nil
 }
 
 // ActiveKeyScanOptions tunes the document-order scan the ActiveEd25519Key* faces
