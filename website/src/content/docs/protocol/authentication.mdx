@@ -1128,6 +1128,7 @@ Every party publishes its request-signing keys in **one** place — its WBA dire
 | Agent / Requester | `{domain}/.well-known/http-message-signatures-directory` | `ROLE_AGENT` |
 | Broker | `{domain}/.well-known/http-message-signatures-directory` | `ROLE_BROKER` (describes the document; an Exchange admits a Broker by its own policy, never by this role) |
 | Exchange | `{domain}/.well-known/http-message-signatures-directory` | `ROLE_EXCHANGE` |
+| Entitlement issuer | Its request-signing keys as above; its entitlement keys: see [Entitlement key directory](#entitlement-key-directory) | The role of the publisher or contributor it is ([Who may issue](#who-may-issue-and-which-scopes-unlock-a-term)) |
 
 ### Key Directory
 
