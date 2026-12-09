@@ -556,7 +556,7 @@ languages.
 | Case data of the cross-field replay | | `crossfield-instances.ts` | |
 | Transport doubles for the document reads | | `doubles.ts` | |
 | Values that are no bound (zero, a negative number, NaN, an infinity), for the tests that a limit refuses them | | `bounds.ts` (`NOT_A_BOUND`) | |
-| What the SDK writes to the console | | `logs.ts` (`captureWarnings`) | |
+| What the SDK writes to the console, or to the logger a test gives it | | `logs.ts` (`captureWarnings`) | `harness/logs.go` (`Logs`) |
 | A shape a test states that its input's type does not carry, and a value checked to be present | | `view.ts` (`viewAs`, `present`) | |
 | The proxy variables a client the suite itself builds must not inherit | `plugin.py` (`own_client`), whose plain clients take `trust_env=False` | `clients.ts` (`ownClientFor`), whose dispatcher is an undici `Agent` | `harness/peers.go` (`OwnClient`), which takes no proxy |
 | A name the run's DNS server answers (`scripts/peer-dns.py`), and how often it was asked | `dns.py` (`dns_name`, `times_asked`, `NO_ADDRESS`, `NO_ANSWER`) | `dns.ts` (`dnsName`, `timesAsked`, `NO_ADDRESS`, `NO_ANSWER`) | |

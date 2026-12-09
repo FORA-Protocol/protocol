@@ -117,7 +117,7 @@ func TestEntitlementKeyResolver_invalidKeys(t *testing.T) {
 			o.setKeysDoc([]byte(`{"keys":[` + string(c.edit(bad)) + `,` + string(harness.ProtoJSON(good)) +
 				`],"revocation_url":"` + o.revocationURL() + `"}`))
 			o.setRevocation(marshalRevocation(wbaAnchor))
-			logs := &slogBuffer{}
+			logs := &harness.Logs{}
 			r := entitlementResolver(o, func() time.Time { return wbaAnchor }, logs)
 			if _, err := r.Key(t.Context(), stack.Host(t, o.Host), good.GetKid()); err != nil {
 				t.Fatalf("the valid key beside it: %v", err)

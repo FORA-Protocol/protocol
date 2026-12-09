@@ -5,12 +5,8 @@ package resolvers_test
 // It sits in a file that declares no test (ADR-003 rule 5).
 
 import (
-	"bytes"
 	"crypto/ed25519"
-	"io"
-	"log/slog"
 	"net/http"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -83,37 +79,12 @@ func entitlementKey(t *testing.T, seed string, notBefore, notAfter time.Time) (e
 }
 
 // entitlementResolver is the resolver a test reads the issuer through, trusting the
-// run's test CA, with its clock now and its diagnostics in logs.
-func entitlementResolver(o *issuerOrigin, now func() time.Time, logs *slogBuffer) *resolvers.EntitlementKeyResolver {
+// run's test CA, with its clock now and its diagnostics in logs, or dropped when logs
+// is nil.
+func entitlementResolver(o *issuerOrigin, now func() time.Time, logs *harness.Logs) *resolvers.EntitlementKeyResolver {
 	return resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{
-		RootCAs: o.Trust, Now: now, Logger: logs.logger(),
+		RootCAs: o.Trust, Now: now, Logger: logs.Logger(),
 	})
-}
-
-// slogBuffer collects what a resolver logs, for the tests that it logs a refusal. A nil
-// slogBuffer discards.
-type slogBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (s *slogBuffer) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.buf.Write(p)
-}
-
-func (s *slogBuffer) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.buf.String()
-}
-
-func (s *slogBuffer) logger() *slog.Logger {
-	if s == nil {
-		return slog.New(slog.NewTextHandler(io.Discard, nil))
-	}
-	return slog.New(slog.NewTextHandler(s, nil))
 }
 
 // servedIssuer starts an issuer origin (newIssuerOrigin) that lists one key, seeded by

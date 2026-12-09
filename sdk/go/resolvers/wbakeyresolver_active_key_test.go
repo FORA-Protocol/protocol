@@ -12,15 +12,14 @@ package resolvers_test
 // wbaAnchor fixtures; intp lives in gen_active_key_vectors_test.go (same package).
 
 import (
-	"bytes"
 	"encoding/base64"
 	"errors"
-	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -155,10 +154,9 @@ func TestActiveEd25519Key_ExplicitBoundExhaustionReturnsNoneAndLogs(t *testing.T
 	_, target := activeWindowJWK("target")
 	dir := wbaDirectory(append(tenExpiredFillers(), target)...)
 
-	var buf bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	var logs harness.Logs
 	got, err := resolvers.ActiveEd25519Key(dir, wbaAnchor,
-		resolvers.ActiveKeyScanOptions{MaxScan: intp(10), Logger: logger})
+		resolvers.ActiveKeyScanOptions{MaxScan: intp(10), Logger: logs.Logger()})
 	if got != nil {
 		t.Fatal("an exhausted explicit bound must return a nil key")
 	}
@@ -167,8 +165,8 @@ func TestActiveEd25519Key_ExplicitBoundExhaustionReturnsNoneAndLogs(t *testing.T
 	if !errors.Is(err, resolvers.ErrKeyExpired) {
 		t.Fatalf("want ErrKeyExpired on bounded exhaustion, got %v", err)
 	}
-	if !strings.Contains(buf.String(), "max_scan") {
-		t.Fatalf("expected a bounded-exhaustion warning to be logged, got %q", buf.String())
+	if got := logs.String(); !strings.Contains(got, "level=WARN") || !strings.Contains(got, "max_scan") {
+		t.Fatalf("expected a bounded-exhaustion warning to be logged, got %q", got)
 	}
 }
 
