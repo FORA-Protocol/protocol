@@ -8,6 +8,7 @@ package coalesce
 import (
 	"context"
 	"fmt"
+	"runtime/debug"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -30,9 +31,11 @@ type Group[V any] struct {
 // context, and when that ends Do returns its error while the call goes on for the
 // others.
 //
-// A panic in fn is the call's error, naming key and the panic value: singleflight
-// re-raises a panic on a new goroutine when a call has waiters, where no caller can
-// recover it and the process exits.
+// A panic in fn is the call's error, naming key and the panic value, followed by the
+// stack of the goroutine that panicked: singleflight re-raises a panic on a new
+// goroutine when a call has waiters, where no caller can recover it and the process
+// exits, and the recover here runs before singleflight's own, which would have kept
+// the stack.
 func (g *Group[V]) Do(
 	ctx context.Context, key string, limit time.Duration, fn func(context.Context) (V, error),
 ) (V, error) {
@@ -43,7 +46,7 @@ func (g *Group[V]) Do(
 		defer cancel()
 		defer func() {
 			if p := recover(); p != nil {
-				v, err = nil, fmt.Errorf("%s: panic: %v", key, p)
+				v, err = nil, fmt.Errorf("%s: panic: %v\n%s", key, p, debug.Stack())
 			}
 		}()
 		return fn(callCtx)

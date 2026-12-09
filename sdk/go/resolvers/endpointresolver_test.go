@@ -340,6 +340,11 @@ func TestWellKnownEndpointResolver_survivesAPanickingTransport(t *testing.T) {
 		!strings.Contains(err.Error(), "injected transport exploded") {
 		t.Errorf("error = %v, want it to name the host and carry the panic value", err)
 	}
+	// The stack of the goroutine that panicked is carried too, so the panic's site is
+	// found from the error alone: it names the transport's RoundTrip.
+	if !strings.Contains(err.Error(), "panicking.RoundTrip") {
+		t.Errorf("error = %v, want it to carry the stack of the panic, through the transport's RoundTrip", err)
+	}
 
 	// The resolver is still usable afterwards: a panic must not have poisoned the
 	// singleflight key or the cache.
