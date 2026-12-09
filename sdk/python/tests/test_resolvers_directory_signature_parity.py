@@ -25,8 +25,7 @@ from harness.corpus import (
     load_json,
 )
 from harness.keys import sign_listed_directory
-from harness.origin import wba_directory, wba_jwk
-from harness.replay import face_outcome
+from harness.origin import face_outcome, wba_directory, wba_jwk
 
 from fora_sdk.resolvers import WBA_DIRECTORY_MEDIA_TYPE
 
@@ -84,5 +83,5 @@ def test_a_resolver_hands_out_the_key_whatever_the_response_signature(
 ) -> None:
     key = _serve(row["response"], origin, keys)
 
-    got, failure = face_outcome(row["face"], origin, Clock().now, key)
+    got, failure = face_outcome(row["face"], origin, Clock(), key)
     assert got == expected_outcome(pointer, row["outcome"]), f"{pointer}: {failure!r}"

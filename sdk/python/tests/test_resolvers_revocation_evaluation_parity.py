@@ -22,8 +22,7 @@ from harness.corpus import (
     expected_outcome,
     load_json,
 )
-from harness.origin import Origin, revocations, wba_directory, wba_jwk
-from harness.replay import face_outcome
+from harness.origin import Origin, face_outcome, revocations, wba_directory, wba_jwk
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -56,5 +55,5 @@ def test_a_resolver_hands_out_the_key_as_the_corpus_records(
     if row["list"] == "served":
         list_host.revocations(revocations(ANCHOR, []))
 
-    got, failure = face_outcome(row["face"], origin, clock.now, key)
+    got, failure = face_outcome(row["face"], origin, clock, key)
     assert got == expected_outcome(pointer, row["outcome"]), f"{pointer}: {failure!r}"

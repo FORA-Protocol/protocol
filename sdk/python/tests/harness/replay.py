@@ -8,30 +8,16 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlsplit
 
-import pytest
-
-from fora_sdk import WBAKeyResolverOptions, refusal_reason
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.errordetail import REASON_FIELDS, reason
 from fora_sdk.httpsig import SignedRequest
-from fora_sdk.resolvers import (
-    CachedOfferKeyResolver,
-    WBAKeyResolver,
-    guarded_client,
-    wba_directory_url,
-)
+from fora_sdk.resolvers import wba_directory_url
 from fora_sdk.signedurl import ResolveKey, SignedUrlResult, verify_ed25519_signed_url
 
-from .corpus import ACCEPTED, outcome_of
-
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
-    from datetime import datetime
+    from collections.abc import Mapping
 
     from wire.models import ErrorDetail
-
-    from .keys import KeyPair
-    from .origin import Origin
 
 
 #: The ``nonce`` parameter of a Signature-Input value; group 1 is the nonce.
@@ -213,35 +199,3 @@ def key_directory_of(verdict: _Verdict) -> str:
     read it; its callers pass the verdict.
     """
     return wba_directory_url("https", identity_of(verdict))
-
-
-def face_outcome(
-    face: str, origin: Origin, now: Callable[[], datetime], key: KeyPair
-) -> tuple[str, BaseException | None]:
-    """The corpus outcome of resolving ``key``, which ``origin``'s directory lists, through
-    the resolver ``face`` a directory-reading row names, ``wba_key_resolver`` or
-    ``offer_key_resolver``, with the failure it raised, if any, for the assertion message.
-
-    Each resolver reads through the client the SDK builds, trusting the run's test CA:
-    ``CachedOfferKeyResolver`` takes it as ``verify=``, and ``WBAKeyResolver``, which takes
-    no ``verify``, through ``http=guarded_client(verify=...)``, the SDK's own guarded
-    client. A key handed out must be ``key``. Any failure is a refusal, read by the token
-    it carries; one with no token renders as ``refused:``, which matches no row. A face the
-    corpus does not name fails the test."""
-    got: bytes | None = None
-    failure: BaseException | None = None
-    try:
-        if face == "wba_key_resolver":
-            options = WBAKeyResolverOptions(http=guarded_client(verify=origin.trust), now=now)
-            got = WBAKeyResolver(options).resolve(key.thumbprint, origin.url)
-        elif face == "offer_key_resolver":
-            got = CachedOfferKeyResolver(verify=origin.trust, now=now).resolve(origin.host)
-        else:
-            pytest.fail(f"face {face!r} is neither resolver")
-    except Exception as raised:  # the refusal is classified, not handled
-        failure = raised
-    if failure is not None:
-        return outcome_of(False, refusal_reason(failure)), failure
-    if got != key.public:
-        pytest.fail(f"{face}: the resolver handed out {got!r}, not the listed key")
-    return ACCEPTED, None
