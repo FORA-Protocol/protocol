@@ -138,6 +138,14 @@ type stubExchange struct {
 	// calls, or a run under -race, is enough to lose that.
 	mu         sync.Mutex
 	gotExecute *forav1.TransactionRequest
+	gotQuery   *forav1.ResourceQuery
+}
+
+// lastQuery returns the last query the origin observed.
+func (s *stubExchange) lastQuery() *forav1.ResourceQuery {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.gotQuery
 }
 
 // lastExecute returns the last request the origin observed.
@@ -148,8 +156,11 @@ func (s *stubExchange) lastExecute() *forav1.TransactionRequest {
 }
 
 func (s *stubExchange) DiscoverResources(
-	ctx context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
+	ctx context.Context, req *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
+	s.mu.Lock()
+	s.gotQuery = req.Msg
+	s.mu.Unlock()
 	if _, err := stack.RequireVerified(ctx); err != nil {
 		return nil, err
 	}

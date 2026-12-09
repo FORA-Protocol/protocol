@@ -2,6 +2,7 @@ package connect_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
@@ -11,16 +12,28 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
-// stubBroker serves one DiscoveryResponse.
+// stubBroker serves one DiscoveryResponse, and records the last request it was sent.
 type stubBroker struct {
 	forav1connect.UnimplementedBrokerServiceHandler
 	groups  []*forav1.OfferGroup
 	absence *forav1.OfferAbsenceReason
+	mu      sync.Mutex
+	got     *forav1.DiscoveryRequest
+}
+
+// lastResolve returns the last request the Broker was sent.
+func (b *stubBroker) lastResolve() *forav1.DiscoveryRequest {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.got
 }
 
 func (b *stubBroker) Resolve(
-	_ context.Context, _ *connectrpc.Request[forav1.DiscoveryRequest],
+	_ context.Context, req *connectrpc.Request[forav1.DiscoveryRequest],
 ) (*connectrpc.Response[forav1.DiscoveryResponse], error) {
+	b.mu.Lock()
+	b.got = req.Msg
+	b.mu.Unlock()
 	return connectrpc.NewResponse(&forav1.DiscoveryResponse{
 		Ver: helpers.ProtocolVersion, OfferGroups: b.groups, AbsenceReason: b.absence,
 	}), nil

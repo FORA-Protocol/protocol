@@ -139,19 +139,20 @@ func (b *BrokerClient) Identity() helpers.Host { return b.identity }
 //
 // The request is CLONED before ver and the requester are filled in, so the message
 // the caller built stays untouched. Both are filled only when EMPTY: a value the
-// caller set is theirs. A discovery must name its requester and a Broker refuses
+// caller set is theirs. The requester filled in is the call's (WithCallRequester),
+// else the client's. A discovery must name its requester and a Broker refuses
 // one that names none, so leaving it to every caller to remember
 // would make the identity the client already holds useless exactly where it is
 // needed.
 func (b *BrokerClient) Resolve(
 	ctx context.Context,
 	req *forav1.DiscoveryRequest,
-	_ ...CallOption,
+	opts ...CallOption,
 ) (core.DiscoveryResult, error) {
 	const op = "resolve"
 	msg, err := sendConfigured(ctx, configuredCall[forav1.DiscoveryRequest, forav1.DiscoveryResponse]{
 		verb: newVerb(op, func(sent *forav1.DiscoveryRequest) error {
-			stampDiscovery(&sent.Ver, &sent.Requester, b.requester)
+			stampDiscovery(&sent.Ver, &sent.Requester, requesterFor(opts, b.requester))
 			// Refused locally rather than sent: a Broker resolves the calling agent
 			// from the requester and declines a request that names none, so this is a
 			// verdict the client already knows, and naming the remedy beats relaying

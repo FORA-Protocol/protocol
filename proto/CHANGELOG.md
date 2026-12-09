@@ -173,7 +173,8 @@ keeps the entitlements that pass `helpers.CheckReceivedEntitlement`, and renews 
 at 50 to 80 percent of the lifetime with jitter. `permission_denied` deletes the issuer's
 entitlements, `unavailable` and `resource_exhausted` keep them and back off by `Retry-After`,
 `unauthenticated` is refused as `signing_fault`, and a purchase denied `ENTITLEMENT_INVALID` renews.
-`connect.WithCallRequester` sets the requester of one purchase, so each carries a fresh delegation.
+`connect.WithCallRequester` sets the requester of one purchase or discovery (`Client.Discover`,
+`BrokerClient.Resolve`), so each carries a fresh delegation.
 `connect.NewIdentifiedBrokerClient` builds a Broker client from its identity host and its endpoint,
 and refuses to, with a `connect.CallError` that wraps the reason, unless the identity host's WBA
 directory answers 200 with at least one key that verifies now: Ed25519 and not of low order, in its
