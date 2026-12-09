@@ -60,20 +60,28 @@ func TestParseHost_refuses(t *testing.T) {
 }
 
 // TestHostFromOrigin reads the host of an https origin and refuses anything
-// more or other than one for invalid_host.
+// more or other than one for invalid_host. Origin renders the Host back as the
+// origin HostFromOrigin reads as it, and the zero Host as none.
 func TestHostFromOrigin(t *testing.T) {
 	for _, c := range []struct {
-		origin, want string
+		origin, want, rendered string
 	}{
-		{"https://Broker-One.Example", "broker-one.example"},
-		{"https://broker-one.example:443", "broker-one.example"},
-		{"https://broker-one.example:8443", "broker-one.example:8443"},
-		{"https://broker-one.example/", "broker-one.example"},
+		{"https://Broker-One.Example", "broker-one.example", "https://broker-one.example"},
+		{"https://broker-one.example:443", "broker-one.example", "https://broker-one.example"},
+		{"https://broker-one.example:8443", "broker-one.example:8443", "https://broker-one.example:8443"},
+		{"https://broker-one.example/", "broker-one.example", "https://broker-one.example"},
 	} {
 		h, err := helpers.HostFromOrigin(c.origin)
-		if err != nil || h.String() != c.want {
-			t.Errorf("HostFromOrigin(%q) = %q, %v; want %q", c.origin, h, err, c.want)
+		if err != nil || h.String() != c.want || h.Origin() != c.rendered {
+			t.Errorf("HostFromOrigin(%q) = %q (origin %q), %v; want %q (origin %q)",
+				c.origin, h, h.Origin(), err, c.want, c.rendered)
 		}
+		if back, err := helpers.HostFromOrigin(h.Origin()); err != nil || back != h {
+			t.Errorf("HostFromOrigin(%q) = %v, %v; want %v", h.Origin(), back, err, h)
+		}
+	}
+	if got := (helpers.Host{}).Origin(); got != "" {
+		t.Errorf("the zero Host's origin = %q, want none", got)
 	}
 	for _, s := range []string{
 		"http://broker-one.example", "broker-one.example", "https://user@broker-one.example",

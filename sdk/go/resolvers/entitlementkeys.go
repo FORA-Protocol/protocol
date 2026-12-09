@@ -91,7 +91,7 @@ func (r *EntitlementKeyResolver) Key(ctx context.Context, iss helpers.Host, kid 
 func (r *EntitlementKeyResolver) Prefetch(ctx context.Context, hosts ...helpers.Host) error {
 	var errs []error
 	for _, h := range hosts {
-		if _, err := r.inner.syncRefresh(ctx, "https://"+h.String(), h.String()); err != nil {
+		if _, err := r.inner.syncRefresh(ctx, h.Origin(), h.String()); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", h, err))
 		}
 	}
@@ -119,7 +119,7 @@ func (r *WBAKeyResolver) keyIn(ctx context.Context, host helpers.Host, kid strin
 	if host.IsZero() || kid == "" {
 		return helpers.VerificationKey{}, fmt.Errorf("%w: no host or kid", helpers.ErrUnknownKey)
 	}
-	jwk, err := r.resolveIn(ctx, "https://"+host.String(), host.String(), kid)
+	jwk, err := r.resolveIn(ctx, host.Origin(), host.String(), kid)
 	if err != nil {
 		return helpers.VerificationKey{}, err
 	}

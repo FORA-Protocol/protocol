@@ -90,6 +90,15 @@ func (h Host) String() string {
 	return h.name + ":" + strconv.Itoa(int(h.port))
 }
 
+// Origin renders h as the https origin it names: "https://" followed by String, the
+// value HostFromOrigin reads back as h. The zero Host names no origin, and renders "".
+func (h Host) Origin() string {
+	if h.IsZero() {
+		return ""
+	}
+	return "https://" + h.String()
+}
+
 // sameHost compares two values that arrive as strings under the one host rule:
 // both must parse, and the hosts must be equal.
 func sameHost(a, b string) bool {

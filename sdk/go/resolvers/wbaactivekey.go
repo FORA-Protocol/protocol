@@ -343,7 +343,7 @@ func (r *WBAKeyResolver) ActiveKey(ctx context.Context, host helpers.Host) (ed25
 		return nil, time.Time{}, fmt.Errorf("%w: no host", helpers.ErrUnknownKey)
 	}
 	name := host.String()
-	f, err := r.wbaFile(ctx, "https://"+name, name)
+	f, err := r.wbaFile(ctx, host.Origin(), name)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
