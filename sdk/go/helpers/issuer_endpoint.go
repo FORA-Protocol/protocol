@@ -25,12 +25,17 @@ type EntitlementEndpoint struct {
 
 // parseEntitlementEndpoint reads raw as an entitlement endpoint: an https URL that
 // ParseHTTPSURL accepts, with no query. It refuses anything else with
-// ErrNoEntitlementEndpoint and the reason no_entitlement_endpoint.
+// ErrNoEntitlementEndpoint and the reason no_entitlement_endpoint. The refusal names
+// the value as ParseHTTPSURL does, with its userinfo redacted, and an endpoint with a
+// query without it (RedactURL).
 func parseEntitlementEndpoint(raw string) (EntitlementEndpoint, error) {
 	u, h, err := ParseHTTPSURL(raw)
-	if err != nil || u.RawQuery != "" || u.ForceQuery {
-		return EntitlementEndpoint{}, refuseNoEndpoint(fmt.Errorf("%w: %q is not an https URL with no query",
-			ErrNoEntitlementEndpoint, raw))
+	if err != nil {
+		return EntitlementEndpoint{}, refuseNoEndpoint(fmt.Errorf("%w: %w", ErrNoEntitlementEndpoint, err))
+	}
+	if u.RawQuery != "" || u.ForceQuery {
+		return EntitlementEndpoint{}, refuseNoEndpoint(fmt.Errorf("%w: %q carries a query",
+			ErrNoEntitlementEndpoint, RedactURL(raw)))
 	}
 	return EntitlementEndpoint{url: raw, host: h}, nil
 }

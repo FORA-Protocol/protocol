@@ -97,7 +97,9 @@ func revocationOnOrigin(host, revURL string) error {
 	}
 	u, listed, err := helpers.ParseHTTPSURL(revURL)
 	if err != nil {
-		return fmt.Errorf("revocation_url %q: %w", revURL, err)
+		// ParseHTTPSURL names the value with its userinfo redacted; the raw value
+		// would carry it into the log.
+		return fmt.Errorf("revocation_url: %w", err)
 	}
 	if err := revocationURLShape(u, revURL); err != nil {
 		return err

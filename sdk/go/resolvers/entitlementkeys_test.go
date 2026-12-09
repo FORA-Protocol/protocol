@@ -278,3 +278,19 @@ func TestWBAKeyResolverKey(t *testing.T) {
 		t.Fatalf("a key with no not_after: err = %v, want ErrKeyOutsideWindow", err)
 	}
 }
+
+// TestEntitlementKeyResolver_redactsARevocationURL: a revocation_url that carries
+// userinfo is refused, and the warning the refusal logs names it without the userinfo.
+func TestEntitlementKeyResolver_redactsARevocationURL(t *testing.T) {
+	o, _, jwk := servedIssuer(t, "issuer-k1")
+	o.EntitlementKeys(stack.EntitlementKeyDirectory("https://u:secret@"+o.Host+stack.RevocationPath, jwk))
+	logs := &harness.Logs{}
+	_, err := entitlementResolver(o, func() time.Time { return wbaAnchor }, logs).
+		Key(t.Context(), stack.Host(t, o.Host), jwk.GetKid())
+	if !errors.Is(err, resolvers.ErrRevocationUnevaluated) {
+		t.Fatalf("err = %v, want ErrRevocationUnevaluated", err)
+	}
+	if got := logs.String(); !strings.Contains(got, "revocation_url") || strings.Contains(got, "secret") {
+		t.Fatalf("log = %q, want the refusal with no userinfo", got)
+	}
+}

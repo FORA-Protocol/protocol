@@ -12,7 +12,8 @@ import (
 
 // TestIssuerEndpoint: a site's entitlement_endpoint is used only when it is an https
 // URL on the publisher's own host or a listed contributor's, under the one host rule;
-// every other endpoint is ignored and refused as no_entitlement_endpoint.
+// every other endpoint is ignored and refused as no_entitlement_endpoint, with neither
+// its userinfo nor its query in the error.
 func TestIssuerEndpoint(t *testing.T) {
 	publisher := stack.Host(t, hostNews)
 	for _, c := range []struct {
@@ -27,8 +28,8 @@ func TestIssuerEndpoint(t *testing.T) {
 		{"on another host", "https://other.example/fora", false},
 		{"on a subdomain of the publisher", "https://subs.news.example/fora", false},
 		{"on the publisher's other port", "https://news.example:8443/fora", false},
-		{"userinfo", "https://user@paywall.example/fora", false},
-		{"a query", "https://paywall.example/fora?x=1", false},
+		{"userinfo", "https://user:secret@paywall.example/fora", false},
+		{"a query", "https://paywall.example/fora?x=secret", false},
 		{"a fragment", "https://paywall.example/fora#x", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -44,8 +45,9 @@ func TestIssuerEndpoint(t *testing.T) {
 				return
 			}
 			_ = stack.Refused(t, err, "no_entitlement_endpoint")
-			if !got.IsZero() {
-				t.Fatalf("IssuerEndpoint = %+v; want the zero endpoint", got)
+			if !got.IsZero() || strings.Contains(err.Error(), "secret") {
+				t.Fatalf("IssuerEndpoint = %+v, %v; want the zero endpoint, and no credential or query in the error",
+					got, err)
 			}
 		})
 	}
