@@ -159,20 +159,17 @@ func NewWellKnownEndpointResolver(opts WellKnownOptions) *WellKnownEndpointResol
 	}
 }
 
-// admit refuses, before any fetch, a host that is not a bare host and a host the
-// Allow overlay rejects.
-func (r *WellKnownEndpointResolver) admit(host string) error {
-	bare, err := helpers.IsBareHost(host)
+// admit refuses, before any fetch, a host that ParseHost refuses and a host the Allow
+// overlay rejects, and returns the parsed host the manifest is read from.
+func (r *WellKnownEndpointResolver) admit(host string) (helpers.Host, error) {
+	parsed, err := helpers.ParseHost(host)
 	if err != nil {
-		return fmt.Errorf("resolvers: resolve endpoint: %w", err)
-	}
-	if !bare {
-		return fmt.Errorf("resolvers: %w: %q is not a bare host", helpers.ErrInvalidHost, host)
+		return helpers.Host{}, fmt.Errorf("resolvers: resolve endpoint: %w", err)
 	}
 	if r.allow != nil && !r.allow(host) {
-		return fmt.Errorf("%w: host %q not allowed", ErrNoEndpoint, host)
+		return helpers.Host{}, fmt.Errorf("%w: host %q not allowed", ErrNoEndpoint, host)
 	}
-	return nil
+	return parsed, nil
 }
 
 // ResolveEndpoint returns the ExchangeService endpoint host advertises in its
@@ -180,16 +177,17 @@ func (r *WellKnownEndpointResolver) admit(host string) error {
 // triggers a single coalesced per-host fetch. A host the Allow overlay rejects
 // never reaches the network.
 //
-// host must be a BARE hostname — no scheme, path, query or userinfo, though a
-// port is fine. That is checked here rather than assumed, for the same reason
+// host must be a bare host as helpers.ParseHost reads one — no scheme, path, query or
+// userinfo, though a port is fine. That is checked here rather than assumed, for the same reason
 // vetAdvertisedEndpoint runs here: it is a property of building this URL, not of
 // any one caller's plans for it.
 func (r *WellKnownEndpointResolver) ResolveEndpoint(ctx context.Context, host string) (string, error) {
-	// Checked BEFORE the Allow overlay and before the cache. The fetch URL below is
-	// built by concatenation, so a value carrying a path or a query would choose
-	// WHAT gets fetched rather than merely where from — and the raw string is the
-	// cache key, so admitting one would also put it in a shared map.
-	if err := r.admit(host); err != nil {
+	// Checked BEFORE the Allow overlay and before the cache. The manifest is read from
+	// the parsed host's origin, so a path or a query in the value can never choose
+	// WHAT gets fetched, and the raw string is the cache key, so admitting one would
+	// also put it in a shared map.
+	parsed, err := r.admit(host)
+	if err != nil {
 		return "", err
 	}
 	if ep, ok := r.cached(host); ok {
@@ -202,7 +200,7 @@ func (r *WellKnownEndpointResolver) ResolveEndpoint(ctx context.Context, host st
 	// holds a key only while its call is in flight, so coalescing state cannot
 	// accumulate over the caller-influenced host space.
 	ep, err := r.sf.Do(ctx, host, maxManifestFetch, func(fetchCtx context.Context) (string, error) {
-		return r.fetchEndpoint(fetchCtx, host)
+		return r.fetchEndpoint(fetchCtx, host, parsed)
 	})
 	if err != nil && ctx.Err() != nil {
 		return "", fmt.Errorf("resolvers: resolve endpoint for %q: %w", host, err)
@@ -213,10 +211,13 @@ func (r *WellKnownEndpointResolver) ResolveEndpoint(ctx context.Context, host st
 	return ep, nil
 }
 
-// fetchEndpoint reads host's endpoint out of its manifest and caches it. It is the body of
+// fetchEndpoint reads host's endpoint out of the manifest of parsed, the host ParseHost
+// read from it, and caches it under host. It is the body of
 // the shared fetch, so it re-checks the cache first: another goroutine may have fetched
 // while this one waited.
-func (r *WellKnownEndpointResolver) fetchEndpoint(ctx context.Context, host string) (string, error) {
+func (r *WellKnownEndpointResolver) fetchEndpoint(ctx context.Context, host string, parsed helpers.Host) (
+	string, error,
+) {
 	if ep, ok := r.cached(host); ok {
 		return ep, nil // another goroutine fetched while we waited
 	}
@@ -224,7 +225,7 @@ func (r *WellKnownEndpointResolver) fetchEndpoint(ctx context.Context, host stri
 	// (readManifestMembers), and only on the manifest faces: the key face reads a
 	// JWKS document that carries no manifest version. An endpoint member that is not a
 	// string is absent, as decodeMembers reads every member.
-	members, ferr := readManifestMembers(ctx, r.http, host)
+	members, ferr := readManifestMembers(ctx, r.http, parsed)
 	if ferr != nil {
 		return "", ferr
 	}

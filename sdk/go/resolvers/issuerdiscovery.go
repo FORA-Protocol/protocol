@@ -38,7 +38,7 @@ func DiscoverIssuer(ctx context.Context, contentURL string, opts ReadOptions) (*
 	if err != nil {
 		return nil, fmt.Errorf("resolvers: discover issuer: %w", err)
 	}
-	members, err := readManifestMembers(ctx, opts.client(), publisher.String())
+	members, err := readManifestMembers(ctx, opts.client(), publisher)
 	if err != nil {
 		return nil, fmt.Errorf("resolvers: discover issuer: %w", err)
 	}

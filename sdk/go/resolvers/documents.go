@@ -151,17 +151,18 @@ type LicenseDocument struct {
 // body is read only when served as this document, and other members only under a
 // recognised ver, which decides what they mean.
 //
-// A domain that is not a bare host (a port is allowed) wraps
+// A domain that helpers.ParseHost refuses (it allows a port) wraps
 // helpers.ErrInvalidHost and is refused before anything is dialled. The manifest is
 // fetched with no redirect. Otherwise a failure wraps ErrDirectoryUnavailable (the
 // fetch failed, or the body is not JSON; a 404 also wraps ErrDocumentNotFound, and
 // any 3xx ErrRedirectRefused), ErrMediaTypeRefused,
 // ErrManifestVersionRefused, or helpers.ErrStrictViolation.
 func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Document[*forav1.WellKnownManifest], error) {
-	if bare, err := helpers.IsBareHost(domain); err != nil || !bare {
+	host, err := helpers.ParseHost(domain)
+	if err != nil {
 		return nil, fmt.Errorf("resolvers: read manifest: %w: %q is not a bare host", helpers.ErrInvalidHost, domain)
 	}
-	f, err := fetchManifest(ctx, opts.client(), domain)
+	f, err := fetchManifest(ctx, opts.client(), host)
 	if err != nil {
 		return nil, err
 	}

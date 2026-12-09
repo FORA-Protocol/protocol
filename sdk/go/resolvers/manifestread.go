@@ -15,11 +15,12 @@ import (
 
 // fetchManifest is the one fetch of host's /.well-known/fora.json, which every face
 // that reads a manifest goes through: ReadManifest, the endpoint resolver, the
-// registration-requirements reader and DiscoverIssuer. It builds the https URL from
-// host, and follows no redirect: profile 1.1 reads no fora.json through one, so any
-// 3xx is ErrRedirectRefused.
-func fetchManifest(ctx context.Context, client *http.Client, host string) (fetchedDocument, error) {
-	return fetchDocumentNoRedirect(ctx, client, "https://"+host+helpers.WellKnownPath)
+// registration-requirements reader and DiscoverIssuer. It reads the document at
+// host's origin (Host.Origin), so the URL names only the parsed host, and follows no
+// redirect: profile 1.1 reads no fora.json through one, so any 3xx is
+// ErrRedirectRefused.
+func fetchManifest(ctx context.Context, client *http.Client, host helpers.Host) (fetchedDocument, error) {
+	return fetchDocumentNoRedirect(ctx, client, host.Origin()+helpers.WellKnownPath)
 }
 
 // manifestMembers are the members of a fora.json as served, raw, from the one lenient
@@ -41,7 +42,7 @@ type manifestMembers map[string]json.RawMessage
 // them reads, and a decode failure is classified as a transport failure, so one
 // off-spec member would become an endless retry. A ver that is not a JSON string is
 // read as absent (manifestVer), the answer Python and TypeScript give.
-func readManifestMembers(ctx context.Context, client *http.Client, host string) (manifestMembers, error) {
+func readManifestMembers(ctx context.Context, client *http.Client, host helpers.Host) (manifestMembers, error) {
 	f, err := fetchManifest(ctx, client, host)
 	if err != nil {
 		return nil, fmt.Errorf("resolvers: well-known: %w", err)

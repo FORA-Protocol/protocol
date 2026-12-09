@@ -158,13 +158,13 @@ func NewWellKnownRequirementsReader(opts WellKnownOptions) *WellKnownRequirement
 // caller's plans, and a second caller — or one that forgot — would otherwise fetch
 // whatever domain an authenticated agent named.
 //
-// The SHAPE predicate is IsBareDomain, the contract's rule, and not the routing
-// tier's IsBareHost. The two are kept apart deliberately and this leg is where the
-// difference bites: nothing upstream of here has run the contract's rule, and the
-// URL below is built by concatenation, so a value carrying a path or userinfo
-// would choose WHAT is fetched rather than merely where from. A trailing root dot,
-// a leading or trailing hyphen, an underscore and a bracketed IPv6 literal are all
-// usable hosts that the wire rule refuses.
+// The SHAPE predicate is helpers.ParseHost, which applies IsBareDomain, the
+// contract's rule, and not the routing tier's IsBareHost. The two are kept apart
+// deliberately and this leg is where the difference bites: nothing upstream of here
+// has run the contract's rule. A trailing root dot, a leading or trailing hyphen, an
+// underscore and a bracketed IPv6 literal are all usable hosts that the wire rule
+// refuses. The manifest is read from the parsed host's origin, so no value can carry
+// a path or userinfo into the URL.
 //
 // The document's own version is read BEFORE any other member, which is the rule the
 // contract states for every consumer of this document and not only for the face that
@@ -177,7 +177,8 @@ func NewWellKnownRequirementsReader(opts WellKnownOptions) *WellKnownRequirement
 func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 	ctx context.Context, exchange string,
 ) (RegistrationRequirements, error) {
-	if !helpers.IsBareDomain(exchange) {
+	host, err := helpers.ParseHost(exchange)
+	if err != nil {
 		return RegistrationRequirements{}, fmt.Errorf(
 			"resolvers: registration requirements: %w: %q is not a bare domain",
 			helpers.ErrInvalidHost, exchange)
@@ -200,7 +201,7 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 	// %s rather than %w on the inner error keeps it that way — the reason text reaches
 	// the operator, and ErrManifestVersionRefused stays unreachable through errors.Is
 	// on this seam, which is what stops a caller classifying against the wrong contract.
-	doc, err := readManifestMembers(fetchCtx, r.http, exchange)
+	doc, err := readManifestMembers(fetchCtx, r.http, host)
 	if errors.Is(err, ErrManifestVersionRefused) {
 		return RegistrationRequirements{}, fmt.Errorf("%w: %s", ErrManifestUnusable, err.Error())
 	}
