@@ -78,7 +78,7 @@
       "type": "string"
     },
     "max_hops": {
-      "description": "DEPRECATED in profile 1.1, and removed in 2.0. The hops the agent would\n allow its discovery to travel. No party enforced it; in 1.1\n WellKnownManifest.max_intermediary_hops bounds the Broker links.",
+      "description": "DEPRECATED in profile 1.1, and removed in 2.0. The hops the agent would\n allow its discovery to travel. It rides only on DiscoveryRequest, so no\n Exchange sees it, and no party enforces it.",
       "maximum": 2147483647,
       "minimum": -2147483648,
       "type": "integer"
@@ -98,7 +98,7 @@
       "description": "Per-period budget limit for the budget_scope."
     },
     "preferred_exchanges": {
-      "description": "Exchanges the agent has existing relationships with (subscriptions,\n contracts). The Broker SHOULD prefer these when resource is\n available — subscription resource has zero marginal cost.",
+      "description": "Exchanges the agent has existing relationships with (subscriptions,\n contracts). The Broker SHOULD prefer these when resource is\n available.",
       "items": {
         "maxLength": 260,
         "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$",

@@ -145,15 +145,9 @@
       "outcome": "refused:endpoint_refused"
     },
     {
-      "name": "backslash_in_userinfo",
-      "host": "exchange.example",
-      "endpoint": "http://evil.example\\@exchange.example/v1",
-      "outcome": "refused:endpoint_refused"
-    },
-    {
       "name": "separator_in_a_path_segment",
       "host": "exchange.example",
-      "endpoint": "evil.example/x://exchange.example",
+      "endpoint": "exchange.example/x://exchange.example",
       "outcome": "refused:endpoint_refused"
     },
     {

@@ -118,29 +118,18 @@ func ruleLength(n uint64) int {
 // stringEdges are the edges of a string field's pattern and length rules.
 func stringEdges(fd protoreflect.FieldDescriptor, r *validate.StringRules) []edge {
 	var es []edge
-	if p := r.GetPattern(); p != "" {
-		es = patternEdges(fd, p)
+	if r.GetPattern() != "" {
+		es = patternEdges(fd, r)
 	}
-	if n := r.GetMinLen(); n > 0 {
-		short := strings.Repeat("a", ruleLength(n)-1)
-		es = append(es, edge{
-			label: "too_short", want: "string.min_len",
-			apply: setValue(fd, protoreflect.ValueOfString(short)),
-		})
-	}
-	if n := r.GetMaxLen(); n > 0 {
-		long := strings.Repeat("a", ruleLength(n)+1)
-		es = append(es, edge{
-			label: "too_long", want: "string.max_len",
-			apply: setValue(fd, protoreflect.ValueOfString(long)),
-		})
-	}
-	return es
+	return append(es, lengthEdges(r, "", func(s string) func(protoreflect.Message) {
+		return setValue(fd, protoreflect.ValueOfString(s))
+	})...)
 }
 
 // patternEdges are the edges of a string pattern rule: a violating value per bad string and
 // per killer the pattern rejects, and the boundary at the empty string.
-func patternEdges(fd protoreflect.FieldDescriptor, p string) []edge {
+func patternEdges(fd protoreflect.FieldDescriptor, r *validate.StringRules) []edge {
+	p := r.GetPattern()
 	var es []edge
 	// One INVALID mutant per badStrings entry the pattern rejects (option A), each
 	// keyed by the stable badStrings index so IDs don't shift when the list grows.
@@ -158,10 +147,12 @@ func patternEdges(fd protoreflect.FieldDescriptor, p string) []edge {
 	// (money — the empty-money blind spot; proves clients accept ""); if it REJECTS "" then
 	// the zero value is invalid, so omission must be rejected (pattern-derived
 	// required-presence, e.g. Quota.metric) — only meaningful for a non-optional
-	// field whose cleared value really is "".
+	// field whose cleared value really is "". A field that also carries min_len
+	// gets no such mutant: "" breaks min_len as well, so the pattern cannot be its
+	// one fault.
 	if regexp.MustCompile(p).MatchString("") {
 		es = append(es, edge{label: "empty_ok", valid: true, apply: setValue(fd, protoreflect.ValueOfString(""))})
-	} else if !fd.HasPresence() {
+	} else if !fd.HasPresence() && r.GetMinLen() == 0 {
 		es = append(es, edge{label: "missing_empty", want: "string.pattern", apply: clearField(fd)})
 	}
 	return es

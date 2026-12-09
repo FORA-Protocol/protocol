@@ -486,7 +486,7 @@ type CatalogServiceClient interface {
 	// the Exchange resolves /.well-known/fora.json from its domain and checks
 	// that the signer of the request is authorized to push for that domain,
 	// exactly as for PushResources, and refuses the request as a push is refused
-	// when it is not. The caller is the party that signs the request.
+	// when it is not. The caller: see "The caller of a request" in the file header.
 	RemoveResources(context.Context, *connect.Request[v1.RemoveResourcesRequest]) (*connect.Response[v1.RemoveResourcesResponse], error)
 	// Trigger a full catalog refresh from configured sources.
 	RefreshCatalog(context.Context, *connect.Request[v1.RefreshCatalogRequest]) (*connect.Response[v1.RefreshCatalogResponse], error)
@@ -555,7 +555,7 @@ type CatalogServiceHandler interface {
 	// the Exchange resolves /.well-known/fora.json from its domain and checks
 	// that the signer of the request is authorized to push for that domain,
 	// exactly as for PushResources, and refuses the request as a push is refused
-	// when it is not. The caller is the party that signs the request.
+	// when it is not. The caller: see "The caller of a request" in the file header.
 	RemoveResources(context.Context, *connect.Request[v1.RemoveResourcesRequest]) (*connect.Response[v1.RemoveResourcesResponse], error)
 	// Trigger a full catalog refresh from configured sources.
 	RefreshCatalog(context.Context, *connect.Request[v1.RefreshCatalogRequest]) (*connect.Response[v1.RefreshCatalogResponse], error)
@@ -687,10 +687,14 @@ type BrokerServiceClient interface {
 	// itself is still bounded by the signed offer the Exchange verified.
 	//
 	// The Broker's own refusals are non-OK Connect errors carrying an
-	// ErrorDetail, and when the Broker refuses, it has sent no sub-request, so
-	// nothing was bought. They come first, in this order, and only a request that
-	// passes them reaches the critical-extension check (see "Critical extensions"
-	// in the file header), then routing:
+	// ErrorDetail. The Broker decides each of them before it sends any
+	// sub-request, so when it refuses, nothing was bought. A request with more
+	// than one fault, a key in ext_critical the Broker does not understand (see
+	// "Critical extensions" in the file header) included, gets the answer for any
+	// one of them: which one is the Broker's choice. One check depends on
+	// another: the requester.domain check compares the body with the directory
+	// the request-signing key resolved from, so the Broker decides it only for a
+	// request whose signature verifies. The refusals are:
 	//   - The agent's request signature does not verify: UNAUTHENTICATED with
 	//     `request_auth_failure`, exactly as at an Exchange.
 	//   - `requester.domain` is not the agent's verified signing directory — the
@@ -858,10 +862,14 @@ type BrokerServiceHandler interface {
 	// itself is still bounded by the signed offer the Exchange verified.
 	//
 	// The Broker's own refusals are non-OK Connect errors carrying an
-	// ErrorDetail, and when the Broker refuses, it has sent no sub-request, so
-	// nothing was bought. They come first, in this order, and only a request that
-	// passes them reaches the critical-extension check (see "Critical extensions"
-	// in the file header), then routing:
+	// ErrorDetail. The Broker decides each of them before it sends any
+	// sub-request, so when it refuses, nothing was bought. A request with more
+	// than one fault, a key in ext_critical the Broker does not understand (see
+	// "Critical extensions" in the file header) included, gets the answer for any
+	// one of them: which one is the Broker's choice. One check depends on
+	// another: the requester.domain check compares the body with the directory
+	// the request-signing key resolved from, so the Broker decides it only for a
+	// request whose signature verifies. The refusals are:
 	//   - The agent's request signature does not verify: UNAUTHENTICATED with
 	//     `request_auth_failure`, exactly as at an Exchange.
 	//   - `requester.domain` is not the agent's verified signing directory — the

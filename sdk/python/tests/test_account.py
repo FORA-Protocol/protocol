@@ -75,9 +75,7 @@ def _refused_by_the_schema(
     return caught.value
 
 
-def test_register_addresses_the_rpc(
-    face: Face, peer: Peer, client: ClientFactory
-) -> None:
+def test_register_addresses_the_rpc(face: Face, peer: Peer, client: ClientFactory) -> None:
     peer.answer(Answer.json({**_REGISTERED, "active": True}))
     resp = face.run(
         client(peer, role="account").register(

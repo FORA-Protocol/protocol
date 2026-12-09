@@ -320,16 +320,19 @@ func (m msFixture) partialCoverage(name string, ofFirst ...CoveredComponent) mul
 }
 
 // The legacy String form cannot name two directories: refused on a request
-// carrying two signatures.
+// carrying two signatures. The one fault is the form: the broker key that makes
+// sig2 is published in the directory the String names, the agent's, so each
+// signature's key is found wherever the String is read as naming it.
 func (m msFixture) legacyFormOnTwoSignatures() multisigChainVector {
 	m.t.Helper()
 	req := msRequest(m.t, []string{msAuth})
 	req.Header.Set("Content-Digest", ContentDigest(m.body))
 	req.Header.Set(SignatureAgentHeader, `"`+m.agent.directory+`"`)
 	legacy := append(plainComponents(requiredCoveredComponents...), CoveredComponent{Name: signatureAgentLower})
+	brokerInAgentDirectory := hopSpec{seedByte: m.broker.seedByte, directory: m.agent.directory}
 	recs := []multisigHop{
 		signHopByHand(m.t, req, handHop{signer: m.agent, label: "sig1", covered: legacy}),
-		signHopByHand(m.t, req, handHop{signer: m.broker, label: "sig2", covered: legacy}),
+		signHopByHand(m.t, req, handHop{signer: brokerInAgentDirectory, label: "sig2", covered: legacy}),
 	}
 	return mkMultisigVector("legacy_form_on_two_signatures", req, recs, m.body, 0)
 }
@@ -337,22 +340,25 @@ func (m msFixture) legacyFormOnTwoSignatures() multisigChainVector {
 // absentHeaderRefusals are requests signed over an empty Authorization that miss a header.
 func (m msFixture) absentHeaderRefusals() []multisigChainVector {
 	m.t.Helper()
-	// Signed over an EMPTY Authorization, then missing a covered header: refused,
-	// and noticed after the budget and the coverage check, so an over-budget or
-	// reordered request keeps ITS reason. Bound EMPTY so that only a port telling
-	// absent from empty refuses.
+	// Signed over an EMPTY Authorization, then missing a covered header: refused. Bound
+	// EMPTY so that only a port telling absent from empty refuses.
 	emptySigned := func(name string, maxSig int, hops ...hopSpec) multisigChainVector {
 		req := msRequest(m.t, []string{""})
 		recs := signHopsOn(m.t, req, m.body, hops)
 		return mkMultisigVector(name, req, recs, m.body, maxSig)
 	}
+	// A dependency row, which ADR-002 rule 9 allows: the signatures are counted before
+	// any is verified, because the budget exists to bound that work, so a request over
+	// it is hop_budget even though the header every signature covers is missing.
 	absentOver := emptySigned("absent_authorization_over_budget", 2, m.agent, covering(m.broker), covering(m.relay))
 	absentOver.OmitHeaders = []string{"Authorization"}
-	absentReordered := emptySigned("absent_signature_agent_reordered", 0, m.agent, covering(m.broker))
-	absentReordered.SignatureInput = msSwapTwoMembers(absentReordered.SignatureInput)
-	absentReordered.Signature = msSwapTwoMembers(absentReordered.Signature)
-	absentReordered.OmitHeaders = []string{SignatureAgentHeader}
-	return []multisigChainVector{absentOver, absentReordered}
+	// A covering pair, in order, whose Signature-Agent header is missing: the one
+	// fault is the absent header both signatures cover, so neither names a key
+	// directory. Signed in the origin form, which the Python and TypeScript signers
+	// still write, so their re-signed headers match the row.
+	absentAgent := m.signed("absent_signature_agent_two", 0, m.agent.inOriginForm(), covering(m.broker).inOriginForm())
+	absentAgent.OmitHeaders = []string{SignatureAgentHeader}
+	return []multisigChainVector{absentOver, absentAgent}
 }
 
 // headerSpellingChains are headers spelled or split another way.

@@ -14,9 +14,10 @@ package resolvers_test
 //
 // Every document read is https alone, whatever client it runs on: a row whose target is
 // plaintext http is refused with scheme_refused before any connection, on the face's
-// default client and on one the caller injects. The well-known key resolver's default
-// dials the URL its operator configured with no address guard, so its loopback-https row
-// reaches the listener, and the same plaintext row is refused.
+// default client and on one the caller injects. On a guarded default that target is a
+// public address, so the scheme is the row's one fault. The well-known key resolver's
+// default dials the URL its operator configured with no address guard, so its
+// loopback-https row reaches the listener, and the same plaintext row is refused.
 //
 // A row's outcome is in the one corpus format: accepted when a connection reached the
 // listener, or refused:<token> with the token of the face's refusal, so a face refused
@@ -32,9 +33,9 @@ package resolvers_test
 // row, which injects a plain client.
 //
 // The rows are the ones that tell a guarded default from a plain one without a test
-// switch in the SDK. Two kinds are left out for that reason. A public address is
-// reached by both defaults, so a row for it proves nothing about which one a face
-// took. A redirect into a reserved address needs a first hop the guard lets through,
+// switch in the SDK. Two kinds are left out for that reason. A public address over
+// https is reached by both defaults, so a row for it proves nothing about which one a
+// face took. A redirect into a reserved address needs a first hop the guard lets through,
 // and the only local listener is on loopback, which the guard refuses. So no row shows
 // a guarded face reaching anything; each refusal row is its contract. The plain key
 // resolver gets no private or link-local row either: a plain transport would dial the
@@ -87,14 +88,18 @@ const (
 // run time. The IP literals carry a port so they are bare domains the requirements
 // reader accepts; no listener is behind them. Every address row is https, because the
 // guarded transport accepts https only and nothing turns that off: over http the scheme
-// guard, not the address guard, would refuse.
+// guard, not the address guard, would refuse. The scheme row of a guarded face dials a
+// public address over http, so the scheme is its one fault: the address guard accepts
+// that address, and the scheme guard refuses before any connection.
 const (
 	targetPrivate       = "private"        // privateLiteral over https
 	targetLinkLocal     = "link_local"     // linkLocalLiteral over https
 	targetPlainHTTP     = "plain_http"     // the listener over http
+	targetPublicHTTP    = "public_http"    // publicLiteral over http
 	targetLoopbackHTTPS = "loopback_https" // the listener over https
 	privateLiteral      = "10.0.0.5:9"
 	linkLocalLiteral    = "169.254.169.254:9" // cloud metadata
+	publicLiteral       = "93.184.216.34:9"   // the address corpus's public_v4_example
 )
 
 // The transport a row runs the face with. Every row but a control runs the face's own
@@ -141,6 +146,7 @@ var targets = map[string]targetSpec{
 	targetPrivate:       {"https", privateLiteral},
 	targetLinkLocal:     {"https", linkLocalLiteral},
 	targetPlainHTTP:     {"http", ""},
+	targetPublicHTTP:    {"http", publicLiteral},
 	targetLoopbackHTTPS: {"https", ""},
 }
 
@@ -238,8 +244,10 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 		row{faceKeyResolver, targetLoopbackHTTPS, transportDefault, outcomeAccepted},
 	)
 	// Every guarded face gets every https target. A face that builds an https URL from
-	// a host has no plaintext target; a face that reads a URL it is given gets the
-	// plaintext one too, which its default transport's scheme check refuses.
+	// a host has no plaintext target; a face that reads a URL it is given gets a public
+	// address over http too, whose one fault is the scheme its default transport's scheme
+	// check refuses. On an injected plain client, which has no address guard, the
+	// plaintext target is the listener, and the scheme is again the one fault.
 	for _, face := range append(hostFaceNames, urlFaces...) {
 		rows = append(rows,
 			row{face, targetPrivate, transportDefault, outcomeRefusedAddress},
@@ -247,7 +255,7 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 		)
 		if slices.Contains(urlFaces, face) {
 			rows = append(rows,
-				row{face, targetPlainHTTP, transportDefault, outcomeRefusedScheme},
+				row{face, targetPublicHTTP, transportDefault, outcomeRefusedScheme},
 				row{face, targetPlainHTTP, transportPlain, outcomeRefusedScheme},
 			)
 		}
@@ -259,7 +267,7 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 	// refused before any connection. The offer-directory fetch's control row injects a
 	// plain client to show the same input reaches the listener.
 	rows = append(rows,
-		row{faceWBAKeyResolver, targetPlainHTTP, transportDefault, outcomeRefusedScheme},
+		row{faceWBAKeyResolver, targetPublicHTTP, transportDefault, outcomeRefusedScheme},
 		row{faceWBAKeyResolver, targetPlainHTTP, transportPlain, outcomeRefusedScheme},
 		row{faceWBAKeyResolver, targetPrivate, transportDefault, outcomeRefusedAddress},
 		row{faceWBAKeyResolver, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress},

@@ -166,58 +166,13 @@
       "outcome": "refused:mismatch"
     },
     {
-      "name": "first_fault_mismatch_before_empty",
+      "name": "many_first_mismatch",
       "self": "exchange.example",
       "claimed": [
         "other.example",
-        ""
+        "exchange.example"
       ],
       "outcome": "refused:mismatch"
-    },
-    {
-      "name": "first_fault_empty_before_mismatch",
-      "self": "exchange.example",
-      "claimed": [
-        "",
-        "other.example"
-      ],
-      "outcome": "refused:empty"
-    },
-    {
-      "name": "first_fault_malformed_before_mismatch",
-      "self": "exchange.example",
-      "claimed": [
-        "https://other.example",
-        "other.example"
-      ],
-      "outcome": "refused:malformed"
-    },
-    {
-      "name": "first_fault_mismatch_before_malformed",
-      "self": "exchange.example",
-      "claimed": [
-        "other.example",
-        "https://other.example"
-      ],
-      "outcome": "refused:mismatch"
-    },
-    {
-      "name": "first_fault_empty_before_malformed",
-      "self": "exchange.example",
-      "claimed": [
-        "",
-        "https://other.example"
-      ],
-      "outcome": "refused:empty"
-    },
-    {
-      "name": "first_fault_malformed_before_empty",
-      "self": "exchange.example",
-      "claimed": [
-        "https://other.example",
-        ""
-      ],
-      "outcome": "refused:malformed"
     },
     {
       "name": "no_values",
@@ -239,6 +194,15 @@
       "claimed": [
         "exchange.example",
         ""
+      ],
+      "outcome": "refused:empty"
+    },
+    {
+      "name": "many_first_empty",
+      "self": "exchange.example",
+      "claimed": [
+        "",
+        "exchange.example"
       ],
       "outcome": "refused:empty"
     },
@@ -316,7 +280,16 @@
       "outcome": "refused:malformed"
     },
     {
-      "name": "malformed_claim_outranks_a_mismatch",
+      "name": "many_first_malformed",
+      "self": "exchange.example",
+      "claimed": [
+        "https://other.example",
+        "exchange.example"
+      ],
+      "outcome": "refused:malformed"
+    },
+    {
+      "name": "malformed_claim_naming_another_host",
       "self": "exchange.example",
       "claimed": [
         "https://other.example"
@@ -352,14 +325,6 @@
       "self": "exchange.example.",
       "claimed": [
         "exchange.example"
-      ],
-      "outcome": "refused:invalid_identity"
-    },
-    {
-      "name": "identity_unusable_and_claim_empty",
-      "self": "",
-      "claimed": [
-        ""
       ],
       "outcome": "refused:invalid_identity"
     }
@@ -530,12 +495,6 @@
     {
       "name": "userinfo",
       "value": "agent@exchange.example",
-      "bare": false,
-      "outcome": "accepted"
-    },
-    {
-      "name": "scheme_and_path",
-      "value": "https://exchange.example/v1",
       "bare": false,
       "outcome": "accepted"
     },

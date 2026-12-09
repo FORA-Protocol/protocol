@@ -8,10 +8,10 @@ description: "Requester identity backed by Ed25519 keys, subscription entitlemen
 FORA authentication answers three questions for every request:
 
 1. **Who are you?** — Requester identity, proven by Ed25519 signature over a domain-bound key
-2. **What can you access?** — The public terms, and the gated terms that the entitlements in your presentation cover ([Subscription entitlements](#subscription-entitlements))
+2. **What can you access?** — The terms [Scope-Based Access](#scope-based-access) lets you see, with the entitlements your presentation carries ([Subscription entitlements](#subscription-entitlements))
 3. **Who sent this request?** — The RFC 9421 signature of the party that sends each request, the agent or a Broker ([Request Signatures](#request-signatures-rfc-9421))
 
-These layers are independent. A public agent with no delegation still authenticates (layer 1) and sees the public terms. A subscribed agent adds a presentation in `Requester.delegation` (layer 2), which its issuers' entitlements and its own signature back.
+These layers are independent. A public agent with no delegation still authenticates (layer 1) and is answered as [The delegation](#the-delegation) states. A subscribed agent adds a presentation in `Requester.delegation` (layer 2).
 
 ## Requester Identity
 
@@ -25,7 +25,7 @@ Every query and every purchase (`ResourceQuery`, `DiscoveryRequest` and `Transac
 | `domain` | `string` | **Required**, a bare host (a port allowed). The requester's own domain, the host of its key directory `{domain}/.well-known/http-message-signatures-directory`. It is never a free label, but it is **not** where request-signing keys are looked up — that is the covered `Signature-Agent` member (see [Key Lookup](#key-lookup)). On a direct request it must name the same directory that member names. On a purchase a Broker re-packaged, the Exchange resolves the key that verifies the agent's `AgentAcceptance` from this domain, and the claim is authenticated only if that signature verifies |
 | `type` | `RequesterType` | What kind of entity is making the request |
 | `name` | `string` (optional) | Human-readable name (e.g., `"Thistlecomb Research Assistant"`) |
-| `scopes` | `repeated string` | Deprecated in profile 1.1: it grants nothing, and the Exchange ignores it (see [Scope-Based Access](#scope-based-access)) |
+| `scopes` | `repeated string` | Deprecated in profile 1.1, and removed in 2.0: it grants nothing, and the Exchange ignores it |
 | `delegation` | `Delegation` (optional) | The agent's presentation of its entitlements, and any Broker links ([The delegation](#the-delegation)) |
 | `ext` | `Struct` | Implementer-specific extensions |
 | `ext_critical` | `repeated string` | Critical extension keys (COSE crit pattern) |
@@ -36,9 +36,9 @@ Every query and every purchase (`ResourceQuery`, `DiscoveryRequest` and `Transac
 
 ### Key Lookup
 
-The Exchange resolves a requester's public key by fetching its key directory — the JWK Set at `https://{host}/.well-known/http-message-signatures-directory` — and selecting the `JsonWebKey` whose RFC 7638 thumbprint matches the request signature's `keyid`.
+The Exchange resolves a requester's public key by fetching its key directory — the JWK Set at `https://{host}/.well-known/http-message-signatures-directory` — and selecting the `JsonWebKey` the request signature's [`keyid`](#every-signature-the-wg-01-base) names.
 
-That URL comes from the **`Signature-Agent` header**, not from the `Requester` message and not from the `fora.json` manifest. `Signature-Agent` is a dictionary, and the member the verifier follows is the one the signature itself covers, as `"signature-agent";key="<label>"`. Because that member is signed, the pointer the Exchange follows is one the signer committed to, and an attacker cannot repoint it under a valid signature. This is what makes the lookup meaningful: the `keyid` is only a key thumbprint — proof that the signer holds the key, not a claim about who they are — so it is the directory publishing that key that establishes whose key it is. A verifier therefore keys its lookup on the pair (directory URL, `keyid`), never on the `keyid` alone.
+That URL comes from the **`Signature-Agent` header**, not from the `Requester` message and not from the `fora.json` manifest. `Signature-Agent` is a dictionary, and the member the verifier follows is the one the signature itself covers, as `"signature-agent";key="<label>"`. Because that member is signed, the pointer the Exchange follows is one the signer committed to, and an attacker cannot repoint it under a valid signature. This is what makes the lookup meaningful: the `keyid` only names a key — proof that the signer holds it, not a claim about who they are — so it is the directory publishing that key that establishes whose key it is. A verifier therefore keys its lookup on the pair (directory URL, `keyid`), never on the `keyid` alone.
 
 This ties cryptographic identity to DNS ownership — if you control the domain, you control the key. The directory's format, media type and signed response are specified in [Key Directory](#key-directory), with a complete example response.
 
@@ -46,9 +46,9 @@ This ties cryptographic identity to DNS ownership — if you control the domain,
 
 `requester.domain` names the same directory, and the rule that binds the two depends on whether the request is direct or relayed, which the receiver decides as [Direct and relayed requests](#direct-and-relayed-requests) states:
 
-- **Direct request.** The agent's own signature arrives because the agent sent the request itself. The verifier resolves the key from the covered `Signature-Agent` member, as above, never from `requester.domain`. It then **MUST** require `requester.domain` to name that same directory: the host of the key directory URL that member names, compared by the request-recipient identity rule (the shape check first, then case-folded, an absent port the same as `:443`, a subdomain a different party). A mismatch is refused as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID`: the signature verifies, but not for the requester the body names. A Broker applies this rule at `BrokerService.ExecuteTransaction`. At `BrokerService.Resolve` it refuses nothing for `requester.domain`: every query it originates names the host of the key directory URL that member names. An Exchange applies it to every request whose signer it does not admit as a Broker; a mismatch from a signer it does admit is a relayed request, one of the two cases below.
+- **Direct request.** The agent's own signature arrives because the agent sent the request itself. The verifier resolves the key from the covered `Signature-Agent` member, as above, never from `requester.domain`. It then **MUST** require `requester.domain` to name that same directory: the host of the key directory URL that member names, compared under [the one host comparison rule](#the-one-host-comparison-rule). A mismatch is refused as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID`: the signature verifies, but not for the requester the body names. A Broker applies this rule at `BrokerService.ExecuteTransaction`. At `BrokerService.Resolve` it refuses nothing for `requester.domain`: every query it originates names the host of the key directory URL that member names. An Exchange applies it to every request whose signer it does not admit as a Broker; a mismatch from a signer it does admit is a relayed request, one of the two cases below.
 - **Purchase relayed through a Broker.** `BrokerService.ExecuteTransaction` re-packages the purchase, so the request signature and the covered `Signature-Agent` member belong to the Broker. They say only that the call comes from the Broker; they sign no purchase. The Exchange **MUST** verify each item's `AgentAcceptance`, and the `AgentRequestAcceptance`, against the Ed25519 keys currently valid in the directory `requester.domain` names, never against the Broker's key. Those acceptances are the only agent signatures the Exchange sees (see [Projected execute requests](#projected-execute-requests)).
-- **Broker-led discovery.** A `ResourceQuery` the Broker originated carries no agent signature, so nothing on that leg authenticates `requester.domain`: it is the Broker's statement, under the Broker's own signature, of whom it queries for.
+- **Broker-led discovery.** A `ResourceQuery` the Broker originated carries no agent signature, so no request signature on that leg authenticates `requester.domain`; for entitlements, the [Agent](#what-the-exchange-checks) check ties the presentation to it. It is the Broker's statement, under the Broker's own signature, of whom it queries for.
 
 `requester.id` plays no part in any of this. It is a label the agent chooses, covered by the acceptance signatures so a relay cannot rewrite it, and still only what the agent says.
 
@@ -62,7 +62,7 @@ Agents and Brokers call the same `ExchangeService` RPCs, and no field marks a re
 | Different, and the Exchange admits the signer as a Broker | Relayed: a Broker authored it for that requester | Applies the relayed rules above. On discovery `requester.domain` is the Broker's statement of whom it queries for; on a purchase the agent's acceptances are verified against the directory it names |
 | Different, and the Exchange does not admit the signer | Not acceptable | Refuses it as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID` |
 
-Which Brokers an Exchange admits is the Exchange's own policy, for example the Brokers registered with it, just as which Exchanges a Broker routes to is the Broker's. Nothing the sender states admits it: a Broker's manifest declares `ROLE_BROKER`, and `requester.type` describes the requester, but both are the sender's own statements, so neither decides admission. A Broker is never itself relayed to, so every request a Broker receives is direct: it refuses a mismatched requester at `BrokerService.ExecuteTransaction`, and at `BrokerService.Resolve` it answers the request, naming the agent's verified directory on every query it originates.
+Which Brokers an Exchange admits is the Exchange's own policy, for example the Brokers registered with it, just as which Exchanges a Broker routes to is the Broker's. Nothing the sender states admits it: a Broker's manifest declares `ROLE_BROKER`, and `requester.type` describes the requester, but both are the sender's own statements, so neither decides admission. Until Broker link support lands ([Broker to Broker: links](#broker-to-broker-links)), a Broker treats every request it receives as direct, and a Broker-to-Broker route hides its gated offers. A Broker therefore refuses a mismatched requester at `BrokerService.ExecuteTransaction`, and at `BrokerService.Resolve` it answers the request, naming the agent's verified directory on every query it originates.
 
 ### Accounts
 
@@ -72,7 +72,7 @@ A purchase a Broker relays is the agent's. Billing, the account checks (`DENIAL_
 
 ### The WBA Directory Endpoint
 
-Signing keys are published in a dedicated Web Bot Auth key directory at `/.well-known/http-message-signatures-directory`, separate from the role manifest at `/.well-known/fora.json`. It is served over https, answers `200` with no redirect, and uses the media type `application/http-message-signatures-directory+json`. The body is a JWK Set: a `keys` array of Ed25519 JWKs plus an optional `revocation_url`. Each key is identified by its RFC 7638 thumbprint (the value carried as the RFC 9421 `keyid`), so the directory carries no `kid` labels. Each key carries `alg` `EdDSA`, the JOSE name, and FORA's `not_before` and `not_after` bounds, and the response is signed by each key it lists. The bounds and the signed response are two of the places where FORA departs from WG-01 ([Where FORA departs from WG-01](#where-fora-departs-from-wg-01)). Every FORA participant — agent, exchange, broker, publisher — serves one. See [Key Directory](#key-directory) for the full rules.
+Request-signing keys are published in a dedicated Web Bot Auth key directory at `/.well-known/http-message-signatures-directory`, separate from the role manifest at `/.well-known/fora.json`. Every FORA participant — agent, exchange, broker, publisher — serves one. See [Key Directory](#key-directory) for its rules.
 
 ### Web Bot Auth Conformance
 
@@ -127,27 +127,27 @@ The Exchange verifies it by:
 
 1. Parsing `Signature`, `Signature-Input` and `Signature-Agent`, and selecting the `Signature-Agent` member the signature covers
 2. Checking the signature against the profile: `tag="web-bot-auth"`, `created`, `expires` and `keyid` present, `alg` either absent or `"ed25519"`, `@target-uri` or `@authority` covered, and on a FORA RPC the four FORA components covered
-3. Reading that member as the signer's key directory URL, a bare origin completed to it, fetching the key directory at that URL, and selecting the `JsonWebKey` whose RFC 7638 thumbprint matches the `keyid` (and whose `[not_before, not_after)` window covers now; a key without both bounds is never valid)
+3. Reading that member as the signer's key directory URL, a bare origin completed to it, fetching the key directory at that URL, and selecting the `JsonWebKey` the [`keyid`](#every-signature-the-wg-01-base) names (and whose `[not_before, not_after)` window covers now; a key without both bounds is never valid)
 4. Reconstructing the signature base from the declared components and verifying the Ed25519 signature in the `Signature` header against that key
 5. Confirming the `Content-Digest` matches the request body, and that the directory that published the key is the identity the caller is authorised as
 
-Each signature is checked against its own signer's directory and that directory's revocation list, never against another party's; see [Whose list revokes whose key](#whose-list-revokes-whose-key).
+Which revocation list applies to each signature: see [Whose list revokes whose key](#whose-list-revokes-whose-key).
 
 If verification fails, the Exchange rejects the request. No fallback, no degraded mode. See [The Web Bot Auth Profile](#the-web-bot-auth-profile) below for the header details and a complete example.
 
 ## Subscription entitlements
 
-Profile 1.1 states how an agent proves that it holds a subscription. An **issuer** signs an **entitlement** for one agent. The agent packs its entitlements into one short-lived **presentation**, which it signs and addresses to one recipient, and sends it in `Requester.delegation`. The Exchange verifies the presentation and each entitlement, and shows a gated term only when an entitlement covers it. This section is the normative profile. It replaces the 1.0 delegation chain, which is deprecated (see [Delegation](#delegation)).
+Profile 1.1 states how an agent proves that it holds a subscription, with the three tokens below; [Scope-Based Access](#scope-based-access) states which terms they unlock. This section is the normative profile. It replaces the [1.0 delegation chain](#the-delegation).
 
 ### The three tokens
 
-| Token | `typ` | Signed by | Verified against | What it says |
-|---|---|---|---|---|
-| Entitlement | `fora-entitlement+jwt` | An [authorized issuer](#who-may-issue-and-which-scopes-unlock-a-term) of the site | The issuer's entitlement key directory ([Entitlement key directory](#entitlement-key-directory)) | This agent holds these scopes until `exp` |
-| Presentation | `fora-presentation+jwt` | The agent, with any key in its WBA directory | The agent's WBA directory, the one `Requester.domain` names | The agent that the entitlements name presents them to this recipient, now |
-| Link | `fora-link+jwt` | A Broker, with a key in its WBA directory | The Broker's WBA directory | This Broker passes the presentation to the next Broker |
+| Token | `typ` | Signed by | What it says |
+|---|---|---|---|
+| Entitlement | `fora-entitlement+jwt` | An [authorized issuer](#who-may-issue-and-which-scopes-unlock-a-term) of the site | This agent holds these scopes until `exp` |
+| Presentation | `fora-presentation+jwt` | The agent ([Agent](#what-the-exchange-checks)) | The agent that the entitlements name presents them to this recipient, now |
+| Link | `fora-link+jwt` | A Broker ([Links](#what-the-exchange-checks)) | This Broker passes the presentation to the next Broker |
 
-Every token is a JWT ([RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)) in compact serialization, signed with EdDSA over Ed25519. These rules apply to all three:
+Every token is a JWT ([RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)) in compact serialization. These rules apply to all three:
 
 - **`alg`.** Signers emit `EdDSA` ([RFC 8037](https://www.rfc-editor.org/rfc/rfc8037)). Verifiers accept `EdDSA` and `Ed25519` ([RFC 9864](https://www.rfc-editor.org/rfc/rfc9864)) and take the algorithm from the key, which must be an Ed25519 OKP key. Any other value, `none` and `HS256` included, makes the token invalid.
 - **`kid`** is required: the [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) thumbprint of the signing key, which the verifier looks up in the signer's directory.
@@ -156,13 +156,13 @@ Every token is a JWT ([RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)) in com
 - **Duplicate member names** in the header or the claims make the token invalid. [RFC 7519 §4](https://www.rfc-editor.org/rfc/rfc7519#section-4) lets a parser keep the last duplicate instead; this profile does not.
 - **Verified claims only.** Every decision uses claims whose signature has verified, and the verified `iss` equals the `iss` used to find the key.
 - **Times** are NumericDate seconds since 1970 in UTC. Verifiers allow 60 seconds of leeway on `exp` and `nbf`: a token is expired when `now >= exp + 60`, and not yet valid when `now < nbf - 60`.
-- **Every `aud`** is one string. An array, even with one element, is a format failure.
+- **Every `aud` a verifier reads,** on the presentation and on each link, is one string. An array, even with one element, is a format failure.
 
 ### Entitlement claims
 
 | Claim | Required | Rule |
 |---|---|---|
-| `iss` | Yes | The issuer's host, an [authorized issuer](#who-may-issue-and-which-scopes-unlock-a-term) of the site. The key directory sits on this host's origin. |
+| `iss` | Yes | The issuer's host, an [authorized issuer](#who-may-issue-and-which-scopes-unlock-a-term) of the site ([Entitlement key directory](#entitlement-key-directory)). |
 | `sub` | Yes | The agent's host. The entitlement counts only in a presentation whose `iss` equals it. |
 | `iat` | Yes | Mint time. |
 | `nbf` | No | Not before. |
@@ -170,13 +170,13 @@ Every token is a JWT ([RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)) in com
 | `jti` | Yes | Unique per token. |
 | `scope` | Yes | The granted scopes, space-separated ([RFC 8693 §4.2](https://www.rfc-editor.org/rfc/rfc8693#section-4.2)), such as `s:premium` or a wildcard grant such as `s:eu:*`. |
 | `fora_quotas` | No | An allowance (see [Periods, quotas, and the end of the rights](#periods-quotas-and-the-end-of-the-rights)). |
-| `fora_period_start`, `fora_period_end` | No | A paid period: both claims or neither. |
+| `fora_period_start`, `fora_period_end` | No | A paid period: both claims or neither, and an entitlement with only one fails Format. The start is inclusive and the end exclusive, both with the [leeway](#the-three-tokens) that applies to `exp`, and the entitlement counts only inside the period. |
 
-An entitlement has no `aud`. Any Exchange that hosts a site that authorizes its issuer may verify it. Its `typ`, the issuer rule ([Who may issue, and which scopes unlock a term](#who-may-issue-and-which-scopes-unlock-a-term)) and its `sub` binding constrain it instead. The `sub` binding names no key: any key that the agent lists in its WBA directory can present the entitlement, so a key rotation needs no new entitlement.
+An entitlement has no `aud`, and a verifier does not read one it carries, so no audience check applies. Any Exchange that hosts a site that authorizes its issuer may verify it. Its `typ`, the issuer rule ([Who may issue, and which scopes unlock a term](#who-may-issue-and-which-scopes-unlock-a-term)) and its `sub` binding constrain it instead. The `sub` binding names no key, so any key the [Agent](#what-the-exchange-checks) check accepts can present the entitlement, and a key rotation needs no new entitlement.
 
-- A missing required claim, or a claim of the wrong type, is a format failure of that entitlement. The Exchange skips it, and the other entitlements still count.
+- A missing required claim, or a claim of the wrong type, fails [Format: entitlement](#what-the-exchange-checks).
 - The only `fora_*` claims an entitlement may carry are `fora_quotas`, `fora_period_start` and `fora_period_end`. Any other `fora_*` claim, or `status`, `act` or `may_act`, makes the entitlement fail Format.
-- A verifier ignores every other claim, `aud` included, so an entitlement that carries `aud` stays valid and no audience check applies to it. An issuer may add its own claims, such as `plan`.
+- A verifier ignores every other claim. An issuer may add its own claims, such as `plan`.
 - The `scope` claim is held to the [scope limits](#who-may-issue-and-which-scopes-unlock-a-term).
 
 ### Presentation claims
@@ -184,22 +184,22 @@ An entitlement has no `aud`. Any Exchange that hosts a site that authorizes its 
 | Claim | Rule |
 |---|---|
 | `iss` | The agent's host, equal to `Requester.domain` under the [one host comparison rule](#the-one-host-comparison-rule). |
-| `aud` | The one recipient, as a single string: the Exchange on a direct call, or the identity host of the Broker that relays. |
+| `aud` | The one recipient ([recipient rule](#addressing)). |
 | `iat` | Signing time, at most 5 seconds ahead of the verifier's clock. |
 | `exp` | At most 300 seconds after `iat`. |
 | `jti` | Fresh for each request. |
 | `fora_ent` | An array of the packed entitlements: each one a JWT string, exactly as its issuer signed it. |
 
-The list is strict. A presentation carries all six claims and no other: `nbf`, `sub`, `scope`, `fora_quotas` and the period claims are not used in a presentation, and any extra claim makes it invalid. The bounds on `iat` and on `exp - iat` are compared exactly, without leeway; the 60-second leeway applies to `exp` against the clock.
+The list is strict. A presentation carries all six claims and no other: `nbf`, `sub`, `scope`, `fora_quotas` and the period claims are not used in a presentation, and any extra claim makes it invalid. The bounds on `iat` and on `exp - iat` are compared exactly, without leeway.
 
-Each entitlement in `fora_ent` keeps its exact bytes, so it verifies against its own issuer's keys, and the agent's one signature seals the set: nobody downstream can add, drop or swap an entitlement. A presentation packs at most the recipient's cap ([Manifest fields](#manifest-fields)), and never one entitlement twice. An empty `fora_ent` unlocks nothing and is not an error.
+Because each entitlement in `fora_ent` is the issuer's own string, it verifies against its own issuer's keys, and the agent's one signature seals the set: nobody downstream can add, drop or swap an entitlement. A presentation never packs one entitlement twice, and its size is capped by [`max_packed_entitlements`](#manifest-fields). An empty `fora_ent` unlocks nothing and is not an error.
 
 ### Link claims
 
 | Claim | Rule |
 |---|---|
 | `iss` | The Broker that signs the link. It equals the previous JWT's `aud`, so only the party that was named can pass the presentation on. |
-| `aud` | The next Broker, as a single string. |
+| `aud` | The next Broker. |
 | `fora_prev` | The SHA-256 hash of the previous JWT string (the presentation, or the link before), base64url-encoded without padding ([RFC 7515 §2](https://www.rfc-editor.org/rfc/rfc7515#section-2)). This is the construction [RFC 9449 §4.2](https://www.rfc-editor.org/rfc/rfc9449#section-4.2) uses for `ath`. It stops anyone from splicing, dropping or reordering links. |
 | `iat` | No earlier than the previous JWT's `iat`. |
 | `exp` | No later than the previous JWT's `exp`. |
@@ -210,8 +210,8 @@ The list is strict: a link carries these five claims and no other, `jti` include
 
 `Requester.delegation` carries the `Delegation` message ([reference](/reference/proto-fora/#delegation)). Profile 1.1 adds two fields to it, `presentation` (12) and `links` (13). Fields 1 to 11, the 1.0 delegation chain, stay, deprecated, and 1.1 verifiers ignore them.
 
-- Every JWT travels as one protobuf `string` that holds the compact JWT. The string is ASCII, so binary protobuf and proto-JSON carry the same bytes.
-- The whole serialized delegation, `ext` included, is at most **32768 bytes**, the 1.0 token limit applied to the whole message ([What the Exchange checks](#what-the-exchange-checks) gives when it is checked and the outcome).
+- Every JWT travels as one protobuf `string`. The string is ASCII, so binary protobuf and proto-JSON carry the same bytes.
+- The whole serialized delegation, `ext` included, is at most **32768 bytes**, the 1.0 token limit applied to the whole message ([What the Exchange checks](#what-the-exchange-checks) gives the outcome).
 - A Broker that hands the query to another Broker appends one link to `links` and never edits earlier entries.
 - `ExecuteTransaction` carries the same `Requester.delegation` as discovery: one presentation for the request.
 - A request with no delegation, or a delegation with no presentation, gets public terms as usual and no gated term. A delegation that sets only the deprecated fields is treated the same way.
@@ -220,16 +220,16 @@ The list is strict: a link carries these five claims and no other, `jti` include
 
 Profile 1.1 adds two fields to `/.well-known/fora.json`, so both version numbers move to 1.1:
 
-- **`entitlement_endpoint`** (publisher, optional): the one URL where agents subscribe and renew, served by an issuer for the site ([Issuing entitlements](#issuing-entitlements)). It is on the origin of an [authorized issuer](#who-may-issue-and-which-scopes-unlock-a-term) of the site. A site with no entitlements names none. The field is discovery only: agents ignore an endpoint on any other host, and that host gains no right to issue. A missing endpoint removes only discovery: who may issue is the [issuer rule](#who-may-issue-and-which-scopes-unlock-a-term), and an entitlement an agent gets another way, such as from a human, counts under it.
-- **`max_packed_entitlements`** (Exchange): the most entitlements this Exchange accepts in one presentation, 5 when absent. Every party configures its own cap. The Exchange publishes its cap, agents read it, and agents and Brokers never pack above the recipient's cap. Which entitlements to pack is the agent's decision, up to that cap; the profile does not say which.
+- **`entitlement_endpoint`** (publisher, optional): the one URL where agents subscribe and renew, served by an issuer for the site ([Issuing entitlements](#issuing-entitlements)). It is on the origin of an [authorized issuer](#who-may-issue-and-which-scopes-unlock-a-term) of the site. A site with no entitlements names none. The field is discovery only, and agents ignore an endpoint on any other host. Who may issue is the [issuer rule](#who-may-issue-and-which-scopes-unlock-a-term), whether or not the site names an endpoint, so an entitlement an agent gets another way, such as from a human, counts under it.
+- **`max_packed_entitlements`** (Exchange): the most entitlements this Exchange accepts in one presentation, 5 when absent. Every party configures its own cap. The Exchange publishes its cap here, agents read it, and agents and Brokers never pack above the recipient's cap. Which entitlements to pack is the agent's decision; the profile does not say which.
 
 ### Issuing entitlements
 
-An issuer serves `EntitlementService` at `entitlement_endpoint`, on its own origin. The agent signs each request with its RFC 9421 request signature, and that signature is the identity: there is no password or bearer token. Neither request names scopes.
+An issuer serves `EntitlementService` at [`entitlement_endpoint`](#manifest-fields). The agent signs each request with its RFC 9421 request signature, and that signature is the identity: there is no password or bearer token. The issuer learns the agent's host from the key directory the covered `Signature-Agent` member names. Neither request names scopes.
 
 - **`IssueEntitlements`** returns the entitlements the issuer's system of record grants the agent that the signature identifies. Success is OK with a `status`, below. The response also carries `renew_after` and optional human-readable scope labels. The enrollment block carries `enroll_uri` and `user_code`, and an agent refuses an `enroll_uri` off the endpoint's origin.
 - **`GetSubscriptionStatus`** mints nothing. It returns the agent's subscriptions at this issuer, each with an opaque issuer `reference`, its scopes and optional labels, the current period's start and end, and a `status`, below. Optional fields are `renews_at`, `ends_at`, and a `manage_uri` on the endpoint's origin, for the human.
-- **Refusals** are errors with standard Connect codes: `permission_denied` (not entitled), `unavailable` with `Retry-After` (an outage), `unauthenticated` (a bad signature), `resource_exhausted` (back off), and `invalid_argument` with no typed reason (a mis-addressed request, a broken field rule, or an unknown critical extension). The `unauthenticated` refusal carries `request_auth_failure`, as on every signed RPC; the others carry no typed reason. `GetSubscriptionStatus` refuses the same way, except that an agent the issuer does not know gets OK with an empty list, never `permission_denied`.
+- **Refusals** are errors with standard Connect codes: `permission_denied` (not entitled), `unavailable` with `Retry-After` (an outage), `unauthenticated` (a bad signature), `resource_exhausted` (back off), and `invalid_argument` (a mis-addressed request, a broken field rule, or an unknown critical extension). The `unauthenticated` refusal carries `request_auth_failure`, as on every signed RPC; the others carry no typed reason. `GetSubscriptionStatus` refuses the same way, except that an agent the issuer does not know gets OK with an empty list, never `permission_denied`.
 
 ::proto-enum{name=IssuanceStatus numbers full}
 
@@ -239,14 +239,14 @@ An agent verifies each entitlement it receives, including the [issuer rule](#who
 
 ### Addressing
 
-The presentation names its one consumer in `aud`. On a direct call, `aud` names the Exchange. Through a Broker, `aud` names the Broker ([What a Broker does with a presentation](#what-a-broker-does-with-a-presentation)). The **recipient rule** applies to the last JWT of the chain: the presentation, or the last link when there are [links](#broker-to-broker-links). The Exchange accepts the presentation in two cases:
+The presentation names its one consumer in [`aud`](#presentation-claims), and a Broker forwards it ([What a Broker does with a presentation](#what-a-broker-does-with-a-presentation)). The **recipient rule** applies to the last JWT of the chain: the presentation, or the last link when there are [links](#broker-to-broker-links). The Exchange accepts the presentation in two cases:
 
 - that JWT's `aud` names the Exchange, and the agent itself is the caller of the request; or
 - that JWT's `aud` names the caller of the request.
 
 **The caller is the outermost signer (new in 1.1).** On a request with one signature, the caller is its signer. On a request that carries several, for example one that a relay forwarded and signed again, the caller is the party whose signature no other signature on the request covers. A request on which more than one signature is left uncovered names no caller, so a presentation on it counts for no one.
 
-This rule makes a presentation useless to anyone but its named recipient. Exchanges answer requests and never forward one, so the only other party that could present a copy is another client, such as a second Broker, and that client cannot sign requests as the named Broker. The named Broker can use the presentation at any Exchange, which is its job.
+This rule makes a presentation useless to anyone but its named recipient. Exchanges answer requests and never forward one, so the only other party that could present a copy is another client, such as a second Broker, and that client cannot sign requests as the named Broker.
 
 #### The one host comparison rule
 
@@ -260,55 +260,52 @@ Any other identity comparison is a bug. For example, `PayWall.Example` and `payw
 
 #### Broker to Broker: links
 
-A Broker may hand a query to another Broker, for example one that reaches Exchanges the first cannot. The second Broker then calls the Exchange, but the presentation names the first. The first Broker therefore adds a link that names the second. The links travel in `links`, in order, beside the presentation.
+A Broker may hand a query to another Broker, for example one that reaches Exchanges the first cannot. The second Broker then calls the Exchange, but the presentation names the first, so the route needs a [link](#link-claims).
 
-The [recipient rule](#addressing) applies to the last link. Each inner JWT's `aud` names the signer of the next link. No Broker signs two links in one chain.
+The [link claims](#link-claims) chain each link to the JWT before it.
 
-**The links count against `max_intermediary_hops` (new in 1.1).** The Exchange's published `WellKnownManifest.max_intermediary_hops`, which also bounds the signatures on a request, bounds the links, counted separately from the signatures. When the Exchange publishes none, its own default policy sets the bound. Over the link limit, the Exchange ignores the delegation ([What the Exchange checks](#what-the-exchange-checks)) and refuses nothing. A request that carries more signatures than the limit is still refused with `resource_exhausted`, and every signature counts.
+**The links count against `max_intermediary_hops` (new in 1.1).** The Exchange's published `WellKnownManifest.max_intermediary_hops` bounds the links, counted separately from the signatures. When the Exchange publishes none, its own default policy sets the bound. Over the link limit the Exchange refuses nothing; the [Links](#what-the-exchange-checks) check gives the outcome. The limit on signatures is step 1 of [Verification at the Exchange](#verification-at-the-exchange).
 
-A direct call, or a route through one Broker, carries no link: the request signature already proves who called. This profile states the link and the checks on it. Until a Broker supports links, every request a Broker receives is direct, and a Broker-to-Broker route fails safe: its gated offers stay hidden.
+A direct call, or a route through one Broker, carries no link. This profile states the link and the checks on it; until Brokers support links, a Broker-to-Broker route is handled as [Direct and relayed requests](#direct-and-relayed-requests) states.
 
 ### Attenuation and reuse
 
-Each signer can only narrow what it received. The presentation lives at most 300 seconds, inside the lifetime of the entitlements it carries, and a link never outlives the JWT before it. The presentation names exactly one recipient. The issuers' and the agent's signatures fix the entitlements and their scopes.
+Each signer can only narrow what it received ([presentation claims](#presentation-claims), [link claims](#link-claims)).
 
-The agent controls the window, the recipient, and which entitlements it packs. Inside the window, the named Broker may reuse the presentation for follow-up queries and retries, and at any Exchange. A Broker that misuses the window learns which gated offers exist, but it cannot buy: a purchase needs the agent's own `AgentAcceptance` on each item. A captured signed request works only at the same Exchange, inside its signature window, and teaches the replayer the offers without letting it buy.
+The agent controls the window and the recipient. Inside the window, the named Broker reuses the presentation as [What a Broker does with a presentation](#what-a-broker-does-with-a-presentation) states. A Broker that misuses the window learns which gated offers exist, but it cannot buy: a purchase needs the agent's own `AgentAcceptance` on each item. A captured signed request works only at the same Exchange, inside its signature window, and teaches the replayer the offers without letting it buy.
 
 ### What a Broker does with a presentation
 
 - It forwards the presentation unchanged in each query and purchase that it signs, at discovery and at execution, and reuses it for every branch and retry, with no timing rule of its own. Each Exchange enforces `exp`, so a branch that reaches an Exchange after `exp` has no gated offers, and earlier branches keep theirs.
-- Before the fan-out, it checks that the last JWT of the chain names the Broker in `aud` and was signed by the verified caller, that the presentation's `iss` equals `Requester.domain`, and that the signatures and windows of the presentation and its links hold. When it received the presentation straight from the agent, it also checks `Requester.domain` against the caller it verified. A presentation that fails is dropped: the Broker sends the delegation to no Exchange.
+- Before the fan-out, it checks that the last JWT of the chain names the Broker in `aud` and was signed by the verified caller, that the presentation's [`iss`](#presentation-claims) holds, and that the signatures and windows of the presentation and its links hold. When it received the presentation straight from the agent, it also checks `Requester.domain` against the caller it verified. A presentation that fails is dropped: the Broker sends the delegation to no Exchange.
 - It does not verify entitlements. The Exchange does.
 - It may omit the whole delegation on a branch to an Exchange that hosts no site that authorizes a packed issuer.
 
 ### What the Exchange checks
 
-The following table lists what must hold before the Exchange uses an entitlement, and the outcome of each failure. Three cost rules hold throughout:
+The following table lists what must hold before the Exchange uses an entitlement, and the outcome of each failure. Two rules hold throughout:
 
-- The Exchange bounds the size before it parses anything.
-- It decides on verified claims only.
-- It fetches no key for an `iss` that the site does not authorize.
+- [Verified claims only](#the-three-tokens).
+- The Exchange fetches no key for an `iss` that the site does not authorize.
 
 | Check | What must hold | On failure |
 |---|---|---|
 | Size | The delegation is within the [size bound](#the-delegation). | `INVALID_ARGUMENT` for the whole request |
 | Relevance | At least one candidate term is gated: it lists one or more scopes. | Not a failure: with no gated term, the Exchange checks nothing else |
-| Format: presentation and links | Token types, header rules, strict claim lists and lifetimes hold for the presentation and each link, and none has duplicate members. The presentation is within its [packing limits](#presentation-claims). | The delegation is ignored |
-| Format: entitlement | The entitlement's token type, header rules, [required and forbidden claims](#entitlement-claims), [scope limits](#who-may-issue-and-which-scopes-unlock-a-term) and lifetime hold, and it has no duplicate members. | That entitlement is skipped |
-| Recipient | The [recipient rule](#addressing) holds for the last JWT in the chain. | The delegation is ignored |
-| Links | Each link verifies against its Broker's WBA directory. Its `iss` equals the previous JWT's `aud`, its `fora_prev` matches, its `iat` is no earlier and its `exp` no later, and no signer repeats. The links are within [the link limit](#broker-to-broker-links). | The delegation is ignored |
-| Agent | The presentation's `iss` equals `Requester.domain`, its key is listed in that host's WBA directory, and its signature and window hold. | The delegation is ignored |
-| Issuer | The entitlement's `iss` passes the [issuer rule](#who-may-issue-and-which-scopes-unlock-a-term) for the site of at least one gated term relevant to the request. Match applies the rule per term. | That entitlement is skipped, without a key fetch |
+| Format: presentation and links | Token types, header rules, strict claim lists and lifetimes hold for the presentation and each link. The presentation is within its [packing limits](#presentation-claims). | The delegation is ignored |
+| Format: entitlement | The entitlement's token type, header rules, [required and forbidden claims](#entitlement-claims), [scope limits](#who-may-issue-and-which-scopes-unlock-a-term) and lifetime hold. | That entitlement is skipped |
+| Recipient | The [recipient rule](#addressing) holds. | The delegation is ignored |
+| Links | Each link verifies against its Broker's WBA directory and holds the [link claims](#link-claims), no signer repeats, and the links are within [the link limit](#broker-to-broker-links). | The delegation is ignored |
+| Agent | The presentation's [`iss`](#presentation-claims) holds, and its signature verifies against a key that host's WBA directory lists. | The delegation is ignored |
+| Issuer | The entitlement's `iss` passes the [issuer rule](#who-may-issue-and-which-scopes-unlock-a-term) for the site of at least one gated term relevant to the request. Match applies the rule per term. | That entitlement is skipped |
 | Entitlement signature | It verifies against the issuer's [entitlement key directory](#entitlement-key-directory), with the key inside its `not_before` and `not_after` and not revoked. | That entitlement is skipped |
-| Holder | The entitlement's `sub` equals the presentation's `iss`. | That entitlement is skipped |
-| Period | The current time falls inside the entitlement's period, when it carries one. | That entitlement is skipped |
+| Holder | The entitlement's [`sub`](#entitlement-claims) holds. | That entitlement is skipped |
+| Period | The entitlement's [period](#entitlement-claims) holds, when it carries one. | That entitlement is skipped |
 | Match | The term has a [covering entitlement](#scope-based-access). | The term stays hidden |
 
-A failure hides gated terms as [Existence hiding](#existence-hiding) states. Execution runs the same checks after request authentication, idempotency and each item's `AgentAcceptance`, against the term the signed offer carries and that term's scopes, until the offer expires.
+A failure hides gated terms as [Existence hiding](#existence-hiding) states. At execution the Exchange runs the same checks, against the term the signed offer carries and that term's scopes, until the offer expires.
 
 ### Periods, quotas, and the end of the rights
-
-**Period.** `fora_period_start` and `fora_period_end` are an optional paid period: both claims or neither. An entitlement with only one of them fails Format, and the Exchange skips it alone. An entitlement that carries a period counts only while the current time falls inside it. The start is inclusive and the end exclusive, both with the 60-second leeway that applies to `exp`.
 
 **End.** An entitlement ends at the earliest of its `exp`, its `fora_period_end` and its signing key's `not_after`, and a gated offer expires no later than the end of its covering entitlement.
 
@@ -316,21 +313,21 @@ A failure hides gated terms as [Existence hiding](#existence-hiding) states. Exe
 
 **The end of the rights.** Every term grants rights for its `Pricing.license_duration_months` from the purchase, or forever when it sets none. One exception: rights from a gated term whose pricing model is not `PRICING_MODEL_FLAT`, bought under a covering entitlement that carries a period, end at that period's end when it comes first.
 
-**Quotas.** `fora_quotas` is an array of allowance entries. Each entry uses the canonical proto-JSON mapping of a license term's `Quota`: a metric, a limit and a window. An entry's optional scope follows the [scope-matching rule](#scope-matching). The entitlement needs no further canonicalization, because its signature covers its exact bytes. A profile 1.1 Exchange accepts `fora_quotas` and does not count it, so an allowance produces no `DENIAL_REASON_QUOTA_EXCEEDED`. It returns no `EntitlementQuotaInfo`, the message a later profile adds with quota counting.
+**Quotas.** `fora_quotas` is an array of allowance entries. Each entry uses the canonical proto-JSON mapping of a license term's `Quota`: a metric, a limit and a window. An entry's optional scope is matched as [Scope Matching](#scope-matching) states. The entitlement needs no further canonicalization, because its signature covers its exact bytes. A profile 1.1 Exchange accepts `fora_quotas` and does not count it, so an allowance produces no `DENIAL_REASON_QUOTA_EXCEEDED`. It returns no `EntitlementQuotaInfo`, the message a later profile adds with quota counting.
 
 ### Denial reasons at execution
 
-At execution, an ignored delegation denies the gated items with `DENIAL_REASON_DELEGATION_INVALID`. A gated item with no [covering entitlement](#scope-based-access) is denied with the `ENTITLEMENT_*` reason the table gives. The other items proceed. When several reasons apply, any one of them conforms.
+At execution, a gated item with no [covering entitlement](#scope-based-access) is denied with the reason the table gives for what failed: the delegation, or an entitlement. The other items proceed. When several reasons apply, any one of them conforms.
 
 | Reason | When |
 |---|---|
-| `DENIAL_REASON_DELEGATION_INVALID` | No delegation, no presentation, or an ignored delegation |
+| `DENIAL_REASON_DELEGATION_INVALID` | No delegation, no presentation, or a check that ignores the delegation fails: Format (presentation and links), Recipient, Links or Agent |
 | `DENIAL_REASON_ENTITLEMENT_MISSING` | The presentation packs no entitlement |
-| `DENIAL_REASON_ENTITLEMENT_MALFORMED` | The entitlement fails Format |
-| `DENIAL_REASON_ENTITLEMENT_EXPIRED` | The entitlement's `exp` plus 60 seconds has passed |
-| `DENIAL_REASON_ENTITLEMENT_WRONG_BUYER` | The entitlement's `sub` does not equal the presentation's `iss` |
-| `DENIAL_REASON_ENTITLEMENT_INVALID` | A bad signature, an unknown or revoked key, a key outside its validity window, a wrong or blocked issuer, or a time outside the period; or no packed entitlement's scopes cover the term |
-| `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE` | A discovery failure for the issuer: its key directory or revocation list, or the publisher's `fora.json` that lists it, cannot be read, so the agent retries |
+| `DENIAL_REASON_ENTITLEMENT_MALFORMED` | Format: entitlement fails |
+| `DENIAL_REASON_ENTITLEMENT_EXPIRED` | Format: entitlement fails because the entitlement has expired ([Times](#the-three-tokens)) |
+| `DENIAL_REASON_ENTITLEMENT_WRONG_BUYER` | Holder fails |
+| `DENIAL_REASON_ENTITLEMENT_INVALID` | Issuer, Entitlement signature or Period fails, or Match fails because no packed entitlement's scopes cover the term |
+| `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE` | A discovery failure for the issuer: its key directory or revocation list, or the publisher's `fora.json` that lists it, cannot be read, so the agent retries. |
 | `DENIAL_REASON_OFFER_EXPIRED` | The offer's own `expires_at` has passed ([End](#periods-quotas-and-the-end-of-the-rights)) |
 
 Profile 1.1 deprecates `DENIAL_REASON_SUBSCRIPTION_LAPSED` and `DENIAL_REASON_ENTITLEMENT_NOT_GRANTED`, which are never sent.
@@ -339,20 +336,24 @@ Profile 1.1 deprecates `DENIAL_REASON_SUBSCRIPTION_LAPSED` and `DENIAL_REASON_EN
 
 Profile 1.1 is additive on the wire. The [changelog](/reference/changelog/) lists what it adds and deprecates; it adds no `LicenseTerm` field. These rules change what an existing reader sees:
 
-- [Scope matching](#scope-based-access) is ANY, not ALL, and only entitlements satisfy it.
-- [A URI with no visible term](#existence-hiding) is answered `NOT_IN_CATALOG`.
-- [A term's scope](#who-may-issue-and-which-scopes-unlock-a-term) is at most 255 characters.
-- [Revocation lists](#emergency-revocation) sit on their directory's origin, and a directory with an invalid `revocation_url` is a discovery failure.
-- [A key counts only after its revocation list is read once](#emergency-revocation), and a failed poll keeps the last list.
-- [No revocation list or `fora.json` read](#fetching-directories-revocation-lists-and-manifests) follows a redirect.
-- [Key directories](#keeping-and-refetching-key-directories) are kept for one hour, refetched once for an unknown key, and a removed key stops counting when the copy expires.
-- [A publisher's `fora.json`](#who-may-issue-and-which-scopes-unlock-a-term) is served with a freshness lifetime of at most one hour for every cache in front of it, an Exchange keeps it no longer and reads it again when expired, and no last good list is kept.
+- [Scope matching](#scope-based-access)
+- [The answer for a URI with no visible term](#existence-hiding)
+- [The scope length limit](#who-may-issue-and-which-scopes-unlock-a-term)
+- [Where a revocation list sits](#emergency-revocation)
+- [When a key counts, and a failed poll](#emergency-revocation)
+- [Redirects](#fetching-directories-revocation-lists-and-manifests)
+- [Keeping and refetching key directories](#keeping-and-refetching-key-directories)
+- [The freshness of a publisher's `fora.json`](#who-may-issue-and-which-scopes-unlock-a-term)
 
-These rules are new in 1.1: [the caller is the outermost signer](#addressing); [links count against `max_intermediary_hops`](#broker-to-broker-links); and the [entitlement key directory](#entitlement-key-directory) requires `revocation_url`.
+These rules are new in 1.1:
+
+- [The caller of a request](#addressing)
+- [Link counting](#broker-to-broker-links)
+- [The entitlement key directory](#entitlement-key-directory)
 
 ## Delegation
 
-> **Deprecated in profile 1.1.** This section is the profile 1.0 delegation chain. Its `Delegation` fields (1 to 11) are deprecated, a 1.1 verifier ignores them, and 2.0 removes them. Profile 1.1 proves entitlements with the presentation in [Subscription entitlements](#subscription-entitlements).
+> **Deprecated in profile 1.1.** This section is the profile 1.0 delegation chain, whose fields [The delegation](#the-delegation) deprecates; 2.0 removes them. Profile 1.1 proves entitlements with the presentation in [Subscription entitlements](#subscription-entitlements).
 
 The delegation token is a **JWT** (the only token format) that is **holder-of-key bound**: the grant is tied to a specific key via the [RFC 7800](https://www.rfc-editor.org/rfc/rfc7800) `cnf` confirmation claim, and the holder proves possession by signing the request with that key (the same RFC 9421 signature it already sends). The token is *not* a bearer credential — copying it is useless without the matching private key.
 
@@ -405,7 +406,7 @@ Every field except `token` and `token_format` is a mirror of the signed chain (s
 - Every child token carries its **complete parent**, as the parent's compact serialization, in the string claim `fora_parent`. The parent's signature is therefore inside the child's signed payload, so a child cannot be re-attached to a different parent.
 - The **root token has no `fora_parent`** claim: the innermost token of the chain is the root, and it is verified with a configured key, never with a key it carries.
 - A chain holds **at most 4 tokens**: the root and up to three children. The verifier never decodes a fifth token.
-- The complete `Delegation.token` is **at most 32768 bytes**. The limit is a wire rule, `bytes.max_len` on the field, so an oversized token is refused as an invalid request before any JWT is parsed, whether or not the bytes are a valid JWT.
+- The complete `Delegation.token` is **at most 32768 bytes**. The limit is a wire rule, `bytes.max_len` on the field, so an oversized token is refused as an invalid request, whether or not the bytes are a valid JWT.
 - Before each nested decode the verifier checks the **remaining depth** (fewer than 4 tokens read so far) and that the embedded parent string is **not longer than 32768 bytes**; only then does it parse the parent. The verifier never fetches an ancestor from anywhere: every token it needs is inside the one it was given.
 
 ### Signing algorithm and protected header
@@ -469,11 +470,7 @@ Removing a key from the configured list withdraws trust from every token it sign
 
 ### Audience
 
-Each `aud` value is a recipient identity by the proto's **Request recipient** rule, the same rule the `exchange` field of a request follows:
-
-1. Validate the value **as sent**: a bare host with an optional port `1-65535`, ASCII only, no scheme, path, query, userinfo or trailing dot.
-2. Only then lowercase it, and treat an absent port and `:443` as the same port.
-3. Compare it **exactly** with the verifier's own identity. A subdomain is a different party.
+Each `aud` value is a recipient identity, compared with the verifier's own identity under [the one host comparison rule](#the-one-host-comparison-rule).
 
 Several audiences are listed explicitly; there is no wildcard audience. A child MAY drop audiences its parent listed and MUST NOT add one. A chain whose terminal token does not name the verifier is rejected.
 
@@ -563,7 +560,7 @@ The Exchange or edge verifies a delegation offline, with the configured issuer k
 
 The Go SDK implements exactly this order in `VerifyDelegation`, and the shared chain cases in `sdk/go/helpers/testdata/delegation-chains.json` pin which check refuses which input:
 
-1. **Size and shape.** The `Delegation.token` is at most 32768 bytes (checked at wire validation and again here, before parsing) and is one compact JWS with the segment rules above. `token_format` is `"jwt"` or empty.
+1. **Size and shape.** The `Delegation.token` is at most 32768 bytes (a larger token is refused as an invalid request) and is one compact JWS with the segment rules above. `token_format` is `"jwt"` or empty.
 2. **Walk the chain inward.** Decode the outer token's protected header and claims and check them against the profile: `alg` is `EdDSA` or `Ed25519`, `typ` is `fora-delegation+jwt`, no `crit`, the required claims are present with the right types, no unknown top-level claim, no cap claim the verifier cannot enforce, no profile name inside `fora_advisory`. If the token carries `fora_parent`, check the remaining depth and the parent's size, then decode the parent the same way, and repeat until a token without `fora_parent` is reached: that token is the root. A fifth token or an oversized parent is a rejection.
 3. **Verify the root** with the configured key whose identity equals the root's `iss`. No configured key for that identity, or a signature that does not verify, is a rejection. The root's `jwk`, if any, is ignored.
 4. **Verify each child** outward from the root: its protected `jwk` is an Ed25519 OKP public key, `thumbprint(jwk) == parent.cnf.jkt` (the **chain-linkage invariant**), its `iss` equals that thumbprint, and its signature verifies with that key over the original signed bytes.
@@ -579,7 +576,9 @@ Revocation lookup through `revocation_uri` is not part of this profile; withdraw
 
 **Which signature binds in a brokered request.** The holder-binding check always matches the **terminal holder** — the key named in the *last* child's `cnf.jkt` — and that key is always a key the request proves possession of. On a direct call the proof is the agent's RFC 9421 request signature, so `cnf.jkt` is checked against the key that signed the request. On a purchase relayed by a Broker (`BrokerService.ExecuteTransaction`), the Broker signs the transport request alone, so `cnf.jkt` is checked against the key that signed the agent's `AgentAcceptance` in the body, and an item without an `AgentAcceptance` fails the binding. The delegation therefore stays bound to the agent's private key through the Broker, exactly as on a direct call. A Broker is never delegated to and never becomes the holder. On a query a Broker originated (Broker-led discovery), the Broker signs alone, so a delegation on it cannot pass holder binding: the Exchange does not honor it and answers as if none were present. How an agent proves a holder-of-key entitlement at discovery time through a Broker is an open protocol question. An Exchange that requires a verified delegation before it presents a scoped term ([Scope-Based Access](#scope-based-access)) therefore presents no such term on that query; the agent can query that Exchange directly, where its own request signature passes the holder binding.
 
-### Delegation Denial Reasons
+### Delegation Denial Reasons (profile 1.0)
+
+The 1.1 reasons are [Denial reasons at execution](#denial-reasons-at-execution); this table is the 1.0 chain's.
 
 When delegation verification fails, the Exchange returns a specific denial reason in the response:
 
@@ -603,22 +602,22 @@ All use Ed25519 natively — the same key type as FORA identity signatures — s
 Scopes decide which terms a requester sees. Three fields carry them:
 
 - `LicenseTerm.scopes` lists 0 or more scopes on each term. A term with no scopes is **public** and visible to everyone. A term with one or more scopes is **gated**.
-- An entitlement's `scope` claim lists the scopes an issuer granted, and each may use wildcards ([Subscription entitlements](#subscription-entitlements)).
-- `Requester.scopes` is **deprecated in profile 1.1**. It grants nothing, and the Exchange ignores it; the delegation carries the scopes. 2.0 removes it.
+- An entitlement's [`scope` claim](#entitlement-claims).
+- `Requester.scopes` is deprecated ([Fields](#fields)).
 
-A gated term is visible when at least one verified entitlement covers **any one** of its scopes. The scopes are alternatives, never combined with AND, so tiers are listed on the term: a term that either of two tiers unlocks lists both tiers' scopes, such as `news:basic` and `news:premium`. The **covering entitlement** of a term is defined on [`LicenseTerm.scopes`](/reference/proto-fora/#licenseterm), the issuer rule included. The Exchange takes the period and the end of the rights from it.
+A gated term is visible when at least one verified entitlement covers **any one** of its scopes. The scopes are alternatives, never combined with AND, so tiers are listed on the term: a term that either of two tiers unlocks lists both tiers' scopes, such as `news:basic` and `news:premium`. The **covering entitlement** of a term is the first entitlement, in presentation order, that passes every entitlement check of [What the Exchange checks](#what-the-exchange-checks), the issuer rule for the term's site included, and whose scopes cover any one of the term's scopes. [Periods, quotas, and the end of the rights](#periods-quotas-and-the-end-of-the-rights) use it.
 
-**Changed in profile 1.1.** In 1.0, `Requester.scopes` had to cover **all** of a term's scopes. In 1.1, a verified entitlement must cover any one of them, and only entitlements satisfy the rule. Every scoped term is therefore entitlement-gated, including a scope such as `dist:US` that an agent used to state for itself; the publisher or a listed contributor issues those scopes. The 1.0 statement that "a subscription term is `Pricing{model:FREE}` with `subscription:...` scopes" is deprecated: a gated term carries its own pricing like any other term.
+**Changed in profile 1.1.** In 1.0, `Requester.scopes` had to cover **all** of a term's scopes. Under the 1.1 rule above, every scoped term is entitlement-gated, including a scope such as `dist:US` that an agent used to state for itself; an [authorized issuer](#who-may-issue-and-which-scopes-unlock-a-term) issues those scopes. The 1.0 statement that "a subscription term is `Pricing{model:FREE}` with `subscription:...` scopes" is deprecated: a gated term carries its own pricing like any other term.
 
 ### Who may issue, and which scopes unlock a term
 
 An entitlement counts for a term only when its `iss` may issue for the term's site:
 
-- `iss` is the entry's publisher, `CatalogEntry.Domain`, or a host that the publisher's `/.well-known/fora.json` lists in `catalog_contributors`, under the [one host comparison rule](#the-one-host-comparison-rule). These are exactly the parties allowed to push the entry: this is the push authorization check with `iss` in place of the push signer.
+- `iss` is the entry's publisher, `ResourceEntry.domain`, or a host that the publisher's `/.well-known/fora.json` lists in `catalog_contributors`, under the [one host comparison rule](#the-one-host-comparison-rule). These are exactly the parties allowed to push the entry: this is the push authorization check with `iss` in place of the push signer.
 - The Exchange operator has not blocked that host. A publisher or contributor that the operator blocks from pushing has an invalid `iss` at that Exchange.
-- The Exchange never compares `iss` with `entitlement_endpoint` and never takes the list of issuers from the push body. `PushResources` and `CatalogEntry` are unchanged.
+- The Exchange never compares `iss` with `entitlement_endpoint` and never takes the list of issuers from the push body. `PushResources` and `ResourceEntry` are unchanged.
 
-A publisher serves its `fora.json` with an explicit freshness lifetime of at most one hour for every cache in front of it, a CDN included: `Cache-Control` `max-age` of 3600 or less, an `s-maxage`, if present, of 3600 or less, and `must-revalidate`; or `no-cache`; or `no-store`. A targeted cache field such as `CDN-Cache-Control`, which a cache that implements it reads in place of `Cache-Control`, carries the same bounds or is absent ([RFC 9213 §2.2](https://www.rfc-editor.org/rfc/rfc9213#section-2.2)). A shared cache then takes its lifetime from those directives, uses no heuristic lifetime, and serves no stale copy; `no-cache` makes it revalidate the file before each use, and `no-store` keeps it from storing one ([RFC 9111 §4.2.1, §4.2.2, §4.2.4, §5.2.2.1, §5.2.2.2, §5.2.2.4, §5.2.2.5 and §5.2.2.10](https://www.rfc-editor.org/rfc/rfc9111#section-4.2.1)). A cache in front of the file that removes `Age` or resets `Date` ([RFC 9213 §2.3](https://www.rfc-editor.org/rfc/rfc9213#section-2.3)) is the publisher's to configure so that no copy it serves is older than one hour. The Exchange reads `catalog_contributors` from its copy of the file. It computes the freshness lifetime as a shared cache does (`s-maxage` first), keeps a copy only while the response is fresh, its freshness lifetime greater than its current age, which it computes in the conservative form, with `corrected_initial_age = max(apparent_age, corrected_age_value)`, so it counts the `Age` a cache reports and also an age the `Date` reveals when a cache drops `Age` ([RFC 9111 §4.2.1, §4.2 and §4.2.3](https://www.rfc-editor.org/rfc/rfc9111#section-4.2.3)), and never longer than one hour, and it reads an expired copy again before it uses it. A copy that is already stale when it arrives serves the request that read it and is not kept; under `no-cache` or `no-store` the Exchange keeps no copy it may reuse, so it reads the file, a conditional request under `no-cache`, at each use. A change to `catalog_contributors` therefore takes effect within one hour. No last good list is kept: a failed read refuses the push, and a `404` erases the cached list for five minutes. At discovery and execution a failed read leaves the contributor list unknown, so an entitlement whose `iss` is not the site's publisher is a discovery failure for that site: the gated terms it would unlock are hidden, and their items are denied `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE`. The publisher's own entitlements are unaffected.
+A publisher serves its `fora.json` (new in profile 1.1) with an explicit freshness lifetime of at most one hour for every cache in front of it, a CDN included: `Cache-Control` `max-age` of 3600 or less, an `s-maxage`, if present, of 3600 or less, and `must-revalidate`; or `no-cache`; or `no-store`. A targeted cache field such as `CDN-Cache-Control`, which a cache that implements it reads in place of `Cache-Control`, carries the same bounds or is absent ([RFC 9213 §2.2](https://www.rfc-editor.org/rfc/rfc9213#section-2.2)). A shared cache then takes its lifetime from those directives, uses no heuristic lifetime, and serves no stale copy; `no-cache` makes it revalidate the file before each use, and `no-store` keeps it from storing one ([RFC 9111 §4.2.1, §4.2.2, §4.2.4, §5.2.2.1, §5.2.2.2, §5.2.2.4, §5.2.2.5 and §5.2.2.10](https://www.rfc-editor.org/rfc/rfc9111#section-4.2.1)). A cache in front of the file that removes `Age` or resets `Date` ([RFC 9213 §2.3](https://www.rfc-editor.org/rfc/rfc9213#section-2.3)) is the publisher's to configure so that no copy it serves is older than one hour. The Exchange reads `catalog_contributors` from its copy of the file. It computes the freshness lifetime as a shared cache does (`s-maxage` first), keeps a copy only while the response is fresh, its freshness lifetime greater than its current age, which it computes in the conservative form, with `corrected_initial_age = max(apparent_age, corrected_age_value)`, so it counts the `Age` a cache reports and also an age the `Date` reveals when a cache drops `Age` ([RFC 9111 §4.2.1, §4.2 and §4.2.3](https://www.rfc-editor.org/rfc/rfc9111#section-4.2.3)), and never longer than one hour, and it reads an expired copy again before it uses it. A copy that is already stale when it arrives serves the request that read it and is not kept; under `no-cache` or `no-store` the Exchange keeps no copy it may reuse, so it reads the file, a conditional request under `no-cache`, at each use. A change to `catalog_contributors` therefore takes effect within one hour. No last good list is kept: a failed read refuses the push, and a `404` erases the cached list for five minutes. At discovery and execution a failed read leaves the contributor list unknown, so an entitlement whose `iss` is not the site's publisher is a [discovery failure](#denial-reasons-at-execution) for that site. The publisher's own entitlements are unaffected.
 
 In the example below, `news.example` and `music.example` both list `paywall.example` in `catalog_contributors`, neither lists the other, and no site lists `other.example`. The agent `bot.example` holds each entitlement.
 
@@ -629,11 +628,11 @@ In the example below, `news.example` and `music.example` both list `paywall.exam
 | `paywall.example`, `news:* music:eu:*` | `music.example`, needs `music:us` | Passes | Fails: nothing covers `music:us` | No |
 | `news.example`, `*` | `news.example`, needs `news:daily` | Passes: `news.example` is the publisher | Passes | Yes |
 | `news.example`, `*` | `music.example`, needs `music:eu:de` | Fails: `music.example` does not list `news.example` | Not reached | No |
-| `other.example`, `*` | Any term on either site | Fails: no site lists `other.example` | Not reached, and no key is fetched | No |
+| `other.example`, `*` | Any term on either site | Fails: no site lists `other.example` | Not reached | No |
 
 **Scope spelling is a convention.** The protocol reserves no scope prefix, and a bare scope such as `premium` is valid. Sites that share an issuer spell their scopes apart, such as `news:premium` and `music:premium`: if both sites spelled their tier `s:premium`, one grant of `s:premium` from their shared issuer would unlock the `s:premium` terms on both. The protocol does not enforce the convention.
 
-**Limits.** A term lists at most 64 scopes, an entitlement grants at most 64, and one scope is at most 255 characters. A push over a term's limit is refused as `INVALID_ARGUMENT`, and an entitlement over its limit fails Format and is skipped.
+**Limits.** A term lists at most 64 scopes, an entitlement grants at most 64, and one scope is at most 255 characters (new in profile 1.1). A push over a term's limit is refused as `INVALID_ARGUMENT`, and an entitlement over its limit fails Format.
 
 ### Scope Format
 
@@ -644,8 +643,8 @@ Scopes are colon-separated segments, such as `{domain}:{permission}` or `{profil
 | `"news:premium"` | A news site's premium tier |
 | `"revshare:publisher-x"` | Party to an off-protocol revenue-share agreement (gates the `FREE` revshare term — see [Licensing Terms](/protocol/licensing-terms/#revenue-share-arrangements)) |
 | `"academic:*"` | Full access to academic resources |
-| `"dist:US:CA"` | Multi-segment scope (colon-separated; matched segment-wise, see below) |
-| `"premium"` | A bare scope, valid as is |
+| `"dist:US:CA"` | A multi-segment scope |
+| `"premium"` | A bare scope |
 | `"*"` | A grant that covers every gated term on every site that authorizes its issuer |
 
 ### Scope Matching
@@ -662,26 +661,26 @@ Matching is **segment-wise** (`:`-separated). A granted scope **G** covers a req
 | `credit:read` | `credit:read` | `*`, `Credit:read` |
 | `*` | everything | — |
 
-A term is covered when one granted scope covers any one of its scopes. The SDKs expose the single-scope rule as `ScopeCovers` (`scope_covers`, `scopeCovers`). Their set helpers, `ScopesCover` and `ScopesSubset`, check that every required scope is covered, which is the profile 1.0 rule for terms.
+The SDKs expose the single-scope rule as `ScopeCovers` (`scope_covers`, `scopeCovers`). Their set helpers, `ScopesCover` and `ScopesSubset`, are documented with the SDKs; the 1.1 rule for terms is in [Scope-Based Access](#scope-based-access).
 
 The following table applies these rules at one Exchange. `news.example` lists `paywall.example` in `catalog_contributors`, and `bot.example` holds the entitlement in each row.
 
 | Term's scopes | Entitlement | Visible | Why |
 |---|---|---|---|
-| None | None needed | Yes, to everyone | A term with no scopes is public. |
+| None | None needed | Yes, to everyone | Public. |
 | `news:premium` | `paywall.example`, `news:premium` | Yes | The grant covers the term's one scope. |
-| `news:basic` and `news:premium` | `paywall.example`, `news:basic` | Yes | One covered scope is enough; the two tiers are alternatives. |
+| `news:basic` and `news:premium` | `paywall.example`, `news:basic` | Yes | The grant covers `news:basic`. |
 | `news:eu:de` | `paywall.example`, `news:*` | Yes | A terminal `*` covers `news:eu:de` segment by segment. |
 | `news:premium` | `paywall.example`, `news:basic music:*` | No | No granted scope covers `news:premium`. |
-| `news:premium` | `other.example`, which `news.example` does not list, or `paywall.example` while this Exchange blocks it | No | The issuer is not authorized at this Exchange, so the entitlement is skipped before any key fetch. |
+| `news:premium` | `other.example`, which `news.example` does not list, or `paywall.example` while this Exchange blocks it | No | The issuer is not authorized at this Exchange (Issuer fails). |
 
 ### Access Tiers
 
-**Public terms (no scopes):** visible to every requester, with or without a delegation. This is the common case for public agents.
+**Public terms (no scopes)** are the common case for public agents.
 
-**Subscription tiers:** each tier is a scope on the gated terms, such as `news:basic` and `news:premium`. To create, rename or retire a tier, the publisher or its contributor changes the scopes on the terms and pushes the catalog again, and the issuer changes what it grants. The Exchange receives nothing else about subscriptions.
+**Subscription tiers** ([Scope-Based Access](#scope-based-access)): to create, rename or retire a tier, the publisher or its contributor changes the scopes on the terms and pushes the catalog again, and the issuer changes what it grants. The Exchange receives nothing else about subscriptions.
 
-**Enterprise roles:** an enterprise that issues for a site, as its publisher or a listed contributor, grants role scopes in entitlements, like any other issuer.
+**Enterprise roles:** an enterprise that is an [authorized issuer](#who-may-issue-and-which-scopes-unlock-a-term) of a site grants role scopes in entitlements, like any other issuer.
 
 ### Existence hiding
 
@@ -689,9 +688,9 @@ A requester never learns that a gated term exists unless an entitlement covers i
 
 - **Any failure hides.** An ignored delegation, a skipped entitlement or a scope that no entitlement covers hides the affected gated terms as if they did not exist, and changes nothing else in the answer.
 - **A URI with no visible term (new in profile 1.1)** is answered with `OFFER_ABSENCE_REASON_NOT_IN_CATALOG`, exactly like a URI the Exchange does not know, whatever hid its terms. Any change to absence reasons keeps those two answers identical. Profile 1.0 answered such a URI with no absence reason, which told it apart from an unknown one.
-- **At purchase,** the checks run again ([What the Exchange checks](#what-the-exchange-checks)).
+- **At purchase:** see [What the Exchange checks](#what-the-exchange-checks).
 
-No reason code, absence reason or error reveals a gated offer: no `OfferAbsenceReason` or `DenialReason` value reports a hidden term. The two values that once reported a scope shortfall are deprecated and never sent, and a receiver treats them as unknown.
+No reason code, absence reason or error reveals a gated offer: no `OfferAbsenceReason` or `DenialReason` value reports a hidden term, and a Broker supplies no absence reason that tells one apart from an unknown URI. The two values that once reported a scope shortfall are deprecated and never sent, and a receiver treats them as unknown.
 
 ## Multi-hop forwarding
 
@@ -705,12 +704,12 @@ Every signature is a conformant WG-01 signature in its own right, with its own l
 
 FORA's Broker never forwards an agent's request unchanged, so it never covers an agent's signature. Each request it sends to an Exchange is its own:
 
-- **Discovery is Broker-led.** The agent asks the Broker, not an Exchange: the point of the Broker is that the agent does not know the Exchange at discovery time. The Broker chooses the Exchanges and originates its own `DiscoverResources` queries, signed by the Broker alone. The agent's entitlements reach the Exchange in the presentation, whose `aud` names the Broker and which the Broker forwards unchanged ([Addressing](#addressing)).
+- **Discovery is Broker-led.** The agent asks the Broker, not an Exchange: the point of the Broker is that the agent does not know the Exchange at discovery time. The Broker chooses the Exchanges and originates its own `DiscoverResources` queries, signed by the Broker alone. The agent's entitlements reach the Exchange in the presentation, which the Broker forwards ([What a Broker does with a presentation](#what-a-broker-does-with-a-presentation)).
 - **Execute is re-packaged.** The Broker builds a fresh `TransactionRequest` for each Exchange and signs it alone ([Projected execute requests](#projected-execute-requests)).
 
 In both cases the Broker's signature covers its own request components, `@method`, `@target-uri`, `content-digest` and `authorization`, and exactly one `Signature-Agent` member, its own. The request carries no agent signature headers. Single-member WBA verifiers, such as Cloudflare's `web-bot-auth` library, therefore accept every Broker signature.
 
-The Exchange authenticates the caller as the Broker. On a relayed purchase, the agent's identity and consent come from the body, not from the transport: each item carries the agent's `AgentAcceptance`, a detached Ed25519 signature over `{offer_sig, requester_id, requester_domain, idempotency_key}`. The Exchange verifies it against the agent's registered key, which it resolves from `Requester.domain` when a Broker re-packaged the request. That key also gives the delivery-URL binding: `agent_id` is its RFC 7638 thumbprint. `AgentAcceptance` is application-level consent, not a WBA transport signature, and this profile does not change it.
+The Exchange authenticates the Broker. On a relayed purchase, the agent's identity and consent come from the body, not from the transport: each item carries the agent's `AgentAcceptance`, a detached Ed25519 signature over `{offer_sig, requester_id, requester_domain, idempotency_key}`. The Exchange verifies it against the agent's registered key, which it resolves from `Requester.domain` when a Broker re-packaged the request. That key also gives the delivery-URL binding: `agent_id` is its RFC 7638 thumbprint. `AgentAcceptance` is application-level consent, not a WBA transport signature, and this profile does not change it.
 
 #### The general rule for unchanged forwarding
 
@@ -720,10 +719,10 @@ A party that forwards a request unchanged in every component an earlier signatur
 
 The Exchange:
 
-1. Counts the signatures on the request before it verifies any, every signature counted whether or not it covers another, and refuses a request carrying more than its `WellKnownManifest.max_intermediary_hops` with the Connect code `resource_exhausted` (HTTP 429) and no typed reason. `RequestConstraints.max_hops` never reaches an Exchange: it rides only on the agent's `DiscoveryRequest` to the Broker, and no party enforces it in this version
+1. Counts the signatures on the request before it verifies any, every signature counted whether or not it covers another, and refuses a request carrying more than its `WellKnownManifest.max_intermediary_hops` with the Connect code `resource_exhausted` (HTTP 429) and no typed reason. `RequestConstraints.max_hops`, deprecated in profile 1.1, never reaches an Exchange: it rides only on the agent's `DiscoveryRequest` to the Broker, and no party enforces it in this version
 2. Reads each labeled signature and its `keyid` from `Signature` / `Signature-Input`
-3. Resolves each signature's `keyid` (an RFC 7638 thumbprint) in the key directory that **its own** covered `Signature-Agent` member names, the URL `https://{host}/.well-known/http-message-signatures-directory` (a bare origin read as naming it). A verifier MUST NOT attribute a signature to a member that signature does not cover (WG-01 §5.2.2). A signature that covers an earlier one also covers that signature's member, so it covers several; it is attributed to the member keyed to its own label (WG-01 §5.2.1), and a signature covering several members none of which is keyed to its label is refused
-4. Verifies each signature independently against its own covered components and its own key, and authenticates the caller as the party that signed the request: the agent on a direct call, the Broker on a request the Broker sent. Where a party forwarded unchanged and covered an earlier signature, it also confirms that coverage, and the caller is the outermost signer ([Addressing](#addressing))
+3. Resolves each signature's [`keyid`](#every-signature-the-wg-01-base) in the key directory that **its own** covered `Signature-Agent` member names, the URL `https://{host}/.well-known/http-message-signatures-directory` (a bare origin read as naming it). A verifier MUST NOT attribute a signature to a member that signature does not cover (WG-01 §5.2.2). A signature that covers an earlier one also covers that signature's member, so it covers several; it is attributed to the member keyed to its own label (WG-01 §5.2.1), and a signature covering several members none of which is keyed to its label is refused
+4. Verifies each signature independently against its own covered components and its own key, and authenticates the caller ([Addressing](#addressing)). Where a party forwarded unchanged and covered an earlier signature, it also confirms that coverage
 5. On an execute request, verifies each item's `AgentAcceptance` against the agent's registered key, as above
 
 Verifying a signature proves which party sent the request. Whether that party may act for another requester is the Exchange's own admission policy, for example the Brokers registered with it: a request whose `requester.domain` names a directory other than the signer's is processed only from a Broker the Exchange admits, and is otherwise refused as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID` (see [Direct and relayed requests](#direct-and-relayed-requests)).
@@ -736,7 +735,7 @@ See [Multi-Hop Example (Broker)](#multi-hop-example-broker) below for the concre
 
 A Broker re-packages every execute request it relays on `BrokerService.ExecuteTransaction`. When it splits a mixed-Exchange `TransactionRequest` into per-Exchange subrequests, each subrequest has a new body, so the agent's original signature — which covered the original body through `Content-Digest` — cannot travel with it. There is no way to forward a re-packaged body under the agent's HTTP signature, and the protocol does not ask for one.
 
-Instead, each projected subrequest is a **new HTTP request its sender authors**. The projecting party — a Broker, or the agent itself when it splits its own set — computes the subrequest's `Content-Digest` and signs it with its own RFC 9421 signature, exactly as any sender does. The Exchange authenticates the wire caller as that sender.
+Instead, each projected subrequest is a **new HTTP request its sender authors**. The projecting party — a Broker, or the agent itself when it splits its own set — computes the subrequest's `Content-Digest` and signs it with its own RFC 9421 signature, exactly as any sender does. The Exchange authenticates that sender.
 
 The agent's cryptographic authorization does not ride the transport layer at all. It rides in the body, as two detached Ed25519 signatures that stay valid however the request travels:
 
@@ -747,7 +746,7 @@ Both acceptances name the requester: their canonical bytes carry a non-empty `re
 
 The Exchange verifies each `agent_acceptance` against an Ed25519 key currently valid in the WBA directory `requester.domain` names. It resolves the `agent_request_acceptance` verification key from the requester the signed payload names: the payload's `requester_domain` must equal the request's `requester.domain`, and the signature is accepted only if it verifies against an Ed25519 key currently valid in that domain's WBA directory (`{requester_domain}/.well-known/http-message-signatures-directory`). The envelope carries no `keyid`, so the verifier tries the currently-valid Ed25519 keys of that directory — rotation overlap keeps that set small. When the requester itself signed the arriving request, the request-signing key the Exchange already resolved is that key, and no second fetch is needed. A signature that verifies against a key the requester's domain publishes is what makes the claimed requester identity an authenticated one, the same anchoring every other directory lookup uses.
 
-On a re-packaged request the Broker is the caller, and the [recipient rule](#addressing) decides whether the agent's presentation counts. The presentation proves which agent holds the entitlements, and the acceptances prove that the agent buys these items; a Broker never becomes the holder of an entitlement. The Broker authenticates as itself, while the body's detached signatures carry the agent's identity and authorization.
+On a re-packaged request the [recipient rule](#addressing) decides whether the agent's presentation counts. The presentation proves which agent holds the entitlements, and the acceptances prove that the agent buys these items; a Broker never becomes the holder of an entitlement. The Broker authenticates as itself, while the body's detached signatures carry the agent's identity and authorization.
 
 Before re-packaging, the Broker checks that `requester.domain` equals the agent's verified signing directory, the origin the agent's covered `Signature-Agent` member names. Every Exchange resolves the acceptance keys from `requester.domain`, so a mismatch could only be refused downstream. The Broker refuses it first, as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID`: the signature verifies, but not for the requester the body claims.
 
@@ -768,7 +767,7 @@ RFC 9421 defines a standard way to sign HTTP messages. WG-01 profiles it for aut
 | `Signature-Input` | Declares which components are signed, the key ID, the algorithm, the validity window and the tag |
 | `Signature` | The actual cryptographic signature |
 
-The Exchange verifies the signature by reconstructing the signed content from the declared components, fetching the signer's public key from the key directory the covered `Signature-Agent` member names (selected by the `keyid` thumbprint), and verifying the Ed25519 signature.
+The Exchange verifies the signature by reconstructing the signed content from the declared components, fetching the signer's public key from the key directory the covered `Signature-Agent` member names (selected by the [`keyid`](#every-signature-the-wg-01-base)), and verifying the Ed25519 signature.
 
 ### The Web Bot Auth Profile
 
@@ -869,7 +868,7 @@ The `Signature-Input` header declares:
 - **Label**: `sig1`. It identifies this signature among several, and it is also the key of the agent's `Signature-Agent` member
 - **Covered components**: `@method` (POST), `@target-uri` (the RPC URL), `content-digest` (body hash), `authorization` (bound even when empty, as above), and the `signature-agent` member keyed `sig1` (the key directory)
 - **created / expires**: a 300-second validity window, 2026-10-01T00:00:00Z to 00:05:00Z. Both are required, and a signature outside its window is refused
-- **keyid**: the RFC 7638 thumbprint of the agent's key, resolved in the directory at `https://research.example/.well-known/http-message-signatures-directory`
+- **keyid**: the agent's key ([`keyid`](#every-signature-the-wg-01-base)), resolved in the directory at `https://research.example/.well-known/http-message-signatures-directory`
 - **alg**: `ed25519`
 - **nonce**: 64 random bytes, base64url without padding
 - **tag**: `web-bot-auth`
@@ -912,7 +911,7 @@ The body is these 220 bytes, with no trailing newline:
 {"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.example","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"],"deadline":"0.4s"}
 ```
 
-The Exchange verifies `sig1` against the key its `keyid` selects in the directory the `sig1` member names, and authenticates the caller as the Broker. A re-packaged execute request looks the same in its headers; the agent's identity and consent travel in each item's `agent_acceptance`. The signature base the Broker signed is:
+The Exchange verifies `sig1` against the key its `keyid` selects in the directory the `sig1` member names, and authenticates the Broker. A re-packaged execute request looks the same in its headers; the agent's identity and consent travel in each item's `agent_acceptance`. The signature base the Broker signed is:
 
 ```
 "@method": POST
@@ -956,7 +955,7 @@ See [Signed URL Verification](/components/edge-function/signed-url-verification)
 
 ### Public Agent (No Delegation)
 
-A research bot queries a public Exchange. No delegation token, no special scopes — it gets whatever is publicly available.
+A research bot with no delegation queries a public Exchange ([The delegation](#the-delegation)).
 
 {/* fora-validate: ResourceQuery */}
 ```json
@@ -979,11 +978,11 @@ A research bot queries a public Exchange. No delegation token, no special scopes
 }
 ```
 
-The Exchange verifies the signature by fetching the key directory at `https://research.example/.well-known/http-message-signatures-directory` (the origin in the `Signature-Agent` member the signature covers) and selecting the key whose RFC 7638 thumbprint matches the `keyid`, then returns all publicly available offers for the requested URI.
+The Exchange verifies the signature by fetching the key directory at `https://research.example/.well-known/http-message-signatures-directory` (the origin in the `Signature-Agent` member the signature covers) and selecting the key the [`keyid`](#every-signature-the-wg-01-base) names, then answers as [The delegation](#the-delegation) states.
 
 ### Subscription Agent (MarketData JWT)
 
-> **Profile 1.0 (deprecated).** This example uses the 1.0 delegation chain, which a 1.1 verifier ignores. See [Subscription entitlements](#subscription-entitlements) for profile 1.1.
+> **Profile 1.0 (deprecated).** This example uses the 1.0 delegation chain. See [Subscription entitlements](#subscription-entitlements) for profile 1.1.
 
 A financial analysis agent carries a MarketData-issued root token that grants access to subscription-tier data. `delegation.token` is a `bytes` field, so proto-JSON carries the compact JWS base64-encoded. The token below is a real one from the shared chain cases (`docs_subscription_agent`): it verifies with MarketData's configured key, is addressed to `exchange.example`, and is bound to FinBot's request key.
 
@@ -1030,7 +1029,7 @@ The Exchange:
 
 ### Enterprise Agent (IAM-Issued JWT)
 
-> **Profile 1.0 (deprecated).** This example uses the 1.0 delegation chain, which a 1.1 verifier ignores. See [Subscription entitlements](#subscription-entitlements) for profile 1.1.
+> **Profile 1.0 (deprecated).** This example uses the 1.0 delegation chain. See [Subscription entitlements](#subscription-entitlements) for profile 1.1.
 
 An internal agent at a law firm carries a root token issued by the firm's IAM system, granting access to legal and credit resources. The token is the shared chain case `docs_enterprise_agent`.
 
@@ -1068,11 +1067,11 @@ An internal agent at a law firm carries a root token issued by the firm's IAM sy
 }
 ```
 
-The internal Exchange verifies the chain with the key it has configured for the issuer `iam.lawfirm.example`; nothing is fetched from IAM. A profile 1.1 Exchange ignores this chain; how it answers a URI with no visible term is [Existence hiding](#existence-hiding).
+The internal Exchange verifies the chain with the key it has configured for the issuer `iam.lawfirm.example`; nothing is fetched from IAM. How a profile 1.1 Exchange answers this request is [The delegation](#the-delegation), and a URI left with no visible term is answered as [Existence hiding](#existence-hiding) states.
 
 ### Delegated Sub-Agent (cnf-chained delegation)
 
-> **Profile 1.0 (deprecated).** This example uses the 1.0 delegation chain, which a 1.1 verifier ignores. See [Subscription entitlements](#subscription-entitlements) for profile 1.1.
+> **Profile 1.0 (deprecated).** This example uses the 1.0 delegation chain. See [Subscription entitlements](#subscription-entitlements) for profile 1.1.
 
 The law firm's legal agent from the previous example delegates to a sub-agent that only needs credit data. It issues a child token, bound to the sub-agent's key, that removes legal access and expires 30 minutes earlier. The token is the shared chain case `docs_delegated_sub_agent`: the child, with the complete IAM root token inside its `fora_parent` claim.
 
@@ -1121,27 +1120,27 @@ The Exchange verifies the full chain: IAM signed the root token, checked with th
 
 ### Where Keys Are Published
 
-Every party publishes its keys in **one** place — its WBA directory at `{domain}/.well-known/http-message-signatures-directory`, a pure JWK Set. The role manifest at `{domain}/.well-known/fora.json` (role-tagged) announces *which* party the `{domain}` is; the WBA directory holds its keys. There are no per-role key files; keys are inline JWKs identified by their RFC 7638 thumbprint.
+Every party publishes its request-signing keys in **one** place — its WBA directory at `{domain}/.well-known/http-message-signatures-directory`, a pure JWK Set; an issuer's entitlement keys are in its [entitlement key directory](#entitlement-key-directory). The role manifest at `{domain}/.well-known/fora.json` (role-tagged) announces *which* party the `{domain}` is; the WBA directory holds its keys. There are no per-role key files; keys are inline JWKs that a [`keyid`](#every-signature-the-wg-01-base) names.
 
 | Party | Key Endpoint (WBA directory) | Role (in `fora.json`) |
 |---|---|---|
 | Agent / Requester | `{domain}/.well-known/http-message-signatures-directory` | `ROLE_AGENT` |
 | Broker | `{domain}/.well-known/http-message-signatures-directory` | `ROLE_BROKER` (describes the document; an Exchange admits a Broker by its own policy, never by this role) |
 | Exchange | `{domain}/.well-known/http-message-signatures-directory` | `ROLE_EXCHANGE` |
-| Delegation Issuer (principal / resource owner) | `{domain}/.well-known/http-message-signatures-directory` | `ROLE_AGENT` (key signing delegation JWTs) |
+| Entitlement issuer | Its request-signing keys as above; its entitlement keys: see [Entitlement key directory](#entitlement-key-directory) | The role of the publisher or contributor it is ([Who may issue](#who-may-issue-and-which-scopes-unlock-a-term)) |
 
 ### Key Directory
 
-Every participant serves its keys as a WG-01 key directory at the well-known URI (WG-01 §5.5, §5.5.1 and §8.1):
+Every participant serves its request-signing keys as a WG-01 key directory at the well-known URI (WG-01 §5.5, §5.5.1 and §8.1):
 
 | Property | Requirement |
 |---|---|
 | Location | `https://<host>/.well-known/http-message-signatures-directory`, exactly the URL the participant's `Signature-Agent` member names. A FORA verifier reads a member that is the bare origin `https://<host>` as naming the same URL |
 | Transport | https only |
-| Status | `200`, served directly. A verifier does not follow a redirect and treats any other status as a discovery failure |
+| Status | `200`, served directly. A verifier treats any other status as a discovery failure, and a redirect as [Fetching directories, revocation lists and manifests](#fetching-directories-revocation-lists-and-manifests) states |
 | Media type | `Content-Type: application/http-message-signatures-directory+json` |
-| Body | A JWK Set (RFC 7517 §5): a `keys` array of Ed25519 keys (`kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA`), plus FORA's optional `revocation_url`. Keys carry no `kid`, and a verifier ignores one it finds; it computes each key's RFC 7638 thumbprint and matches it against the signature's `keyid` |
-| Signed response | Signed once per listed key, as WG-01 Appendix B.1 describes: the signature covers `"@authority";req` and `content-digest`, carries `created`, `expires`, `keyid` (the thumbprint) and `alg`, and has `tag="http-message-signatures-directory"`. The response carries the matching `Content-Digest` header |
+| Body | A JWK Set (RFC 7517 §5): a `keys` array of Ed25519 keys (`kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA`), plus FORA's optional `revocation_url`. Keys carry no `kid`, and a verifier ignores one it finds; the signature's [`keyid`](#every-signature-the-wg-01-base) selects the key |
+| Signed response | Signed once per listed key, as WG-01 Appendix B.1 describes: the signature covers `"@authority";req` and `content-digest`, carries `created`, `expires`, `keyid` and `alg`, and has `tag="http-message-signatures-directory"`. The response carries the matching `Content-Digest` header |
 | Access | Reachable without a signature and without bot challenges, and cacheable with standard HTTP caching |
 
 WG-01 makes the signed response RECOMMENDED (WG-01 Appendix B.1). A FORA verifier requires it, one of the places FORA departs from WG-01, because a directory that is not signed cannot be registered with some widely deployed WBA verifiers. A verifier checks the response signature with the key the directory lists, checks the `Content-Digest` against the body, and refuses a response signature whose `created` is in the future. It uses only the listed keys whose response signature verifies, and a response signature counts only when it covers exactly `"@authority";req` and `content-digest`. It accepts a response signature that carries no `alg`, as WG-01's own Appendix E.2.3 example does; one that carries `alg` must name `ed25519`.
@@ -1191,7 +1190,7 @@ The response signature base is:
 `"@authority";req` takes its value from the request that fetched the directory, so the signature cannot be served again under a different host. The `Content-Digest` is computed over the body exactly as shown, with two-space indentation and no trailing newline.
 
 :::note
-**A key's JWK `alg` is `EdDSA`, the JOSE name.** WG-01 §5.5.1 says "A JWK alg member, when present, follows Section 4.4 of [JWK]", which defines the member as a value from the JOSE algorithms registry, so a FORA directory conforms. WG-00 had restricted the member to HTTP Message Signatures names, where Ed25519 is `ed25519`, and directories written to it carry that value. A FORA verifier selects a key by its thumbprint, `kty`, `crv` and validity window and does not read `alg`, so a key whose `alg` is `ed25519`, or that has none, verifies like one whose `alg` is `EdDSA`. The signature parameter `alg` in `Signature-Input` is a different field. WG-01 does not require it; FORA signers send `ed25519`, and a FORA verifier accepts a signature without it.
+**A key's JWK `alg` is `EdDSA`, the JOSE name.** WG-01 §5.5.1 says "A JWK alg member, when present, follows Section 4.4 of [JWK]", which defines the member as a value from the JOSE algorithms registry, so a FORA directory conforms. WG-00 had restricted the member to HTTP Message Signatures names, where Ed25519 is `ed25519`, and directories written to it carry that value. A FORA verifier selects a key by its [`keyid`](#every-signature-the-wg-01-base), `kty`, `crv` and validity window and does not read `alg`, so a key whose `alg` is `ed25519`, or that has none, verifies like one whose `alg` is `EdDSA`. The signature parameter `alg` in `Signature-Input` is a different field. WG-01 does not require it; FORA signers send `ed25519`, and a FORA verifier accepts a signature without it.
 :::
 
 ### Key Rotation
@@ -1213,25 +1212,25 @@ Each `JsonWebKey` carries RFC3339 `not_before` / `not_after` bounds. The window 
 
 ### Entitlement key directory
 
-Each issuer serves the keys it signs entitlements with at the fixed path `/.well-known/fora-entitlement-keys` on its own origin, `https://{iss}`, where `{iss}` is the entitlement's `iss`. The body is an `EntitlementKeyDirectory`: a JWK Set of `JsonWebKey` entries, with their [validity windows](#key-validity-windows), that names a `revocation_url`. It is fetched as [Fetching directories, revocation lists and manifests](#fetching-directories-revocation-lists-and-manifests) states, and differs from the WBA directory in four ways:
+Each issuer serves the keys it signs entitlements with at the fixed path `/.well-known/fora-entitlement-keys` on its own origin, `https://{iss}`, where `{iss}` is the entitlement's `iss`. The body is an `EntitlementKeyDirectory`: a JWK Set of `JsonWebKey` entries, with their [validity windows](#key-validity-windows). It is fetched as [Fetching directories, revocation lists and manifests](#fetching-directories-revocation-lists-and-manifests) states, and differs from the [WBA directory](#key-directory) in four ways:
 
-| | WBA directory | Entitlement key directory |
-|---|---|---|
-| Media type | `application/http-message-signatures-directory+json` | `application/jwk-set+json` |
-| Response signature | Required (see [Key Directory](#key-directory)) | Not signed |
-| `kid` on each key | Absent: the verifier computes the thumbprint | Required: the key's RFC 7638 thumbprint, which a JWT's `kid` names |
-| `revocation_url` | Optional | Required |
+| | Entitlement key directory |
+|---|---|
+| Media type | `application/jwk-set+json`; any other is a discovery failure |
+| Response signature | Not signed |
+| `kid` on each key | Required: the key's RFC 7638 thumbprint, which a JWT's `kid` names; a key whose `kid` is absent or is not its thumbprint is never valid |
+| `revocation_url` | Required; a missing one is a discovery failure. One list may serve both of an issuer's directories, because thumbprints are unique. |
 
 Entitlement keys and request-signing keys use separate directories, because one key serves one purpose: a service that holds an issuer's entitlement keys cannot sign requests as that issuer.
 
-- A key whose `kid` is absent or is not its thumbprint (the table above), or with a private key member such as `d`, is never valid.
-- The Exchange fetches a directory only as the cost rules of [What the Exchange checks](#what-the-exchange-checks) allow, and keeps and refetches it as [Keeping and refetching key directories](#keeping-and-refetching-key-directories) states.
-- A **discovery failure** affects that issuer only, and the other issuers' entitlements still count. Besides the failures that [Fetching directories, revocation lists and manifests](#fetching-directories-revocation-lists-and-manifests) and [Emergency Revocation](#emergency-revocation) state, these are discovery failures: a status other than `200`, a timeout, a media type other than `application/jwk-set+json`, and a missing `revocation_url`. At discovery, the issuer's gated terms are hidden; at execution, the item is denied with `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE`, so the agent retries.
+- A key with a private key member such as `d` is never valid.
+- The Exchange fetches a directory only as the rules of [What the Exchange checks](#what-the-exchange-checks) allow, and keeps and refetches it as [Keeping and refetching key directories](#keeping-and-refetching-key-directories) states.
+- A **discovery failure** affects that issuer only, and the other issuers' entitlements still count. Besides the failures that [Fetching directories, revocation lists and manifests](#fetching-directories-revocation-lists-and-manifests) and [Emergency Revocation](#emergency-revocation) state, these are discovery failures: a status other than `200`, and a timeout ([outcome](#denial-reasons-at-execution)).
 - The protocol sets no size limit on a directory. Each verifier configures the largest body it fetches, to protect itself.
 
 ### Caching Contract
 
-A `/.well-known/fora.json` MAY be cached by consumers and CDNs for routine periods (minutes to hours), except where [Who may issue](#who-may-issue-and-which-scopes-unlock-a-term) bounds a publisher's `fora.json`: for every cache in front of it, and for the Exchange's copy. How long a verifier keeps a key directory is below. The `revocation_url` body, by contrast, SHOULD be served with a short or zero freshness lifetime (e.g. `Cache-Control: max-age=60`, or `no-store`) so the 300s revocation poll is not defeated by an intermediary cache. An issuer serves the revocation list of its entitlement key directory with `max-age` of 60 seconds or less, or `no-store`, and purges it on each revocation.
+A `/.well-known/fora.json` MAY be cached by consumers and CDNs for routine periods (minutes to hours), except a publisher's `fora.json`, which [Who may issue](#who-may-issue-and-which-scopes-unlock-a-term) bounds. How long a verifier keeps a key directory is below. The `revocation_url` body, by contrast, SHOULD be served with a short or zero freshness lifetime (e.g. `Cache-Control: max-age=60`, or `no-store`) so the [revocation poll](#emergency-revocation) is not defeated by an intermediary cache. An issuer serves the revocation list of its entitlement key directory with `max-age` of 60 seconds or less, or `no-store`, and purges it from every cache on each revocation.
 
 Enforcement is operational, not protocol-guaranteed: a consumer that grants access against a stale revocation set bears that as its own business risk — it is not a protocol deficiency.
 
@@ -1246,13 +1245,13 @@ These rules hold for every key directory, a WBA directory or an [entitlement key
 
 ### Emergency Revocation
 
-When a WBA directory sets `revocation_url`, consumers poll it on a 300s cadence (±10% jitter) and replace their local revoked set with the response — a `KeyRevocationList` (thumbprint-only snapshot: `as_of` + `revoked[]`). A revoked thumbprint stays revoked; reject any signature whose key thumbprint is in the set. When `revocation_url` is unset, consumers rely on routine rotation and `not_after` expiry.
+When a key directory sets `revocation_url`, consumers poll it on a 300s cadence (±10% jitter) and replace their local revoked set with the response — a `KeyRevocationList` (thumbprint-only snapshot: `as_of` + `revoked[]`). A revoked thumbprint stays revoked; reject any signature whose key thumbprint is in the set. When `revocation_url` is unset, consumers rely on routine rotation and `not_after` expiry.
 
 **Same origin (new in profile 1.1).** Every revocation list, a WBA directory's included, sits on the same origin as its directory. A `revocation_url` is `https://`, then the directory's host, then a path, and nothing else: userinfo, a port, a query, a fragment, or another host makes it invalid. Verifiers compare origins as parsed scheme, host and port, and never as string prefixes, so the list is always on port `443`, and a directory served on another port names no valid `revocation_url`. A directory that names an invalid `revocation_url` is a discovery failure: none of its keys verifies anything. Profile 1.0 also admitted a subdomain of the directory's host; 1.1 does not. A consumer **MUST NOT** poll a `revocation_url` anywhere else: a directory is fetched from whichever key directory URL a signature's covered `Signature-Agent` member names, before that signature is checked, so a list on another host would let any party aim every verifier's poller wherever it liked.
 
 **Reading the list (new in profile 1.1).** These rules hold for every directory that names a `revocation_url`, agent and Broker WBA directories included:
 
-- A key counts only after the consumer has read its list once. A first read that fails, a redirect included, is a discovery failure for the directory.
+- A key counts only after the consumer has read its list once. A first read that fails is a discovery failure for the directory.
 - A later poll that fails leaves the last list read in force.
 - A consumer re-checks a cached verification against the current list at every use.
 - Revoking a key means listing its thumbprint. Removing it from the directory is not revocation ([Keeping and refetching key directories](#keeping-and-refetching-key-directories)).
@@ -1271,7 +1270,7 @@ Revocation is scoped to the signer. Each signature is verified against its own s
 
 No FORA well-known document, a key directory, a revocation list or a `/.well-known/fora.json`, is fetched through a redirect. A redirect fails the read like any status other than `200`, with the outcome each document's rules state. For revocation lists and `fora.json` the rule is new in profile 1.1, and it replaces the 1.0 allowance of up to five redirects.
 
-A WBA directory answers `200` at `/.well-known/http-message-signatures-directory` itself ([Key Directory](#key-directory)). Its address is the key directory URL the signer committed to in its covered `Signature-Agent` member, so a redirect would let the server hand key lookup to another origin. The [entitlement key directory](#entitlement-key-directory) has its own path and media type.
+A WBA directory's address ([Key Directory](#key-directory)) is the key directory URL the signer committed to in its covered `Signature-Agent` member, so a redirect would let the server hand key lookup to another origin.
 
 ### Domainless Agents
 

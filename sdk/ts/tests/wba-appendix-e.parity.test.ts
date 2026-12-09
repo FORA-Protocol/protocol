@@ -4,12 +4,13 @@
 //
 // For every request vector the TS face must rebuild expected_base byte for byte, through
 // the same parser and base builder its verifiers use. An Ed25519 vector's signature must
-// verify over that base under the injected key; an RSASSA-PSS vector's alg must be
-// refused, since the SDK verifies Ed25519 only. verifyRequestServer, the FORA request
-// verifier the symbol map pairs with Go helpers.VerifyRequest, must refuse every request
-// vector with the typed refusal the corpus pins: "unsupported_alg", or
-// "missing_component" naming @method, because the vectors cover @authority and at most
-// Signature-Agent. The signed directory response (E.2.3) is a vector of
+// verify over that base under the injected key, the row's "accepted" outcome; an
+// RSASSA-PSS vector's alg must be refused, its "refused:unsupported_alg" outcome, since
+// the SDK verifies Ed25519 only. verifyRequestServer, the FORA request verifier the
+// symbol map pairs with Go helpers.VerifyRequest, must refuse every request vector, and
+// the corpus pins no reason for it: every vector fails it more than one way (the vectors
+// cover @authority and at most Signature-Agent), and the protocol orders none of those
+// checks. The signed directory response (E.2.3) is a vector of
 // directory-response-vectors.json, replayed with its base by
 // directory-response.parity.test.ts.
 
@@ -36,11 +37,11 @@ type RequestVector = {
 	pubkey_b64url?: string;
 	now: number;
 	expected_base: string;
-	/** ed25519 verifies over expected_base; rsa-pss-sha512 is refused by its alg. */
+	/** The algorithm the signature is made with. */
 	alg: "ed25519" | "rsa-pss-sha512";
-	/** refused:unsupported_alg or refused:missing_component, the verifier's typed refusal. */
+	/** The signature check's outcome: accepted (ed25519 verifies over expected_base) or
+	 * refused:unsupported_alg (rsa-pss-sha512). */
 	outcome: string;
-	expected_missing_component?: string;
 };
 
 const corpus = appendixE as { request_vectors: RequestVector[] };
@@ -75,11 +76,10 @@ describe("request vectors replay against the Go oracle", () => {
 			// An RSA vector carries no key: the verifier holds an all-zero Ed25519 key and
 			// refuses the alg before it uses any key.
 			const pub = v.pubkey_b64url !== undefined ? b64urlToBytes(v.pubkey_b64url) : new Uint8Array(32);
-			if (v.alg === "ed25519") {
-				expect(algAccepted(sig)).toBe(true);
+			expect(sig.alg).toBe(v.alg);
+			expect(outcomeOf(algAccepted(sig), "unsupported_alg")).toBe(v.outcome);
+			if (algAccepted(sig)) {
 				expect(await ed25519Verifies(pub, sig.signature, utf8Bytes(base))).toBe(true);
-			} else {
-				expect(algAccepted(sig)).toBe(false);
 			}
 
 			const verdict = await verifyRequestServer({
@@ -93,8 +93,6 @@ describe("request vectors replay against the Go oracle", () => {
 			});
 			expect(verdict.valid).toBe(false);
 			expect(verdict).toBeRefused("signature");
-			expect(outcomeOf(false, verdict.refusal)).toBe(v.outcome);
-			expect(verdict.missingComponent).toBe(v.expected_missing_component);
 			// A missing component is answered with Accept-Signature; an unsupported alg is not.
 			expect(verdict.acceptSignature !== undefined).toBe(verdict.refusal === "missing_component");
 		});

@@ -437,6 +437,9 @@ In short:
   that the SDK refuses for a different reason fails. ADR-002 rule 4 names the one
   face whose replay cannot, and what that replay asserts instead.
 - Name a row by its pointer, `<corpus>#<row>`, wherever you reference it.
+- Give every row one fault when its operation answers with one refusal. A row
+  with two pins only a dependency the protocol states, where one check needs the
+  other's result, and its emitter says which and why.
 - Drive the replay through the SDK's public API, the same entry point a user
   calls.
 - When a port does not pass a row, list the row in that port's one
@@ -583,5 +586,18 @@ languages.
   and carries a scope tag, for example `(SDK API additions; no wire change)`.
   List what a major release breaks in that SDK's `CHANGELOG.md`
   ([SDK code](#sdk-code)).
+- State each rule once on each surface. In the proto, a field's content is on
+  its field comment, and a message comment lists its parts and points to them;
+  a rule that spans several fields is on the message comment. On a protocol
+  page, a table row (a claim table, a check table, a denial table) is the home
+  of the rule it states: the prose around it explains and links to the row. A
+  rule that no table states has one prose home, and the rows link to it.
+  Reviewers enforce these two rules. The reference pages render each message's,
+  enum's and service's proto comment above its table
+  (`website/plugins/proto-section.mjs`), and a section that holds prose beside it,
+  other than a "See ..." pointer (one sentence that starts with "See" and holds a
+  link), renders the table alone. The reference-page prose gate
+  (`scripts/gates/gate-proto-prose.sh`) reports each such section, and its baseline
+  holds the sections that kept prose from before that rule, so the set only shrinks.
 - Cite an external specification by its published name and section, at the
   version this repository implements.

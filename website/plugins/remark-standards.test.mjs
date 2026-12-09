@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { links, para, t } from "./remark-fixtures.mjs";
+import { heading, link, links, para, root, t } from "./remark-fixtures.mjs";
 import remarkStandards from "./remark-standards.mjs";
 
 /**
@@ -37,62 +37,29 @@ test("a term inside a compound prefix is not split-linked (FORA-C2PA)", () => {
 });
 
 test("a standard already linked to its canonical URL is not re-linked", () => {
-	/** @type {import("mdast").Root} */
-	const tree = {
-		type: "root",
-		children: [
-			{
-				type: "paragraph",
-				children: [
-					{ type: "link", url: "https://c2pa.org/specifications/", children: [t("C2PA")] },
-					t(" — and C2PA again later"),
-				],
-			},
-		],
-	};
+	const tree = para(link("https://c2pa.org/specifications/", t("C2PA")), t(" — and C2PA again later"));
 	run(tree);
 	assert.deepEqual(links(tree), ["https://c2pa.org/specifications/"]); // no redundant second link
 });
 
 test("a deep-link to a different URL does NOT suppress the general reference", () => {
-	/** @type {import("mdast").Root} */
-	const tree = {
-		type: "root",
-		children: [
-			{
-				type: "paragraph",
-				children: [
-					{ type: "link", url: "https://spec.c2pa.org/specifications/2.3/", children: [t("C2PA Specification 2.3")] },
-					t(" — see the C2PA overview"),
-				],
-			},
-		],
-	};
+	const tree = para(
+		link("https://spec.c2pa.org/specifications/2.3/", t("C2PA Specification 2.3")),
+		t(" — see the C2PA overview"),
+	);
 	run(tree);
 	assert.ok(links(tree).includes("https://spec.c2pa.org/specifications/2.3/"), "deep-link kept");
 	assert.ok(links(tree).includes("https://c2pa.org/specifications/"), "general C2PA still gets the canonical link");
 });
 
 test("no nested anchor: a standard inside emphasis inside a link is left alone", () => {
-	/** @type {import("mdast").Root} */
-	const tree = {
-		type: "root",
-		children: [
-			{
-				type: "paragraph",
-				children: [
-					{ type: "link", url: "https://manual.example", children: [{ type: "emphasis", children: [t("RFC 9421")] }] },
-				],
-			},
-		],
-	};
+	const tree = para(link("https://manual.example", { type: "emphasis", children: [t("RFC 9421")] }));
 	run(tree);
 	assert.deepEqual(links(tree), ["https://manual.example"]);
 });
 
 test("headings are not linked", () => {
-	/** @type {import("mdast").Root} */
-	const tree = { type: "root", children: [{ type: "heading", depth: 2, children: [t("RFC 9421 details")] }] };
+	const tree = root(heading("RFC 9421 details", 2));
 	run(tree);
 	assert.equal(links(tree).length, 0);
 });

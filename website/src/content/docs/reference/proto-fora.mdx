@@ -52,7 +52,7 @@ The Broker entry point. It has two methods.
 
 ### EntitlementService
 
-Served by an entitlement issuer (profile 1.1), at the URL the publisher names in `WellKnownManifest.entitlement_endpoint`. See [Issuing entitlements](/protocol/authentication/#issuing-entitlements).
+See [Issuing entitlements](/protocol/authentication/#issuing-entitlements).
 
 ::proto-service{name=EntitlementService}
 
@@ -90,21 +90,17 @@ Identity and entitlements only — who is asking and what they're entitled to. W
 
 `id` and `domain` are both required. `domain` is the host of the requester's key directory and is never a free label: on a direct request a verifier resolves the agent's keys from the covered `Signature-Agent` header and requires `domain` to name that same directory, refusing a mismatch as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID`; on a purchase relayed through `BrokerService.ExecuteTransaction`, the Exchange verifies the agent's acceptances against the directory `domain` names, because the request signature there is the Broker's. `id` is a free label the agent chooses for attribution, such as which sub-agent or end customer is asking; it is never identity, never used to find keys, never selects an account, and never trusted. See [Requester domain and the key directory](/protocol/authentication/#requester-domain-and-the-key-directory) and [Accounts](/protocol/authentication/#accounts).
 
-`scopes` is deprecated in profile 1.1: it grants nothing, and the Exchange ignores it. `delegation` carries the agent's presentation of its entitlements, and only verified entitlements unlock a gated term. A URI with no term visible to the requester is answered with `NOT_IN_CATALOG`, exactly like an unknown URI. See [Scope-Based Access](/protocol/authentication/#scope-based-access) and [Existence hiding](/protocol/authentication/#existence-hiding).
-
 ::proto-message{name=Requester}
 
 ### Delegation
 
-The agent's proof that it holds its entitlements (profile 1.1). `presentation` holds one `fora-presentation+jwt`, which the agent signs and addresses to one recipient in `aud` and which packs the issuers' `fora-entitlement+jwt` tokens intact in `fora_ent`. `links` holds the `fora-link+jwt` tokens a Broker appends when it hands the query to another Broker. The whole serialized delegation is at most 32768 bytes. Fields 1 to 11, the profile 1.0 delegation chain, are deprecated: a 1.1 verifier ignores them. The token types, the claim lists, the recipient rule and the checks are in [Subscription entitlements](/protocol/authentication/#subscription-entitlements); the deprecated 1.0 chain is in [Delegation](/protocol/authentication/#delegation).
+See [Subscription entitlements](/protocol/authentication/#subscription-entitlements) and, for the deprecated 1.0 chain, [Delegation](/protocol/authentication/#delegation).
 
 ::proto-message{name=Delegation}
 
 ### Multi-hop forwarding (no message — HTTP layer)
 
-There is no in-message hop chain. Request authentication is carried in **RFC 9421 HTTP Message Signatures** in the headers: each party signs the request it sends with one labeled signature. A Broker originates its own discovery queries and re-packages execute requests, signing each alone; on a purchase the agent's identity and consent are `AgentAcceptance` in the body. Only where a party forwards a request unchanged and covers the signature before it do the signatures form a tamper-evident chain, and FORA's Broker never does (see [Multi-hop forwarding](/protocol/authentication/#multi-hop-forwarding)). The Exchange counts the signatures against `WellKnownManifest.max_intermediary_hops` before it verifies any, then resolves each `keyid` (an RFC 7638 thumbprint) in the directory the signer's own `Signature-Agent` member names, at `{origin}/.well-known/http-message-signatures-directory`. `RequestConstraints.max_hops` never reaches an Exchange: it rides only on `DiscoveryRequest`, and no party enforces it in this version. Each request is answered to the party that sent it, and delivery needs no relay, because the signed `retrieval_endpoint` is bound to the agent (`agent_identity_hash`).
-
-`BrokerService.ExecuteTransaction` terminates at the Broker, which authors and signs one new request per Exchange. The agent's consent travels in the body as `AgentAcceptance` and `AgentRequestAcceptance`, not as a request signature.
+There is no in-message hop chain: request authentication is RFC 9421 HTTP Message Signatures in the headers. See [Multi-hop forwarding](/protocol/authentication/#multi-hop-forwarding).
 
 ## Messages -- Offers and Pricing
 
@@ -153,8 +149,6 @@ Layered content identification for cross-exchange dedup and integrity verificati
 ::proto-message{name=ResourceIdentity}
 
 ### SubscriptionQuotaInfo
-
-Quota status for a subscription within the current billing period. Appears on `Offer` (field 17) as a pre-commit snapshot and on `TransactionResponse` (field 17) as the post-transaction remaining quota. The field is `repeated` to support multi-dimensional quotas (e.g. access count + spend cap).
 
 ::proto-message{name=SubscriptionQuotaInfo}
 
@@ -312,9 +306,9 @@ A successful response means verification succeeded; a failure travels as a non-O
 
 ### RegisterRequest
 
-Agent asks the Exchange to create its account. The caller's identity is proven by the verified request signature, never asserted in the body; the business-registration payload rides in `registration_data`. Whether the Exchange inspects that payload follows its manifest: one publishing `AccountRegistration.data_schema` validates against that schema and refuses a non-conforming payload, one publishing none passes it through to its system of record uninspected. The payload is bounded either way, by four checks that run in a fixed order — top-level member count (at most 64), then nesting depth (at most 32 containers), then whether the payload has a canonical JSON form at all, then the size of that form (at most 16384 bytes of RFC 8785 canonical JSON) — because the cost of validating is the schema's cost multiplied by the elements in the payload, and the unit has to be named for a field that arrives decoded rather than as bytes. The order is part of the contract: the two counts bound the document the third then has to walk, and the byte cap is *defined* as the length of the canonical encoding, so until that encoding exists there is no number to compare against. All four run before the schema does. Submitting a registration also states which terms the operator accepted — `terms_digest` echoes the value the manifest publishes, the request signature covers that echo, and the Exchange records the accepted digest with the account, so a later terms revision does not erase what was agreed.
+Agent asks the Exchange to create its account. The caller's identity is proven by the verified request signature, never asserted in the body; the business-registration payload rides in `registration_data`. Whether the Exchange inspects that payload follows its manifest: one publishing `AccountRegistration.data_schema` validates against that schema and refuses a non-conforming payload, one publishing none passes it through to its system of record uninspected. The payload is bounded either way, by three checks — top-level member count (at most 64), whether the payload has a canonical JSON form at all, and the size of that form (at most 16384 bytes of RFC 8785 canonical JSON) — because the cost of validating is the schema's cost multiplied by the elements in the payload, and the unit has to be named for a field that arrives decoded rather than as bytes. A payload that breaks more than one is refused for any one of them. Two dependencies hold: the Exchange decides them only for a request whose signature verifies, as the account-creation paragraph below says; and the byte cap is *defined* as the length of the canonical encoding, so it is measured only on a payload that has one. Submitting a registration also states which terms the operator accepted — `terms_digest` echoes the value the manifest publishes, the request signature covers that echo, and the Exchange records the accepted digest with the account, so a later terms revision does not erase what was agreed.
 
-Every gate above applies to **account creation only**. A repeat registration, from an agent that already holds an account, is answered from the stored record: the Exchange returns the existing `billing_ref` and changes nothing. It runs none of the `registration_data` checks, no terms gate and no schema check, because it discards `registration_data` rather than validating it — and because applying operator-controlled gates to a returning caller would break every one of them on the day the operator revises its terms. What a repeat still runs is everything outside those gates: the request signature is verified, `exchange` is checked against the recipient, and the field-level constraints still apply.
+Every gate above applies to **account creation only**. A repeat registration, from an agent that already holds an account, is answered from the stored record: the Exchange returns the existing `billing_ref` and changes nothing. It runs none of the `registration_data` checks, no terms gate and no schema check, because it discards `registration_data` rather than validating it — and because applying operator-controlled gates to a returning caller would break every one of them on the day the operator revises its terms. What a repeat still runs is everything outside those gates: the request signature is verified, `exchange` is checked against the recipient, and the field-level constraints still apply. The gates depend on that verified identity: whether an account is being created depends on the caller the signature identifies, so the Exchange decides every gate above only for a request whose signature verifies.
 
 ::proto-message{name=RegisterRequest}
 
@@ -340,8 +334,6 @@ The account's current state. An agent the Exchange knows, its request signature 
 
 ### IssueEntitlementsRequest
 
-The agent asks an issuer for its entitlements. It names no scopes and no caller: the issuer answers for the agent its request signature identifies.
-
 ::proto-message{name=IssueEntitlementsRequest}
 
 ### IssueEntitlementsResponse
@@ -354,13 +346,9 @@ The agent asks an issuer for its entitlements. It names no scopes and no caller:
 
 ### ScopeLabel
 
-A display name for one scope. It grants nothing.
-
 ::proto-message{name=ScopeLabel}
 
 ### Enrollment
-
-What a human completes before the issuer issues anything. An agent refuses an `enroll_uri` off the endpoint's origin.
 
 ::proto-message{name=Enrollment}
 
@@ -382,8 +370,6 @@ What a human completes before the issuer issues anything. An agent refuses an `e
 
 ### EntitlementPeriod
 
-A paid period, from an entitlement's `fora_period_start` (inclusive) to its `fora_period_end` (exclusive).
-
 ::proto-message{name=EntitlementPeriod}
 
 ## Messages -- Discovery
@@ -402,34 +388,29 @@ Two advertised addresses carry the same host binding: `endpoint` (ExchangeServic
 
 How to open an account at an Exchange, published as the optional `account_registration` block on the manifest. Omitting the whole block keeps the pass-through behaviour: `registration_data` is accepted uninspected. `data_schema` is the API mode — publishing it commits the Exchange to enforcing it on account creation, and an Exchange that publishes it MUST accept registration through the API. The gate runs on creation only: a repeat registration is answered from the stored record and runs no schema check at all. A future web mode (a URL to a registration page where a human completes steps an API call cannot carry) is an additional option an agent MAY offer its user instead, never a replacement for the API path. Terms versioning deliberately lives outside this block, on `WellKnownManifest.terms_digest`, so an Exchange with pass-through registration can still pin which terms document it serves.
 
-`data_schema` carries a normative safety rule set, because a client reads it out of a **third party's** manifest and validates against it before any signature has been checked: same-document references only and no reference cycles, one pinned dialect, a JSON object at the top level, a 16KB size cap, a 32-container depth cap, a 10,000-evaluation **work** cap, a restricted `pattern` alphabet with no nested quantifiers, and `format` left as an annotation. The bounds are numbers in the contract rather than each implementation's choice, because a schema is validated at both ends of one registration and a limit invented by one side refuses payloads the other accepts. The work cap is the one that is easy to omit: the size and depth caps bound the document and say nothing about how expensive checking a payload against it is, and branches multiply along a reference chain. See [Registration schema rules](/protocol/exchange-manifest/#registration-schema-rules) for the list and the reasoning.
+`data_schema` carries a normative safety rule set, because a client reads it out of a **third party's** manifest and validates against it before any signature has been checked: same-document references only and no reference cycles, one pinned dialect, a JSON object at the top level, a 16KB size cap, a 10,000-evaluation **work** cap, a restricted `pattern` alphabet with no nested quantifiers, and `format` left as an annotation. The bounds are numbers in the contract rather than each implementation's choice, because a schema is validated at both ends of one registration and a limit invented by one side refuses payloads the other accepts. The work cap is the one that is easy to omit: the size cap bounds the document and says nothing about how expensive checking a payload against it is, and branches multiply along a reference chain. See [Registration schema rules](/protocol/exchange-manifest/#registration-schema-rules) for the list and the reasoning.
 
 ::proto-message{name=AccountRegistration}
 
 ### WBAFile
 
-The pure WBA directory, served at `/.well-known/http-message-signatures-directory` (`Content-Type: application/http-message-signatures-directory+json`). Holds each participant's inline signing keys and an optional emergency-revocation pointer. Keys are identified by their RFC 7638 thumbprint (the RFC 9421 `keyid`). Each key carries `alg` `EdDSA`, the JOSE name RFC 7517 defines, which WG-01 §5.5.1 requires of a JWK `alg` member (see [Key Directory](/protocol/authentication/#key-directory)). The two directory rules where FORA departs from WG-01, the signed response and each key's `not_before` and `not_after`, are listed in [Where FORA departs from WG-01](/protocol/authentication/#where-fora-departs-from-wg-01).
+See [Key Directory](/protocol/authentication/#key-directory).
 
-| Field | Type | Number | Description |
-|---|---|---|---|
-| `keys` | repeated JsonWebKey | 1 | Signature-verification keys; ≥1 valid at serve time |
-| `revocation_url` | optional string | 2 | Emergency key-revocation list URL (`KeyRevocationList`), on the directory's own origin and fetched with no redirect (new in profile 1.1); see [Emergency Revocation](/protocol/authentication/#emergency-revocation) |
+::proto-message{name=WBAFile}
 
 ### JsonWebKey
-
-Inline RFC 7517 JWK, Ed25519 only. Time bounds are RFC3339 strings; the validity window is half-open `[not_before, not_after)`. A key is identified by its RFC 7638 thumbprint (the RFC 9421 `keyid`).
 
 ::proto-message{name=JsonWebKey}
 
 ### KeyRevocationList
 
-Body served at `WBAFile.revocation_url`. Snapshot semantics: `revoked` is the complete set of revoked key thumbprints at `as_of`; consumers replace their local revocation set on each successful poll.
+See [Emergency Revocation](/protocol/authentication/#emergency-revocation).
 
 ::proto-message{name=KeyRevocationList}
 
 ### EntitlementKeyDirectory
 
-An issuer's entitlement keys (profile 1.1), served at `https://{iss}/.well-known/fora-entitlement-keys`. See [Entitlement key directory](/protocol/authentication/#entitlement-key-directory).
+See [Entitlement key directory](/protocol/authentication/#entitlement-key-directory).
 
 ::proto-message{name=EntitlementKeyDirectory}
 
@@ -699,7 +680,7 @@ The charging **structure** only (a closed set). The open-ended metering basis ("
 
 ::proto-enum{name=PricingModel numbers}
 
-The metering basis ("per what") is the `Pricing.unit` vocabulary, not a model; a subscription is `FREE` + `scopes`; attribution and contribution are `Obligation.kind`s; revenue-share settlement is off-protocol.
+The metering basis ("per what") is the `Pricing.unit` vocabulary, not a model; for subscriptions, see [Scope-Based Access](/protocol/authentication/#scope-based-access); attribution and contribution are `Obligation.kind`s; revenue-share settlement is off-protocol.
 
 **Registered `Pricing.unit` tokens** (the metering basis — rendered from the proto, any `vendor:namespaced` token also accepted):
 
@@ -762,8 +743,6 @@ When an `Obligation` activates.
 
 ### DenialReason
 
-Why a purchase was refused. No value refuses a purchase for scope: an offer the Exchange presented is honoured until it expires. The value the table marks deprecated is never sent, and a receiver treats it as unknown.
-
 ::proto-enum{name=DenialReason numbers}
 
 ### DisputeReason
@@ -790,7 +769,7 @@ How the citation is presented to the user.
 
 ### OfferAbsenceReason
 
-Why no offers are available for a requested URI. No value reports a hidden term: a URI with no term visible to the requester comes back with `NOT_IN_CATALOG`, exactly like an unknown URI (new in profile 1.1). The value the table marks deprecated is never sent, and a receiver treats it as unknown.
+See [Existence hiding](/protocol/authentication/#existence-hiding).
 
 ::proto-enum{name=OfferAbsenceReason numbers}
 

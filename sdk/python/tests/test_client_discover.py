@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 
-def test_addresses_the_connect_unary_path_and_stamps_the_envelope(
+def test_addresses_the_connect_unary_path_and_stamps_the_requester(
     face: Face, peer: Peer, client: ClientFactory, agent: Agent
 ) -> None:
     peer.answer(Answer.json(verb_answer()))

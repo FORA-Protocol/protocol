@@ -133,7 +133,7 @@
       "type": "object"
     },
     "fora.v1.EntitlementPeriod": {
-      "description": "EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive. On\n an offer or a result it is the covering entitlement's fora_period_start and\n fora_period_end; on a Subscription, the period the issuer reports.",
+      "description": "EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive. On\n an offer for a gated term (Offer.entitlement_period) and on an item bought\n under one (TransactionResultItem.entitlement_period), it is the covering\n entitlement's fora_period_start and fora_period_end (see LicenseTerm.scopes),\n unset when that entitlement carries no period and for a public term. On a\n Subscription, it is the period the issuer reports.",
       "properties": {
         "end": {
           "format": "date-time",
@@ -596,7 +596,7 @@
     },
     "entitlement_period": {
       "$ref": "#/$defs/fora.v1.EntitlementPeriod",
-      "description": "Profile 1.1. The paid period of the covering entitlement (see\n LicenseTerm.scopes). Unset when that entitlement carries no period, and on\n an item bought under a public term."
+      "description": "Profile 1.1. See EntitlementPeriod."
     },
     "expires_at": {
       "description": "When retrieval_endpoint expires.",
@@ -659,7 +659,7 @@
     },
     "subscription_unit_value": {
       "$ref": "#/$defs/fora.v1.Cost",
-      "description": "DEPRECATED in profile 1.1, and removed in 2.0. A 1.0 accounting value for\n a zero-cost subscription item. In 1.1 a gated term carries its own price."
+      "description": "DEPRECATED in profile 1.1, and removed in 2.0. A 1.0 accounting value for\n a zero-cost subscription item (for 1.1, see LicenseTerm.scopes)."
     },
     "transaction_id": {
       "default": "",

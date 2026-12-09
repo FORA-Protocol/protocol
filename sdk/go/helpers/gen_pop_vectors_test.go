@@ -179,10 +179,14 @@ func popProfileSpecs(base popSpec, wbaCovered []CoveredComponent, staleNow int64
 			sp.covered = wbaCovered
 			sp.tag = WBATag
 		}),
-		// The v1.0.8 proof: @method and @target-uri only, no Signature-Agent member,
-		// no tag. Not a Web Bot Auth signature, so refused.
-		with("v108_method_and_target_uri_only", func(sp *popSpec) {
+		// The covered set the v1.0.8 proof signed, @method and @target-uri only, with
+		// the Web Bot Auth tag: the one fault is the uncovered "signature-agent";key=
+		// member, so it is refused for its covered set. The request carries no
+		// Signature-Agent, since nothing covered names a member. A proof with no tag is
+		// missing_tag.
+		with("method_and_target_uri_only", func(sp *popSpec) {
 			sp.covered = plainComponents("@method", "@target-uri")
+			sp.tag = WBATag
 			sp.signatureAgent = "-"
 		}),
 		with("missing_tag", func(sp *popSpec) { sp.covered = wbaCovered }),

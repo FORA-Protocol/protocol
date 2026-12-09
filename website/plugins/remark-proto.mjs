@@ -5,6 +5,9 @@
 //                                                 descriptor (descriptions = proto comments)
 //   ::proto-enum{name=ObligationKind label=Kind} -> guide-style (name + description)
 //   ::proto-vocab{axis=function}               -> the registered token list for an axis
+// On a proto reference page, a message, enum or service directive also renders the
+// element's own leading comment above its table, unless the section holds prose beside
+// it (proto-section.mjs; scripts/gates/gate-proto-prose.sh holds those sections).
 // Then every `Message.field` / `Service.Method` / `ENUM_VALUE` / `Type` inline-code
 // reference (in prose and in the generated cells) is resolved against the descriptor:
 // resolved + documented on SOME reference/proto-*.mdx -> a link to that page's anchor; a
@@ -21,12 +24,20 @@ import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { SKIP, visit } from "unist-util-visit";
 import { loadSchema } from "./proto-schema.mjs";
+import {
+	commentNodes,
+	pageSlugs,
+	plainText,
+	REFERENCE_DIR,
+	REFERENCE_FILE,
+	rendersComment,
+	tableOnlyDirectives,
+} from "./proto-section.mjs";
 
 // Reference pages are DISCOVERED, not listed: every reference/proto-*.mdx is a proto
 // package's page, and a new package's page registers itself. The descriptor already spans
 // every package (proto-schema.mjs walks all of fds.file), so a hardcoded single page meant
 // every symbol of a second package resolved yet silently linked nowhere.
-const refDir = new URL("../src/content/docs/reference/", import.meta.url);
 const ignoreFile = new URL("../proto-symbols-ignore.json", import.meta.url);
 
 const RE_MSG_FIELD = /^[A-Z][A-Za-z0-9]+\.[a-z][A-Za-z0-9_]+$/;
@@ -74,11 +85,11 @@ function discoverPages(symbols) {
 	const symSlugs = new Set(Object.values(symbols).map((s) => slug(s.type)));
 	/** @type {Map<string, string>} */
 	const pageOf = new Map();
-	for (const file of readdirSync(refDir)
-		.filter((n) => /^proto-.*\.mdx$/.test(n))
+	for (const file of readdirSync(REFERENCE_DIR)
+		.filter((n) => REFERENCE_FILE.test(n))
 		.sort()) {
 		const url = `/reference/${file.replace(/\.mdx$/, "")}/`; // trailing slash: starlight-links-validator
-		for (const s of headingSlugs(readFileSync(new URL(file, refDir), "utf8"))) {
+		for (const s of headingSlugs(readFileSync(new URL(file, REFERENCE_DIR), "utf8"))) {
 			if (!symSlugs.has(s)) continue;
 			const owner = pageOf.get(s);
 			if (owner !== undefined) {
@@ -96,11 +107,8 @@ function discoverPages(symbols) {
 // The slug of every heading outside a code fence in one page.
 /** @param {string} mdx */
 function headingSlugs(mdx) {
-	// Per PAGE: a GithubSlugger instance dedupes across calls, so one shared instance would
-	// slug a heading repeated on a later page to `services-1`. Starlight slugs within a page.
-	const sl = new GithubSlugger();
 	/** @type {string[]} */
-	const slugs = [];
+	const headings = [];
 	let fence = false;
 	for (const ln of mdx.split("\n")) {
 		if (ln.trimStart().startsWith("```")) {
@@ -109,9 +117,9 @@ function headingSlugs(mdx) {
 		}
 		if (fence) continue;
 		const heading = /^#{1,6}\s+(.+?)\s*$/.exec(ln)?.[1];
-		if (heading !== undefined) slugs.push(sl.slug(heading));
+		if (heading !== undefined) headings.push(heading);
 	}
-	return slugs;
+	return pageSlugs(headings);
 }
 
 /** @param {string} pascal */
@@ -219,26 +227,32 @@ function vocabParagraph(tokens, aliases = []) {
 	return { type: "paragraph", children: kids };
 }
 
-/** @param {import("mdast").Nodes} node */
-function directiveText(node) {
-	let s = "";
-	visit(node, "text", (t) => {
-		s += t.value;
-	});
-	return s.trim();
-}
-
 /**
  * The nodes a proto directive stands for, or null when `node` is not one. Throws when
  * the directive names something the descriptor does not have.
  * @param {import("mdast-util-directive").Directives} node
  * @param {State} schema
  * @param {string} where
+ * @param {Set<import("mdast").Nodes>} tableOnly the directives that render their table alone
  * @returns {import("mdast").RootContent[] | null}
  */
-function expandDirective(node, schema, where) {
+function expandDirective(node, schema, where, tableOnly) {
+	const name = node.attributes?.name || plainText(node);
+	const nodes = directiveTable(node, name, schema, where);
+	if (!nodes || !rendersComment(node, where, tableOnly)) return nodes;
+	return [...commentNodes(schema.docs[name] ?? ""), ...nodes];
+}
+
+/**
+ * The table or token list a proto directive stands for, or null when `node` is not one.
+ * @param {import("mdast-util-directive").Directives} node
+ * @param {string} name the element the directive names
+ * @param {State} schema
+ * @param {string} where
+ * @returns {import("mdast").RootContent[] | null}
+ */
+function directiveTable(node, name, schema, where) {
 	const attrs = node.attributes ?? {};
-	const name = attrs.name || directiveText(node);
 	switch (node.name) {
 		case "proto-enum": {
 			const rows = schema.enums[name];
@@ -256,7 +270,7 @@ function expandDirective(node, schema, where) {
 			return serviceTableNodes(rows);
 		}
 		case "proto-vocab": {
-			const axis = attrs.axis || directiveText(node);
+			const axis = attrs.axis || plainText(node);
 			const tokens = schema.vocab[axis];
 			if (!tokens) throw new Error(`${where}: proto-vocab references unknown axis "${axis}"`);
 			return [vocabParagraph(tokens, schema.vocabAliases[axis] ?? [])];
@@ -334,11 +348,14 @@ export default function remarkProto() {
 		const schema = setup();
 		const where = file?.path ?? "doc";
 
+		// 0. a reference-page section holding prose renders its table alone
+		const tableOnly = tableOnlyDirectives(tree, where);
+
 		// 1. expand directives into tables / token lists
 		visit(tree, (node, index, parent) => {
 			if (node.type !== "leafDirective" && node.type !== "containerDirective" && node.type !== "textDirective") return;
 			if (!parent || index == null) return;
-			const nodes = expandDirective(node, schema, where);
+			const nodes = expandDirective(node, schema, where, tableOnly);
 			if (!nodes) return;
 			parent.children.splice(index, 1, ...nodes);
 			return [SKIP, index + nodes.length];

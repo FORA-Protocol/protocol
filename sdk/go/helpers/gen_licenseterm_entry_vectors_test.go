@@ -98,7 +98,7 @@ func shapeEntryCases() []entryCase {
 			"structural_domain_with_scheme",
 			publisherEntry(func(e *forav1.ResourceEntry) { e.Domain = "https://publisher.example" }),
 		},
-		{"structural_padded_token_fails_wire_before_fold", publisherEntry(func(e *forav1.ResourceEntry) {
+		{"structural_padded_token_fails_the_wire_tier", publisherEntry(func(e *forav1.ResourceEntry) {
 			e.Terms[0].Restrictions = []*forav1.Restriction{ltRestriction(ltKindGeography, []string{" de "}, nil)}
 		})},
 		{"structural_nested_cel_only", publisherEntry(func(e *forav1.ResourceEntry) {

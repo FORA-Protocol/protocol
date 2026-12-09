@@ -124,7 +124,7 @@ The Exchange's offer-signing keys are **not** carried in `fora.json`. They live 
 | `supported_profiles` | string[] | No | Domain extension profiles this Exchange conforms to (e.g., `["fora-academic-v1", "fora-news-v1"]`) |
 | `base_currency` | string | No | ISO 4217 currency code for all `unit_cost` values in offers (e.g., `"USD"`) |
 | `max_intermediary_hops` | int | No | The most RFC 9421 request signatures this Exchange accepts on one request. Every signature counts, whether or not it covers another; a request signed only by the party that sent it carries one. The Exchange counts them before it verifies any and refuses a request carrying more with `resource_exhausted` (HTTP 429) and no typed reason. Absent means no published limit |
-| `account_registration` | object | No | How to open an account here. Its `data_schema` is a JSON Schema (draft 2020-12) for the `registration_data` an agent sends to `Register`. Present means this Exchange enforces it **on account creation** **and accepts registration through the API**; absent means `registration_data` passes through uninspected. A repeat registration runs no schema check either way — it is answered from the stored record. It must satisfy every rule in [Registration schema rules](#registration-schema-rules) below — self-contained and acyclic, 16KB, 32 containers deep, 10,000 evaluations of work, and a restricted `pattern` alphabet |
+| `account_registration` | object | No | How to open an account here. Its `data_schema` is a JSON Schema (draft 2020-12) for the `registration_data` an agent sends to `Register`. Present means this Exchange enforces it **on account creation** **and accepts registration through the API**; absent means `registration_data` passes through uninspected. A repeat registration runs no schema check either way — it is answered from the stored record. It must satisfy every rule in [Registration schema rules](#registration-schema-rules) below — self-contained and acyclic, 16KB, 10,000 evaluations of work, and a restricted `pattern` alphabet |
 | `contact` | string | No | Contact email for integration inquiries |
 | `terms_uri` | string | No | Terms of service URL |
 | `terms_digest` | string | No | Digest of the document at `terms_uri`, in `method:hexdigest` form, pinning **which** terms document you are currently offering. A registration echoes it, the request signature covers that echo, and you record the accepted value with the account — which is what answers "which terms did this operator accept" after a later revision. Only allowed alongside `terms_uri`. Publishing it for the first time refuses every client that does not yet echo it **when that client is registering for the first time**, so treat it as a coordinated change. An agent that already holds an account is unaffected: a repeat registration is answered from the stored record and runs no terms gate, which is what keeps existing accounts reachable across a terms revision |
@@ -207,10 +207,10 @@ pointer and the typed reason, never on that prose.
 - **Self-contained.** Every `$ref`, `$dynamicRef` and `$recursiveRef` begins with
   `#`. A consumer never resolves a reference that leaves the document — doing so
   turns every reader into a fetch aimed at a URL the schema's author chose.
-- **100 reference hops**, counted as the longest path of `$ref` hops. A third axis,
-  because a flat chain of definitions is three containers deep however long it is and
-  costs one evaluation per link — so neither the depth cap nor the work cap sees it,
-  while the recursion a validator performs to resolve it grows with every link.
+- **100 reference hops**, counted as the longest path of `$ref` hops. A separate axis,
+  because a flat chain of a few hundred definitions fits in the size cap and costs one
+  evaluation per link — so the work cap does not see it, while the recursion a
+  validator performs to resolve it grows with every link.
 - **No reference cycles.** A `$ref` chain never returns to a schema already on it.
   The construct is legal JSON Schema and is how a recursive structure is written,
   but its cost has no static bound and it is what makes a validator recurse until
@@ -221,11 +221,10 @@ pointer and the typed reason, never on that prose.
 - **A JSON object.** 2020-12 also admits a bare `true`/`false` as a schema, but this
   field is a `Struct` and cannot carry one.
 - **16KB**, measured as the UTF-8 bytes of the member **as served** in this file.
-- **32 nested JSON containers**, counting the schema object itself as the first.
 - **10,000 evaluations**, counted statically over the schema — the cost of applying
   it at **one location** in a payload, so a subschema under `items` is counted once
   here and evaluated once per element at runtime. This
-  is the bound that matters and the one people expect the other two to provide: each
+  is the bound that matters and the one people expect the size cap to provide: each
   `anyOf`/`oneOf`/`allOf` branch costs its own subschema and a `$ref` costs its
   target, so branches multiply along a reference chain. A 1,675-byte schema five
   containers deep — a tenth of the size cap — measured 16.7 million evaluations and
@@ -245,8 +244,7 @@ pointer and the typed reason, never on that prose.
   held to the alphabet; they are the only two keywords in the dialect that carry one.
 - **Data is not schema.** `const`, `enum`, `default` and `examples` hold arbitrary
   JSON values, so the reference, dialect and pattern rules stop at them — a `const`
-  carrying a `$ref` member is a value a payload may equal. Their nesting still counts
-  against the depth cap.
+  carrying a `$ref` member is a value a payload may equal.
 - **One encoding.** The bytes are well-formed UTF-8 and do not begin with a byte
   order mark, and a consumer neither strips a mark nor repairs ill-formed bytes.
   `NaN` and `Infinity` are not JSON and are refused with them.

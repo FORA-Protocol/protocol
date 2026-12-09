@@ -1,7 +1,7 @@
 {
   "$id": "fora.v1.Delegation.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Profile 1.1 defines three token types, each a JWT (RFC 7519) in compact\n serialization, signed with EdDSA over Ed25519, with a required `kid` that is\n the RFC 7638 thumbprint of the signing key:\n\n   - fora-entitlement+jwt: an issuer (see the issuer rule on\n     LicenseTerm.scopes) grants scopes to one agent, named in `sub`.\n   - fora-presentation+jwt: the agent packs entitlements, intact, in\n     `fora_ent`, and names one recipient in `aud`. It travels in\n     `presentation`.\n   - fora-link+jwt: a Broker that hands the query to another Broker names the\n     next Broker. Links travel in `links`, in order.\n\n The claims, the header rules, the recipient rule, the checks an Exchange\n runs and the outcome of each failure are the \"Subscription entitlements\"\n section of the authentication page. What a field reader must know: the\n presentation counts only where the last JWT of the chain (the presentation,\n or the last link) names in `aud` the caller of the request (see \"The caller\n of a request\" in the file header), or names this Exchange when the agent\n itself is the caller. Every `aud` is one string. A failed presentation or\n link makes the Exchange ignore the delegation: at discovery the gated terms\n are hidden under the existence-hiding rule (see LicenseTerm.scopes), and at\n execution the gated items are denied with DENIAL_REASON_DELEGATION_INVALID.\n\n Size. The whole serialized delegation, `ext` included, is at most 32768\n bytes, the token limit of profile 1.0 applied to the whole message. The\n Exchange checks the size before it parses anything, and a larger delegation\n is refused as INVALID_ARGUMENT for the whole request.\n\n The fields of profile 1.0 (1 to 11: the cnf-chained delegation token and its\n mirrors) are deprecated in 1.1. A 1.1 verifier ignores them, so a delegation\n that sets only them unlocks nothing, and 2.0 removes them.",
+  "description": "Profile 1.1 defines three token types, each a JWT (RFC 7519) in compact\n serialization, signed with EdDSA over Ed25519, with a required `kid` that is\n the RFC 7638 thumbprint of the signing key: fora-entitlement+jwt, which an\n issuer signs for one agent (see the issuer rule on LicenseTerm.scopes);\n fora-presentation+jwt, which carries the entitlements (see `presentation`);\n and fora-link+jwt (see `links`).\n\n The claims, the header rules, the recipient rule, the checks an Exchange\n runs and the outcome of each failure are the \"Subscription entitlements\"\n section of the authentication page. What a field reader must know: the\n presentation counts only where the last JWT of the chain (the presentation,\n or the last link) names in `aud` the caller of the request (see \"The caller\n of a request\" in the file header), or names this Exchange when the agent\n itself is the caller. Every `aud` a verifier reads, on the presentation and\n on each link, is one string. A failed presentation or link makes the\n Exchange ignore the delegation (see the existence-hiding rule on\n LicenseTerm.scopes, and DENIAL_REASON_DELEGATION_INVALID).\n\n Size. The whole serialized delegation, `ext` included, is at most 32768\n bytes, the token limit of profile 1.0 applied to the whole message. A larger\n delegation is refused as INVALID_ARGUMENT for the whole request.\n\n The fields of profile 1.0 (1 to 11: the cnf-chained delegation token and its\n mirrors) are deprecated in 1.1. A 1.1 verifier ignores them, so a delegation\n that sets only them unlocks nothing, and 2.0 removes them.",
   "properties": {
     "expires_at": {
       "description": "Deprecated in 1.1. Mirror of the 1.0 chain's earliest `exp`.",
@@ -24,7 +24,7 @@
       "type": "string"
     },
     "links": {
-      "description": "The Broker-to-Broker links, in order: each a fora-link+jwt in compact\n serialization, signed with the WBA key of the Broker that hands the query\n on, whose `aud` names the next Broker. A Broker that hands the query to\n another Broker appends one link and never edits the earlier entries. The\n links are bounded by WellKnownManifest.max_intermediary_hops (see that\n field); a direct call or a route through one Broker carries none.",
+      "description": "The Broker-to-Broker links, in order: each a fora-link+jwt, signed with the\n WBA key of the Broker that hands the query on, whose `aud` names the next\n Broker. A Broker that hands the query to another Broker appends one link\n and never edits the earlier entries. Their limit: see\n WellKnownManifest.max_intermediary_hops. A direct call or a route through\n one Broker carries none.",
       "items": {
         "type": "string"
       },
@@ -50,12 +50,12 @@
     },
     "presentation": {
       "default": "",
-      "description": "The agent's presentation: one fora-presentation+jwt in compact\n serialization, signed with a key that the agent's WBA directory (the one\n Requester.domain names) lists, and whose `iss` equals Requester.domain. It\n packs the agent's entitlements, each intact, in its `fora_ent` claim, and\n names one recipient in `aud`: the Exchange on a direct call, or the Broker\n that relays. A Broker forwards it unchanged in each query and purchase it\n signs. Empty: no presentation, so the request gets public terms only.",
+      "description": "The agent's presentation: one fora-presentation+jwt, signed with a key that\n the agent's WBA directory (the one Requester.domain names) lists, and whose\n `iss` equals Requester.domain. It packs the agent's entitlements, each intact\n and none twice, in its `fora_ent` claim (the cap is\n WellKnownManifest.max_packed_entitlements), and names one recipient in `aud`\n (the recipient rule in the message comment). Before it relays, a Broker\n checks that the last JWT of the chain names it in `aud` and was signed by its\n verified caller, the presentation's `iss`, and the signatures and windows of\n the presentation and its links, and, when it received the presentation\n straight from the agent, Requester.domain against the caller it verified; it\n sends a failing presentation to no Exchange, and forwards a passing one\n unchanged in each query and purchase it signs. Empty: no presentation, so the\n request gets public terms only.",
       "type": "string"
     },
     "principal_domain": {
       "default": "",
-      "description": "Deprecated in 1.1, with fields 2 to 11: a field of the profile 1.0\n delegation chain, which a 1.1 verifier ignores. Mirror of the ROOT token's\n `iss`, the configured trust anchor's identity.",
+      "description": "Deprecated in 1.1 (see the message comment). Mirror of the ROOT token's\n `iss`, the configured trust anchor's identity.",
       "type": "string"
     },
     "principal_id": {
@@ -81,7 +81,7 @@
     },
     "token": {
       "default": null,
-      "description": "Deprecated in 1.1. The 1.0 delegation chain as one compact JWS, at most\n 32768 bytes, checked before the token is parsed.",
+      "description": "Deprecated in 1.1. The 1.0 delegation chain as one compact JWS, at most\n 32768 bytes.",
       "maxLength": 43692,
       "pattern": "^[A-Za-z0-9+/]{0,43691}={0,2}$",
       "type": "string"

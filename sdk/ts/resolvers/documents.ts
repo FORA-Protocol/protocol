@@ -212,12 +212,12 @@ export const REVOCATION_LIST: DocumentKind<KeyRevocationList> = {
 const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
 
 /**
- * accept checks a fetched document as `kind` and parses it, or throws. The checks run in
- * the order the contract reads a document: the media type, when the protocol names one;
- * the body as JSON; for the manifest, `ver` before any other member; then the strict
- * schema and the cross-field rules. Pure: the document-check corpus replays it with the
- * bytes and the label it carries, so the three languages answer one document with one
- * verdict.
+ * accept checks a fetched document as `kind` and parses it, or throws: the media type
+ * the protocol names, if any; the body as JSON; the manifest's `ver`; the strict schema
+ * and cross-field rules. The body is read only when served as this document, and the
+ * manifest's other members only under a recognised `ver`, which decides what they mean.
+ * Pure: the document-check corpus replays it with the bytes and the label it carries, so
+ * the three languages answer one document with one verdict.
  */
 export function accept<T>(kind: DocumentKind<T>, fetched: Fetched): Document<T> {
 	if (kind.mediaType !== undefined && fetched.mediaType !== kind.mediaType) {
@@ -252,10 +252,10 @@ export function accept<T>(kind: DocumentKind<T>, fetched: Fetched): Document<T> 
 /**
  * readManifest fetches and checks `domain`'s /.well-known/fora.json.
  *
- * The checks run in the order the contract reads the document: the media type must be
- * application/json; the body must be JSON; `ver` must carry a recognised major version
- * before any other member is read; and the whole document must pass the strict
- * WellKnownManifest schema and the cross-field rules.
+ * The media type must be application/json, the body JSON, `ver` a recognised major
+ * version, and the document must pass the strict WellKnownManifest schema and
+ * cross-field rules. The body is read only when served as this document, and other
+ * members only under a recognised `ver`, which decides what they mean.
  *
  * Throws an Error when `domain` is not a bare host (a port is allowed), before anything
  * is dialled; DirectoryUnavailable when the fetch fails or the body is not JSON (its

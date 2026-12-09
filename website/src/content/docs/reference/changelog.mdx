@@ -14,13 +14,16 @@ and protocol history, see [`proto/CHANGELOG.md`](https://github.com/FORA-Protoco
 `fora_ent` and names one recipient in `aud`, and `links` (field 13), the `fora-link+jwt` tokens
 a Broker appends when it hands the query to another Broker. The 1.0 delegation-chain fields (1
 to 11) are deprecated: a 1.1 verifier ignores them, and 2.0 removes them. The whole serialized
-delegation is at most 32768 bytes, checked before parsing. Two rules are new in 1.1: the caller
-of a request with several signatures is the outermost signer, the one no other signature covers,
-and every comparison that decides whether two hosts name the same party uses the Request
+delegation is at most 32768 bytes. Two rules are new in 1.1: the caller of a request with
+several signatures is the outermost signer, the one no other signature covers, and the links
+count against `max_intermediary_hops`, so a request over the link limit has its delegation
+ignored. Every comparison that decides whether two hosts name the same party uses the Request
 recipient rule. A Broker forwards the presentation unchanged in each query and purchase it
-signs. The authentication page's new "Subscription entitlements" section states the token types,
-header rules, the strict claim lists of the presentation and the link, the entitlement claims,
-the recipient rule and the Broker's duties; its 1.0 "Delegation" section is marked deprecated.
+signs. Until Broker link support lands, a Broker treats every request it receives as direct, and
+a Broker-to-Broker route hides its gated offers. The authentication page's new "Subscription
+entitlements" section states the token types, header rules, the strict claim lists of the
+presentation and the link, the entitlement claims, the recipient rule and the Broker's duties;
+its 1.0 "Delegation" section is marked deprecated.
 
 **Profile 1.1: issuers publish entitlement keys at a fixed path, and every key directory,
 revocation list and manifest is read without a redirect (additive wire change; narrower fetch
@@ -29,22 +32,24 @@ rules).** A new message, `EntitlementKeyDirectory`, is the body each issuer serv
 `application/jwk-set+json`, not signed, whose `JsonWebKey` keys carry `not_before`, `not_after`
 and a `kid` that is their RFC 7638 thumbprint, and which must name a `revocation_url`.
 `JsonWebKey` gains that optional `kid` (field 1); a WBA directory key carries none, and a
-verifier ignores one it finds. Four fetch rules are new in 1.1 and bind WBA directories too: a
+verifier ignores one it finds. Five fetch rules are new in 1.1 and bind WBA directories too: a
 revocation list sits on its directory's origin, where 1.0 also admitted a subdomain of its host;
-it is fetched with no redirect; a key counts only after its list has been read once; and a
-failed poll leaves the last list in force. A directory that names an invalid `revocation_url` is
-a discovery failure. A verifier keeps every key directory for one hour, refetches it once for an
-unknown key ID (at most once every 5 seconds per host), and stops counting a removed key when
-the copy that held it expires. A publisher serves its `fora.json` with a freshness lifetime of
-at most one hour for every cache in front of it, or with `no-cache` or `no-store`, and the
-Exchange keeps its copy only while it is fresh, with its age computed in RFC 9111's conservative
-form, and never longer than one hour, reads an expired copy again before use, and keeps no last
-good list: a failed read refuses the push; at discovery and execution an entitlement whose `iss`
-is not the site's publisher is then a discovery failure for that site, and the publisher's own
-entitlements are unaffected. No read of `/.well-known/fora.json` follows a redirect, which
-replaces the five-redirect allowance. The authentication page gains an "Entitlement key
-directory" section and states these rules under Emergency Revocation, Fetching directories and
-Who may issue.
+it is fetched with no redirect; a key counts only after its list has been read once; a failed
+poll leaves the last list in force; and a consumer re-checks a cached verification against the
+current list at every use. A directory that names an invalid `revocation_url` is a discovery
+failure. A verifier keeps every key directory for one hour, refetches it once for an unknown key
+ID (at most once every 5 seconds per host), and stops counting a removed key when the copy that
+held it expires. A publisher serves its `fora.json` with a freshness lifetime of at most one
+hour for every cache in front of it, or with `no-cache` or `no-store`, and the Exchange keeps
+its copy only while it is fresh, with its age computed in RFC 9111's conservative form, and
+never longer than one hour, reads an expired copy again before use, and keeps no last good list:
+a failed read refuses the push, and a `404` erases the cached list for five minutes. At
+discovery and execution a failed read leaves the contributor list unknown, so an entitlement
+whose `iss` is not the site's publisher is a discovery failure for that site, and the
+publisher's own entitlements are unaffected. No read of `/.well-known/fora.json` follows a
+redirect, which replaces the five-redirect allowance. The authentication page gains an
+"Entitlement key directory" section and states these rules under Keeping and refetching key
+directories, Emergency Revocation, Fetching directories and Who may issue.
 
 **Profile 1.1: one verified entitlement that covers any one of a term's scopes unlocks it (rule
 change; one new field constraint).** The `LicenseTerm.scopes` comment states the change. In 1.0,
@@ -77,16 +82,16 @@ in one presentation, 5 when absent; agents and Brokers never pack above the reci
 served at the publisher's `entitlement_endpoint` on the issuer's origin, has two RPCs that the
 agent signs with its request signature, which is the identity. `IssueEntitlements` names no
 scopes and answers OK with an `IssuanceStatus`: `ISSUED` with the entitlements,
-`ENROLLMENT_REQUIRED` with an `Enrollment` (`enroll_uri`, `user_code`), or `PENDING`, with
-`renew_after` and optional `ScopeLabel` entries. `GetSubscriptionStatus` mints nothing and
-returns the agent's `Subscription` entries, each with an issuer `reference`, scopes, the current
-`EntitlementPeriod`, a `SubscriptionStatus` (`ACTIVE`, `PENDING`, `PAST_DUE`, `ENDING`,
-`ENDED`), and optional `renews_at`, `ends_at` and `manage_uri`. Both requests name their
-recipient in `issuer`, under the Request recipient rule. Refusals use the Connect codes
-`permission_denied`, `unavailable`, `unauthenticated` (with `request_auth_failure`, as on every
-signed RPC), `resource_exhausted` and `invalid_argument` (a mis-addressed request, a broken
-field rule or an unknown critical extension), except that an unknown agent gets an empty
-subscription list.
+`ENROLLMENT_REQUIRED` with an `Enrollment` (`enroll_uri`, `user_code`), or `PENDING`; the
+response also carries `renew_after` and optional `ScopeLabel` entries. `GetSubscriptionStatus`
+mints nothing and returns the agent's `Subscription` entries, each with an issuer `reference`,
+scopes, the current `EntitlementPeriod`, a `SubscriptionStatus` (`ACTIVE`, `PENDING`,
+`PAST_DUE`, `ENDING`, `ENDED`), and optional `renews_at`, `ends_at` and `manage_uri`. Both
+requests name their recipient in `issuer`, under the Request recipient rule. Refusals use the
+Connect codes `permission_denied`, `unavailable`, `unauthenticated` (with
+`request_auth_failure`, as on every signed RPC), `resource_exhausted` and `invalid_argument` (a
+mis-addressed request, a broken field rule or an unknown critical extension), except that an
+unknown agent gets an empty subscription list.
 
 **Profile 1.1: offers and results carry the covering entitlement's period and the end of the
 rights, and the 1.0 subscription fields are deprecated (additive wire change).** `Offer` gains
@@ -96,16 +101,18 @@ purchase, or forever, and a gated term that is not `PRICING_MODEL_FLAT`, bought 
 entitlement with a period, ends at that period's end when it comes first. A gated offer expires
 no later than its covering entitlement. `DenialReason` gains `DENIAL_REASON_ENTITLEMENT_INVALID`
 (21) and `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE` (22); the reused reasons 12 to 15 and
-`DELEGATION_INVALID` get their 1.1 meanings, and `SUBSCRIPTION_LAPSED` and
-`ENTITLEMENT_NOT_GRANTED` are deprecated. Also deprecated, for removal in 2.0:
-`Offer.subscription_id`, `TransactionResultItem.subscription_id` and `subscription_unit_value`,
-`SubscriptionQuotaInfo` with the three fields that carry it, and `RequestConstraints.max_hops`.
-A Go consumer that reads a deprecated field now gets the generated deprecation marker. The
-authentication page gains the Exchange's check table with the outcome of each failure, the
-period, quota and end-of-rights rules, the denial reasons at execution, and a list of the rules
-that change for existing readers and the rules new in profile 1.1.
+`DELEGATION_INVALID` get their 1.1 meanings; `QUOTA_EXCEEDED` now reports a term's own quota
+only, because a 1.1 Exchange accepts an entitlement's `fora_quotas` and does not count it; and
+`SUBSCRIPTION_LAPSED` and `ENTITLEMENT_NOT_GRANTED` are deprecated. Also deprecated, for removal
+in 2.0: `Offer.subscription_id`, `TransactionResultItem.subscription_id` and
+`subscription_unit_value`, `SubscriptionQuotaInfo` with the three fields that carry it, and
+`RequestConstraints.max_hops`. A Go consumer that reads a deprecated field now gets the
+generated deprecation marker. The authentication page gains the Exchange's check table with the
+outcome of each failure, the period, quota and end-of-rights rules, the denial reasons at
+execution, and a list of the rules that change for existing readers and the rules new in profile
+1.1.
 
-**Profile 1.1: the protocol and manifest versions move to 1.1.** The
+**Profile 1.1: the protocol and manifest versions move to 1.1 (version constants).** The
 `(fora.v1.protocol_version)` and `(fora.v1.well_known_manifest_version)` options are `"1.1"`, so
 every generated `ProtocolVersion` and `WellKnownManifestVersion`, and the SDK constants that
 re-export them, are `"1.1"`. Both numbers move because profile 1.1 adds manifest fields. A
@@ -170,6 +177,68 @@ and refuses to unless the identity host serves a WBA directory with keys that si
 v4.1.9, and `helpers.Thumbprint` refuses an Ed25519 key that is an encoding of a point of low order
 with the token `low_order_key`, as go-jose does, so no key resolver matches such a key to a key ID.
 The Python and TypeScript SDKs follow with their entitlement helpers.
+
+**Checks have no pinned order (comments, corpora and tests, and an internal Go SDK refactor; no wire
+change).** The
+protocol states what is checked, not in what order. When a request or a document breaks more than
+one rule, which refusal it gets is the implementation's choice. Where one check needs another
+check's result, the text now states that dependency and its reason instead of a sequence.
+`BrokerService.ExecuteTransaction` no longer lists its refusals "in this order": the Broker decides
+each of them before it sends any sub-request, and decides the `requester.domain` check only for a
+request whose signature verifies. `RegisterRequest.registration_data` drops its numbered sequence
+of checks and its nesting-depth cap, and states two dependencies: an Exchange decides the checks
+only for a request whose signature verifies, because they apply only when an account is being
+created, which depends on the caller the signature identifies; and the byte cap is measured only
+on a payload that has a canonical encoding. The depth caps on `registration_data` and on
+`AccountRegistration.data_schema` (32 nested containers) leave the protocol: they protect the
+reader's own code, so each is an SDK safeguard rather than a protocol rule. The SDKs keep both,
+with the same constants and API. `RegisterRequest.terms_digest` drops its gate order: the gate is decided only for
+a request whose signature verifies, and a first registration with a stale digest and a payload
+fault may get either refusal. The signed-URL verification page no longer lists its refusals in
+order, and states the two dependencies: `signature_mismatch` needs a `sig` that is present and
+decodes, and `expired` needs a verified signature. The fora-music-v1 profile's "Order of Checks
+and Errors" section is now "Checks and Errors", and keeps two rules that are not an order:
+explicit `uris` replace the search, so the filters are not checked, and the value of an undeclared
+key has no format to check, so it gets `UNIMPLEMENTED`. A request with a malformed
+filter value to a Broker whose catalog search is off may get `INVALID_ARGUMENT` or
+`UNIMPLEMENTED`. ADR-002 gains rule 9: every corpus row carries one fault, unless it pins a
+dependency the protocol states. The older rows that carried two or more are fixed in the same
+change. The validation-corpus generator emits a mutant only when protovalidate reports exactly the
+rule it targets: length and pattern mutants keep the field's other rules, `Pricing.rate` mutants
+start from a FLAT price, and a `min_len` mutant whose only value is also refused by the pattern is
+dropped. In the shared corpora, the rows in `registration-schema.compile`,
+`registration-schema.pattern`, `pop`, `multisig-chain`, `host-rule.host_anchored`, `endpoint-vet`,
+`scope-match`, `wire-names.hex_decode`, `active-ed25519-key`, `document-check`, `resolver-default`,
+`purchase-refusal` and `content-fetch.url_refusals` that combined faults are
+rebuilt to carry one, and the two-fault rows in `host-rule.is_bare_host`, `audience.bare_domain`,
+`discovery-hint.parse` and `endpoint-vet` whose faults other rows already cover are
+removed. The `wba-appendix-e` inputs are the draft's own and stay; its rows with several faults no
+longer pin which refusal or missing component the verifier reports. Rows renamed for their one
+fault: `pop#v108_method_and_target_uri_only` is now `pop#method_and_target_uri_only`,
+`multisig-chain#absent_signature_agent_reordered` is now `multisig-chain#absent_signature_agent_two`,
+and the three `resolver-default` `.../plain_http` rows are now `.../public_http`. Removed rows: `registration-schema.registration_data#members_over_the_cap_and_nesting_over_the_depth_cap`;
+the six `audience.audience#first_fault_*` rows and `audience.audience#identity_unusable_and_claim_empty`;
+and `licenseterm.validate#pricing_unit_checked_before_quota`,
+`licenseterm.validate#restriction_collision_reports_first_permitted_site` and
+`licenseterm.validate#quota_metric_checked_before_restriction_collision`. Added single-fault rows
+keep what those rows covered: `audience.audience#many_first_mismatch`, `audience.audience#many_first_empty` and
+`audience.audience#many_first_malformed` put the one fault on the first value, and
+`licenseterm.validate#restriction_collision_on_a_later_token_rejected` puts the one collision on a
+later token. `signedurl#missing_exp` and `signedurl#exp_not_an_integer` now carry a valid
+signature, so their one fault is `exp`, and the new rows `signedurl#exp_with_a_minus_sign`,
+`signedurl#exp_with_a_plus_sign`, `signedurl#exp_of_arabic_indic_digits` and
+`signedurl#exp_of_a_superscript_digit` replace a Go test and a Python test that paired such an
+`exp` with a signature that does not verify. Renamed: `audience.audience#malformed_claim_outranks_a_mismatch`
+is now `audience.audience#malformed_claim_naming_another_host`, and
+`licenseterm.entry#structural_padded_token_fails_wire_before_fold` is now
+`licenseterm.entry#structural_padded_token_fails_the_wire_tier`. The tests that pinned depth before
+a non-finite value (Go, Python and TypeScript) and member count before a non-finite value (Go) are
+removed. Python and TypeScript gain tests for the byte-cap dependency on a non-finite value, which
+only Go tested before and which JSON cannot carry in the shared corpus, and TypeScript gains a test
+that a payload nested far past its depth safeguard is `too_deep` rather than a walk out of stack.
+In the Go SDK, the signed-URL signing input now has one home, which the signer, the verifier and the
+corpus emitter share, and so does the signature check, which the verifier and the emitter share; no
+SDK's behaviour changes.
 
 **The Go SDK offers no way to relax a check, and holds limits no option can raise (SDK API
 breaking changes and behavior; no wire change).** The Go SDK drops what let a caller, or a
@@ -499,9 +568,9 @@ time bound, so a JWKS endpoint that answers in 10 to 30 seconds now fails with
 **Every SDK refuses a signed URL at its `exp`, and checks expiry last (SDK behaviour change; no wire
 change).** The Go verifier accepted a signed URL at exactly its `exp`; it now refuses it as
 `expired`, as the Python and TypeScript verifiers did. Expiry is now checked last in all three, so
-`expired` means every other check passed. The signed-URL verification page lists the shared checks
-in the order they run. `signedurl#expired_at_exp` pins the boundary, and
-`signedurl#expired_and_tampered` pins that the signature is checked before expiry. In TypeScript the
+`expired` comes only after every other check passed. `signedurl#expired_at_exp` pins the boundary, and
+`signedurl#expired_and_tampered` pins that a URL whose signature does not verify is never refused
+as expired. In TypeScript the
 expired result now also carries `kid` and `agentId`, as the Python one does. The TypeScript and
 Python verifiers now resolve an expired URL's key before refusing it, so a resolver that throws
 makes the call fail, which the edge answers as `verify_unavailable`.
