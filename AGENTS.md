@@ -578,23 +578,31 @@ languages.
 ## Documentation
 
 - The site and the proto comments state the protocol as it is. A change to
-  behavior updates the page and the proto comment that describe it, and the
-  changelog entry (`proto/CHANGELOG.md` and the site changelog). Record a change
-  to an SDK's public API there too, as one entry that names the SDKs it touches
+  behavior updates the one statement of the rule it changes (see the next item),
+  and the changelog entry (`proto/CHANGELOG.md` and the site changelog). Record a
+  change to an SDK's public API there too, as one entry that names the SDKs it touches
   and carries a scope tag, for example `(SDK API additions; no wire change)`.
   List what a major release breaks in that SDK's `CHANGELOG.md`
   ([SDK code](#sdk-code)).
-- State each rule once on each surface. In the proto, a field's content is on
-  its field comment, and a message comment lists its parts and points to them;
-  a rule that spans several fields is on the message comment. On a protocol
-  page, a table row (a claim table, a check table, a denial table) is the home
-  of the rule it states: the prose around it explains and links to the row. A
-  rule that no table states has one prose home, and the rows link to it.
-  Reviewers enforce these two rules. The reference pages render each message's,
-  enum's and service's proto comment above its table
-  (`website/plugins/proto-section.mjs`), and a section that holds prose beside it,
-  other than a "See ..." pointer (one sentence that starts with "See" and holds a
-  link), renders the table alone. The reference-page prose gate
+- State each rule once in the whole protocol: one statement across the proto
+  and the protocol pages, never one on each. A rule about one wire element (a
+  field, a message, an enum value or an RPC) is stated in its proto comment, and
+  a page links to the reference entry instead of restating it. In the proto, a
+  field's content is on its field comment, and a message comment lists its parts
+  and points to them; a rule that spans several fields of one message is on the
+  message comment. A rule that is a procedure across elements (signature
+  verification, key lookup, directory reading, revocation, addressing, host
+  comparison, the checks a party runs), and the claim tables of the JWTs, which
+  are not wire elements, are stated in a section of a protocol page, and the
+  proto comment points to it (`see "<section>" on the authentication page`). On
+  a page, a table row (a claim table, a check table, a denial table) is the home
+  of the rule it states only when no proto comment states the same rule: the
+  prose around it explains and links to the row, and a rule that no table
+  states has one prose home. Reviewers enforce these rules. The reference pages
+  are not a second statement: they render each message's, enum's and service's
+  proto comment above its table (`website/plugins/proto-section.mjs`), and a
+  section that holds prose beside it, other than a "See ..." pointer (one
+  sentence that starts with "See" and holds a link), renders the table alone. The reference-page prose gate
   (`scripts/gates/gate-proto-prose.sh`) reports each such section, and its baseline
   holds the sections that kept prose from before that rule, so the set only shrinks.
 - Cite an external specification by its published name and section, at the
