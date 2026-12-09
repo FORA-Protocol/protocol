@@ -9,7 +9,7 @@
 
 import { endpointRefusal } from "../src/endpoint-rule.ts";
 import { invalidHost } from "../src/host-ref.ts";
-import { isBareHost } from "../src/hosts.ts";
+import { isBareDomain } from "../src/hosts.ts";
 import { manifestVersionRefusal } from "../src/wire.ts";
 import { DEFAULT_KEY_TTL_MS, positiveOr } from "./cache-ttl.ts";
 import { fetchManifest, manifestURL } from "./documents.ts";
@@ -129,18 +129,21 @@ class EndpointResolverImpl extends WellKnownResolver implements WellKnownEndpoin
 		// built by concatenation, so a value carrying a path or a query would choose
 		// WHAT gets fetched rather than merely where from — and the raw string is the
 		// cache key, so admitting one would also put it in a shared map.
-		// A fault in the CALLER's value, not a verdict on the Exchange's answer, so
-		// it is the same invalid-host error isBareHost itself throws for a reference
-		// it cannot read at all — the oracle uses one sentinel across both branches
-		// here for the same reason. EndpointRefused stays what it says: the manifest
-		// was read and its answer is unusable.
 		//
-		// Built by the shared constructor rather than by hand. A value that PARSES and
-		// carries a credential — user:pass@exchange.example — reaches this branch
-		// rather than the throwing one, so a message written out here is the one path
-		// into these refusals that would name the credential.
-		if (!isBareHost(host)) {
-			throw invalidHost(host, "not a bare host");
+		// The rule is the wire's host rule, isBareDomain, the one Go's ParseHost applies:
+		// a trailing root dot, an underscore and a bracketed IPv6 literal are hosts a URL
+		// can hold, and none of them is a host as the wire carries one.
+		//
+		// A fault in the CALLER's value, not a verdict on the Exchange's answer, so it is
+		// the invalid_host refusal, the one a reference that cannot be read at all throws
+		// too. EndpointRefused stays what it says: the manifest was read and its answer is
+		// unusable.
+		//
+		// Built by the shared constructor rather than by hand, because it redacts: a value
+		// that carries a credential, user:pass@exchange.example, is refused here, and a
+		// message written out here would name the credential.
+		if (!isBareDomain(host)) {
+			throw invalidHost(host, "not a bare domain");
 		}
 		if (this.allow && !this.allow(host)) throw new NoEndpoint(`host ${host} not allowed`);
 		const hit = this.cached(host);

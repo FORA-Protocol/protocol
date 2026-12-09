@@ -150,8 +150,9 @@ def test_read_manifest_reports_a_missing_document_as_not_found(origin: Origin) -
 
 
 def test_read_manifest_refuses_a_value_that_is_not_a_bare_host(origin: Origin) -> None:
-    with pytest.raises(ValueError, match="not a bare host"):
+    with pytest.raises(ValueError) as caught:
         read_manifest(origin.host + "/elsewhere", verify=origin.trust)
+    assert refusal_reason(caught.value) == "invalid_host"
     assert origin.hits(WellKnownPath) == 0
 
 

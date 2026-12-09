@@ -49,7 +49,7 @@ import {
 	WellKnownManifestSchema,
 } from "../../../gen/ts/wire/schemas.ts";
 import { invalidHost } from "../src/host-ref.ts";
-import { isBareHost } from "../src/hosts.ts";
+import { isBareDomain, isBareHost } from "../src/hosts.ts";
 import { RefusalError } from "../src/refusal.ts";
 import { checkStrictOf, StrictViolation } from "../src/strict-core.ts";
 import { manifestVersionRefusal, WellKnownPath } from "../src/wire.ts";
@@ -219,13 +219,13 @@ export function accept<T>(kind: DocumentKind<T>, fetched: Fetched): Document<T> 
  * cross-field rules. The body is read only when served as this document, and other
  * members only under a recognised `ver`, which decides what they mean.
  *
- * Throws an Error when `domain` is not a bare host (a port is allowed), before anything
- * is dialled; DirectoryUnavailable when the fetch fails or the body is not JSON (its
- * subclass DocumentNotFound for a 404); MediaTypeRefused; ManifestVersionRefused; and
- * StrictViolation.
+ * Throws an invalid_host RefusalError when `domain` is not a host as the wire carries one
+ * (isBareDomain; a port is allowed), before anything is dialled; DirectoryUnavailable when
+ * the fetch fails or the body is not JSON (its subclass DocumentNotFound for a 404);
+ * MediaTypeRefused; ManifestVersionRefused; and StrictViolation.
  */
 export async function readManifest(domain: string, opts: ReadDocumentOptions): Promise<Document<WellKnownManifest>> {
-	if (!isBareHost(domain)) throw invalidHost(domain, "not a bare host");
+	if (!isBareDomain(domain)) throw invalidHost(domain, "not a bare domain");
 	const fetched = await fetchDocument(opts.fetch, manifestURL(domain));
 	return accept(MANIFEST, fetched);
 }

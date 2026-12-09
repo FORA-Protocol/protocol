@@ -6,7 +6,9 @@
 // address a network party named: a value that arrives inside an offer, or inside
 // a manifest that offer pointed at, is about to be concatenated into a URL or
 // dialled directly. The SHAPE predicate — isBareDomain — answers a different
-// question: whether a value is the form the wire contract admits at all.
+// question: whether a value is the form the wire contract admits at all. Every read of
+// /.well-known/fora.json applies the SHAPE predicate to the host it reads from, the rule
+// the Go oracle's ParseHost applies, so a host the wire refuses is never dialled there.
 //
 // Addressed requests carry the recipient's bare domain in a body field. The RFC
 // 9421 signature does not already establish the recipient: it proves the sender
@@ -179,8 +181,8 @@ export function hostOf(ref: string): string {
  * isBareHost reports whether ref is EXACTLY a host — nothing a URL could carry
  * besides the authority. It answers false for a ref with a scheme, userinfo, a
  * path, a query or a fragment, because hostOf had to strip something to reach the
- * host. A port is NOT a strip: "exchange.example:8443" is a bare host, and the
- * well-known resolver concatenates host-with-port unchanged.
+ * host. A port is NOT a strip: "exchange.example:8443" is a bare host, and the Web
+ * Bot Auth key directory read concatenates host-with-port unchanged.
  *
  * It exists for the callers that hand a network-supplied domain to code which
  * builds a URL by concatenation. There, narrowing a rich reference to its host is
@@ -191,9 +193,9 @@ export function hostOf(ref: string): string {
  *
  * This is NOT isBareDomain. A trailing root dot, a leading or trailing hyphen, an
  * underscore, an empty label and a bracketed IPv6 literal are all usable hosts and
- * none of them is a value the wire rule accepts. A caller vetting a value it is
- * about to dial wants this one; a caller vetting a value that arrived in a message
- * wants isBareDomain.
+ * none of them is a value the wire rule accepts. A caller that needs only that a
+ * value is nothing but a host wants this one; a caller that needs a host as the wire
+ * carries one wants isBareDomain, as every read of /.well-known/fora.json does.
  */
 export function isBareHost(ref: string): boolean {
 	const host = hostOf(ref);

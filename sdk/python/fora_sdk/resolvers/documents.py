@@ -54,7 +54,7 @@ from wire.models import KeyRevocationList, License, WBAFile, WellKnownManifest
 
 from fora_sdk._hostref import _invalid_host
 from fora_sdk._wirevalue import as_obj
-from fora_sdk.hosts import is_bare_host
+from fora_sdk.hosts import is_bare_domain
 from fora_sdk.refusal import RefusalError
 from fora_sdk.resolvers._fetch import Fetched, fetch_document
 from fora_sdk.resolvers._http import guarded_client
@@ -308,9 +308,11 @@ def read_manifest(
     and cross-field rules. The body is read only when served as this document, and other
     members only under a recognised ``ver``, which decides what they mean.
 
-    Raises ``ValueError`` when ``domain`` is not a bare host (a port is allowed), before
-    anything is dialled; :class:`DirectoryUnavailableError` when the fetch fails or the
-    body is not JSON (its subclass :class:`DocumentNotFoundError` for a 404);
+    Raises ``ValueError`` when ``domain`` is not a host as the wire carries one
+    (:func:`~fora_sdk.hosts.is_bare_domain`; a port is allowed), before anything is
+    dialled, a refusal for ``invalid_host``; :class:`DirectoryUnavailableError` when the
+    fetch fails or the body is not JSON (its subclass :class:`DocumentNotFoundError` for a
+    404);
     :class:`MediaTypeRefusedError`; :class:`ManifestVersionRefusedError`; and
     :class:`~fora_sdk.strict.StrictViolationError`.
 
@@ -320,8 +322,8 @@ def read_manifest(
     code"), and the read still requires https on the first URL and every redirect hop, and
     follows at most five.
     """
-    if not is_bare_host(domain):
-        raise _invalid_host(domain, "not a bare host")
+    if not is_bare_domain(domain):
+        raise _invalid_host(domain, "not a bare domain")
     fetched = _fetch(manifest_url(domain), http, verify)
     return accept(MANIFEST, fetched)
 
