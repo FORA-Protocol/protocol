@@ -170,8 +170,9 @@ func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Docume
 }
 
 // ReadWBADirectory fetches and checks a WBA key directory. urlOrDomain is the
-// directory's full URL, or a bare host whose directory is read from
-// https://host/.well-known/http-message-signatures-directory.
+// directory's full URL, or a bare host as helpers.ParseHost reads one (it allows a
+// port), whose directory is read from its origin (helpers.Host.Origin) at
+// WBADirectoryPath.
 //
 // The directory is fetched with no redirect: a redirect fails the fetch. The media
 // type must be application/http-message-signatures-directory+json and the body must
@@ -184,11 +185,11 @@ func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Docume
 func ReadWBADirectory(ctx context.Context, urlOrDomain string, opts ReadOptions) (*Document[*forav1.WBAFile], error) {
 	url := urlOrDomain
 	if !strings.Contains(urlOrDomain, "://") {
-		if bare, err := helpers.IsBareHost(urlOrDomain); err != nil || !bare {
-			return nil, fmt.Errorf("resolvers: read WBA directory: %w: %q is neither a URL nor a bare host",
-				helpers.ErrInvalidHost, urlOrDomain)
+		host, err := helpers.ParseHost(urlOrDomain)
+		if err != nil {
+			return nil, fmt.Errorf("resolvers: read WBA directory: neither a URL nor a bare host: %w", err)
 		}
-		url = "https://" + urlOrDomain + WBADirectoryPath
+		url = host.Origin() + WBADirectoryPath
 	}
 	f, err := fetchDocumentNoRedirect(ctx, opts.client(), url)
 	if err != nil {

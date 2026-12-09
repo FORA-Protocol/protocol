@@ -148,9 +148,12 @@ _, err := helpers.VerifyAgentBinding(r.Method, rawRequestURL, r.Header, agentID,
 var refused *helpers.PoPError // Reason is the shared token; AcceptSignature answers the 401
 ```
 
-**Routing predicates** — the two pure checks that precede a signed call to an
-address a network party named (a manifest may point at itself or a subdomain of
-itself, and nothing else):
+**Host predicates** — two pure structural checks of an address a network party
+named: whether a value is exactly a host, and whether an endpoint is anchored to
+the host that advertised it (a manifest may point at itself or a subdomain of
+itself, and nothing else). The client's routed calls read an Exchange's host with
+`helpers.ParseHost`, which also holds it to the wire's shape (below), and check the
+endpoint its manifest advertises with `HostAnchored`:
 
 ```go
 bare, _ := helpers.IsBareHost(offer.GetExchange())      // no scheme/path/query
@@ -198,8 +201,9 @@ the endpoint rule above, where a manifest MAY advertise a subdomain of itself. T
 shape both sides admit is `helpers.IsBareDomain`, whose `BareDomainPattern` is byte
 for byte the protovalidate pattern the contract's recipient-addressing fields carry,
 held there by a conformance guard. Reach for it wherever you vet a domain that
-arrived in a message; note that the client's own send path still vets with the wider
-`IsBareHost`, so passing that one is not yet evidence the wire will accept a value.
+arrived in a message. The client's own send path reads the Exchange's host with
+`ParseHost`, which applies it; the wider `IsBareHost` accepts values the wire refuses,
+so passing that one is not evidence the wire will accept a value.
 
 **Profile 1.1 entitlements** — `helpers.Host` is the one host comparison rule. Only
 `ParseHost` (a bare host as sent), `HostFromOrigin` (an https origin) and `ParseHTTPSURL`

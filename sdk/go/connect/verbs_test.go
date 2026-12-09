@@ -2,6 +2,7 @@ package connect_test
 
 import (
 	"context"
+	"net"
 	"strings"
 	"testing"
 
@@ -308,6 +309,34 @@ func TestReportUsage_RefusesUnroutableAddressesWithoutSending(t *testing.T) {
 			}
 			wantCallError(t, err, foraconnect.CallNotSent)
 		})
+	}
+}
+
+// TestReportUsage_ReadsTheExchangeHostAsTheWireCarriesIt: a routed call reads the
+// Exchange's host with the wire's host rule (helpers.ParseHost) before it resolves
+// the endpoint, whichever resolver it is given. A trailing root dot is a usable host
+// that the wire refuses: with a resolver that answers the Exchange's own endpoint,
+// which the dotted host anchors, the call is refused as invalid_host and nothing
+// reaches the Exchange, while the same call to the host as the wire carries it does.
+func TestReportUsage_ReadsTheExchangeHostAsTheWireCarriesIt(t *testing.T) {
+	ex := stack.NewExchange(t)
+	name, port, err := net.SplitHostPort(ex.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := func(exchange string) error {
+		return reportUsage(context.Background(), t, &forav1.UsageReport{Exchange: exchange, TransactionId: "txn-1"},
+			foraconnect.WithRootCAs(ex.Trust), foraconnect.WithEndpointResolver(foraconnect.FixedEndpoint{Endpoint: ex.URL}))
+	}
+	err = report(net.JoinHostPort(name+".", port))
+	_ = stack.Refused(t, err, "invalid_host")
+	wantCallError(t, err, foraconnect.CallNotSent)
+	if n := ex.Connections(); n != 0 {
+		t.Fatalf("a report to a host with a trailing root dot opened %d connections to the Exchange", n)
+	}
+	_ = report(ex.Host)
+	if ex.Connections() == 0 {
+		t.Fatal("the control report to the Exchange's host never reached it")
 	}
 }
 

@@ -14,13 +14,17 @@ import (
 // Host and domain predicates: what a network party's value is allowed to be
 // before anything is done with it.
 //
-// Two kinds live here, and keeping them apart is the point. The ROUTING
-// predicates — IsBareHost and HostAnchored — precede a signed call to an address
-// a network party named: a value that arrives inside an offer, or inside a
-// manifest that offer pointed at, is about to be concatenated into a URL or
-// dialed directly. The SHAPE predicate — IsBareDomain — answers a different
-// question: whether a value is the form the wire contract admits at all, the
-// same rule protovalidate stamps on the domain-valued fields.
+// Two kinds live here, and keeping them apart is the point. The STRUCTURAL
+// predicates — IsBareHost and HostAnchored — accept anything a URL parse accepts
+// as a host: IsBareHost tells whether a value is exactly a host, with nothing else
+// a URL could carry, and HostAnchored whether a place a remote document names is
+// anchored to the host that served it, as an endpoint a manifest advertises must
+// be. The SHAPE predicate — IsBareDomain — answers a narrower question: whether a
+// value is the form the wire contract admits at all, the same rule protovalidate
+// stamps on the domain-valued fields. ParseHost reads a Host by it. A host that a
+// message names and the SDK is about to dial, such as the Exchange a routed call
+// goes to or the host whose fora.json it reads, is read through ParseHost before
+// anything is dialed, and a document of that host is read from its Host.Origin.
 //
 // None of them is about the network. They are pure string work, which is why
 // they sit in the IO-free tier and can run before anything is fetched — and, for
@@ -111,11 +115,12 @@ func parseRef(ref string) (parsed *url.URL, hadScheme bool, err error) {
 // IsBareHost reports whether ref is EXACTLY a host — nothing a URL could carry
 // besides the authority. It answers false for a ref with a scheme, userinfo, a
 // path, a query, or a fragment, because HostOf had to strip something to reach
-// the host. A port is NOT a strip: "exchange.example:8443" is a bare host, and
-// the well-known resolver concatenates host-with-port unchanged.
+// the host. A port is NOT a strip: "exchange.example:8443" is a bare host.
 //
-// It exists for the callers that hand a network-supplied domain to code which
-// builds a URL by concatenation. There, narrowing a rich reference to its host is
+// It is for a caller that hands a value to code which builds a URL by
+// concatenating it. The SDK's own routed calls and fora.json reads read such a
+// value with ParseHost instead, which also refuses what the wire's shape rule
+// refuses (IsBareDomain). There, narrowing a rich reference to its host is
 // the wrong repair: the value was never a domain, and accepting it silently means
 // the far side chose the path that gets fetched, not just the host it is fetched
 // from. Comparing against the extracted host is what makes the rejection
@@ -126,8 +131,8 @@ func IsBareHost(ref string) (bool, error) {
 		return false, err
 	}
 	// A trailing colon parses as a host with an empty port and would otherwise
-	// compare equal to itself. It is not a domain anyone meant to write, and the
-	// callers here concatenate the value into a URL, so it is refused rather than
+	// compare equal to itself. It is not a domain anyone meant to write, and a
+	// caller of this concatenates the value into a URL, so it is refused rather than
 	// quietly normalized away.
 	if strings.HasSuffix(host, ":") {
 		return false, nil
@@ -180,8 +185,11 @@ var bareDomain = regexp.MustCompile(BareDomainPattern)
 // IsBareDomain asks whether a value is the SHAPE THE CONTRACT ADMITS, which is
 // narrower: a trailing root dot, a leading or trailing hyphen, an underscore
 // and a bracketed IPv6 literal are all usable hosts and none of them is a value
-// the wire rule accepts. A caller vetting a value it is about to dial wants the
-// first; a caller vetting a value that arrived in a message wants this one.
+// the wire rule accepts. A value that arrived in a message is held to this one
+// even when it is about to be dialed: ParseHost applies it, and the SDK reads the
+// host a message names for an Exchange or a publisher through ParseHost before it
+// dials one.
+// IsBareHost is for a value no wire field carries.
 //
 // The length is checked FIRST, so the work stays bounded on hostile input. This
 // is insurance rather than a fix for a known blowup: the pattern is unambiguous —

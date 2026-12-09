@@ -95,15 +95,19 @@ func TestReadManifestRefusals(t *testing.T) {
 }
 
 // TestReadManifestRefusesAValueThatIsNotABareHost: the manifest reader and the endpoint
-// resolver read fora.json only from a host helpers.ParseHost accepts, so a path, a
-// trailing root dot or an underscore is refused as an invalid host before anything is
-// dialled.
+// resolver read fora.json, and the WBA directory reader a directory named by its host,
+// only from a host helpers.ParseHost accepts, so a path, a trailing root dot or an
+// underscore is refused as an invalid host before anything is dialled.
 func TestReadManifestRefusesAValueThatIsNotABareHost(t *testing.T) {
 	ctx := context.Background()
 	for _, host := range []string{"exchange.example/elsewhere", "exchange.example.", "exchange_example"} {
 		_, err := resolvers.ReadManifest(ctx, host, resolvers.ReadOptions{})
 		if !errors.Is(err, helpers.ErrInvalidHost) {
 			t.Errorf("ReadManifest(%q): err = %v, want ErrInvalidHost", host, err)
+		}
+		_, err = resolvers.ReadWBADirectory(ctx, host, resolvers.ReadOptions{})
+		if !errors.Is(err, helpers.ErrInvalidHost) || helpers.RefusalReason(err) != "invalid_host" {
+			t.Errorf("ReadWBADirectory(%q): err = %v, want ErrInvalidHost, refused as invalid_host", host, err)
 		}
 		_, err = resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{}).ResolveEndpoint(ctx, host)
 		if !errors.Is(err, helpers.ErrInvalidHost) {

@@ -159,7 +159,7 @@ func NewWellKnownRequirementsReader(opts WellKnownOptions) *WellKnownRequirement
 // whatever domain an authenticated agent named.
 //
 // The SHAPE predicate is helpers.ParseHost, which applies IsBareDomain, the
-// contract's rule, and not the routing tier's IsBareHost. The two are kept apart
+// contract's rule, and not the structural IsBareHost. The two are kept apart
 // deliberately and this leg is where the difference bites: nothing upstream of here
 // has run the contract's rule. A trailing root dot, a leading or trailing hyphen, an
 // underscore and a bracketed IPv6 literal are all usable hosts that the wire rule
