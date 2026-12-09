@@ -42,7 +42,6 @@
     "proto-fora#exchangeservice",
     "proto-fora#getaccountstatusrequest",
     "proto-fora#getaccountstatusresponse",
-    "proto-fora#keyrevocationlist",
     "proto-fora#license",
     "proto-fora#licenseterm",
     "proto-fora#obligation",
@@ -89,7 +88,6 @@
     "proto-fora#usageasset",
     "proto-fora#usagereportrejection",
     "proto-fora#usagereportresponse",
-    "proto-fora#wbafile",
     "proto-fora#wellknownmanifest"
   ]
 }
