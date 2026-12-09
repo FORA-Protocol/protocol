@@ -104,10 +104,11 @@ Each bullet says what to do instead. The design is in
   `./resolvers.CachedOfferKeyResolverOptions` and `./resolvers/edge.CachedOfferKeyResolverOptions`
   (`fetch`, `revoked`) are removed or changed. A fetch a caller supplied skipped the checks a directory
   has. `createCachedOfferKeyResolver({ fetch, ttlMs, now })` takes the transport, reads the directory
-  itself (https, no redirect, the directory media type, only the keys that signed the response) and
-  screens it against that exchange's own revocation list; `ttlMs` can only be shortened to the five
-  minutes. A failed read throws `DirectoryUnavailable` or `RevocationUnevaluated` instead of
-  returning `undefined`, and the `Verifier` rejects the one offer; a directory with no active,
+  itself (https, no redirect, the directory media type, every key it lists, whether or not the
+  response is signed) and screens it against that exchange's own revocation list; `ttlMs` can only
+  be shortened to the five minutes. A failed read throws `DirectoryUnavailable` or
+  `RevocationUnevaluated` instead of returning `undefined`, and the `Verifier` rejects the one
+  offer; a directory with no active,
   non-revoked key still resolves to `undefined`. For static keys, implement `OfferKeyResolver`
   (`resolve(exchange)`). `./resolvers.createCachedOfferKeyResolver` in the Node entry defaults its
   `fetch` to the guarded transport, as the other resolvers do.
