@@ -56,9 +56,10 @@ func TestEntitlementKeyResolver_resolves(t *testing.T) {
 }
 
 // TestEntitlementKeyResolver_discoveryFailures: each failure is a discovery failure for
-// that issuer only, never an unknown key: another media type, no revocation_url (or
-// one under a name the generated message does not have), a revocation_url off the
-// origin, a list that cannot be read, a status other than 200, and a redirect.
+// that issuer only, never an unknown key: another media type, a body that is not a JSON
+// object, a keys member that is not a list, no revocation_url (or one under a name the
+// generated message does not have), a revocation_url off the origin, a list that cannot
+// be read, a status other than 200, and a redirect.
 func TestEntitlementKeyResolver_discoveryFailures(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -69,6 +70,12 @@ func TestEntitlementKeyResolver_discoveryFailures(t *testing.T) {
 			doc := stack.EntitlementKeyDirectory(o.RevocationURL(), jwk)
 			o.EntitlementKeys(harness.Bytes(harness.ProtoJSON(doc)).WithHeader("Content-Type", "application/json"))
 		}, resolvers.ErrMediaTypeRefused},
+		{"a body that is not a JSON object", func(o *stack.Origin, _ *forav1.JsonWebKey) {
+			o.EntitlementKeys([]byte(`[1]`))
+		}, resolvers.ErrDirectoryUnavailable},
+		{"a keys member that is not a list", func(o *stack.Origin, _ *forav1.JsonWebKey) {
+			o.EntitlementKeys([]byte(`{"keys":"x","revocation_url":"` + o.RevocationURL() + `"}`))
+		}, resolvers.ErrDirectoryUnavailable},
 		{"no revocation_url", func(o *stack.Origin, jwk *forav1.JsonWebKey) {
 			o.EntitlementKeys(stack.EntitlementKeyDirectory("", jwk))
 		}, resolvers.ErrDirectoryUnavailable},
