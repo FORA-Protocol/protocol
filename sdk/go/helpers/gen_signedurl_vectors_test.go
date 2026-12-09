@@ -168,5 +168,5 @@ func signedURLOutcome(t *testing.T, v signedURLVector) string {
 		t.Fatalf("%s: decode pub: %v", vectorio.SignedURLPointer(v.Name), err)
 	}
 	_, err = VerifyURLEd25519(v.SignedURL, ed25519.PublicKey(pubBytes), time.Unix(v.NowUnix, 0))
-	return corpusOutcome(t, vectorio.SignedURLPointer(v.Name), err)
+	return vectorio.OutcomeOf(t, vectorio.SignedURLPointer(v.Name), err, RefusalReason)
 }

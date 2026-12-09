@@ -75,7 +75,7 @@ func TestValidate_enforcesCrossFieldCEL(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.ID, func(t *testing.T) {
 			err := helpers.Validate(unmarshalCase(t, c))
-			if got := vectorio.Outcome(helpers.RefusalReason(err)); got != c.Outcome {
+			if got := vectorio.OutcomeOf(t, c.ID, err, helpers.RefusalReason); got != c.Outcome {
 				t.Fatalf("crossfield case %s: outcome %s, want %s", c.ID, got, c.Outcome)
 			}
 			if err == nil {

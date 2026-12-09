@@ -135,14 +135,6 @@ func CrossFieldRuleIDsForTest(t *testing.T) map[string]bool {
 	return ids
 }
 
-// CorpusOutcomeForTest is the corpus outcome of err for the row at pointer, as the
-// emitters write it, for the external replays: a refusal that carries no reason token
-// fails t. Declared in a _test.go file, so it never reaches the API-parity gate.
-func CorpusOutcomeForTest(t *testing.T, pointer string, err error) string {
-	t.Helper()
-	return corpusOutcome(t, pointer, err)
-}
-
 // WBASignatureAgentRow is one verifier row of wba-signature-agent-vectors.json, the
 // type its emitter writes, for the external replay. Declared in a _test.go file, so
 // it never reaches the API-parity gate.

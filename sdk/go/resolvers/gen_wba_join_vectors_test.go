@@ -73,11 +73,7 @@ func driveOfferDirectoryRead(t *testing.T, label, domain string) wbaJoinVector {
 		}
 		v.ExpectedHost = u.Host
 	default:
-		reason := resolvers.RefusalBeforeDial(err)
-		if reason == "" {
-			t.Fatalf("%s: the read dialled nothing and failed with no refusal token: %v", label, err)
-		}
-		v.Outcome = vectorio.Outcome(reason)
+		v.Outcome = vectorio.OutcomeOf(t, label, err, resolvers.RefusalBeforeDial)
 	}
 	return v
 }

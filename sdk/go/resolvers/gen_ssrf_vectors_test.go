@@ -94,7 +94,8 @@ func buildSSRFAddressVectors(t *testing.T) []ssrfAddressVector {
 		// The guarded client refuses a literal address before any dial.
 		outcome := vectorio.Accepted
 		if c.blocked {
-			outcome = vectorio.Outcome(helpers.RefusalReason(guardedGet(t, NewGuardedClient(), reservedURL(c.addr, "443"))))
+			err := guardedGet(t, NewGuardedClient(), reservedURL(c.addr, "443"))
+			outcome = vectorio.OutcomeOf(t, c.name, err, helpers.RefusalReason)
 		}
 		if want := refusedUnless(!c.blocked, reasonAddressRefused); outcome != want {
 			t.Fatalf("ssrf guard drift: %s (%s) the guarded client answers %s, want %s", c.name, c.addr, outcome, want)
@@ -158,7 +159,7 @@ func buildSSRFSchemeVectors(t *testing.T) []ssrfSchemeVector {
 		if err != nil {
 			t.Fatalf("ssrf scheme: %s: the row's URL does not parse: %v", c.name, err)
 		}
-		outcome := vectorio.Outcome(helpers.RefusalReason(SSRFCheckRedirect(&http.Request{URL: target}, nil)))
+		outcome := vectorio.OutcomeOf(t, c.name, SSRFCheckRedirect(&http.Request{URL: target}, nil), helpers.RefusalReason)
 		if want := refusedUnless(c.allowed, peerleg.ReasonSchemeRefused); outcome != want {
 			t.Fatalf("ssrf scheme drift: %s (%s) SSRFCheckRedirect answers %s, want %s", c.name, c.scheme, outcome, want)
 		}
@@ -215,7 +216,7 @@ func buildSSRFRedirectVectors(t *testing.T) []ssrfRedirectVector {
 		for i := range via {
 			via[i] = req
 		}
-		outcome := vectorio.Outcome(helpers.RefusalReason(checkRedirect(req, via)))
+		outcome := vectorio.OutcomeOf(t, c.name, checkRedirect(req, via), helpers.RefusalReason)
 		if want := refusedUnless(!c.refused, reasonRedirectRefused); outcome != want {
 			t.Fatalf("ssrf redirect drift: %s (hops=%d) the guarded client answers %s, want %s",
 				c.name, c.hops, outcome, want)
@@ -253,7 +254,7 @@ func buildSSRFRedirectSchemeVectors(t *testing.T) []ssrfRedirectSchemeVector {
 	for _, c := range cases {
 		from := &http.Request{URL: &url.URL{Scheme: c.from, Host: "origin.example", Path: "/"}}
 		to := &http.Request{URL: &url.URL{Scheme: c.to, Host: "target.example", Path: "/"}}
-		outcome := vectorio.Outcome(helpers.RefusalReason(SSRFCheckRedirect(to, []*http.Request{from})))
+		outcome := vectorio.OutcomeOf(t, c.name, SSRFCheckRedirect(to, []*http.Request{from}), helpers.RefusalReason)
 		if want := refusedUnless(!c.refused, peerleg.ReasonSchemeRefused); outcome != want {
 			t.Fatalf("ssrf redirect-scheme drift: %s SSRFCheckRedirect answers %s, want %s", c.name, outcome, want)
 		}

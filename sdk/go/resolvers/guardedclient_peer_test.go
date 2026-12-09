@@ -51,7 +51,7 @@ func TestPeerGuardedClientFollowsTheSharedRedirectCorpus(t *testing.T) {
 		t.Run(vectorio.Pointer("ssrf-redirect", v.Name), func(t *testing.T) {
 			peer, chain := resolvers.RedirectChainForTest(t, harness.Bytes(nil))
 			status, err := harness.Status(t, resolvers.NewGuardedClientWithRootCAs(peer.Trust), chain(v.Hops))
-			if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
+			if got := vectorio.OutcomeOf(t, v.Name, err, helpers.RefusalReason); got != v.Outcome {
 				t.Fatalf("a chain of %d redirects answered %d, %v (%s); want %s", v.Hops, status, err, got, v.Outcome)
 			}
 			if v.Outcome == vectorio.Accepted && status != http.StatusOK {
@@ -95,7 +95,7 @@ func TestPeerGuardedClientRefusesARedirectHopItDoesNotTake(t *testing.T) {
 			peer := harness.AnsweringPeer(t, harness.Bytes(nil))
 			peer.Route("/start", harness.Redirect(c.location(peer)))
 			_, err := harness.Status(t, resolvers.NewGuardedClientWithRootCAs(peer.Trust), peer.URL+"/start")
-			if got := vectorio.Outcome(helpers.RefusalReason(err)); got != c.want {
+			if got := vectorio.OutcomeOf(t, c.name, err, helpers.RefusalReason); got != c.want {
 				t.Fatalf("the redirect was answered %v (%s), want %s", err, got, c.want)
 			}
 			if got := peer.Paths(); !slices.Equal(got, []string{"/start"}) {
@@ -137,7 +137,7 @@ func TestPeerGuardedClientRefusesARedirectIntoEachReservedAddress(t *testing.T) 
 		path := "/to/" + strconv.Itoa(i)
 		want = append(want, path)
 		_, err := harness.Status(t, client, peer.URL+path)
-		if got := vectorio.Outcome(helpers.RefusalReason(err)); got != row.Outcome {
+		if got := vectorio.OutcomeOf(t, row.Addr, err, helpers.RefusalReason); got != row.Outcome {
 			t.Errorf("a redirect into %s (%s) was answered %v (%s), want %s",
 				row.Addr, targets[path], err, got, row.Outcome)
 		}

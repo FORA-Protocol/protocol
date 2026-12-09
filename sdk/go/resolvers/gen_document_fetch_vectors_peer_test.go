@@ -137,11 +137,7 @@ func TestPeerGenerateDocumentFetchVectors(t *testing.T) {
 	cases := documentFetchCases()
 	vectors := make([]documentFetchVector, 0, len(cases))
 	for _, c := range cases {
-		outcome, ok := documentFetchOutcome(readDocumentAnswer(t, c))
-		if !ok {
-			t.Fatalf("%s: the read failed with an error the corpus has no verdict for", c.Name)
-		}
-		c.Outcome = outcome
+		c.Outcome = documentFetchOutcome(t, c.Name, readDocumentAnswer(t, c))
 		vectors = append(vectors, c)
 	}
 	vectorio.Require(t, filepath.Join("testdata", "document-fetch-vectors.json"), map[string]any{
@@ -155,16 +151,13 @@ func TestPeerGenerateDocumentFetchVectors(t *testing.T) {
 	})
 }
 
-// documentFetchOutcome names the outcome err carries, the most specific first. ok is
-// false for a failure that is not resolvers.ErrDirectoryUnavailable, which the emitter
-// refuses to record rather than invent a word for.
-func documentFetchOutcome(err error) (outcome string, ok bool) {
-	switch {
-	case err == nil:
-		return vectorio.Accepted, true
-	case !errors.Is(err, resolvers.ErrDirectoryUnavailable):
-		return "", false
-	default:
-		return vectorio.Outcome(helpers.RefusalReason(err)), true
+// documentFetchOutcome names the outcome err carries (vectorio.OutcomeOf). A failure that
+// is not resolvers.ErrDirectoryUnavailable fails t, as the emitter refuses to record it
+// rather than invent a word for it.
+func documentFetchOutcome(t *testing.T, name string, err error) string {
+	t.Helper()
+	if err != nil && !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
+		t.Fatalf("%s: the read failed with an error the corpus has no verdict for: %v", name, err)
 	}
+	return vectorio.OutcomeOf(t, name, err, helpers.RefusalReason)
 }
