@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -148,18 +149,12 @@ func entitlementDirectoryRead(limit int64, logger *slog.Logger) directoryRead {
 			return nil, fmt.Errorf("%w: %w: %s was served as %q",
 				ErrDirectoryUnavailable, ErrMediaTypeRefused, f.url, f.mediaType)
 		}
-		var dir struct {
-			Keys          []json.RawMessage `json:"keys"`
-			RevocationURL string            `json:"revocation_url"`
+		dir, keys, err := decodeEntitlementDirectory(f)
+		if err != nil {
+			return nil, err
 		}
-		if err := json.Unmarshal(f.body, &dir); err != nil {
-			return nil, fmt.Errorf("%w: decode %s: %w", ErrDirectoryUnavailable, f.url, err)
-		}
-		if dir.RevocationURL == "" {
-			return nil, fmt.Errorf("%w: %s names no revocation_url", ErrDirectoryUnavailable, f.url)
-		}
-		out := &forav1.WBAFile{RevocationUrl: &dir.RevocationURL}
-		for i, raw := range dir.Keys {
+		out := &forav1.WBAFile{RevocationUrl: proto.String(dir.GetRevocationUrl())}
+		for i, raw := range keys {
 			k, why := entitlementDirectoryKey(raw)
 			if why != "" {
 				logger.ErrorContext(ctx, "entitlement key directory lists an invalid key; it is never used",
@@ -170,6 +165,28 @@ func entitlementDirectoryRead(limit int64, logger *slog.Logger) directoryRead {
 		}
 		return out, nil
 	}
+}
+
+// decodeEntitlementDirectory decodes a fetched entitlement key directory as the
+// generated message, and its keys raw, one at a time: a key that breaks a rule is
+// skipped and logged rather than failing the directory, and the private-member rule
+// reads the members as served. A body that is not a JSON object, keys that are not a
+// list, or no revocation_url is ErrDirectoryUnavailable.
+func decodeEntitlementDirectory(f fetchedDocument) (*forav1.EntitlementKeyDirectory, []json.RawMessage, error) {
+	var members map[string]json.RawMessage
+	var keys []json.RawMessage
+	if err := json.Unmarshal(f.body, &members); err != nil {
+		return nil, nil, fmt.Errorf("%w: decode %s: %w", ErrDirectoryUnavailable, f.url, err)
+	}
+	if err := json.Unmarshal(members["keys"], &keys); members["keys"] != nil && err != nil {
+		return nil, nil, fmt.Errorf("%w: decode %s keys: %w", ErrDirectoryUnavailable, f.url, err)
+	}
+	delete(members, "keys")
+	dir := decodeMembers(members, &forav1.EntitlementKeyDirectory{})
+	if dir.GetRevocationUrl() == "" {
+		return nil, nil, fmt.Errorf("%w: %s names no revocation_url", ErrDirectoryUnavailable, f.url)
+	}
+	return dir, keys, nil
 }
 
 // entitlementDirectoryKey reads one directory key, or says why it is invalid: a private

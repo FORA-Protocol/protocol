@@ -34,6 +34,14 @@ func TestEntitlementKeyResolver_resolves(t *testing.T) {
 	if !strings.Contains(strings.Join(o.Paths(), " "), wbaRevocationPath) {
 		t.Fatal("the revocation list was never read")
 	}
+	// The directory decodes as the generated message, so revocation_url may also be
+	// spelled with its JSON name.
+	doc := marshalEntitlementDirectory(o.revocationURL(), jwk)
+	o.setKeysDoc(bytes.Replace(doc, []byte(`"revocation_url"`), []byte(`"revocationUrl"`), 1))
+	if _, err := entitlementResolver(o, func() time.Time { return wbaAnchor }, nil).
+		Key(t.Context(), mustHost(t, o.Host), jwk.GetKid()); err != nil {
+		t.Fatalf("a revocationUrl member: %v", err)
+	}
 	// The window is the caller's to judge, at its own clock: a resolver whose clock is
 	// past the key's not_after still returns the key with its window.
 	late := entitlementResolver(o, func() time.Time { return wbaAnchor.Add(2 * time.Hour) }, nil)
@@ -49,9 +57,9 @@ func TestEntitlementKeyResolver_resolves(t *testing.T) {
 }
 
 // TestEntitlementKeyResolver_discoveryFailures: each failure is a discovery failure for
-// that issuer only, never an unknown key: another media type, no revocation_url, a
-// revocation_url off the origin, a list that cannot be read, a status other than 200,
-// and a redirect.
+// that issuer only, never an unknown key: another media type, no revocation_url (or
+// one under a name the generated message does not have), a revocation_url off the
+// origin, a list that cannot be read, a status other than 200, and a redirect.
 func TestEntitlementKeyResolver_discoveryFailures(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -63,6 +71,10 @@ func TestEntitlementKeyResolver_discoveryFailures(t *testing.T) {
 		}, resolvers.ErrMediaTypeRefused},
 		{"no revocation_url", func(o *issuerOrigin, jwk *forav1.JsonWebKey) {
 			o.setKeysDoc(marshalEntitlementDirectory("", jwk))
+		}, resolvers.ErrDirectoryUnavailable},
+		{"a revocation_url under a name protojson does not read", func(o *issuerOrigin, jwk *forav1.JsonWebKey) {
+			doc := marshalEntitlementDirectory(o.revocationURL(), jwk)
+			o.setKeysDoc(bytes.Replace(doc, []byte(`"revocation_url"`), []byte(`"Revocation_URL"`), 1))
 		}, resolvers.ErrDirectoryUnavailable},
 		{"a revocation_url on another host", func(o *issuerOrigin, jwk *forav1.JsonWebKey) {
 			o.setKeysDoc(marshalEntitlementDirectory("https://exchange.fora.test"+wbaRevocationPath, jwk))

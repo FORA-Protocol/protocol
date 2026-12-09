@@ -42,7 +42,7 @@ func DiscoverIssuer(ctx context.Context, contentURL string, opts ReadOptions) (*
 	if err != nil {
 		return nil, fmt.Errorf("resolvers: discover issuer: %w", err)
 	}
-	m := lenientManifest(members)
+	m := decodeMembers(members, &forav1.WellKnownManifest{})
 	endpoint, err := helpers.IssuerEndpoint(publisher, m)
 	if err != nil {
 		return nil, err

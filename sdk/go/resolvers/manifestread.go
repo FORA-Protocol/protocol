@@ -9,7 +9,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
@@ -51,21 +50,21 @@ func readManifestMembers(ctx context.Context, client *http.Client, host string) 
 	return f, members, nil
 }
 
-// lenientManifest decodes the members of a manifest into a WellKnownManifest one
-// member at a time. A member that does not decode as its field is left out, so it is
-// absent, as it is to the faces that read members raw; a member the message does not
-// know is ignored.
-func lenientManifest(members map[string]json.RawMessage) *forav1.WellKnownManifest {
-	m := &forav1.WellKnownManifest{}
+// decodeMembers decodes the members of a document into msg, a generated message, one
+// member at a time, and returns msg. A member that does not decode as its field is
+// left out, so it is absent, as it is to the faces that read members raw; a member the
+// message does not know is ignored. The names are protojson's: the proto name or its
+// JSON name, never another spelling.
+func decodeMembers[M proto.Message](members map[string]json.RawMessage, msg M) M {
 	for name, raw := range members {
 		one, err := json.Marshal(map[string]json.RawMessage{name: raw})
 		if err != nil {
 			continue
 		}
-		var member forav1.WellKnownManifest
-		if (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(one, &member) == nil {
-			proto.Merge(m, &member)
+		member := msg.ProtoReflect().New().Interface()
+		if (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(one, member) == nil {
+			proto.Merge(msg, member)
 		}
 	}
-	return m
+	return msg
 }
