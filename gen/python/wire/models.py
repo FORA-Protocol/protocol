@@ -585,7 +585,7 @@ class JsonWebKey(WireModel):
     )
     x: str | None = Field(
         '',
-        description='base64url-encoded 32-byte Ed25519 public key. A key that is an encoding of\n a point of low order is never valid, in either kind of key directory; the\n authentication page\'s "Key Directory" section states why.',
+        description='base64url-encoded 32-byte Ed25519 public key. Which keys are never valid:\n the authentication page\'s "Key Directory" section.',
     )
 
 
@@ -1241,7 +1241,7 @@ class UsageReportResponse(WireModel):
 class WBAFile(WireModel):
     keys: list[JsonWebKey] | None = Field(
         None,
-        description='RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with\n not_before/not_after FORA extension members, which a FORA verifier\n requires (see JsonWebKey). A verifier uses every listed key whether or not\n the response is signed, and does not check a response signature; the\n authentication page\'s "Key Directory" section states why.',
+        description='RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with\n not_before/not_after FORA extension members, which a FORA verifier\n requires (see JsonWebKey). Which listed keys a verifier uses, and what it\n does with a response signature: the authentication page\'s "Key Directory"\n section.',
     )
     revocation_url: str | None = Field(
         None,
