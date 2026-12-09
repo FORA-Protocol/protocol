@@ -79,11 +79,6 @@
       "name": "AcceptSignature",
       "value": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
       "outcome": "accepted"
-    },
-    {
-      "name": "AcceptSignatureWithEntitlement",
-      "value": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\" \"x-entitlement-token\");created;expires;tag=\"web-bot-auth\"",
-      "outcome": "accepted"
     }
   ]
 }

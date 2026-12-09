@@ -51,8 +51,6 @@ from .wba import (
 from .wire import WBATag
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from .http_request import HttpRequest
 
 #: Resolve the raw Ed25519 public key a keyid names in the key directory at an https
@@ -73,11 +71,9 @@ MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC = 24 * 60 * 60
 DEFAULT_MAX_SIGNATURES = 8
 
 #: The components a FORA RPC signature must cover beyond the Web Bot Auth base. The
-#: signature's own Signature-Agent member is checked by signature_directory, and the
-#: entitlement-token header is required only when the request carries it.
+#: signature's own Signature-Agent member is checked by signature_directory.
 REQUIRED_COVERED: tuple[str, ...] = ("@method", "@target-uri", "content-digest", "authorization")
 
-_ENTITLEMENT = "x-entitlement-token"
 _ED25519_PUBLIC_KEY_BYTES = 32
 
 
@@ -164,7 +160,6 @@ def verify_signature(
         raise SignatureTagError(f"signature tag is not {WBATag!r}: {p.tag!r}")
     _enforce_required_components(p, checks.required)
     directory = signature_directory(req.headers, p, sig_count)
-    _enforce_entitlement_coverage(req.headers, p)
     _enforce_window(p, checks)
     _verify_content_digest(req, p)
     pub = _resolve(checks.resolve, directory, p.keyid)
@@ -203,16 +198,6 @@ def _enforce_required_components(p: SigParams, required: tuple[str, ...]) -> Non
     for need in required:
         if need not in seen:
             raise MissingComponentError(need)
-
-
-def _enforce_entitlement_coverage(headers: Mapping[str, str], p: SigParams) -> None:
-    """When the request carries the entitlement-token header, the signature must commit
-    to it, or an unsigned token could be slipped under a valid signature. Every field
-    line counts: an empty line placed first must not shadow a real token behind it."""
-    if (joined_header(headers, _ENTITLEMENT) or "") == "":
-        return
-    if not any(component_name(c).lower() == _ENTITLEMENT for c in p.covered):
-        raise MissingComponentError(_ENTITLEMENT)
 
 
 def _enforce_window(p: SigParams, checks: Checks) -> None:

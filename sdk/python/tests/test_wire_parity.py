@@ -51,8 +51,7 @@ _ATTR_FOR = {
 
 # Go values the Python surface renders through a function rather than a constant.
 _RENDERED = {
-    "AcceptSignature": lambda: accept_signature(False),
-    "AcceptSignatureWithEntitlement": lambda: accept_signature(True),
+    "AcceptSignature": accept_signature,
 }
 
 

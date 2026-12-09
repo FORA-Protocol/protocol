@@ -30,7 +30,7 @@ var tWellKnown = wbadir.URL(tAgent)
 // parameters in the profile's order with the tag.
 func TestSignRequest_emitsTheProfile(t *testing.T) {
 	body := []byte(`{"offer_id":"of_1"}`)
-	req, pub := signFixture(t, body, nil)
+	req, pub := signFixture(t, body)
 
 	if got := req.Header.Get(helpers.SignatureAgentHeader); got != `sig1="`+tWellKnown+`"` {
 		t.Errorf("Signature-Agent = %q, want the one-member dictionary naming the well-known URL", got)
@@ -283,20 +283,8 @@ func requireAcceptAnswer(t *testing.T, err error, want bool) {
 func TestAcceptSignature_value(t *testing.T) {
 	want := `sig1=("@method" "@target-uri" "content-digest" "authorization" ` +
 		`"signature-agent";key="sig1");created;expires;tag="web-bot-auth"`
-	if got := helpers.AcceptSignature(false); got != want {
-		t.Errorf("AcceptSignature(false)\n got %s\nwant %s", got, want)
-	}
-	if got := helpers.AcceptSignature(
-		true,
-	); !strings.Contains(
-		got,
-		`"signature-agent";key="sig1" "x-entitlement-token")`,
-	) {
-		t.Errorf("AcceptSignature(true) does not ask for x-entitlement-token: %s", got)
-	}
-	if got, ok := helpers.AcceptSignatureFor(&helpers.MissingComponentError{Component: "x-entitlement-token"}); !ok ||
-		got != helpers.AcceptSignature(true) {
-		t.Errorf("a missing entitlement is answered %q, %v", got, ok)
+	if got := helpers.AcceptSignature(); got != want {
+		t.Errorf("AcceptSignature()\n got %s\nwant %s", got, want)
 	}
 	if _, ok := helpers.AcceptSignatureFor(helpers.ErrSignatureVerify); ok {
 		t.Error("a signature that fails to verify is answered with Accept-Signature")

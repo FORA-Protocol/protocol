@@ -165,14 +165,9 @@ def test_a_window_of_exactly_five_minutes_is_accepted(agent: Agent) -> None:
 
 
 def test_accept_signature_value() -> None:
-    assert accept_signature(False) == (
+    assert accept_signature() == (
         'sig1=("@method" "@target-uri" "content-digest" "authorization" '
         '"signature-agent";key="sig1");created;expires;tag="web-bot-auth"'
-    )
-    assert accept_signature(True) == (
-        'sig1=("@method" "@target-uri" "content-digest" "authorization" '
-        '"signature-agent";key="sig1" "x-entitlement-token");created;expires;'
-        'tag="web-bot-auth"'
     )
 
 
@@ -220,7 +215,7 @@ def test_verify_request_refusals_of_the_form_carry_accept_signature(
     verdict = _verify(agent, signed, signature_input=edit(signed.signature_input))
     assert verdict.valid is False
     assert verdict.reason == reason
-    assert (verdict.accept_signature == accept_signature(False)) is answers_with_accept_signature
+    assert (verdict.accept_signature == accept_signature()) is answers_with_accept_signature
 
 
 @pytest.mark.parametrize(

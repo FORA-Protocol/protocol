@@ -33,7 +33,7 @@ func signHopInOriginForm(t *testing.T, req *http.Request, body []byte, h hopSpec
 	}
 	label := nextFreeLabel(req.Header)
 	addSignatureAgentMember(req.Header, signatureAgentMember(label, h.directory))
-	p := requestSigParams(req, label, signer, SignOptions{Created: msCreated, Expires: msExpires, Nonce: h.nonce})
+	p := requestSigParams(label, signer, SignOptions{Created: msCreated, Expires: msExpires, Nonce: h.nonce})
 	if hasPrev {
 		p.Covered = coverEarlier(p.Covered, prev)
 	}

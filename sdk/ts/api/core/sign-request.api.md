@@ -5,7 +5,7 @@
 ```ts
 
 // @public
-export function acceptSignature(entitlement: boolean): string;
+export function acceptSignature(): string;
 
 // @public
 export function appendSignature(privKey: CryptoKey, prev: PriorSignatures, opts: SignRequestOptions): Promise<SignedRequest>;

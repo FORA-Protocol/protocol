@@ -356,31 +356,8 @@ def _outcome(verdict: MultisigVerdict) -> str:
     return verify_outcome(verdict.valid, verdict.reason, verdict.accept_signature)
 
 
-def _covering_pair_call(
-    v: dict[str, Any], *, extra_headers: dict[str, str] | None = None, max_signature_age: int = 0
-) -> MultisigVerdict:
-    headers = vector_headers(v)
-    headers.update(extra_headers or {})
-    return _verify(v, headers=headers, max_signature_age=max_signature_age)
-
-
-@pytest.mark.parametrize(("pointer", "v"), _COVERING_PAIRS)
-def test_multisig_uncovered_entitlement_header_is_rejected_per_signature(
-    pointer: str, v: dict[str, Any], wba01: Wba01Observer
-) -> None:
-    # A request carrying an uncovered X-Entitlement-Token is REJECTED with reason
-    # "signature": neither signature covers it, so an unsigned entitlement token
-    # cannot be slipped under them. The refusal names what the verifier requires. The
-    # set first verifies without the header, so the refusal is the header's.
-    control = _covering_pair_call(v)
-    wba01.observe(_outcome(control))
-    assert control.valid is True, pointer
-    verdict = _covering_pair_call(
-        v, extra_headers={"X-Entitlement-Token": "jwt:demo-unsigned-entitlement-token"}
-    )
-    assert verdict.valid is False
-    assert verdict.reason == "signature"
-    assert "x-entitlement-token" in (verdict.accept_signature or "")
+def _covering_pair_call(v: dict[str, Any], *, max_signature_age: int = 0) -> MultisigVerdict:
+    return _verify(v, headers=vector_headers(v), max_signature_age=max_signature_age)
 
 
 @pytest.mark.parametrize(("pointer", "v"), _COVERING_PAIRS)

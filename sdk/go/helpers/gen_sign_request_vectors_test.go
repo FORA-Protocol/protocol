@@ -104,8 +104,7 @@ func docSignSpec(t *testing.T, name string, ex vectorio.DocExample) signSpec {
 // buildSignRequestVectors signs a fixed set of requests with the REAL Go
 // SignRequest, or AppendSignature for the appendOnly cases, and records the exact
 // bytes it emits. Covered set is exactly @method @target-uri content-digest
-// authorization "signature-agent";key="sig1" (no entitlement-token header present,
-// so coveredFor never appends the conditional entitlement component).
+// authorization "signature-agent";key="sig1".
 // created/expires are non-zero pinned windows (the fixture's, reused from the pop
 // emitter, or a documentation example's own) so renderParamsTail never drops them.
 // Several vectors bind an empty Authorization, which is still sent. Every vector
@@ -204,7 +203,7 @@ func signRequestVectorOf(t *testing.T, s signSpec) signRequestVector {
 	req, opts, sSeed, sKeyID := signSpecRequest(t, s)
 	sCreated, sExpires := opts.Created, opts.Expires
 	params := sigParams{
-		Label: "sig1", Covered: coveredFor(req, "sig1"), KeyID: sKeyID, Alg: AlgEd25519,
+		Label: "sig1", Covered: coveredFor("sig1"), KeyID: sKeyID, Alg: AlgEd25519,
 		Created: sCreated, Expires: sExpires, Nonce: s.nonce, Tag: WBATag,
 	}
 	base, err := buildSignatureBase(req, params)

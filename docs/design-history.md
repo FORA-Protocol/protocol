@@ -1010,8 +1010,10 @@ autolink pass could not see into. All of it is deleted. `protoc-gen-foravocab` a
 > accepts a signature that covers more. `sign-request-vectors.json` no longer has an
 > empty `signature_agent` case, and its append case pins what `AppendSignature`
 > emits on an unsigned request rather than a forwarding leg, since a Broker signs
-> alone. The emit rule below, empty `Authorization` included, still stands. See
-> "Signing under the Web Bot Auth profile".
+> alone. The `X-Entitlement-Token` header left the protocol in profile 1.1: no signer
+> adds it to the covered set, and the Go test below that signed over two of its field
+> lines is removed. The emit rule below, empty `Authorization` included, still stands.
+> See "Signing under the Web Bot Auth profile".
 
 The RFC 9421 covered set is fixed and unconditional: `@method`, `@target-uri`,
 `content-digest`, `authorization` and `signature-agent` are bound into the signature base

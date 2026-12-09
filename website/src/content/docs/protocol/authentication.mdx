@@ -807,7 +807,7 @@ This is FORA policy layered on WBA, which WG-01 §5.2.4 permits. It is not a sep
 Accept-Signature: sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created;expires;tag="web-bot-auth"
 ```
 
-Any WBA library that can add covered components can therefore call FORA. When the request carries an `X-Entitlement-Token` header, the signature MUST cover that header too.
+Any WBA library that can add covered components can therefore call FORA.
 
 #### Bodiless requests at the publisher edge
 
