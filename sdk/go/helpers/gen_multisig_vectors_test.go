@@ -16,6 +16,11 @@ package helpers
 // A port that resolves a signature through any member but the one that signature
 // covers fails the vectors.
 //
+// A refused row whose check sits past the member rule is its accepted control with
+// one declared change (memberFormNegatives), so it fails for that change alone: the
+// emitter refuses to write a corpus where such a row differs from its control in any
+// other column, or where the control is not accepted (requireDerivedFromControls).
+//
 // Determinism: every hop key is derived from a FIXED fixedSeed byte and the
 // created/expires window is pinned, so a re-emit is byte-identical (drift-gated).
 
@@ -209,7 +214,13 @@ func covering(h hopSpec) hopSpec {
 // signed signs a fresh request with hops and records it under a budget of maxSig.
 func (m msFixture) signed(name string, maxSig int, hops ...hopSpec) multisigChainVector {
 	m.t.Helper()
-	req := msRequest(m.t, []string{msAuth})
+	return m.signedOver(name, msAuth, maxSig, hops...)
+}
+
+// signedOver is signed with the request's one Authorization field line given.
+func (m msFixture) signedOver(name, authorization string, maxSig int, hops ...hopSpec) multisigChainVector {
+	m.t.Helper()
+	req := msRequest(m.t, []string{authorization})
 	recs := signHopsOn(m.t, req, m.body, hops)
 	return mkMultisigVector(name, req, recs, m.body, maxSig)
 }
@@ -226,9 +237,16 @@ func buildMultisigChainVectors(t *testing.T) []multisigChainVector {
 		broker: hopSpec{seedByte: 0x91, directory: "https://broker.example"},
 		relay:  hopSpec{seedByte: 0x92, directory: "https://relay.example:8443"},
 	}
+	accepted := m.acceptedChains()
+	controls := make(map[string]multisigChainVector, len(accepted))
+	for _, v := range accepted {
+		controls[v.Name] = v
+	}
+	originNegatives, originDerived := m.memberFormNegatives(originMembers, controls)
+	urlNegatives, urlDerived := m.memberFormNegatives(keyDirectoryMembers, controls)
 	// The order here is the corpus order.
 	out := slices.Concat(
-		m.acceptedChains(),
+		accepted,
 		m.budgetAndCoverageRefusals(),
 		[]multisigChainVector{
 			// Coverage of sig1's Signature member without its Signature-Input member.
@@ -240,8 +258,8 @@ func buildMultisigChainVectors(t *testing.T) []multisigChainVector {
 			m.legacyFormOnTwoSignatures(),
 		},
 		// The refused chains whose check sits past the member rule, in both member forms.
-		memberFormNegatives(t, m.body, m.agent, m.broker, originMembers),
-		memberFormNegatives(t, m.body, m.agent, m.broker, keyDirectoryMembers),
+		originNegatives,
+		urlNegatives,
 		m.absentHeaderRefusals(),
 		m.headerSpellingChains(),
 		m.limitChains(),
@@ -249,5 +267,6 @@ func buildMultisigChainVectors(t *testing.T) []multisigChainVector {
 	for i := range out {
 		recordOracleOutcome(t, &out[i])
 	}
+	requireDerivedFromControls(t, out, slices.Concat(originDerived, urlDerived))
 	return out
 }

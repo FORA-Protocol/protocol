@@ -13,7 +13,7 @@ import (
 // acceptedChains are the chains the verifier accepts.
 func (m msFixture) acceptedChains() []multisigChainVector {
 	m.t.Helper()
-	out := make([]multisigChainVector, 0, 5)
+	out := make([]multisigChainVector, 0, 8)
 	// Two signatures that do not cover each other, each resolved in its own
 	// directory: the shape FORA's own legs never produce but WG-01 permits (§5.2.2).
 	out = append(out, m.signed("positive_independent_two", 0, m.agent, m.broker))
@@ -34,6 +34,15 @@ func (m msFixture) acceptedChains() []multisigChainVector {
 		covering(m.broker).inOriginForm(),
 	)
 	out = append(out, originPair)
+	// The controls of the refused chains past the member rule (memberFormNegatives)
+	// that no chain above is: an independent pair in the origin form, and a covering
+	// pair signed over an EMPTY Authorization in both member forms.
+	out = append(out,
+		m.signed("positive_independent_two_origin_form", 0, m.agent.inOriginForm(), m.broker.inOriginForm()),
+		m.signedOver("positive_covering_two_empty_authorization", "", 0, m.agent, covering(m.broker)),
+		m.signedOver("positive_covering_two_empty_authorization_origin_form", "", 0,
+			m.agent.inOriginForm(), covering(m.broker).inOriginForm()),
+	)
 	return out
 }
 
@@ -97,15 +106,10 @@ func (m msFixture) absentHeaderRefusals() []multisigChainVector {
 	m.t.Helper()
 	// Signed over an EMPTY Authorization, then missing a covered header: refused. Bound
 	// EMPTY so that only a port telling absent from empty refuses.
-	emptySigned := func(name string, maxSig int, hops ...hopSpec) multisigChainVector {
-		req := msRequest(m.t, []string{""})
-		recs := signHopsOn(m.t, req, m.body, hops)
-		return mkMultisigVector(name, req, recs, m.body, maxSig)
-	}
 	// A dependency row, which ADR-002 rule 9 allows: the signatures are counted before
 	// any is verified, because the budget exists to bound that work, so a request over
 	// it is hop_budget even though the header every signature covers is missing.
-	absentOver := emptySigned("absent_authorization_over_budget", 2, m.agent, covering(m.broker), covering(m.relay))
+	absentOver := m.signedOver("absent_authorization_over_budget", "", 2, m.agent, covering(m.broker), covering(m.relay))
 	absentOver.OmitHeaders = []string{"Authorization"}
 	// A covering pair, in order, whose Signature-Agent header is missing: the one
 	// fault is the absent header both signatures cover, so neither names a key

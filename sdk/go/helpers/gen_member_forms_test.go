@@ -9,9 +9,15 @@ package helpers
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // signHopInOriginForm appends h's signature by hand, with the covered set and
@@ -65,17 +71,19 @@ func signHopsInOriginForm(t *testing.T, req *http.Request, body []byte, hops []h
 }
 
 // memberForm is one way a chain's hops write their Signature-Agent members: the
-// suffix its rows carry, the hop signer, and the member value a hand-signed hop
-// writes for an origin.
+// suffix its refused rows carry, the suffix its accepted controls carry, the hop
+// signer, and the member value a hand-signed hop writes for an origin.
 type memberForm struct {
-	suffix   string
-	signHops func(t *testing.T, req *http.Request, body []byte, hops []hopSpec) []multisigHop
-	member   func(origin string) string
+	suffix, control string
+	signHops        func(t *testing.T, req *http.Request, body []byte, hops []hopSpec) []multisigHop
+	member          func(origin string) string
 }
 
 var (
 	// originMembers writes each member as its bare origin (hopSpec.inOriginForm).
-	originMembers = memberForm{signHops: signHopsInOriginForm, member: func(o string) string { return o }}
+	originMembers = memberForm{
+		control: "_origin_form", signHops: signHopsInOriginForm, member: func(o string) string { return o },
+	}
 	// keyDirectoryMembers writes each member as the well-known key directory URL,
 	// the form the Go signers send.
 	keyDirectoryMembers = memberForm{
@@ -83,43 +91,142 @@ var (
 	}
 )
 
-// memberFormNegatives are the refused chains whose check sits past the member
-// rule: sig1's bytes corrupted (independent, and under a covering sig2), sig2's
-// member repointed at another directory after signing, a broker signature that
-// covers the AGENT's member (resolved in the agent's directory, where the broker's
-// key is not published), and a chain signed over an EMPTY Authorization that is
-// then missing it, or carries a second line beside it in another spelling. Each is
-// emitted in both member forms: over bare origins, so a reader that has not moved
-// to WG-01 reaches the check each row tests, and over the well-known URL, so the
-// check is pinned behind the member the Go signers send.
-func memberFormNegatives(t *testing.T, body []byte, agent, broker hopSpec, form memberForm) []multisigChainVector {
-	t.Helper()
-	sign := func(name string, authorization string, hops ...hopSpec) multisigChainVector {
-		req := msRequest(t, []string{authorization})
-		recs := form.signHops(t, req, body, hops)
-		v := mkMultisigVector(name+form.suffix, req, recs, body, 0)
-		return v
-	}
-	coveringBroker := broker
-	coveringBroker.cover = true
-	tamperedIndep := sign("tampered_first_independent", msAuth, agent, broker)
-	tamperedIndep.Signature = CorruptFirstMemberForTest(tamperedIndep.Signature)
-	tamperedCov := sign("tampered_first_covered", msAuth, agent, coveringBroker)
-	tamperedCov.Signature = CorruptFirstMemberForTest(tamperedCov.Signature)
-	repointed := sign("repointed_second_member", msAuth, agent, broker)
-	repointed.SignatureAgent = strings.Replace(repointed.SignatureAgent, broker.directory, "https://evil.example", 1)
-	absent := sign("absent_authorization_two", "", agent, coveringBroker)
-	absent.OmitHeaders = []string{"Authorization"}
-	dup := sign("duplicate_authorization_two", "", agent, coveringBroker)
-	dup.ExtraHeaders = map[string]string{"Authorization": "Bearer unsigned-token"}
+// tamperDerivation names a refused row, the accepted row it is the control of, and
+// the columns the one change between them touches.
+type tamperDerivation struct {
+	row, control string
+	columns      []string
+}
 
-	req := msRequest(t, []string{msAuth})
-	recs := form.signHops(t, req, body, []hopSpec{agent})
+// memberFormNegatives are the refused chains whose check sits past the member
+// rule, each derived from its accepted control in controls by one declared change:
+// sig1's bytes corrupted (independent, and under a covering sig2), sig2's member
+// repointed at another directory after signing, and a chain signed over an EMPTY
+// Authorization that is then missing it, or carries a second line beside it in
+// another spelling. A broker signature that covers the AGENT's member, resolved in
+// the agent's directory where the broker's key is not published, is signed by hand:
+// it differs from its control, the independent pair, in its Signature-Input and its
+// signature. Each is emitted in both member forms: over bare origins, so a reader
+// that has not moved to WG-01 reaches the check each row tests, and over the
+// well-known URL, so the check is pinned behind the member the Go signers send. The
+// derivations returned let the emitter hold each row to its control
+// (requireDerivedFromControls).
+func (m msFixture) memberFormNegatives(
+	form memberForm, controls map[string]multisigChainVector,
+) ([]multisigChainVector, []tamperDerivation) {
+	t := m.t
+	t.Helper()
+	var derived []tamperDerivation
+	derive := func(name, control string, columns []string, change func(*multisigChainVector)) multisigChainVector {
+		c, ok := controls[control+form.control]
+		if !ok {
+			t.Fatalf("%s: no control %s", name+form.suffix, control+form.control)
+		}
+		c.Name = name + form.suffix
+		change(&c)
+		derived = append(derived, tamperDerivation{row: c.Name, control: control + form.control, columns: columns})
+		return c
+	}
+	tamperedIndep := derive("tampered_first_independent", "positive_independent_two", []string{"signature"},
+		func(v *multisigChainVector) { v.Signature = CorruptFirstMemberForTest(v.Signature) })
+	tamperedCov := derive("tampered_first_covered", "positive_covering_two", []string{"signature"},
+		func(v *multisigChainVector) { v.Signature = CorruptFirstMemberForTest(v.Signature) })
+	repointed := derive("repointed_second_member", "positive_independent_two", []string{"signature_agent"},
+		func(v *multisigChainVector) {
+			v.SignatureAgent = strings.Replace(v.SignatureAgent, m.broker.directory, "https://evil.example", 1)
+		})
+	absent := derive("absent_authorization_two", "positive_covering_two_empty_authorization",
+		[]string{"omit_headers"}, func(v *multisigChainVector) { v.OmitHeaders = []string{"Authorization"} })
+	dup := derive("duplicate_authorization_two", "positive_covering_two_empty_authorization",
+		[]string{"extra_headers"}, func(v *multisigChainVector) {
+			v.ExtraHeaders = map[string]string{"Authorization": "Bearer unsigned-token"}
+		})
+	wrong := m.wrongDirectoryMember(form)
+	derived = append(derived, tamperDerivation{
+		row: wrong.Name, control: "positive_independent_two" + form.control,
+		columns: []string{"signature_input", "signature"},
+	})
+	return []multisigChainVector{tamperedIndep, tamperedCov, repointed, wrong, absent, dup}, derived
+}
+
+// wrongDirectoryMember is a broker signature that covers the AGENT's member, signed
+// by hand after the agent's signature, in form.
+func (m msFixture) wrongDirectoryMember(form memberForm) multisigChainVector {
+	m.t.Helper()
+	req := msRequest(m.t, []string{msAuth})
+	recs := form.signHops(m.t, req, m.body, []hopSpec{m.agent})
 	covered := append(plainComponents(requiredCoveredComponents...), signatureAgentComponent("sig1"))
-	recs = append(recs, signHopByHand(t, req, handHop{
-		signer: broker, label: "sig2", covered: covered,
-		memberHeader: signatureAgentMember("sig2", form.member(broker.directory)),
+	recs = append(recs, signHopByHand(m.t, req, handHop{
+		signer: m.broker, label: "sig2", covered: covered,
+		memberHeader: signatureAgentMember("sig2", form.member(m.broker.directory)),
 	}))
-	wrong := mkMultisigVector("wrong_directory_member"+form.suffix, req, recs, body, 0)
-	return []multisigChainVector{tamperedIndep, tamperedCov, repointed, wrong, absent, dup}
+	return mkMultisigVector("wrong_directory_member"+form.suffix, req, recs, m.body, 0)
+}
+
+// oracleColumns are the columns the oracle fills in, which a refused row differs from
+// its accepted control in by being refused, beside its name.
+var oracleColumns = []string{
+	"name", "outcome", "expected_keyids", "expected_directories", "expected_accept_signature",
+}
+
+// requireDerivedFromControls holds each derived row of rows to its control: the
+// control is accepted, the row differs from it in every column its change declares,
+// and in no other column but those the oracle fills in.
+func requireDerivedFromControls(t *testing.T, rows []multisigChainVector, derived []tamperDerivation) {
+	t.Helper()
+	byName := make(map[string]map[string]any, len(rows))
+	outcomes := make(map[string]string, len(rows))
+	for _, r := range rows {
+		byName[r.Name] = columnsOf(t, r)
+		outcomes[r.Name] = r.Outcome
+	}
+	for _, d := range derived {
+		row, control := byName[d.row], byName[d.control]
+		if row == nil || control == nil {
+			t.Fatalf("%s: the row or its control %s is not in the corpus", d.row, d.control)
+		}
+		if outcomes[d.control] != vectorio.Accepted {
+			t.Fatalf("%s: its control %s is %q, not accepted", d.row, d.control, outcomes[d.control])
+		}
+		requireOneChange(t, d, row, control)
+	}
+}
+
+// requireOneChange holds row, derived as d says, to differing from control in every
+// column d declares and in no other but those the oracle fills in.
+func requireOneChange(t *testing.T, d tamperDerivation, row, control map[string]any) {
+	t.Helper()
+	for _, k := range slices.Sorted(maps.Keys(union(row, control))) {
+		changed := !reflect.DeepEqual(row[k], control[k])
+		declared := slices.Contains(d.columns, k)
+		if declared != changed && (declared || !slices.Contains(oracleColumns, k)) {
+			t.Fatalf("%s: column %s changed from its control %s: %v; the one change declares %v",
+				d.row, k, d.control, changed, d.columns)
+		}
+	}
+}
+
+// columnsOf is v's columns as the corpus writes them.
+func columnsOf(t *testing.T, v multisigChainVector) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var columns map[string]any
+	if err := json.Unmarshal(raw, &columns); err != nil {
+		t.Fatal(err)
+	}
+	return columns
+}
+
+// union is the set of the keys of a and b, with a's values.
+func union(a, b map[string]any) map[string]any {
+	out := maps.Clone(a)
+	for k, v := range b {
+		if _, ok := out[k]; !ok {
+			out[k] = v
+		}
+	}
+	return out
 }

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+**Every tamper row of `multisig-chain-vectors.json` has its untampered control (corpora and tests;
+no wire change).** The rows refused for a check past the member rule, a corrupted first
+signature, a repointed member, a broker signature covering the agent's member, and an
+`Authorization` missing or added beside the signed one, are derived in the emitter from an
+accepted control by one declared change, in both member forms. The emitter refuses to write a
+corpus where such a row differs from its control in any column but the declared ones, or where
+the control is not accepted. Three controls are new:
+`multisig-chain#positive_independent_two_origin_form`,
+`multisig-chain#positive_covering_two_empty_authorization` and
+`multisig-chain#positive_covering_two_empty_authorization_origin_form`. No existing row changes.
+The Python and TypeScript suites pass the two origin-form controls, and list the URL-form one
+with the other URL-form chains they do not meet yet.
+
 **A key-directory JWK whose `alg` names another algorithm is skipped (Go SDK behavior, corpora and
 docs; no wire change).** The Go SDK reads a key of a WBA key directory as an Ed25519 key only when
 its JWK `alg` is absent or exactly `EdDSA` (RFC 8037), `Ed25519` (the fully specified name of RFC
