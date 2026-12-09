@@ -27,7 +27,6 @@ test.for(
 	keys,
 	origins,
 	clock,
-	ownClient,
 }) => {
 	const key = await keys("revocation-evaluation");
 	const origin = await origins();
@@ -36,6 +35,6 @@ test.for(
 	origin.directory(wbaDirectory([key], revocationUrl));
 	if (row.list === "served") listHost.revocations(revocations(iso(ANCHOR_MS), []));
 
-	const got = await faceOutcome(row.face, origin, { ...ownClient(origin), now: clock(ANCHOR_MS).now }, key);
-	expect(got, pointer).toBe(expectedOutcome(pointer, row.outcome));
+	const [got, failure] = await faceOutcome(row.face, origin, clock(ANCHOR_MS).now, key);
+	expect(got, `${pointer}: ${String(failure)}`).toBe(expectedOutcome(pointer, row.outcome));
 });

@@ -43,7 +43,6 @@ def test_a_resolver_hands_out_the_key_as_the_corpus_records(
     row: dict[str, Any],
     origin: Origin,
     origins: Callable[..., Origin],
-    own_client: Callable[..., Any],
     keys: Keys,
 ) -> None:
     clock = Clock()
@@ -56,5 +55,5 @@ def test_a_resolver_hands_out_the_key_as_the_corpus_records(
     if row["list"] == "served":
         list_host.revocations(revocations(ANCHOR, []))
 
-    got = face_outcome(row["face"], origin, own_client(origin), clock.now, key)
-    assert got == expected_outcome(pointer, row["outcome"]), pointer
+    got, failure = face_outcome(row["face"], origin, clock.now, key)
+    assert got == expected_outcome(pointer, row["outcome"]), f"{pointer}: {failure!r}"

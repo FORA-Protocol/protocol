@@ -27,8 +27,6 @@ from harness.replay import face_outcome
 from fora_sdk.resolvers import WBA_DIRECTORY_MEDIA_TYPE
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from harness.keys import Keys
     from harness.origin import Origin
 
@@ -49,7 +47,6 @@ def test_a_resolver_hands_out_the_key_whatever_the_response_signature(
     pointer: str,
     row: dict[str, Any],
     origin: Origin,
-    own_client: Callable[..., Any],
     keys: Keys,
 ) -> None:
     clock = Clock()
@@ -60,5 +57,5 @@ def test_a_resolver_hands_out_the_key_whatever_the_response_signature(
     else:
         origin.directory(directory, window=_STALE)
 
-    got = face_outcome(row["face"], origin, own_client(origin), clock.now, key)
-    assert got == expected_outcome(pointer, row["outcome"]), pointer
+    got, failure = face_outcome(row["face"], origin, clock.now, key)
+    assert got == expected_outcome(pointer, row["outcome"]), f"{pointer}: {failure!r}"
