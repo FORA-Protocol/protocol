@@ -190,25 +190,23 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 	// is the endpoint resolver's, so both manifest fetches wait the same.
 	fetchCtx, cancel := context.WithTimeout(ctx, maxManifestFetch)
 	defer cancel()
-	url := "https://" + exchange + helpers.WellKnownPath
-	doc, err := fetchManifestDoc(fetchCtx, r.http, url)
-	if err != nil {
-		return RegistrationRequirements{}, fmt.Errorf(
-			"resolvers: registration requirements for %q: %w", exchange, err)
-	}
-	// The document version gate, before any other member is read — the contract's own
-	// ordering, and the same gate the endpoint face runs. It is applied per face rather
-	// than inside fetchWellKnownDoc because the key face shares that fetch and may be
-	// pointed at a document carrying no manifest version at all.
+	// The document version gate runs before any other member is read
+	// (readManifestMembers) — the contract's own ordering, and the same gate the
+	// endpoint face runs.
 	//
 	// The refusal wears THIS seam's verdict, not the endpoint seam's sentinel. The two
 	// vocabularies are disjoint on purpose: one answers whether an endpoint may be
 	// dialled, this one whether a document can be read for what a registration owes.
-	// %v rather than %w on the inner error keeps it that way — the reason text reaches
+	// %s rather than %w on the inner error keeps it that way — the reason text reaches
 	// the operator, and ErrManifestVersionRefused stays unreachable through errors.Is
 	// on this seam, which is what stops a caller classifying against the wrong contract.
-	if verr := helpers.CheckWellKnownManifestVersion(manifestVer(doc.Ver)); verr != nil {
-		return RegistrationRequirements{}, fmt.Errorf("%w: %s", ErrManifestUnusable, verr.Error())
+	doc, err := fetchManifestDoc(fetchCtx, r.http, exchange)
+	if errors.Is(err, ErrManifestVersionRefused) {
+		return RegistrationRequirements{}, fmt.Errorf("%w: %s", ErrManifestUnusable, err.Error())
+	}
+	if err != nil {
+		return RegistrationRequirements{}, fmt.Errorf(
+			"resolvers: registration requirements for %q: %w", exchange, err)
 	}
 	if !doc.describesExchange() {
 		return RegistrationRequirements{}, fmt.Errorf("%w: host=%q", ErrManifestNotExchange, exchange)

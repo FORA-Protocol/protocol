@@ -68,19 +68,13 @@ var ErrManifestVersionRefused = helpers.ErrManifestVersionRefused
 // operator-chosen URL and reads `keys`. The endpoint face
 // (WellKnownEndpointResolver) and the registration-requirements face
 // (WellKnownRequirementsReader) both fetch /.well-known/fora.json and read the
-// WellKnownManifest projection — the document version (field 1), the
-// self-advertised ExchangeService endpoint (field 12), and the members a
-// registration owes.
+// WellKnownManifest projection — the self-advertised ExchangeService endpoint
+// (field 12), and the members a registration owes.
 //
-// The version gate belongs to the two MANIFEST faces, and is applied by each of
-// them rather than inside fetchWellKnownDoc: a JWK Set carries no manifest version,
-// so gating in the shared fetch would refuse the key face's document for lacking a
-// member its shape never has.
-//
-// Ver is held raw rather than as a string so a document whose `ver` is not a
-// JSON string still decodes: the gate then refuses it as a verdict — the answer
-// Python and TS give — instead of the decode failing as a transport error the
-// client would retry. See manifestVer.
+// The version gate belongs to the MANIFEST faces, and runs in their shared read
+// (readManifestMembers) before this projection is decoded, rather than inside
+// fetchWellKnownDoc: a JWK Set carries no manifest version, so gating in the key
+// face's fetch would refuse its document for lacking a member its shape never has.
 //
 // The embedded jose.JSONWebKeySet promotes the "keys" member, so go-jose (the
 // canonical JOSE library) parses each JWK — decoding the OKP/Ed25519 `x` member
@@ -88,22 +82,20 @@ var ErrManifestVersionRefused = helpers.ErrManifestVersionRefused
 // the kty/crv match and the base64url `x` decode.
 type wellKnownDoc struct {
 	jose.JSONWebKeySet
-	Ver      json.RawMessage `json:"ver"`
-	Endpoint string          `json:"endpoint"`
+	Endpoint string `json:"endpoint"`
 
 	// Role, terms_digest and the account_registration block are read by the
 	// registration-requirements face alone. They ride in this shared projection
 	// because one fetch decodes the whole document and a second struct over the
 	// same bytes would be a second place for the member names to drift.
 	//
-	// All three are RAW, for the same reason `ver` above is: a typed field here
-	// would make every face fail on a member only one of them reads. A manifest
-	// publishing terms_digest as a number would fail the whole decode, and a
-	// decode failure is classified as a transport failure — retryable — so an
-	// Exchange with one off-spec member would turn every usage report and every
-	// key resolution against it into an endless retry. Raw bytes move that
-	// question to the face that asks it, where a member of the wrong type is
-	// simply absent. See termsDigest and registrationSchemaBytes, which is also
+	// All three are RAW: a typed field here would make every face fail on a member
+	// only one of them reads. A manifest publishing terms_digest as a number would
+	// fail the whole decode, and a decode failure is classified as a transport
+	// failure — retryable — so an Exchange with one off-spec member would turn every
+	// usage report and every key resolution against it into an endless retry. Raw
+	// bytes move that question to the face that asks it, where a member of the wrong
+	// type is simply absent. See termsDigest and registrationSchemaBytes, which is also
 	// where the two ports already put it.
 	//
 	// NONE of them is ever cached: the endpoint cache stores the endpoint string
@@ -151,13 +143,13 @@ func fetchWellKnownDoc(ctx context.Context, client *http.Client, url string) (*w
 	return decodeWellKnownDoc(f)
 }
 
-// fetchManifestDoc is fetchWellKnownDoc for a /.well-known/fora.json, the read the
-// endpoint and registration-requirements faces share: profile 1.1 reads no fora.json
-// through a redirect, so any 3xx is ErrRedirectRefused.
-func fetchManifestDoc(ctx context.Context, client *http.Client, url string) (*wellKnownDoc, error) {
-	f, err := fetchDocumentNoRedirect(ctx, client, url)
+// fetchManifestDoc reads host's /.well-known/fora.json as the well-known projection,
+// the read the endpoint and registration-requirements faces share: readManifestMembers,
+// which follows no redirect and gates ver first, then the projection.
+func fetchManifestDoc(ctx context.Context, client *http.Client, host string) (*wellKnownDoc, error) {
+	f, _, err := readManifestMembers(ctx, client, host)
 	if err != nil {
-		return nil, fmt.Errorf("resolvers: well-known: %w", err)
+		return nil, err
 	}
 	return decodeWellKnownDoc(f)
 }
@@ -346,16 +338,12 @@ func (r *WellKnownEndpointResolver) fetchEndpoint(ctx context.Context, host stri
 	if ep, ok := r.cached(host); ok {
 		return ep, nil // another goroutine fetched while we waited
 	}
-	url := "https://" + host + helpers.WellKnownPath
-	doc, ferr := fetchManifestDoc(ctx, r.http, url)
+	// The document version gate runs before the endpoint is so much as looked at
+	// (readManifestMembers), and only on the manifest faces: the key face reads a
+	// JWKS document that carries no manifest version.
+	doc, ferr := fetchManifestDoc(ctx, r.http, host)
 	if ferr != nil {
 		return "", ferr
-	}
-	// The document version gate runs before the endpoint is so much as looked
-	// at, and only on this face: the key face reads a JWKS document that
-	// carries no manifest version.
-	if verr := helpers.CheckWellKnownManifestVersion(manifestVer(doc.Ver)); verr != nil {
-		return "", fmt.Errorf("resolvers: %w", verr)
 	}
 	if doc.Endpoint == "" {
 		return "", fmt.Errorf("%w: host=%q", ErrNoEndpoint, host)

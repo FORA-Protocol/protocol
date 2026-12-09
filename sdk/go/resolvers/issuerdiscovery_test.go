@@ -45,17 +45,11 @@ func TestDiscoverIssuer(t *testing.T) {
 	}
 }
 
-// TestDiscoverIssuerRefusals: a content URL that is not https names no publisher, a
-// fora.json behind a redirect is not read, and one of an unsupported version is
-// refused before its endpoint is looked at.
+// TestDiscoverIssuerRefusals: a content URL that is not https names no publisher, and
+// a fora.json of an unsupported version is refused before its endpoint is looked at.
+// TestManifestReadsFollowNoRedirect holds its redirect refusal with the other faces'.
 func TestDiscoverIssuerRefusals(t *testing.T) {
 	t.Parallel()
-	moved := harness.NewPeer(t)
-	moved.Route(helpers.WellKnownPath, harness.Redirect(moved.URL+"/fora.json"))
-	if _, err := resolvers.DiscoverIssuer(t.Context(), moved.URL+"/a", reading(moved)); helpers.RefusalReason(err) !=
-		"redirect_refused" {
-		t.Fatalf("a redirected fora.json: %v, want redirect_refused", err)
-	}
 	old := harness.NewPeer(t)
 	old.Route(helpers.WellKnownPath, harness.JSON(map[string]any{"ver": "0.9", "entitlement_endpoint": old.URL + "/f"}))
 	if _, err := resolvers.DiscoverIssuer(t.Context(), old.URL+"/a", reading(old)); !errors.Is(err,
@@ -65,5 +59,42 @@ func TestDiscoverIssuerRefusals(t *testing.T) {
 	if _, err := resolvers.DiscoverIssuer(t.Context(), "http://publisher.fora.test/a", reading(old)); !errors.Is(err,
 		helpers.ErrInvalidHost) {
 		t.Fatalf("a plaintext content URL: %v, want ErrInvalidHost", err)
+	}
+}
+
+// TestDiscoverIssuerReadsLeniently: ver is read before any other member, so a fora.json
+// of an unsupported version is refused as such even when another member would not
+// decode; a member discovery does not read, served with the wrong type, fails nothing;
+// and a body that is not a JSON object is a document that cannot be read.
+func TestDiscoverIssuerReadsLeniently(t *testing.T) {
+	t.Parallel()
+	p := harness.NewPeer(t)
+	endpoint := p.URL + "/fora"
+	for _, c := range []struct {
+		name string
+		body map[string]any
+		want error
+	}{
+		{"a mistyped member under ver 2.0", map[string]any{
+			"ver": "2.0", "entitlement_endpoint": endpoint, "catalog_contributors": "x",
+		}, resolvers.ErrManifestVersionRefused},
+		{"a mistyped member discovery does not read", map[string]any{
+			"ver": helpers.WellKnownManifestVersion, "entitlement_endpoint": endpoint,
+			"max_packed_entitlements": "five", "terms_digest": 7,
+		}, nil},
+	} {
+		p.Route(helpers.WellKnownPath, harness.JSON(c.body))
+		got, err := resolvers.DiscoverIssuer(t.Context(), p.URL+"/a", reading(p))
+		if c.want == nil && (err != nil || got.Endpoint.URL() != endpoint) {
+			t.Fatalf("%s: DiscoverIssuer = %+v, %v; want the endpoint %s", c.name, got, err, endpoint)
+		}
+		if c.want != nil && !errors.Is(err, c.want) {
+			t.Fatalf("%s: err = %v, want %v", c.name, err, c.want)
+		}
+	}
+	p.Route(helpers.WellKnownPath, harness.Bytes([]byte(`["not", "an", "object"]`)))
+	if _, err := resolvers.DiscoverIssuer(t.Context(), p.URL+"/a", reading(p)); !errors.Is(err,
+		resolvers.ErrDirectoryUnavailable) || errors.Is(err, resolvers.ErrManifestVersionRefused) {
+		t.Fatalf("a body that is not an object: %v, want ErrDirectoryUnavailable", err)
 	}
 }

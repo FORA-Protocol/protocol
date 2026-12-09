@@ -34,11 +34,16 @@ func TestManifestReadsFollowNoRedirect(t *testing.T) {
 			_, err := requirementsReader(p, nil).ResolveRegistrationRequirements(ctx, p.Host)
 			return err
 		}},
+		{"DiscoverIssuer", func(ctx context.Context, p *harness.Peer) error {
+			_, err := resolvers.DiscoverIssuer(ctx, p.URL+"/articles/1", reading(p))
+			return err
+		}},
 	} {
 		t.Run(face.name, func(t *testing.T) {
 			t.Parallel()
 			served := harness.NewPeer(t)
-			served.Route(helpers.WellKnownPath, harness.JSON(stack.ManifestDoc(served.URL+"/fora.v1.ExchangeService", nil)))
+			served.Route(helpers.WellKnownPath, harness.JSON(stack.ManifestDoc(served.URL+"/fora.v1.ExchangeService",
+				map[string]any{"entitlement_endpoint": served.URL + "/"})))
 			if err := face.read(t.Context(), served); err != nil {
 				t.Fatalf("the manifest at its path: %v", err)
 			}

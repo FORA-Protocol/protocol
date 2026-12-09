@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"google.golang.org/protobuf/encoding/protojson"
-
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
@@ -22,14 +20,17 @@ type IssuerDiscovery struct {
 
 // DiscoverIssuer finds where to subscribe for the content at contentURL: it takes the
 // publisher's host from the URL, reads that site's /.well-known/fora.json with no
-// redirect, gates its version, and returns the entitlement_endpoint only when its host
-// is the publisher or a listed contributor (helpers.IssuerEndpoint). The fora.json is
-// read leniently, as every resolver reads a document it routes by: a member this SDK
-// does not know is ignored. An agent calls it again before each renewal, so a
-// repointed endpoint or a removed contributor takes effect.
+// redirect, gates its version before any other member is read, and returns the
+// entitlement_endpoint only when its host is the publisher or a listed contributor
+// (helpers.IssuerEndpoint). The fora.json is read leniently, as every resolver reads a
+// document it routes by: a member this SDK does not know is ignored, and a member
+// served with the wrong type is absent from Manifest rather than a failure, so a
+// member discovery does not read cannot fail it. An agent calls it again before each
+// renewal, so a repointed endpoint or a removed contributor takes effect.
 //
 // A contentURL that helpers.ParseHTTPSURL refuses wraps helpers.ErrInvalidHost. A fora.json that
-// cannot be read wraps ErrDirectoryUnavailable (with ErrRedirectRefused for any 3xx),
+// cannot be read, or is not a JSON object, wraps ErrDirectoryUnavailable (with
+// ErrRedirectRefused for any 3xx),
 // one of an unsupported version ErrManifestVersionRefused, and a site that names no
 // usable endpoint helpers.ErrNoEntitlementEndpoint.
 func DiscoverIssuer(ctx context.Context, contentURL string, opts ReadOptions) (*IssuerDiscovery, error) {
@@ -37,20 +38,14 @@ func DiscoverIssuer(ctx context.Context, contentURL string, opts ReadOptions) (*
 	if err != nil {
 		return nil, fmt.Errorf("resolvers: discover issuer: %w", err)
 	}
-	f, err := fetchDocumentNoRedirect(ctx, opts.client(), "https://"+publisher.String()+helpers.WellKnownPath)
+	_, members, err := readManifestMembers(ctx, opts.client(), publisher.String())
 	if err != nil {
 		return nil, fmt.Errorf("resolvers: discover issuer: %w", err)
 	}
-	var m forav1.WellKnownManifest
-	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(f.body, &m); err != nil {
-		return nil, fmt.Errorf("resolvers: discover issuer: %w: decode: %w", ErrDirectoryUnavailable, err)
-	}
-	if err := helpers.CheckWellKnownManifestVersion(m.GetVer()); err != nil {
-		return nil, fmt.Errorf("resolvers: discover issuer: %w", err)
-	}
-	endpoint, err := helpers.IssuerEndpoint(publisher, &m)
+	m := lenientManifest(members)
+	endpoint, err := helpers.IssuerEndpoint(publisher, m)
 	if err != nil {
 		return nil, err
 	}
-	return &IssuerDiscovery{Publisher: publisher, Manifest: &m, Endpoint: endpoint}, nil
+	return &IssuerDiscovery{Publisher: publisher, Manifest: m, Endpoint: endpoint}, nil
 }

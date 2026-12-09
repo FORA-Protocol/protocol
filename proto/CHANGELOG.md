@@ -151,7 +151,8 @@ is the caller's, and `Prefetch` reads a publisher's and its contributors' direct
 `WBAKeyResolver.Key` serves agent and Broker keys by host the same way, and
 `resolvers.ErrKeyRevoked` and `resolvers.ErrKeyExpired` are now `helpers.ErrKeyRevoked` and
 `helpers.ErrKeyOutsideWindow`. `resolvers.DiscoverIssuer` takes a publisher from a content URL,
-reads its `fora.json` with no redirect, and returns the `entitlement_endpoint` only when
+reads its `fora.json` through the one manifest read the other Go faces use (no redirect, `ver`
+before any other member), leniently, so a member it does not read fails nothing, and returns the `entitlement_endpoint` only when
 `helpers.IssuerEndpoint` finds it on the publisher or a listed contributor, as a
 `helpers.EntitlementEndpoint` whose host is parsed once (`helpers.ParseEntitlementEndpoint` reads one
 a caller configures); `helpers.OnOrigin` tells whether an `enroll_uri` or a `manage_uri` is on the

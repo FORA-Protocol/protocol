@@ -157,7 +157,7 @@ func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Docume
 	if bare, err := helpers.IsBareHost(domain); err != nil || !bare {
 		return nil, fmt.Errorf("resolvers: read manifest: %w: %q is not a bare host", helpers.ErrInvalidHost, domain)
 	}
-	f, err := fetchDocumentNoRedirect(ctx, opts.client(), "https://"+domain+helpers.WellKnownPath)
+	f, err := fetchManifest(ctx, opts.client(), domain)
 	if err != nil {
 		return nil, err
 	}

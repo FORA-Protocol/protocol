@@ -133,3 +133,14 @@ func TestWellKnownEndpointResolver_refusesANonStringVersionAsAVerdict(t *testing
 		})
 	}
 }
+
+// ver is read before any other member: a 2.0 manifest whose endpoint is not even a
+// string is refused with the version verdict, not as a document that does not decode.
+func TestWellKnownEndpointResolver_readsVerBeforeAMistypedMember(t *testing.T) {
+	srv := harness.NewPeer(t)
+	srv.Answer(harness.Bytes([]byte(`{"ver":"2.0","role":"ROLE_EXCHANGE","endpoint":5}`)))
+	_, err := resolveServed(srv)
+	if !errors.Is(err, resolvers.ErrManifestVersionRefused) {
+		t.Fatalf("err = %v, want the version verdict", err)
+	}
+}
