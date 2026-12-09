@@ -3,6 +3,7 @@ package helpers_test
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -10,7 +11,9 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // TestPackPresentation_claims: the presentation is a compact JWS with typ
@@ -19,14 +22,15 @@ import (
 // or scope, and the delegation carries no links.
 func TestPackPresentation_claims(t *testing.T) {
 	w := newWorld(t)
-	d := w.pack(hostExchange, w.mint(w.paywall, w.ent(hostPaywall, "news:premium")))
+	d := w.pack(vectorio.ExchangeHost, w.mint(w.paywall, w.ent(hostPaywall, "news:premium")))
 	if len(d.GetLinks()) != 0 {
 		t.Errorf("links = %v, want none", d.GetLinks())
 	}
 	wantHeader(t, d.GetPresentation(), helpers.PresentationTokenType, w.agent)
 	_, claims := segments(t, d.GetPresentation())
 	wantMembers(t, "claims", claims, "iss", "aud", "iat", "exp", "jti", "fora_ent")
-	if string(claims["iss"]) != `"bot.example"` || string(claims["aud"]) != `"exchange.example"` {
+	if string(claims["iss"]) != strconv.Quote(harness.AgentHost) ||
+		string(claims["aud"]) != strconv.Quote(vectorio.ExchangeHost) {
 		t.Errorf("iss %s, aud %s", claims["iss"], claims["aud"])
 	}
 	var iat, exp int64
@@ -43,8 +47,8 @@ func TestPackPresentation_entitlements(t *testing.T) {
 	w := newWorld(t)
 	second := w.mint(w.news, w.ent(hostNews, "*"))
 	first := w.mint(w.paywall, w.ent(hostPaywall, "news:premium"))
-	_, a := segments(t, w.pack(hostExchange, first, second).GetPresentation())
-	_, b := segments(t, w.pack(hostExchange, first, second).GetPresentation())
+	_, a := segments(t, w.pack(vectorio.ExchangeHost, first, second).GetPresentation())
+	_, b := segments(t, w.pack(vectorio.ExchangeHost, first, second).GetPresentation())
 	var packed []string
 	if err := json.Unmarshal(a["fora_ent"], &packed); err != nil ||
 		len(packed) != 2 || packed[0] != first || packed[1] != second {

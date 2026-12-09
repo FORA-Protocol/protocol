@@ -1,12 +1,14 @@
 package helpers_test
 
 import (
+	"strings"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // TestVerifyPresentation_recipient: the presentation counts where its aud names
@@ -18,13 +20,13 @@ func TestVerifyPresentation_recipient(t *testing.T) {
 		name, aud, caller string
 		want              helpers.CheckReason
 	}{
-		{"aud the Exchange on the agent's own call", hostExchange, hostAgent, ""},
+		{"aud the Exchange on the agent's own call", vectorio.ExchangeHost, harness.AgentHost, ""},
 		{"aud the Broker that signed the request", hostBroker, hostBroker, ""},
-		{"aud the Exchange on a request a Broker signed", hostExchange, hostBroker, helpers.ReasonAudienceMismatch},
+		{"aud the Exchange on a request a Broker signed", vectorio.ExchangeHost, hostBroker, helpers.ReasonAudienceMismatch},
 		{"aud one Broker on a request another signed", hostBroker, "broker-two.example", helpers.ReasonAudienceMismatch},
 		{"a live presentation sent by a thief", hostBroker, "thief.example", helpers.ReasonAudienceMismatch},
-		{"aud a Broker on the agent's own call", hostBroker, hostAgent, helpers.ReasonAudienceMismatch},
-		{"aud in another letter case", "Exchange.Example", hostAgent, ""},
+		{"aud a Broker on the agent's own call", hostBroker, harness.AgentHost, helpers.ReasonAudienceMismatch},
+		{"aud in another letter case", "Exchange.Example", harness.AgentHost, ""},
 	} {
 		check := w.direct(w.pack(c.aud, e), premium(w))
 		check.Caller = stack.Host(t, c.caller)
@@ -39,7 +41,7 @@ func TestVerifyPresentation_recipient(t *testing.T) {
 func TestVerifyPresentation_agent(t *testing.T) {
 	w := newWorld(t)
 	e := w.mint(w.paywall, w.ent(hostPaywall, "news:premium"))
-	d := w.pack(hostExchange, e)
+	d := w.pack(vectorio.ExchangeHost, e)
 	for _, c := range []struct {
 		name              string
 		requester, caller string
@@ -48,8 +50,11 @@ func TestVerifyPresentation_agent(t *testing.T) {
 		// The thief calls with its own Requester.domain: aud names the Exchange,
 		// but the thief, not the presentation's iss, is the caller.
 		{"another agent's call", "thief.example", "thief.example", helpers.ReasonAudienceMismatch},
-		{"iss not Requester.domain", "bot2.example", hostAgent, helpers.ReasonAgentMismatch},
-		{"Requester.domain in another letter case", "Bot.Example", "BOT.example", ""},
+		{"iss not Requester.domain", "bot2.example", harness.AgentHost, helpers.ReasonAgentMismatch},
+		{
+			"Requester.domain in another letter case", capitalized(harness.AgentHost),
+			strings.ToUpper(harness.AgentHost), "",
+		},
 	} {
 		check := w.direct(d, premium(w))
 		check.RequesterDomain, check.Caller = stack.Host(t, c.requester), stack.Host(t, c.caller)
@@ -57,9 +62,10 @@ func TestVerifyPresentation_agent(t *testing.T) {
 			t.Errorf("%s: Reason = %q, want %q", c.name, res.Reason, c.want)
 		}
 	}
-	spelled := w.craft("", with(with(w.presClaims(e), "iss", "Bot.Example:443"), "aud", "Exchange.Example"), "")
+	iss, aud := capitalized(harness.AgentHost)+":443", capitalized(vectorio.ExchangeHost)
+	spelled := w.craft("", with(with(w.presClaims(e), "iss", iss), "aud", aud), "")
 	if res := w.verify(w.direct(spelled, premium(w))); res.Reason != "" {
-		t.Errorf("iss Bot.Example:443, aud Exchange.Example on the wire: Reason = %q", res.Reason)
+		t.Errorf("iss %s, aud %s on the wire: Reason = %q", iss, aud, res.Reason)
 	}
 	// Signed by a key the directory does not list, under the listed key's kid.
 	forged := &forav1.Delegation{Presentation: harness.SignCompactRaw(harness.Key(t, "forger").Private,
@@ -85,7 +91,7 @@ func TestVerifyPresentation_agentKeys(t *testing.T) {
 	w := newWorld(t)
 	e := w.mint(w.paywall, w.ent(hostPaywall, "news:premium"))
 	rotated := harness.Key(t, "bot-rotated")
-	w.agentKeys.List(t, stack.Host(t, hostAgent), rotated, w.now.Add(-year), w.now.Add(year))
+	w.agentKeys.List(t, stack.Host(t, harness.AgentHost), rotated, w.now.Add(-year), w.now.Add(year))
 	p := presentation(w, e)
 	p.Key = rotated.Private
 	rd, err := helpers.PackPresentation(p)
@@ -95,7 +101,7 @@ func TestVerifyPresentation_agentKeys(t *testing.T) {
 	if res := w.verify(w.direct(rd, premium(w))); !res.Visible("premium") {
 		t.Errorf("a second listed key: Reason %q, entitlements %v", res.Reason, outcomes(res))
 	}
-	d := w.pack(hostExchange, e)
+	d := w.pack(vectorio.ExchangeHost, e)
 	for i := range 2 {
 		if res := w.verify(w.direct(d, premium(w))); !res.Visible("premium") {
 			t.Errorf("use %d of one presentation inside its window: Reason %q", i+1, res.Reason)
@@ -105,7 +111,7 @@ func TestVerifyPresentation_agentKeys(t *testing.T) {
 	if res := w.verify(w.direct(d, premium(w))); res.Reason != helpers.ReasonRevokedKey {
 		t.Errorf("revoked agent key: Reason = %q", res.Reason)
 	}
-	w.agentKeys.Down(stack.Host(t, hostAgent))
+	w.agentKeys.Down(stack.Host(t, harness.AgentHost))
 	if res := w.verify(w.direct(d, premium(w))); res.Reason != helpers.ReasonDirectoryUnavailable {
 		t.Errorf("agent directory down: Reason = %q", res.Reason)
 	}
@@ -119,19 +125,19 @@ func TestVerifyPresentation_agentKeys(t *testing.T) {
 func TestVerifyPresentation_callerFromSignedRequest(t *testing.T) {
 	w := newWorld(t)
 	e := w.mint(w.paywall, w.ent(hostPaywall, "news:premium"))
-	agentHop, brokerHop := newHop(t, "bot.v1", "https://"+hostAgent), newHop(t, "b.v1", "https://"+hostBroker)
+	agentHop, brokerHop := newHop(t, "bot.v1", "https://"+harness.AgentHost), newHop(t, "b.v1", "https://"+hostBroker)
 	for _, c := range []struct {
 		name string
 		hops []hop
 		aud  string
 		want helpers.CheckReason
 	}{
-		{"the agent's own call, aud the Exchange", []hop{agentHop}, hostExchange, ""},
+		{"the agent's own call, aud the Exchange", []hop{agentHop}, vectorio.ExchangeHost, ""},
 		{"forwarded by the Broker, aud the Broker", []hop{agentHop, brokerHop}, hostBroker, ""},
 		{
 			"forwarded by the Broker, aud the Exchange",
 			[]hop{agentHop, brokerHop},
-			hostExchange,
+			vectorio.ExchangeHost,
 			helpers.ReasonAudienceMismatch,
 		},
 	} {

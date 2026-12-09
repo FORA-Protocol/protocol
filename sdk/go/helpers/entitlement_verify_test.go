@@ -12,7 +12,9 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // TestVerifyPresentation_entitlementFormat: each Format failure skips that
@@ -38,7 +40,7 @@ func TestVerifyPresentation_entitlementFormat(t *testing.T) {
 		{"no jti", w.craftEnt("", with(base, "jti", nil), ""), malformed},
 		{"no iat", w.craftEnt("", with(base, "iat", nil), ""), malformed},
 		{"an iss that is a URL", w.craftEnt("", with(base, "iss", "https://paywall.example"), ""), malformed},
-		{"a sub with a trailing dot", w.craftEnt("", with(base, "sub", "bot.example."), ""), malformed},
+		{"a sub with a trailing dot", w.craftEnt("", with(base, "sub", harness.AgentHost+"."), ""), malformed},
 		{"no scope", w.craftEnt("", with(base, "scope", nil), ""), malformed},
 		{"a scope list with two spaces", w.craftEnt("", with(base, "scope", "news:a  news:b"), ""), malformed},
 		{"a period start without an end", w.craftEnt("", with(base, "fora_period_start", w.now.Unix()), ""), malformed},
@@ -59,7 +61,7 @@ func TestVerifyPresentation_entitlementFormat(t *testing.T) {
 		{"a crit header", w.craftEnt(hdr(`"crit":["exp"]`), base, ""), malformed},
 		{"a b64 header", w.craftEnt(hdr(`"b64":false`), base, ""), malformed},
 		{"base64url padding", w.craftEnt("", base, "") + "=", malformed},
-		{"a presentation in fora_ent", w.pack(hostExchange).GetPresentation(), malformed},
+		{"a presentation in fora_ent", w.pack(vectorio.ExchangeHost).GetPresentation(), malformed},
 		{"a duplicate member inside fora_quotas", w.craftEnt("", with(base, "fora_quotas",
 			json.RawMessage(`[{"metric":"accesses","metric":"spend","limit":1}]`)), ""), malformed},
 		{"65 scopes", w.craftEnt("", with(base, "scope", scopes(65, 10)), ""), malformed},
@@ -165,7 +167,7 @@ func TestVerifyPresentation_lifetimeCap(t *testing.T) {
 	short.ExpiresAt = w.now.Add(time.Hour)
 	ahead := w.ent(hostPaywall, "news:premium")
 	ahead.IssuedAt, ahead.ExpiresAt = w.now.Add(5*time.Hour), w.now.Add(10*time.Hour)
-	check := w.direct(w.pack(hostExchange, long, w.mint(w.paywall, short), w.mint(w.paywall, ahead)), premium(w))
+	check := w.direct(w.pack(vectorio.ExchangeHost, long, w.mint(w.paywall, short), w.mint(w.paywall, ahead)), premium(w))
 	check.MaxEntitlementLifetime = 6 * time.Hour
 	want := []helpers.CheckReason{helpers.ReasonOverLifetimeCap, "ok", helpers.ReasonOverLifetimeCap}
 	if got := outcomes(w.verify(check)); !slices.Equal(got, want) {

@@ -1,10 +1,12 @@
 package helpers_test
 
-// The cast and the calls the profile 1.1 entitlement tests share. The cast is
-// the profile's worked example: the agent bot.example, the sites news.example
-// and music.example, their shared issuer paywall.example, and other.example,
-// which no site lists. Keys come from the harness, and the two key books are
-// stack.KeyBook sources the tests list them in.
+// The cast and the calls the profile 1.1 entitlement tests share. The agent is
+// the harness's fixture agent (harness.TheAgent, at harness.AgentHost) and the
+// Exchange the fixed one (vectorio.ExchangeHost). The rest of the cast is the
+// profile's worked example: the sites news.example and music.example, their
+// shared issuer paywall.example, and other.example, which no site lists. Keys
+// come from the harness, and the two key books are stack.KeyBook sources the
+// tests list them in.
 
 import (
 	"encoding/base64"
@@ -20,16 +22,15 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 const (
-	hostAgent    = "bot.example"
-	hostExchange = "exchange.example"
-	hostBroker   = "broker-one.example"
-	hostNews     = "news.example"
-	hostMusic    = "music.example"
-	hostPaywall  = "paywall.example"
-	hostOther    = "other.example"
+	hostBroker  = "broker-one.example"
+	hostNews    = "news.example"
+	hostMusic   = "music.example"
+	hostPaywall = "paywall.example"
+	hostOther   = "other.example"
 )
 
 // year is how long before and after the clock a listed key is valid.
@@ -55,7 +56,7 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{
 		t: t, now: harness.NewClock(t).Now(),
-		agent: harness.Key(t, hostAgent), paywall: harness.Key(t, hostPaywall),
+		agent: harness.TheAgent(t).Keys, paywall: harness.Key(t, hostPaywall),
 		news: harness.Key(t, hostNews), other: harness.Key(t, hostOther),
 		agentKeys: stack.NewKeyBook(t), entitlementKeys: stack.NewKeyBook(t),
 		manifests: map[string]*forav1.WellKnownManifest{
@@ -63,7 +64,7 @@ func newWorld(t *testing.T) *world {
 		},
 		blocked: map[helpers.Host]bool{},
 	}
-	w.agentKeys.List(t, stack.Host(t, hostAgent), w.agent, w.now.Add(-year), w.now.Add(year))
+	w.agentKeys.List(t, stack.Host(t, harness.AgentHost), w.agent, w.now.Add(-year), w.now.Add(year))
 	for name, k := range map[string]harness.KeyPair{hostPaywall: w.paywall, hostNews: w.news, hostOther: w.other} {
 		w.entitlementKeys.List(t, stack.Host(t, name), k, w.now.Add(-year), w.now.Add(year))
 	}
@@ -96,7 +97,7 @@ func (w *world) verdict(iss helpers.Host, t helpers.Term) helpers.IssuerVerdict 
 // cases share: iat an hour before now and exp a day after.
 func (w *world) ent(issuer string, scopes ...string) helpers.Entitlement {
 	return helpers.Entitlement{
-		Issuer: stack.Host(w.t, issuer), Subject: stack.Host(w.t, hostAgent), Scopes: scopes,
+		Issuer: stack.Host(w.t, issuer), Subject: stack.Host(w.t, harness.AgentHost), Scopes: scopes,
 		IssuedAt: w.now.Add(-time.Hour), ExpiresAt: w.now.Add(24 * time.Hour),
 	}
 }
@@ -129,7 +130,7 @@ func premium(w *world) helpers.Term { return w.term("premium", hostNews, "news:p
 // presentation is the agent's presentation of ents to the Exchange, signed now.
 func presentation(w *world, ents ...string) helpers.Presentation {
 	return helpers.Presentation{
-		Key: w.agent.Private, Agent: stack.Host(w.t, hostAgent), Audience: stack.Host(w.t, hostExchange),
+		Key: w.agent.Private, Agent: stack.Host(w.t, harness.AgentHost), Audience: stack.Host(w.t, vectorio.ExchangeHost),
 		Entitlements: ents, Now: w.now,
 	}
 }
@@ -137,8 +138,8 @@ func presentation(w *world, ents ...string) helpers.Presentation {
 // direct is a check of d on the agent's own call to the Exchange, against terms.
 func (w *world) direct(d *forav1.Delegation, terms ...helpers.Term) helpers.DelegationCheck {
 	return helpers.DelegationCheck{
-		Delegation: d, RequesterDomain: stack.Host(w.t, hostAgent), Caller: stack.Host(w.t, hostAgent),
-		Self: stack.Host(w.t, hostExchange), Terms: terms, AuthorizeIssuer: w.verdict,
+		Delegation: d, RequesterDomain: stack.Host(w.t, harness.AgentHost), Caller: stack.Host(w.t, harness.AgentHost),
+		Self: stack.Host(w.t, vectorio.ExchangeHost), Terms: terms, AuthorizeIssuer: w.verdict,
 		AgentKeys: w.agentKeys, EntitlementKeys: w.entitlementKeys, Now: w.now,
 	}
 }
@@ -236,6 +237,18 @@ func header(typ, kid, extra string) string {
 	return h + "}"
 }
 
+// capitalized is host with the first letter of each label in upper case: the same
+// host under the one host rule, spelled another way.
+func capitalized(host string) string {
+	labels := strings.Split(host, ".")
+	for i, l := range labels {
+		if l != "" {
+			labels[i] = strings.ToUpper(l[:1]) + l[1:]
+		}
+	}
+	return strings.Join(labels, ".")
+}
+
 // with is a copy of m with k set to v, or removed when v is nil.
 func with(m map[string]any, k string, v any) map[string]any {
 	out := maps.Clone(m)
@@ -254,7 +267,7 @@ func (w *world) presClaims(ents ...string) map[string]any {
 		ents = []string{}
 	}
 	return map[string]any{
-		"iss": hostAgent, "aud": hostExchange, "iat": w.now.Unix(), "exp": w.now.Unix() + 300,
+		"iss": harness.AgentHost, "aud": vectorio.ExchangeHost, "iat": w.now.Unix(), "exp": w.now.Unix() + 300,
 		"jti": "p1", "fora_ent": ents,
 	}
 }
@@ -280,7 +293,7 @@ func scopeList(n, size int) []string {
 // agent, iat an hour before now and exp a day after.
 func (w *world) entClaims(scope string) map[string]any {
 	return map[string]any{
-		"iss": hostPaywall, "sub": hostAgent, "scope": scope, "iat": w.now.Unix() - 3600,
+		"iss": hostPaywall, "sub": harness.AgentHost, "scope": scope, "iat": w.now.Unix() - 3600,
 		"exp": w.now.Unix() + 86400, "jti": "e1",
 	}
 }

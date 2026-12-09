@@ -11,6 +11,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
@@ -24,7 +25,7 @@ func TestMintEntitlement_defaults(t *testing.T) {
 	wantHeader(t, first, helpers.EntitlementTokenType, w.paywall)
 	_, claims := segments(t, first)
 	wantMembers(t, "claims", claims, "iss", "sub", "scope", "iat", "exp", "jti")
-	if string(claims["iss"]) != `"paywall.example"` || string(claims["sub"]) != `"bot.example"` ||
+	if string(claims["iss"]) != `"paywall.example"` || string(claims["sub"]) != strconv.Quote(harness.AgentHost) ||
 		string(claims["scope"]) != `"news:premium music:eu:*"` {
 		t.Errorf("claims = %s %s %s", claims["iss"], claims["sub"], claims["scope"])
 	}

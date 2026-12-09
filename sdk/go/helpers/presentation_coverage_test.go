@@ -8,6 +8,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // TestVerifyPresentation_workedExample is the profile's example of one issuer
@@ -22,7 +23,7 @@ func TestVerifyPresentation_workedExample(t *testing.T) {
 	fromOther := w.mint(w.other, w.ent(hostOther, "*"))
 	daily, de, us := w.term("daily", hostNews, "news:daily"), w.term("de", hostMusic, "music:eu:de"),
 		w.term("us", hostMusic, "music:us")
-	res := w.verify(w.direct(w.pack(hostExchange, fromNews, fromPaywall, fromOther), daily, de, us))
+	res := w.verify(w.direct(w.pack(vectorio.ExchangeHost, fromNews, fromPaywall, fromOther), daily, de, us))
 	for _, c := range []struct {
 		term string
 		want string
@@ -52,7 +53,7 @@ func TestVerifyPresentation_workedExample(t *testing.T) {
 // term on another site. One grant from an issuer two sites list covers both.
 func TestVerifyPresentation_issuerReach(t *testing.T) {
 	w := newWorld(t)
-	res := w.verify(w.direct(w.pack(hostExchange, w.mint(w.news, w.ent(hostNews, "*"))),
+	res := w.verify(w.direct(w.pack(vectorio.ExchangeHost, w.mint(w.news, w.ent(hostNews, "*"))),
 		w.term("de", hostMusic, "music:eu:de")))
 	if res.Visible("de") || res.Entitlements[0].Reason != helpers.ReasonIssuerNotListed {
 		t.Errorf("news.example's entitlement on music.example: %v", outcomes(res))
@@ -60,7 +61,7 @@ func TestVerifyPresentation_issuerReach(t *testing.T) {
 	if w.entitlementKeys.Lookups(stack.Host(t, hostNews)) != 0 {
 		t.Error("news.example's key was looked up for a site that does not list it")
 	}
-	both := w.verify(w.direct(w.pack(hostExchange, w.mint(w.paywall, w.ent(hostPaywall, "s:premium"))),
+	both := w.verify(w.direct(w.pack(vectorio.ExchangeHost, w.mint(w.paywall, w.ent(hostPaywall, "s:premium"))),
 		w.term("n", hostNews, "s:premium"), w.term("m", hostMusic, "s:premium")))
 	if !both.Visible("n") || !both.Visible("m") {
 		t.Errorf("one s:premium grant over two sites: n %v, m %v", both.Visible("n"), both.Visible("m"))
@@ -85,7 +86,7 @@ func TestVerifyPresentation_coveringOrder(t *testing.T) {
 		{"two entitlements each covering one scope", []string{premiumOnly, deOnly}, premiumOnly},
 		{"two entitlements covering the same scope", []string{again, premiumOnly}, again},
 	} {
-		res := w.verify(w.direct(w.pack(hostExchange, c.ents...), two))
+		res := w.verify(w.direct(w.pack(vectorio.ExchangeHost, c.ents...), two))
 		if v := res.Covering("two"); v == nil || v.JWT != c.want {
 			t.Errorf("%s: covering %+v", c.name, v)
 		}
@@ -103,7 +104,7 @@ func TestVerifyPresentation_onlyEntitlementsGrant(t *testing.T) {
 	if !res.Visible("free") || res.Visible("region") {
 		t.Errorf("no delegation: free %v, region %v", res.Visible("free"), res.Visible("region"))
 	}
-	granted := w.verify(w.direct(w.pack(hostExchange,
+	granted := w.verify(w.direct(w.pack(vectorio.ExchangeHost,
 		w.mint(w.paywall, w.ent(hostPaywall, "unused:scope")),
 		w.mint(w.paywall, w.ent(hostPaywall, "dist:US"))), free, region))
 	if !granted.Visible("region") || granted.Entitlements[0].Reason != "" {
@@ -117,7 +118,7 @@ func TestVerifyPresentation_onlyEntitlementsGrant(t *testing.T) {
 // the catalog's current ones.
 func TestVerifyPresentation_offerTerm(t *testing.T) {
 	w := newWorld(t)
-	d := w.pack(hostExchange, w.mint(w.paywall, w.ent(hostPaywall, "news:basic")))
+	d := w.pack(vectorio.ExchangeHost, w.mint(w.paywall, w.ent(hostPaywall, "news:basic")))
 	if w.verify(w.direct(d, w.term("t1", hostNews, "news:premium"))).Visible("t1") {
 		t.Error("the catalog's current scopes are not covered, and must hide the term")
 	}
@@ -142,7 +143,7 @@ func TestVerifyPresentation_issuerSpelling(t *testing.T) {
 		{w.news, "News.Example", hostNews},
 	} {
 		raw := w.craftEntBy(c.signer, "", with(w.entClaims("news:premium"), "iss", c.iss), "")
-		v := w.verify(w.direct(w.pack(hostExchange, raw), premium(w))).Covering("premium")
+		v := w.verify(w.direct(w.pack(vectorio.ExchangeHost, raw), premium(w))).Covering("premium")
 		if v == nil || v.Issuer != stack.Host(t, c.want) {
 			t.Errorf("iss %q: covering %+v, want issuer %q", c.iss, v, c.want)
 		}

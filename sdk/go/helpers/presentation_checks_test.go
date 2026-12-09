@@ -10,12 +10,13 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // atBroker is the check broker-one.example runs on d, which the agent sent it.
 func (w *world) atBroker(d *forav1.Delegation) helpers.BrokerCheck {
 	return helpers.BrokerCheck{
-		Delegation: d, RequesterDomain: stack.Host(w.t, hostAgent), Caller: stack.Host(w.t, hostAgent),
+		Delegation: d, RequesterDomain: stack.Host(w.t, harness.AgentHost), Caller: stack.Host(w.t, harness.AgentHost),
 		Self: stack.Host(w.t, hostBroker), AgentKeys: w.agentKeys, Now: w.now,
 	}
 }
@@ -75,7 +76,7 @@ func TestCheckPresentationAtBroker_refusals(t *testing.T) {
 			b.Self = stack.Host(t, "broker-two.example")
 		}, helpers.ReasonAudienceMismatch},
 		{"a direct-call presentation through a Broker", func(b *helpers.BrokerCheck) {
-			b.Delegation = w.pack(hostExchange, e)
+			b.Delegation = w.pack(vectorio.ExchangeHost, e)
 		}, helpers.ReasonAudienceMismatch},
 		{"Requester.domain other than the verified caller", func(b *helpers.BrokerCheck) {
 			b.RequesterDomain, b.Caller = stack.Host(t, "thief.example"), stack.Host(t, "thief.example")
@@ -115,7 +116,7 @@ func TestCheckPresentationAtBroker_refusals(t *testing.T) {
 func TestCheckExecutionHolder(t *testing.T) {
 	w := newWorld(t)
 	second := harness.Key(t, "bot-second")
-	w.agentKeys.List(t, stack.Host(t, hostAgent), second, w.now.Add(-year), w.now.Add(year))
+	w.agentKeys.List(t, stack.Host(t, harness.AgentHost), second, w.now.Add(-year), w.now.Add(year))
 	covering := w.verifyAt(w.now, w.mint(w.paywall, w.ent(hostPaywall, "news:premium"))).Covering("premium")
 	if covering == nil {
 		t.Fatal("no covering entitlement to check")
@@ -126,10 +127,10 @@ func TestCheckExecutionHolder(t *testing.T) {
 		key       harness.KeyPair
 		want      helpers.CheckReason
 	}{
-		{"the agent's key", hostAgent, w.agent, ""},
-		{"a second listed key", hostAgent, second, ""},
+		{"the agent's key", harness.AgentHost, w.agent, ""},
+		{"a second listed key", harness.AgentHost, second, ""},
 		{"a Broker buying for the agent", hostBroker, w.agent, helpers.ReasonHolderMismatch},
-		{"a key the directory does not list", hostAgent, harness.Key(t, "bot-unlisted"), helpers.ReasonUnknownKey},
+		{"a key the directory does not list", harness.AgentHost, harness.Key(t, "bot-unlisted"), helpers.ReasonUnknownKey},
 	} {
 		err := helpers.CheckExecutionHolder(t.Context(), helpers.ExecutionCheck{
 			Entitlement: covering, RequesterDomain: stack.Host(t, c.requester), AcceptanceKey: c.key.Public,
@@ -167,7 +168,7 @@ func TestCheckReceivedEntitlement(t *testing.T) {
 	second := harness.Key(t, "second-vendor.example")
 	w.entitlementKeys.List(t, stack.Host(t, "second-vendor.example"), second, w.now.Add(-year), w.now.Add(year))
 	receipt := helpers.ReceiptCheck{
-		Self: stack.Host(t, hostAgent), Publisher: stack.Host(t, hostNews),
+		Self: stack.Host(t, harness.AgentHost), Publisher: stack.Host(t, hostNews),
 		Manifest: listing(hostPaywall, "Second-Vendor.Example"), Keys: w.entitlementKeys, Now: w.now,
 	}
 	forOther := w.ent(hostPaywall, "news:premium")

@@ -10,6 +10,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // TestVerifyPresentation_size: a delegation over 32768 bytes serialized is
@@ -24,7 +25,7 @@ func TestVerifyPresentation_size(t *testing.T) {
 	over := &forav1.Delegation{Presentation: strings.Repeat("a", 32765)}
 	_, err := helpers.VerifyPresentation(t.Context(), w.direct(over, premium(w)))
 	_ = stack.Refused(t, err, string(helpers.ReasonDelegationTooLarge))
-	if n := w.agentKeys.Lookups(stack.Host(t, hostAgent)); n != 0 {
+	if n := w.agentKeys.Lookups(stack.Host(t, harness.AgentHost)); n != 0 {
 		t.Errorf("an oversized delegation made %d key lookups", n)
 	}
 }
@@ -37,7 +38,7 @@ func TestVerifyPresentation_noGatedTerm(t *testing.T) {
 	if res.Checked || res.Reason != "" || !res.Visible("free") {
 		t.Errorf("Checked %v, Reason %q, Visible %v", res.Checked, res.Reason, res.Visible("free"))
 	}
-	if w.agentKeys.Lookups(stack.Host(t, hostAgent)) != 0 {
+	if w.agentKeys.Lookups(stack.Host(t, harness.AgentHost)) != 0 {
 		t.Error("a request with no gated term looked up a key")
 	}
 }
@@ -47,7 +48,7 @@ func TestVerifyPresentation_noGatedTerm(t *testing.T) {
 // term, and deny it with DELEGATION_INVALID.
 func TestVerifyPresentation_absent(t *testing.T) {
 	w := newWorld(t)
-	good := w.pack(hostExchange, w.mint(w.paywall, w.ent(hostPaywall, "news:premium")))
+	good := w.pack(vectorio.ExchangeHost, w.mint(w.paywall, w.ent(hostPaywall, "news:premium")))
 	if res := w.verify(w.direct(good, premium(w))); !res.Visible("premium") {
 		t.Fatalf("the unedited delegation: Reason %q, want the term visible", res.Reason)
 	}
@@ -89,26 +90,26 @@ func TestVerifyPresentation_format(t *testing.T) {
 		claims           map[string]any
 		want             helpers.CheckReason
 	}{
-		{"aud is an array of one", "", "", with(base, "aud", []string{hostExchange}), malformed},
-		{"aud is a URL", "", "", with(base, "aud", "https://exchange.example"), malformed},
-		{"iss with a trailing dot", "", "", with(base, "iss", "bot.example."), malformed},
+		{"aud is an array of one", "", "", with(base, "aud", []string{vectorio.ExchangeHost}), malformed},
+		{"aud is a URL", "", "", with(base, "aud", vectorio.ExchangeURL), malformed},
+		{"iss with a trailing dot", "", "", with(base, "iss", harness.AgentHost+"."), malformed},
 		{"an extra claim foo", "", "", with(base, "foo", "bar"), malformed},
 		{"nbf", "", "", with(base, "nbf", now), malformed},
-		{"sub", "", "", with(base, "sub", hostAgent), malformed},
+		{"sub", "", "", with(base, "sub", harness.AgentHost), malformed},
 		{"scope", "", "", with(base, "scope", "news:premium"), malformed},
 		{"no jti", "", "", with(base, "jti", nil), malformed},
 		{"no fora_ent", "", "", with(base, "fora_ent", nil), malformed},
 		{"fora_ent is null", "", `"fora_ent":null`, with(base, "fora_ent", nil), malformed},
 		{"exp is a string", "", "", with(base, "exp", fmt.Sprint(now+300)), malformed},
-		{"two iss members", "", `"iss":"bot.example"`, base, malformed},
+		{"two iss members", "", `"iss":"` + harness.AgentHost + `"`, base, malformed},
 		{"a crit header", `"crit":["exp"]`, "", base, malformed},
 		{"a b64 header", `"b64":false`, "", base, malformed},
 		{
 			"a jwk header", `"jwk":{"kty":"OKP","crv":"Ed25519","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}`, "", base,
 			malformed,
 		},
-		{"a jku header", `"jku":"https://bot.example/keys"`, "", base, malformed},
-		{"an x5u header", `"x5u":"https://bot.example/cert"`, "", base, malformed},
+		{"a jku header", `"jku":"` + harness.AgentDirectory + `/keys"`, "", base, malformed},
+		{"an x5u header", `"x5u":"` + harness.AgentDirectory + `/cert"`, "", base, malformed},
 		{"two alg members", `"alg":"EdDSA"`, "", base, malformed},
 		{"iat 6 seconds ahead", "", "", with(with(base, "iat", now+6), "exp", now+306), malformed},
 		{"exp - iat of 301", "", "", with(base, "exp", now+301), malformed},
@@ -117,12 +118,12 @@ func TestVerifyPresentation_format(t *testing.T) {
 		{"one entitlement twice", "", "", with(base, "fora_ent", []string{e, e}), helpers.ReasonDuplicateEntitlement},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			before := w.agentKeys.Lookups(stack.Host(t, hostAgent))
+			before := w.agentKeys.Lookups(stack.Host(t, harness.AgentHost))
 			res := w.verify(w.direct(w.craft(c.hdr, c.claims, c.extra), premium(w)))
 			if res.Reason != c.want {
 				t.Fatalf("Reason = %q, want %q", res.Reason, c.want)
 			}
-			if w.agentKeys.Lookups(stack.Host(t, hostAgent)) != before {
+			if w.agentKeys.Lookups(stack.Host(t, harness.AgentHost)) != before {
 				t.Error("a malformed presentation looked up the agent's key")
 			}
 		})
@@ -192,7 +193,7 @@ func TestVerifyPresentation_tokenTypes(t *testing.T) {
 			t.Errorf("%s: Reason = %q, want %q", c.name, res.Reason, c.want)
 		}
 	}
-	good := w.pack(hostExchange).GetPresentation()
+	good := w.pack(vectorio.ExchangeHost).GetPresentation()
 	dot := strings.Index(good, ".")
 	for name, raw := range map[string]string{
 		"base64url padding":           good + "==",
@@ -212,7 +213,7 @@ func TestVerifyPresentation_tokenTypes(t *testing.T) {
 // and is not an error; a purchase is denied with ENTITLEMENT_MISSING.
 func TestVerifyPresentation_emptyEntitlements(t *testing.T) {
 	w := newWorld(t)
-	res := w.verify(w.direct(w.pack(hostExchange), premium(w)))
+	res := w.verify(w.direct(w.pack(vectorio.ExchangeHost), premium(w)))
 	if res.Reason != "" || len(res.Entitlements) != 0 || res.Visible("premium") {
 		t.Fatalf("Reason %q, %d entitlements, Visible %v", res.Reason, len(res.Entitlements), res.Visible("premium"))
 	}

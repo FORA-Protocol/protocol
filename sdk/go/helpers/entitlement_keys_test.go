@@ -10,6 +10,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // TestVerifyPresentation_entitlementKeys: the key comes from the issuer's
@@ -95,8 +96,9 @@ func TestVerifyPresentation_sharedAndPerAgentKeys(t *testing.T) {
 		e.ID = "jti-" + name
 		raw := w.mint(key, e)
 		c := w.verifyAt(w.now, raw).Covering("premium")
-		if c == nil || c.JWT != raw || c.Issuer != stack.Host(t, hostPaywall) || c.Subject != stack.Host(t, hostAgent) ||
-			c.ID != e.ID || !c.ExpiresAt.Equal(e.ExpiresAt) || !bytes.Equal(c.IssuerKey, key.Public) {
+		if c == nil || c.JWT != raw || c.Issuer != stack.Host(t, hostPaywall) ||
+			c.Subject != stack.Host(t, harness.AgentHost) || c.ID != e.ID || !c.ExpiresAt.Equal(e.ExpiresAt) ||
+			!bytes.Equal(c.IssuerKey, key.Public) {
 			t.Errorf("%s key: covering = %+v", name, c)
 		}
 	}
@@ -149,7 +151,7 @@ func TestVerifyPresentation_denialNamesOwnItems(t *testing.T) {
 	w := newWorld(t)
 	w.entitlementKeys.Down(stack.Host(t, hostNews))
 	news, music := w.term("news", hostNews, "news:premium"), w.term("music", hostMusic, "music:eu:de")
-	res := w.verify(w.direct(w.pack(hostExchange,
+	res := w.verify(w.direct(w.pack(vectorio.ExchangeHost,
 		w.mint(w.news, w.ent(hostNews, "*")), w.mint(w.paywall, w.ent(hostPaywall, "music:us"))), news, music))
 	if got := res.Denial("news"); got != forav1.DenialReason_DENIAL_REASON_ENTITLEMENT_UNAVAILABLE {
 		t.Errorf("news item: %v, want ENTITLEMENT_UNAVAILABLE", got)
