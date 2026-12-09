@@ -126,13 +126,16 @@ func TestEntitlementServiceStatus(t *testing.T) {
 }
 
 // TestEntitlementServiceRefusals: the face refuses a request whose issuer field names
-// another issuer as invalid_argument, and one signed by a key other than the agent's
-// as unauthenticated, without asking the issuer; a refusal the issuer returns reaches
-// the agent with its code.
+// another issuer as invalid_argument, with an ErrorDetail of the service, and one signed
+// by a key other than the agent's as unauthenticated, without asking the issuer; a
+// refusal the issuer returns reaches the agent with its code.
 func TestEntitlementServiceRefusals(t *testing.T) {
 	other := newEntitlementIssuer(t, issuerNow, "exchange.fora.test")
 	_, err := other.entitlementClient(t, other.URL+"/").IssueEntitlements(t.Context())
 	requireCode(t, err, connectrpc.CodeInvalidArgument)
+	if d := callErrorFrom(t, err).Detail; d.GetDomain() != "fora.v1.EntitlementService" {
+		t.Fatalf("detail %v, want one whose domain is the service", d)
+	}
 	if len(other.askedFor()) != 0 {
 		t.Fatal("the issuer was asked for a request addressed to another issuer")
 	}
@@ -156,14 +159,17 @@ func TestEntitlementServiceRefusals(t *testing.T) {
 // TestEntitlementServiceNeedsADirectoryKeyResolver: the agent's identity is the host of
 // the directory its Signature-Agent names only when its key came from that directory.
 // Mounted with a static key resolver, which answers from no directory, the face refuses
-// every request as unauthenticated, and never asks the issuer, even for a signature
-// the resolver verifies.
+// every request as unauthenticated, with the request_auth_failure detail, and never
+// asks the issuer, even for a signature the resolver verifies.
 func TestEntitlementServiceNeedsADirectoryKeyResolver(t *testing.T) {
 	agent := harness.TheAgent(t)
 	keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{agent.KeyID: agent.Keys.Public})
 	issuer := newEntitlementIssuerOver(t, issuerNow, keys)
 	_, err := issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
 	requireCode(t, err, connectrpc.CodeUnauthenticated)
+	if d := callErrorFrom(t, err).Detail; d.GetRequestAuthFailure() == nil {
+		t.Fatalf("detail %v, want a request_auth_failure", d)
+	}
 	if got := issuer.askedFor(); len(got) != 0 {
 		t.Fatalf("the issuer was asked for %v on a key no directory listed", got)
 	}

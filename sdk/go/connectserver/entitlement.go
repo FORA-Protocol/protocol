@@ -41,9 +41,11 @@ type EntitlementIssuer interface {
 // WBA directories. With any other resolver, every request is refused as
 // unauthenticated, and the issuer is never asked.
 //
-// A request whose issuer field does not name self is refused as invalid_argument
-// before the issuer is asked, and a request that names no caller the outermost
-// signature identifies as unauthenticated.
+// A request whose issuer field does not name self is refused as invalid_argument,
+// with an ErrorDetail whose domain is the service, before the issuer is asked. A
+// request that names no caller the outermost signature identifies is refused as
+// unauthenticated, with the request_auth_failure detail every signature refusal
+// carries.
 func NewEntitlementServiceHandler(
 	self helpers.Host, issuer EntitlementIssuer, opts ...ServerOption,
 ) (string, http.Handler) {
@@ -93,17 +95,25 @@ func (s entitlementService) GetSubscriptionStatus(
 func (s entitlementService) caller(ctx context.Context, header http.Header, issuer string) (helpers.Host, error) {
 	named, err := helpers.ParseHost(issuer)
 	if err != nil || named != s.self {
-		return helpers.Host{}, connectrpc.NewError(connectrpc.CodeInvalidArgument,
-			fmt.Errorf("issuer %q does not name this issuer", issuer))
+		msg := fmt.Sprintf("issuer %q does not name this issuer", issuer)
+		return helpers.Host{}, AttachErrorDetail(connectrpc.NewError(connectrpc.CodeInvalidArgument, errors.New(msg)),
+			forav1connect.EntitlementServiceName, msg, nil)
 	}
 	signer, ok := helpers.OutermostSigner(header, helpers.AllSignaturesFromContext(ctx))
 	if !ok {
-		return helpers.Host{}, connectrpc.NewError(connectrpc.CodeUnauthenticated,
-			errors.New("the request names no caller"))
+		return helpers.Host{}, unidentified(errors.New("the request names no caller"))
 	}
 	agent, err := signer.SignerHost()
 	if err != nil {
-		return helpers.Host{}, connectrpc.NewError(connectrpc.CodeUnauthenticated, err)
+		return helpers.Host{}, unidentified(err)
 	}
 	return agent, nil
+}
+
+// unidentified is the refusal of a request whose caller the signatures do not identify:
+// unauthenticated, with the request_auth_failure detail of a signature refusal.
+func unidentified(err error) error {
+	return AttachDetail(connectrpc.NewError(connectrpc.CodeUnauthenticated, err),
+		helpers.RequestAuthFailureDetail(forav1connect.EntitlementServiceName, err.Error(),
+			forav1.RequestAuthFailureReason_REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID))
 }
