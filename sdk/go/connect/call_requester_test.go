@@ -15,8 +15,8 @@ import (
 )
 
 // TestExecute_TakesARequesterPerCall: a purchase sends the requester the call names in
-// place of the client's, with its delegation, and each acceptance it carries verifies
-// against that requester; the next call without one sends the client's again. A
+// place of the client's, with its delegation, and every acceptance the purchase carries
+// verifies against that requester; the next call without one sends the client's again. A
 // per-call requester with no id is refused as unnamed_requester before anything is
 // sent.
 func TestExecute_TakesARequesterPerCall(t *testing.T) {
@@ -49,9 +49,9 @@ func TestExecute_TakesARequesterPerCall(t *testing.T) {
 	}
 }
 
-// requireAcceptancesName fails t unless every acceptance sent carries verifies, under
-// key, against requester: each item's offer acceptance, and the request acceptance
-// when there is one.
+// requireAcceptancesName fails t unless every acceptance the sent request carries
+// verifies, under key, against requester: each item's offer acceptance, and the
+// request acceptance when there is one.
 func requireAcceptancesName(t *testing.T, sent *forav1.TransactionRequest, requester *forav1.Requester,
 	key ed25519.PublicKey,
 ) {
