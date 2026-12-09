@@ -119,14 +119,20 @@ func (p *entitlementIssuer) askedFor() []helpers.Host {
 }
 
 // mint signs an entitlement from this issuer for sub, granting scopes, issued an hour
-// before now and expiring a day after.
+// before now and lasting a day.
 func (p *entitlementIssuer) mint(t *testing.T, sub helpers.Host, scopes ...string) string {
+	t.Helper()
+	return p.mintLasting(t, sub, 24*time.Hour, scopes...)
+}
+
+// mintLasting is mint with a lifetime of life, from iat an hour before now.
+func (p *entitlementIssuer) mintLasting(t *testing.T, sub helpers.Host, life time.Duration, scopes ...string) string {
 	t.Helper()
 	key := helpers.EntitlementSigningKey{Signer: p.key.Private, NotAfter: p.now.Add(48 * time.Hour)}
 	jwt, err := helpers.MintEntitlement(key,
 		helpers.Entitlement{
 			Issuer: p.host, Subject: sub, Scopes: scopes, IssuedAt: p.now.Add(-time.Hour),
-			ExpiresAt: p.now.Add(23 * time.Hour),
+			ExpiresAt: p.now.Add(-time.Hour + life),
 		})
 	if err != nil {
 		t.Fatal(err)

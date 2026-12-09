@@ -2,6 +2,7 @@ package connect_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -37,31 +38,76 @@ func renewerFor(t *testing.T, issuer *entitlementIssuer, store foraconnect.Entit
 
 // TestRenewerKeepsWhatPassesItsChecks: an ISSUED answer replaces the issuer's record
 // with the entitlements that pass the agent's checks; one for another agent is dropped
-// and its reason kept, and the next renewal falls at 50 to 80 percent of the lifetime.
+// and its reason kept. With no renew_after, the next renewal falls at 50 to 80 percent
+// of the shortest lifetime kept.
 func TestRenewerKeepsWhatPassesItsChecks(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	mine := issuer.mint(t, agentHost(t), "news:premium")
+	short := issuer.mintLasting(t, agentHost(t), 4*time.Hour, "news:daily")
 	theirs := issuer.mint(t, stack.Host(t, "other-agent.example"), "news:premium")
-	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
-		return &forav1.IssueEntitlementsResponse{
-			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: []string{mine, theirs},
-		}, nil
-	})
-	store := foraconnect.NewMemoryEntitlementStore()
+	answerIssued(issuer, nil, mine, short, theirs)
+	store := storeHolding(t, issuer, &helpers.VerifiedEntitlement{JWT: "held"})
 	res, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/articles/1")
 	if err != nil {
 		t.Fatalf("Renew: %v", err)
 	}
 	rec, ok, _ := store.Get(t.Context(), issuer.host)
-	if !ok || len(rec.Entitlements) != 1 || rec.Entitlements[0].JWT != mine || rec.LastRefusal != "holder_mismatch" ||
+	if !ok || !slices.Equal(jwtsOf(rec), []string{mine, short}) || rec.LastRefusal != "holder_mismatch" ||
 		res.Status != forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED {
-		t.Fatalf("record %+v, want the agent's entitlement kept and the other refused as holder_mismatch", rec)
+		t.Fatalf("record %+v, want the agent's two entitlements in place of the one held, and the other "+
+			"refused as holder_mismatch", rec)
 	}
-	life := 24 * time.Hour
-	issued := issuerNow.Add(-time.Hour)
-	if rec.RenewAt.Before(issued.Add(life/2)) || rec.RenewAt.After(issued.Add(life*8/10)) {
-		t.Fatalf("RenewAt %s, want 50 to 80 percent of the lifetime after %s", rec.RenewAt, issued)
+	life, iat := 4*time.Hour, issuerNow.Add(-time.Hour)
+	if rec.RenewAt.Before(iat.Add(life/2)) || rec.RenewAt.After(iat.Add(life*8/10)) {
+		t.Fatalf("RenewAt %s, want 50 to 80 percent of the shorter lifetime after %s", rec.RenewAt, iat)
 	}
+}
+
+// TestRenewerRenewsAtRenewAfter: an ISSUED answer that carries renew_after replaces the
+// record and sets RenewAt to renew_after.
+func TestRenewerRenewsAtRenewAfter(t *testing.T) {
+	issuer := newEntitlementIssuer(t, issuerNow)
+	mine := issuer.mint(t, agentHost(t), "news:premium")
+	renewAfter := issuerNow.Add(10 * time.Minute)
+	answerIssued(issuer, timestamppb.New(renewAfter), mine)
+	store := storeHolding(t, issuer, &helpers.VerifiedEntitlement{JWT: "held"})
+	if _, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/articles/1"); err != nil {
+		t.Fatalf("Renew: %v", err)
+	}
+	rec, _, _ := store.Get(t.Context(), issuer.host)
+	if !slices.Equal(jwtsOf(rec), []string{mine}) || !rec.RenewAt.Equal(renewAfter) {
+		t.Fatalf("record %+v, want the one entitlement and RenewAt at renew_after %s", rec, renewAfter)
+	}
+}
+
+// answerIssued scripts the issuer to answer ISSUED with ents and renewAfter.
+func answerIssued(issuer *entitlementIssuer, renewAfter *timestamppb.Timestamp, ents ...string) {
+	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+		return &forav1.IssueEntitlementsResponse{
+			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: ents, RenewAfter: renewAfter,
+		}, nil
+	})
+}
+
+// storeHolding is an entitlement store whose record for the issuer holds held.
+func storeHolding(
+	t *testing.T, issuer *entitlementIssuer, held ...*helpers.VerifiedEntitlement,
+) foraconnect.EntitlementStore {
+	t.Helper()
+	store := foraconnect.NewMemoryEntitlementStore()
+	if err := store.Put(t.Context(), foraconnect.IssuerRecord{Issuer: issuer.host, Entitlements: held}); err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
+// jwtsOf returns the entitlements rec holds, in order.
+func jwtsOf(rec foraconnect.IssuerRecord) []string {
+	out := make([]string, len(rec.Entitlements))
+	for i, e := range rec.Entitlements {
+		out[i] = e.JWT
+	}
+	return out
 }
 
 // TestRenewerFollowsTheIssuersStatus: PENDING keeps what the agent holds and renews at
@@ -69,12 +115,7 @@ func TestRenewerKeepsWhatPassesItsChecks(t *testing.T) {
 func TestRenewerFollowsTheIssuersStatus(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	held := &helpers.VerifiedEntitlement{JWT: "held"}
-	store := foraconnect.NewMemoryEntitlementStore()
-	if err := store.Put(t.Context(), foraconnect.IssuerRecord{
-		Issuer: issuer.host, Entitlements: []*helpers.VerifiedEntitlement{held},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	store := storeHolding(t, issuer, held)
 	renewAfter := issuerNow.Add(10 * time.Minute)
 	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
 		return &forav1.IssueEntitlementsResponse{
@@ -100,36 +141,42 @@ func TestRenewerFollowsTheIssuersStatus(t *testing.T) {
 	}
 }
 
-// TestRenewerOnRefusals: permission_denied deletes the issuer's entitlements;
-// unavailable keeps them and renews after Retry-After; unauthenticated is a signing
-// fault.
+// TestRenewerOnRefusals: unavailable and resource_exhausted keep the issuer's
+// entitlements, record the code as the last refusal, and renew after Retry-After, or a
+// minute later when it names no number of seconds; permission_denied deletes the
+// entitlements; unauthenticated is a signing fault.
 func TestRenewerOnRefusals(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
-	store := foraconnect.NewMemoryEntitlementStore()
-	put := func() {
-		t.Helper()
-		if err := store.Put(t.Context(), foraconnect.IssuerRecord{
-			Issuer: issuer.host, Entitlements: []*helpers.VerifiedEntitlement{{JWT: "held"}},
-		}); err != nil {
-			t.Fatal(err)
+	store := storeHolding(t, issuer, &helpers.VerifiedEntitlement{JWT: "held"})
+	for _, c := range []struct {
+		code       connectrpc.Code
+		retryAfter string
+		renewAt    time.Time
+	}{
+		{connectrpc.CodeUnavailable, "30", issuerNow.Add(30 * time.Second)},
+		{connectrpc.CodeUnavailable, "soon", issuerNow.Add(time.Minute)},
+		{connectrpc.CodeResourceExhausted, "", issuerNow.Add(time.Minute)},
+	} {
+		issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+			outage := connectrpc.NewError(c.code, errors.New("down"))
+			if c.retryAfter != "" {
+				outage.Meta().Set("Retry-After", c.retryAfter)
+			}
+			return nil, outage
+		})
+		_, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/a")
+		requireCode(t, err, c.code)
+		rec, ok, _ := store.Get(t.Context(), issuer.host)
+		if !ok || !slices.Equal(jwtsOf(rec), []string{"held"}) || !rec.RenewAt.Equal(c.renewAt) ||
+			rec.LastRefusal != c.code.String() {
+			t.Fatalf("%s, Retry-After %q: record %+v, want the entitlements kept, RenewAt %s and the code "+
+				"as the last refusal", c.code, c.retryAfter, rec, c.renewAt)
 		}
-	}
-	put()
-	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
-		outage := connectrpc.NewError(connectrpc.CodeUnavailable, errors.New("down"))
-		outage.Meta().Set("Retry-After", "30")
-		return nil, outage
-	})
-	_, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/a")
-	requireCode(t, err, connectrpc.CodeUnavailable)
-	if rec, ok, _ := store.Get(t.Context(), issuer.host); !ok || len(rec.Entitlements) != 1 ||
-		!rec.RenewAt.Equal(issuerNow.Add(30*time.Second)) {
-		t.Fatalf("unavailable: record %+v, want the entitlements kept and RenewAt after Retry-After", rec)
 	}
 	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
 		return nil, connectrpc.NewError(connectrpc.CodePermissionDenied, errors.New("not entitled"))
 	})
-	_, err = renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/a")
+	_, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/a")
 	requireCode(t, err, connectrpc.CodePermissionDenied)
 	if _, ok, _ := store.Get(t.Context(), issuer.host); ok {
 		t.Fatal("permission_denied kept the issuer's entitlements")
