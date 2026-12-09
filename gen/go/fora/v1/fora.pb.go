@@ -4885,9 +4885,8 @@ func (x *Requester) GetExtCritical() []string {
 // LicenseTerm.scopes, and DENIAL_REASON_DELEGATION_INVALID).
 //
 // Size. The whole serialized delegation, `ext` included, is at most 32768
-// bytes, the token limit of profile 1.0 applied to the whole message. The
-// Exchange checks the size before it parses anything, and a larger delegation
-// is refused as INVALID_ARGUMENT for the whole request.
+// bytes, the token limit of profile 1.0 applied to the whole message. A larger
+// delegation is refused as INVALID_ARGUMENT for the whole request.
 //
 // The fields of profile 1.0 (1 to 11: the cnf-chained delegation token and its
 // mirrors) are deprecated in 1.1. A 1.1 verifier ignores them, so a delegation
@@ -4927,7 +4926,7 @@ type Delegation struct {
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	QuotaPeriod *durationpb.Duration `protobuf:"bytes,10,opt,name=quota_period,json=quotaPeriod,proto3,oneof" json:"quota_period,omitempty"`
 	// Deprecated in 1.1. The 1.0 delegation chain as one compact JWS, at most
-	// 32768 bytes, checked before the token is parsed.
+	// 32768 bytes.
 	//
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	Token []byte `protobuf:"bytes,6,opt,name=token,proto3" json:"token,omitempty"`

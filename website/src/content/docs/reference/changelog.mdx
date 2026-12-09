@@ -14,13 +14,13 @@ and protocol history, see [`proto/CHANGELOG.md`](https://github.com/FORA-Protoco
 `fora_ent` and names one recipient in `aud`, and `links` (field 13), the `fora-link+jwt` tokens
 a Broker appends when it hands the query to another Broker. The 1.0 delegation-chain fields (1
 to 11) are deprecated: a 1.1 verifier ignores them, and 2.0 removes them. The whole serialized
-delegation is at most 32768 bytes, checked before parsing. Two rules are new in 1.1: the caller
-of a request with several signatures is the outermost signer, the one no other signature covers,
-and the links count against `max_intermediary_hops`, so a request over the link limit has its
-delegation ignored. Every comparison that decides whether two hosts name the same party uses the
-Request recipient rule. A Broker forwards the presentation unchanged in each query and purchase
-it signs. Until Broker link support lands, a Broker treats every request it receives as direct,
-and a Broker-to-Broker route hides its gated offers. The authentication page's new "Subscription
+delegation is at most 32768 bytes. Two rules are new in 1.1: the caller of a request with
+several signatures is the outermost signer, the one no other signature covers, and the links
+count against `max_intermediary_hops`, so a request over the link limit has its delegation
+ignored. Every comparison that decides whether two hosts name the same party uses the Request
+recipient rule. A Broker forwards the presentation unchanged in each query and purchase it
+signs. Until Broker link support lands, a Broker treats every request it receives as direct, and
+a Broker-to-Broker route hides its gated offers. The authentication page's new "Subscription
 entitlements" section states the token types, header rules, the strict claim lists of the
 presentation and the link, the entitlement claims, the recipient rule and the Broker's duties;
 its 1.0 "Delegation" section is marked deprecated.

@@ -195,7 +195,7 @@ class Delegation(WireModel):
         constr(pattern=r'^[A-Za-z0-9+/]{0,43691}={0,2}$', max_length=43692) | None
     ) = Field(
         '',
-        description='Deprecated in 1.1. The 1.0 delegation chain as one compact JWS, at most\n 32768 bytes, checked before the token is parsed.',
+        description='Deprecated in 1.1. The 1.0 delegation chain as one compact JWS, at most\n 32768 bytes.',
     )
     token_format: str | None = Field(
         '', description='Deprecated in 1.1. The 1.0 token format, "jwt".'

@@ -211,7 +211,7 @@ The list is strict: a link carries these five claims and no other, `jti` include
 `Requester.delegation` carries the `Delegation` message ([reference](/reference/proto-fora/#delegation)). Profile 1.1 adds two fields to it, `presentation` (12) and `links` (13). Fields 1 to 11, the 1.0 delegation chain, stay, deprecated, and 1.1 verifiers ignore them.
 
 - Every JWT travels as one protobuf `string`. The string is ASCII, so binary protobuf and proto-JSON carry the same bytes.
-- The whole serialized delegation, `ext` included, is at most **32768 bytes**, the 1.0 token limit applied to the whole message ([What the Exchange checks](#what-the-exchange-checks) gives when it is checked and the outcome).
+- The whole serialized delegation, `ext` included, is at most **32768 bytes**, the 1.0 token limit applied to the whole message ([What the Exchange checks](#what-the-exchange-checks) gives the outcome).
 - A Broker that hands the query to another Broker appends one link to `links` and never edits earlier entries.
 - `ExecuteTransaction` carries the same `Requester.delegation` as discovery: one presentation for the request.
 - A request with no delegation, or a delegation with no presentation, gets public terms as usual and no gated term. A delegation that sets only the deprecated fields is treated the same way.
@@ -283,9 +283,8 @@ The agent controls the window and the recipient. Inside the window, the named Br
 
 ### What the Exchange checks
 
-The following table lists what must hold before the Exchange uses an entitlement, and the outcome of each failure. Three cost rules hold throughout:
+The following table lists what must hold before the Exchange uses an entitlement, and the outcome of each failure. Two rules hold throughout:
 
-- The [Size](#the-delegation) check comes before anything is parsed.
 - [Verified claims only](#the-three-tokens).
 - The Exchange fetches no key for an `iss` that the site does not authorize.
 
@@ -1225,7 +1224,7 @@ Each issuer serves the keys it signs entitlements with at the fixed path `/.well
 Entitlement keys and request-signing keys use separate directories, because one key serves one purpose: a service that holds an issuer's entitlement keys cannot sign requests as that issuer.
 
 - A key with a private key member such as `d` is never valid.
-- The Exchange fetches a directory only as the cost rules of [What the Exchange checks](#what-the-exchange-checks) allow, and keeps and refetches it as [Keeping and refetching key directories](#keeping-and-refetching-key-directories) states.
+- The Exchange fetches a directory only as the rules of [What the Exchange checks](#what-the-exchange-checks) allow, and keeps and refetches it as [Keeping and refetching key directories](#keeping-and-refetching-key-directories) states.
 - A **discovery failure** affects that issuer only, and the other issuers' entitlements still count. Besides the failures that [Fetching directories, revocation lists and manifests](#fetching-directories-revocation-lists-and-manifests) and [Emergency Revocation](#emergency-revocation) state, these are discovery failures: a status other than `200`, and a timeout ([outcome](#denial-reasons-at-execution)).
 - The protocol sets no size limit on a directory. Each verifier configures the largest body it fetches, to protect itself.
 
