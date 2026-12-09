@@ -25,24 +25,40 @@ const (
 )
 
 // faceOutcome resolves pub, a key the directory origin serves lists, through face at
-// wbaAnchor, and returns the outcome in the corpus format. A key handed out must be pub,
-// and a refusal must carry a token.
+// wbaAnchor, and returns the outcome in the corpus format (faceVerdict).
 func faceOutcome(t *testing.T, name, face string, origin *harness.Peer, pub ed25519.PublicKey) string {
 	t.Helper()
-	ctx := context.Background()
 	now := wbaAnchor
-	var (
-		got ed25519.PublicKey
-		err error
-	)
+	got, err := faceResolver(t, face, origin, pub, &now)()
+	return faceVerdict(t, name, pub, got, err)
+}
+
+// faceResolver returns a resolve of pub, a key the directory origin serves lists, through
+// one resolver of face that reads its time off now, so a caller can resolve again with
+// the same resolver after moving the clock.
+func faceResolver(
+	t *testing.T, face string, origin *harness.Peer, pub ed25519.PublicKey, now *time.Time,
+) func() (ed25519.PublicKey, error) {
+	t.Helper()
+	ctx := context.Background()
 	switch face {
 	case faceWBAKey:
-		got, err = wbaResolver(origin.Trust).Resolve(helpers.WithSignatureAgent(ctx, origin.URL), mustThumbprint(t, pub))
+		r := wbaResolverTTL(origin.Trust, 0, func() time.Time { return *now })
+		ctx = helpers.WithSignatureAgent(ctx, origin.URL)
+		tp := mustThumbprint(t, pub)
+		return func() (ed25519.PublicKey, error) { return r.Resolve(ctx, tp) }
 	case faceOfferKey:
-		got, err = offerKeyResolver(origin.Trust, time.Minute, &now).Resolve(ctx, origin.Host)
-	default:
-		t.Fatalf("%s: face %q is neither resolver", name, face)
+		r := offerKeyResolver(origin.Trust, time.Minute, now)
+		return func() (ed25519.PublicKey, error) { return r.Resolve(ctx, origin.Host) }
 	}
+	t.Fatalf("face %q is neither resolver", face)
+	return nil
+}
+
+// faceVerdict is the outcome in the corpus format of a resolve that handed out got or
+// failed with err. A key handed out must be pub, and a refusal must carry a token.
+func faceVerdict(t *testing.T, name string, pub, got ed25519.PublicKey, err error) string {
+	t.Helper()
 	if err == nil {
 		if !pub.Equal(got) {
 			t.Fatalf("%s: the resolver handed out %x, not the listed key", name, got)

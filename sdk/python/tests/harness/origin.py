@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -28,6 +29,8 @@ from .keys import sign_listed_directory
 from .peers import Handler, Peer
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Generator
+
     from .answers import Request
     from .clocks import Clock
     from .keys import KeyPair
@@ -247,29 +250,45 @@ def face_outcome(
 ) -> tuple[str, BaseException | None]:
     """The corpus outcome of resolving ``key``, which ``origin``'s directory lists, through
     the resolver ``face`` a directory-reading row names, ``wba_key_resolver`` or
-    ``offer_key_resolver``, with the failure it raised, if any, for the assertion message.
+    ``offer_key_resolver``, with the failure it raised, if any, for the assertion message
+    (:func:`face_resolver`, :func:`face_verdict`)."""
+    with face_resolver(face, origin, clock, key) as resolve:
+        return face_verdict(face, key, resolve)
+
+
+@contextmanager
+def face_resolver(
+    face: str, origin: Origin, clock: Clock, key: KeyPair
+) -> Generator[Callable[[], bytes | None]]:
+    """A resolve of ``key``, which ``origin``'s directory lists, through one resolver of
+    ``face``, so a test can resolve again with the same resolver after moving ``clock``.
 
     Each resolver reads through the client the SDK builds, trusting the run's test CA, and
     reads its time off ``clock``: ``CachedOfferKeyResolver`` takes the CA as ``verify=``,
     and ``WBAKeyResolver``, which takes no ``verify``, reads through
     ``guarded_client(verify=...)``, the SDK's own guarded client, which is closed when the
-    resolve returns. A key handed out must be ``key``. Any failure is a refusal, read by the token
-    it carries; one with no token renders as ``refused:``, which matches no row. A face the
-    corpus does not name fails the test."""
-    got: bytes | None = None
-    failure: BaseException | None = None
+    block ends. A face the corpus does not name fails the test."""
+    if face == "wba_key_resolver":
+        with guarded_client(verify=origin.trust) as http:
+            wba = wba_resolver(http, clock)
+            yield lambda: wba.resolve(key.thumbprint, origin.url)
+    elif face == "offer_key_resolver":
+        offer = CachedOfferKeyResolver(verify=origin.trust, now=clock.now)
+        yield lambda: offer.resolve(origin.host)
+    else:
+        pytest.fail(f"face {face!r} is neither resolver")
+
+
+def face_verdict(
+    face: str, key: KeyPair, resolve: Callable[[], bytes | None]
+) -> tuple[str, BaseException | None]:
+    """The corpus outcome of one ``resolve``, with the failure it raised, if any. A key
+    handed out must be ``key``. Any failure is a refusal, read by the token it carries; one
+    with no token renders as ``refused:``, which matches no row."""
     try:
-        if face == "wba_key_resolver":
-            with guarded_client(verify=origin.trust) as http:
-                got = wba_resolver(http, clock).resolve(key.thumbprint, origin.url)
-        elif face == "offer_key_resolver":
-            got = CachedOfferKeyResolver(verify=origin.trust, now=clock.now).resolve(origin.host)
-        else:
-            pytest.fail(f"face {face!r} is neither resolver")
+        got = resolve()
     except Exception as raised:  # the refusal is classified, not handled
-        failure = raised
-    if failure is not None:
-        return outcome_of(False, refusal_reason(failure)), failure
+        return outcome_of(False, refusal_reason(raised)), raised
     if got != key.public:
         pytest.fail(f"{face}: the resolver handed out {got!r}, not the listed key")
     return ACCEPTED, None
