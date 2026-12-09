@@ -267,7 +267,8 @@ keeps a directory only once its revocation list has been read. A lookup that arr
 list is read now waits for that read, where before it was refused as `revocation_unevaluated`. A
 directory whose first list read fails is a discovery failure that the resolver keeps nothing of,
 so the next request reads the directory and its list again; before, the resolver kept the
-directory for its cache lifetime and refused each of its keys until the next poll.
+directory for its cache lifetime and refused each of its keys until a poll of the list
+succeeded or the directory expired.
 Inside the window in which those resolvers start no second read of a directory for an unknown
 key (five seconds by default), a lookup for a key the held copy does not list now waits for a read of that
 directory that is running and is judged by what it returns; before, it was refused as an unknown
