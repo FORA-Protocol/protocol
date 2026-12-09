@@ -2,8 +2,10 @@ package vectorio
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
+	"strings"
 )
 
 // The signed-URL and proof-of-possession corpora: each one's file under
@@ -78,8 +80,8 @@ type PopRow struct {
 // WBASignatureAgentFile is the Web Bot Auth -01 Signature-Agent corpus under
 // sdk/go/helpers/testdata. The tests of more than one package read its two lists:
 // the helpers emitter renders both, the connect and core replays read the signer
-// list through WBASigners, and the connectserver replay reads the verifier list
-// through WBAMembers.
+// list through WBASigners, and the connectserver replay reads verifier rows through
+// WBAMemberRefusals.
 const WBASignatureAgentFile = "wba-signature-agent-vectors.json"
 
 // WBAMemberRow is a verifier row of WBASignatureAgentFile as a replay outside the
@@ -97,10 +99,30 @@ type WBAMemberRow struct {
 	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
 }
 
-// WBAMembers reads the verifier list of WBASignatureAgentFile in dir, the helpers
-// testdata directory. A list with no row is an error: a replay over it would check
-// nothing.
-func WBAMembers(dir fs.FS) ([]WBAMemberRow, error) { return wbaList[WBAMemberRow](dir, "vectors") }
+// WBAMemberRefusals reads the verifier rows of WBASignatureAgentFile in dir, the
+// helpers testdata directory, that a replay can carry on a signature of its own: the
+// refused rows whose signature covers the member keyed sig1, the member every SDK
+// signer writes, on one field line. The member rule runs before the signature check,
+// so a request or a proof signed afresh, with its Signature-Agent then set to a
+// row's, is refused as the row records. No such row is an error: a replay over none
+// would check nothing.
+func WBAMemberRefusals(dir fs.FS) ([]WBAMemberRow, error) {
+	rows, err := wbaList[WBAMemberRow](dir, "vectors")
+	if err != nil {
+		return nil, err
+	}
+	var out []WBAMemberRow
+	for _, r := range rows {
+		if r.Outcome != Accepted && len(r.ExtraHeaders) == 0 &&
+			strings.Contains(r.SignatureInput, `"signature-agent";key="sig1"`) {
+			out = append(out, r)
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("vectorio: the Signature-Agent corpus has no refused row keyed sig1 on one field line")
+	}
+	return out, nil
+}
 
 // WBASignerRow is one signer case of WBASignatureAgentFile: the value a signer is
 // configured with, and the Signature-Agent it sends or the refusal it signs nothing

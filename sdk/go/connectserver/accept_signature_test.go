@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
@@ -56,9 +55,9 @@ func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
 func TestReject_ASignatureAgentRefusalCarriesTheRowsToken(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
-	rows := keyedMemberRefusals(t)
-	if len(rows) == 0 {
-		t.Fatal("the corpus has no refused row keyed sig1 on one field line")
+	rows, err := vectorio.WBAMemberRefusals(os.DirFS(filepath.Join("..", "helpers", "testdata")))
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, r := range rows {
 		t.Run(r.Name, func(t *testing.T) {
@@ -78,25 +77,6 @@ func TestReject_ASignatureAgentRefusalCarriesTheRowsToken(t *testing.T) {
 			_ = stack.Refused(t, obs.last(), token)
 		})
 	}
-}
-
-// keyedMemberRefusals returns the refused verifier rows of the Signature-Agent
-// corpus whose signature covers the member keyed sig1, the member the SDK signer
-// covers, and whose Signature-Agent is one field line.
-func keyedMemberRefusals(t *testing.T) []vectorio.WBAMemberRow {
-	t.Helper()
-	rows, err := vectorio.WBAMembers(os.DirFS(filepath.Join("..", "helpers", "testdata")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []vectorio.WBAMemberRow
-	for _, r := range rows {
-		if r.Outcome != vectorio.Outcome("") && len(r.ExtraHeaders) == 0 &&
-			strings.Contains(r.SignatureInput, `"signature-agent";key="sig1"`) {
-			out = append(out, r)
-		}
-	}
-	return out
 }
 
 // rejectProbe posts signed requests to one DiscoverResources endpoint.
