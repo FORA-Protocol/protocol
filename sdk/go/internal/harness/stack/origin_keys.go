@@ -20,9 +20,11 @@ import (
 const RevocationPath = "/.well-known/fora-key-revocations.json"
 
 // Directory serves doc as the origin's Web Bot Auth key directory, at
-// resolvers.WBADirectoryPath, with no response signature, and counts each fetch
-// (DirectoryHits). doc is what EntitlementKeys takes; a document value is served under
-// the directory's media type, resolvers.WBADirectoryMediaType.
+// resolvers.WBADirectoryPath, and counts each fetch (DirectoryHits). doc is what
+// EntitlementKeys takes. Directory adds no response signature of its own: a document
+// value is served unsigned under the directory's media type,
+// resolvers.WBADirectoryMediaType, and an harness.Answer is served as given, a signed
+// response (DirectoryAnswer) included.
 func (o *Origin) Directory(doc any) {
 	o.serveDocument(resolvers.WBADirectoryPath, doc, resolvers.WBADirectoryMediaType, &o.directoryHits)
 }

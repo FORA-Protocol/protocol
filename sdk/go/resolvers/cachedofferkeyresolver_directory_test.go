@@ -17,6 +17,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -32,7 +33,7 @@ func TestCachedOfferKeyResolverNamesWhatTheDirectoryAnswered(t *testing.T) {
 		return err
 	}
 
-	srv.Answer(directoryAnswer(t, srv.Host, body, directorySigned))
+	srv.Answer(stack.DirectoryAnswer(t, srv.Host, body, stack.DirectorySigned, wbaAnchor))
 	if err := resolve(); err != nil {
 		t.Fatalf("the signed directory: %v; want its one key", err)
 	}
@@ -95,7 +96,7 @@ func fetcherAnswerCases(tb testing.TB, authority string, body []byte) []fetcherA
 		{"503", status(http.StatusServiceUnavailable), nil},
 		{
 			"the JWK Set media type",
-			directoryAnswer(tb, authority, body, directoryJWKSetMediaType),
+			stack.DirectoryAnswer(tb, authority, body, stack.DirectoryJWKSetMediaType, wbaAnchor),
 			[]error{resolvers.ErrMediaTypeRefused},
 		},
 	}

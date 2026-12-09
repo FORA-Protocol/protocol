@@ -26,12 +26,12 @@ var wbaAnchor = time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 // carry no kid — they are identified by RFC 7638 thumbprint.
 func newSigningKey(seed string, notBefore, notAfter time.Time) (ed25519.PrivateKey, *forav1.JsonWebKey) {
 	priv, jwk := newUnsignedKey(seed, notBefore, notAfter)
-	registerDirectoryKey(priv)
+	stack.RegisterDirectoryKey(priv)
 	return priv, jwk
 }
 
 // newUnsignedKey is newSigningKey for a key no served directory is signed by, though a
-// directory lists it: directoryResponse leaves it out of the response signature.
+// directory lists it: stack.NewDirectoryResponse leaves it out of the response signature.
 func newUnsignedKey(seed string, notBefore, notAfter time.Time) (ed25519.PrivateKey, *forav1.JsonWebKey) {
 	raw := make([]byte, ed25519.SeedSize)
 	copy(raw, []byte(seed))
