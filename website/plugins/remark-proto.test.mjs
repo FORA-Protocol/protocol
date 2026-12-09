@@ -267,7 +267,7 @@ test("a proto-vocab directive is rendered content, not prose", () => {
 	assert.ok(rendersBeside(directive("proto-vocab", { axis: "function" })));
 });
 
-test("the gate's scan and the plugin take the same decision", () => {
+test("sectionsWithProse, which the gate's scanner reads, reports a section with prose and not one without", () => {
 	const tree = root(heading("ScopeLabel"), paragraph(t("Prose.")), structuredClone(scopeLabel));
 	assert.deepEqual(
 		sectionsWithProse(tree, REFERENCE).map((s) => s.key),
