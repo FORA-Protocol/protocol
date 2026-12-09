@@ -67,7 +67,7 @@ export class DigestMismatch extends ResolverError {
     readonly reasonToken = "digest_mismatch";
 }
 
-// @public
+// @public @deprecated
 export class DirectoryResponseUnsigned extends ResolverError {
     constructor(message: string, options?: {
         cause?: unknown;
@@ -226,6 +226,7 @@ export class NoEndpoint extends ResolverError {
 // @public
 export interface ReadDocumentOptions {
     fetch: FetchLike;
+    // @deprecated
     now?: () => number;
 }
 
