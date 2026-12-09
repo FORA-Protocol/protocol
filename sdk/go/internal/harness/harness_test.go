@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -72,6 +73,45 @@ func TestPeerRecordsTheRequestsInOrderAndCountsTheConnections(t *testing.T) {
 	}
 	if peer.Handshakes() == 0 || peer.Connections() == 0 {
 		t.Fatalf("handshakes %d, connections %d, want both counted", peer.Handshakes(), peer.Connections())
+	}
+}
+
+func TestPeerHoldsAPathAtItsGateUntilTheGateOpens(t *testing.T) {
+	peer := harness.AnsweringPeer(t, harness.Bytes([]byte("free")))
+	peer.Route("/held", harness.Bytes([]byte("before")))
+	gate := harness.NewGate(t)
+	peer.Hold("/held", gate)
+	if r := get(t, peer.Target, peer.URLFor("/other")); string(r.Body) != "free" {
+		t.Fatalf("/other = %q, want a path the gate does not hold answered at once", r.Body)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, peer.URLFor("/held"), http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answered := make(chan string, 1)
+	go func() {
+		resp, err := harness.OwnClient(t, peer.Target).Do(req)
+		if err != nil {
+			answered <- err.Error()
+			return
+		}
+		defer func() { _ = resp.Body.Close() }()
+		body, _ := io.ReadAll(resp.Body)
+		answered <- string(body)
+	}()
+	<-gate.Reached()
+	if got := strings.Join(peer.Paths(), " "); got != "/other /held" {
+		t.Fatalf("paths = %q, want the held request recorded on arrival", got)
+	}
+	select {
+	case body := <-answered:
+		t.Fatalf("/held = %q before the gate opened", body)
+	default:
+	}
+	peer.Route("/held", harness.Bytes([]byte("after")))
+	gate.Open()
+	if body := <-answered; body != "after" {
+		t.Fatalf("/held = %q, want the answer the path has when the gate opens", body)
 	}
 }
 
