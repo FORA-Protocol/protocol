@@ -1,10 +1,11 @@
 """WBAKeyResolver under the Web Bot Auth profile — the Python port of the Go oracle's
 sdk/go/resolvers/wbakeyresolver_profile_test.go.
 
-A key directory is fetched with no redirect, must be served as
-``application/http-message-signatures-directory+json``, and only the keys that signed
-its response are handed out. A member is an https origin and is always fetched over
-https, so the origin serves TLS, as a peer on the peer network does. The last case drives a real
+A key directory is fetched with no redirect and must be served as
+``application/http-message-signatures-directory+json``; its response signature, present
+or not, is not read, so every key it lists is handed out. A member is an https origin and
+is always fetched over https, so the origin serves TLS, as a peer on the peer network
+does. The last case drives a real
 two-signature request through ``verify_multisig_request_server`` with this resolver,
 each key published only in its own signer's directory.
 """

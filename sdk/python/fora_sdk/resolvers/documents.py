@@ -24,8 +24,10 @@ Two faces read them, and they share everything up to the decision of how strict 
 A key directory is read under the Web Bot Auth profile by both faces: it is fetched
 with no redirect and must be served as
 ``application/http-message-signatures-directory+json``. Its response signature, present
-or not, is not read: every key it lists is used. A revocation list
-and the manifest may follow up to five redirects.
+or not, is not read: every key it lists is used. A revocation list and the manifest may
+follow up to five redirects here, though profile 1.1 reads both with no redirect, as the
+Go SDK does; this SDK's expected failures of the document-fetch corpus record the
+difference.
 
 Every fetch goes through the SDK's guarded client by default, the same one the
 resolvers use for an address another party chose: the dial-time SSRF guard refuses
