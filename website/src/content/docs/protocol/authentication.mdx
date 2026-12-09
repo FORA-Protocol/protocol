@@ -36,9 +36,9 @@ Every query and every purchase (`ResourceQuery`, `DiscoveryRequest` and `Transac
 
 ### Key Lookup
 
-The Exchange resolves a requester's public key from its key directory, the JWK Set at `https://{host}/.well-known/http-message-signatures-directory`, as step 3 of [Verification at the Exchange](#verification-at-the-exchange) states.
+The Exchange resolves a requester's public key from its key directory, the JWK Set at `https://{host}/.well-known/http-message-signatures-directory`, as step 3 of [Signature Verification](#signature-verification) states.
 
-That URL comes from the **`Signature-Agent` header**, not from the `Requester` message and not from the `fora.json` manifest. Because the member the verifier follows is one the signature covers, the pointer the Exchange follows is one the signer committed to, and an attacker cannot repoint it under a valid signature. This is what makes the lookup meaningful: the `keyid` only names a key — proof that the signer holds it, not a claim about who they are — so it is the directory publishing that key that establishes whose key it is. A verifier therefore keys its lookup on the pair (directory URL, `keyid`), never on the `keyid` alone.
+That URL comes from the **`Signature-Agent` header**, not from the `Requester` message and not from the `fora.json` manifest. Step 3 resolves the key from a member the signature covers, so the pointer the Exchange follows is one the signer committed to, and an attacker cannot repoint it under a valid signature. This is what makes the lookup meaningful: the `keyid` only names a key — proof that the signer holds it, not a claim about who they are — so it is the directory publishing that key that establishes whose key it is. A verifier therefore keys its lookup on the pair (directory URL, `keyid`), never on the `keyid` alone.
 
 This ties cryptographic identity to DNS ownership — if you control the domain, you control the key. The directory's format, media type and signed response are specified in [Key Directory](#key-directory), with a complete example response.
 
@@ -46,7 +46,7 @@ This ties cryptographic identity to DNS ownership — if you control the domain,
 
 `requester.domain` names the same directory, and the rule that binds the two depends on whether the request is direct or relayed, which the receiver decides as [Direct and relayed requests](#direct-and-relayed-requests) states:
 
-- **Direct request.** The agent's own signature arrives because the agent sent the request itself. The verifier resolves the key from the covered `Signature-Agent` member, as above, never from `requester.domain`. It then **MUST** require `requester.domain` to name that same directory: the host of the key directory URL that member names, compared under [the one host comparison rule](#the-one-host-comparison-rule). A mismatch is refused as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID`: the signature verifies, but not for the requester the body names. A Broker applies this rule at `BrokerService.ExecuteTransaction`. At `BrokerService.Resolve` it refuses nothing for `requester.domain`: every query it originates names the host of the key directory URL that member names.
+- **Direct request.** The agent's own signature arrives because the agent sent the request itself. The verifier resolves the key as [Signature Verification](#signature-verification) states, never from `requester.domain`. It then **MUST** require `requester.domain` to name that same directory: the host of the key directory URL the signature's covered `Signature-Agent` member names, compared under [the one host comparison rule](#the-one-host-comparison-rule). A mismatch is refused as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID`: the signature verifies, but not for the requester the body names. A Broker applies this rule at `BrokerService.ExecuteTransaction`, because every Exchange resolves the acceptance keys from `requester.domain`, so a mismatch could only be refused downstream. At `BrokerService.Resolve` it refuses nothing for `requester.domain`: every query it originates names the host of the key directory URL that member names.
 - **Purchase relayed through a Broker.** `BrokerService.ExecuteTransaction` re-packages the purchase, so the request signature and the covered `Signature-Agent` member belong to the Broker. They say only that the call comes from the Broker; they sign no purchase. The Exchange **MUST** verify each item's `AgentAcceptance`, and the `AgentRequestAcceptance`, against the Ed25519 keys currently valid in the directory `requester.domain` names, never against the Broker's key. Those acceptances are the only agent signatures the Exchange sees (see [Projected execute requests](#projected-execute-requests)).
 - **Broker-led discovery.** A `ResourceQuery` the Broker originated carries no agent signature, so no request signature on that leg authenticates `requester.domain`; for entitlements, the [Agent](#what-the-exchange-checks) check ties the presentation to it. It is the Broker's statement, under the Broker's own signature, of whom it queries for.
 
@@ -60,7 +60,7 @@ Agents and Brokers call the same `ExchangeService` RPCs, and no field marks a re
 |---|---|---|
 | Equal | Direct: the signer is the requester | Applies the direct-request rule above |
 | Different, and the Exchange admits the signer as a Broker | Relayed: a Broker authored it for that requester | Applies the relayed rules above |
-| Different, and the Exchange does not admit the signer | Not acceptable | Refuses it as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID` |
+| Different, and the Exchange does not admit the signer | Not acceptable | Refuses it as the direct-request rule above refuses a mismatch |
 
 Which Brokers an Exchange admits is the Exchange's own policy, for example the Brokers registered with it, just as which Exchanges a Broker routes to is the Broker's. Nothing the sender states admits it: a Broker's manifest declares `ROLE_BROKER`, and `requester.type` describes the requester, but both are the sender's own statements, so neither decides admission. Until Broker link support lands ([Broker to Broker: links](#broker-to-broker-links)), a Broker treats every request it receives as direct, and a Broker-to-Broker route hides its gated offers.
 
@@ -98,7 +98,7 @@ The move from WG-00 to WG-01 is under way. The Go SDK reads and sends WG-01 `Sig
 FORA departs from WG-01 in three places:
 
 - **A `Signature-Agent` member must name the signer's well-known key directory, and a bare origin is read as naming it.** WG-01 lets a member be any https URL that serves a JWK Set (WG-01 §5.5). A FORA verifier accepts exactly `https://{host}/.well-known/http-message-signatures-directory` and takes the signer's identity from its host, because FORA accounts, `requester.domain` and an Exchange's agent resolution are keyed by host, and WG-01 §5.5 itself notes that "An arbitrary path does not name the host's operator. The well-known URI is reserved, so that URL additionally names a domain." It refuses another path, a query and a fragment. It also accepts a member that is a bare https origin, with an empty path and no query or fragment, and reads it as that origin's well-known URL: a WG-01 verifier would fetch the origin itself. This keeps every agent that still sends the origin working, the SDKs released before WG-01 among them, and it does not widen whose key verifies, because the identity is the host in both readings. It is permanent, not a transition window. FORA signers always send the well-known URL.
-- **The directory response must be signed**, where WG-01 Appendix B.1 only RECOMMENDS it ([Key Directory](#key-directory)).
+- **The directory response must be signed**, where WG-01 Appendix B.1 only RECOMMENDS it, because a directory that is not signed cannot be registered with some widely deployed WBA verifiers ([Key Directory](#key-directory)).
 - **Each key must carry `not_before` and `not_after`** ([Key Validity Windows](#key-validity-windows)). WG-01 defines no validity members, so a directory written to WG-01 alone must add them before a FORA verifier uses its keys.
 
 Within what WG-01 permits, a FORA verifier also accepts only Ed25519 keys.
@@ -127,7 +127,7 @@ The Exchange verifies it by:
 
 1. Parsing `Signature`, `Signature-Input` and `Signature-Agent`
 2. Checking the signature against the profile: `tag="web-bot-auth"`, `created`, `expires` and `keyid` present, `alg` either absent or `"ed25519"`, `@target-uri` or `@authority` covered, and on a FORA RPC the four FORA components covered
-3. Resolving the key as step 3 of [Verification at the Exchange](#verification-at-the-exchange) states, inside its [validity window](#key-validity-windows)
+3. Resolving the signature's [`keyid`](#every-signature-the-wg-01-base) in the key directory that **its own** covered `Signature-Agent` member names, the URL `https://{host}/.well-known/http-message-signatures-directory` (a bare origin read as naming it), and taking the key only inside its [validity window](#key-validity-windows). A verifier MUST NOT attribute a signature to a member that signature does not cover (WG-01 §5.2.2). A signature that covers an earlier one also covers that signature's member, so it covers several; it is attributed to the member keyed to its own label (WG-01 §5.2.1), and a signature covering several members none of which is keyed to its label is refused
 4. Reconstructing the signature base from the declared components and verifying the Ed25519 signature in the `Signature` header against that key
 5. Confirming the `Content-Digest` matches the request body, and that the directory that published the key is the identity the caller is authorised as
 
@@ -406,7 +406,7 @@ Every field except `token` and `token_format` is a mirror of the signed chain (s
 - Every child token carries its **complete parent**, as the parent's compact serialization, in the string claim `fora_parent`. The parent's signature is therefore inside the child's signed payload, so a child cannot be re-attached to a different parent.
 - The **root token has no `fora_parent`** claim: the innermost token of the chain is the root, and it is verified with a configured key, never with a key it carries.
 - A chain holds **at most 4 tokens**: the root and up to three children. The verifier never decodes a fifth token.
-- The complete `Delegation.token` is **at most 32768 bytes**. The limit is a wire rule, `bytes.max_len` on the field, so an oversized token is refused as an invalid request, whether or not the bytes are a valid JWT.
+- The size limit of the complete `Delegation.token` is the `token` row of [The Delegation Message](#the-delegation-message), and [Verification](#verification) gives its outcome.
 - Before each nested decode the verifier checks the **remaining depth** (fewer than 4 tokens read so far) and that the embedded parent string is **not longer than 32768 bytes**; only then does it parse the parent. The verifier never fetches an ancestor from anywhere: every token it needs is inside the one it was given.
 
 ### Signing algorithm and protected header
@@ -560,7 +560,7 @@ The Exchange or edge verifies a delegation offline, with the configured issuer k
 
 The Go SDK implements exactly this order in `VerifyDelegation`, and the shared chain cases in `sdk/go/helpers/testdata/delegation-chains.json` pin which check refuses which input:
 
-1. **Size and shape.** The `Delegation.token` is at most 32768 bytes (a larger token is refused as an invalid request) and is one compact JWS with the segment rules above. `token_format` is `"jwt"` or empty.
+1. **Size and shape.** The `Delegation.token` is within its size limit (above) and is one compact JWS with the segment rules above. `token_format` is `"jwt"` or empty.
 2. **Walk the chain inward.** Decode the outer token's protected header and claims and check them against the profile: `alg` is `EdDSA` or `Ed25519`, `typ` is `fora-delegation+jwt`, no `crit`, the required claims are present with the right types, no unknown top-level claim, no cap claim the verifier cannot enforce, no profile name inside `fora_advisory`. If the token carries `fora_parent`, check the remaining depth and the parent's size, then decode the parent the same way, and repeat until a token without `fora_parent` is reached: that token is the root. A fifth token or an oversized parent is a rejection.
 3. **Verify the root** with the configured key whose identity equals the root's `iss`. No configured key for that identity, or a signature that does not verify, is a rejection. The root's `jwk`, if any, is ignored.
 4. **Verify each child** outward from the root: its protected `jwk` is an Ed25519 OKP public key, `thumbprint(jwk) == parent.cnf.jkt` (the **chain-linkage invariant**), its `iss` equals that thumbprint, and its signature verifies with that key over the original signed bytes.
@@ -615,7 +615,7 @@ An entitlement counts for a term only when its `iss` may issue for the term's si
 
 - `iss` is the entry's publisher, `ResourceEntry.domain`, or a host that the publisher's `/.well-known/fora.json` lists in `catalog_contributors`, under the [one host comparison rule](#the-one-host-comparison-rule). These are exactly the parties allowed to push the entry: this is the push authorization check with `iss` in place of the push signer.
 - The Exchange operator has not blocked that host. A publisher or contributor that the operator blocks from pushing has an invalid `iss` at that Exchange.
-- The Exchange never compares `iss` with `entitlement_endpoint` and never takes the list of issuers from the push body. `PushResources` and `ResourceEntry` are unchanged.
+- The Exchange never compares `iss` with `entitlement_endpoint`, so an entitlement counts whether or not the site names an endpoint, such as one an agent got from a human, and it never takes the list of issuers from the push body. `PushResources` and `ResourceEntry` are unchanged.
 
 A publisher serves its `fora.json` (new in profile 1.1) with an explicit freshness lifetime of at most one hour for every cache in front of it, a CDN included: `Cache-Control` `max-age` of 3600 or less, an `s-maxage`, if present, of 3600 or less, and `must-revalidate`; or `no-cache`; or `no-store`. A targeted cache field such as `CDN-Cache-Control`, which a cache that implements it reads in place of `Cache-Control`, carries the same bounds or is absent ([RFC 9213 §2.2](https://www.rfc-editor.org/rfc/rfc9213#section-2.2)). A shared cache then takes its lifetime from those directives, uses no heuristic lifetime, and serves no stale copy; `no-cache` makes it revalidate the file before each use, and `no-store` keeps it from storing one ([RFC 9111 §4.2.1, §4.2.2, §4.2.4, §5.2.2.1, §5.2.2.2, §5.2.2.4, §5.2.2.5 and §5.2.2.10](https://www.rfc-editor.org/rfc/rfc9111#section-4.2.1)). A cache in front of the file that removes `Age` or resets `Date` ([RFC 9213 §2.3](https://www.rfc-editor.org/rfc/rfc9213#section-2.3)) is the publisher's to configure so that no copy it serves is older than one hour. The Exchange reads `catalog_contributors` from its copy of the file. It computes the freshness lifetime as a shared cache does (`s-maxage` first), keeps a copy only while the response is fresh, its freshness lifetime greater than its current age, which it computes in the conservative form, with `corrected_initial_age = max(apparent_age, corrected_age_value)`, so it counts the `Age` a cache reports and also an age the `Date` reveals when a cache drops `Age` ([RFC 9111 §4.2.1, §4.2 and §4.2.3](https://www.rfc-editor.org/rfc/rfc9111#section-4.2.3)), and never longer than one hour, and it reads an expired copy again before it uses it. A copy that is already stale when it arrives serves the request that read it and is not kept; under `no-cache` or `no-store` the Exchange keeps no copy it may reuse, so it reads the file, a conditional request under `no-cache`, at each use. A change to `catalog_contributors` therefore takes effect within one hour. No last good list is kept: a failed read refuses the push, and a `404` erases the cached list for five minutes. At discovery and execution a failed read leaves the contributor list unknown, so an entitlement whose `iss` is not the site's publisher is a [discovery failure](#denial-reasons-at-execution) for that site. The publisher's own entitlements are unaffected.
 
@@ -684,7 +684,7 @@ The following table applies these rules at one Exchange. `news.example` lists `p
 
 ### Existence hiding
 
-A requester never learns that a gated term exists unless an entitlement covers it. This is a rule of the protocol, not an Exchange's policy choice, and it is stated on `LicenseTerm.scopes`:
+A requester never learns that a gated term exists unless an entitlement covers it. This is a rule of the protocol, not an Exchange's policy choice, and the proto states it on `LicenseTerm.scopes` and `OFFER_ABSENCE_REASON_NOT_IN_CATALOG`:
 
 - **Any failure hides.** An ignored delegation, a skipped entitlement or a scope that no entitlement covers hides the affected gated terms as if they did not exist, and changes nothing else in the answer.
 - **A URI with no visible term (new in profile 1.1)** is answered with `OFFER_ABSENCE_REASON_NOT_IN_CATALOG`, exactly like a URI the Exchange does not know, whatever hid its terms. Any change to absence reasons keeps those two answers identical. Profile 1.0 answered such a URI with no absence reason, which told it apart from an unknown one.
@@ -720,10 +720,8 @@ A party that forwards a request unchanged in every component an earlier signatur
 The Exchange:
 
 1. Counts the signatures on the request before it verifies any, every signature counted whether or not it covers another, and refuses a request carrying more than its `WellKnownManifest.max_intermediary_hops` with the Connect code `resource_exhausted` (HTTP 429) and no typed reason. `RequestConstraints.max_hops`, deprecated in profile 1.1, never reaches an Exchange: it rides only on the agent's `DiscoveryRequest` to the Broker, and no party enforces it in this version
-2. Reads each labeled signature and its `keyid` from `Signature` / `Signature-Input`
-3. Resolves each signature's [`keyid`](#every-signature-the-wg-01-base) in the key directory that **its own** covered `Signature-Agent` member names, the URL `https://{host}/.well-known/http-message-signatures-directory` (a bare origin read as naming it). A verifier MUST NOT attribute a signature to a member that signature does not cover (WG-01 §5.2.2). A signature that covers an earlier one also covers that signature's member, so it covers several; it is attributed to the member keyed to its own label (WG-01 §5.2.1), and a signature covering several members none of which is keyed to its label is refused
-4. Verifies each signature independently against its own covered components and its own key, and authenticates the caller ([Addressing](#addressing)). Where a party forwarded unchanged and covered an earlier signature, it also confirms that coverage
-5. On an execute request, verifies each item's `AgentAcceptance` against the agent's registered key, as above
+2. Verifies each labeled signature independently, as [Signature Verification](#signature-verification) states, and authenticates the caller ([Addressing](#addressing)). Where a party forwarded unchanged and covered an earlier signature, it also confirms that coverage
+3. On an execute request, verifies each item's `AgentAcceptance` against the agent's registered key, as above
 
 Verifying a signature proves which party sent the request. Whether that party may act for another requester is the Exchange's own admission policy, as [Direct and relayed requests](#direct-and-relayed-requests) states.
 
@@ -748,7 +746,7 @@ The Exchange verifies each `agent_acceptance` against an Ed25519 key currently v
 
 On a re-packaged request the [recipient rule](#addressing) decides whether the agent's presentation counts. The presentation proves which agent holds the entitlements, and the acceptances prove that the agent buys these items; a Broker never becomes the holder of an entitlement. The Broker authenticates as itself, while the body's detached signatures carry the agent's identity and authorization.
 
-Before re-packaging, the Broker applies the [direct-request rule](#requester-domain-and-the-key-directory) to `requester.domain`. Every Exchange resolves the acceptance keys from `requester.domain`, so a mismatch could only be refused downstream.
+What the Broker checks of `requester.domain` on a purchase it re-packages: see the [direct-request rule](#requester-domain-and-the-key-directory).
 
 ## Request Signatures (RFC 9421)
 
@@ -767,7 +765,7 @@ RFC 9421 defines a standard way to sign HTTP messages. WG-01 profiles it for aut
 | `Signature-Input` | Declares which components are signed, the key ID, the algorithm, the validity window and the tag |
 | `Signature` | The actual cryptographic signature |
 
-The Exchange verifies the signature by reconstructing the signed content from the declared components, fetching the signer's public key from the key directory the covered `Signature-Agent` member names (selected by the [`keyid`](#every-signature-the-wg-01-base)), and verifying the Ed25519 signature.
+How the Exchange verifies a signature is [Signature Verification](#signature-verification).
 
 ### The Web Bot Auth Profile
 
@@ -1140,10 +1138,10 @@ Every participant serves its request-signing keys as a WG-01 key directory at th
 | Status | `200`, served directly. A verifier treats any other status as a discovery failure, and a redirect as [Fetching directories, revocation lists and manifests](#fetching-directories-revocation-lists-and-manifests) states |
 | Media type | `Content-Type: application/http-message-signatures-directory+json` |
 | Body | A JWK Set (RFC 7517 §5): a `keys` array of Ed25519 keys (`kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA`), plus FORA's optional `revocation_url`. Keys carry no `kid`, and a verifier ignores one it finds; the signature's [`keyid`](#every-signature-the-wg-01-base) selects the key |
-| Signed response | Signed once per listed key, as WG-01 Appendix B.1 describes: the signature covers exactly `"@authority";req` and `content-digest`, carries `created`, `expires`, `keyid` and `alg`, and has `tag="http-message-signatures-directory"`. The response carries the matching `Content-Digest` header |
+| Signed response | Signed once per listed key, as WG-01 Appendix B.1 describes: the signature covers `"@authority";req` and `content-digest`, carries `created`, `expires`, `keyid` and `alg`, and has `tag="http-message-signatures-directory"`. The response carries the matching `Content-Digest` header |
 | Access | Reachable without a signature and without bot challenges, and cacheable with standard HTTP caching |
 
-WG-01 makes the signed response RECOMMENDED (WG-01 Appendix B.1). A FORA verifier requires it, one of the places FORA departs from WG-01, because a directory that is not signed cannot be registered with some widely deployed WBA verifiers. A verifier checks the response signature with the key the directory lists, checks the `Content-Digest` against the body, and refuses a response signature whose `created` is in the future. It uses only the listed keys whose response signature verifies. It accepts a response signature that carries no `alg`, as WG-01's own Appendix E.2.3 example does; one that carries `alg` must name `ed25519`.
+A FORA verifier requires the signed response, one of the places FORA departs from WG-01 ([Where FORA departs from WG-01](#where-fora-departs-from-wg-01)). It checks the response signature with the key the directory lists, checks the `Content-Digest` against the body, and refuses a response signature whose `created` is in the future. It uses only the listed keys whose response signature verifies and covers exactly `"@authority";req` and `content-digest`. It accepts a response signature that carries no `alg`, as WG-01's own Appendix E.2.3 example does; one that carries `alg` must name `ed25519`.
 
 FORA adds two extension members to the JWK Set: `not_before` and `not_after` on each key (see [Key Validity Windows](#key-validity-windows)), and `revocation_url` on the set (see [Emergency Revocation](#emergency-revocation)). A generic WBA verifier ignores members it does not know, as RFC 7517 allows. A FORA verifier does not ignore the bounds ([Key Validity Windows](#key-validity-windows)).
 

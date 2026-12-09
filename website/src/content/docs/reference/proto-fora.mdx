@@ -674,7 +674,7 @@ Deliberately coarse: each value names what the caller does next (sign the reques
 
 ### PricingModel
 
-The charging **structure** only (a closed set). The open-ended metering basis ("per what") is NOT enumerated here — it lives in `Pricing.unit` as a registry-governed vocabulary. `UNSPECIFIED` is rejected on `Pricing.model` (omission cannot default to FREE).
+The charging **structure** only (a closed set). The open-ended metering basis ("per what") is NOT enumerated here — it lives in `Pricing.unit` as a registry-governed vocabulary. `UNSPECIFIED` is rejected on `Pricing.model` (omission cannot default to FREE). For subscriptions, see [Scope-Based Access](/protocol/authentication/#scope-based-access); attribution and contribution are `Obligation.kind`s; revenue-share settlement is off-protocol.
 
 ::proto-enum{name=PricingModel numbers}
 

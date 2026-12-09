@@ -4269,8 +4269,9 @@ type LicenseTerm struct {
 	// one host comparison rule ("Request recipient" in the file header). A
 	// publisher or contributor that the Exchange operator blocks from pushing has
 	// an invalid `iss` at that Exchange. The Exchange never compares `iss` with
-	// WellKnownManifest.entitlement_endpoint, never takes the list of issuers from
-	// the push body, and fetches no key for an `iss` the site does not authorize.
+	// WellKnownManifest.entitlement_endpoint, so an entitlement counts whether or
+	// not the site names an endpoint; it never takes the list of issuers from the
+	// push body, and fetches no key for an `iss` the site does not authorize.
 	// PushResources and ResourceEntry are unchanged: this field is the only gate.
 	//
 	// The scope-matching rule, the protocol's one rule for comparing a granted
@@ -4722,15 +4723,15 @@ type Requester struct {
 	//
 	//   - Direct request. The agent's own RFC 9421 signature arrives because
 	//     the agent sent the request itself. The verifier resolves the agent's
-	//     keys from the COVERED `Signature-Agent` member, never from this field.
-	//     It then MUST require this field to name that same directory: the host
-	//     of the key directory URL that member names, compared by the identity
-	//     rule "Request recipient" defines. A mismatch is refused as
-	//     UNAUTHENTICATED with `request_auth_failure` SIGNATURE_INVALID: the
-	//     signature verifies, but not for the requester the body names. A Broker
-	//     applies this rule at BrokerService.ExecuteTransaction, since every
-	//     Exchange resolves the agent's acceptance keys from this field; at
-	//     BrokerService.Resolve, see DiscoveryRequest.requester.
+	//     keys as "FORA Authentication Architecture" in the file header states,
+	//     never from this field. It then MUST require this field to name that
+	//     same directory: the host of the key directory URL the signature's
+	//     covered `Signature-Agent` member names, compared by the identity rule
+	//     "Request recipient" defines. A mismatch is refused as UNAUTHENTICATED
+	//     with `request_auth_failure` SIGNATURE_INVALID: the signature verifies,
+	//     but not for the requester the body names. For what a Broker does with
+	//     this field, see BrokerService.ExecuteTransaction and
+	//     DiscoveryRequest.requester.
 	//   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction
 	//     re-packages the purchase, so the request signature and the covered
 	//     `Signature-Agent` member are the Broker's. They say only that the call comes
@@ -8735,7 +8736,7 @@ func (x *WellKnownManifest) GetExtCritical() []string {
 // directory-level revocation pointer. For `kid` and the keyid, see JsonWebKey.
 // Off-the-shelf WBA verifiers read the `keys` array and ignore FORA's extra
 // members (per-key not_before/not_after, and revocation_url) per RFC 7517 §5. A
-// FORA verifier does not (see `keys`).
+// FORA verifier does not (see `keys` and `revocation_url`).
 type WBAFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with
@@ -8822,7 +8823,8 @@ func (x *WBAFile) GetRevocationUrl() string {
 	return ""
 }
 
-// KeyRevocationList — Body served at WBAFile.revocation_url.
+// KeyRevocationList — Body served at a key directory's revocation_url
+// (WBAFile.revocation_url, EntitlementKeyDirectory.revocation_url).
 //
 // Snapshot semantics: `revoked` is the complete list of revoked key thumbprints
 // (RFC 7638, base64url-no-pad) at `as_of`; consumers poll it as

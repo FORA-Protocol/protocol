@@ -17,6 +17,6 @@
       "type": "array"
     }
   },
-  "title": "KeyRevocationList — Body served at WBAFile.revocation_url.",
+  "title": "KeyRevocationList — Body served at a key directory's revocation_url\n (WBAFile.revocation_url, EntitlementKeyDirectory.revocation_url).",
   "type": "object"
 }
