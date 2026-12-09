@@ -69,11 +69,8 @@ import "fora/v1/vocab.proto";
 // It is a separate directory because one key serves one purpose: a service
 // that holds an issuer's entitlement keys cannot sign requests as that issuer.
 //
-// Revocation is scoped to the signer (see WBAFile.revocation_url). A request
-// that carries several request
-// signatures is refused if any one of them fails its own signer's check. A
-// request signed only by the agent never depends on the Broker's directory
-// being reachable.
+// For revocation scope, see WBAFile.revocation_url. A request signed only by
+// the agent never depends on the Broker's directory being reachable.
 //
 // Request authentication via RFC 9421 HTTP Message Signatures (alg=ed25519),
 // following the Web Bot Auth profile of draft-ietf-webbotauth-httpsig-protocol-01
@@ -1368,7 +1365,7 @@ message ResourceIdentity {
 // Verifiers MUST publish their attestation-signing keys in their WBA directory
 // (WBAFile.keys) at:
 //   https://{verifier-domain}/.well-known/http-message-signatures-directory
-// identified by RFC 7638 thumbprint. Verifiers publish the claims-schema
+// identified by keyid (see JsonWebKey). Verifiers publish the claims-schema
 // structure at WellKnownManifest.ext["fora.attestation.claims_schema"].
 message ResourceAttestation {
   // Canonical domain of the attesting party (e.g., "dailymeridian.example" for

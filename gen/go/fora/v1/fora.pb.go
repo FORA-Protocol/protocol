@@ -3612,7 +3612,7 @@ func (x *ResourceIdentity) GetExtCritical() []string {
 //
 //	https://{verifier-domain}/.well-known/http-message-signatures-directory
 //
-// identified by RFC 7638 thumbprint. Verifiers publish the claims-schema
+// identified by keyid (see JsonWebKey). Verifiers publish the claims-schema
 // structure at WellKnownManifest.ext["fora.attestation.claims_schema"].
 type ResourceAttestation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
