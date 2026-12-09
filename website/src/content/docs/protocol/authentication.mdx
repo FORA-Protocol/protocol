@@ -285,7 +285,7 @@ Every failure other than Size hides gated terms as the existence-hiding rule on 
 
 **End.** An entitlement ends at the earliest of its `exp`, its `fora_period_end` and its signing key's `not_after`. For the offer bound, see `Offer.expires_at`.
 
-**Offers and results** carry the covering entitlement's period and the end of the rights as `Offer.entitlement_period`, `TransactionResultItem.entitlement_period` and `TransactionResultItem.license_ends_at` state.
+**Offers and results** carry the covering entitlement's period and the end of the rights as `EntitlementPeriod` and `TransactionResultItem.license_ends_at` state.
 
 **Quotas.** `fora_quotas` is an array of allowance entries. Each entry uses the canonical proto-JSON mapping of a license term's `Quota`: a metric, a limit and a window. An entry's optional scope is matched as [Scope Matching](#scope-matching) states. The entitlement needs no further canonicalization, because its signature covers its exact bytes. A profile 1.1 Exchange accepts `fora_quotas` and does not count it, so an allowance produces no `DENIAL_REASON_QUOTA_EXCEEDED`. It returns no `EntitlementQuotaInfo`, the message a later profile adds with quota counting.
 
@@ -1157,7 +1157,7 @@ Each issuer serves the keys it signs entitlements with at the fixed path `/.well
 
 Entitlement keys and request-signing keys use separate directories, because one key serves one purpose: a service that holds an issuer's entitlement keys cannot sign requests as that issuer.
 
-- A key with a private key member such as `d` is never valid.
+- Which keys are never valid: see `JsonWebKey` ([reference](/reference/proto-fora/#jsonwebkey)).
 - The Exchange fetches a directory only as the rules of [What the Exchange checks](#what-the-exchange-checks) allow, and keeps and refetches it as [Keeping and refetching key directories](#keeping-and-refetching-key-directories) states.
 - A **discovery failure** affects that issuer only, and the other issuers' entitlements still count. Besides the failures that [Fetching directories, revocation lists and manifests](#fetching-directories-revocation-lists-and-manifests) and [Emergency Revocation](#emergency-revocation) state, these are discovery failures: a status other than `200`, and a timeout (outcome: the existence-hiding rule on `LicenseTerm.scopes` at discovery, `DenialReason` at execution).
 - The protocol sets no size limit on a directory. Each verifier configures the largest body it fetches, to protect itself.

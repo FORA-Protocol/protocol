@@ -1023,10 +1023,7 @@ message Offer {
     (buf.validate.field).repeated.max_items = 1
   ];
 
-  // Profile 1.1. For a gated term, the covering entitlement's fora_period_start
-  // and fora_period_end (for the covering entitlement, see "Scope-Based Access"
-  // on the authentication page); unset when that entitlement carries no period
-  // and for a public term.
+  // Profile 1.1. See EntitlementPeriod.
   optional EntitlementPeriod entitlement_period = 20;
 
   // Extension point
@@ -2647,10 +2644,7 @@ message TransactionResultItem {
   // an upstream refusal is not a per-item access decision.
   optional UpstreamRefusal refusal = 14;
 
-  // Profile 1.1. For an item bought under a covering entitlement, that
-  // entitlement's fora_period_start and fora_period_end (for the covering
-  // entitlement, see "Scope-Based Access" on the authentication page); unset
-  // when that entitlement carries no period and for a public term.
+  // Profile 1.1. See EntitlementPeriod.
   optional EntitlementPeriod entitlement_period = 15;
 
   // Profile 1.1. When the rights this purchase grants end; absent when they
@@ -3172,8 +3166,8 @@ message ResourceEntry {
   // Extension point
   google.protobuf.Struct ext = 15;
 
-  // Critical extension keys (COSE crit pattern, RFC 9052), for the agent: see
-  // "Critical extensions" in the file header.
+  // Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+  // extensions" in the file header.
   repeated string ext_critical = 90;
 }
 
@@ -3528,8 +3522,8 @@ message DiscoveryRequest {
 
   // Requester identity — who is making this request, and its delegation.
   // The Broker forwards this to Exchanges in ResourceQuery.requester, with
-  // Requester.domain the host of the key directory URL that the covered
-  // `Signature-Agent` member of the agent's verified signature names. A
+  // Requester.domain the host of the agent's verified signing directory, the
+  // host the direct-request rule of Requester.domain compares it with. A
   // Requester.domain that names another host is never forwarded, and the Broker
   // answers the request all the same.
   // REQUIRED: a discovery names its requester, whose Requester.id and
@@ -3702,6 +3696,9 @@ enum Role {
 // (`ed25519`) or no alg at all still verifies. The RFC 9421 signature
 // parameter `alg` in Signature-Input is a different field (see "Every
 // signature: the WG-01 base" on the authentication page).
+//
+// In an entitlement key directory, a key that carries a private key member,
+// such as `d`, is never valid.
 //
 // Time bounds are RFC3339 strings (sortable, ops-debuggable, avoids the
 // JWT nbf/exp collision). At least one key in the served key set (WBAFile.keys)
@@ -5254,6 +5251,13 @@ message Subscription {
 }
 
 // EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive.
+//
+// On an offer (Offer.entitlement_period) and on a transaction result item
+// (TransactionResultItem.entitlement_period) it is the covering entitlement's
+// fora_period_start and fora_period_end: of the offer's gated term, or of the
+// gated term the item was bought under (for the covering entitlement, see
+// "Scope-Based Access" on the authentication page). It is unset when that
+// entitlement carries no period and for a public term.
 message EntitlementPeriod {
   google.protobuf.Timestamp start = 1;
   google.protobuf.Timestamp end = 2;

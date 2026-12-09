@@ -490,7 +490,7 @@
       "type": "object"
     },
     "ext_critical": {
-      "description": "Critical extension keys (COSE crit pattern, RFC 9052), for the agent: see\n \"Critical extensions\" in the file header.",
+      "description": "Critical extension keys (COSE crit pattern, RFC 9052): see \"Critical\n extensions\" in the file header.",
       "items": {
         "type": "string"
       },

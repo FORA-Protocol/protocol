@@ -354,7 +354,7 @@
     },
     "requester": {
       "$ref": "#/$defs/fora.v1.Requester",
-      "description": "Requester identity — who is making this request, and its delegation.\n The Broker forwards this to Exchanges in ResourceQuery.requester, with\n Requester.domain the host of the key directory URL that the covered\n `Signature-Agent` member of the agent's verified signature names. A\n Requester.domain that names another host is never forwarded, and the Broker\n answers the request all the same.\n REQUIRED: a discovery names its requester, whose Requester.id and\n Requester.domain are required in turn."
+      "description": "Requester identity — who is making this request, and its delegation.\n The Broker forwards this to Exchanges in ResourceQuery.requester, with\n Requester.domain the host of the agent's verified signing directory, the\n host the direct-request rule of Requester.domain compares it with. A\n Requester.domain that names another host is never forwarded, and the Broker\n answers the request all the same.\n REQUIRED: a discovery names its requester, whose Requester.id and\n Requester.domain are required in turn."
     },
     "search_filters": {
       "description": "Structured search filters (optional, alongside or instead of query).\n Keys are profile-specific: \"academic.topic\", \"news.category\",\n \"legal.jurisdiction\", etc. The Broker maps these to Exchange-specific\n query parameters.",

@@ -1956,7 +1956,7 @@ class DiscoveryRequest(WireModel):
     )
     requester: Requester = Field(
         ...,
-        description="Requester identity — who is making this request, and its delegation.\n The Broker forwards this to Exchanges in ResourceQuery.requester, with\n Requester.domain the host of the key directory URL that the covered\n `Signature-Agent` member of the agent's verified signature names. A\n Requester.domain that names another host is never forwarded, and the Broker\n answers the request all the same.\n REQUIRED: a discovery names its requester, whose Requester.id and\n Requester.domain are required in turn.",
+        description="Requester identity — who is making this request, and its delegation.\n The Broker forwards this to Exchanges in ResourceQuery.requester, with\n Requester.domain the host of the agent's verified signing directory, the\n host the direct-request rule of Requester.domain compares it with. A\n Requester.domain that names another host is never forwarded, and the Broker\n answers the request all the same.\n REQUIRED: a discovery names its requester, whose Requester.id and\n Requester.domain are required in turn.",
     )
     search_filters: dict[str, Any] | None = Field(
         None,
@@ -2086,8 +2086,7 @@ class Offer(WireModel):
         | None
     ) = Field(0, description='How resource will be delivered.')
     entitlement_period: EntitlementPeriod | None = Field(
-        None,
-        description='Profile 1.1. For a gated term, the covering entitlement\'s fora_period_start\n and fora_period_end (for the covering entitlement, see "Scope-Based Access"\n on the authentication page); unset when that entitlement carries no period\n and for a public term.',
+        None, description='Profile 1.1. See EntitlementPeriod.'
     )
     exchange: constr(
         pattern=r'^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$',
@@ -2205,7 +2204,7 @@ class ResourceEntry(WireModel):
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
         None,
-        description='Critical extension keys (COSE crit pattern, RFC 9052), for the agent: see\n "Critical extensions" in the file header.',
+        description='Critical extension keys (COSE crit pattern, RFC 9052): see "Critical\n extensions" in the file header.',
     )
     hash_method: constr(max_length=64) | None = Field(
         None, description='Hash algorithm'
@@ -2399,8 +2398,7 @@ class TransactionResultItem(WireModel):
         description='Set if this specific item was denied (others may succeed). Every per-item\n denial is answered here, in a successful response, also when the request\n carried only this item: a denied one-item purchase is never a non-OK error.',
     )
     entitlement_period: EntitlementPeriod | None = Field(
-        None,
-        description='Profile 1.1. For an item bought under a covering entitlement, that\n entitlement\'s fora_period_start and fora_period_end (for the covering\n entitlement, see "Scope-Based Access" on the authentication page); unset\n when that entitlement carries no period and for a public term.',
+        None, description='Profile 1.1. See EntitlementPeriod.'
     )
     expires_at: AwareDatetime | None = Field(
         None, description='When retrieval_endpoint expires.'

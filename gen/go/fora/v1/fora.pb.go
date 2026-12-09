@@ -3152,10 +3152,7 @@ type Offer struct {
 	//
 	// See: Universal Licensing Core section.
 	Terms []*LicenseTerm `protobuf:"bytes,19,rep,name=terms,proto3" json:"terms,omitempty"`
-	// Profile 1.1. For a gated term, the covering entitlement's fora_period_start
-	// and fora_period_end (for the covering entitlement, see "Scope-Based Access"
-	// on the authentication page); unset when that entitlement carries no period
-	// and for a public term.
+	// Profile 1.1. See EntitlementPeriod.
 	EntitlementPeriod *EntitlementPeriod `protobuf:"bytes,20,opt,name=entitlement_period,json=entitlementPeriod,proto3,oneof" json:"entitlement_period,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
@@ -5842,10 +5839,7 @@ type TransactionResultItem struct {
 	// never sets this field, and a Broker never replaces it with a denial_reason:
 	// an upstream refusal is not a per-item access decision.
 	Refusal *UpstreamRefusal `protobuf:"bytes,14,opt,name=refusal,proto3,oneof" json:"refusal,omitempty"`
-	// Profile 1.1. For an item bought under a covering entitlement, that
-	// entitlement's fora_period_start and fora_period_end (for the covering
-	// entitlement, see "Scope-Based Access" on the authentication page); unset
-	// when that entitlement carries no period and for a public term.
+	// Profile 1.1. See EntitlementPeriod.
 	EntitlementPeriod *EntitlementPeriod `protobuf:"bytes,15,opt,name=entitlement_period,json=entitlementPeriod,proto3,oneof" json:"entitlement_period,omitempty"`
 	// Profile 1.1. When the rights this purchase grants end; absent when they
 	// never end. Every term grants rights for its Pricing.license_duration_months
@@ -6361,8 +6355,8 @@ type ResourceEntry struct {
 	ResourceMutability *ResourceMutability `protobuf:"varint,14,opt,name=resource_mutability,json=resourceMutability,proto3,enum=fora.v1.ResourceMutability,oneof" json:"resource_mutability,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
-	// Critical extension keys (COSE crit pattern, RFC 9052), for the agent: see
-	// "Critical extensions" in the file header.
+	// Critical extension keys (COSE crit pattern, RFC 9052): see "Critical
+	// extensions" in the file header.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7533,8 +7527,8 @@ type DiscoveryRequest struct {
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Requester identity — who is making this request, and its delegation.
 	// The Broker forwards this to Exchanges in ResourceQuery.requester, with
-	// Requester.domain the host of the key directory URL that the covered
-	// `Signature-Agent` member of the agent's verified signature names. A
+	// Requester.domain the host of the agent's verified signing directory, the
+	// host the direct-request rule of Requester.domain compares it with. A
 	// Requester.domain that names another host is never forwarded, and the Broker
 	// answers the request all the same.
 	// REQUIRED: a discovery names its requester, whose Requester.id and
@@ -7852,6 +7846,9 @@ func (x *RequestConstraints) GetMaxHops() int32 {
 // (`ed25519`) or no alg at all still verifies. The RFC 9421 signature
 // parameter `alg` in Signature-Input is a different field (see "Every
 // signature: the WG-01 base" on the authentication page).
+//
+// In an entitlement key directory, a key that carries a private key member,
+// such as `d`, is never valid.
 //
 // Time bounds are RFC3339 strings (sortable, ops-debuggable, avoids the
 // JWT nbf/exp collision). At least one key in the served key set (WBAFile.keys)
@@ -11012,6 +11009,13 @@ func (x *Subscription) GetManageUri() string {
 }
 
 // EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive.
+//
+// On an offer (Offer.entitlement_period) and on a transaction result item
+// (TransactionResultItem.entitlement_period) it is the covering entitlement's
+// fora_period_start and fora_period_end: of the offer's gated term, or of the
+// gated term the item was bought under (for the covering entitlement, see
+// "Scope-Based Access" on the authentication page). It is unset when that
+// entitlement carries no period and for a public term.
 type EntitlementPeriod struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Start         *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=start,proto3" json:"start,omitempty"`
