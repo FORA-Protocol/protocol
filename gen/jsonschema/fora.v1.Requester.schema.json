@@ -98,7 +98,7 @@
   },
   "$id": "fora.v1.Requester.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Carries identity and entitlements ONLY — who is asking and what they are\n entitled to (the delegation). What they are asking for (uris) and the\n limits they will operate within (acceptable_restrictions) belong to the ask,\n not the identity, and live on ResourceQuery / DiscoveryRequest. The Exchange\n verifies identity via the RFC 9421 request signature, then presents the\n terms LicenseTerm.scopes allows. Billing needs nothing from this message\n (see \"Accounts\" on the authentication page).",
+  "description": "Carries identity and entitlements ONLY — who is asking and what they are\n entitled to (the delegation). What they are asking for (uris) and the\n limits they will operate within (acceptable_restrictions) belong to the ask,\n not the identity, and live on ResourceQuery / DiscoveryRequest. The Exchange\n verifies identity via the RFC 9421 request signature, then presents the\n terms LicenseTerm.scopes allows. Which account a request bills: see\n \"Accounts\" on the authentication page.",
   "properties": {
     "delegation": {
       "$ref": "#/$defs/fora.v1.Delegation",

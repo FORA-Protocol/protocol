@@ -7,7 +7,7 @@ description: "FORA v1 protobuf reference -- ExchangeService, CatalogService, and
 Source: [`proto/fora/v1/fora.proto`](https://github.com/FORA-Protocol/protocol/blob/main/proto/fora/v1/fora.proto)
 
 :::note[Envelope and correlation]
-Every RPC request/response carries `ver` (field 1, FORA protocol version). Its rules are the "Protocol version" section of the [`fora.proto`](https://github.com/FORA-Protocol/protocol/blob/main/proto/fora/v1/fora.proto) file header, and the manifest's own `ver` is `WellKnownManifest.ver`. The external-contract messages (domain verification, catalog push) also carry `ext` (field 15) and `ext_critical` (field 90).
+Every RPC request/response carries `ver` (field 1, FORA protocol version). Its rules are the "Protocol version" section of the [`fora.proto`](https://github.com/FORA-Protocol/protocol/blob/main/proto/fora/v1/fora.proto) file header, and the manifest's own `ver` is `WellKnownManifest.ver`. For `ext` and `ext_critical`, see "Critical extensions" in the same file header.
 
 Request correlation is **not** carried in the proto body. It rides on the `X-Request-ID` HTTP header, and cross-system tracing uses W3C Trace Context (`traceparent` / `tracestate`). The former `request_id` fields have been removed from every message.
 :::

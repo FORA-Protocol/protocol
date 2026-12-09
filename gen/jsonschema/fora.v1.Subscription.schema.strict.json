@@ -2,7 +2,7 @@
   "$defs": {
     "fora.v1.EntitlementPeriod": {
       "additionalProperties": false,
-      "description": "EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive. On\n an offer for a gated term (Offer.entitlement_period) and on an item bought\n under one (TransactionResultItem.entitlement_period), it is the covering\n entitlement's fora_period_start and fora_period_end (see \"Scope-Based\n Access\" on the authentication page),\n unset when that entitlement carries no period and for a public term. On a\n Subscription, it is the period the issuer reports.",
+      "description": "EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive.",
       "properties": {
         "end": {
           "format": "date-time",
@@ -49,7 +49,7 @@
     },
     "period": {
       "$ref": "#/$defs/fora.v1.EntitlementPeriod",
-      "description": "The current paid period."
+      "description": "The current paid period, as the issuer reports it."
     },
     "reference": {
       "default": "",

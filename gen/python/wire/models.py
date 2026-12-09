@@ -1726,7 +1726,7 @@ class Subscription(WireModel):
         description='Where a human manages the subscription, on the origin of the\n entitlement_endpoint the agent called.',
     )
     period: EntitlementPeriod | None = Field(
-        None, description='The current paid period.'
+        None, description='The current paid period, as the issuer reports it.'
     )
     reference: str | None = Field(
         '', description="The issuer's own opaque reference for the subscription."
@@ -1956,7 +1956,7 @@ class DiscoveryRequest(WireModel):
     )
     requester: Requester = Field(
         ...,
-        description="Requester identity — who is making this request, and its delegation.\n The Broker forwards this to Exchanges in ResourceQuery.requester only with\n a Requester.domain that passes the direct-request rule of Requester.domain\n against the agent's verified signature. A Requester.domain that fails it is\n never forwarded, and the Broker answers the request all the same.\n REQUIRED: a discovery names its requester, whose Requester.id and\n Requester.domain are required in turn.",
+        description="Requester identity — who is making this request, and its delegation.\n The Broker forwards this to Exchanges in ResourceQuery.requester, with\n Requester.domain the host of the key directory URL that the covered\n `Signature-Agent` member of the agent's verified signature names. A\n Requester.domain that names another host is never forwarded, and the Broker\n answers the request all the same.\n REQUIRED: a discovery names its requester, whose Requester.id and\n Requester.domain are required in turn.",
     )
     search_filters: dict[str, Any] | None = Field(
         None,
@@ -2086,7 +2086,8 @@ class Offer(WireModel):
         | None
     ) = Field(0, description='How resource will be delivered.')
     entitlement_period: EntitlementPeriod | None = Field(
-        None, description='Profile 1.1. See EntitlementPeriod.'
+        None,
+        description='Profile 1.1. For a gated term, the covering entitlement\'s fora_period_start\n and fora_period_end (for the covering entitlement, see "Scope-Based Access"\n on the authentication page); unset when that entitlement carries no period\n and for a public term.',
     )
     exchange: constr(
         pattern=r'^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$',
@@ -2398,7 +2399,8 @@ class TransactionResultItem(WireModel):
         description='Set if this specific item was denied (others may succeed). Every per-item\n denial is answered here, in a successful response, also when the request\n carried only this item: a denied one-item purchase is never a non-OK error.',
     )
     entitlement_period: EntitlementPeriod | None = Field(
-        None, description='Profile 1.1. See EntitlementPeriod.'
+        None,
+        description='Profile 1.1. For an item bought under a covering entitlement, that\n entitlement\'s fora_period_start and fora_period_end (for the covering\n entitlement, see "Scope-Based Access" on the authentication page); unset\n when that entitlement carries no period and for a public term.',
     )
     expires_at: AwareDatetime | None = Field(
         None, description='When retrieval_endpoint expires.'

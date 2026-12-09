@@ -240,9 +240,9 @@ option (fora.v1.well_known_manifest_version) = "1.1";
 //
 // A message with an `ext` Struct also carries `ext_critical`: the keys of `ext`
 // its consumer MUST understand (the COSE crit pattern, RFC 9052). A consumer
-// that does not understand a key the list names does not act on that message;
-// when the message is part of a request, its receiver answers as for the
-// request's own list, below. An empty list means every key of `ext` is safe to
+// that does not understand a key the list names does not act on that message.
+// Who consumes a request's list, and a list a party carries without consuming
+// it, are stated below. An empty list means every key of `ext` is safe to
 // ignore. Every `ext_critical` field points here.
 //
 // A request's ext_critical is for the party that receives that request. A
@@ -279,8 +279,7 @@ option (fora.v1.well_known_manifest_version) = "1.1";
 // ResourceEntry.ext_critical is not for the Exchange. It names keys the agent
 // must understand: the Exchange carries it onto Offer.ext_critical, with the
 // `ext` keys it names, and does not consume it. A key the Exchange does not
-// itself understand there is no reason to refuse the push. An agent that does
-// not understand a key an offer lists does not use that offer.
+// itself understand there is no reason to refuse the push.
 // ============================================================================
 
 // ============================================================================
@@ -1024,7 +1023,10 @@ message Offer {
     (buf.validate.field).repeated.max_items = 1
   ];
 
-  // Profile 1.1. See EntitlementPeriod.
+  // Profile 1.1. For a gated term, the covering entitlement's fora_period_start
+  // and fora_period_end (for the covering entitlement, see "Scope-Based Access"
+  // on the authentication page); unset when that entitlement carries no period
+  // and for a public term.
   optional EntitlementPeriod entitlement_period = 20;
 
   // Extension point
@@ -2052,8 +2054,8 @@ enum DeliveryMethod {
 // limits they will operate within (acceptable_restrictions) belong to the ask,
 // not the identity, and live on ResourceQuery / DiscoveryRequest. The Exchange
 // verifies identity via the RFC 9421 request signature, then presents the
-// terms LicenseTerm.scopes allows. Billing needs nothing from this message
-// (see "Accounts" on the authentication page).
+// terms LicenseTerm.scopes allows. Which account a request bills: see
+// "Accounts" on the authentication page.
 message Requester {
   // REQUIRED. A free label the agent chooses for attribution (e.g.
   // "agent-research-bot-001"), 1 to 255 characters. Use it to tell apart the
@@ -2645,7 +2647,10 @@ message TransactionResultItem {
   // an upstream refusal is not a per-item access decision.
   optional UpstreamRefusal refusal = 14;
 
-  // Profile 1.1. See EntitlementPeriod.
+  // Profile 1.1. For an item bought under a covering entitlement, that
+  // entitlement's fora_period_start and fora_period_end (for the covering
+  // entitlement, see "Scope-Based Access" on the authentication page); unset
+  // when that entitlement carries no period and for a public term.
   optional EntitlementPeriod entitlement_period = 15;
 
   // Profile 1.1. When the rights this purchase grants end; absent when they
@@ -3522,10 +3527,11 @@ message DiscoveryRequest {
   string ver = 1;
 
   // Requester identity — who is making this request, and its delegation.
-  // The Broker forwards this to Exchanges in ResourceQuery.requester only with
-  // a Requester.domain that passes the direct-request rule of Requester.domain
-  // against the agent's verified signature. A Requester.domain that fails it is
-  // never forwarded, and the Broker answers the request all the same.
+  // The Broker forwards this to Exchanges in ResourceQuery.requester, with
+  // Requester.domain the host of the key directory URL that the covered
+  // `Signature-Agent` member of the agent's verified signature names. A
+  // Requester.domain that names another host is never forwarded, and the Broker
+  // answers the request all the same.
   // REQUIRED: a discovery names its requester, whose Requester.id and
   // Requester.domain are required in turn.
   Requester requester = 3 [(buf.validate.field).required = true];
@@ -5231,7 +5237,7 @@ message Subscription {
   // Optional human-readable labels for those scopes.
   repeated ScopeLabel scope_labels = 3;
 
-  // The current paid period.
+  // The current paid period, as the issuer reports it.
   EntitlementPeriod period = 4;
 
   SubscriptionStatus status = 5 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
@@ -5247,13 +5253,7 @@ message Subscription {
   optional string manage_uri = 8;
 }
 
-// EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive. On
-// an offer for a gated term (Offer.entitlement_period) and on an item bought
-// under one (TransactionResultItem.entitlement_period), it is the covering
-// entitlement's fora_period_start and fora_period_end (see "Scope-Based
-// Access" on the authentication page),
-// unset when that entitlement carries no period and for a public term. On a
-// Subscription, it is the period the issuer reports.
+// EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive.
 message EntitlementPeriod {
   google.protobuf.Timestamp start = 1;
   google.protobuf.Timestamp end = 2;

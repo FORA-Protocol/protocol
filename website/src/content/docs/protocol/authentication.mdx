@@ -53,7 +53,7 @@ Which Brokers an Exchange admits is the Exchange's own policy, for example the B
 
 An account at an Exchange belongs to an agent's key directory, the one `requester.domain` names. Every currently valid key that directory publishes acts for the account, and a key rotation keeps the account and its `billing_ref`. The Exchange learns the directory only from what authenticates it, as `Requester.domain` states. `requester.id` is an attribution label and never selects an account.
 
-A purchase a Broker relays is the agent's. Billing, the account checks (`DENIAL_REASON_ACCOUNT_NOT_REGISTERED`, `DENIAL_REASON_ACCOUNT_INACTIVE`, `DENIAL_REASON_REPORTING_OVERDUE`), ownership of the transaction, and the right to report on it and dispute it all refer to the agent's account, as on a direct purchase. The agent files its usage reports and disputes with the issuing Exchange itself; a Broker files none for it. The Exchange keeps the Broker, the verified request signer, with the transaction record for attribution; no field carries it. Registration and account status are always requested by the agent itself, so their request signature names the account directly.
+A purchase a Broker relays is the agent's. Billing, the account checks (`DENIAL_REASON_ACCOUNT_NOT_REGISTERED`, `DENIAL_REASON_ACCOUNT_INACTIVE`, `DENIAL_REASON_REPORTING_OVERDUE`), ownership of the transaction, and the right to report on it and dispute it all refer to the agent's account, as on a direct purchase. The agent files its usage reports and disputes itself, as on a direct purchase; a Broker files none for it. The Exchange keeps the Broker, the verified request signer, with the transaction record for attribution; no field carries it. Registration and account status are always requested by the agent itself, so their request signature names the account directly.
 
 ### The WBA Directory Endpoint
 
@@ -272,10 +272,12 @@ The following table lists what must hold before the Exchange uses an entitlement
 | Links | Each link verifies against its Broker's WBA directory and holds the [link claims](#link-claims), no signer repeats, and the links are within the link limit of `WellKnownManifest.max_intermediary_hops`. | The delegation is ignored |
 | Agent | The presentation's [`iss`](#presentation-claims) holds, and its signature verifies against a key that host's WBA directory lists. | The delegation is ignored |
 | Issuer | The entitlement's `iss` passes the [issuer rule](#who-may-issue-and-which-scopes-unlock-a-term) for the site of at least one gated term relevant to the request. Match applies the rule per term. | That entitlement is skipped |
-| Entitlement signature | It verifies against the issuer's [entitlement key directory](#entitlement-key-directory), with the key inside its `not_before` and `not_after` and not revoked. | That entitlement is skipped |
+| Entitlement signature | It verifies against a key of the issuer's [entitlement key directory](#entitlement-key-directory). | That entitlement is skipped |
 | Holder | The entitlement's [`sub`](#entitlement-claims) holds. | That entitlement is skipped |
 | Period | The entitlement's [period](#entitlement-claims) holds, when it carries one. | That entitlement is skipped |
 | Match | The term has a [covering entitlement](#scope-based-access). | The term stays hidden |
+
+For the validity window and the revocation of every key these checks use, see `JsonWebKey` ([reference](/reference/proto-fora/#jsonwebkey)) and [Emergency Revocation](#emergency-revocation).
 
 Every failure other than Size hides gated terms as the existence-hiding rule on `LicenseTerm.scopes` states. At execution the Exchange runs the same checks, against the term the signed offer carries and that term's scopes, until the offer expires.
 
@@ -283,7 +285,7 @@ Every failure other than Size hides gated terms as the existence-hiding rule on 
 
 **End.** An entitlement ends at the earliest of its `exp`, its `fora_period_end` and its signing key's `not_after`. For the offer bound, see `Offer.expires_at`.
 
-**Offers and results** carry the covering entitlement's period and the end of the rights as `EntitlementPeriod` and `TransactionResultItem.license_ends_at` state.
+**Offers and results** carry the covering entitlement's period and the end of the rights as `Offer.entitlement_period`, `TransactionResultItem.entitlement_period` and `TransactionResultItem.license_ends_at` state.
 
 **Quotas.** `fora_quotas` is an array of allowance entries. Each entry uses the canonical proto-JSON mapping of a license term's `Quota`: a metric, a limit and a window. An entry's optional scope is matched as [Scope Matching](#scope-matching) states. The entitlement needs no further canonicalization, because its signature covers its exact bytes. A profile 1.1 Exchange accepts `fora_quotas` and does not count it, so an allowance produces no `DENIAL_REASON_QUOTA_EXCEEDED`. It returns no `EntitlementQuotaInfo`, the message a later profile adds with quota counting.
 
@@ -648,7 +650,7 @@ FORA's Broker never forwards an agent's request unchanged, so it never covers an
 
 In both cases the Broker's signature covers its own request components, `@method`, `@target-uri`, `content-digest` and `authorization`, and exactly one `Signature-Agent` member, its own. The request carries no agent signature headers. Single-member WBA verifiers, such as Cloudflare's `web-bot-auth` library, therefore accept every Broker signature.
 
-The Exchange authenticates the Broker. On a relayed purchase, the agent's identity and consent come from the body, not from the transport: each item carries the agent's `AgentAcceptance` ([Projected execute requests](#projected-execute-requests)). `AgentAcceptance` is application-level consent, not a WBA transport signature, and this profile does not change it.
+The Exchange authenticates the Broker. On a relayed purchase, the agent's identity and consent: see [Projected execute requests](#projected-execute-requests). `AgentAcceptance` is application-level consent, not a WBA transport signature, and this profile does not change it.
 
 #### The general rule for unchanged forwarding
 
@@ -678,7 +680,7 @@ The agent's cryptographic authorization does not ride the transport layer at all
 
 The Exchange verifies both acceptances against the agent's keys, never against the Broker's: an Ed25519 key currently valid in the WBA directory `requester.domain` names, `{requester.domain}/.well-known/http-message-signatures-directory`, fetched under the same SSRF discipline as every directory fetch. The `agent_request_acceptance` payload's `requester_domain` must equal the request's `requester.domain`. Neither acceptance carries a `keyid`, so the verifier tries the currently valid Ed25519 keys of that directory; rotation overlap keeps that set small. When the requester itself signed the arriving request, the request-signing key the Exchange already resolved is that key, and no second fetch is needed. A signature that verifies against a key the requester's domain publishes is what turns the claimed requester identity into an authenticated one.
 
-On a projected or re-packaged request the [recipient rule](#addressing) decides whether the agent's presentation counts, and the projecting party, which signs the request, is its caller. The presentation proves which agent holds the entitlements, and the acceptances prove that the agent buys these items; a Broker never becomes the holder of an entitlement. The Broker authenticates as itself, while the body's detached signatures carry the agent's identity and authorization.
+On a projected or re-packaged request the [recipient rule](#addressing) decides whether the agent's presentation counts, and the projecting party, which signs the request, is its caller. The presentation proves which agent holds the entitlements, and the acceptances prove that the agent buys these items; a Broker never becomes the holder of an entitlement.
 
 What the Broker checks of `requester.domain` on a purchase it re-packages: see `BrokerService.ExecuteTransaction`.
 

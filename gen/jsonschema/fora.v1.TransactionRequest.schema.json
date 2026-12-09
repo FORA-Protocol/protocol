@@ -190,7 +190,7 @@
       "type": "object"
     },
     "fora.v1.EntitlementPeriod": {
-      "description": "EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive. On\n an offer for a gated term (Offer.entitlement_period) and on an item bought\n under one (TransactionResultItem.entitlement_period), it is the covering\n entitlement's fora_period_start and fora_period_end (see \"Scope-Based\n Access\" on the authentication page),\n unset when that entitlement carries no period and for a public term. On a\n Subscription, it is the period the issuer reports.",
+      "description": "EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive.",
       "properties": {
         "end": {
           "format": "date-time",
@@ -418,7 +418,7 @@
         },
         "entitlement_period": {
           "$ref": "#/$defs/fora.v1.EntitlementPeriod",
-          "description": "Profile 1.1. See EntitlementPeriod."
+          "description": "Profile 1.1. For a gated term, the covering entitlement's fora_period_start\n and fora_period_end (for the covering entitlement, see \"Scope-Based Access\"\n on the authentication page); unset when that entitlement carries no period\n and for a public term."
         },
         "exchange": {
           "description": "REQUIRED. Bare host of the Exchange that issued this offer (e.g.\n \"exchange.example\" or \"exchange.example:8081\"), in the shape of the one\n host comparison rule (see \"The one host comparison rule\" on the\n authentication page). This is the execute-routing target:\n the agent, or a relaying Broker, sends the ExecuteTransaction call for this\n offer to this Exchange, and a Broker relaying a mixed batch groups the items\n by this value. Because it is an ordinary Offer field it falls inside the\n signed bytes (see `signature` below — the signature covers every field\n except `signature` / `signature_algorithm`), so an intermediary cannot\n redirect the execute call to a different Exchange without invalidating the\n offer, and it is what retires the X-FORA-Exchange-Endpoint transport header.\n It is also the audience statement of an ExecuteTransaction, which is why\n TransactionRequest carries no top-level `exchange`: on receipt, an Exchange\n MUST reject the request unless EVERY item's offer.exchange names its own\n domain. Presence is enforced because an empty value is unroutable — a\n relaying Broker has nothing to group or dial on, and the swap-protection\n above is vacuous when the signed bytes carry no recipient at all.",
@@ -736,7 +736,7 @@
       "type": "object"
     },
     "fora.v1.Requester": {
-      "description": "Carries identity and entitlements ONLY — who is asking and what they are\n entitled to (the delegation). What they are asking for (uris) and the\n limits they will operate within (acceptable_restrictions) belong to the ask,\n not the identity, and live on ResourceQuery / DiscoveryRequest. The Exchange\n verifies identity via the RFC 9421 request signature, then presents the\n terms LicenseTerm.scopes allows. Billing needs nothing from this message\n (see \"Accounts\" on the authentication page).",
+      "description": "Carries identity and entitlements ONLY — who is asking and what they are\n entitled to (the delegation). What they are asking for (uris) and the\n limits they will operate within (acceptable_restrictions) belong to the ask,\n not the identity, and live on ResourceQuery / DiscoveryRequest. The Exchange\n verifies identity via the RFC 9421 request signature, then presents the\n terms LicenseTerm.scopes allows. Which account a request bills: see\n \"Accounts\" on the authentication page.",
       "properties": {
         "delegation": {
           "$ref": "#/$defs/fora.v1.Delegation",

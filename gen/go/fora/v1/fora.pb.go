@@ -3152,7 +3152,10 @@ type Offer struct {
 	//
 	// See: Universal Licensing Core section.
 	Terms []*LicenseTerm `protobuf:"bytes,19,rep,name=terms,proto3" json:"terms,omitempty"`
-	// Profile 1.1. See EntitlementPeriod.
+	// Profile 1.1. For a gated term, the covering entitlement's fora_period_start
+	// and fora_period_end (for the covering entitlement, see "Scope-Based Access"
+	// on the authentication page); unset when that entitlement carries no period
+	// and for a public term.
 	EntitlementPeriod *EntitlementPeriod `protobuf:"bytes,20,opt,name=entitlement_period,json=entitlementPeriod,proto3,oneof" json:"entitlement_period,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
@@ -4642,8 +4645,8 @@ func (x *Pricing) GetMetering() PricingMetering {
 // limits they will operate within (acceptable_restrictions) belong to the ask,
 // not the identity, and live on ResourceQuery / DiscoveryRequest. The Exchange
 // verifies identity via the RFC 9421 request signature, then presents the
-// terms LicenseTerm.scopes allows. Billing needs nothing from this message
-// (see "Accounts" on the authentication page).
+// terms LicenseTerm.scopes allows. Which account a request bills: see
+// "Accounts" on the authentication page.
 type Requester struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// REQUIRED. A free label the agent chooses for attribution (e.g.
@@ -5839,7 +5842,10 @@ type TransactionResultItem struct {
 	// never sets this field, and a Broker never replaces it with a denial_reason:
 	// an upstream refusal is not a per-item access decision.
 	Refusal *UpstreamRefusal `protobuf:"bytes,14,opt,name=refusal,proto3,oneof" json:"refusal,omitempty"`
-	// Profile 1.1. See EntitlementPeriod.
+	// Profile 1.1. For an item bought under a covering entitlement, that
+	// entitlement's fora_period_start and fora_period_end (for the covering
+	// entitlement, see "Scope-Based Access" on the authentication page); unset
+	// when that entitlement carries no period and for a public term.
 	EntitlementPeriod *EntitlementPeriod `protobuf:"bytes,15,opt,name=entitlement_period,json=entitlementPeriod,proto3,oneof" json:"entitlement_period,omitempty"`
 	// Profile 1.1. When the rights this purchase grants end; absent when they
 	// never end. Every term grants rights for its Pricing.license_duration_months
@@ -7526,10 +7532,11 @@ type DiscoveryRequest struct {
 	// constant; advisory on receive. See "Protocol version" in the file header.
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Requester identity — who is making this request, and its delegation.
-	// The Broker forwards this to Exchanges in ResourceQuery.requester only with
-	// a Requester.domain that passes the direct-request rule of Requester.domain
-	// against the agent's verified signature. A Requester.domain that fails it is
-	// never forwarded, and the Broker answers the request all the same.
+	// The Broker forwards this to Exchanges in ResourceQuery.requester, with
+	// Requester.domain the host of the key directory URL that the covered
+	// `Signature-Agent` member of the agent's verified signature names. A
+	// Requester.domain that names another host is never forwarded, and the Broker
+	// answers the request all the same.
 	// REQUIRED: a discovery names its requester, whose Requester.id and
 	// Requester.domain are required in turn.
 	Requester *Requester `protobuf:"bytes,3,opt,name=requester,proto3" json:"requester,omitempty"`
@@ -10904,7 +10911,7 @@ type Subscription struct {
 	Scopes []string `protobuf:"bytes,2,rep,name=scopes,proto3" json:"scopes,omitempty"`
 	// Optional human-readable labels for those scopes.
 	ScopeLabels []*ScopeLabel `protobuf:"bytes,3,rep,name=scope_labels,json=scopeLabels,proto3" json:"scope_labels,omitempty"`
-	// The current paid period.
+	// The current paid period, as the issuer reports it.
 	Period *EntitlementPeriod `protobuf:"bytes,4,opt,name=period,proto3" json:"period,omitempty"`
 	Status SubscriptionStatus `protobuf:"varint,5,opt,name=status,proto3,enum=fora.v1.SubscriptionStatus" json:"status,omitempty"`
 	// When the subscription renews, if it does.
@@ -11004,13 +11011,7 @@ func (x *Subscription) GetManageUri() string {
 	return ""
 }
 
-// EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive. On
-// an offer for a gated term (Offer.entitlement_period) and on an item bought
-// under one (TransactionResultItem.entitlement_period), it is the covering
-// entitlement's fora_period_start and fora_period_end (see "Scope-Based
-// Access" on the authentication page),
-// unset when that entitlement carries no period and for a public term. On a
-// Subscription, it is the period the issuer reports.
+// EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive.
 type EntitlementPeriod struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Start         *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=start,proto3" json:"start,omitempty"`
