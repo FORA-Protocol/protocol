@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { visit } from "unist-util-visit";
+import { loadSchema } from "./proto-schema.mjs";
 import { prepareSections, proseSections, rendersComment } from "./proto-section.mjs";
 import {
 	code,
@@ -283,6 +284,33 @@ test("a listed section that no longer exists fails the build", () => {
 		() => prepareSections(root(heading("ScopeLabel"), structuredClone(scopeLabel)), REFERENCE, LISTED),
 		/no such section/,
 	);
+});
+
+// The real list, through the plugin: a proto-fora page that holds every listed section with
+// hand prose builds, and none of those sections renders its element's comment.
+test("every listed section of a reference page renders its table alone", () => {
+	const { messages, enums, services, docs } = loadSchema();
+	/** @type {[string, string][]} */
+	const kinds = [
+		...Object.keys(messages).map((n) => /** @type {[string, string]} */ ([n, "proto-message"])),
+		...Object.keys(enums).map((n) => /** @type {[string, string]} */ ([n, "proto-enum"])),
+		...Object.keys(services).map((n) => /** @type {[string, string]} */ ([n, "proto-service"])),
+	];
+	const listed = [...proseSections()].filter((k) => k.startsWith("proto-fora#")).map((k) => k.slice(11));
+	const elements = listed.map((slug) => kinds.find(([n]) => n.toLowerCase() === slug));
+	assert.ok(elements.every(Boolean), "every listed slug names a proto element");
+	const present = /** @type {[string, string][]} */ (elements);
+	const tree = root(
+		...present.flatMap(([n, kind]) => [heading(n), paragraph(t("Hand-written prose.")), directive(kind, { name: n })]),
+	);
+	run(tree, "src/content/docs/reference/proto-fora.mdx");
+	const firstLines = present.map(([n]) => (docs[n] ?? "").trim().split("\n")[0]?.trim() ?? "").filter((l) => l);
+	assert.ok(!firstLines.some((l) => shows(tree, l)), "no listed section renders its element's comment");
+});
+
+test("a proto-vocab directive is rendered content, not prose", () => {
+	const tree = root(heading("ScopeLabel"), structuredClone(scopeLabel), directive("proto-vocab", { axis: "function" }));
+	assert.doesNotThrow(() => run(tree, REFERENCE));
 });
 
 test("the list of sections that keep prose only shrinks", () => {

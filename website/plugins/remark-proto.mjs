@@ -242,22 +242,22 @@ function vocabParagraph(tokens, aliases = []) {
  * @returns {import("mdast").RootContent[] | null}
  */
 function expandDirective(node, schema, where, tableOnly) {
-	const nodes = directiveTable(node, schema, where);
+	const name = node.attributes?.name || plainText(node);
+	const nodes = directiveTable(node, name, schema, where);
 	if (!nodes || !rendersComment(node, where, tableOnly)) return nodes;
-	const attrs = node.attributes ?? {};
-	return [...commentNodes(schema.docs[attrs.name || plainText(node)] ?? ""), ...nodes];
+	return [...commentNodes(schema.docs[name] ?? ""), ...nodes];
 }
 
 /**
  * The table or token list a proto directive stands for, or null when `node` is not one.
  * @param {import("mdast-util-directive").Directives} node
+ * @param {string} name the element the directive names
  * @param {State} schema
  * @param {string} where
  * @returns {import("mdast").RootContent[] | null}
  */
-function directiveTable(node, schema, where) {
+function directiveTable(node, name, schema, where) {
 	const attrs = node.attributes ?? {};
-	const name = attrs.name || plainText(node);
 	switch (node.name) {
 		case "proto-enum": {
 			const rows = schema.enums[name];

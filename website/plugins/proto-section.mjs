@@ -42,6 +42,11 @@ export function proseSections() {
 /** @param {import("mdast").Nodes} node */
 const isDocumented = (node) => node.type === "leafDirective" && DOCUMENTED.has(node.name);
 
+// Any proto directive renders from the descriptor (::proto-vocab included), so none of
+// them is hand-written prose.
+/** @param {import("mdast").Nodes} node */
+const isRendered = (node) => node.type === "leafDirective" && node.name.startsWith("proto-");
+
 /**
  * Whether `node` is a proto directive whose element comment renders above its table.
  * @param {import("mdast").Nodes} node
@@ -112,7 +117,7 @@ function directiveSections(tree, page) {
  * @param {Set<import("mdast").Nodes>} tableOnly
  */
 function checkSection({ key, body }, listed, path, tableOnly) {
-	const prose = body.some((n) => !isDocumented(n) && !isPointer(n));
+	const prose = body.some((n) => !isRendered(n) && !isPointer(n));
 	if (!listed.has(key)) {
 		if (prose) {
 			throw new Error(
