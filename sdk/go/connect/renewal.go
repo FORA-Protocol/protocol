@@ -10,11 +10,11 @@ import (
 	"time"
 
 	connectrpc "connectrpc.com/connect"
-	"golang.org/x/sync/singleflight"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/coalesce"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/jitter"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -97,16 +97,30 @@ type RenewerConfig struct {
 // never polls a key directory: it reads one only to check an entitlement it received.
 type Renewer struct {
 	cfg RenewerConfig
+	// read is the fora.json read, and rpc and rpcOptions the signed client and the
+	// Connect options of every EntitlementClient a renewal makes: all on the
+	// offer-derived leg, built once, so renewals reuse its connections.
+	read       resolvers.ReadOptions
+	rpc        *http.Client
+	rpcOptions []connectrpc.ClientOption
 	// inFlight coalesces the renewals of one issuer: the calls that ask for its
 	// renewal while one is running share that one's answer, so neither a second call
 	// to the issuer nor a write of a record read before the first one's.
-	inFlight singleflight.Group
+	inFlight coalesce.Group[*RenewResult]
 }
 
-// NewRenewer returns a Renewer.
+// NewRenewer returns a Renewer. It builds the network leg of cfg.ClientOptions once,
+// and every renewal goes over it.
 func NewRenewer(cfg RenewerConfig) *Renewer {
 	cfg.Now = clock.Or(cfg.Now)
-	return &Renewer{cfg: cfg}
+	client := resolvedConfig(cfg.ClientOptions...)
+	peer := client.peerRoundTripper()
+	return &Renewer{
+		cfg:        cfg,
+		read:       client.peerReadOptions(peer),
+		rpc:        offerDerivedClient(client, peer),
+		rpcOptions: rpcOptions(client),
+	}
 }
 
 // RenewResult is the outcome of one renewal: the issuance status the issuer answered,
@@ -155,45 +169,27 @@ const reasonSigningFault = "signing_fault"
 // renewal does not end with the first caller's context, and is bounded by
 // maxRenewal; each caller stops waiting when its own context ends.
 func (r *Renewer) Renew(ctx context.Context, contentURL string) (*RenewResult, error) {
-	cfg := resolvedConfig(r.cfg.ClientOptions...)
-	found, err := resolvers.DiscoverIssuer(ctx, contentURL, cfg.readOptions(cfg.peerRoundTripper()))
+	found, err := resolvers.DiscoverIssuer(ctx, contentURL, r.read)
 	if err != nil {
 		return nil, err
 	}
-	client, err := NewEntitlementClient(found.Endpoint, r.cfg.ClientOptions...)
-	if err != nil {
-		return nil, err
-	}
-	shared := r.inFlight.DoChan(found.Endpoint.Host().String(), func() (v any, err error) {
-		renewCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), maxRenewal)
-		defer cancel()
-		// A panic in the caller's store or key source is this renewal's error:
-		// singleflight would re-raise it where no caller can recover it.
-		defer func() {
-			if p := recover(); p != nil {
-				v, err = nil, fmt.Errorf("connect: renew: panic: %v", p)
-			}
-		}()
-		return r.renew(renewCtx, client, found)
+	// The renewals are coalesced by the key the store keeps the record under.
+	issuer := found.Endpoint.Host()
+	res, err := r.inFlight.Do(ctx, issuer.String(), maxRenewal, func(ctx context.Context) (*RenewResult, error) {
+		return r.renew(ctx, issuer, newEntitlementClient(found.Endpoint, r.rpc, r.rpcOptions), found)
 	})
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case res := <-shared:
-		if res.Err != nil {
-			return nil, res.Err
-		}
-		out := *res.Val.(*RenewResult)
-		return &out, nil
+	if err != nil {
+		return nil, err
 	}
+	out := *res
+	return &out, nil
 }
 
 // renew asks the issuer at client for the agent's entitlements, and applies the
-// answer to the record the store holds once the issuer has answered.
+// answer to issuer's record, read from the store once the issuer has answered.
 func (r *Renewer) renew(
-	ctx context.Context, client *EntitlementClient, found *resolvers.IssuerDiscovery,
+	ctx context.Context, issuer helpers.Host, client *EntitlementClient, found *resolvers.IssuerDiscovery,
 ) (*RenewResult, error) {
-	issuer := found.Endpoint.Host()
 	res, err := client.IssueEntitlements(ctx)
 	if err != nil {
 		return nil, r.refusal(ctx, issuer, err)

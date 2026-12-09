@@ -155,12 +155,10 @@ const DefaultCallTimeout = 30 * time.Second
 // the Broker are operator-configured, so their timeout is the caller's to set
 // through WithHTTPClient; an Exchange an offer named is not, and a client with no
 // deadline against a host chosen by another party is a hang waiting to happen.
-// An explicit timeout on the injected client is respected.
+// An explicit timeout on the injected client is respected (peerTimeout).
 func offerDerivedClient(cfg clientConfig, base http.RoundTripper) *http.Client {
 	client := signedHTTPClient(cfg, base)
-	if client.Timeout <= 0 {
-		client.Timeout = DefaultCallTimeout
-	}
+	client.Timeout = cfg.peerTimeout()
 	// The caller's cookie jar does not come along. This leg already drops the
 	// caller's proxy, TLS dialer and redirect policy, and a jar is the same kind of
 	// ambient state: http.CookieJar is an interface, so what an arbitrary

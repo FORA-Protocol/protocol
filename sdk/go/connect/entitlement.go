@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+
+	connectrpc "connectrpc.com/connect"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
@@ -30,18 +33,26 @@ type EntitlementClient struct {
 // The endpoint is a host a publisher named, so the calls go over the leg an
 // offer-derived call takes, never the home leg: the SDK's SSRF-guarded transport, over
 // WithGuardedBaseTransport's base when one is set and with WithRootCAs's pool as its
-// roots, or the caller's own WithPeerTransport in its place, with DefaultCallTimeout
-// and no cookie jar. WithHTTPClient does not reach this leg.
+// roots, or the caller's own WithPeerTransport in its place, with no cookie jar. Each
+// call is bounded by WithHTTPClient's Timeout when it sets one, else by
+// DefaultCallTimeout; nothing else of WithHTTPClient reaches this leg.
 func NewEntitlementClient(endpoint helpers.EntitlementEndpoint, opts ...ClientOption) (*EntitlementClient, error) {
 	if endpoint.IsZero() {
 		return nil, malformed("entitlement client", errors.New("the entitlement endpoint names no issuer host"))
 	}
 	cfg := resolvedConfig(opts...)
-	httpClient := offerDerivedClient(cfg, cfg.peerRoundTripper())
+	return newEntitlementClient(endpoint, offerDerivedClient(cfg, cfg.peerRoundTripper()), rpcOptions(cfg)), nil
+}
+
+// newEntitlementClient builds an EntitlementClient for endpoint over httpClient, the
+// signed client of the offer-derived leg, with the Connect options rpc.
+func newEntitlementClient(
+	endpoint helpers.EntitlementEndpoint, httpClient *http.Client, rpc []connectrpc.ClientOption,
+) *EntitlementClient {
 	return &EntitlementClient{
-		rpc:      forav1connect.NewEntitlementServiceClient(httpClient, endpoint.URL(), rpcOptions(cfg)...),
+		rpc:      forav1connect.NewEntitlementServiceClient(httpClient, endpoint.URL(), rpc...),
 		endpoint: endpoint,
-	}, nil
+	}
 }
 
 // reasonEnrollOffOrigin is the refusal of an enrollment whose enroll_uri is not on

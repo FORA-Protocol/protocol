@@ -1,6 +1,7 @@
 package connect_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -114,6 +115,27 @@ func TestNewIdentifiedBrokerClientReadsThroughTheCallersClient(t *testing.T) {
 		t.Fatalf("NewIdentifiedBrokerClient = %v, %v; want a client for %s", b, err, identity)
 	}
 	p.Reached(t, resolvers.WBADirectoryPath, err)
+}
+
+// TestNewIdentifiedBrokerClientKeepsTheCallersTimeout: the identity read takes the
+// Timeout of the client the caller supplies with WithHTTPClient, so a directory that
+// answers and then stalls fails at that bound.
+func TestNewIdentifiedBrokerClientKeepsTheCallersTimeout(t *testing.T) {
+	t.Parallel()
+	p := stack.NewOrigin(t, harness.Named("broker"))
+	p.Directory(harness.Stall(nil))
+	own := harness.OwnClient(t, p.Target)
+	own.Timeout = 500 * time.Millisecond
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	start := harness.Wall()
+	_, err := foraconnect.NewIdentifiedBrokerClient(ctx, stack.Host(t, p.Host), "https://broker.fora.test/",
+		foraconnect.WithHTTPClient(own))
+	if elapsed := time.Since(start); err == nil || elapsed > 5*time.Second {
+		t.Fatalf("NewIdentifiedBrokerClient against a stalled directory: %v after %v, want a failure at the "+
+			"client's Timeout", err, elapsed)
+	}
+	wantCallError(t, err, foraconnect.CallUnreachable)
 }
 
 // identityDirectory is the Broker's identity key and a WBA directory that lists it,

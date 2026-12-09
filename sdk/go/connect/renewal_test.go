@@ -239,6 +239,24 @@ func TestRenewerKeepsTheRecordWhenItCannotCheck(t *testing.T) {
 	}
 }
 
+// TestRenewerBoundsTheSiteRead: the fora.json read takes the bound of the
+// offer-derived leg, WithHTTPClient's Timeout here, so a site that answers and then
+// stalls fails the renewal at that bound.
+func TestRenewerBoundsTheSiteRead(t *testing.T) {
+	issuer := newEntitlementIssuer(t, issuerNow)
+	issuer.Manifest(harness.Stall(nil))
+	own := harness.OwnClient(t, issuer.Target)
+	own.Timeout = 500 * time.Millisecond
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	start := harness.Wall()
+	_, err := renewerFor(t, issuer, foraconnect.NewMemoryEntitlementStore(), foraconnect.WithHTTPClient(own)).
+		Renew(ctx, issuer.URL+"/a")
+	if elapsed := time.Since(start); err == nil || elapsed > 5*time.Second {
+		t.Fatalf("Renew against a stalled site: %v after %v, want a failure at the leg's bound", err, elapsed)
+	}
+}
+
 // TestRenewerReadsTheRecordOnceTheIssuerAnswers: a record another renewal stored while
 // the issuer was answering is the one a refusal and a PENDING answer update, not the
 // one held before the call. Retry-After may be an HTTP date, and is bounded at a day.
@@ -291,7 +309,7 @@ func TestRenewerReadsTheRecordOnceTheIssuerAnswers(t *testing.T) {
 
 // TestRenewerOutlivesTheCallerThatStartedIt: a caller whose context ends stops waiting
 // at once, and the renewal it started still gets the issuer's answer, checks what it
-// issued and stores it, for the callers that share it and the next one.
+// issued and stores it.
 func TestRenewerOutlivesTheCallerThatStartedIt(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	jwt := issuer.mint(t, agentHost(t), "news:premium")
@@ -333,4 +351,53 @@ func (s *announcingStore) Put(ctx context.Context, rec foraconnect.IssuerRecord)
 	err := s.EntitlementStore.Put(ctx, rec)
 	s.put <- struct{}{}
 	return err
+}
+
+// TestRenewerSharesOneRenewalPerIssuer: a renewal asked for while another of the same
+// issuer runs makes no call to the issuer of its own, and both callers get the one
+// answer. The first renewal is held in the issuer until the second caller has read the
+// site's fora.json; once released, the first renewal still reads the issuer's key
+// directory and its revocation list before it ends, while the second caller has only
+// the fora.json answer to read before it asks.
+func TestRenewerSharesOneRenewalPerIssuer(t *testing.T) {
+	issuer := newEntitlementIssuer(t, issuerNow)
+	jwt := issuer.mint(t, agentHost(t), "news:premium")
+	entered, release := make(chan struct{}, 2), make(chan struct{})
+	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
+		entered <- struct{}{}
+		<-release
+		return &forav1.IssueEntitlementsResponse{
+			Status: forav1.IssuanceStatus_ISSUANCE_STATUS_ISSUED, Entitlements: []string{jwt},
+		}, nil
+	})
+	reads := make(chan struct{}, 2)
+	issuer.Manifest(func() any {
+		reads <- struct{}{}
+		return stack.ManifestDoc("", map[string]any{"entitlement_endpoint": issuer.URL + "/"})
+	})
+	r := renewerFor(t, issuer, foraconnect.NewMemoryEntitlementStore())
+	type outcome struct {
+		res *foraconnect.RenewResult
+		err error
+	}
+	done := make(chan outcome, 2)
+	renew := func() {
+		res, err := r.Renew(t.Context(), issuer.URL+"/a")
+		done <- outcome{res, err}
+	}
+	go renew()
+	<-reads
+	<-entered
+	go renew()
+	<-reads
+	close(release)
+	for range 2 {
+		o := <-done
+		if o.err != nil || len(o.res.Record.Entitlements) != 1 || o.res.Record.Entitlements[0].JWT != jwt {
+			t.Fatalf("Renew: %+v, %v; want the one entitlement the issuer issued", o.res, o.err)
+		}
+	}
+	if n := len(issuer.askedFor()); n != 1 {
+		t.Fatalf("the issuer was asked %d times for two renewals asked for at once, want once", n)
+	}
 }

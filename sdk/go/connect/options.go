@@ -388,12 +388,30 @@ func (c clientConfig) peerRoundTripper() http.RoundTripper {
 	return peerleg.New(c.peerTransport, c.guardedBase, c.rootCAs, resolvers.NewGuardedTransport)
 }
 
-// readOptions configures a document read the client makes over rt, one of the client's
-// legs, so the read keeps the networking and the trust the caller passed for that leg:
-// its own transport, or the one the SDK built with WithRootCAs's pool. The read still
-// requires https and follows no redirect where the document's rules say so.
-func (c clientConfig) readOptions(rt http.RoundTripper) resolvers.ReadOptions {
-	return resolvers.ReadOptions{Client: &http.Client{Transport: rt}}
+// peerReadOptions configures a document read the client makes on the offer-derived
+// leg: over rt, that leg's base (peerRoundTripper), and bounded as a call on the leg is
+// (peerTimeout), with no cookie jar. The read still requires https and follows no
+// redirect where the document's rules say so.
+func (c clientConfig) peerReadOptions(rt http.RoundTripper) resolvers.ReadOptions {
+	return resolvers.ReadOptions{Client: &http.Client{Transport: rt, Timeout: c.peerTimeout()}}
+}
+
+// homeReadClient is the client a document read on the home leg goes over: a copy of
+// WithHTTPClient's client, its Timeout and cookie jar included, over homeTransport. The
+// read still requires https and follows no redirect where the document's rules say so.
+func (c clientConfig) homeReadClient() *http.Client {
+	home := *c.httpClient
+	home.Transport = c.homeTransport()
+	return &home
+}
+
+// peerTimeout bounds one request on the offer-derived leg: WithHTTPClient's Timeout
+// when it sets one, else DefaultCallTimeout.
+func (c clientConfig) peerTimeout() time.Duration {
+	if c.httpClient.Timeout > 0 {
+		return c.httpClient.Timeout
+	}
+	return DefaultCallTimeout
 }
 
 // resolveEndpointResolver returns the resolver an offer-derived call routes

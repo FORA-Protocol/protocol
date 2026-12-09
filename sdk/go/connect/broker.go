@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
@@ -92,8 +91,9 @@ func NewBrokerClient(baseURL string, opts ...ClientOption) *BrokerClient {
 // CallUnreachable when it or its revocation list cannot be read.
 //
 // The identity host is the operator's, as the Broker's endpoint is, so the read takes
-// the Broker calls' own leg: WithHTTPClient's transport, used as given, or a transport
-// with no proxy that trusts WithRootCAs's pool. The other options are NewBrokerClient's.
+// the Broker calls' own leg: WithHTTPClient's client, with its Timeout, over its
+// transport, used as given, or a transport with no proxy that trusts WithRootCAs's
+// pool. The other options are NewBrokerClient's.
 func NewIdentifiedBrokerClient(
 	ctx context.Context, identity helpers.Host, endpoint string, opts ...ClientOption,
 ) (*BrokerClient, error) {
@@ -102,8 +102,7 @@ func NewIdentifiedBrokerClient(
 		return nil, malformed(op, errors.New("no identity host"))
 	}
 	cfg := resolvedConfig(opts...)
-	home := &http.Client{Transport: cfg.homeTransport()}
-	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{HTTP: home})
+	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{HTTP: cfg.homeReadClient()})
 	if _, _, err := keys.ActiveKey(ctx, identity); err != nil {
 		return nil, &CallError{
 			Kind: resolutionKind(err, helpers.ErrUnknownKey, helpers.ErrKeyOutsideWindow),
