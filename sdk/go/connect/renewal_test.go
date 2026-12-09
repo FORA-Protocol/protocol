@@ -186,8 +186,9 @@ func TestRenewerOnRefusals(t *testing.T) {
 }
 
 // TestRenewerReadsTheSiteAgain: each renewal reads the site's fora.json again, so an
-// endpoint the site repoints to a host it does not authorize is not called; and a
-// purchase denied ENTITLEMENT_INVALID renews, while another denial does not.
+// endpoint the site repoints to a host it does not authorize is not called, and the
+// renewal fails as not sent, a final verdict; and a purchase denied
+// ENTITLEMENT_INVALID renews, while another denial does not.
 func TestRenewerReadsTheSiteAgain(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
@@ -209,6 +210,7 @@ func TestRenewerReadsTheSiteAgain(t *testing.T) {
 	issuer.setEndpoint("https://exchange.fora.test/")
 	_, err := r.Renew(t.Context(), issuer.URL+"/a")
 	_ = stack.Refused(t, err, "no_entitlement_endpoint")
+	wantCallError(t, err, foraconnect.CallNotSent)
 	if n := len(issuer.askedFor()); n != 1 {
 		t.Fatalf("a repointed endpoint was called: the issuer was asked %d times", n)
 	}
@@ -239,6 +241,22 @@ func TestRenewerKeepsTheRecordWhenItCannotCheck(t *testing.T) {
 	}
 }
 
+// TestRenewerRetriesAnUnreadableSite: a fora.json that cannot be read fails the
+// renewal as unreachable, worth retrying, with the cause in its chain, and the issuer
+// is not asked.
+func TestRenewerRetriesAnUnreadableSite(t *testing.T) {
+	issuer := newEntitlementIssuer(t, issuerNow)
+	issuer.Manifest(harness.Bytes(nil).WithStatus(http.StatusServiceUnavailable))
+	_, err := renewerFor(t, issuer, foraconnect.NewMemoryEntitlementStore()).Renew(t.Context(), issuer.URL+"/a")
+	wantCallError(t, err, foraconnect.CallUnreachable)
+	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
+		t.Fatalf("err = %v, want resolvers.ErrDirectoryUnavailable in its chain", err)
+	}
+	if n := len(issuer.askedFor()); n != 0 {
+		t.Fatalf("the issuer was asked %d times", n)
+	}
+}
+
 // TestRenewerBoundsTheSiteRead: the fora.json read takes the bound of the
 // offer-derived leg, WithHTTPClient's Timeout here, so a site that answers and then
 // stalls fails the renewal at that bound.
@@ -255,6 +273,7 @@ func TestRenewerBoundsTheSiteRead(t *testing.T) {
 	if elapsed := time.Since(start); err == nil || elapsed > 5*time.Second {
 		t.Fatalf("Renew against a stalled site: %v after %v, want a failure at the leg's bound", err, elapsed)
 	}
+	wantCallError(t, err, foraconnect.CallUnreachable)
 }
 
 // TestRenewerReadsTheRecordOnceTheIssuerAnswers: a record another renewal stored while

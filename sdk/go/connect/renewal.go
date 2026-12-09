@@ -164,6 +164,15 @@ const reasonSigningFault = "signing_fault"
 // ahead, or a minute later when it names no delay ahead; unauthenticated is a signing
 // fault, refused with the reason signing_fault.
 //
+// A failure is a *CallError, as the package's other calls report one, with its cause
+// in the chain. A failed issuer call is the CallError IssueEntitlements returns,
+// CallRefused when the issuer refused. A contentURL that is not an https URL, a
+// fora.json of a version this SDK does not read, or a site that names no usable
+// endpoint is CallNotSent, final. A fora.json that cannot be read, or an entitlement
+// that cannot be checked, is CallUnreachable, worth retrying. The error of the
+// caller's store, a panic in it or in its key source, and the caller's own context's
+// error when it ends first are returned as they are.
+//
 // The renewals of one issuer run one at a time: a call that asks while one is running
 // shares its answer, and the record is read after the issuer answers. The shared
 // renewal does not end with the first caller's context, and is bounded by
@@ -171,7 +180,8 @@ const reasonSigningFault = "signing_fault"
 func (r *Renewer) Renew(ctx context.Context, contentURL string) (*RenewResult, error) {
 	found, err := resolvers.DiscoverIssuer(ctx, contentURL, r.read)
 	if err != nil {
-		return nil, err
+		return nil, readFailure(renewOp, err,
+			helpers.ErrInvalidHost, resolvers.ErrManifestVersionRefused, helpers.ErrNoEntitlementEndpoint)
 	}
 	// The renewals are coalesced by the key the store keeps the record under.
 	issuer := found.Endpoint.Host()
@@ -184,6 +194,9 @@ func (r *Renewer) Renew(ctx context.Context, contentURL string) (*RenewResult, e
 	out := *res
 	return &out, nil
 }
+
+// renewOp names a renewal's failures.
+const renewOp = "renew"
 
 // renew asks the issuer at client for the agent's entitlements, and applies the
 // answer to issuer's record, read from the store once the issuer has answered.
@@ -260,9 +273,11 @@ func (r *Renewer) check(ctx context.Context, found *resolvers.IssuerDiscovery, j
 		case cerr == nil:
 			kept = append(kept, v)
 		case ctx.Err() != nil:
-			return nil, "", fmt.Errorf("connect: renew: %w: %w", ctx.Err(), cerr)
+			return nil, "", &CallError{Kind: CallUnreachable, Op: renewOp, Err: fmt.Errorf("%w: %w", ctx.Err(), cerr)}
 		case helpers.RefusalReason(cerr) == string(helpers.ReasonDirectoryUnavailable):
-			return nil, "", fmt.Errorf("connect: renew: an entitlement could not be checked: %w", cerr)
+			return nil, "", &CallError{
+				Kind: CallUnreachable, Op: renewOp, Err: fmt.Errorf("an entitlement could not be checked: %w", cerr),
+			}
 		default:
 			lastRefusal = helpers.RefusalReason(cerr)
 		}

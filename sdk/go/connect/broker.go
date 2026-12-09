@@ -104,11 +104,8 @@ func NewIdentifiedBrokerClient(
 	cfg := resolvedConfig(opts...)
 	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{HTTP: cfg.homeReadClient()})
 	if _, _, err := keys.ActiveKey(ctx, identity); err != nil {
-		return nil, &CallError{
-			Kind: resolutionKind(err, helpers.ErrUnknownKey, helpers.ErrKeyOutsideWindow),
-			Op:   op,
-			Err:  fmt.Errorf("the identity host %s: %w", identity, err),
-		}
+		return nil, readFailure(op, fmt.Errorf("the identity host %s: %w", identity, err),
+			helpers.ErrUnknownKey, helpers.ErrKeyOutsideWindow)
 	}
 	b := NewBrokerClient(endpoint, opts...)
 	b.identity = identity
