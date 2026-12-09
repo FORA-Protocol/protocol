@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,9 +29,9 @@ func TestGenerateSignedURLVectors(t *testing.T) {
 	vectorio.Require(t, filepath.Join("testdata", vectorio.SignedURLFile), buildSignedURLVectors(t))
 }
 
-// buildSignedURLVectors signs a set of URLs with the real signer, adds one URL for
-// each URLFailure refused before the signature is verified, and records the outcome
-// the real verifier reaches for each against its pinned clock.
+// buildSignedURLVectors signs a set of URLs with the real signer, adds URLs the verifier
+// refuses for their own encoding, and records the outcome the real verifier reaches for
+// each against its pinned clock.
 func buildSignedURLVectors(t *testing.T) []signedURLVector {
 	t.Helper()
 	const (
@@ -71,12 +72,6 @@ func buildSignedURLVectors(t *testing.T) []signedURLVector {
 			SignerSeedHex: exSeedHex, SourceURL: source, AgentID: agentID, ExpUnix: expUnix,
 		}
 	}
-	// unsigned records a URL no signer produced, refused before the signature check on
-	// a fresh clock; the sign-face loops take accepted rows only, so they skip it.
-	unsigned := func(name, rawURL string) signedURLVector {
-		return signedURLVector{Name: name, PubB64URL: pub, KID: kid, SignedURL: rawURL, NowUnix: freshNow}
-	}
-
 	// Tampered: flip a byte in the signed valid URL's path so verify fails. Its
 	// stored signed_url no longer matches a fresh sign of any source, so it is
 	// NOT exercised by the positive (re-sign) parity loop (it is refused).
@@ -86,19 +81,18 @@ func buildSignedURLVectors(t *testing.T) []signedURLVector {
 		return v
 	}
 
-	vectors := []signedURLVector{
+	vectors := slices.Concat([]signedURLVector{
 		emit("valid_bearer_sorted_query", "https://cdn.example/a?doc=1&z=9&a=2", "", freshNow),
 		emit("valid_agent_bound", "https://cdn.example/b?doc=7", agentTP, freshNow),
 		emit("expired", "https://cdn.example/c", "", staleNow),
 		// A URL is valid strictly before its exp, so at exp itself it is refused.
 		emit("expired_at_exp", "https://cdn.example/d", "", expUnix),
 		tamperedAt("tampered_path", freshNow),
-		// The tampered URL at a clock past its exp.
+		// The tampered URL at a clock past its exp. "expired" means the signature
+		// verifies and the clock is at or after exp, so a URL whose signature does not
+		// verify is never expired: it is a signature mismatch.
 		tamperedAt("expired_and_tampered", staleNow),
-		unsigned("missing_sig", "https://cdn.example/d?exp=1700000300&kid=ex.v1"),
-		unsigned("missing_exp", "https://cdn.example/d?kid=ex.v1&sig=AAAA"),
-		unsigned("exp_not_an_integer", "https://cdn.example/d?exp=soon&kid=ex.v1&sig=AAAA"),
-		unsigned("sig_not_base64url", "https://cdn.example/d?exp=1700000300&kid=ex.v1&sig=%21%21"),
+	}, encodingRefusalRows(t, urlRowSigner{priv: exPriv, pub: exPub, kid: kid, now: freshNow}), []signedURLVector{
 		// TRICKY vectors — the cases a `new URL()`/urlsplit-normalizing sign face
 		// gets WRONG: mixed-case host, an explicit default :443, and a raw space or
 		// percent in the PATH. Signed as OPAQUE BYTES, they MUST round-trip verbatim.
@@ -106,11 +100,63 @@ func buildSignedURLVectors(t *testing.T) []signedURLVector {
 		emit("tricky_explicit_default_port", "https://cdn.example:443/doc?x=1", "", freshNow),
 		emit("tricky_space_in_path", "https://cdn.example/a path/doc?x=1", "", freshNow),
 		emit("tricky_percent_in_path", "https://cdn.example/Doc%2Fpart?z=9&a=2", "", freshNow),
-	}
+	})
 	for i := range vectors {
 		vectors[i].Outcome = signedURLOutcome(t, vectors[i])
 	}
 	return vectors
+}
+
+// urlRowSigner builds the signed-URL rows the verifier refuses for the URL's own
+// encoding, on a fresh clock. The sign-face loops take accepted rows only, so they skip
+// these rows.
+type urlRowSigner struct {
+	priv ed25519.PrivateKey
+	pub  ed25519.PublicKey
+	kid  string
+	now  int64
+}
+
+// refused records rawURL as it is.
+func (s urlRowSigner) refused(name, rawURL string) signedURLVector {
+	return signedURLVector{Name: name, PubB64URL: b64urlNoPad(s.pub), KID: s.kid, SignedURL: rawURL, NowUnix: s.now}
+}
+
+// signedAsIs signs rawURL with the real signer's core, setting no exp, so the row's one
+// fault is its exp: a row whose sig were bogus too would carry two faults, and which one
+// a verifier reports is its own choice. A verifier may refuse the exp without verifying
+// sig, so the emitter verifies it through the verifier's own signature check.
+func (s urlRowSigner) signedAsIs(t *testing.T, name, rawURL string) signedURLVector {
+	t.Helper()
+	signed, err := signURLParams(s.priv, rawURL, nil)
+	if err != nil {
+		t.Fatalf("%s: sign: %v", name, err)
+	}
+	q, err := urlParams(signed)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	if err := verifyURLSignature(signed, q[urlSigParam], s.pub); err != nil {
+		t.Fatalf("%s: %v, so the row carries a second fault", name, err)
+	}
+	return s.refused(name, signed)
+}
+
+// encodingRefusalRows are the rows refused for the URL's own encoding, one fault each.
+func encodingRefusalRows(t *testing.T, s urlRowSigner) []signedURLVector {
+	t.Helper()
+	return []signedURLVector{
+		s.refused("missing_sig", "https://cdn.example/d?exp=1700000300&kid=ex.v1"),
+		s.signedAsIs(t, "missing_exp", "https://cdn.example/d?kid=ex.v1"),
+		s.signedAsIs(t, "exp_not_an_integer", "https://cdn.example/d?exp=soon&kid=ex.v1"),
+		// An exp written with a sign, and one of digits that are not ASCII: each is
+		// bad_exp_encoding, and each row's signature verifies.
+		s.signedAsIs(t, "exp_with_a_minus_sign", "https://cdn.example/d?exp=-5&kid=ex.v1"),
+		s.signedAsIs(t, "exp_with_a_plus_sign", "https://cdn.example/d?exp=%2B1700000300&kid=ex.v1"),
+		s.signedAsIs(t, "exp_of_arabic_indic_digits", "https://cdn.example/d?exp=%D9%A1%D9%A7%D9%A0%D9%A0&kid=ex.v1"),
+		s.signedAsIs(t, "exp_of_a_superscript_digit", "https://cdn.example/d?exp=%C2%B2&kid=ex.v1"),
+		s.refused("sig_not_base64url", "https://cdn.example/d?exp=1700000300&kid=ex.v1&sig=%21%21"),
+	}
 }
 
 // signedURLOutcome is what the real Go VerifyURLEd25519 answers for the vector at its

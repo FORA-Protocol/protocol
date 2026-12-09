@@ -88,19 +88,19 @@ def test_vector_set_covers_the_positive_and_every_negative_case() -> None:
         "broken_coverage_stripped",
         "broken_coverage_without_signature_input",
         "broken_coverage_missing_component",
-        # A signature that names another signature's member, the legacy String form on
-        # two signatures, a tampered first signature, and a member repointed after
-        # signing: each resolves the wrong directory or no key, and is refused.
+        # A signature that names another signature's member, a tampered first
+        # signature, and a member repointed after signing, each refused; and the legacy
+        # String form on two signatures, refused for its form.
         "wrong_directory_member",
         "legacy_form_on_two_signatures",
         "tampered_first_independent",
         "tampered_first_covered",
         "repointed_second_member",
-        # The same sets missing a covered header — which pin WHERE that is noticed
-        # relative to the budget and coverage gates, not only that it is.
+        # The same sets missing a covered header, and one over the budget, which pins
+        # that the signatures are counted before any is verified.
         "absent_authorization_two",
         "absent_authorization_over_budget",
-        "absent_signature_agent_reordered",
+        "absent_signature_agent_two",
         # How a covered header is READ: a second field line beside the signed one, a
         # bag spelled the conventional way, and a set whose covered value IS the join
         # of two lines.

@@ -288,11 +288,12 @@ func patternAndShapeCompileCases() []compileCase {
 			SchemaUnsafePattern,
 		},
 		// A POSIX class anywhere but the first position. Checking only the start of
-		// the bracket expression let this through, and the three engines then read it
-		// three different ways with no error on any of them.
+		// the bracket expression let this through. The one fault is the "[:" inside
+		// the bracket expression: the class closes at ":]", so no "]" is left over to
+		// break the unmatched-"]" rule as well.
 		{
 			"pattern_with_a_posix_class_mid_bracket",
-			objectSchema(`{"type":"string","pattern":"^[a[:alpha:]]+$"}`),
+			objectSchema(`{"type":"string","pattern":"^[a[:alpha:]+$"}`),
 			SchemaUnsafePattern,
 		},
 		// Nested quantifiers: catastrophic backtracking needs neither lookaround nor

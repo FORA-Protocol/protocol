@@ -9,7 +9,7 @@
     },
     {
       "name": "unparseable_ipv6_bracket",
-      "url": "https://[::1/asset",
+      "url": "https://[2606:4700:4700::1111/asset",
       "outcome": "refused:malformed",
       "failure_class": "malformed"
     },

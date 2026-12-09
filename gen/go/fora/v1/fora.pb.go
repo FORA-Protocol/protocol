@@ -7902,10 +7902,9 @@ type AccountRegistration struct {
 	//	value happens to carry a "$ref" or "$schema" member states a value a payload
 	//	may equal, not a reference to resolve or a dialect to honour. Both rules
 	//	above therefore stop at those four keywords, and so does the pattern
-	//	alphabet. Their nesting still counts against the depth cap. Likewise the
-	//	child keys of `properties`, `patternProperties`, `$defs`, `definitions` and
-	//	`dependentSchemas` are NAMES rather than keywords, so a property called
-	//	"$ref" is a property.
+	//	alphabet. Likewise the child keys of `properties`, `patternProperties`,
+	//	`$defs`, `definitions` and `dependentSchemas` are NAMES rather than
+	//	keywords, so a property called "$ref" is a property.
 	//
 	//	Bounded size: 16KB, measured as the UTF-8 bytes of this member AS SERVED in
 	//	fora.json.
@@ -7920,15 +7919,12 @@ type AccountRegistration struct {
 	//	schema nobody published. A mark is in any case only valid at the start of a
 	//	JSON text, and this is a member inside one.
 	//
-	//	Bounded depth: 32 nested JSON containers, counting the schema itself as the
-	//	first.
-	//
 	//	Bounded WORK: 10000 evaluations, counted statically over the SCHEMA — each
 	//	anyOf/oneOf/allOf branch and prefixItems entry costs its own subschema, and a
 	//	$ref costs its target. It is the cost of applying the schema at ONE location
 	//	in a payload, not of a whole payload: a subschema under `items` is counted
-	//	once here and evaluated once per element at runtime. The size and depth caps
-	//	do not bound it and are not a substitute for it: branches multiply along a
+	//	once here and evaluated once per element at runtime. The size cap does not
+	//	bound it and is not a substitute for it: branches multiply along a
 	//	reference chain, so a 1.6KB schema five containers deep can cost tens of
 	//	millions of evaluations and tens of seconds against a two-member payload. A
 	//	definition nobody references costs nothing, so a document may carry a library
@@ -7936,12 +7932,12 @@ type AccountRegistration struct {
 	//
 	//	Bounded reference chains: 100 hops, counted as the longest path of $ref hops
 	//	rather than as the number of references the document contains. This is a
-	//	THIRD axis, and a flat chain of definitions shows why it has to be: each one
-	//	referring to the next is three JSON containers deep however long it is, so
-	//	the depth cap never sees it, and it costs one evaluation per link, so the
-	//	work cap does not either. What it does reach is the recursion a validator
-	//	performs while resolving the chain — a chain of a few hundred exhausted one
-	//	implementation's stack outright, on a document every other rule had passed.
+	//	separate axis, and a flat chain of definitions shows why it has to be: a
+	//	chain of a few hundred definitions, each referring to the next, fits in the
+	//	size cap, and it costs one evaluation per link, so the work cap does not see
+	//	it. What it does reach is the recursion a validator performs while resolving
+	//	the chain — a chain of a few hundred exhausted one implementation's stack
+	//	outright, on a document every other rule had passed.
 	//	A schema describing a business entity chains one or two references.
 	//
 	//	No reference cycles. A $ref chain MUST NOT return to a schema already on it.
@@ -9778,18 +9774,6 @@ type RegisterRequest struct {
 	//	would refuse a small document that merely nests, which a business entity
 	//	legitimately does — an address is an object.
 	//
-	//	At most 32 nested JSON containers, counting this member itself as the first —
-	//	the same number and the same counting rule as the schema's own depth cap,
-	//	because it is the same question asked of the other document. It is bounded
-	//	for a reason the other two caps do not cover: a deeply nested payload is
-	//	small and has few top-level members, and canonicalising it walks it
-	//	RECURSIVELY, so without a stated bound the verdict was a property of the
-	//	reader's runtime rather than of the payload — one implementation refused
-	//	past roughly five hundred containers on one release of its language and
-	//	accepted nine hundred on the next, while two others accepted every depth
-	//	tried. Checked before the payload is canonicalised, so the bound precedes
-	//	the walk it exists to bound.
-	//
 	//	At most 16384 bytes, measured as this member's RFC 8785 (JCS) CANONICAL JSON
 	//	encoding. The unit is named on purpose and is the load-bearing half of the
 	//	rule: every other cap in this contract is over bytes a party actually served,
@@ -9801,7 +9785,7 @@ type RegisterRequest struct {
 	//	three hundred under another.
 	//
 	// A payload with NO JSON REPRESENTATION at all is refused in the same class as
-	// the three bounds: it has no canonical encoding, so the byte cap above has
+	// the two bounds: it has no canonical encoding, so the byte cap above has
 	// nothing to measure. This member is a Struct, and a Struct can carry two such
 	// values — both of which the protobuf binary decoder accepts and proto-JSON
 	// refuses to render:
@@ -9824,28 +9808,23 @@ type RegisterRequest struct {
 	// JSON null, which is a value the payload may legitimately carry. In both cases
 	// the conversion destroys the information, so the check has to precede it.
 	//
-	// ORDER. The four checks on this member run in this sequence, and the sequence
-	// is not free choice:
+	// DEPENDENCIES. These three checks are the member count, the JSON
+	// representation and the byte size. A payload that breaks more than one of
+	// them is refused for any one of them: which one is the implementation's
+	// choice. Two things depend on another check's result:
 	//
-	//  1. top-level member count
-	//  2. nesting depth
-	//  3. canonicalizability, which is where both no-JSON-form checks live
-	//  4. canonical byte size
+	//   - An Exchange decides them only for a request whose signature verifies,
+	//     as "Repeat registration" in the Agent Account Registration section
+	//     header says.
+	//   - The byte cap is DEFINED as the length of the canonical encoding, so it
+	//     is measured only on a payload that has one. A payload with no JSON
+	//     representation is refused as that, never as too large: "too large"
+	//     would state a measurement that was never taken.
 	//
-	// The first two are counts, and they bound the document the third then has to
-	// walk. The third precedes the fourth because the byte cap is DEFINED as the
-	// length of the canonical encoding: until that encoding exists there is no
-	// number to compare against, and answering "too large" for a payload that has
-	// no encoding at all would state something untrue about it.
-	//
-	// All four are checked BEFORE the schema runs, for the reason the schema's own
-	// size cap is checked before the document is parsed — a check that exists to
-	// stop work has to precede the work. A payload breaking any of them is a
-	// malformed request, NOT REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA:
-	// that reason names non-conformance to a published schema and applies only
-	// where one is published, while these four hold either way. The terms_digest
-	// gate sits between these four and the schema — see
-	// RegisterRequest.terms_digest for why that order is also fixed.
+	// A payload breaking any of them is a malformed request, NOT
+	// REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA: that reason names
+	// non-conformance to a published schema and applies only where one is
+	// published, while these three hold either way.
 	RegistrationData *structpb.Struct `protobuf:"bytes,2,opt,name=registration_data,json=registrationData,proto3" json:"registration_data,omitempty"`
 	// REQUIRED. Bare host of the recipient this request is addressed to (e.g.
 	// "exchange.example" or "exchange.example:8081"). See "Request recipient" in
@@ -9873,18 +9852,15 @@ type RegisterRequest struct {
 	// refused value until the cache expired. Registration happens once per
 	// Exchange, so the extra fetch is cheap.
 	//
-	// GATE ORDER. This gate runs AFTER the four registration_data checks (see
-	// RegisterRequest.registration_data) and BEFORE the published data_schema.
-	// Terms before schema is not arbitrary: the schema may itself have changed in
-	// the revision the caller has not read yet. Validating a stale-terms caller
-	// against the CURRENT schema hands back field errors describing a document it
-	// has never seen, so it fixes those members, re-fetches, and finds the
-	// requirements have moved. Terms first means a caller is always told to go read
-	// the current manifest before it is told anything about that manifest's
-	// contents. It also keeps one refusal to one remedy: TERMS_DIGEST_STALE says
-	// re-fetch and echo, INVALID_REGISTRATION_DATA says fix the payload, and a
-	// request that would earn both is given the one that has to be done first.
-	// The whole order applies only when an account is being CREATED: a repeat
+	// The gate is decided only for a request whose signature verifies, as "Repeat
+	// registration" in the Agent Account Registration section header says. A
+	// first registration that a stale or absent digest and a
+	// registration_data fault would both refuse is refused for either one: which
+	// one is the Exchange's choice. TERMS_DIGEST_STALE tells the
+	// caller to re-fetch the manifest and echo its digest; the payload refusals
+	// tell it to fix the payload.
+	//
+	// The gate applies only when an account is being CREATED: a repeat
 	// registration is answered from the stored record and runs no gate at all, so
 	// the four cases above are the four cases of a FIRST registration. See
 	// "Repeat registration" in the Agent Account Registration section header.

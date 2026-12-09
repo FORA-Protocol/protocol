@@ -44,6 +44,9 @@ import { ACCEPTED, outcomeOf, runOutcome } from "./harness/corpus.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
 import { expect, test } from "./harness/test.ts";
 
+// The non-finite numbers, the members of the uncanonicalizable class a decoded object can hold.
+const nonFinite = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN];
+
 type CompileVector = {
 	name: string;
 	schema?: string;
@@ -288,31 +291,34 @@ describe("registration-schema parity (part 4)", () => {
 		// or Infinity, which is exactly why a payload holding one has no canonical form
 		// — and a decoded object can still hold one, because the value came from a
 		// language rather than from a JSON document.
-		for (const n of [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN]) {
+		for (const n of nonFinite) {
 			expect(checkRegistrationData({ n })).toBe("uncanonicalizable");
 		}
 	});
+});
 
-	test("answers too_deep before uncanonicalizable when a payload is both", () => {
-		// The order the proto states, on the one adjacent pair this port can get wrong.
-		// Depth is checked before the payload is canonicalized, so a payload that breaks
-		// both bounds is refused for its depth: the canonicalizability answer is only
-		// trustworthy once the payload is known to be walkable at all.
-		//
-		// Only the non-finite member of the class is testable here. The other member —
-		// a protobuf Value with no kind set — has no JavaScript spelling, because this
-		// port is handed a decoded object rather than protobuf nodes. Go covers that one.
-		//
-		// Deliberately shallow enough that no runtime recursion limit is involved: the
-		// verdict must come from the bound in the contract, not from whatever this
-		// engine happens to survive.
+// What the shared corpus cannot carry about the payload bounds: JSON cannot write a
+// non-finite number, and a corpus row nested deep enough to exhaust a stack would only
+// test the reader of the corpus. Which verdict a payload that breaks two independent
+// bounds gets is each implementation's choice, so nothing here pins one.
+describe("registration_data dependencies", () => {
+	test("never measures a payload that has no canonical form", () => {
+		// The byte cap is defined as the length of the canonical encoding, so a padded
+		// payload with no canonical form is uncanonicalizable, never too_large. Only the
+		// non-finite member of the class has a JavaScript spelling; Go covers the other.
+		const pad = "x".repeat(maxRegistrationDataBytes + 1);
+		expect(checkRegistrationData({ pad })).toBe("too_large");
+		for (const n of nonFinite) {
+			expect(checkRegistrationData({ pad, n })).toBe("uncanonicalizable");
+		}
+	});
+
+	test("knows the depth before it canonicalizes", () => {
+		// Canonicalizing walks the payload recursively, and the depth bound exists to
+		// limit that walk. A payload nested far past the bound is too_deep, not an
+		// uncanonicalizable verdict from a walk that ran out of stack.
 		let deep: Record<string, unknown> = { leaf: "x" };
-		for (let i = 0; i <= maxRegistrationDataDepth; i++) deep = { n: deep };
-		const payload = { bad: Number.NaN, deep };
-
-		// Both faults are really present, or the test proves nothing.
-		expect(checkRegistrationData({ bad: Number.NaN })).toBe("uncanonicalizable");
-		expect(checkRegistrationData({ deep })).toBe("too_deep");
-		expect(checkRegistrationData(payload)).toBe("too_deep");
+		for (let i = 0; i < 100_000; i++) deep = { n: deep };
+		expect(checkRegistrationData(deep)).toBe("too_deep");
 	});
 });

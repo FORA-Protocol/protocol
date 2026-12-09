@@ -2,7 +2,6 @@ package helpers_test
 
 import (
 	"math"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -46,11 +45,11 @@ func nonFiniteStruct(t *testing.T, position string, n float64) *structpb.Struct 
 	t.Helper()
 	var payload map[string]any
 	switch position {
-	case "top level":
+	case positionTopLevel:
 		payload = map[string]any{"n": n}
-	case "nested object":
+	case positionNestedObject:
 		payload = map[string]any{"address": map[string]any{"lat": n}}
-	case "list element":
+	case positionListElement:
 		payload = map[string]any{"scores": []any{1.0, n}}
 	default:
 		t.Fatalf("unknown position %q", position)
@@ -71,15 +70,15 @@ func kindlessStruct(t *testing.T, position string) *structpb.Struct {
 	t.Helper()
 	var payload *structpb.Struct
 	switch position {
-	case "top level":
+	case positionTopLevel:
 		payload = &structpb.Struct{Fields: map[string]*structpb.Value{"n": {}}}
-	case "nested object":
+	case positionNestedObject:
 		payload = &structpb.Struct{Fields: map[string]*structpb.Value{
 			"address": structpb.NewStructValue(&structpb.Struct{
 				Fields: map[string]*structpb.Value{"lat": {}},
 			}),
 		}}
-	case "list element":
+	case positionListElement:
 		payload = &structpb.Struct{Fields: map[string]*structpb.Value{
 			"scores": structpb.NewListValue(&structpb.ListValue{
 				Values: []*structpb.Value{structpb.NewNumberValue(1), {}},
@@ -98,6 +97,16 @@ func kindlessStruct(t *testing.T, position string) *structpb.Struct {
 	}
 	return &back
 }
+
+// The places in a payload where nonFiniteStruct and kindlessStruct put the value. A test
+// ranging over the class ranges over payloadPositions too.
+const (
+	positionTopLevel     = "top level"
+	positionNestedObject = "nested object"
+	positionListElement  = "list element"
+)
+
+var payloadPositions = []string{positionTopLevel, positionNestedObject, positionListElement}
 
 // uncanonicalizableMembers is the whole class the raw entry point refuses: every value
 // the binary codec accepts and protojson cannot render. Tests range over it rather than
@@ -119,7 +128,7 @@ func uncanonicalizableMembers(t *testing.T, position string) map[string]*structp
 // walk refuses it, and the map-based face accepts it — because AsMap renders an unset
 // kind as nil, which is also what a real JSON null gives, so the evidence is gone.
 func TestOnlyTheRawStructEntryPointSeesTheUncanonicalizableClass(t *testing.T) {
-	for _, position := range []string{"top level", "nested object", "list element"} {
+	for _, position := range payloadPositions {
 		for name, payload := range uncanonicalizableMembers(t, position) {
 			t.Run(position+"/"+name, func(t *testing.T) {
 				if _, err := protojson.Marshal(payload); err == nil {
@@ -156,7 +165,7 @@ func TestARealJSONNullIsStillAccepted(t *testing.T) {
 // one ACCEPTS the very same payload once structpb has converted it. Drop the raw check
 // and two conformant Exchanges answer the same signed request differently.
 func TestOnlyTheRawStructEntryPointSeesANonFiniteNumber(t *testing.T) {
-	for _, position := range []string{"top level", "nested object", "list element"} {
+	for _, position := range payloadPositions {
 		for _, tc := range nonFiniteNumbers {
 			t.Run(position+"/"+tc.name, func(t *testing.T) {
 				payload := nonFiniteStruct(t, position, tc.n)
@@ -196,112 +205,34 @@ func TestALiteralNonFiniteStringIsAccepted(t *testing.T) {
 	}
 }
 
-// TestTheRawEntryPointPinsTheOrderOfItsChecks covers the two orderings that are
-// OBSERVABLE from outside, both of which the proto now states.
+// TestAPayloadWithNoCanonicalFormIsNeverMeasured pins the byte cap's dependency on the
+// canonical encoding, which the shared corpus cannot carry, because JSON cannot write the
+// values.
 //
-// The third ordering — member count and depth before AsMap — is not observable here and
-// is deliberately not asserted: reversing it would still answer too_deep, because the
-// delegate checks depth as well. What that ordering buys is that the recursive
-// conversion never runs on a payload whose depth is still unknown, and the guard for it
-// is structural: registrationStructWalk is iterative.
-func TestTheRawEntryPointPinsTheOrderOfItsChecks(t *testing.T) {
-	t.Run("an uncanonicalizable value beats the byte cap", uncanonicalizableBeatsTheByteCap)
-	t.Run("the depth bound beats an uncanonicalizable value", depthBeatsUncanonicalizable)
-	t.Run("the member count beats non-finite", memberCountBeatsNonFinite)
-}
-
-func uncanonicalizableBeatsTheByteCap(t *testing.T) {
-	// Both refusals apply. The proto pins this one, because a payload with no
-	// canonical form has no length, so "too large" would assert a measurement that
-	// was never taken.
-	//
-	// Ranged over the WHOLE class, for the same reason the depth pair below is: the
-	// class has two members, and an order that held for one and not the other would
-	// be two different orders wearing one name. The unset-kind member is the one a
-	// test written before unset-kind joined the class could not have covered, and it
-	// is also the one structpb.NewStruct cannot build — a Value with no kind set has
-	// to be written into the Struct directly.
-	for name, bad := range map[string]*structpb.Value{
-		"NaN":        structpb.NewNumberValue(math.NaN()),
-		"+Inf":       structpb.NewNumberValue(math.Inf(1)),
-		"-Inf":       structpb.NewNumberValue(math.Inf(-1)),
-		"unset kind": {},
-	} {
-		t.Run(name, func(t *testing.T) {
-			payload := &structpb.Struct{Fields: map[string]*structpb.Value{
-				"pad": structpb.NewStringValue(strings.Repeat("x", helpers.MaxRegistrationDataBytes+1)),
-				"bad": bad,
-			}}
-			// Both faults are really present, or the test proves nothing: the padding
-			// alone must already break the byte cap.
-			if got := helpers.CheckRegistrationData(map[string]any{
-				"pad": strings.Repeat("x", helpers.MaxRegistrationDataBytes+1),
-			}); got != helpers.RegistrationDataTooLarge {
-				t.Fatalf("the padding alone answers %s, so this payload does not break the byte cap", got)
-			}
-			if got := helpers.CheckRegistrationDataStruct(
-				payload,
-			); got != helpers.RegistrationDataUncanonicalizable {
-				t.Errorf("verdict = %s, want uncanonicalizable", got)
-			}
-		})
+// The byte cap is defined as the length of the canonical encoding, so a payload that
+// has none is refused as uncanonicalizable even when it is also padded past the cap:
+// "too large" would assert a measurement that was never taken. Which verdict a payload
+// that breaks two independent bounds gets is the implementation's choice, so no test
+// pins one. It ranges over the whole class, at every position, through
+// uncanonicalizableMembers.
+func TestAPayloadWithNoCanonicalFormIsNeverMeasured(t *testing.T) {
+	padding := strings.Repeat("x", helpers.MaxRegistrationDataBytes+1)
+	// Both faults are really present, or the test proves nothing: the padding alone
+	// must already break the byte cap.
+	if got := helpers.CheckRegistrationData(map[string]any{"pad": padding}); got != helpers.RegistrationDataTooLarge {
+		t.Fatalf("the padding alone answers %s, so the payloads below do not break the byte cap", got)
 	}
-}
-
-func depthBeatsUncanonicalizable(t *testing.T) {
-	// The pair the proto orders and the branch had left unpinned. Both refusals
-	// apply. Depth wins because the canonicalizability answer is only trustworthy
-	// once the payload is known to be walkable at all — and because the walk that
-	// finds a non-renderable value is the same walk the depth bound exists to stop.
-	//
-	// Ranged over the WHOLE class, not one member: the class gained unset-kind beside
-	// non-finite, and an order that held for one and not the other would be two
-	// different orders wearing one name.
-	//
-	// The offending value sits at TOP LEVEL on purpose. push() resolves every
-	// non-container child while the root frame is being processed, so the flag is
-	// set before any deeper frame runs. That makes the mutation's answer
-	// deterministic too — put the value deep instead and whether the early return
-	// has already fired depends on Go map iteration order, so a swapped
-	// implementation would fail only sometimes.
-	for name, bad := range map[string]*structpb.Value{
-		"NaN":        structpb.NewNumberValue(math.NaN()),
-		"+Inf":       structpb.NewNumberValue(math.Inf(1)),
-		"unset kind": {},
-	} {
-		t.Run(name, func(t *testing.T) {
-			deep := &structpb.Struct{Fields: map[string]*structpb.Value{"leaf": structpb.NewStringValue("x")}}
-			for i := 0; i <= helpers.MaxRegistrationDataDepth; i++ {
-				deep = &structpb.Struct{Fields: map[string]*structpb.Value{"n": structpb.NewStructValue(deep)}}
-			}
-			payload := &structpb.Struct{Fields: map[string]*structpb.Value{
-				"bad":  bad,
-				"deep": structpb.NewStructValue(deep),
-			}}
-			// Both faults are really present, or the test proves nothing.
-			if _, err := protojson.Marshal(payload); err == nil {
-				t.Fatalf("payload is renderable, so it is not uncanonicalizable")
-			}
-			if got := helpers.CheckRegistrationDataStruct(payload); got != helpers.RegistrationDataTooDeep {
-				t.Errorf("verdict = %s, want too_deep", got)
-			}
-		})
-	}
-}
-
-func memberCountBeatsNonFinite(t *testing.T) {
-	// The counts come first because they bound the document the later walks have to
-	// cross.
-	payload := map[string]any{}
-	for i := 0; i <= helpers.MaxRegistrationDataMembers; i++ {
-		payload["m"+strconv.Itoa(i)] = math.NaN()
-	}
-	raw, err := structpb.NewStruct(payload)
-	if err != nil {
-		t.Fatalf("structpb.NewStruct: %v", err)
-	}
-	if got := helpers.CheckRegistrationDataStruct(raw); got != helpers.RegistrationDataTooManyMembers {
-		t.Fatalf("verdict = %s, want too_many_members", got)
+	for _, position := range payloadPositions {
+		for name, payload := range uncanonicalizableMembers(t, position) {
+			t.Run(position+"/"+name, func(t *testing.T) {
+				payload.Fields["pad"] = structpb.NewStringValue(padding)
+				if got := helpers.CheckRegistrationDataStruct(
+					payload,
+				); got != helpers.RegistrationDataUncanonicalizable {
+					t.Errorf("verdict = %s, want uncanonicalizable", got)
+				}
+			})
+		}
 	}
 }
 

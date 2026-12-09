@@ -35,7 +35,7 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 		restrictionWarningValidateCases(),
 		obligationValidateCases(),
 		disjointValidateCases(),
-		scanOrderValidateCases(),
+		laterCollisionValidateCases(),
 	)
 
 	cases = append(cases, aliasValidateCases()...)
@@ -104,13 +104,6 @@ func quotaValidateCases() []validateCase {
 				{Metric: "thistlecomb:widgets", Limit: 10, Window: forav1.QuotaWindow_QUOTA_WINDOW_DAILY},
 			}
 		})},
-		{
-			"pricing_unit_checked_before_quota",
-			ltEnumerated(ltPerUnitPricing("frobnications"), func(x *forav1.LicenseTerm) {
-				x.Quotas = []*forav1.Quota{{Metric: "gizmos", Limit: 10, Window: forav1.QuotaWindow_QUOTA_WINDOW_DAILY}}
-				x.Restrictions = []*forav1.Restriction{ltRestriction(ltKindFunction, []string{"flibbertigibbet"}, nil)}
-			}),
-		},
 	}
 }
 
@@ -270,36 +263,26 @@ func disjointValidateCases() []validateCase {
 	}
 }
 
-// scanOrderValidateCases pin which collision a term with several reports.
-func scanOrderValidateCases() []validateCase {
+// laterCollisionValidateCases are terms whose one collision is not on the first token
+// of the first restriction.
+func laterCollisionValidateCases() []validateCase {
 	return []validateCase{
-		// Scan order, both across restrictions and within one. A term with more than
-		// one collision reports exactly one, and which one is not left to chance.
+		// A collision on a later token of each list is found too: one collision, so the
+		// reported path is not a choice between two.
+		{
+			"restriction_collision_on_a_later_token_rejected",
+			ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
+				x.Restrictions = []*forav1.Restriction{ltRestriction(ltKindFunction,
+					[]string{"ai-train", "tdm"}, []string{"search", "text-and-data-mining"})}
+			}),
+		},
+		// A collision in a later restriction is found too.
 		{"restriction_second_restriction_collides_rejected", ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
 			x.Restrictions = []*forav1.Restriction{
 				ltRestriction(ltKindFunction, []string{"ai-train"}, []string{"search"}),
 				ltRestriction(ltKindUserType, []string{"personal"}, []string{"individual"}),
 			}
 		})},
-		{
-			"restriction_collision_reports_first_permitted_site",
-			ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
-				x.Restrictions = []*forav1.Restriction{ltRestriction(ltKindFunction,
-					[]string{"tdm", "scrape"}, []string{"crawl", "text-and-data-mining"})}
-			}),
-		},
-		// Precedence against the checks that run before it.
-		{
-			"quota_metric_checked_before_restriction_collision",
-			ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
-				x.Quotas = []*forav1.Quota{
-					{Metric: "frobnications", Limit: 10, Window: forav1.QuotaWindow_QUOTA_WINDOW_DAILY},
-				}
-				x.Restrictions = []*forav1.Restriction{
-					ltRestriction(ltKindFunction, []string{"scrape"}, []string{"crawl"}),
-				}
-			}),
-		},
 	}
 }
 

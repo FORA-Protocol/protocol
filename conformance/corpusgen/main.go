@@ -6,9 +6,14 @@
 // The corpus is the single, generated source the Python (Pydantic) and TS (Zod)
 // parity tests consume — no rule is restated by hand. Go protovalidate is the
 // requirement's only executable form, so its verdict defines each case. Scope is
-// FIELD-level rules only: cross-field message CEL is server-authoritative and not
-// represented here (a field mutant may incidentally also trip a message CEL — that
-// is fine; the field-level violation is what the clients are expected to catch).
+// FIELD-level rules only: cross-field message CEL is server-authoritative and has its
+// own corpus, crossfield.json.
+//
+// Every mutant carries ONE fault. It is emitted only when protovalidate reports
+// exactly the rule it targets, and the run fails on a mutant that trips any other
+// rule beside it, field rule or message CEL (requireOneFault). The replays compare
+// only the verdict, so a row that two checks refuse still passes when a port drops
+// one of them, and that row tests neither check.
 //
 // Determinism: cases are emitted in a stable order so the committed corpus is a
 // byte-exact, drift-gated artifact (regenerate: go run ./conformance/corpusgen).
@@ -107,8 +112,9 @@ func messageCases(v protovalidate.Validator, sd map[string]proto.Message, md pro
 	}
 	cases := []Case{mkCase(short+"/valid", short, base.Interface(), true, nil)}
 	for _, fd := range constrained {
+		fb := fieldBase(v, base, fd)
 		for _, e := range edges(fd, rules(fd), sd) {
-			cases = append(cases, edgeCase(v, base.Interface(), short, fd, e))
+			cases = append(cases, edgeCase(v, fb.Interface(), short, fd, e))
 		}
 	}
 	return cases
@@ -139,9 +145,7 @@ func edgeCase(
 	if verr == nil {
 		die("mutant %s.%s/%s did not violate any rule — edge is wrong", short, fd.Name(), e.label)
 	}
-	if !contains(ids, e.want) {
-		die("mutant %s.%s/%s expected rule %q, got %v", short, fd.Name(), e.label, e.want, ids)
-	}
+	requireOneFault(id, e.want, ids)
 	return mkCase(id, short, m.Interface(), false, ids)
 }
 
@@ -182,15 +186,6 @@ func ruleIDs(err error) []string {
 		ids = append(ids, vi.Proto.GetRuleId())
 	}
 	return ids
-}
-
-func contains(xs []string, x string) bool {
-	for _, s := range xs {
-		if s == x {
-			return true
-		}
-	}
-	return false
 }
 
 func dedupe(xs []string) []string {

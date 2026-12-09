@@ -159,7 +159,7 @@
       "label": "manifest-unknown-member-nested",
       "document": "manifest",
       "content_type": "application/json",
-      "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_PUBLISHER\",\"exchanges\":[{\"domain\":\"exchange.example\",\"weight\":1}]}",
+      "body": "{\"ver\":\"1.0\",\"role\":\"ROLE_PUBLISHER\",\"exchanges\":[{\"domain\":\"exchange.example\",\"relationship\":\"PROVIDER_RELATIONSHIP_DIRECT\",\"weight\":1}]}",
       "outcome": "refused:strict_violation"
     },
     {
@@ -193,30 +193,30 @@
     {
       "label": "wba-key-with-kid",
       "document": "wba_directory",
-      "content_type": "application/jwk-set+json",
+      "content_type": "application/http-message-signatures-directory+json",
       "body": "{\"keys\":[{\"kid\":\"k1\",\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\"}]}",
-      "outcome": "refused:media_type_refused"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "wba-keys-not-array",
       "document": "wba_directory",
-      "content_type": "application/jwk-set+json",
+      "content_type": "application/http-message-signatures-directory+json",
       "body": "{\"keys\":{}}",
-      "outcome": "refused:media_type_refused"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "wba-lower-camel-member",
       "document": "wba_directory",
-      "content_type": "application/jwk-set+json",
+      "content_type": "application/http-message-signatures-directory+json",
       "body": "{\"revocationUrl\":\"https://agent.example/revoked.json\"}",
-      "outcome": "refused:media_type_refused"
+      "outcome": "refused:strict_violation"
     },
     {
       "label": "wba-not-json",
       "document": "wba_directory",
-      "content_type": "application/jwk-set+json",
+      "content_type": "application/http-message-signatures-directory+json",
       "body": "keys",
-      "outcome": "refused:media_type_refused"
+      "outcome": "refused:document_unavailable"
     },
     {
       "label": "revocation-ok",

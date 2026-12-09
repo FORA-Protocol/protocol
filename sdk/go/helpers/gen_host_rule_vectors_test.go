@@ -319,7 +319,6 @@ func buildIsBareHostVectors(t *testing.T) []isBareHostVector {
 		{"control_character", "exchange.example\n", false, true},
 		{"non_numeric_port", "exchange.example:abc", false, true},
 		{"double_colon_before_the_port", "exchange.example::443", false, true},
-		{"no_authority", "/v1", false, true},
 		{"space_in_the_host", "ex ample.example", false, true},
 		{"backslash_in_the_host", "a\\b.example", false, true},
 		{"percent_escape", "%41.example", false, true},
@@ -331,12 +330,10 @@ func buildIsBareHostVectors(t *testing.T) []isBareHostVector {
 		{"brackets_around_ipv4", "[127.0.0.1]", false, true},
 		{"brackets_around_nothing", "[]", false, true},
 		{"brackets_around_too_few_groups", "[1:2]", false, true},
-		{"separator_in_a_path_segment", "evil.example/x://exchange.example", false, true},
-		{"scheme_starting_with_a_digit", "1https://exchange.example/", false, true},
-		{"backslash_in_userinfo", "http://evil.example\\@exchange.example/rev", false, true},
-		{"malformed_escape_in_path", "https://exchange.example/p%zzth", false, true},
-		{"malformed_escape_in_fragment", "https://exchange.example/#%zz", false, true},
-		{"query_inside_a_fragment_is_still_a_fragment", "https://exchange.example/#a?b=%zz", false, true},
+		// Each error row above carries one fault: the value cannot be read, and
+		// nothing in it is more than a host. An unreadable value that also carries a
+		// scheme, userinfo, a path or a fragment would carry a second fault, the
+		// not-bare answer, so those unreadable references are left to host_of.
 	}
 	out := make([]isBareHostVector, 0, len(cases))
 	for _, c := range cases {

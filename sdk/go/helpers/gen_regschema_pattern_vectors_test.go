@@ -101,19 +101,26 @@ func foreignConstructPatternCases() []patternCase {
 		{"ecma_named_group", "(?<year>[0-9]{4})", false},
 		{"atomic_group", "(?>a+)b", false},
 		{"backreference", `^(a)\1$`, false},
-		{"named_backreference", `^(?<x>a)\k<x>$`, false},
+		// The \k escape alone. The named group it would refer to is left out, because
+		// "(?<x>" breaks the group-opening rule by itself (ecma_named_group covers it).
+		{"named_backreference", `^a\k<x>$`, false},
 
 		// Refused — taken by RE2 or Python and NOT by JavaScript, or taken by both
 		// with different meanings. These are the silent ones.
 		{"inline_flags", "(?i)abc", false},
 		{"go_named_group", "(?P<year>[0-9]{4})", false},
-		{"unicode_property_class", `^\p{L}+$`, false},
-		{"negated_unicode_property_class", `^\P{L}+$`, false},
+		// The one-letter spelling, so the \p and \P escapes are the one fault. The
+		// braced "\p{L}" also breaks the brace rule: every scanner reads "{L}" on its
+		// own, and "{L}" is not a counted repeat.
+		{"unicode_property_class", `^\pL+$`, false},
+		{"negated_unicode_property_class", `^\PL+$`, false},
 		{"text_start_anchor", `\Aabc`, false},
 		{"text_end_anchor", `abc\z`, false},
 		{"absolute_end_anchor", `abc\Z`, false},
 		{"literal_span", `\Qa.b\E`, false},
-		{"posix_class", "^[[:alpha:]]+$", false},
+		// The one fault is "[:" inside the bracket expression. The class closes at
+		// ":]", so no second "]" is left over to break the unmatched-"]" rule as well.
+		{"posix_class", "^[[:alpha:]+$", false},
 	}
 }
 
@@ -207,7 +214,8 @@ func repeatAndBracketPatternCases() []patternCase {
 		{"bare_brace", `a{`, false},
 
 		// Refused — bracket expressions the engines read differently.
-		{"posix_class_mid_bracket", "^[a[:alpha:]]+$", false},
+		// As posix_class, with the "[:" after the first member of the class.
+		{"posix_class_mid_bracket", "^[a[:alpha:]+$", false},
 		{"unmatched_closing_bracket", `]`, false},
 		{"unclosed_class", `^[abc`, false},
 

@@ -140,7 +140,7 @@ def _is_dialect(value: str) -> bool:
 
 
 def _check_keywords(obj: dict[str, Any]) -> SchemaVerdict:
-    """Per-object rules, in the fixed order a document breaking two must answer."""
+    """Per-object rules: the dialect, the references, then the patterns."""
     schema_id = obj.get("$schema")
     if isinstance(schema_id, str) and not _is_dialect(schema_id):
         return "wrong_dialect"
@@ -190,8 +190,8 @@ def _scan(node: Any) -> SchemaVerdict:
         verdict = _check_keywords(node)
         if verdict != "accepted":
             return verdict
-        # Sorted so a document with two faults answers the same way on every run and
-        # in every language.
+        # Sorted so the verdict does not depend on the order the document lists its
+        # members in.
         for key in sorted(node):
             # A non-schema keyword's value is DATA. Its contents are not read as
             # keywords at all, so a ``const`` carrying a "$ref" member is a value a
