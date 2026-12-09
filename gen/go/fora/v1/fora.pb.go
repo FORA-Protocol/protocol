@@ -4945,16 +4945,17 @@ type Delegation struct {
 	Issuer *string `protobuf:"bytes,11,opt,name=issuer,proto3,oneof" json:"issuer,omitempty"`
 	// The agent's presentation: one fora-presentation+jwt, signed with a key that
 	// the agent's WBA directory (the one Requester.domain names) lists, and whose
-	// `iss` equals Requester.domain. It packs the agent's entitlements, each
-	// intact and none twice, in its `fora_ent` claim (the cap is
-	// WellKnownManifest.max_packed_entitlements), and names one recipient in
-	// `aud` (the recipient rule in the message comment). Before it relays, a
-	// Broker checks that the last JWT of the chain names it in `aud` and was
-	// signed by its verified caller, the presentation's `iss`, and the signatures
-	// and windows of the presentation and its links; it sends a failing
-	// presentation to no Exchange, and forwards a passing one unchanged in each
-	// query and purchase it signs. Empty: no presentation, so the request gets
-	// public terms only.
+	// `iss` equals Requester.domain. It packs the agent's entitlements, each intact
+	// and none twice, in its `fora_ent` claim (the cap is
+	// WellKnownManifest.max_packed_entitlements), and names one recipient in `aud`
+	// (the recipient rule in the message comment). Before it relays, a Broker
+	// checks that the last JWT of the chain names it in `aud` and was signed by its
+	// verified caller, the presentation's `iss`, and the signatures and windows of
+	// the presentation and its links, and, when it received the presentation
+	// straight from the agent, Requester.domain against the caller it verified; it
+	// sends a failing presentation to no Exchange, and forwards a passing one
+	// unchanged in each query and purchase it signs. Empty: no presentation, so the
+	// request gets public terms only.
 	Presentation string `protobuf:"bytes,12,opt,name=presentation,proto3" json:"presentation,omitempty"`
 	// The Broker-to-Broker links, in order: each a fora-link+jwt, signed with the
 	// WBA key of the Broker that hands the query on, whose `aud` names the next

@@ -1068,7 +1068,7 @@ An internal agent at a law firm carries a root token issued by the firm's IAM sy
 }
 ```
 
-The internal Exchange verifies the chain with the key it has configured for the issuer `iam.lawfirm.example`; nothing is fetched from IAM. How a profile 1.1 Exchange answers this request is [Existence hiding](#existence-hiding).
+The internal Exchange verifies the chain with the key it has configured for the issuer `iam.lawfirm.example`; nothing is fetched from IAM. How a profile 1.1 Exchange answers this request is [The delegation](#the-delegation), and a URI left with no visible term is answered as [Existence hiding](#existence-hiding) states.
 
 ### Delegated Sub-Agent (cnf-chained delegation)
 
@@ -1202,7 +1202,7 @@ Key rotation follows a standard overlap pattern:
 3. After a grace period (Exchange-defined, typically 24-48 hours), remove the old key
 4. Exchanges keep and refetch the directory as [Keeping and refetching key directories](#keeping-and-refetching-key-directories) states
 
-An issuer rotates its entitlement keys in its [entitlement key directory](#entitlement-key-directory) the same way, but keeps the old key listed until every entitlement it signed has expired ([Keeping and refetching key directories](#keeping-and-refetching-key-directories)).
+An issuer rotates its entitlement keys in its [entitlement key directory](#entitlement-key-directory) the same way, but keeps the old key listed until every entitlement it signed has expired, because a removed key stops counting ([Keeping and refetching key directories](#keeping-and-refetching-key-directories)).
 
 For profile 1.0 delegation tokens (deprecated), an issuer's keys are configured on the subscription record, not published in a directory, so rotation is an edit to that list: the new key is added, and the old key stays listed until every token it signed has expired, then it is removed. A root token verifies with any listed key whose identity equals its `iss`, so rotation does not invalidate existing tokens, and removing a key is the explicit withdrawal of trust from everything it signed.
 
