@@ -3,7 +3,6 @@ package resolvers
 import (
 	"context"
 	"fmt"
-	"net/url"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -18,7 +17,7 @@ import (
 type IssuerDiscovery struct {
 	Publisher helpers.Host
 	Manifest  *forav1.WellKnownManifest
-	Endpoint  string
+	Endpoint  helpers.EntitlementEndpoint
 }
 
 // DiscoverIssuer finds where to subscribe for the content at contentURL: it takes the
@@ -29,16 +28,12 @@ type IssuerDiscovery struct {
 // does not know is ignored. An agent calls it again before each renewal, so a
 // repointed endpoint or a removed contributor takes effect.
 //
-// A contentURL that is not an https URL wraps helpers.ErrInvalidHost. A fora.json that
+// A contentURL that helpers.ParseHTTPSURL refuses wraps helpers.ErrInvalidHost. A fora.json that
 // cannot be read wraps ErrDirectoryUnavailable (with ErrRedirectRefused for any 3xx),
 // one of an unsupported version ErrManifestVersionRefused, and a site that names no
 // usable endpoint helpers.ErrNoEntitlementEndpoint.
 func DiscoverIssuer(ctx context.Context, contentURL string, opts ReadOptions) (*IssuerDiscovery, error) {
-	u, err := url.Parse(contentURL)
-	if err != nil || u.Scheme != "https" || u.User != nil {
-		return nil, fmt.Errorf("resolvers: discover issuer: %w: %q is not an https URL", helpers.ErrInvalidHost, contentURL)
-	}
-	publisher, err := helpers.ParseHost(u.Host)
+	_, publisher, err := helpers.ParseHTTPSURL(contentURL)
 	if err != nil {
 		return nil, fmt.Errorf("resolvers: discover issuer: %w", err)
 	}

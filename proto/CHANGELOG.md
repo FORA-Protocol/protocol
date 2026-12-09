@@ -114,8 +114,9 @@ receiver still accepts a `"1.0"` message: `ver` is advisory, and a minor revisio
 rejected. The committed corpora that stamp `ver` are regenerated.
 
 **Go SDK: the profile 1.1 entitlement helpers (Go SDK API additions; no wire change).** The one host
-comparison rule is a type, `helpers.Host`, made only by `helpers.ParseHost` (a bare host as sent)
-and `helpers.HostFromOrigin` (an https origin): parsing validates the value as sent, then lowercases
+comparison rule is a type, `helpers.Host`, made only by `helpers.ParseHost` (a bare host as sent),
+`helpers.HostFromOrigin` (an https origin) and `helpers.ParseHTTPSURL` (the host of an https URL,
+which every SDK reading of a URL's party goes through): parsing validates the value as sent, then lowercases
 it and counts an absent port as 443, and two hosts name the same party when they are equal.
 `helpers.CheckAudience` and the 1.0 delegation verifier compare hosts through it.
 `helpers.TermCovered` applies the 1.1 term rule to the scopes one entitlement grants: a term with no
@@ -151,10 +152,13 @@ is the caller's, and `Prefetch` reads a publisher's and its contributors' direct
 `resolvers.ErrKeyRevoked` and `resolvers.ErrKeyExpired` are now `helpers.ErrKeyRevoked` and
 `helpers.ErrKeyOutsideWindow`. `resolvers.DiscoverIssuer` takes a publisher from a content URL,
 reads its `fora.json` with no redirect, and returns the `entitlement_endpoint` only when
-`helpers.IssuerEndpoint` finds it on the publisher or a listed contributor; `helpers.OnOrigin` tells
-whether an `enroll_uri` or a `manage_uri` is on the endpoint's origin. `connect.EntitlementClient`
+`helpers.IssuerEndpoint` finds it on the publisher or a listed contributor, as a
+`helpers.EntitlementEndpoint` whose host is parsed once (`helpers.ParseEntitlementEndpoint` reads one
+a caller configures); `helpers.OnOrigin` tells whether an `enroll_uri` or a `manage_uri` is on the
+endpoint's origin. `connect.EntitlementClient`
 calls an issuer's `EntitlementService` (`IssueEntitlements`, `GetSubscriptionStatus`) signed with
-the agent's key, naming the endpoint's host as the issuer; it refuses an `enroll_uri` off the
+the agent's key, naming the endpoint's host as the issuer; `connect.NewEntitlementClient` refuses
+the zero endpoint, and the client refuses an `enroll_uri` off the
 endpoint's origin and drops such a `manage_uri`. `connectserver.NewEntitlementServiceHandler` serves
 it for an issuer's `connectserver.EntitlementIssuer`: it verifies the request signature, refuses a
 request addressed to another issuer, and passes the agent the outermost signature identifies.

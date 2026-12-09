@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
@@ -18,26 +17,26 @@ import (
 // exchange client's plumbing, so it signs, correlates and validates on the same terms.
 type EntitlementClient struct {
 	rpc      forav1connect.EntitlementServiceClient
-	endpoint string
-	issuer   string
+	endpoint helpers.EntitlementEndpoint
 }
 
-// NewEntitlementClient builds an EntitlementClient against endpoint, an https URL. The
-// issuer each call names as its recipient is the endpoint's host. Pass the agent's
-// signer and signature agent (WithSigner, WithSignatureAgent), and WithRootCAs or a
-// client of your own as for any client of this package.
-func NewEntitlementClient(endpoint string, opts ...ClientOption) *EntitlementClient {
+// NewEntitlementClient builds an EntitlementClient against endpoint, which
+// resolvers.DiscoverIssuer finds in a site's fora.json (helpers.IssuerEndpoint) or
+// helpers.ParseEntitlementEndpoint reads. The issuer each call names as its recipient
+// is the endpoint's host. A zero endpoint names no host, and is refused as malformed
+// before anything is built. Pass the agent's signer and signature agent (WithSigner,
+// WithSignatureAgent), and WithRootCAs or a client of your own as for any client of
+// this package.
+func NewEntitlementClient(endpoint helpers.EntitlementEndpoint, opts ...ClientOption) (*EntitlementClient, error) {
+	if endpoint.IsZero() {
+		return nil, malformed("entitlement client", errors.New("the entitlement endpoint names no issuer host"))
+	}
 	cfg := resolvedConfig(opts...)
 	httpClient, connectOpts, _ := plumbing(cfg)
-	issuer := ""
-	if u, err := url.Parse(endpoint); err == nil {
-		issuer = u.Host
-	}
 	return &EntitlementClient{
-		rpc:      forav1connect.NewEntitlementServiceClient(httpClient, endpoint, connectOpts...),
+		rpc:      forav1connect.NewEntitlementServiceClient(httpClient, endpoint.URL(), connectOpts...),
 		endpoint: endpoint,
-		issuer:   issuer,
-	}
+	}, nil
 }
 
 // reasonEnrollOffOrigin is the refusal of an enrollment whose enroll_uri is not on
@@ -54,8 +53,8 @@ func (c *EntitlementClient) IssueEntitlements(ctx context.Context) (*forav1.Issu
 	const op = "issue entitlements"
 	prepare := func(sent *forav1.IssueEntitlementsRequest) error {
 		stampVer(&sent.Ver)
-		sent.Issuer = c.issuer
-		return requireIssuer(op, sent.Issuer)
+		sent.Issuer = c.endpoint.Host().String()
+		return nil
 	}
 	res, err := sendConfigured(ctx, configuredCall[forav1.IssueEntitlementsRequest, forav1.IssueEntitlementsResponse]{
 		verb: newVerb(op, prepare),
@@ -66,7 +65,7 @@ func (c *EntitlementClient) IssueEntitlements(ctx context.Context) (*forav1.Issu
 	}
 	if e := res.GetEnrollment(); e != nil && !helpers.OnOrigin(c.endpoint, e.GetEnrollUri()) {
 		return nil, refused(op, reasonEnrollOffOrigin,
-			fmt.Errorf("enroll_uri is not on the origin of %s", c.endpoint))
+			fmt.Errorf("enroll_uri is not on the origin of %s", c.endpoint.URL()))
 	}
 	return res, nil
 }
@@ -79,8 +78,8 @@ func (c *EntitlementClient) GetSubscriptionStatus(ctx context.Context) (*forav1.
 	const op = "get subscription status"
 	prepare := func(sent *forav1.GetSubscriptionStatusRequest) error {
 		stampVer(&sent.Ver)
-		sent.Issuer = c.issuer
-		return requireIssuer(op, sent.Issuer)
+		sent.Issuer = c.endpoint.Host().String()
+		return nil
 	}
 	res, err := sendConfigured(ctx,
 		configuredCall[forav1.GetSubscriptionStatusRequest, forav1.GetSubscriptionStatusResponse]{
@@ -96,13 +95,4 @@ func (c *EntitlementClient) GetSubscriptionStatus(ctx context.Context) (*forav1.
 		}
 	}
 	return res, nil
-}
-
-// requireIssuer refuses a call whose endpoint names no host the recipient field can
-// carry, before anything is signed or sent.
-func requireIssuer(op, issuer string) error {
-	if !helpers.IsBareDomain(issuer) {
-		return notSent(op, errors.New("the entitlement endpoint names no issuer host"))
-	}
-	return nil
 }

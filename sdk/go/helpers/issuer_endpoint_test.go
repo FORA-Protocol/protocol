@@ -1,6 +1,7 @@
 package helpers_test
 
 import (
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -37,12 +38,15 @@ func TestIssuerEndpoint(t *testing.T) {
 			}
 			got, err := helpers.IssuerEndpoint(publisher, m)
 			if c.ok {
-				if err != nil || got != c.endpoint {
-					t.Fatalf("IssuerEndpoint = %q, %v; want %q", got, err, c.endpoint)
+				if err != nil || got.URL() != c.endpoint || got.Host() != host(t, strings.Split(c.endpoint, "/")[2]) {
+					t.Fatalf("IssuerEndpoint = %+v, %v; want %q", got, err, c.endpoint)
 				}
 				return
 			}
 			_ = stack.Refused(t, err, "no_entitlement_endpoint")
+			if !got.IsZero() {
+				t.Fatalf("IssuerEndpoint = %+v; want the zero endpoint", got)
+			}
 		})
 	}
 }
@@ -50,7 +54,10 @@ func TestIssuerEndpoint(t *testing.T) {
 // TestOnOrigin: a URI is on the endpoint's origin when both are https on one host and
 // port under the one host rule; anything else is not.
 func TestOnOrigin(t *testing.T) {
-	const endpoint = "https://paywall.example/fora"
+	endpoint, err := helpers.ParseEntitlementEndpoint("https://paywall.example/fora")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		uri  string
 		want bool
@@ -61,6 +68,7 @@ func TestOnOrigin(t *testing.T) {
 		{"https://paywall.example:8443/enroll", false},
 		{"https://login.paywall.example/enroll", false},
 		{"https://user@paywall.example/enroll", false},
+		{"https://paywall.example/enroll#step", false},
 		{"javascript:alert(1)", false},
 		{"", false},
 	} {
@@ -68,7 +76,7 @@ func TestOnOrigin(t *testing.T) {
 			t.Errorf("OnOrigin(%q) = %v, want %v", c.uri, got, c.want)
 		}
 	}
-	if helpers.OnOrigin("http://paywall.example/fora", "http://paywall.example/enroll") {
-		t.Error("a plaintext endpoint names no origin")
+	if helpers.OnOrigin(helpers.EntitlementEndpoint{}, "https://paywall.example/enroll") {
+		t.Error("the zero endpoint names no origin")
 	}
 }

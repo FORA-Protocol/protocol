@@ -135,11 +135,11 @@ func (r *Renewer) Renew(ctx context.Context, contentURL string) (*RenewResult, e
 	if err != nil {
 		return nil, err
 	}
-	client := NewEntitlementClient(found.Endpoint, r.cfg.ClientOptions...)
-	issuer, err := helpers.ParseHost(client.issuer)
+	client, err := NewEntitlementClient(found.Endpoint, r.cfg.ClientOptions...)
 	if err != nil {
 		return nil, err
 	}
+	issuer := found.Endpoint.Host()
 	rec, _, err := r.cfg.Store.Get(ctx, issuer)
 	if err != nil {
 		return nil, err

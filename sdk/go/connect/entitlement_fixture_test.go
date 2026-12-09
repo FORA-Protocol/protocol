@@ -150,7 +150,15 @@ func (p *entitlementIssuer) entitlementClient(
 	t *testing.T, endpoint string, extra ...foraconnect.ClientOption,
 ) *foraconnect.EntitlementClient {
 	t.Helper()
-	return foraconnect.NewEntitlementClient(endpoint, append(stack.ClientOptions(t, p.Peer), extra...)...)
+	e, err := helpers.ParseEntitlementEndpoint(endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := foraconnect.NewEntitlementClient(e, append(stack.ClientOptions(t, p.Peer), extra...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
 // mustHost parses a host of the peer network.

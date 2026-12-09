@@ -90,3 +90,34 @@ func TestHostFromOrigin(t *testing.T) {
 		})
 	}
 }
+
+// TestParseHTTPSURL reads the Host of an https URL with any path and query, and
+// refuses another scheme, an opaque form, userinfo, a fragment and a host the one
+// rule refuses, for invalid_host.
+func TestParseHTTPSURL(t *testing.T) {
+	for _, c := range []struct {
+		raw, want, path string
+	}{
+		{"https://Paywall.Example/fora/v1?x=1", "paywall.example", "/fora/v1"},
+		{"https://paywall.example:443", "paywall.example", ""},
+		{"https://paywall.example:8443/a", "paywall.example:8443", "/a"},
+	} {
+		u, h, err := helpers.ParseHTTPSURL(c.raw)
+		if err != nil || h.String() != c.want || u.Path != c.path {
+			t.Errorf("ParseHTTPSURL(%q) = %v, %q, %v; want %q, path %q", c.raw, u, h, err, c.want, c.path)
+		}
+	}
+	for _, s := range []string{
+		"http://paywall.example/a", "https:paywall.example", "https://user@paywall.example/a",
+		"https://paywall.example/a#f", "https://paywall.example/a#", "https://paywall.example./a",
+		"https://bücher.example/a", "https:///a", "paywall.example/a", "%",
+	} {
+		t.Run(s, func(t *testing.T) {
+			u, h, err := helpers.ParseHTTPSURL(s)
+			_ = stack.Refused(t, err, "invalid_host")
+			if u != nil || !h.IsZero() {
+				t.Errorf("ParseHTTPSURL(%q) = %v, %v; want nothing", s, u, h)
+			}
+		})
+	}
+}

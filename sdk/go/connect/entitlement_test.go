@@ -119,3 +119,14 @@ func TestEntitlementServiceRefusals(t *testing.T) {
 	_, err = issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
 	requireCode(t, err, connectrpc.CodePermissionDenied)
 }
+
+// TestNewEntitlementClientRefusesNoEndpoint: the zero endpoint names no issuer host,
+// so no client is built for it, and nothing is sent.
+func TestNewEntitlementClientRefusesNoEndpoint(t *testing.T) {
+	t.Parallel()
+	c, err := foraconnect.NewEntitlementClient(helpers.EntitlementEndpoint{})
+	wantCallError(t, err, foraconnect.CallMalformed)
+	if c != nil {
+		t.Fatal("NewEntitlementClient built a client for the zero endpoint")
+	}
+}

@@ -37,7 +37,7 @@ func TestDiscoverIssuer(t *testing.T) {
 				_ = stack.Refused(t, err, c.want)
 				return
 			}
-			if err != nil || got.Endpoint != c.endpoint || got.Publisher.String() != publisher.Host ||
+			if err != nil || got.Endpoint.URL() != c.endpoint || got.Publisher.String() != publisher.Host ||
 				len(got.Manifest.GetCatalogContributors()) != 1 {
 				t.Fatalf("DiscoverIssuer = %+v, %v; want %q", got, err, c.endpoint)
 			}

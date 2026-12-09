@@ -3,8 +3,6 @@ package helpers
 import (
 	"errors"
 	"fmt"
-	"net/url"
-	"strings"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 )
@@ -15,56 +13,70 @@ import (
 // reason no_entitlement_endpoint.
 var ErrNoEntitlementEndpoint = errors.New("helpers: the site names no usable entitlement endpoint")
 
+// EntitlementEndpoint is an entitlement_endpoint as an agent calls it: an https URL
+// with no userinfo, query or fragment, and the Host it names, parsed once. The only
+// ways to make one are ParseEntitlementEndpoint and IssuerEndpoint. The zero value
+// names no endpoint.
+type EntitlementEndpoint struct {
+	url  string
+	host Host
+}
+
+// ParseEntitlementEndpoint reads raw as an entitlement endpoint: an https URL that
+// ParseHTTPSURL accepts, with no query. It refuses anything else with
+// ErrNoEntitlementEndpoint and the reason no_entitlement_endpoint. It does not apply
+// the issuer rule; IssuerEndpoint does, for an endpoint a site names.
+func ParseEntitlementEndpoint(raw string) (EntitlementEndpoint, error) {
+	u, h, err := ParseHTTPSURL(raw)
+	if err != nil || u.RawQuery != "" || u.ForceQuery {
+		return EntitlementEndpoint{}, refuseNoEndpoint(fmt.Errorf("%w: %q is not an https URL with no query",
+			ErrNoEntitlementEndpoint, raw))
+	}
+	return EntitlementEndpoint{url: raw, host: h}, nil
+}
+
+// URL returns the endpoint as written.
+func (e EntitlementEndpoint) URL() string { return e.url }
+
+// Host returns the host the endpoint names: the issuer a call to it addresses.
+func (e EntitlementEndpoint) Host() Host { return e.host }
+
+// IsZero reports whether e is the zero EntitlementEndpoint, which names no endpoint.
+func (e EntitlementEndpoint) IsZero() bool { return e.host.IsZero() }
+
 // IssuerEndpoint returns the entitlement_endpoint of the site whose fora.json is
 // manifest, served by the host publisher: the one URL where agents subscribe and
-// renew. It returns the endpoint only when the site names one, it is an https URL
-// with no userinfo, query or fragment, and its host is publisher itself or a host the
+// renew. It returns the endpoint only when the site names one that
+// ParseEntitlementEndpoint accepts, and its host is publisher itself or a host the
 // manifest lists in catalog_contributors, under the one host comparison rule. Any
 // other endpoint is ignored, as the protocol requires, and IssuerEndpoint refuses with
-// ErrNoEntitlementEndpoint. The endpoint names where to subscribe, never who may
-// issue: that is MayIssueFor.
-func IssuerEndpoint(publisher Host, manifest *forav1.WellKnownManifest) (string, error) {
+// ErrNoEntitlementEndpoint and the reason no_entitlement_endpoint. The endpoint names
+// where to subscribe, never who may issue: that is MayIssueFor.
+func IssuerEndpoint(publisher Host, manifest *forav1.WellKnownManifest) (EntitlementEndpoint, error) {
 	raw := manifest.GetEntitlementEndpoint()
 	if raw == "" {
-		return "", refuseNoEndpoint(fmt.Errorf("%w: %s names none", ErrNoEntitlementEndpoint, publisher))
+		return EntitlementEndpoint{}, refuseNoEndpoint(fmt.Errorf("%w: %s names none", ErrNoEntitlementEndpoint, publisher))
 	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.ForceQuery ||
-		strings.Contains(raw, "#") {
-		return "", refuseNoEndpoint(fmt.Errorf("%w: %q is not an https URL", ErrNoEntitlementEndpoint, raw))
+	e, err := ParseEntitlementEndpoint(raw)
+	if err != nil {
+		return EntitlementEndpoint{}, err
 	}
-	host, err := ParseHost(u.Host)
-	if err != nil || !MayIssueFor(host, publisher, manifest) {
-		return "", refuseNoEndpoint(fmt.Errorf(
+	if !MayIssueFor(e.host, publisher, manifest) {
+		return EntitlementEndpoint{}, refuseNoEndpoint(fmt.Errorf(
 			"%w: %q is on neither the publisher nor a listed contributor", ErrNoEntitlementEndpoint, raw))
 	}
-	return raw, nil
+	return e, nil
 }
 
 func refuseNoEndpoint(err error) error {
 	return refusedFor(ReasonNoEntitlementEndpoint, err)
 }
 
-// OnOrigin reports whether uri is an https URL on the origin of endpoint, an https
-// URL: the same host and port under the one host comparison rule. An agent refuses
-// an enroll_uri, and drops a manage_uri, that is not on the origin of the
+// OnOrigin reports whether uri is an https URL (ParseHTTPSURL) on the origin of
+// endpoint: the same host and port under the one host comparison rule. An agent
+// refuses an enroll_uri, and drops a manage_uri, that is not on the origin of the
 // entitlement_endpoint it called, so it shows its human nothing from another origin.
-func OnOrigin(endpoint, uri string) bool {
-	origin, ok := httpsHost(endpoint)
-	if !ok {
-		return false
-	}
-	h, ok := httpsHost(uri)
-	return ok && h == origin
-}
-
-// httpsHost is the Host of an https URL with no userinfo, and false for anything
-// else.
-func httpsHost(raw string) (Host, bool) {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.User != nil {
-		return Host{}, false
-	}
-	h, err := ParseHost(u.Host)
-	return h, err == nil
+func OnOrigin(endpoint EntitlementEndpoint, uri string) bool {
+	_, h, err := ParseHTTPSURL(uri)
+	return err == nil && !endpoint.IsZero() && h == endpoint.host
 }
