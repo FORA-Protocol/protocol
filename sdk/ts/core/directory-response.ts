@@ -37,7 +37,6 @@ export interface DirectoryResponseWindow {
 	expires: number;
 }
 
-import { ED25519_PUBLIC_KEY_BYTES } from "../src/ed25519-key.ts";
 import { RefusalError } from "../src/refusal.ts";
 
 /** One key a directory response is signed with: the private key and its keyid, the
@@ -136,7 +135,9 @@ export interface DirectoryResponse {
 /**
  * verifyDirectoryResponse checks the response signatures of a fetched key directory and
  * returns the RFC 7638 thumbprints of the listed keys that signed it. `keys` are the raw
- * Ed25519 public keys the body lists, and `now` is unix seconds.
+ * Ed25519 public keys the body lists, and `now` is unix seconds. A listed key that has no
+ * thumbprint, one that is not 32 bytes or that is an encoding of a point of low order, is
+ * skipped: it verifies no signature, and the other keys are still judged.
  *
  * The Content-Digest must match the body, or no key is verified and it throws
  * DirectoryResponseError ("digest_mismatch"). A response with no Content-Digest or no
@@ -166,7 +167,8 @@ export async function verifyDirectoryResponse(
 	if (!parsed.ok) throw new DirectoryResponseError("unsigned", "key directory response carries no usable signature");
 	const byThumb = new Map<string, Uint8Array<ArrayBuffer>>();
 	for (const k of keys) {
-		if (k.length === ED25519_PUBLIC_KEY_BYTES) byThumb.set(await thumbprint(k), k);
+		const tp = await thumbprint(k).catch(() => undefined);
+		if (tp !== undefined) byThumb.set(tp, k);
 	}
 	const verified = new Set<string>();
 	for (const sig of parsed.value) {

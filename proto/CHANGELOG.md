@@ -211,7 +211,11 @@ Python also a `ValueError`), and each port's one WBA key-directory decoder refus
 key resolver and active-key selectors pass it over. Python checks the key against the encodings that
 go-jose refuses, and TypeScript asks @noble/curves for the order of the point. A delivery proof
 whose presented key is such a key is refused as `thumbprint_mismatch` in all three SDKs, and the
-TypeScript Hono middleware (`foraVerify`) answers a request that presents one with 403. Fourteen
+TypeScript Hono middleware (`foraVerify`) answers a request that presents one with 403. A
+directory response verifier skips a listed key of low order and still judges the other keys:
+TypeScript `verifyDirectoryResponse` now does so as Go `helpers.VerifyDirectoryResponse` and Python
+`verify_directory_response` do, and the `directory-response` row `low_order_key_listed` lists one
+before the key that signed the response, which verifies. Fourteen
 rows of the `thumbprint` corpus, one for each encoding go-jose refuses, refuse one as
 `low_order_key`, the `active-ed25519-key` row
 `low-order-x-then-valid` selects the valid key listed after one, and the `pop` row
