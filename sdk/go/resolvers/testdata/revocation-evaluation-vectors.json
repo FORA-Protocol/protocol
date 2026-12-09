@@ -1,5 +1,5 @@
 {
-  "note": "Whether a resolver hands out the key a directory lists, for a directory that sets no revocation_url, one on its own origin (anchored) or one on another host (unanchored), and a list that is served or unreadable. A list that cannot be read, or one off the directory's origin, leaves revocation unevaluated, and the resolver refuses with revocation_unevaluated.",
+  "note": "Whether a resolver hands out the key a directory lists, for a directory that sets no revocation_url, one on its own origin (anchored) or one on another host (unanchored), and a list that is served or unreadable. A list that cannot be read, or one off the directory's origin even when that host serves it, leaves revocation unevaluated, and the resolver refuses with revocation_unevaluated.",
   "vectors": [
     {
       "name": "wba_key_resolver/none/served",
@@ -23,10 +23,10 @@
       "outcome": "refused:revocation_unevaluated"
     },
     {
-      "name": "wba_key_resolver/unanchored/unreadable",
+      "name": "wba_key_resolver/unanchored/served",
       "face": "wba_key_resolver",
       "revocation_url": "unanchored",
-      "list": "unreadable",
+      "list": "served",
       "outcome": "refused:revocation_unevaluated"
     },
     {
@@ -51,10 +51,10 @@
       "outcome": "refused:revocation_unevaluated"
     },
     {
-      "name": "offer_key_resolver/unanchored/unreadable",
+      "name": "offer_key_resolver/unanchored/served",
       "face": "offer_key_resolver",
       "revocation_url": "unanchored",
-      "list": "unreadable",
+      "list": "served",
       "outcome": "refused:revocation_unevaluated"
     }
   ]

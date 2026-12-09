@@ -275,17 +275,3 @@ func numericDate(v any) (float64, bool) {
 	}
 	return f, true
 }
-
-// isBase64URL reports whether s holds only the unpadded base64url alphabet, the
-// alphabet of a token segment and of a signature nonce. An empty s does.
-func isBase64URL(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '-', c == '_':
-		default:
-			return false
-		}
-	}
-	return true
-}

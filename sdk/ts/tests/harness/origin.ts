@@ -281,12 +281,13 @@ export class Origin extends Peer {
 	}
 
 	/** Serves the key directory, its response signed by every listed key a builder registered, or
-	 * only by those whose `x` is in `signedBy` (none, for an unsigned response). */
-	directory(doc: Doc, signedBy?: readonly string[]): this {
+	 * only by those whose `x` is in `signedBy` (none, for an unsigned response), for the wide
+	 * default window or for `window` (unix seconds). */
+	directory(doc: Doc, signedBy?: readonly string[], window?: DirectoryResponseWindow): this {
 		if (doc instanceof Answer || typeof doc === "function") return this.serve(WBA_DIRECTORY_PATH, doc, {});
 		const body = JSON.stringify(doc);
 		this.route(WBA_DIRECTORY_PATH, async (req) =>
-			Answer.bytes(body, 200, await signedDirectoryHeaders(req.header("host") ?? this.host, body, signedBy)),
+			Answer.bytes(body, 200, await signedDirectoryHeaders(req.header("host") ?? this.host, body, signedBy, window)),
 		);
 		return this;
 	}

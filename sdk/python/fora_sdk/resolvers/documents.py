@@ -24,8 +24,10 @@ Two faces read them, and they share everything up to the decision of how strict 
 A key directory is read under the Web Bot Auth profile by both faces: it is fetched
 with no redirect and must be served as
 ``application/http-message-signatures-directory+json``. Its response signature, present
-or not, is not read: every key it lists is used. A revocation list
-and the manifest may follow up to five redirects.
+or not, is not read: every key it lists is used. A revocation list and the manifest may
+follow up to five redirects here, though profile 1.1 reads both with no redirect, as the
+Go SDK does; this SDK's expected failures of the document-fetch corpus record the
+difference.
 
 Every fetch goes through the SDK's guarded client by default, the same one the
 resolvers use for an address another party chose: the dial-time SSRF guard refuses
@@ -42,6 +44,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import warnings
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
@@ -338,10 +341,12 @@ def read_wba_directory(
     fetched with no redirect: a redirect fails the fetch. The media type must be
     ``application/http-message-signatures-directory+json``, the body must pass the
     strict ``WBAFile`` schema and the cross-field rules. A response signature, present
-    or not, is not read, so ``now`` is accepted and ignored; it is deprecated. Key
-    validity windows and revocation are not evaluated:
-    that is the WBA key resolver's job, and a directory listing an expired key is still
-    a well-formed directory.
+    or not, is not read. Key validity windows and revocation are not evaluated: that is
+    the WBA key resolver's job, and a directory listing an expired key is still a
+    well-formed directory.
+
+    ``now`` is deprecated: no reader reads it, because a key directory's response
+    signature is not checked. Passing it warns with ``DeprecationWarning``.
 
     Raises ``ValueError`` for a value that is neither a URL nor a bare host;
     :class:`DirectoryUnavailableError` (its subclasses :class:`DocumentNotFoundError`
@@ -351,9 +356,15 @@ def read_wba_directory(
     not https raises :class:`DirectoryUnavailableError` caused by the ``scheme_refused``
     refusal, before anything is dialled.
     """
+    if now is not None:
+        warnings.warn(
+            "read_wba_directory(now=...) is ignored: a key directory's response signature "
+            "is not checked",
+            DeprecationWarning,
+            stacklevel=2,
+        )
     url = wba_directory_target(url_or_domain)
     fetched = _fetch(url, http, verify, redirects=False)
-    del now  # deprecated: no response signature is judged
     return accept(WBA_DIRECTORY, fetched)
 
 

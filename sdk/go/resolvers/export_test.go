@@ -8,3 +8,11 @@ var (
 	GuardedGetForTest    = guardedGet
 	AnsweringPeerForTest = answeringPeer
 )
+
+// The shared GET of the document reads, for the document-fetch corpus, whose key_directory
+// and document rows drive it below the public readers (document_fetch_rows_test.go).
+var (
+	FetchDocumentForTest           = fetchDocument
+	FetchDocumentNoRedirectForTest = fetchDocumentNoRedirect
+	GuardedClientForTest           = guardedClient
+)

@@ -272,9 +272,9 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 
 - **Key resolvers** — `NewWellKnownKeyResolver` (well-known JWKS, TTL cache),
   `NewWBAKeyResolver` (WBA directory, revocation/expiry-aware, with a `Run` poller). A
-  WBA directory is fetched with no redirect, must be served as
-  `application/http-message-signatures-directory+json`, and only the keys that signed
-  its response (`helpers.VerifyDirectoryResponse`) are handed out. A directory that
+  WBA directory is fetched with no redirect and must be served as
+  `application/http-message-signatures-directory+json`; its response signature,
+  present or not, is not read, so every key it lists is used. A directory that
   answers 404 is also `ErrDocumentNotFound`, and one that answers with any 3xx
   `ErrRedirectRefused`, each wrapped with `ErrDirectoryUnavailable`.
 - **Endpoint resolver** — `NewWellKnownEndpointResolver` discovers an Exchange's
@@ -310,11 +310,10 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
   an identity's window-active key by document order; the `…Screened` variants fold in
   a revoked-thumbprint screen. `NewCachedOfferKeyResolver` caches the selected offer
   key with an expiry clamped to the key's `not_after`. It reads the exchange's directory
-  itself, over https, with no redirect and only the keys that signed the response, and
-  screens it against that exchange's own revocation list; an anchored list it cannot read
-  is `ErrRevocationUnevaluated`. Its `Now` clock judges the directory's response
-  signatures and the key selection at one time, and its `TTL` can only be shortened from
-  five minutes.
+  itself, over https, with no redirect, uses every key it lists, and screens them against
+  that exchange's own revocation list; a list it cannot read, or one off the directory's
+  origin, is `ErrRevocationUnevaluated`. Its `Now` clock judges cache freshness and the
+  key selection, and its `TTL` can only be shortened from five minutes.
 - **SSRF-guarded client** — `NewGuardedTransport` is the one guard composition
   every leg the SDK builds for a third-party-influenceable fetch dials through: the
   content fetch and the offer-derived connect legs compose it over their base transport,
@@ -328,15 +327,18 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
   (so this tier holds no key material). Bounded body, bounded error body, media
   type reported rather than sniffed, and a typed `FetchError` class.
 
-**Redirects: the guarded client follows, a signed leg and a key directory refuse.**
-Following five hops is right for a revocation list or a `fora.json` manifest — the
-address is re-pinned and the scheme re-vetted on each. It is wrong for anything
-carrying a credential, so the content fetch and the RPC legs take the guarded
-transport, not the guarded client, and install their own refusal, whichever transport
-dials: following a redirect either replays a
-proof bound to the old URL, or hands a fresh proof of possession of the agent's key to
-whatever host the first hop named. A key directory refuses a redirect too: its address
-is the origin the signer committed to in its covered `Signature-Agent` member.
+**Redirects: the guarded client follows, a signed leg and the well-known documents
+refuse.** The guarded client follows up to five hops, re-pinning the address and
+re-vetting the scheme on each, and two reads use that: a license document read and
+`WellKnownKeyResolver`'s read of its JWK Set. Following is wrong for anything carrying
+a credential, so the content fetch and the RPC legs take the guarded transport, not the
+guarded client, and install their own refusal, whichever transport dials: following a
+redirect either replays a proof bound to the old URL, or hands a fresh proof of
+possession of the agent's key to whatever host the first hop named. A key directory
+refuses a redirect too: its address is the origin the signer committed to in its
+covered `Signature-Agent` member. Profile 1.1 reads a revocation list and a
+`/.well-known/fora.json` the same way, with no redirect, and refuses any 3xx as
+`ErrRedirectRefused`.
 
 The guard has no switch: nothing, the environment included, turns off the address
 pin or permits plaintext http. Every leg also takes your own client or transport, and
@@ -349,10 +351,11 @@ responsibility, and on the offer-derived RPC legs and the content fetch the http
 stays above it; the protocol [changelog entry on the SSRF guard](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md) states both rules.
 `WithGuardedBaseTransport` and `ContentFetchOptions.BaseTransport` are different: they
 carry your transport settings under the guard, and a supplied transport wins when both are
-set. A document read through a client you supply still requires https on the first URL
-and on every hop and follows at most five hops: the address check and TLS trust are the
-only checks that become yours, and TLS verification stays on whatever base transport
-settings you pass. Every leg that signs refuses a plaintext address, the home Exchange,
+set. A document read through a client you supply still requires https on the first URL,
+and the read keeps its redirect rule: a license document read and `WellKnownKeyResolver`'s
+JWK Set read follow at most five hops, each over https, and every other document read
+follows none. The address check and TLS trust are the only checks that become yours, and
+TLS verification stays on whatever base transport settings you pass. Every leg that signs refuses a plaintext address, the home Exchange,
 Broker, catalog and operator plane included. The transport caps redirect depth at 5, caps
 well-known/JWKS bodies at 1 MiB, and fails closed if **any** resolved address of a
 host is reserved. The address/scheme decisions are corpus-locked
@@ -433,11 +436,11 @@ bytes with `core.NewSigningTransport` over its own HTTP client and decodes the a
   the guarded client unless `ReadOptions.Client` replaces it, and return a `Document`
   (the parsed message, URL, bytes and media type) or a `LicenseDocument` verified
   against `uri_digest`. A failure wraps `helpers.ErrInvalidHost`, `ErrDirectoryUnavailable`
-  (with `ErrDocumentNotFound` for a 404, and `ErrRedirectRefused` for a key directory that
-  answers with any 3xx), `ErrMediaTypeRefused`, `ErrManifestVersionRefused`,
-  `helpers.ErrStrictViolation`, `helpers.ErrDirectoryResponseUnsigned` or
-  `ErrDigestMismatch`. `ReadOptions.Now` is the instant `ReadWBADirectory` judges a
-  directory's response signatures at; zero is the wall clock.
+  (with `ErrDocumentNotFound` for a 404, and `ErrRedirectRefused` for a manifest, a key
+  directory or a revocation list that answers with any 3xx), `ErrMediaTypeRefused`,
+  `ErrManifestVersionRefused`, `helpers.ErrStrictViolation` or `ErrDigestMismatch`.
+  `ReadWBADirectory` does not read a directory's response signature, and
+  `ReadOptions.Now`, which no reader reads, is deprecated.
 - **`helpers.CheckStrict(name, payload)`** checks proto-JSON against the strict
   contract: no unknown field, proto field names only, no 32-bit number or bool written
   as a string, and protovalidate. `helpers.CheckStrictMessage` is the same check on a

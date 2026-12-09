@@ -85,7 +85,8 @@ def revocation_anchored(base: str, anchor_host: str, candidate: str) -> bool:
     directory being polled, so a directory served over https may name a plaintext
     ``revocation_url`` on its OWN host, which satisfies any host-only anchoring; an on-path
     answer carrying an empty list with a newer ``as_of`` would then wipe every revocation.
-    Port of the Go ``wbaRevocationAnchored``.
+    This is the profile 1.0 anchoring rule. The Go SDK has moved to the profile 1.1 rule,
+    under which a list off the directory's origin is a discovery failure of the directory.
     """
     if not host_is_anchored(anchor_host, candidate):
         return False

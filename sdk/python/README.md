@@ -88,7 +88,7 @@ def buy_and_fetch(*, exchange: str, uri: str, seed: bytes) -> bytes:
 
     # 3. Offer-signing keys, from the Exchange's Web Bot Auth directory — the only place
     #    they are published. The resolver reads each Exchange's directory itself, over the
-    #    SSRF-guarded client, with no redirect and only the keys that signed it, screens
+    #    SSRF-guarded client, with no redirect, uses every key it lists, screens
     #    them against that Exchange's own revocation list, and TTL-caches each entry with
     #    its expiry clamped to the key's own not_after and to five minutes. An Exchange
     #    whose directory or revocation list cannot be read resolves no key, and the
@@ -329,9 +329,9 @@ and caps the body at 1 MiB, whatever your client would do. The protocol [changel
 
 - **Key resolvers** — `WellKnownKeyResolver` (well-known JWKS, TTL-cached) and
   `WBAKeyResolver` (Web Bot Auth directory, revocation- and expiry-aware, with a
-  background poller, configured by `WBAKeyResolverOptions`). A key directory is fetched with no redirect, must be served as
-  `application/http-message-signatures-directory+json`, and only the keys that signed its
-  response (`verify_directory_response`) are handed out. A directory that answers 404
+  background poller, configured by `WBAKeyResolverOptions`). A key directory is fetched with no redirect and must be served as
+  `application/http-message-signatures-directory+json`; its response signature, present or
+  not, is not read, so every key it lists is used. A directory that answers 404
   raises `DocumentNotFoundError`, and one that answers with any 3xx `RedirectRefusedError`,
   both subclasses of `DirectoryUnavailableError`. A Signature-Agent member is always
   an https origin and its directory is always fetched over https; a local sandbox serves
@@ -339,7 +339,9 @@ and caps the body at 1 MiB, whatever your client would do. The protocol [changel
   names a `revocation_url` on its own host fails closed until that list has been read:
   `RevocationUnevaluatedError`, with the reason `revocation_unevaluated`, and no option
   turns it off. A `revocation_url` on another host names no channel and is neither polled
-  nor waited for. `WBAKeyResolver.revoked` stays as an extra refusal for a key you hold from
+  nor waited for: that is the profile 1.0 rule, which this SDK still applies. Profile 1.1
+  makes such a directory a discovery failure, as the Go SDK does, and this SDK's expected
+  failures of the revocation-evaluation corpus record the difference. `WBAKeyResolver.revoked` stays as an extra refusal for a key you hold from
   another source.
 - **Endpoint resolver** — `WellKnownEndpointResolver` discovers an Exchange's own service
   endpoint from `/.well-known/fora.json`, host-keyed and cached. Its exits are worth
@@ -351,14 +353,13 @@ and caps the body at 1 MiB, whatever your client would do. The protocol [changel
   retrying.
 - **Offer keys** — `CachedOfferKeyResolver` caches an Exchange's offer-signing key with an
   expiry clamped to the key's own `not_after`, and reads the Exchange's directory and
-  revocation list itself: https, no redirect, only the keys that signed the response, and
-  none that the Exchange's own list revokes. `ttl_seconds` can only shorten the five-minute
+  revocation list itself: https, no redirect, every key the directory lists, and none that
+  the Exchange's own list revokes. `ttl_seconds` can only shorten the five-minute
   default. It is an `OfferKeyResolver`, so a `Verifier` can use it as it is: a directory
   that cannot be read, or a list that was named and not read, rejects that Exchange's
   offers. `prefetch` leaves such an Exchange out of its map, and `resolve` raises the
   reason. There is no way to hand it a directory or a revocation answer: for static keys use
-  `StaticOfferKeyResolver`. The directory's response signatures and the key selection are
-  judged at its `now=` clock. `active_ed25519_key_screened` and its siblings are the
+  `StaticOfferKeyResolver`. The key selection is judged at its `now=` clock. `active_ed25519_key_screened` and its siblings are the
   underlying window-and-revocation selection.
 - **Registration requirements** — `WellKnownRequirementsReader` reads what one Exchange
   asks of a registration from the same manifest, and holds no document cache: the contract
@@ -381,8 +382,9 @@ the process.
 
 **Redirects: a document read follows, a signed leg refuses.** Following a bounded chain
 is right for a public well-known document, where the address is re-pinned and the scheme
-re-vetted at every hop — the manifest and a revocation list follow up to five. The read
-follows them itself, one send a hop, whatever redirect policy its client has. A key
+re-vetted at every hop — the manifest and a revocation list follow up to five here,
+though profile 1.1 reads both with no redirect, as the Go SDK does; this SDK's expected
+failures of the document-fetch corpus record the difference. The read follows them itself, one send a hop, whatever redirect policy its client has. A key
 directory is the exception: its address is the origin its signer committed to, so every
 directory fetch refuses a redirect. It is wrong for anything carrying a credential, so the content
 fetch and the RPC legs install their own refusal: following a redirect either replays a
@@ -588,8 +590,9 @@ a service through the SDK and check every answer through it:
   `signing_transport_for(key, directory)`. Serve the directory as
   `application/http-message-signatures-directory+json` with the three headers
   `sign_directory_response(authority, body, seeds, window)` returns, with `window` a
-  `DirectoryResponseWindow(created, expires)`, signed by every key it lists for the authority it is served under; a verifier hands out no key
-  that did not sign.
+  `DirectoryResponseWindow(created, expires)`, signed by every key it lists for the authority
+  it is served under, as WG-01 Appendix B.1 recommends. A FORA verifier does not check that
+  signature: it uses every key the directory lists.
 - **No test signer ships.** The acceptance signers in `fora_sdk.core` refuse to name an empty
   requester, as fora.proto requires of a signer, and the package carries no signer that
   skips that refusal. To test that a verifier refuses such an acceptance, verify the
@@ -605,8 +608,9 @@ a service through the SDK and check every answer through it:
   failed fetch is `DirectoryUnavailableError`, and two say which: `DocumentNotFoundError`
   for a 404 and `RedirectRefusedError` for a directory that answers with any 3xx, both
   subclasses of it; no reader returns `None`. The directory reader fetches with no
-  redirect and refuses a directory unless every listed key signed its response
-  (`DirectoryResponseUnsignedError`), judged at `now=` (unix seconds) or the wall clock.
+  redirect and does not read the directory's response signature; its `now=` parameter,
+  which nothing reads, is deprecated. `DirectoryResponseUnsignedError` is raised only by
+  `verify_directory_response`.
 - **`check_strict(message_name, payload)`** applies the same strict check to any decoded
   message, raising `StrictViolationError`. A delivery-fetch proof is signed with the
   public `sign_agent_binding(signer_seed=..., options=PoPOptions(...))` (or `SigningTransport.sign_agent_binding`).

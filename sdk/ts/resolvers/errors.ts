@@ -236,7 +236,8 @@ export class DigestMismatch extends ResolverError {
 /** A key directory whose response is not signed by every key it lists. No reader throws
  * it: a FORA verifier does not check a directory's response signature, so readWBADirectory
  * no longer does. It is kept so code that catches it still compiles. Peer of Go
- * `ErrDirectoryResponseUnsigned`. */
+ * `ErrDirectoryResponseUnsigned`.
+ * @deprecated No reader throws it: a key directory's response signature is not checked. */
 export class DirectoryResponseUnsigned extends ResolverError {
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);

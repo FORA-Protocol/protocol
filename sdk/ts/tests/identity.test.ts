@@ -105,10 +105,10 @@ describe("identity helpers", () => {
 		);
 		expect(await verifies(origin, { url, body, headers: out })).toBe(false);
 
-		// A directory that lists the key without the key's own response signature: the
-		// resolver does not hand the key out, so the request does not verify either.
+		// A directory that lists the key without the key's own response signature: no verifier
+		// checks that signature, so the request verifies again.
 		await serves(origin, document, [{ privKey: stranger.keyPair.privateKey, keyid: stranger.thumbprint }], wallMs);
-		expect(await verifies(origin, { url, body, headers: out })).toBe(false);
+		expect(await verifies(origin, { url, body, headers: out })).toBe(true);
 	});
 
 	test("sign a directory response that verifyDirectoryResponse accepts for the served authority only", async ({

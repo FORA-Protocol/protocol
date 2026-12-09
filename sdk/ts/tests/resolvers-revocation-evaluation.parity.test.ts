@@ -1,11 +1,13 @@
 // Replays revocation-evaluation-vectors.json: whether a resolver hands out the key a
-// directory lists, for a directory that sets no revocation_url, one on its own host
+// directory lists, for a directory that sets no revocation_url, one on its own origin
 // (anchored) or one on another host (unanchored), and a list that is served or unreadable.
 //
-// An anchored list that cannot be read leaves revocation unevaluated, and the resolvers then
-// refuse with revocation_unevaluated; an unanchored one names no channel. Each row drives this
-// SDK's public resolver of the row's face against peers that serve the directory and, when the
-// row says so, the list, and compares the token its refusal carries.
+// A list that cannot be read, or one off the directory's origin even when that host serves it,
+// leaves revocation unevaluated, and the Go oracle's resolvers then refuse with
+// revocation_unevaluated. This SDK still applies the profile 1.0 rule to the off-origin rows,
+// under which such a list names no channel; its expected failures record that. Each row drives
+// this SDK's public resolver of the row's face against peers that serve the directory and, when
+// the row says so, the list, and compares the token its refusal carries.
 
 import corpus from "../../go/resolvers/testdata/revocation-evaluation-vectors.json";
 import { cases, expectedOutcome } from "./harness/corpus.ts";
@@ -27,7 +29,6 @@ test.for(
 	keys,
 	origins,
 	clock,
-	ownClient,
 }) => {
 	const key = await keys("revocation-evaluation");
 	const origin = await origins();
@@ -36,6 +37,6 @@ test.for(
 	origin.directory(wbaDirectory([key], revocationUrl));
 	if (row.list === "served") listHost.revocations(revocations(iso(ANCHOR_MS), []));
 
-	const got = await faceOutcome(row.face, origin, { ...ownClient(origin), now: clock(ANCHOR_MS).now }, key);
-	expect(got, pointer).toBe(expectedOutcome(pointer, row.outcome));
+	const [got, failure] = await faceOutcome(row.face, origin, clock(ANCHOR_MS).now, key);
+	expect(got, `${pointer}: ${String(failure)}`).toBe(expectedOutcome(pointer, row.outcome));
 });
