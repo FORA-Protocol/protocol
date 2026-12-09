@@ -10,6 +10,7 @@ import (
 	"errors"
 	"testing"
 
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -21,7 +22,7 @@ import (
 type wellKnownKeySetVector struct {
 	Name string `json:"name"`
 	// Keys is the set's keys member, as served.
-	Keys []keySetMember `json:"keys"`
+	Keys []*forav1.JsonWebKey `json:"keys"`
 	// Kid is the key ID resolved.
 	Kid string `json:"kid"`
 	// Resolved is the x of the key handed out, or empty when the set holds no usable key
@@ -32,21 +33,8 @@ type wellKnownKeySetVector struct {
 	Outcome string `json:"outcome"`
 }
 
-// keySetMember is one key of a served JWK Set.
-type keySetMember struct {
-	Kid string `json:"kid"`
-	Kty string `json:"kty"`
-	Crv string `json:"crv"`
-	X   string `json:"x"`
-}
-
 func (v wellKnownKeySetVector) rowName() string    { return v.Name }
 func (v wellKnownKeySetVector) rowOutcome() string { return v.Outcome }
-
-// ed25519Member is the key set member of pub under kid, its x the base64url of pub.
-func ed25519Member(kid string, pub []byte) keySetMember {
-	return keySetMember{Kid: kid, Kty: "OKP", Crv: "Ed25519", X: base64.RawURLEncoding.EncodeToString(pub)}
-}
 
 // resolveFromKeySet serves the JWK Set v lists, resolves v.Kid through a
 // WellKnownKeyResolver at the set's URL, and returns the outcome in the corpus format. The
@@ -54,7 +42,7 @@ func ed25519Member(kid string, pub []byte) keySetMember {
 // unknown-key miss; any other failure is a refusal, and must carry a token.
 func resolveFromKeySet(t *testing.T, v wellKnownKeySetVector) string {
 	t.Helper()
-	origin := harness.AnsweringPeer(t, harness.JSON(map[string]any{"keys": v.Keys}))
+	origin := harness.AnsweringPeer(t, jwksAnswer(v.Keys...))
 	r := resolvers.NewWellKnownKeyResolver(origin.URL, resolvers.WellKnownOptions{RootCAs: origin.Trust})
 	pub, err := r.Resolve(context.Background(), v.Kid)
 	if err != nil && !errors.Is(err, helpers.ErrUnknownKey) {

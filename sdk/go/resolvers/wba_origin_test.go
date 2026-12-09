@@ -6,7 +6,6 @@ package resolvers_test
 // package may use them (ADR-003 rule 5).
 
 import (
-	"crypto/ed25519"
 	"encoding/base64"
 	"time"
 
@@ -31,23 +30,15 @@ func marshalRevocation(asOf time.Time, revoked ...string) []byte {
 	return harness.ProtoJSON(stack.RevocationList(asOf, revoked...))
 }
 
-// jwksAnswer is the key set of keys as a well-known endpoint serves it. RFC 7517
-// member names are lowercase (kty/crv/x/kid). The json tags are required: the resolver
-// decodes each key with protojson, which reads JWK members case-sensitively, so a
-// tag-less struct (capitalized "Kty"/"Crv"/"X") produces a non-RFC document whose keys
-// it skips. A real well-known endpoint emits lowercase members.
-func jwksAnswer(keys map[string]ed25519.PublicKey) harness.Answer {
-	type jwk struct {
-		Kid string `json:"kid"`
-		Kty string `json:"kty"`
-		Crv string `json:"crv"`
-		X   string `json:"x"`
-	}
-	doc := struct {
-		Keys []jwk `json:"keys"`
-	}{}
-	for kid, pub := range keys {
-		doc.Keys = append(doc.Keys, jwk{kid, "OKP", "Ed25519", base64.RawURLEncoding.EncodeToString(pub)})
-	}
-	return harness.JSON(doc)
+// jwksAnswer is the JWK Set of keys, in the order given, as a well-known endpoint serves
+// it: the set's keys member rendered as the protocol renders a JsonWebKey, under
+// application/json.
+func jwksAnswer(keys ...*forav1.JsonWebKey) harness.Answer {
+	return harness.Bytes(harness.ProtoJSON(&forav1.WBAFile{Keys: keys})).WithHeader("Content-Type", "application/json")
+}
+
+// ed25519Member is the JWK Set member of pub under kid: an OKP Ed25519 key whose x is the
+// base64url of pub.
+func ed25519Member(kid string, pub []byte) *forav1.JsonWebKey {
+	return &forav1.JsonWebKey{Kid: &kid, Kty: "OKP", Crv: "Ed25519", X: base64.RawURLEncoding.EncodeToString(pub)}
 }

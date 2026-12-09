@@ -17,6 +17,7 @@ package resolvers_test
 import (
 	"testing"
 
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
@@ -27,17 +28,17 @@ func wellKnownKeySetCases(t *testing.T) []wellKnownKeySetVector {
 	validMember := ed25519Member("valid.v1", valid)
 	return []wellKnownKeySetVector{
 		{
-			Name: "low_order_beside_valid", Keys: []keySetMember{lowOrder, validMember},
-			Kid: validMember.Kid, Resolved: validMember.X, Outcome: vectorio.Accepted,
+			Name: "low_order_beside_valid", Keys: []*forav1.JsonWebKey{lowOrder, validMember},
+			Kid: validMember.GetKid(), Resolved: validMember.X, Outcome: vectorio.Accepted,
 		},
 		{
 			Name: "wrong_length_beside_valid",
-			Keys: []keySetMember{ed25519Member("short.v1", valid[1:]), validMember},
-			Kid:  validMember.Kid, Resolved: validMember.X, Outcome: vectorio.Accepted,
+			Keys: []*forav1.JsonWebKey{ed25519Member("short.v1", valid[1:]), validMember},
+			Kid:  validMember.GetKid(), Resolved: validMember.X, Outcome: vectorio.Accepted,
 		},
 		{
-			Name: "low_order_only", Keys: []keySetMember{lowOrder},
-			Kid: lowOrder.Kid, Resolved: "", Outcome: vectorio.Accepted,
+			Name: "low_order_only", Keys: []*forav1.JsonWebKey{lowOrder},
+			Kid: lowOrder.GetKid(), Resolved: "", Outcome: vectorio.Accepted,
 		},
 	}
 }

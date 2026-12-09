@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -28,7 +29,7 @@ import (
 func TestWellKnownKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 	t.Parallel()
 	pub := harness.Key(t, "wellknown-singleflight").Public
-	origin, gate, r := heldKeyResolver(t, map[string]ed25519.PublicKey{"ex.v1": pub})
+	origin, gate, r := heldKeyResolver(t, ed25519Member("ex.v1", pub))
 
 	const burst = 12
 	var wg sync.WaitGroup
@@ -67,7 +68,7 @@ func TestWellKnownKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 // context still gets the key, from the same one GET.
 func TestWellKnownKeyResolver_leaderCancellationDoesNotPoisonWaiters(t *testing.T) {
 	pub := harness.Key(t, "wellknown-leader-cancel").Public
-	origin, gate, r := heldKeyResolver(t, map[string]ed25519.PublicKey{"ex.v1": pub})
+	origin, gate, r := heldKeyResolver(t, ed25519Member("ex.v1", pub))
 
 	leaderCtx, cancelLeader := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -101,7 +102,7 @@ func TestWellKnownKeyResolver_leaderCancellationDoesNotPoisonWaiters(t *testing.
 // while another caller's read is held stops waiting then, with its own deadline as the
 // reason.
 func TestWellKnownKeyResolver_honoursTheCallersOwnDeadline(t *testing.T) {
-	_, gate, r := heldKeyResolver(t, map[string]ed25519.PublicKey{})
+	_, gate, r := heldKeyResolver(t)
 
 	go func() { _, _ = r.Resolve(context.Background(), "ex.v1") }()
 	<-gate.Reached()
@@ -123,10 +124,10 @@ func TestWellKnownKeyResolver_honoursTheCallersOwnDeadline(t *testing.T) {
 // heldKeyResolver starts an origin that serves keys as a JWK Set at /keys, holding
 // each read at the returned gate, and a WellKnownKeyResolver of that set.
 func heldKeyResolver(
-	t *testing.T, keys map[string]ed25519.PublicKey,
+	t *testing.T, keys ...*forav1.JsonWebKey,
 ) (*harness.Peer, *harness.Gate, *resolvers.WellKnownKeyResolver) {
 	t.Helper()
-	origin := harness.AnsweringPeer(t, jwksAnswer(keys))
+	origin := harness.AnsweringPeer(t, jwksAnswer(keys...))
 	gate := harness.NewGate(t)
 	origin.Hold("/keys", gate)
 	r := resolvers.NewWellKnownKeyResolver(origin.URLFor("/keys"), resolvers.WellKnownOptions{
