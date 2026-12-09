@@ -284,7 +284,8 @@ The same file lists the reserved names, each under `fora.test` too: `private-10`
 `private-192`, `metadata`, `unique-local`, and `link-local6`. The hosts file maps them
 to `10.0.0.5`, `192.168.1.10`, `169.254.169.254`, `fd00::1`, and `fe80::1`, and no peer
 listens there. So the guard's name-based refusals have a name that resolves to a
-refused address. The TypeScript harness reads them as `RESERVED_NAMES`. The leaf does
+refused address. The TypeScript harness reads them as `RESERVED_NAMES`, and the Go harness
+as `harness.ReservedHost`. The leaf does
 not name them, because nothing connects.
 
 ## Consequences

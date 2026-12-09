@@ -73,15 +73,16 @@ func (s *memoryStore) Delete(_ context.Context, issuer helpers.Host) error {
 
 // RenewerConfig is what a Renewer reads. Self is the agent's own host, the sub every
 // entitlement it keeps must name. EntitlementKeys resolves the issuers' entitlement
-// keys (resolvers.EntitlementKeyResolver). Read configures the fora.json read
-// (resolvers.DiscoverIssuer), and ClientOptions the signed EntitlementService calls:
-// the agent's signer and signature agent, and the trust. A nil Now means the wall
-// clock.
+// keys (resolvers.EntitlementKeyResolver). ClientOptions configure the signed
+// EntitlementService calls (the agent's signer and signature agent) and the network
+// both they and the fora.json read (resolvers.DiscoverIssuer) go over: each is a host a
+// publisher named, so both take the leg an offer-derived call takes, with
+// WithPeerTransport, WithGuardedBaseTransport and WithRootCAs as for that leg. A nil
+// Now means the wall clock.
 type RenewerConfig struct {
 	Store           EntitlementStore
 	Self            helpers.Host
 	EntitlementKeys helpers.KeySource
-	Read            resolvers.ReadOptions
 	ClientOptions   []ClientOption
 	Now             func() time.Time
 }
@@ -130,7 +131,8 @@ const reasonSigningFault = "signing_fault"
 // RenewAt from Retry-After, or a minute later; unauthenticated is a signing fault,
 // refused with the reason signing_fault.
 func (r *Renewer) Renew(ctx context.Context, contentURL string) (*RenewResult, error) {
-	found, err := resolvers.DiscoverIssuer(ctx, contentURL, r.cfg.Read)
+	cfg := resolvedConfig(r.cfg.ClientOptions...)
+	found, err := resolvers.DiscoverIssuer(ctx, contentURL, cfg.readOptions(cfg.peerRoundTripper()))
 	if err != nil {
 		return nil, err
 	}

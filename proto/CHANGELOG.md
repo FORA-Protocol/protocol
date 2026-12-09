@@ -160,13 +160,15 @@ before any other member), leniently, so a member it does not read fails nothing,
 a caller configures); `helpers.OnOrigin` tells whether an `enroll_uri` or a `manage_uri` is on the
 endpoint's origin. `connect.EntitlementClient`
 calls an issuer's `EntitlementService` (`IssueEntitlements`, `GetSubscriptionStatus`) signed with
-the agent's key, naming the endpoint's host as the issuer; `connect.NewEntitlementClient` refuses
+the agent's key, over the SSRF-guarded leg an offer-derived call takes (`WithPeerTransport`
+substitutes it, and `WithHTTPClient` does not reach it), naming the endpoint's host as the issuer; `connect.NewEntitlementClient` refuses
 the zero endpoint, and the client refuses an `enroll_uri` off the
 endpoint's origin and drops such a `manage_uri`. `connectserver.NewEntitlementServiceHandler` serves
 it for an issuer's `connectserver.EntitlementIssuer`: it verifies the request signature, refuses a
 request addressed to another issuer, and passes the agent the outermost signature identifies.
 `connect.Renewer` keeps an agent's entitlements current in a `connect.EntitlementStore` (in memory
-by default, `connect.NewMemoryEntitlementStore`): each renewal reads the site's `fora.json` again,
+by default, `connect.NewMemoryEntitlementStore`): each renewal reads the site's `fora.json` again, over that same leg, which its client options
+configure,
 keeps the entitlements that pass `helpers.CheckReceivedEntitlement`, and renews at `renew_after` or
 at 50 to 80 percent of the lifetime with jitter. `permission_denied` deletes the issuer's
 entitlements, `unavailable` and `resource_exhausted` keep them and back off by `Retry-After`,

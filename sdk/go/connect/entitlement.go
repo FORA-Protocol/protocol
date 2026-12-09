@@ -13,8 +13,9 @@ import (
 // EntitlementClient is the agent's Connect client for an issuer's EntitlementService,
 // at the entitlement_endpoint a publisher's fora.json names (resolvers.DiscoverIssuer).
 // It signs each call with the agent's key, as every client of this package does: the
-// request signature is the identity, and neither call names scopes. It shares the
-// exchange client's plumbing, so it signs, correlates and validates on the same terms.
+// request signature is the identity, and neither call names scopes. It signs,
+// correlates and validates on the same terms as the exchange client's offer-derived
+// calls, over the same leg.
 type EntitlementClient struct {
 	rpc      forav1connect.EntitlementServiceClient
 	endpoint helpers.EntitlementEndpoint
@@ -25,16 +26,21 @@ type EntitlementClient struct {
 // helpers.ParseEntitlementEndpoint reads. The issuer each call names as its recipient
 // is the endpoint's host. A zero endpoint names no host, and is refused as malformed
 // before anything is built. Pass the agent's signer and signature agent (WithSigner,
-// WithSignatureAgent), and WithRootCAs or a client of your own as for any client of
-// this package.
+// WithSignatureAgent).
+//
+// The endpoint is a host a publisher named, so the calls go over the leg an
+// offer-derived call takes, never the home leg: the SDK's SSRF-guarded transport, over
+// WithGuardedBaseTransport's base when one is set and with WithRootCAs's pool as its
+// roots, or the caller's own WithPeerTransport in its place, with DefaultCallTimeout
+// and no cookie jar. WithHTTPClient does not reach this leg.
 func NewEntitlementClient(endpoint helpers.EntitlementEndpoint, opts ...ClientOption) (*EntitlementClient, error) {
 	if endpoint.IsZero() {
 		return nil, malformed("entitlement client", errors.New("the entitlement endpoint names no issuer host"))
 	}
 	cfg := resolvedConfig(opts...)
-	httpClient, connectOpts, _ := plumbing(cfg)
+	httpClient := offerDerivedClient(cfg, cfg.peerRoundTripper())
 	return &EntitlementClient{
-		rpc:      forav1connect.NewEntitlementServiceClient(httpClient, endpoint.URL(), connectOpts...),
+		rpc:      forav1connect.NewEntitlementServiceClient(httpClient, endpoint.URL(), rpcOptions(cfg)...),
 		endpoint: endpoint,
 	}, nil
 }

@@ -16,7 +16,9 @@ package connect_test
 //     the base's other TLS settings (harness.UntrustingBase);
 //   - the default endpoint resolver: ReportUsage;
 //   - the default registration-requirements reader: Register;
-//   - the delivery fetch: Fetch.
+//   - the delivery fetch: Fetch;
+//   - an EntitlementClient's calls: IssueEntitlements;
+//   - a Renewer's read of a site's fora.json: Renew.
 //
 // Two tests drive this one table: TestEveryClientLegKeepsTheGuardUnderRootCAs in
 // process (stack.KeepGuard), and TestEveryClientLegTrustsOnlyItsRootCAs in
@@ -99,5 +101,28 @@ func offerLegs() []harness.Leg {
 			_, err := client.Fetch(c.T.Context(), c.Target.URL+"/content")
 			return err
 		}},
+		{Name: "entitlement client", Path: forav1connect.EntitlementServiceIssueEntitlementsProcedure, Drive: issueAtTarget},
+		{Name: "renewal's fora.json read", Path: helpers.WellKnownPath, Drive: func(c harness.Call) error {
+			r := foraconnect.NewRenewer(foraconnect.RenewerConfig{
+				Store: foraconnect.NewMemoryEntitlementStore(), ClientOptions: roots(c),
+			})
+			_, err := r.Renew(c.T.Context(), c.Target.URL+"/articles/1")
+			return err
+		}},
 	}
+}
+
+// issueAtTarget calls IssueEntitlements at the call's target, from an EntitlementClient
+// built with the call's trust parameter.
+func issueAtTarget(c harness.Call) error {
+	endpoint, err := helpers.ParseEntitlementEndpoint(c.Target.URL + "/")
+	if err != nil {
+		return err
+	}
+	client, err := foraconnect.NewEntitlementClient(endpoint, roots(c)...)
+	if err != nil {
+		return err
+	}
+	_, err = client.IssueEntitlements(c.T.Context())
+	return err
 }

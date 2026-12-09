@@ -9,7 +9,9 @@ package resolvers_test
 //   - WellKnownOptions: NewWellKnownKeyResolver, NewWellKnownEndpointResolver and
 //     NewWellKnownRequirementsReader. The key resolver fetches one URL its operator
 //     chose, so it is built without the SSRF guard (Unguarded);
-//   - WBAKeyResolverOptions: NewWBAKeyResolver;
+//   - WBAKeyResolverOptions: NewWBAKeyResolver, and NewEntitlementKeyResolver, whose
+//     options embed them (Key and Prefetch);
+//   - ReadOptions for DiscoverIssuer, the agent's read of a site's fora.json;
 //   - CachedOfferKeyResolverConfig: NewCachedOfferKeyResolver;
 //   - ContentFetchOptions: NewContentFetcher, also over a BaseTransport whose own
 //     root set trusts nothing, so RootCAs must replace that root set and keep the
@@ -105,6 +107,18 @@ func resolverLegs() []leg {
 				Resolve(c.T.Context(), c.Target.Host)
 			return err
 		}},
+		{Name: "DiscoverIssuer", Path: helpers.WellKnownPath, Drive: func(c call) error {
+			opts := resolvers.ReadOptions{RootCAs: c.Roots}
+			_, err := resolvers.DiscoverIssuer(c.T.Context(), c.Target.URL+"/articles/1", opts)
+			return err
+		}},
+		{Name: "EntitlementKeyResolver.Key", Path: resolvers.EntitlementKeyDirectoryPath, Drive: func(c call) error {
+			_, err := entitlementKeysOf(c).Key(c.T.Context(), mustHost(c.T, c.Target.Host), "kid")
+			return err
+		}},
+		{Name: "EntitlementKeyResolver.Prefetch", Path: resolvers.EntitlementKeyDirectoryPath, Drive: func(c call) error {
+			return entitlementKeysOf(c).Prefetch(c.T.Context(), mustHost(c.T, c.Target.Host))
+		}},
 		{Name: "ContentFetcher", Path: "/content", Drive: func(c call) error {
 			_, err := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{RootCAs: c.Roots}).
 				Fetch(c.T.Context(), c.Target.URL+"/content", newPopSigner(c.T))
@@ -128,4 +142,13 @@ func resolverLegs() []leg {
 			return c.GetOver(resolvers.SSRFGuard(harness.GuardedBase(c.T, harness.BaseRoots(c.Roots))), "/guarded")
 		}},
 	}
+}
+
+// entitlementKeysOf is the entitlement key resolver the call drives, with the call's
+// trust parameter. Its revocation-list reads go through the client its directory reads
+// do, which the resolver builds once.
+func entitlementKeysOf(c call) *resolvers.EntitlementKeyResolver {
+	return resolvers.NewEntitlementKeyResolver(resolvers.EntitlementKeyResolverOptions{
+		WBAKeyResolverOptions: resolvers.WBAKeyResolverOptions{RootCAs: c.Roots},
+	})
 }

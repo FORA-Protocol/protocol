@@ -130,3 +130,21 @@ func TestNewEntitlementClientRefusesNoEndpoint(t *testing.T) {
 		t.Fatal("NewEntitlementClient built a client for the zero endpoint")
 	}
 }
+
+// TestEntitlementClientKeepsTheGuard: an entitlement endpoint is a host a publisher
+// named, so the client dials it through the SDK's SSRF guard, which refuses a name that
+// resolves to a reserved address before anything is sent.
+func TestEntitlementClientKeepsTheGuard(t *testing.T) {
+	t.Parallel()
+	endpoint, err := helpers.ParseEntitlementEndpoint("https://" + harness.ReservedHost(t, "metadata") + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := foraconnect.NewEntitlementClient(endpoint, foraconnect.WithSigner(stack.AgentSigner(t)),
+		foraconnect.WithSignatureAgent(harness.TheAgent(t).DirectoryURL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.IssueEntitlements(t.Context())
+	stack.RequireGuardRefusal(t, err, nil, "address_refused")
+}

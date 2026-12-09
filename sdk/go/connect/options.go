@@ -259,13 +259,14 @@ func WithRegistrationRequirements(r RegistrationRequirementsReader) ClientOption
 
 // WithGuardedBaseTransport carries the caller's own transport settings — a tuned
 // connection pool, client certificates via TLSClientConfig — UNDERNEATH the SSRF
-// guard on both legs that dial an address another party named: the content fetch,
-// and the RPCs that route to the Exchange an offer identified.
+// guard on the legs that dial an address another party named: the content fetch, the
+// RPCs that route to the Exchange an offer identified, and an EntitlementClient's
+// calls and a Renewer's fora.json read, at a host a publisher named.
 //
 // The base sits under the guard, so the dial-time address pin and the https-only
 // scheme check apply over it. That is the difference from WithPeerTransport, which
 // supplies the caller's own transport in place of the guarded one; when both are
-// set, WithPeerTransport wins and this base is unused on those two legs.
+// set, WithPeerTransport wins and this base is unused on those legs.
 //
 // Two settings are dropped rather than carried. A proxy would tunnel the dial past
 // the address check, and the SDK honours none. A custom TLS
@@ -281,10 +282,11 @@ func WithGuardedBaseTransport(base *http.Transport) ClientOption {
 	return func(c *clientConfig) { c.guardedBase = base }
 }
 
-// WithPeerTransport supplies the caller's own round-tripper for the two legs that
-// dial an address another party named, the content fetch and the RPCs that route to
-// the Exchange an offer identified, IN PLACE of the guarded transport the client
-// builds. WithGuardedBaseTransport and WithRootCAs are then unused on those two legs.
+// WithPeerTransport supplies the caller's own round-tripper for the legs that dial an
+// address another party named (the content fetch, the RPCs that route to the Exchange
+// an offer identified, and an EntitlementClient's calls and a Renewer's fora.json
+// read), IN PLACE of the guarded transport the client builds. WithGuardedBaseTransport
+// and WithRootCAs are then unused on those legs.
 // Nil keeps the guarded default. A nil pointer in the interface, such as a nil
 // *http.Transport, is not nil: it is used as given, as http.Client uses one.
 //
@@ -316,9 +318,10 @@ func contentFetchOptions(cfg clientConfig) resolvers.ContentFetchOptions {
 // WithRootCAs makes pool the only set of roots a peer's certificate chain is
 // verified against, in place of the system pool, on every leg a client builds
 // itself: the home leg of NewClient, NewBrokerClient, NewCatalogClient and
-// NewAdminClient when WithHTTPClient supplied no transport of its own, and the
-// exchange client's offer-derived leg, delivery fetch, and default endpoint
-// resolver and registration-requirements reader. A client, resolver, reader or
+// NewAdminClient when WithHTTPClient supplied no transport of its own, the exchange
+// client's offer-derived leg, delivery fetch, and default endpoint resolver and
+// registration-requirements reader, and an EntitlementClient's calls and a Renewer's
+// fora.json read. A client, resolver, reader or
 // WithPeerTransport transport the caller supplies is the caller's own and keeps its
 // trust. Over
 // WithGuardedBaseTransport, pool replaces only the base's root set.
@@ -381,6 +384,14 @@ func (c clientConfig) homeTransport() http.RoundTripper {
 // contentFetchOptions hands the delivery leg, so both legs follow one rule.
 func (c clientConfig) peerRoundTripper() http.RoundTripper {
 	return peerleg.New(c.peerTransport, c.guardedBase, c.rootCAs, resolvers.NewGuardedTransport)
+}
+
+// readOptions configures a document read the client makes over rt, one of the client's
+// legs, so the read keeps the networking and the trust the caller passed for that leg:
+// its own transport, or the one the SDK built with WithRootCAs's pool. The read still
+// requires https and follows no redirect where the document's rules say so.
+func (c clientConfig) readOptions(rt http.RoundTripper) resolvers.ReadOptions {
+	return resolvers.ReadOptions{Client: &http.Client{Transport: rt}}
 }
 
 // resolveEndpointResolver returns the resolver an offer-derived call routes
