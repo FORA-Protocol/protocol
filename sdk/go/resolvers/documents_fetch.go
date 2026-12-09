@@ -15,7 +15,6 @@ type fetchedDocument struct {
 	url       string
 	body      []byte
 	mediaType string // the Content-Type essence, lowercased; "" when absent
-	header    http.Header
 }
 
 // fetchDocumentNoRedirect is the read of a key directory, which answers 200
@@ -105,9 +104,7 @@ func getDocument(ctx context.Context, client *http.Client, url string, refuseRed
 			maxWellKnownDocBytes,
 		)
 	}
-	return fetchedDocument{
-		url: url, body: body, mediaType: mediaTypeEssence(resp.Header.Get("Content-Type")), header: resp.Header,
-	}, nil
+	return fetchedDocument{url: url, body: body, mediaType: mediaTypeEssence(resp.Header.Get("Content-Type"))}, nil
 }
 
 // documentStatusError classifies the status of a document read: nil for a 200, else the

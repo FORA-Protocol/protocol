@@ -229,29 +229,6 @@ func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
 	}
 }
 
-// TestReadWBADirectoryReportsADigestMismatchAsUnsigned: a response whose
-// Content-Digest does not match its body carries no signature any listed key can
-// be checked against, so the reader refuses it as unsigned, as the Python and
-// TypeScript readers do, and the digest mismatch stays in the chain.
-func TestReadWBADirectoryReportsADigestMismatchAsUnsigned(t *testing.T) {
-	body := []byte(`{"keys":[` + readerJWK + `]}`)
-	srv := harness.NewPeer(t)
-	srv.Handle("/signed", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeSignedDirectory(w, r, body)
-	}))
-	srv.Handle("/wrong-digest", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeDirectoryWithWrongDigest(w, r, body)
-	}))
-	plain := reading(srv)
-	if _, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/signed", plain); err != nil {
-		t.Fatalf("the directory with its own digest: %v", err)
-	}
-	_, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/wrong-digest", plain)
-	if !errors.Is(err, helpers.ErrDirectoryResponseUnsigned) || !errors.Is(err, helpers.ErrDigestMismatch) {
-		t.Fatalf("err = %v, want ErrDirectoryResponseUnsigned with ErrDigestMismatch", err)
-	}
-}
-
 // TestDocumentReadsReportA404AsNotFound: a document the server does not have is an
 // unavailable document, like any other failed read, and also ErrDocumentNotFound,
 // so a caller can tell an absent document from an unreachable one without reading

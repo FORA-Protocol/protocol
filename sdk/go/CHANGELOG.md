@@ -85,9 +85,17 @@ removed. Each bullet says what to do instead. "See" lines name the design:
 - `sdk/go/resolvers.NewGuardedClientFromEnv`, `sdk/go/resolvers.ReadOptions.Scheme` and
   `sdk/go/resolvers.WellKnownOptions.Scheme` are removed. A URL a reader builds is always
   https; pass a domain, with its port when it needs one, and use `NewGuardedClient`.
+- `sdk/go/resolvers.ReadOptions.Now` is removed. `ReadWBADirectory` was its only reader, to
+  judge a directory's response signatures, and it no longer consults them. Drop the field; to
+  judge a signed response as proof, fetch the response yourself and pass your clock to
+  `helpers.VerifyDirectoryResponse`.
 
 Behavior that changes without a change of signature:
 
+- `resolvers.WBAKeyResolver`, `resolvers.CachedOfferKeyResolver` and `resolvers.ReadWBADirectory`
+  read every key a directory lists whether or not its response is signed.
+  `ReadWBADirectory` no longer returns `helpers.ErrDirectoryResponseUnsigned` or
+  `helpers.ErrDigestMismatch`, and accepts a directory that lists a key the SDK cannot read.
 - `helpers.VerifyAgentBinding` refuses a delivery proof's Signature-Agent member with its member
   rule's token (`signature_agent_form`, `signature_agent_ignored`, `signature_agent_not_origin`,
   `signature_agent_not_key_directory`), not `bad_signature_agent`, so a comparison with the

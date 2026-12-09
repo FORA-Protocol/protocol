@@ -165,21 +165,17 @@ func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Docume
 // https://host/.well-known/http-message-signatures-directory.
 //
 // The directory is fetched with no redirect: a redirect fails the fetch. The media
-// type must be application/http-message-signatures-directory+json, the body must
-// pass helpers.CheckStrict as a WBAFile, and the response must carry a valid
-// response signature by every key it lists, judged at opts.Now (the wall clock
-// when it is zero). Key validity windows and revocation are not evaluated: that is
-// WBAKeyResolver's job, and a directory listing an expired key is still a
-// well-formed directory. A failure wraps helpers.ErrInvalidHost,
+// type must be application/http-message-signatures-directory+json and the body must
+// pass helpers.CheckStrict as a WBAFile. The response signature and its
+// Content-Digest are not consulted, as WBAKeyResolver and CachedOfferKeyResolver do
+// not consult them: a directory is read whether or not its response is signed
+// (WG-01 Appendix B.1). Document carries no response headers, so a caller that
+// keeps the signed response as proof fetches it itself and checks it with
+// helpers.VerifyDirectoryResponse. Key validity windows and revocation are not
+// evaluated: that is WBAKeyResolver's job, and a directory listing an expired key
+// is still a well-formed directory. A failure wraps helpers.ErrInvalidHost,
 // ErrDirectoryUnavailable (with ErrDocumentNotFound for a 404 and
-// ErrRedirectRefused for any 3xx), ErrMediaTypeRefused, helpers.ErrStrictViolation,
-// or helpers.ErrDirectoryResponseUnsigned (with helpers.ErrDigestMismatch when the
-// Content-Digest does not match the body).
-//
-// It checks what a party publishes, so every listed key must have signed. A
-// verifier reads a directory through WBAKeyResolver or CachedOfferKeyResolver
-// instead, which use only the keys whose response signature verifies, as
-// WBAFile.keys requires.
+// ErrRedirectRefused for any 3xx), ErrMediaTypeRefused or helpers.ErrStrictViolation.
 func ReadWBADirectory(ctx context.Context, urlOrDomain string, opts ReadOptions) (*Document[*forav1.WBAFile], error) {
 	url := urlOrDomain
 	if !strings.Contains(urlOrDomain, "://") {
@@ -193,19 +189,7 @@ func ReadWBADirectory(ctx context.Context, urlOrDomain string, opts ReadOptions)
 	if err != nil {
 		return nil, err
 	}
-	doc, err := acceptDocument(wbaDirectoryKind, f, &forav1.WBAFile{})
-	if err != nil {
-		return nil, err
-	}
-	signed, err := signedDirectoryKeys(f, doc.Message, opts.now())
-	if err != nil {
-		return nil, fmt.Errorf("resolvers: %w", err)
-	}
-	if len(signed.GetKeys()) != len(doc.Message.GetKeys()) {
-		return nil, fmt.Errorf("resolvers: %w: %d of %d listed keys signed the response at %s",
-			helpers.ErrDirectoryResponseUnsigned, len(signed.GetKeys()), len(doc.Message.GetKeys()), f.url)
-	}
-	return doc, nil
+	return acceptDocument(wbaDirectoryKind, f, &forav1.WBAFile{})
 }
 
 // ReadRevocationList fetches and checks the key revocation list at url, a

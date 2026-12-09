@@ -8450,22 +8450,27 @@ func (x *WellKnownManifest) GetExtCritical() []string {
 // WBAFile — Pure Web Bot Auth directory served at the WBA-canonical well-known
 // path (/.well-known/http-message-signatures-directory), over https, with
 // status 200 and no redirect, as application/http-message-signatures-directory+json.
-// The response is signed once per listed key under
+// A FORA signer signs the response once per listed key under
 // tag="http-message-signatures-directory", covering "@authority";req and
-// content-digest. A JOSE JWK Set per RFC 7517 §5 plus a directory-level
+// content-digest, as WG-01 Appendix B.1 RECOMMENDS. The signed response is
+// proof a verifier may keep, not a condition of reading the keys (see `keys`).
+// A JOSE JWK Set per RFC 7517 §5 plus a directory-level
 // revocation pointer. JWKs carry no kid; the
 // RFC 9421 keyid is the RFC 7638 JWK Thumbprint. Off-the-shelf WBA verifiers
 // read the `keys` array and ignore FORA's extra members (per-key
 // not_before/not_after, and revocation_url) per RFC 7517 §5. A FORA verifier
-// does not: it requires each key's bounds and uses only the keys whose
-// response signature verifies (see `keys`).
+// does not: it requires each key's bounds.
 type WBAFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with
 	// not_before/not_after FORA extension members, which a FORA verifier
-	// requires (see JsonWebKey). A verifier uses only the keys whose response
-	// signature verifies; WG-01 Appendix B.1 only RECOMMENDS signing the
-	// response, and FORA requires it.
+	// requires (see JsonWebKey). A verifier uses every listed key whether or not
+	// the response is signed, and consults neither the response signature nor
+	// its Content-Digest: WG-01 Appendix B.1 lets a verifier use a key it resolved
+	// from the directory itself whether or not the response carries valid proof.
+	// A request signature covers the Signature-Agent member that names this
+	// directory, and TLS authenticates its host, so a directory gains nothing by
+	// listing a key it does not hold.
 	Keys []*JsonWebKey `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
 	// Directory-level emergency revocation channel. One per directory; the list
 	// it points to enumerates revoked key thumbprints. Consumers poll on a 300s

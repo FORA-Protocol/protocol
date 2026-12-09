@@ -8,6 +8,26 @@ and protocol history, see [`proto/CHANGELOG.md`](https://github.com/FORA-Protoco
 
 ## Unreleased
 
+**A key directory is read whether or not its response is signed (Go SDK behavior and API removal,
+comments and docs; no wire change).** `resolvers.WBAKeyResolver`, `CachedOfferKeyResolver` and
+`ReadWBADirectory` read every key a directory lists, whether or not the response that served it is
+signed, and consult neither the response signature nor its `Content-Digest`, as WG-01 Appendix
+B.1 allows: "A verifier MAY use a key obtained by resolving the directory itself whether or not it
+has valid proof." Before, a reader used only the keys whose response signature verified at its
+clock, and `ReadWBADirectory` refused a directory that any listed key had not signed, with
+`helpers.ErrDirectoryResponseUnsigned`, and `helpers.ErrDigestMismatch` when the `Content-Digest`
+did not match the body. It returns neither now, and it accepts a directory that lists a key the SDK
+cannot read, which could not have signed. A request signature covers the `Signature-Agent` member
+that names the directory, and TLS authenticates its host, so a directory gains nothing by listing
+a key it does not hold. FORA signers still sign the response, and a signed response is still the
+proof a verifier keeps: `helpers.SignDirectoryResponse`, `helpers.VerifyDirectoryResponse` and the
+`directory-response` corpus are unchanged, and since `resolvers.Document` carries no response
+headers, a caller that keeps the proof fetches the response itself. The signed response leaves the
+places FORA departs from WG-01, which are now two. `resolvers.ReadOptions.Now`, which only
+`ReadWBADirectory` read, is removed; the Go SDK changelog lists the break. The Python and
+TypeScript readers still use only the keys that signed the response until they read WG-01
+directories.
+
 **A delivery proof's refused Signature-Agent member carries the token a request's does (Go SDK
 behavior and API additions, corpora; no wire change).** `helpers.VerifyAgentBinding` refuses a
 proof's Signature-Agent member with the token of the member rule that refused it, the token

@@ -1156,7 +1156,7 @@ class UsageReportResponse(WireModel):
 class WBAFile(WireModel):
     keys: list[JsonWebKey] | None = Field(
         None,
-        description='RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with\n not_before/not_after FORA extension members, which a FORA verifier\n requires (see JsonWebKey). A verifier uses only the keys whose response\n signature verifies; WG-01 Appendix B.1 only RECOMMENDS signing the\n response, and FORA requires it.',
+        description='RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with\n not_before/not_after FORA extension members, which a FORA verifier\n requires (see JsonWebKey). A verifier uses every listed key whether or not\n the response is signed, and consults neither the response signature nor\n its Content-Digest: WG-01 Appendix B.1 lets a verifier use a key it resolved\n from the directory itself whether or not the response carries valid proof.\n A request signature covers the Signature-Agent member that names this\n directory, and TLS authenticates its host, so a directory gains nothing by\n listing a key it does not hold.',
     )
     revocation_url: str | None = Field(
         None,

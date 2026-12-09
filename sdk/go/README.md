@@ -280,8 +280,9 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 - **Key resolvers** — `NewWellKnownKeyResolver` (well-known JWKS, TTL cache),
   `NewWBAKeyResolver` (WBA directory, revocation/expiry-aware, with a `Run` poller). A
   WBA directory is fetched with no redirect, must be served as
-  `application/http-message-signatures-directory+json`, and only the keys that signed
-  its response (`helpers.VerifyDirectoryResponse`) are handed out. A directory that
+  `application/http-message-signatures-directory+json`, and every key it lists is
+  read, whether or not its response is signed. A caller that keeps the signed response
+  as proof checks it with `helpers.VerifyDirectoryResponse`. A directory that
   answers 404 is also `ErrDocumentNotFound`, and one that answers with any 3xx
   `ErrRedirectRefused`, each wrapped with `ErrDirectoryUnavailable`.
 - **Endpoint resolver** — `NewWellKnownEndpointResolver` discovers an Exchange's
@@ -317,11 +318,11 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
   an identity's window-active key by document order; the `…Screened` variants fold in
   a revoked-thumbprint screen. `NewCachedOfferKeyResolver` caches the selected offer
   key with an expiry clamped to the key's `not_after`. It reads the exchange's directory
-  itself, over https, with no redirect and only the keys that signed the response, and
-  screens it against that exchange's own revocation list; an anchored list it cannot read
-  is `ErrRevocationUnevaluated`. Its `Now` clock judges the directory's response
-  signatures and the key selection at one time, and its `TTL` can only be shortened from
-  five minutes.
+  itself, over https, with no redirect, reading every key it lists whether or not the
+  response is signed, and screens it against that exchange's own revocation list; an
+  anchored list it cannot read is `ErrRevocationUnevaluated`. Its `Now` clock is the
+  one its cache and key selection read, and its `TTL` can only be shortened from five
+  minutes.
 - **SSRF-guarded client** — `NewGuardedTransport` is the one guard composition
   every leg the SDK builds for a third-party-influenceable fetch dials through: the
   content fetch and the offer-derived connect legs compose it over their base transport,
@@ -442,9 +443,10 @@ bytes with `core.NewSigningTransport` over its own HTTP client and decodes the a
   against `uri_digest`. A failure wraps `helpers.ErrInvalidHost`, `ErrDirectoryUnavailable`
   (with `ErrDocumentNotFound` for a 404, and `ErrRedirectRefused` for a key directory that
   answers with any 3xx), `ErrMediaTypeRefused`, `ErrManifestVersionRefused`,
-  `helpers.ErrStrictViolation`, `helpers.ErrDirectoryResponseUnsigned` or
-  `ErrDigestMismatch`. `ReadOptions.Now` is the instant `ReadWBADirectory` judges a
-  directory's response signatures at; zero is the wall clock.
+  `helpers.ErrStrictViolation` or `ErrDigestMismatch`. `ReadWBADirectory` reads a
+  directory whether or not its response is signed, and `Document` carries no response
+  headers, so a caller that keeps the signed response as proof fetches it itself and
+  checks it with `helpers.VerifyDirectoryResponse`.
 - **`helpers.CheckStrict(name, payload)`** checks proto-JSON against the strict
   contract: no unknown field, proto field names only, no 32-bit number or bool written
   as a string, and protovalidate. `helpers.CheckStrictMessage` is the same check on a
