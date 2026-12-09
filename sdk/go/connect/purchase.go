@@ -50,9 +50,11 @@ const (
 	reasonRequesterNotSigner            = "requester_not_signer"
 )
 
-// refused is a purchase's local refusal of kind CallMalformed: nothing sent, the
-// reason named by its token. The one refusal of another kind, no signer, builds its
-// CallError itself.
+// refused is a local refusal of kind CallMalformed whose Err is a helpers.RefusalError
+// with reason as its token: a request this client will not build or send, a client it
+// will not build, or an answer it will not return. It carries no answer's status or
+// header. A purchase's one refusal of another kind, no signer, builds its CallError
+// itself.
 func refused(op, reason string, err error) *CallError {
 	return malformed(op, &helpers.RefusalError{Reason: reason, Err: err})
 }

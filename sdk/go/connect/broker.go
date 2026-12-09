@@ -97,7 +97,7 @@ func NewBrokerClient(baseURL string, opts ...ClientOption) *BrokerClient {
 func NewIdentifiedBrokerClient(
 	ctx context.Context, identity helpers.Host, endpoint string, opts ...ClientOption,
 ) (*BrokerClient, error) {
-	const op = "broker identity"
+	const op = "new identified broker client"
 	if identity.IsZero() {
 		return nil, malformed(op, errors.New("no identity host"))
 	}
