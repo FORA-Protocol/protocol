@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -84,34 +83,48 @@ func TestPeerHoldsAPathAtItsGateUntilTheGateOpens(t *testing.T) {
 	if r := get(t, peer.Target, peer.URLFor("/other")); string(r.Body) != "free" {
 		t.Fatalf("/other = %q, want a path the gate does not hold answered at once", r.Body)
 	}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, peer.URLFor("/held"), http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	answered := make(chan string, 1)
-	go func() {
-		resp, err := harness.OwnClient(t, peer.Target).Do(req)
-		if err != nil {
-			answered <- err.Error()
-			return
-		}
-		defer func() { _ = resp.Body.Close() }()
-		body, _ := io.ReadAll(resp.Body)
-		answered <- string(body)
-	}()
+	answered := getLater(t, peer.Target, peer.URLFor("/held"))
 	<-gate.Reached()
 	if got := strings.Join(peer.Paths(), " "); got != "/other /held" {
 		t.Fatalf("paths = %q, want the held request recorded on arrival", got)
 	}
-	select {
-	case body := <-answered:
+	if body, ok := answeredYet(answered); ok {
 		t.Fatalf("/held = %q before the gate opened", body)
-	default:
 	}
 	peer.Route("/held", harness.Bytes([]byte("after")))
 	gate.Open()
 	if body := <-answered; body != "after" {
 		t.Fatalf("/held = %q, want the answer the path has when the gate opens", body)
+	}
+}
+
+// TestGateCountsTheRequestsThatArrive: Arrived(n) is closed once n requests for the
+// held path have arrived, and not before, whether the test asks for it before or after
+// they arrive; each of them stays held until the gate opens.
+func TestGateCountsTheRequestsThatArrive(t *testing.T) {
+	peer := harness.AnsweringPeer(t, harness.Bytes([]byte("held")))
+	gate := harness.NewGate(t)
+	peer.Hold("/held", gate)
+	second := gate.Arrived(2)
+	first := getLater(t, peer.Target, peer.URLFor("/held"))
+	<-gate.Arrived(1)
+	if closed(second) {
+		t.Fatal("Arrived(2) was closed when one request had arrived")
+	}
+	then := getLater(t, peer.Target, peer.URLFor("/held"))
+	<-second
+	if n := len(peer.Paths()); n != 2 {
+		t.Fatalf("the peer recorded %d requests when Arrived(2) was closed, want 2", n)
+	}
+	if !closed(gate.Arrived(2)) {
+		t.Fatal("Arrived(2), asked for after the second request arrived, is not closed")
+	}
+	if body, ok := answeredYet(first, then); ok {
+		t.Fatalf("a request was answered %q before the gate opened", body)
+	}
+	gate.Open()
+	if a, b := <-first, <-then; a != "held" || b != "held" {
+		t.Fatalf("the requests were answered %q and %q, want both answered once the gate opened", a, b)
 	}
 }
 
