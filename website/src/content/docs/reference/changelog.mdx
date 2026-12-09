@@ -214,7 +214,10 @@ the issuer call's `CallError` itself, of the kind the package gives its code (`C
 context ends first gets that context's error as it is. The renewals of one
 record run one at a time, and each reads the record once the issuer has answered; one renewal is
 allowed three times what one call on that leg is allowed (`WithHTTPClient`'s `Timeout`, else
-`DefaultCallTimeout`): the issuer call, the key directory read and its revocation list read.
+`DefaultCallTimeout`): one for the issuer call and two for checking what it answered, whose key
+directory and revocation list reads go over the entitlement key source's own client, so its timeout
+must fit in them; a renewal still checking when the bound ends fails as unreachable and keeps the
+record held.
 `connect.NewRenewer` takes the agent's own host, the `sub` every entitlement it keeps must name,
 from the signature agent of its client options, the host an issuer identifies the agent by, and
 refuses to build a `Renewer` without one, or without a key source for the issuers' entitlement keys

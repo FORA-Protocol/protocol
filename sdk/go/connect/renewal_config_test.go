@@ -37,21 +37,25 @@ func TestRenewerBoundsTheSiteRead(t *testing.T) {
 }
 
 // TestRenewerBoundsTheRenewalByTheLeg: one shared renewal is allowed three times what
-// one call on the offer-derived leg is allowed, WithHTTPClient's Timeout here, so an
-// entitlement key directory that answers and then stalls fails the renewal at that
-// bound, as unreachable, with the renewal's deadline in its chain.
+// one call on the offer-derived leg is allowed, WithHTTPClient's Timeout here. An
+// entitlement key directory that answers and then stalls is read over the key source's
+// own client, whose timeout is longer, so the renewal fails at its own bound, not
+// before, as unreachable, with the renewal's deadline in its chain. The renewal ends
+// between three and four times the call's timeout after it starts, a window that only
+// three of the whole multiples falls in.
 func TestRenewerBoundsTheRenewalByTheLeg(t *testing.T) {
+	const call = time.Second
 	issuer := newEntitlementIssuer(t, issuerNow)
 	issuer.issues(t, "news:premium")
 	issuer.EntitlementKeys(harness.Stall(nil))
 	own := harness.OwnClient(t, issuer.Target)
-	own.Timeout = 500 * time.Millisecond
+	own.Timeout = call
 	start := harness.Wall()
 	_, err := renewerFor(t, issuer, foraconnect.NewMemoryEntitlementStore(), foraconnect.WithHTTPClient(own)).
 		Renew(t.Context(), issuer.URL+"/a")
-	if elapsed := time.Since(start); err == nil || elapsed > 5*time.Second {
-		t.Fatalf("Renew against a stalled key directory: %v after %v, want a failure at the renewal's bound",
-			err, elapsed)
+	if elapsed := time.Since(start); err == nil || elapsed < 3*call || elapsed >= 4*call {
+		t.Fatalf("Renew against a stalled key directory: %v after %v, want a failure at three times %v",
+			err, elapsed, call)
 	}
 	wantCallError(t, err, foraconnect.CallUnreachable)
 	if !errors.Is(err, context.DeadlineExceeded) {

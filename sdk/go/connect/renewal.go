@@ -105,14 +105,15 @@ func (s *memoryStore) Delete(_ context.Context, key SiteIssuer) error {
 // RenewerConfig is what a Renewer reads. Store keeps its records; a nil Store is a
 // NewMemoryEntitlementStore of its own. EntitlementKeys resolves the issuers'
 // entitlement keys (resolvers.EntitlementKeyResolver), and is required: without it no
-// entitlement can be checked. ClientOptions configure the
-// signed EntitlementService calls (the agent's signer and signature agent) and the
-// network both they and the fora.json read (resolvers.DiscoverIssuer) go over: each is
-// a host a publisher named, so both take the leg an offer-derived call takes, with
-// WithPeerTransport, WithGuardedBaseTransport and WithRootCAs as for that leg. The
-// agent's own host, the sub every entitlement it keeps must name, is the host of the
-// directory its signature agent names (WithSignatureAgent), the host an issuer
-// identifies it by. A nil Now means the wall clock.
+// entitlement can be checked. ClientOptions configure the signed EntitlementService
+// calls (the agent's signer and signature agent) and the network both they and the
+// fora.json read (resolvers.DiscoverIssuer) go over: each is a host a publisher named,
+// so both take the leg an offer-derived call takes, with WithPeerTransport,
+// WithGuardedBaseTransport and WithRootCAs as for that leg. The agent's own host, the
+// sub every entitlement it keeps must name, is the host of the directory its signature
+// agent names (WithSignatureAgent), the host an issuer identifies it by. The
+// entitlement key reads go over EntitlementKeys' own client, which ClientOptions do not
+// configure. A nil Now means the wall clock.
 type RenewerConfig struct {
 	Store           EntitlementStore
 	EntitlementKeys helpers.KeySource
@@ -189,10 +190,12 @@ const defaultBackoff = time.Minute
 // maxRetryAfter bounds the delay a Retry-After header sets: a day.
 const maxRetryAfter = 24 * time.Hour
 
-// renewalSteps is how many calls one shared renewal, which no single caller's deadline
-// can bound, is allowed the time of, each what one call on the leg is allowed
-// (peerTimeout): the issuer call, then the entitlement key directory read and its
-// revocation list read that check what it answered.
+// renewalSteps is the bound of one shared renewal, which no single caller's deadline
+// can bound, counted in what one call on the leg is allowed (peerTimeout): one for the
+// issuer call, and two for checking what it answered, the time of an entitlement key
+// directory read and its revocation list read. Those reads go over the key source's
+// own client (RenewerConfig.EntitlementKeys), not this leg, so the bound leaves them
+// that time and does not set their timeout.
 const renewalSteps = 3
 
 // reasonEntitlementKeysRequired is the refusal of a Renewer configured with no key
@@ -244,8 +247,12 @@ const reasonSigningFault = "signing_fault"
 // renewal does not end with the first caller's context; each caller stops waiting when
 // its own context ends. It is bounded by three times what one call on the leg is
 // allowed, WithHTTPClient's Timeout or else DefaultCallTimeout: one for the issuer
-// call, and one each for the entitlement key directory read and its revocation list
-// read.
+// call, and two for checking what it answered. The checks read keys through
+// cfg.EntitlementKeys, over that key source's own client and its timeout, not over
+// this leg, and the reads of every issuer the answer names share those two. A renewal
+// still checking when the bound ends fails as CallUnreachable, with the renewal's
+// deadline in its chain, and keeps the record held, so a key source whose reads can
+// take longer needs a client timeout that fits.
 func (r *Renewer) Renew(ctx context.Context, contentURL string) (*RenewResult, error) {
 	found, err := resolvers.DiscoverIssuer(ctx, contentURL, r.read)
 	if err != nil && ctx.Err() != nil {
