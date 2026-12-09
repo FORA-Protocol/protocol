@@ -29,8 +29,8 @@ its 1.0 "Delegation" section is marked deprecated.
 revocation list and manifest is read without a redirect (additive wire change; narrower fetch
 rules).** A new message, `EntitlementKeyDirectory`, is the body each issuer serves at
 `https://{iss}/.well-known/fora-entitlement-keys`: a JWK Set with media type
-`application/jwk-set+json`, not signed, whose `JsonWebKey` keys carry `not_before`, `not_after`
-and a `kid` that is their RFC 7638 thumbprint, and which must name a `revocation_url`.
+`application/jwk-set+json`, whose `JsonWebKey` keys carry `not_before`, `not_after` and a
+`kid` that is their RFC 7638 thumbprint, and which must name a `revocation_url`.
 `JsonWebKey` gains that optional `kid` (field 1); a WBA directory key carries none, and a
 verifier ignores one it finds. Five fetch rules are new in 1.1 and bind WBA directories too: a
 revocation list sits on its directory's origin, where 1.0 also admitted a subdomain of its host;
@@ -167,8 +167,9 @@ redirect the Go SDK refuses as `redirect_refused`, and the `revocation-evaluatio
 off-origin rows now serve their list on the other host, so the list's origin is their one fault. `resolvers.EntitlementKeyResolver` is a
 `helpers.KeySource` over each issuer's entitlement key directory at
 `/.well-known/fora-entitlement-keys`, on the WBA resolver's code with the directory read as an
-input: served as `application/jwk-set+json`, not signed, naming a `revocation_url`, every key with a
-`kid` that is its thumbprint; a key that breaks a rule is never valid and is logged. Its options embed
+input: served as `application/jwk-set+json`, naming a `revocation_url`, every key with a `kid`
+that is its thumbprint, and, as for every key directory, no response signature is checked; a key
+that breaks a rule is never valid and is logged. Its options embed
 `resolvers.WBAKeyResolverOptions`, which apply as they do to the WBA resolver, its body limit is
 the caller's, and `Prefetch` reads a publisher's and its contributors' directories ahead of use.
 `WBAKeyResolver.Key` serves agent and Broker keys by host the same way; both return a key with the
