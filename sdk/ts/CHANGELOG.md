@@ -27,8 +27,7 @@ API or its doc comments.
 - `./core/sign-request.acceptSignature` and `./core/verify-request.acceptSignature` take no
   argument, and `./core/verify-request.ENTITLEMENT_COVERED` and the `x-entitlement-token` member
   of `./core/verify-request.VerifyRequestHeaders` are removed. The `X-Entitlement-Token` header
-  is no longer part of the protocol, so the value never asks for it and no verifier treats the
-  header specially: call `acceptSignature()`.
+  is no longer part of the protocol, so the value never asks for it: call `acceptSignature()`.
 - `./wire.manifestVersionRefusal` returns a `RefusalError` with the token
   `unsupported_manifest_version` in place of a message: read its `message`.
 - `./identity.DirectoryResponseError` extends `RefusalError` in place of `Error`, so
