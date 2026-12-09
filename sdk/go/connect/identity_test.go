@@ -39,8 +39,7 @@ func TestIdentityHelpers_MintAFreshAgent(t *testing.T) {
 	now := harness.Wall()
 	doc := helpers.DirectoryDocument([]ed25519.PublicKey{pub}, 0, now)
 	assertDirectoryKey(t, doc.GetKeys()[0], now)
-	directory := stack.NewOrigin(t, harness.Named("agent"))
-	directory.Directory(doc)
+	directory := stack.DirectoryOf(t, []ed25519.PublicKey{pub}, harness.Named("agent"))
 	// The transport is given the directory's https origin and sends its well-known
 	// URL as the Signature-Agent member. The verifier reads the origin back from
 	// it, and the resolver reaches the directory's peer with the roots it trusts.

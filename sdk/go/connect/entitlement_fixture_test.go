@@ -12,7 +12,6 @@ package connect_test
 
 import (
 	"context"
-	"crypto/ed25519"
 	"sync"
 	"testing"
 	"time"
@@ -51,9 +50,7 @@ type entitlementIssuer struct {
 // directory's host; it names itself as self unless self is given.
 func newEntitlementIssuer(t *testing.T, now time.Time, self ...string) *entitlementIssuer {
 	t.Helper()
-	directory := stack.NewOrigin(t, harness.Named("agent"))
-	directory.Directory(helpers.DirectoryDocument(
-		[]ed25519.PublicKey{harness.TheAgent(t).Keys.Public}, 0, harness.Wall()))
+	directory := stack.AgentDirectory(t)
 	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{RootCAs: directory.Trust})
 	p := &entitlementIssuer{Issuer: stack.NewIssuer(t, now), agent: directory}
 	named := p.Iss

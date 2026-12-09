@@ -59,9 +59,7 @@ func TestEntitlementServiceIssues(t *testing.T) {
 // key, is refused as unauthenticated, and the issuer is not asked.
 func TestEntitlementServiceIdentifiesTheAgentByItsDirectory(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
-	other := stack.NewOrigin(t, harness.Named("exchange"))
-	other.Directory(helpers.DirectoryDocument(
-		[]ed25519.PublicKey{harness.Key(t, "other-agent").Public}, 0, harness.Wall()))
+	other := stack.DirectoryOf(t, []ed25519.PublicKey{harness.Key(t, "other-agent").Public}, harness.Named("exchange"))
 	issuer.answer(func(helpers.Host) (*forav1.IssueEntitlementsResponse, error) {
 		return &forav1.IssueEntitlementsResponse{Status: forav1.IssuanceStatus_ISSUANCE_STATUS_PENDING}, nil
 	})

@@ -2,6 +2,7 @@ package connect_test
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"testing"
 	"time"
@@ -20,10 +21,7 @@ import (
 // and one that answers 200 with a body that is not a directory each give no client.
 func TestNewIdentifiedBrokerClient(t *testing.T) {
 	t.Parallel()
-	now := harness.Wall()
-	doc := identityDirectory(t, now)
-	directory := stack.NewOrigin(t, harness.Named("agent"))
-	directory.Directory(doc)
+	directory := stack.DirectoryOf(t, identityKeys(t), harness.Named("agent"))
 	identity := stack.Host(t, directory.Host)
 	b, err := foraconnect.NewIdentifiedBrokerClient(t.Context(), identity, "https://broker.fora.test/",
 		foraconnect.WithRootCAs(directory.Trust))
@@ -102,9 +100,7 @@ func TestNewIdentifiedBrokerClientNeedsAKeyThatVerifiesNow(t *testing.T) {
 // the directory through it or not at all.
 func TestNewIdentifiedBrokerClientReadsThroughTheCallersClient(t *testing.T) {
 	t.Parallel()
-	doc := identityDirectory(t, harness.Wall())
-	p := stack.NewOrigin(t, harness.Named("broker"))
-	p.Directory(doc)
+	p := stack.DirectoryOf(t, identityKeys(t), harness.Named("broker"))
 	identity := stack.Host(t, p.Host)
 	b, err := foraconnect.NewIdentifiedBrokerClient(t.Context(), identity, "https://broker.fora.test/",
 		foraconnect.WithHTTPClient(harness.OwnClient(t, p.Target)))
@@ -135,10 +131,8 @@ func TestNewIdentifiedBrokerClientKeepsTheCallersTimeout(t *testing.T) {
 	wantCallError(t, err, foraconnect.CallUnreachable)
 }
 
-// identityDirectory is a WBA directory that lists the Broker's identity key,
-// valid from an hour before now to an hour after.
-func identityDirectory(t *testing.T, now time.Time) *forav1.WBAFile {
+// identityKeys are the keys the Broker's identity directory lists: its identity key.
+func identityKeys(t *testing.T) []ed25519.PublicKey {
 	t.Helper()
-	k := harness.Key(t, "broker-identity")
-	return &forav1.WBAFile{Keys: []*forav1.JsonWebKey{harness.JWK(k.Public, now.Add(-time.Hour), now.Add(time.Hour))}}
+	return []ed25519.PublicKey{harness.Key(t, "broker-identity").Public}
 }

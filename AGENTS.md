@@ -530,7 +530,7 @@ languages.
 | A host of the peer network or the cast as the SDK's typed host, which fails the test when it does not parse | | | `harness/stack/host.go` (`Host`) |
 | Answers and the requests a peer records, and an answer whose body stalls after its first bytes | `answers.py` (`Answer.stall`) | `answers.ts`, `peers.ts` (`Request`); `origin.ts` (`stalledBody`) | `harness/answers.go` (`Stall`), `requests.go`, `requests_replay.go` |
 | Keys and bytes, and an Ed25519 check of raw bytes | `keys.py`; `origin.py` (`ed25519_verifies`) | `keys.ts` (`ed25519Verifies`, which uses WebCrypto and no SDK verifier) | `harness/keys.go`, `jwk.go` (`JWK`, `Instant`); `harness/stack/signers.go` (`Thumbprint`) |
-| The agent | `agent.py` | `agent.ts` | `harness/agent.go` |
+| The agent, and a peer that serves its key directory, or a directory of the keys a test lists | `agent.py` (`directory_on`) | `agent.ts` (`directoryOn`) | `harness/agent.go`; `harness/stack/agentdirectory.go` (`AgentDirectory`, `DirectoryOf`) |
 | Test clocks | `clocks.py` | `clocks.ts`; `requests.ts` (`fixedClock`) | `harness/clocks.go` |
 | The Exchange, signed offers, and the verbs' sample requests and answers | `exchange.py`, `verbs.py` | `exchange.ts` (`verbMembers`, `verbAnswer`), `client.ts` (`samplePush`), `discovery.ts` (`discoveryClient`, `offerDiscovery`) | `harness/stack/origin.go` (`NewExchange`), `queries.go` (`ValidQuery`, `ValidPush`, `Discovery`) |
 | The fixed Exchange host and URL, the RFC 8037 and RFC 9421 seeds, and the documentation's example requests | `exchange.py` (`EXCHANGE_HOST`, `EXCHANGE_URL`) | `client.ts` (`EXCHANGE_HOST`, `EXCHANGE_URL`) | `vectorio/fixtures.go` (`ExchangeHost`, `ExchangeURL`, `RFC8037SeedHex`, `RFC9421SeedHex`) |
