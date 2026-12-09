@@ -67,19 +67,13 @@ func TestSignRequest_producesVerifiableSignature(t *testing.T) {
 }
 
 func TestSignRequest_bindsAuthorizationAbsence(t *testing.T) {
-	_, _, _ = newSignedReq(t, []byte("x"))
-	req, _, params := newSignedReq(t, []byte("x"))
+	req, _, _ := newSignedReq(t, []byte("x"))
 	if _, ok := req.Header["Authorization"]; !ok {
 		t.Error("Authorization should be set (empty) to bind its absence")
 	}
-	found := false
-	for _, c := range params.Covered {
-		if c.Name == "authorization" {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("authorization must be in the covered set")
+	// What the signer committed to, read off the emitted header, not recomputed.
+	if si := req.Header.Get("Signature-Input"); !strings.Contains(si, `"authorization"`) {
+		t.Errorf("authorization must be in the emitted covered set: %q", si)
 	}
 }
 

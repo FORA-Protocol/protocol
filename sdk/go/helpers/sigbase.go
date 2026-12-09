@@ -17,12 +17,7 @@ import (
 // sign→verify round-trip and what keeps this SDK byte-identical with the
 // service-internal implementation it relocates (reference-implementation ADR-020 §8).
 //
-// Coverage is the Web Bot Auth base plus the FORA RPC set: @method and
-// @target-uri (bind the verb and destination so a signature cannot be replayed
-// against another path), content-digest (bind the body), authorization (bind the
-// bearer so a token cannot be swapped under a signed envelope), and the
-// signature's own Signature-Agent member, "signature-agent";key="<label>" (bind
-// the key directory the keyid is resolved in).
+// Coverage is the Web Bot Auth base plus the FORA RPC set (coveredFor).
 
 // ComponentParam is a single RFC 9421 §2.1 parameter on a covered-component
 // identifier — e.g. the key="sig1" on `"signature-agent";key="sig1"`.
@@ -120,7 +115,12 @@ func (p sigParams) algAccepted() bool {
 // requiredCoveredComponents is the set a FORA RPC signature must cover beyond the
 // Web Bot Auth base, by name. The signature's Signature-Agent member is checked
 // on its own (signatureDirectory).
-var requiredCoveredComponents = []string{"@method", "@target-uri", "content-digest", "authorization"}
+var requiredCoveredComponents = []string{
+	"@method",        // binds the verb, so a signature cannot be replayed as another RPC
+	"@target-uri",    // binds the destination, so it cannot be replayed against another path
+	"content-digest", // binds the body
+	"authorization",  // binds the bearer, so a token cannot be swapped under a signed envelope
+}
 
 // ContentDigest returns the RFC 9530 Content-Digest header value for body:
 // sha-256=:<base64(SHA-256(body))>:.
@@ -130,8 +130,9 @@ func ContentDigest(body []byte) string {
 }
 
 // coveredFor returns the covered-component set for a signature labelled label:
-// the FORA RPC set and the signature's own Signature-Agent member. All names are
-// lowercase so the rendered byte output is preserved.
+// the FORA RPC set and the signature's own Signature-Agent member,
+// "signature-agent";key="<label>", which binds the key directory the keyid is
+// resolved in. All names are lowercase so the rendered byte output is preserved.
 func coveredFor(label string) []CoveredComponent {
 	return append(plainComponents(requiredCoveredComponents...), signatureAgentComponent(label))
 }

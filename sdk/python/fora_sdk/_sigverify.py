@@ -6,7 +6,7 @@ The Python port of Go ``verifySingleSignature``, ``VerifyMultisigRequest`` and
 ``enforceEarlierCoverage``. Each signature is judged on its own, in header order, by
 the same chain: alg (which, when present, must be ed25519), the Web Bot Auth tag, the
 FORA RPC components, the key directory its own covered Signature-Agent member names,
-entitlement coverage, the created/expires window, the content digest, then the key that
+the created/expires window, the content digest, then the key that
 directory publishes and Ed25519 over the rebuilt base. A request carrying several
 signatures first has its hop budget checked, counting every signature, then every
 coverage of an earlier signature checked for completeness (WG-00 §5.2.2). Labels carry
@@ -42,6 +42,7 @@ from ._sigbase import (
     render_component,
 )
 from .wba import (
+    _RPC_COMPONENTS,
     MissingComponentError,
     SignatureAgentFormError,
     SignatureAgentNotOriginError,
@@ -70,10 +71,6 @@ MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC = 24 * 60 * 60
 #: The hop budget of a verifier that sets none (Go ``DefaultMaxSignatures``).
 DEFAULT_MAX_SIGNATURES = 8
 
-#: The components a FORA RPC signature must cover beyond the Web Bot Auth base. The
-#: signature's own Signature-Agent member is checked by signature_directory.
-REQUIRED_COVERED: tuple[str, ...] = ("@method", "@target-uri", "content-digest", "authorization")
-
 _ED25519_PUBLIC_KEY_BYTES = 32
 
 
@@ -99,7 +96,7 @@ class Checks:
     max_signature_age: int = 0
     max_future_skew: int = MAX_FUTURE_SKEW_SEC
     lifetime_ceiling: int = MAX_ACCEPTED_SIGNATURE_LIFETIME_SEC
-    required: tuple[str, ...] = REQUIRED_COVERED
+    required: tuple[str, ...] = _RPC_COMPONENTS
 
 
 @dataclass(frozen=True)

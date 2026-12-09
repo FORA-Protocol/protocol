@@ -220,6 +220,12 @@ export function coversComponent(set: readonly CoveredComponent[], c: CoveredComp
  * which is checked on its own. */
 export const REQUIRED_RPC_COMPONENTS = ["@method", "@target-uri", "content-digest", "authorization"] as const;
 
+// The covered set of a FORA RPC signature labelled label: the FORA RPC components and
+// the signature's own Signature-Agent member.
+export function rpcCovered(label: string): CoveredComponent[] {
+	return [...REQUIRED_RPC_COMPONENTS.map(plain), keyed(SIGNATURE_AGENT, label)];
+}
+
 const SIGNATURE_AGENT = "signature-agent";
 
 /** acceptSignature renders the Accept-Signature value a FORA verifier answers a refused
@@ -227,8 +233,7 @@ const SIGNATURE_AGENT = "signature-agent";
  * form of Signature-Agent, and the created, expires and tag parameters (RFC 9421 §5.1,
  * WG-00 §5.3). */
 export function acceptSignature(): string {
-	const covered = [...REQUIRED_RPC_COMPONENTS.map(plain), keyed(SIGNATURE_AGENT, "sig1")];
-	return `sig1=(${covered.map(renderComponent).join(" ")});created;expires;tag="${WBATag}"`;
+	return `sig1=(${rpcCovered("sig1").map(renderComponent).join(" ")});created;expires;tag="${WBATag}"`;
 }
 
 // --- why a signature was refused -------------------------------------------------------

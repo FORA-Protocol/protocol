@@ -1,10 +1,9 @@
 // proto-section: a section of a proto reference page shows a message, enum or service as
 // the proto states it. Its directive renders the element's own leading comment above the
 // table, so the page never retypes that comment by hand. A section that holds prose beside
-// its directive, other than "See ..." pointers, renders the table alone; such prose is a
-// second statement of what the proto says, and the reference-page prose gate
-// (scripts/gates/gate-proto-prose.sh) holds the sections that kept it from before this
-// rule in a baseline that only shrinks. Guide pages render tables alone.
+// its directive, other than "See ..." pointers, renders the table alone; the reference-page
+// prose gate (scripts/gates/gate-proto-prose.sh) reports such sections. Guide pages render
+// tables alone.
 
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

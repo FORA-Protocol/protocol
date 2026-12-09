@@ -49,6 +49,9 @@ MAX_SIGNATURE_LIFETIME = 300
 #: directory (WG-00 §5.2.1).
 _DIRECTORY_TYPE = "directory"
 _SIGNATURE_AGENT = "signature-agent"
+#: The components a FORA RPC signature must cover beyond the Web Bot Auth base. The
+#: signature's own Signature-Agent member is checked by signature_directory.
+_RPC_COMPONENTS: tuple[str, ...] = ("@method", "@target-uri", "content-digest", "authorization")
 _ASCII_LOW = 0x21
 _ASCII_HIGH = 0x80
 
@@ -336,15 +339,18 @@ def signature_directory(headers: Mapping[str, str], p: SigParams, sig_count: int
     return _directory_from_member(member, key)
 
 
+def _rpc_covered(label: str) -> tuple[sfv.Item, ...]:
+    """The covered set of a FORA RPC signature labelled ``label``: the components in
+    ``_RPC_COMPONENTS`` and the signature's own Signature-Agent member."""
+    return (*plain(*_RPC_COMPONENTS), signature_agent_component(label))
+
+
 def accept_signature() -> str:
     """The Accept-Signature value a FORA verifier answers a refused RPC signature with:
     the components a FORA RPC signature must cover, the dictionary form of
     Signature-Agent, and the created, expires and tag parameters (RFC 9421 §5.1,
     WG-00 §5.3)."""
-    covered = [
-        *plain("@method", "@target-uri", "content-digest", "authorization"),
-        signature_agent_component("sig1"),
-    ]
+    covered = _rpc_covered("sig1")
     listed = " ".join(render_component(c) for c in covered)
     return f'sig1=({listed});created;expires;tag="{WBATag}"'
 

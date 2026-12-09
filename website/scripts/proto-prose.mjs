@@ -5,8 +5,7 @@
 // render the element's proto comment must hold nothing beside it but "See ..."
 // pointers; prose there would be a second statement of what the proto says. This prints
 // every section that holds such prose as a finding, with the decision the site plugin
-// itself takes (plugins/proto-section.mjs, sectionsWithProse), so the gate's baseline lists
-// the sections that kept prose from before that rule, and the list only shrinks.
+// itself takes (plugins/proto-section.mjs, sectionsWithProse).
 //
 // The report is {"checked": [paths], "diagnostics": [{path, line, code, message}]}, the
 // shape website/scripts/astro-check.mjs prints, with paths relative to the repository

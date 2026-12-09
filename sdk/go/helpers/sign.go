@@ -124,11 +124,11 @@ type SignOptions struct {
 // SignRequest signs req as a FORA RPC under the Web Bot Auth profile and mutates
 // it in place. It sets Content-Digest over body, binds the Authorization header
 // (even when empty, so a later token injection is detected), sets Signature-Agent
-// to the one-member dictionary <label>="<key directory URL>", builds the RFC 9421 signature
-// base over @method, @target-uri, content-digest, authorization and that member,
-// asks the Signer to sign
-// it, and writes the Signature-Input and Signature headers, replacing any already
-// there. body must be the exact bytes that will be transmitted.
+// to the one-member dictionary <label>="<key directory URL>", builds the RFC 9421
+// signature base over @method, @target-uri, content-digest, authorization and that
+// member, asks the Signer to sign it, and writes the Signature-Input and Signature
+// headers, replacing any already there. body must be the exact bytes that will be
+// transmitted.
 func SignRequest(ctx context.Context, req *http.Request, body []byte, signer Signer, opts SignOptions) error {
 	if signer == nil {
 		return fmt.Errorf("helpers: nil signer")
