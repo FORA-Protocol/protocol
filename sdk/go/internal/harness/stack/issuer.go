@@ -49,12 +49,17 @@ func (i *Issuer) ListedKey(tb testing.TB, k harness.KeyPair) *forav1.JsonWebKey 
 	return EntitlementKey(tb, k, i.NotBefore, i.NotAfter)
 }
 
-// Grant is the entitlement the issuer grants sub for scopes: issued an hour before its
-// clock, and lasting a day.
+// Grant is the entitlement the issuer grants sub for scopes, at its clock (Grant).
 func (i *Issuer) Grant(sub helpers.Host, scopes ...string) helpers.Entitlement {
-	iat := i.Now.Add(-time.Hour)
+	return Grant(i.Iss, sub, i.Now, scopes...)
+}
+
+// Grant is the entitlement a test grants by default: iss grants sub scopes, issued an
+// hour before now and lasting a day.
+func Grant(iss, sub helpers.Host, now time.Time, scopes ...string) helpers.Entitlement {
+	iat := now.Add(-time.Hour)
 	return helpers.Entitlement{
-		Issuer: i.Iss, Subject: sub, Scopes: scopes, IssuedAt: iat, ExpiresAt: iat.Add(24 * time.Hour),
+		Issuer: iss, Subject: sub, Scopes: scopes, IssuedAt: iat, ExpiresAt: iat.Add(24 * time.Hour),
 	}
 }
 

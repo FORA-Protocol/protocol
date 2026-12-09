@@ -87,13 +87,10 @@ func (w *world) verdict(iss helpers.Host, t helpers.Term) helpers.IssuerVerdict 
 	}
 }
 
-// ent describes an entitlement issuer grants the agent, with the defaults the
-// cases share: iat an hour before now and exp a day after.
+// ent describes an entitlement issuer grants the agent now, with the defaults a test
+// grants (stack.Grant).
 func (w *world) ent(issuer string, scopes ...string) helpers.Entitlement {
-	return helpers.Entitlement{
-		Issuer: stack.Host(w.t, issuer), Subject: stack.Host(w.t, harness.AgentHost), Scopes: scopes,
-		IssuedAt: w.now.Add(-time.Hour), ExpiresAt: w.now.Add(24 * time.Hour),
-	}
+	return stack.Grant(stack.Host(w.t, issuer), stack.Host(w.t, harness.AgentHost), w.now, scopes...)
 }
 
 // mint signs e with key, a key listed until a year from now (stack.Mint).
