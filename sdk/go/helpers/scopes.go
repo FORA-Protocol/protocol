@@ -9,9 +9,7 @@ import (
 
 // Scopes. These helpers normalize and match scope strings under the protocol's
 // scope-matching rule, which LicenseTerm.scopes states; they do not build a
-// presentation. ScopeCovers is the single-scope rule; ScopesCover and
-// ScopesSubset check that every required scope is covered, which is the
-// profile 1.0 rule for terms.
+// presentation. Each helper's own doc states what it checks.
 
 // NormalizeScopes returns scopes with empty entries dropped, duplicates removed,
 // and a stable (sorted) order — so two callers supplying the same set produce
@@ -84,8 +82,9 @@ func ScopeCovers(granted, required string) bool {
 }
 
 // ScopesCover reports whether every scope in required is covered (ScopeCovers)
-// by at least one scope in granted. An empty required list is always covered;
-// an empty granted list covers nothing but an empty required list.
+// by at least one scope in granted, the profile 1.0 rule for terms. An empty
+// required list is always covered; an empty granted list covers nothing but an
+// empty required list.
 func ScopesCover(granted, required []string) bool {
 	for _, req := range required {
 		covered := false

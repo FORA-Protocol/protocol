@@ -1,6 +1,5 @@
-// Scopes — TS port of the sdk/go oracle (helpers/scopes.go). scopesCover and
-// scopesSubset check that every required scope is covered, the profile 1.0 rule
-// for terms. NormalizeScopes/ScopesSubset are pure, byte-
+// Scopes — TS port of the sdk/go oracle (helpers/scopes.go); each helper's doc
+// states what it checks. NormalizeScopes/ScopesSubset are pure, byte-
 // deterministic string ops pinned to the shared scopes-vectors.json;
 // scopeCovers/scopesCover implement the protocol's segment-wise scope-matching
 // rule and are pinned to scope-match-vectors.json.
@@ -48,8 +47,8 @@ export function scopeCovers(granted: string, required: string): boolean {
 
 /**
  * scopesCover reports whether every scope in `required` is covered
- * (scopeCovers) by at least one scope in `granted`. An empty `required` is
- * always covered.
+ * (scopeCovers) by at least one scope in `granted`, the profile 1.0 rule for
+ * terms. An empty `required` is always covered.
  */
 export function scopesCover(granted: string[], required: string[]): boolean {
 	return required.every((req) => granted.some((g) => scopeCovers(g, req)));

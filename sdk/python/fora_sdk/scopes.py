@@ -1,6 +1,5 @@
-"""Scopes — Python port of the sdk/go oracle (helpers/scopes.go). ``scopes_cover``
-and ``scopes_subset`` check that every required scope is covered, the profile
-1.0 rule for terms. ``normalize_scopes``/``scopes_subset`` are pure,
+"""Scopes — Python port of the sdk/go oracle (helpers/scopes.go); each helper's
+docstring states what it checks. ``normalize_scopes``/``scopes_subset`` are pure,
 byte-deterministic string ops pinned to the shared scopes-vectors.json;
 ``scope_covers``/``scopes_cover`` implement the protocol's segment-wise
 scope-matching rule and are pinned to scope-match-vectors.json.
@@ -52,7 +51,8 @@ def scope_covers(granted: str, required: str) -> bool:
 
 def scopes_cover(granted: list[str], required: list[str]) -> bool:
     """Report whether every scope in ``required`` is covered (``scope_covers``)
-    by at least one scope in ``granted``. An empty ``required`` is always covered.
+    by at least one scope in ``granted``, the profile 1.0 rule for terms. An
+    empty ``required`` is always covered.
     """
     return all(any(scope_covers(g, req) for g in granted) for req in required)
 
