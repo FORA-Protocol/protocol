@@ -72,7 +72,8 @@ Every Signature-Agent refusal of a signer or of a request verifier is a
 (`signature_agent_form`, `signature_agent_ignored`, `signature_agent_not_origin`,
 `signature_agent_not_key_directory`, `signature_agent_required`):
 `helpers.RefusalReason(err)` reads it, and `errors.Is` still matches the `helpers`
-error of the same rule.
+error of the same rule. The delivery-proof verifier, `helpers.VerifyAgentBinding`, refuses
+a proof's member with the same token.
 
 **License-term pre-check** — the two tiers an Exchange applies to a pushed entry,
 runnable by a publisher before signing: the wire rules over the entry as given, then

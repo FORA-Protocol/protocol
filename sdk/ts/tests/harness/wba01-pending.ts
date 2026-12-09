@@ -65,6 +65,9 @@ const SIGN_ACCEPTS_URL = "a signer accepts the well-known key directory URL as i
 const SIGN_OTHER_URL = "a signer refuses another path, a query or a fragment as signature_agent_not_key_directory";
 const TRAILING_DOT = "a host that ends in a dot is refused as signature_agent_not_origin";
 const SIGN_TRAILING_DOT = "a signer refuses a host that ends in a dot as signature_agent_not_origin";
+const POP_MEMBER_RULE =
+	"a proof's refused member carries the token a request's does (signature_agent_form, " +
+	"signature_agent_ignored, signature_agent_not_origin or signature_agent_not_key_directory)";
 
 const RPC_ACCEPT =
 	'sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created;expires;tag="web-bot-auth"';
@@ -173,6 +176,16 @@ export const PENDING_WBA_01: Record<string, Pending> = {
 		"expired",
 	]),
 	...rows(POP, "verify", { rule: READS_URL, today: POP_REFUSED_AT_MEMBER }, ["valid", "valid_no_nonce", "expired"]),
+	// pop-vectors.json: the refused members carry the member rule's token.
+	...rows(POP, "verify", { rule: POP_MEMBER_RULE, today: POP_REFUSED_AT_MEMBER }, [
+		"bare_signature_agent",
+		"member_not_https_origin",
+		"member_with_parameter",
+		"member_other_path",
+		"member_query",
+		"member_fragment",
+		"member_http_well_known_url",
+	]),
 	// multisig-chain-vectors.json: the positive chains' members name the URL.
 	...rows(MULTISIG, "verify", { rule: READS_URL, today: RPC_REFUSED_AT_MEMBER }, [
 		"positive_independent_two",

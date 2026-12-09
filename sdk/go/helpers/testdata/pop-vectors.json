@@ -121,7 +121,7 @@
     "signature_input": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\");created=1700000000;expires=1700000300;keyid=\"wSp1Ud8Phi33WBixrTcV5U38Q5JZ0VGpTAetgQUQw2k\";alg=\"ed25519\";nonce=\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw\";tag=\"web-bot-auth\"",
     "signature": "sig1=:EEC/8uncMno5PI1WyhnX31MIk8HQtQsyCJqtRRFK8FNUy2eyZST3kKA4eoo9iEaBiz8CyiYgk6JtZtpAONnsDw==:",
     "now_unix": 1700000100,
-    "outcome": "refused:bad_signature_agent",
+    "outcome": "refused:signature_agent_form",
     "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
   },
   {
@@ -153,7 +153,7 @@
     "signature_input": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created=1700000000;expires=1700000300;keyid=\"wSp1Ud8Phi33WBixrTcV5U38Q5JZ0VGpTAetgQUQw2k\";alg=\"ed25519\";nonce=\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw\";tag=\"web-bot-auth\"",
     "signature": "sig1=:WDuhOYacpPmC+8VVUOXi4ZE0j0qqqpcfL2qcSpZkNzzcpZqCNQ/5Whm0uq4vmTnVqHtN3mgsQN6SsGqSykluBA==:",
     "now_unix": 1700000100,
-    "outcome": "refused:bad_signature_agent",
+    "outcome": "refused:signature_agent_not_origin",
     "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
   },
   {
@@ -295,7 +295,7 @@
     "signature_input": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created=1700000000;expires=1700000300;keyid=\"wSp1Ud8Phi33WBixrTcV5U38Q5JZ0VGpTAetgQUQw2k\";alg=\"ed25519\";nonce=\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw\";tag=\"web-bot-auth\"",
     "signature": "sig1=:drnU6XANnNhW7XiBhQajmrHK6tUuf+lUO494YTV/qwz6MQsatCmgXpATHwU8ekr2wDANmFgC8WkpvDuq/MDHDQ==:",
     "now_unix": 1700000100,
-    "outcome": "refused:bad_signature_agent",
+    "outcome": "refused:signature_agent_ignored",
     "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
   },
   {
@@ -311,7 +311,7 @@
     "signature_input": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created=1700000000;expires=1700000300;keyid=\"wSp1Ud8Phi33WBixrTcV5U38Q5JZ0VGpTAetgQUQw2k\";alg=\"ed25519\";nonce=\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw\";tag=\"web-bot-auth\"",
     "signature": "sig1=:YIXaq/U/e0DuRBeiTN6xyj7BCdLGe+HOrkDEbahvNH2REqCBCOpOfiesjZtNtMY9AJVSmsssEWhuNZxY3njwBA==:",
     "now_unix": 1700000100,
-    "outcome": "refused:bad_signature_agent",
+    "outcome": "refused:signature_agent_not_key_directory",
     "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
   },
   {
@@ -327,7 +327,7 @@
     "signature_input": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created=1700000000;expires=1700000300;keyid=\"wSp1Ud8Phi33WBixrTcV5U38Q5JZ0VGpTAetgQUQw2k\";alg=\"ed25519\";nonce=\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw\";tag=\"web-bot-auth\"",
     "signature": "sig1=:BLaoFc+/SJoA9fr3InLgnrjWN1loim2WgoKM8FwgtChVt2RuaYvwZepxbYKrXGGhfYjvt7kdMRYMysG9L6AXCg==:",
     "now_unix": 1700000100,
-    "outcome": "refused:bad_signature_agent",
+    "outcome": "refused:signature_agent_not_key_directory",
     "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
   },
   {
@@ -343,7 +343,7 @@
     "signature_input": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created=1700000000;expires=1700000300;keyid=\"wSp1Ud8Phi33WBixrTcV5U38Q5JZ0VGpTAetgQUQw2k\";alg=\"ed25519\";nonce=\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw\";tag=\"web-bot-auth\"",
     "signature": "sig1=:gurSnkdCluaVXZe+j62IyFnuHTXo2TvMFcaURfk3poGnwy6+FOM53zpfbP3/nVoy3FV9Loy26ho7kX6APEn+BQ==:",
     "now_unix": 1700000100,
-    "outcome": "refused:bad_signature_agent",
+    "outcome": "refused:signature_agent_not_key_directory",
     "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
   },
   {
@@ -359,7 +359,7 @@
     "signature_input": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created=1700000000;expires=1700000300;keyid=\"wSp1Ud8Phi33WBixrTcV5U38Q5JZ0VGpTAetgQUQw2k\";alg=\"ed25519\";nonce=\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw\";tag=\"web-bot-auth\"",
     "signature": "sig1=:NHpXAzeluQDWz6jezVqr5ttZg1c/pev5lXRlgd/UAKgx4N4rrHlB318cMKwpSiARREWhpk4VIt7gSgQE7wYqAQ==:",
     "now_unix": 1700000100,
-    "outcome": "refused:bad_signature_agent",
+    "outcome": "refused:signature_agent_not_origin",
     "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
   },
   {

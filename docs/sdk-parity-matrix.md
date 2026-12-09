@@ -12,7 +12,7 @@
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 197 symbols at cross-language parity · 28 documented divergences · 252 Go-idiomatic exclusions · 55 conformance corpora, each tri-replayed.
+**At a glance:** 197 symbols at cross-language parity · 28 documented divergences · 256 Go-idiomatic exclusions · 55 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -464,7 +464,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.NewEd25519SignerFromSeed` | Go Ed25519 Signer-from-seed constructor; py/ts inject a sign function rather than constructing a named signer. |
 | `helpers.PoPBadAgentKey` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPBadCoveredComponents` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
-| `helpers.PoPBadSignatureAgent` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
+| `helpers.PoPBadSignatureAgent` | Deprecated member of the PoPFailure token set, which VerifyAgentBinding no longer returns: a refused Signature-Agent member carries its member rule's token. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; no corpus row records it. |
 | `helpers.PoPBadTag` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPError` | Go typed error carrying the refusal token and the Accept-Signature value; py/ts return them on the verdict (PopResult.reason / accept_signature, acceptSignature). |
 | `helpers.PoPExpired` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
@@ -477,6 +477,10 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.PoPMissingCreated` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPMissingExpires` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPMissingSignature` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
+| `helpers.PoPSignatureAgentForm` | Member of the PoPFailure token set, the signature_agent_form token of the Signature-Agent member rule, which pop-vectors.json pins for a delivery proof. Python returns a delivery-proof token as a str and TypeScript as a member of the PopFailure literal union, so neither has a top-level export for it. |
+| `helpers.PoPSignatureAgentIgnored` | Member of the PoPFailure token set, the signature_agent_ignored token of the Signature-Agent member rule, which pop-vectors.json pins for a delivery proof. Python returns a delivery-proof token as a str and TypeScript as a member of the PopFailure literal union, so neither has a top-level export for it. |
+| `helpers.PoPSignatureAgentNotKeyDirectory` | Member of the PoPFailure token set, the signature_agent_not_key_directory token of the Signature-Agent member rule, which pop-vectors.json pins for a delivery proof. Python returns a delivery-proof token as a str and TypeScript as a member of the PopFailure literal union, so neither has a top-level export for it. |
+| `helpers.PoPSignatureAgentNotOrigin` | Member of the PoPFailure token set, the signature_agent_not_origin token of the Signature-Agent member rule, which pop-vectors.json pins for a delivery proof. Python returns a delivery-proof token as a str and TypeScript as a member of the PopFailure literal union, so neither has a top-level export for it. |
 | `helpers.PoPSignatureInvalid` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPThumbprintMismatch` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPUnsupportedAlg` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |

@@ -88,6 +88,11 @@ removed. Each bullet says what to do instead. "See" lines name the design:
 
 Behavior that changes without a change of signature:
 
+- `helpers.VerifyAgentBinding` refuses a delivery proof's Signature-Agent member with its member
+  rule's token (`signature_agent_form`, `signature_agent_ignored`, `signature_agent_not_origin`,
+  `signature_agent_not_key_directory`), not `bad_signature_agent`, so a comparison with the
+  deprecated `helpers.PoPBadSignatureAgent` no longer matches, and a delivery edge built on this
+  SDK answers those tokens. Compare with the new `helpers.PoPSignatureAgent*` constants.
 - A signature's lifetime is at most 24 hours (`helpers.MaxAcceptedSignatureLifetime`), the
   number of signatures on a request is at most 8 when the verifier sets no budget
   (`helpers.DefaultMaxSignatures`), and a signature may lead the verifier's clock by at most

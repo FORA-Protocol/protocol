@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+**A delivery proof's refused Signature-Agent member carries the token a request's does (Go SDK
+behavior and API additions, corpora; no wire change).** `helpers.VerifyAgentBinding` refuses a
+proof's Signature-Agent member with the token of the member rule that refused it, the token
+`VerifyRequest` gives the same member: `signature_agent_form`, `signature_agent_ignored`,
+`signature_agent_not_origin` or `signature_agent_not_key_directory`, which the new
+`helpers.PoPSignatureAgentForm`, `PoPSignatureAgentIgnored`, `PoPSignatureAgentNotOrigin` and
+`PoPSignatureAgentNotKeyDirectory` name. It answered `bad_signature_agent` for every member
+fault. The refusal still carries `PoPAcceptSignature`. `helpers.PoPBadSignatureAgent` is
+deprecated: the Go verifier no longer returns it, so a comparison with it no longer matches, and a
+delivery edge built on the Go SDK answers the member's token. An edge built on SDK v1.1.0 to v1.2.1
+still answers `bad_signature_agent`. Seven `pop-vectors.json` rows record the new tokens:
+`pop#bare_signature_agent` is `signature_agent_form`, `pop#member_with_parameter` is
+`signature_agent_ignored`, `pop#member_other_path`, `pop#member_query` and `pop#member_fragment`
+are `signature_agent_not_key_directory`, and `pop#member_not_https_origin` and
+`pop#member_http_well_known_url` are `signature_agent_not_origin`. `bad_signature_agent` leaves
+`sdk/parity/reasons.json`, since no row records it. The Python and TypeScript verifiers still
+answer `bad_signature_agent`, and each lists the seven rows it does not meet yet.
+`helpers.RetrievalAuthFailureReasonFromToken` maps none of the four tokens, as it did not map
+`bad_signature_agent`: `RetrievalAuthFailureReason` has no value for them.
+
 **A Signature-Agent host that ends in a dot is refused (Go SDK behavior, corpora and docs; no wire
 change).** The Go SDK refuses `https://agent.example.` and
 `https://agent.example./.well-known/http-message-signatures-directory` wherever it reads a

@@ -24,11 +24,10 @@ package helpers
 //
 // This table is the list of Signature-Agent reader and signer cases the three SDKs
 // replay. Each outcome is the reason token the refusal carries (RefusalReason),
-// which the Signature-Agent errors hold. connectserver's Accept-Signature test
-// replays the refused rows through the server face. The delivery-proof tests still
-// restate the member cases for SignAgentBinding and VerifyAgentBinding, because
-// the proof face reports one token for every member fault; they move onto these
-// rows when it reports the member's own.
+// which the Signature-Agent errors hold. The Go replays drive the signer rows
+// through every signing face, and the refused verifier rows a fresh signature can
+// carry through the server face and the delivery-proof verifier, which give each
+// member the token this table records.
 //
 // Like TestGenerateVectors this test only compares: a mismatch leaves a .got file beside
 // the stale corpus (vectorio.Require).
