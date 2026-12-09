@@ -4,7 +4,8 @@ package connect_test
 // site's publisher and its issuer. It serves the site's fora.json, naming the peer's own
 // EntitlementService as entitlement_endpoint, the SDK's EntitlementService face over a
 // scripted EntitlementIssuer, the issuer's entitlement key directory and its revocation
-// list. It sits in a file that declares no test (ADR-003 rule 5).
+// list. Beside it, the fixture agent's WBA directory, in which the EntitlementService
+// resolves the agent's key. It sits in a file that declares no test (ADR-003 rule 5).
 
 import (
 	"context"
@@ -21,12 +22,16 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // entitlementIssuer is the publisher and issuer of the tests. Script sets what its
 // EntitlementIssuer answers, and Agents lists the agents it was asked for.
 type entitlementIssuer struct {
 	*stack.Origin
+	// agent is the fixture agent's WBA directory, or nil when the test chose the
+	// EntitlementService's key resolver (newEntitlementIssuerOver).
+	agent    *stack.Origin
 	host     helpers.Host
 	key      harness.KeyPair
 	now      time.Time
@@ -39,14 +44,39 @@ type entitlementIssuer struct {
 
 // newEntitlementIssuer starts the issuer, publisher.fora.test on port 443, at now. It serves
 // on port 443, so the test that takes one does not call t.Parallel. Its EntitlementService
-// verifies the fixture agent's signatures with a static key resolver, so the agent it
-// passes the issuer is the host its Signature-Agent names; it names itself as self
-// unless self is given.
+// verifies the agent's signatures with the WBA key resolver, as its doc requires, against
+// the fixture agent's WBA directory (agent), so the agent it passes the issuer is that
+// directory's host; it names itself as self unless self is given.
 func newEntitlementIssuer(t *testing.T, now time.Time, self ...string) *entitlementIssuer {
 	t.Helper()
-	agent := harness.TheAgent(t)
-	keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{agent.KeyID: agent.Keys.Public})
-	return newEntitlementIssuerOver(t, now, keys, self...)
+	directory := stack.NewOrigin(t, harness.Named("agent"))
+	directory.Directory(helpers.DirectoryDocument(
+		[]ed25519.PublicKey{harness.TheAgent(t).Keys.Public}, 0, harness.Wall()))
+	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{RootCAs: directory.Trust})
+	p := newEntitlementIssuerOver(t, now, keys, self...)
+	p.agent = directory
+	return p
+}
+
+// agentOptions are the fixture agent's client options for the issuer: its trust and
+// identity, and, when the fixture serves the agent's directory, its key signing under
+// its thumbprint with that directory as its Signature-Agent.
+func (p *entitlementIssuer) agentOptions(t *testing.T) []foraconnect.ClientOption {
+	t.Helper()
+	opts := stack.ClientOptions(t, p.Peer)
+	if p.agent != nil {
+		agent := harness.TheAgent(t).Keys
+		opts = append(opts, foraconnect.WithSigner(stack.SignerUnder(t, agent, stack.Thumbprint(t, agent))),
+			foraconnect.WithSignatureAgent(p.agent.URL))
+	}
+	return opts
+}
+
+// agentHost is the host the issuer's EntitlementService identifies the fixture agent
+// by: its directory's host.
+func (p *entitlementIssuer) agentHost(t *testing.T) helpers.Host {
+	t.Helper()
+	return stack.Host(t, p.agent.Host)
 }
 
 // newEntitlementIssuerOver is newEntitlementIssuer with keys as its EntitlementService's
@@ -164,7 +194,7 @@ func (p *entitlementIssuer) entitlementClient(
 	t *testing.T, endpoint string, extra ...foraconnect.ClientOption,
 ) *foraconnect.EntitlementClient {
 	t.Helper()
-	opts := append(stack.ClientOptions(t, p.Peer), extra...)
+	opts := append(p.agentOptions(t), extra...)
 	c, err := foraconnect.NewEntitlementClient(stack.EntitlementEndpoint(t, endpoint), opts...)
 	if err != nil {
 		t.Fatal(err)

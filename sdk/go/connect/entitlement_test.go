@@ -33,8 +33,8 @@ func TestEntitlementServiceIssues(t *testing.T) {
 	if len(res.GetEntitlements()) != 1 || res.GetEntitlements()[0] != jwt || res.GetVer() != helpers.ProtocolVersion {
 		t.Fatalf("response %v, want the entitlement and ver %s", res, helpers.ProtocolVersion)
 	}
-	if got := issuer.askedFor(); len(got) != 1 || got[0] != agentHost(t) {
-		t.Fatalf("the issuer was asked for %v, want the signing agent %s", got, agentHost(t))
+	if got := issuer.askedFor(); len(got) != 1 || got[0] != issuer.agentHost(t) {
+		t.Fatalf("the issuer was asked for %v, want the signing agent %s", got, issuer.agentHost(t))
 	}
 }
 
@@ -151,6 +151,22 @@ func TestEntitlementServiceRefusals(t *testing.T) {
 	}
 	_, err = issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
 	requireCode(t, err, connectrpc.CodePermissionDenied)
+}
+
+// TestEntitlementServiceNeedsADirectoryKeyResolver: the agent's identity is the host of
+// the directory its Signature-Agent names only when its key came from that directory.
+// Mounted with a static key resolver, which answers from no directory, the face refuses
+// every request as unauthenticated, and never asks the issuer, even for a signature
+// the resolver verifies.
+func TestEntitlementServiceNeedsADirectoryKeyResolver(t *testing.T) {
+	agent := harness.TheAgent(t)
+	keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{agent.KeyID: agent.Keys.Public})
+	issuer := newEntitlementIssuerOver(t, issuerNow, keys)
+	_, err := issuer.entitlementClient(t, issuer.URL+"/").IssueEntitlements(t.Context())
+	requireCode(t, err, connectrpc.CodeUnauthenticated)
+	if got := issuer.askedFor(); len(got) != 0 {
+		t.Fatalf("the issuer was asked for %v on a key no directory listed", got)
+	}
 }
 
 // TestNewEntitlementClientRefusesNoEndpoint: the zero endpoint names no issuer host,

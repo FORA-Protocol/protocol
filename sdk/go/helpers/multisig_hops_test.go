@@ -23,8 +23,8 @@ func newHop(t *testing.T, keyID, origin string) hop {
 	return hop{signer: signer, pub: pub, origin: origin}
 }
 
-func resolverFor(hops ...hop) helpers.DirectoryKeyResolver {
-	r := helpers.DirectoryKeyResolver{}
+func resolverFor(hops ...hop) helpers.StaticDirectoryKeys {
+	r := helpers.StaticDirectoryKeys{}
 	for _, h := range hops {
 		r.Add(h.origin, h.signer.KeyID(), h.pub)
 	}

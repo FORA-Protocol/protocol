@@ -34,10 +34,11 @@ const (
 // DelegationCheck is everything VerifyPresentation reads.
 //
 // RequesterDomain is Requester.domain. Caller is the host of the request's
-// caller, the outermost signer (OutermostSigner and SignerHost), and Self this
-// Exchange's own identity. AuthorizeIssuer answers for each entitlement iss and
-// gated term, and no key is fetched for an iss it does not authorize for any
-// gated term; a nil AuthorizeIssuer authorizes nothing. AgentKeys resolves keys
+// caller, the outermost signer (OutermostSigner and SignerHost, which names a
+// host only for a key a DirectoryKeyResolver found in that signer's directory),
+// and Self this Exchange's own identity. AuthorizeIssuer answers for each
+// entitlement iss and gated term, and no key is fetched for an iss it does not
+// authorize for any gated term; a nil AuthorizeIssuer authorizes nothing. AgentKeys resolves keys
 // in WBA directories, and EntitlementKeys in entitlement key directories.
 // MaxPacked is the cap this Exchange publishes, 5 when 0 or below.
 // MaxEntitlementLifetime, when above 0, caps an entitlement's lifetime, from the

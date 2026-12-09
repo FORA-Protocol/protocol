@@ -77,4 +77,7 @@ type VerifiedRequest struct {
 	PublicKey      ed25519.PublicKey
 	SignatureAgent string
 	KeyDirectory   string
+	// directoryBound records that a DirectoryKeyResolver found the key in the
+	// directory SignatureAgent names, which SignerHost requires.
+	directoryBound bool
 }

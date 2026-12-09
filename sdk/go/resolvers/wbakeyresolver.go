@@ -260,7 +260,15 @@ func newKeyDirectoryResolver(opts WBAKeyResolverOptions, read directoryRead) *WB
 // removal is not revocation — the authoritative revocation channel is the
 // revocation list, so a composite resolver falls through on a removed key.
 func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.PublicKey, error) {
-	dir := helpers.SignatureAgentFromContext(ctx)
+	return r.ResolveInDirectory(ctx, helpers.SignatureAgentFromContext(ctx), keyID)
+}
+
+// ResolveInDirectory implements helpers.DirectoryKeyResolver: Resolve, in the WBA
+// directory at the https origin dir and nowhere else. The resolved verify entrypoints
+// call it with the origin each signature's Signature-Agent member names, so a
+// signature they verify through this resolver names its signer's host
+// (helpers.VerifiedRequest.SignerHost).
+func (r *WBAKeyResolver) ResolveInDirectory(ctx context.Context, dir, keyID string) (ed25519.PublicKey, error) {
 	if dir == "" || keyID == "" {
 		return nil, fmt.Errorf("%w: no signature-agent directory for keyid=%q", helpers.ErrUnknownKey, keyID)
 	}

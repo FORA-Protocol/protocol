@@ -34,7 +34,7 @@ func renewerFor(t *testing.T, issuer *entitlementIssuer, store foraconnect.Entit
 				RootCAs: issuer.Trust, Now: func() time.Time { return issuerNow },
 			},
 		}),
-		ClientOptions: append(stack.ClientOptions(t, issuer.Peer), extra...),
+		ClientOptions: append(issuer.agentOptions(t), extra...),
 		Now:           func() time.Time { return issuerNow },
 	})
 }
@@ -228,7 +228,7 @@ func TestRenewerKeepsTheRecordWhenItCannotCheck(t *testing.T) {
 	keys.Down(issuer.host)
 	r := foraconnect.NewRenewer(foraconnect.RenewerConfig{
 		Store: store, Self: agentHost(t), EntitlementKeys: keys,
-		ClientOptions: stack.ClientOptions(t, issuer.Peer), Now: func() time.Time { return issuerNow },
+		ClientOptions: issuer.agentOptions(t), Now: func() time.Time { return issuerNow },
 	})
 	_, err := r.Renew(t.Context(), issuer.URL+"/a")
 	_ = stack.Refused(t, err, "directory_unavailable")

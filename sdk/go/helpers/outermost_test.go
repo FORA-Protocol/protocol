@@ -1,6 +1,7 @@
 package helpers_test
 
 import (
+	"crypto/ed25519"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -74,23 +75,28 @@ func TestOutermostSigner_refusesAResultOfAnotherRequest(t *testing.T) {
 	}
 }
 
-// TestSignerHost keeps the port and refuses a value that is not an https
-// origin for invalid_host.
+// TestSignerHost keeps the port of the signer's directory, and names a host only for
+// a signature whose key a DirectoryKeyResolver found in the directory it names: a
+// signature verified with a StaticKeyResolver, which answers from no directory, and a
+// VerifiedRequest the caller builds name none, refused for unknown_key.
 func TestSignerHost(t *testing.T) {
-	for _, c := range []struct{ agent, want string }{
-		{"https://broker-one.example", "broker-one.example"},
-		{"https://broker-one.example:8443", "broker-one.example:8443"},
-	} {
-		got, err := helpers.VerifiedRequest{SignatureAgent: c.agent}.SignerHost()
-		if err != nil || got.String() != c.want {
-			t.Errorf("SignerHost(%q) = %q, %v; want %q", c.agent, got, err, c.want)
-		}
+	ported := newHop(t, "b.v1", "https://broker-one.example:8443")
+	got, ok := callerOf(t, false, ported)
+	if !ok {
+		t.Fatal("a one-signature request named no caller")
 	}
-	for _, agent := range []string{
-		"http://broker-one.example", "https://broker-one.example/dir",
-		"https://broker-one.example/.well-known/http-message-signatures-directory", "",
-	} {
-		_, err := helpers.VerifiedRequest{SignatureAgent: agent}.SignerHost()
-		_ = stack.Refused(t, err, "invalid_host")
+	requireSigner(t, got, "broker-one.example:8443")
+
+	body := []byte(`{"q":1}`)
+	req := profileRequest(t, body, "")
+	signHops(t, req, body, false, ported)
+	static := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{ported.signer.KeyID(): ported.pub})
+	verified, err := verifyAll(t, req, body, static, 0)
+	if err != nil || len(verified) != 1 {
+		t.Fatalf("verify with a static resolver: %d verified, %v; want the signature", len(verified), err)
 	}
+	_, err = verified[0].SignerHost()
+	_ = stack.Refused(t, err, "unknown_key")
+	_, err = helpers.VerifiedRequest{SignatureAgent: "https://broker-one.example"}.SignerHost()
+	_ = stack.Refused(t, err, "unknown_key")
 }

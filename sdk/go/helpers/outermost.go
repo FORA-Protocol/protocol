@@ -18,7 +18,7 @@ import (
 // complete. A signature covers another through a covered
 // "signature";key=<label> component. The returned VerifiedRequest's
 // KeyDirectory is the caller's key directory URL, and SignerHost returns the
-// host of its origin.
+// host of its origin when a DirectoryKeyResolver found the caller's key there.
 func OutermostSigner(header http.Header, verified []VerifiedRequest) (VerifiedRequest, bool) {
 	all, _, err := parseAllSignatures(header)
 	if err != nil || len(all) == 0 || len(all) != len(verified) {
@@ -50,6 +50,19 @@ func OutermostSigner(header http.Header, verified []VerifiedRequest) (VerifiedRe
 // SignatureAgent is that URL's https origin, whose host is the identity, and
 // SignerHost parses it with HostFromOrigin. A VerifiedRequest that carries no
 // such origin names no host.
+//
+// The member is the signer's own claim, so its host is an identity only when the
+// key that verified the signature came from that directory: when
+// VerifyRequestResolved or VerifyMultisigRequestResolved verified it with a
+// DirectoryKeyResolver, such as resolvers.WBAKeyResolver. A signature verified any
+// other way, with StaticKeyResolver or a key passed in, names no host, and SignerHost
+// refuses it with the reason unknown_key: the key is not known to belong to the
+// directory the member names.
 func (v VerifiedRequest) SignerHost() (Host, error) {
+	if !v.directoryBound {
+		return Host{}, refuseCheck(ReasonUnknownKey,
+			"helpers: the key that verified the signature was not resolved in the directory %q names (DirectoryKeyResolver)",
+			v.SignatureAgent)
+	}
 	return HostFromOrigin(v.SignatureAgent)
 }

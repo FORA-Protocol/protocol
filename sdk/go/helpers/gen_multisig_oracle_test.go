@@ -35,7 +35,7 @@ func recordOracleOutcome(t *testing.T, v *multisigChainVector) {
 func multisigOracleOutcome(t *testing.T, v multisigChainVector) (keyids, dirs []string, reason, accept string) {
 	t.Helper()
 	req, body := v.request(t, v.Name)
-	resolver := DirectoryKeyResolver{}
+	resolver := StaticDirectoryKeys{}
 	for _, h := range v.Hops {
 		raw, derr := base64.RawURLEncoding.DecodeString(h.PubkeyB64URL)
 		if derr != nil {

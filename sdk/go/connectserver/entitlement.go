@@ -15,8 +15,9 @@ import (
 
 // EntitlementIssuer is what an issuer implements to serve EntitlementService. The SDK
 // verifies each request's signature before it calls it, and passes the agent the
-// signature identifies: the host of the WBA directory the caller signed from. No
-// password, token or requested scope reaches it.
+// signature identifies: the host of the WBA directory the caller signed from, whose
+// key verified the signature (helpers.VerifiedRequest.SignerHost). No password, token
+// or requested scope reaches it.
 //
 // IssueEntitlements returns what the issuer's system of record grants that agent: an
 // ISSUED answer with entitlements and renew_after, ENROLLMENT_REQUIRED with an
@@ -32,11 +33,17 @@ type EntitlementIssuer interface {
 
 // NewEntitlementServiceHandler mounts EntitlementService for the issuer whose identity
 // host is self, under the same stack as the other services: request id, the request
-// signature verified with the configured key resolver (WithKeyResolver, such as a
-// resolvers.WBAKeyResolver over the agents' WBA directories), validation and the error
-// detail. A request whose issuer field does not name self is refused as
-// invalid_argument before the issuer is asked, and a request that names no caller the
-// outermost signature identifies as unauthenticated.
+// signature verified with the configured key resolver, validation and the error
+// detail. The agent is the host of the directory the outermost signature's
+// Signature-Agent names, which is an identity only when the key that verified the
+// signature came from that directory, so the key resolver (WithKeyResolver) must be a
+// helpers.DirectoryKeyResolver, such as a resolvers.WBAKeyResolver over the agents'
+// WBA directories. With any other resolver, every request is refused as
+// unauthenticated, and the issuer is never asked.
+//
+// A request whose issuer field does not name self is refused as invalid_argument
+// before the issuer is asked, and a request that names no caller the outermost
+// signature identifies as unauthenticated.
 func NewEntitlementServiceHandler(
 	self helpers.Host, issuer EntitlementIssuer, opts ...ServerOption,
 ) (string, http.Handler) {
@@ -81,7 +88,8 @@ func (s entitlementService) GetSubscriptionStatus(
 }
 
 // caller checks that the request names this issuer and returns the agent: the host of
-// the WBA directory of the outermost signature the verify middleware proved.
+// the WBA directory of the outermost signature the verify middleware proved, when that
+// directory's key verified it (SignerHost).
 func (s entitlementService) caller(ctx context.Context, header http.Header, issuer string) (helpers.Host, error) {
 	named, err := helpers.ParseHost(issuer)
 	if err != nil || named != s.self {
