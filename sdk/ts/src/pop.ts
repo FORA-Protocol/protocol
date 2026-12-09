@@ -142,9 +142,10 @@ export async function verifyAgentBinding(input: PopInput): Promise<PopResult> {
 	}
 
 	// 3-way identity. keyid and the presented-key thumbprint must both equal the
-	// URL-bound agent_id before any signature work is trusted.
+	// URL-bound agent_id before any signature work is trusted. A presented key that has
+	// no thumbprint, one of low order, matches no agent_id.
 	if (sig.keyid !== input.agentId) return fail("keyid_mismatch");
-	const presentedThumb = await thumbprint(presented.key);
+	const presentedThumb = await thumbprint(presented.key).catch(() => undefined);
 	if (presentedThumb !== input.agentId) return fail("thumbprint_mismatch");
 
 	const stale = freshnessFailure(sig, input.now);

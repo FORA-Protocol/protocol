@@ -1,7 +1,7 @@
 // Choosing the key a Web Bot Auth directory lists for a signature (see wba.ts).
 
 import { decodeBase64UrlStrict } from "../src/base64url.ts";
-import { ED25519_PUBLIC_KEY_BYTES } from "../src/ed25519-key.ts";
+import { ED25519_PUBLIC_KEY_BYTES, isLowOrderEd25519Key } from "../src/ed25519-key.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import type { WBAFile } from "./documents.ts";
 import { DirectoryUnavailable } from "./errors.ts";
@@ -19,7 +19,9 @@ export async function keyByThumbprint(file: WBAFile, keyID: string): Promise<WBA
 	return undefined;
 }
 
-/** Decode `key`'s Ed25519 public key, or `undefined` on any field/length fault. */
+/** Decode `key`'s Ed25519 public key, or `undefined` on any field/length fault or a key
+ * that `thumbprint` refuses, one that is an encoding of a point of low order
+ * (`low_order_key`), so no key resolver matches it and no active-key selector returns it. */
 export function wbaPublicKey(key: WBAJwk): Uint8Array<ArrayBuffer> | undefined {
 	// kty/crv are matched CASE-INSENSITIVELY — a deliberate lenient SDK convention
 	// (RFC 7517/8037 specify the exact-case "OKP" / "Ed25519"); the three SDKs accept
@@ -29,7 +31,7 @@ export function wbaPublicKey(key: WBAJwk): Uint8Array<ArrayBuffer> | undefined {
 	// alphabet so this matches Go's base64.RawURLEncoding and the tri-language
 	// selector picks the SAME key on a malformed-`x` directory.
 	const raw = decodeBase64UrlStrict(key.x);
-	if (!raw || raw.length !== ED25519_PUBLIC_KEY_BYTES) return undefined;
+	if (!raw || raw.length !== ED25519_PUBLIC_KEY_BYTES || isLowOrderEd25519Key(raw)) return undefined;
 	return raw;
 }
 

@@ -13,8 +13,9 @@
 // assertions were written before the move.
 import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/thumbprint-vectors.json";
+import { RefusalError } from "../src/refusal.ts";
 import { thumbprint } from "../src/thumbprint.ts";
-import { ACCEPTED, expectedOutcome, ownResultApplies, rows } from "./harness/corpus.ts";
+import { expectedOutcome, ownResultApplies, refusalOutcome, rows } from "./harness/corpus.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
 import { expect, test } from "./harness/test.ts";
 
@@ -31,10 +32,15 @@ describe("sdk/ts thumbprint matches the sdk/go oracle vectors", () => {
 	test.for(rows<ThumbVector>("thumbprint"))("$pointer", async ({ pointer, row: v }) => {
 		const pub = b64urlToBytes(v.public_key_b64url);
 		expect(pub.length).toBe(32);
-		const got = await thumbprint(pub);
-		// thumbprint refuses no 32-byte key: returning is its accepted outcome, and the
-		// low-order rows it does not meet yet are expected failures.
-		expect(expectedOutcome(pointer, v.outcome)).toBe(ACCEPTED);
-		if (ownResultApplies(pointer)) expect(got).toBe(v.thumbprint);
+		let got: string | undefined;
+		let refusal: unknown;
+		try {
+			got = await thumbprint(pub);
+		} catch (err) {
+			if (!(err instanceof RefusalError)) throw err;
+			refusal = err;
+		}
+		expect(refusalOutcome(refusal)).toBe(expectedOutcome(pointer, v.outcome));
+		if (refusal === undefined && ownResultApplies(pointer)) expect(got).toBe(v.thumbprint);
 	});
 });
