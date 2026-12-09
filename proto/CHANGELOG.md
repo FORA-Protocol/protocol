@@ -214,7 +214,9 @@ whose presented key is such a key is refused as `thumbprint_mismatch` in all thr
 rows of the `thumbprint` corpus, one for each encoding go-jose refuses, refuse one as
 `low_order_key`, the `active-ed25519-key` row
 `low-order-x-then-valid` selects the valid key listed after one, and the `pop` row
-`low_order_presented_key` refuses a proof that presents one; all three SDKs meet them.
+`low_order_presented_key` refuses a proof that presents one, names that key's own RFC 7638
+thumbprint as its `agent_id` and `keyid`, and carries a signature the key verifies; all three SDKs
+meet them.
 The Python and TypeScript SDKs follow with their entitlement helpers; until then, their expected
 failures record the `document-fetch` and `revocation-evaluation` rows they do not meet.
 

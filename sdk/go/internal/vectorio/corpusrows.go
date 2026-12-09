@@ -51,7 +51,8 @@ type PopRow struct {
 	// SignerSeedHex is the raw Ed25519 seed of the key that PRODUCED the
 	// vector's signature, so a sign-face port can re-sign and byte-compare
 	// against the stored Signature (the same self-contained-oracle shape
-	// acceptance-vectors.json uses via seed_hex).
+	// acceptance-vectors.json uses via seed_hex). It is empty for a forged
+	// signature, which no key produced.
 	SignerSeedHex string `json:"signer_seed_hex"`
 	// AgentDirectory is the value the proof names as the agent's key directory
 	// (the configured value of a signer-made proof, the member value of a
