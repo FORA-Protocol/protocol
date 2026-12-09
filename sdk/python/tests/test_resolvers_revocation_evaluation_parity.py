@@ -1,9 +1,9 @@
 """Replays revocation-evaluation-vectors.json: whether a resolver hands out the key a
 directory lists, for a directory that sets no ``revocation_url``, one on its own origin
 (anchored) or one on another host (unanchored), and a list that is served, unreadable, or
-served naming the key and then replaced by a list that carries no ``as_of`` and names
-nothing, which the resolver reads two hours on (``as_of`` is optional, so that list replaces
-the first and the key resolves).
+served naming the key and then replaced by a list that names nothing, one of the two without
+``as_of``, which the resolver reads two hours on (``as_of`` is optional, so a list replaces
+the one held whenever either carries none, and the key resolves).
 
 A list that cannot be read, or one off the directory's origin even when that host serves
 it, leaves revocation unevaluated, and the Go oracle's resolvers then refuse with
@@ -15,7 +15,6 @@ directory and, when the row says so, the list, and compares the token of the ref
 
 from __future__ import annotations
 
-from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -27,6 +26,7 @@ from harness.corpus import (
     load_json,
 )
 from harness.origin import (
+    REVOCATION_PATH,
     Origin,
     face_outcome,
     face_resolver,
@@ -36,6 +36,8 @@ from harness.origin import (
     wba_directory,
 )
 
+from fora_sdk.resolvers import KeyRevokedError
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -43,6 +45,13 @@ if TYPE_CHECKING:
 
 
 _CORPUS = load_json(GO_RESOLVERS_TESTDATA / "revocation-evaluation-vectors.json")
+
+#: The two lists a row that replaces its list serves, in order, for the key's thumbprint:
+#: the first names the key, the second names nothing, and one of them carries no as_of.
+_LISTS: dict[str, tuple[Callable[[str], dict[str, Any]], Callable[[str], dict[str, Any]]]] = {
+    "replaced_without_as_of": (lambda tp: revocations(ANCHOR, [tp]), lambda _: {}),
+    "as_of_after_none": (lambda tp: {"revoked": [tp]}, lambda _: revocations(ANCHOR, [])),
+}
 
 
 def test_revocation_evaluation_corpus_nonempty() -> None:
@@ -66,20 +75,27 @@ def test_a_resolver_hands_out_the_key_as_the_corpus_records(
     origin.directory(wba_directory([long_jwk(key.x)], revocation_url=revocation_url))
     if row["list"] == "served":
         list_host.revocations(revocations(ANCHOR, []))
-    if row["list"] != "replaced_without_as_of":
+    if row["list"] not in _LISTS:
         got, failure = face_outcome(row["face"], origin, clock, key)
         assert got == expected_outcome(pointer, row["outcome"]), f"{pointer}: {failure!r}"
         return
 
-    list_host.revocations(revocations(ANCHOR, [key.thumbprint]))
+    first, second = _LISTS[row["list"]]
+    list_host.revocations(first(key.thumbprint))
     with face_resolver(row["face"], origin, clock, key) as resolve:
-        handed_out = None
-        with suppress(Exception):  # a refusal, or an answer of no key, hands nothing out
+        handed_out, refusal = None, None
+        try:
             handed_out = resolve()
+        except Exception as raised:  # the refusal is classified, not handled
+            refusal = raised
         assert handed_out != key.public, f"{pointer}: the first list names the key"
-        list_host.revocations({})
+        if row["face"] == "wba_key_resolver":
+            assert isinstance(refusal, KeyRevokedError), f"{pointer}: {refusal!r}"
+        assert list_host.hits(REVOCATION_PATH) == 1, f"{pointer}: the first list was not read"
+        list_host.revocations(second(key.thumbprint))
         # Past every resolver's cache lifetime, so the next resolve reads the directory and
         # its list again.
         clock.advance(2 * HOUR)
         got, failure = face_verdict(row["face"], key, resolve)
+        assert list_host.hits(REVOCATION_PATH) == 2, f"{pointer}: the second list was not read"
     assert got == expected_outcome(pointer, row["outcome"]), f"{pointer}: {failure!r}"

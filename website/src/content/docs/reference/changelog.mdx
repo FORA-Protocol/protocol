@@ -255,7 +255,8 @@ older than the list held. Before, such a list never replaced the list held, so a
 last list that carried an `as_of`, or the first list it read. When both lists carry `as_of`, the
 new one still replaces the held one only when its `as_of` is later. The `revocation-evaluation`
 rows `replaced_without_as_of` serve a list that names the key, then one with no `as_of` that names
-nothing, and the key resolves; all three SDKs meet them.
+nothing, and the rows `as_of_after_none` a list with no `as_of` that names the key, then one with
+`as_of` that names nothing; in each the key resolves, and all three SDKs meet them.
 Each SDK's well-known key resolver (Go `resolvers.WellKnownKeyResolver`, Python
 `WellKnownKeyResolver`, TypeScript `createWellKnownKeyResolver`) decides each key of its JWK
 Set on its own: it decodes every key through that SDK's one JWK decoder, so a key of low order,
