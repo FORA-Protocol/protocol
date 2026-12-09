@@ -26,6 +26,7 @@
     "invalid_identity": "The recipient's own configured identity is not a bare domain. A fault in the deployment, never in the request.",
     "invalid_registration_data": "A registration_data payload breaks a constraint of the Exchange's published data_schema.",
     "keyid_mismatch": "The edge's own token for a delivery refusal because the keyid does not name the agent's key.",
+    "low_order_key": "An Ed25519 public key is an encoding of a point of low order: anyone can forge a signature that such a key verifies, so it identifies no signer and is refused as a key.",
     "malformed": "The thing refused is not well formed: an audience claim that is not a bare domain, a schema that is not a JSON Schema document, or a peer answer the client cannot read as the contract defines.",
     "malformed_money": "A money string the wire does not carry: empty (unset), longer than 32 characters, not matching the canonical wire pattern (a sign, an exponent, a leading dot), or negative.",
     "malformed_url": "A URL built from the inputs, or named by a redirect's Location, does not form a request: a URL parser does not accept it (its authority, for example), so nothing is dialled.",

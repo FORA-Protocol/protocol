@@ -5,7 +5,8 @@
 // Thumbprint the sdk/go oracle emits. The shared vectors at
 // sdk/go/helpers/testdata/thumbprint-vectors.json are the cross-language guard:
 // each entry is a base64url-no-pad raw 32-byte Ed25519 public key and its
-// expected base64url-no-pad thumbprint (= base64url(SHA-256(canonical JWK))).
+// expected base64url-no-pad thumbprint (= base64url(SHA-256(canonical JWK))), or a
+// refusal of a key that encodes a point of low order.
 // The last vector uses the RFC 8032 Ed25519 test-vector public key.
 //
 // sdk/ts/src/thumbprint.ts started as the edge worker's implementation, and these
@@ -13,11 +14,11 @@
 import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/thumbprint-vectors.json";
 import { thumbprint } from "../src/thumbprint.ts";
-import { ACCEPTED } from "./harness/corpus.ts";
+import { ACCEPTED, expectedOutcome, ownResultApplies, rows } from "./harness/corpus.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
 import { expect, test } from "./harness/test.ts";
 
-type ThumbVector = { outcome: string; public_key_b64url: string; thumbprint: string };
+type ThumbVector = { outcome: string; public_key_b64url: string; thumbprint?: string };
 type ThumbVectorsFile = { vectors: ThumbVector[] };
 
 describe("sdk/ts thumbprint matches the sdk/go oracle vectors", () => {
@@ -27,13 +28,13 @@ describe("sdk/ts thumbprint matches the sdk/go oracle vectors", () => {
 		expect(vectors.length).toBeGreaterThan(0);
 	});
 
-	for (const v of vectors) {
-		test(`thumbprint(${v.public_key_b64url}) === ${v.thumbprint}`, async () => {
-			const pub = b64urlToBytes(v.public_key_b64url);
-			expect(pub.length).toBe(32);
-			const got = await thumbprint(pub);
-			expect(v.outcome).toBe(ACCEPTED);
-			expect(got).toBe(v.thumbprint);
-		});
-	}
+	test.for(rows<ThumbVector>("thumbprint"))("$pointer", async ({ pointer, row: v }) => {
+		const pub = b64urlToBytes(v.public_key_b64url);
+		expect(pub.length).toBe(32);
+		const got = await thumbprint(pub);
+		// thumbprint refuses no 32-byte key: returning is its accepted outcome, and the
+		// low-order rows it does not meet yet are expected failures.
+		expect(expectedOutcome(pointer, v.outcome)).toBe(ACCEPTED);
+		if (ownResultApplies(pointer)) expect(got).toBe(v.thumbprint);
+	});
 });

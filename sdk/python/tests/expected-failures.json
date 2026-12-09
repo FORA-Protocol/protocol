@@ -10,6 +10,21 @@
       "row": "revocation-evaluation#wba_key_resolver/unanchored/unreadable",
       "outcome": "accepted",
       "why": "Profile 1.1 makes a revocation_url off the directory's origin a discovery failure of the directory, which the Go SDK refuses as revocation_unevaluated. This port still applies the 1.0 rule, under which such a URL names no revocation channel, so the key resolves; it moves to the 1.1 rule with its entitlement helpers."
+    },
+    {
+      "row": "thumbprint#AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "outcome": "accepted",
+      "why": "The Go SDK refuses an Ed25519 key that is an encoding of a point of low order, through go-jose's own check of the key. This port's thumbprint still digests any 32-byte key, so it accepts the key; it moves to the refusal with its entitlement helpers."
+    },
+    {
+      "row": "thumbprint#AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "outcome": "accepted",
+      "why": "The Go SDK refuses an Ed25519 key that is an encoding of a point of low order, through go-jose's own check of the key. This port's thumbprint still digests any 32-byte key, so it accepts the key; it moves to the refusal with its entitlement helpers."
+    },
+    {
+      "row": "thumbprint#JuiVj8KyJ7BFw_SJ8u-Y8NXfrAXTxjM5sTgCiG1T_AU",
+      "outcome": "accepted",
+      "why": "The Go SDK refuses an Ed25519 key that is an encoding of a point of low order, through go-jose's own check of the key. This port's thumbprint still digests any 32-byte key, so it accepts the key; it moves to the refusal with its entitlement helpers."
     }
   ]
 }

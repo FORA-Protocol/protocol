@@ -31,9 +31,14 @@ import (
 // ed25519.PublicKeySize (32) bytes.
 var ErrInvalidKeyLength = fmt.Errorf("helpers: public key must be %d bytes", ed25519.PublicKeySize)
 
+// reasonLowOrderKey is the reason token of an Ed25519 public key that encodes a
+// point of low order, which go-jose refuses as a key (see RefusalReason).
+const reasonLowOrderKey = "low_order_key"
+
 // Thumbprint returns the RFC 7638 JWK Thumbprint of pub as a base64url-no-pad
 // string. It returns ErrInvalidKeyLength when pub is not a 32-byte Ed25519
-// public key.
+// public key, and refuses a key that encodes a point of low order with the reason
+// low_order_key: anyone can forge a signature that such a key verifies.
 func Thumbprint(pub ed25519.PublicKey) (string, error) {
 	sum, err := ThumbprintBytes(pub)
 	if err != nil {
@@ -43,7 +48,7 @@ func Thumbprint(pub ed25519.PublicKey) (string, error) {
 }
 
 // ThumbprintBytes returns the raw 32-byte SHA-256 digest underlying the
-// thumbprint. The digest is what the transaction_log.agent_identity_hash BYTEA
+// thumbprint, and refuses what Thumbprint refuses. The digest is what the transaction_log.agent_identity_hash BYTEA
 // column stores (reference-implementation ADR-009 D5); base64url-no-pad of it is the wire form.
 func ThumbprintBytes(pub ed25519.PublicKey) ([32]byte, error) {
 	if len(pub) != ed25519.PublicKeySize {
@@ -53,9 +58,11 @@ func ThumbprintBytes(pub ed25519.PublicKey) ([32]byte, error) {
 	// order, no whitespace) and SHA-256s it. Byte-parity with the prior hand-built
 	// form — and with the TypeScript and Python SDKs — is enforced by the
 	// shared-vectors test (testdata/thumbprint-vectors.json).
+	// With the length checked above, go-jose's one refusal of the key is a point of
+	// low order.
 	sum, err := (&jose.JSONWebKey{Key: pub}).Thumbprint(crypto.SHA256)
 	if err != nil {
-		return [32]byte{}, fmt.Errorf("helpers: jwk thumbprint: %w", err)
+		return [32]byte{}, &RefusalError{Reason: reasonLowOrderKey, Err: fmt.Errorf("helpers: jwk thumbprint: %w", err)}
 	}
 	var out [32]byte
 	copy(out[:], sum)

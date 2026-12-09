@@ -160,8 +160,10 @@ entitlements, `unavailable` and `resource_exhausted` keep them and back off by `
 `connect.WithCallRequester` sets the requester of one purchase, so each carries a fresh delegation.
 `connect.NewIdentifiedBrokerClient` builds a Broker client from its identity host and its endpoint,
 and refuses to unless the identity host serves a WBA directory with keys that signed it;
-`BrokerClient.Identity` is the `aud` of a presentation sent through it. The Python and TypeScript
-SDKs follow with their entitlement helpers.
+`BrokerClient.Identity` is the `aud` of a presentation sent through it. The Go SDK moves to go-jose
+v4.1.9, and `helpers.Thumbprint` refuses an Ed25519 key that is an encoding of a point of low order
+with the token `low_order_key`, as go-jose does, so no key resolver matches such a key to a key ID.
+The Python and TypeScript SDKs follow with their entitlement helpers.
 
 **The Go SDK offers no way to relax a check, and holds limits no option can raise (SDK API
 breaking changes and behavior; no wire change).** The Go SDK drops what let a caller, or a

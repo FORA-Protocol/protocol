@@ -6,7 +6,8 @@ sdk/python `fora_sdk.thumbprint(pubkey)` MUST reproduce, byte-for-byte, the
 RFC 7638 JWK Thumbprint the sdk/go oracle emits. The shared vectors at
 sdk/go/helpers/testdata/thumbprint-vectors.json are the cross-language guard:
 each entry is a base64url-no-pad raw 32-byte Ed25519 public key and its expected
-base64url-no-pad thumbprint (= base64url(SHA-256(canonical JWK))). The canonical
+base64url-no-pad thumbprint (= base64url(SHA-256(canonical JWK))), or a refusal of
+a key that encodes a point of low order. The canonical
 JWK is `{"crv":"Ed25519","kty":"OKP","x":"<b64url-nopad(pubkey)>"}` with members
 in lexicographic order, no whitespace. The last vector uses the RFC 8032
 Ed25519 test-vector public key.
@@ -14,12 +15,12 @@ Ed25519 test-vector public key.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
-from harness.corpus import ACCEPTED, GO_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_TESTDATA, expected_outcome, load_json, own_result_applies
 
 from fora_sdk.b64 import b64url_decode
-
-# RED: sdk/python/fora_sdk/thumbprint.py does not exist yet (TDD red).
 from fora_sdk.thumbprint import thumbprint
 
 _VECTORS = load_json(GO_TESTDATA / "thumbprint-vectors.json")["vectors"]
@@ -29,14 +30,13 @@ def test_thumbprint_vector_file_is_nonempty() -> None:
     assert len(_VECTORS) > 0
 
 
-@pytest.mark.parametrize(
-    "vector",
-    _VECTORS,
-    ids=[v["public_key_b64url"] for v in _VECTORS],
-)
-def test_thumbprint_matches_go_oracle(vector: dict[str, str]) -> None:
-    pub = b64url_decode(vector["public_key_b64url"])
+@pytest.mark.corpus("thumbprint")
+def test_thumbprint_matches_go_oracle(pointer: str, row: dict[str, Any]) -> None:
+    pub = b64url_decode(row["public_key_b64url"])
     assert len(pub) == 32
     got = thumbprint(pub)
-    assert got == vector["thumbprint"]
-    assert vector["outcome"] == ACCEPTED
+    # thumbprint refuses no 32-byte key: returning is its accepted outcome, and the
+    # low-order rows it does not meet yet are expected failures.
+    assert expected_outcome(pointer, row["outcome"]) == ACCEPTED
+    if own_result_applies(pointer):
+        assert got == row["thumbprint"]
