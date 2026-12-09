@@ -43,7 +43,7 @@ func renewerFor(t *testing.T, issuer *entitlementIssuer, store foraconnect.Entit
 // TestRenewerKeepsWhatPassesItsChecks: an ISSUED answer replaces the issuer's record
 // with the entitlements that pass the agent's checks; one for another agent is dropped
 // and its reason kept. With no renew_after, the next renewal falls at 50 to 80 percent
-// of the shortest lifetime kept.
+// of the shortest lifetime kept, drawn afresh at each renewal.
 func TestRenewerKeepsWhatPassesItsChecks(t *testing.T) {
 	issuer := newEntitlementIssuer(t, issuerNow)
 	mine := issuer.Mint(t, issuer.Grant(agentHost(t), "news:premium"))
@@ -66,6 +66,12 @@ func TestRenewerKeepsWhatPassesItsChecks(t *testing.T) {
 	life, iat := 4*time.Hour, issuerNow.Add(-time.Hour)
 	if rec.RenewAt.Before(iat.Add(life/2)) || rec.RenewAt.After(iat.Add(life*8/10)) {
 		t.Fatalf("RenewAt %s, want 50 to 80 percent of the shorter lifetime after %s", rec.RenewAt, iat)
+	}
+	if _, err := renewerFor(t, issuer, store).Renew(t.Context(), issuer.URL+"/articles/1"); err != nil {
+		t.Fatalf("the second Renew: %v", err)
+	}
+	if again, _, _ := store.Get(t.Context(), issuer.Iss); again.RenewAt.Equal(rec.RenewAt) {
+		t.Fatalf("two renewals both set RenewAt %s, want a fresh draw in the window each time", rec.RenewAt)
 	}
 }
 
