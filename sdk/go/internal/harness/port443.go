@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // OnPort443 serves the peer on port 443 of its name, https://<name>.fora.test with no
@@ -83,14 +82,7 @@ func port443At(addr netip.Addr, m material) (*port443, error) {
 		return nil, err
 	}
 	srv := &port443{peers: map[string]*Peer{}}
-	tlsLn := tls.NewListener(ln, &tls.Config{
-		Certificates:       []tls.Certificate{m.leaf},
-		MinVersion:         tls.VersionTLS12,
-		GetConfigForClient: srv.counted,
-	})
-	server := &http.Server{
-		Handler: http.HandlerFunc(srv.route), ReadHeaderTimeout: 10 * time.Second, ErrorLog: silent(),
-	}
+	server, tlsLn := tlsServer(ln, m, srv.route, srv.counted)
 	go func() { _ = server.Serve(tlsLn) }()
 	port443Servers[addr] = srv
 	return srv, nil
@@ -105,12 +97,11 @@ func (s *port443) peerNamed(name string) *Peer {
 
 // counted counts the handshake, and the connection it began on, on the peer the
 // client's server name names.
-func (s *port443) counted(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+func (s *port443) counted(hello *tls.ClientHelloInfo) {
 	if p := s.peerNamed(hello.ServerName); p != nil {
 		p.connections.Add(1)
 		p.handshakes.Add(1)
 	}
-	return nil, nil
 }
 
 // route hands the request to the peer its TLS server name names, and answers 421 when

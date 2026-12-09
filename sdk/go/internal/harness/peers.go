@@ -149,22 +149,8 @@ func AnsweringPeer(tb testing.TB, a Answer, opts ...Option) *Peer {
 // serve runs the peer's server on ln until the test ends.
 func (p *Peer) serve(tb testing.TB, ln net.Listener, m material) {
 	tb.Helper()
-	srv := &http.Server{
-		Handler:           http.HandlerFunc(p.handle),
-		ReadHeaderTimeout: 10 * time.Second,
-		// A client that refuses the leaf aborts the handshake; the server would log
-		// each such refusal, which is the outcome half of the tests expect.
-		ErrorLog:  silent(),
-		ConnState: countAccepted(&p.connections),
-	}
-	tlsLn := tls.NewListener(ln, &tls.Config{
-		Certificates: []tls.Certificate{m.leaf},
-		MinVersion:   tls.VersionTLS12,
-		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
-			p.handshakes.Add(1)
-			return nil, nil
-		},
-	})
+	srv, tlsLn := tlsServer(ln, m, p.handle, func(*tls.ClientHelloInfo) { p.handshakes.Add(1) })
+	srv.ConnState = countAccepted(&p.connections)
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(tlsLn) }()
 	var once sync.Once
@@ -177,6 +163,24 @@ func (p *Peer) serve(tb testing.TB, ln net.Listener, m material) {
 		})
 	}
 	tb.Cleanup(p.stop)
+}
+
+// tlsServer is the server a harness listener runs: handler over ln, with the run's leaf
+// and TLS 1.2 at least, and onHello called with each client hello. Its error log is
+// silent: a client that refuses the leaf aborts the handshake, the server would log
+// each such refusal, and that refusal is the outcome half of the tests expect.
+func tlsServer(
+	ln net.Listener, m material, handler http.HandlerFunc, onHello func(*tls.ClientHelloInfo),
+) (*http.Server, net.Listener) {
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ErrorLog: silent()}
+	return srv, tls.NewListener(ln, &tls.Config{
+		Certificates: []tls.Certificate{m.leaf},
+		MinVersion:   tls.VersionTLS12,
+		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			onHello(hello)
+			return nil, nil
+		},
+	})
 }
 
 // Close stops the peer before the test ends: its address then refuses connections, as the
