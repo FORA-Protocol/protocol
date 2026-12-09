@@ -10,6 +10,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 )
 
 // revocationEvaluationVector is one directory that names a revocation channel, or none, and
@@ -57,23 +58,23 @@ func resolveUnderRevocation(t *testing.T, v revocationEvaluationVector) string {
 // names on the origin's own host or another, and returns the directory's origin. Both
 // serve on port 443, where profile 1.1 keeps a revocation list, so the test that calls
 // it runs alone (harness.OnPort443).
-func serveRevocationVector(t *testing.T, v revocationEvaluationVector, jwk *forav1.JsonWebKey) *wbaOrigin {
+func serveRevocationVector(t *testing.T, v revocationEvaluationVector, jwk *forav1.JsonWebKey) *stack.Origin {
 	t.Helper()
-	origin := newWBAOrigin(t, harness.OnPort443())
+	origin := stack.NewOrigin(t, harness.OnPort443())
 	listHost := origin
 	switch v.RevocationURL {
 	case urlNone:
-		origin.setWBA(marshalWBA(jwk))
+		origin.Directory(marshalWBA(jwk))
 	case urlAnchored, urlUnanchored:
 		if v.RevocationURL == urlUnanchored {
-			listHost = newWBAOrigin(t, harness.Named("exchange"), harness.OnPort443())
+			listHost = stack.NewOrigin(t, harness.Named("exchange"), harness.OnPort443())
 		}
-		origin.setWBA(marshalWBAWithRevocation(jwk, listHost.revocationURL()))
+		origin.Directory(marshalWBAWithRevocation(jwk, listHost.RevocationURL()))
 	default:
 		t.Fatalf("%s: revocation_url %q is none, anchored or unanchored", v.Name, v.RevocationURL)
 	}
 	if v.List == listServed {
-		listHost.setRevocation(marshalRevocation(wbaAnchor))
+		listHost.Revocations(marshalRevocation(wbaAnchor))
 	}
 	return origin
 }

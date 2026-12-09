@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -50,34 +50,34 @@ const otherAuthority = "elsewhere.example"
 // through v's face, and returns the outcome in the corpus format.
 func resolveUnderResponseSignature(t *testing.T, v directorySignatureVector) string {
 	t.Helper()
-	pub, jwk := activeWindowJWK("directory-signature")
-	body := marshalWBA(jwk)
+	signer, jwk := activeWindowJWK("directory-signature")
+	resolved, body := signer, marshalWBA(jwk)
 	if v.Response == responseSignedByOther {
 		// The key resolved signs nothing and is listed first, so the offer face, which
 		// takes the first active key, resolves it too.
 		priv, unsigned := newUnsignedKey("directory-signature-unsigned",
 			wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-		pub, body = priv.Public().(ed25519.PublicKey), marshalWBA(unsigned, jwk)
+		resolved, body = priv.Public().(ed25519.PublicKey), marshalWBA(unsigned, jwk)
 	}
-	origin := harness.NewPeer(t)
-	origin.Handle(resolvers.WBADirectoryPath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch v.Response {
-		case responseUnsigned:
-			w.Header().Set("Content-Type", resolvers.WBADirectoryMediaType)
-			_, _ = w.Write(body)
-		case responseStale:
-			writeSignedDirectoryWindow(w, r, body,
-				wbaAnchor.Add(-2*time.Hour).Unix(), wbaAnchor.Add(-time.Hour).Unix())
-		case responseInvalid:
-			elsewhere := r.Clone(r.Context())
-			elsewhere.Host = otherAuthority
-			writeSignedDirectory(w, elsewhere, body)
-		case responseSignedByOther:
-			writeSignedDirectory(w, r, body)
-		default:
-			http.Error(w, "unknown response "+v.Response, http.StatusInternalServerError)
+	origin := stack.NewOrigin(t)
+	authority, created, expires := origin.Host, directoryResponseCreated, directoryResponseExpires
+	switch v.Response {
+	case responseUnsigned:
+	case responseStale:
+		created, expires = wbaAnchor.Add(-2*time.Hour).Unix(), wbaAnchor.Add(-time.Hour).Unix()
+	case responseInvalid:
+		authority = otherAuthority
+	case responseSignedByOther:
+	default:
+		t.Fatalf("%s: unknown response %q", v.Name, v.Response)
+	}
+	h := http.Header{"Content-Type": {resolvers.WBADirectoryMediaType}}
+	if v.Response != responseUnsigned {
+		var err error
+		if h, err = signedDirectoryHeader(t.Context(), authority, body, created, expires); err != nil {
+			t.Fatalf("%s: sign the directory response: %v", v.Name, err)
 		}
-	}))
-
-	return faceOutcome(t, v.Name, v.Face, origin, pub)
+	}
+	origin.Directory(answerOf(h, body))
+	return faceOutcome(t, v.Name, v.Face, origin.Peer, resolved)
 }
