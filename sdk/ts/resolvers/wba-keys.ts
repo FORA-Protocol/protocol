@@ -53,8 +53,8 @@ export function publicKeyOf(key: WBAJwk): Uint8Array {
  * CASE-INSENSITIVELY (a deliberate lenient SDK convention: RFC 7517/8037 specify the
  * exact-case "OKP" / "Ed25519", but all three SDKs accept any case IDENTICALLY so a
  * case-varying directory resolves the SAME key everywhere); and a present `x` that
- * base64url-decodes to exactly 32 bytes. Any key failing any check is skipped and
- * iteration continues.
+ * base64url-decodes to exactly 32 bytes and does not encode a point of low order
+ * (`wbaPublicKey`). Any key failing any check is skipped and iteration continues.
  *
  * The result is the first window-active key in document order — this SDK's
  * deterministic tie-break, NOT a normative "current" key: the protocol permits
