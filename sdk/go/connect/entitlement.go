@@ -80,8 +80,11 @@ func (c *EntitlementClient) IssueEntitlements(ctx context.Context) (*forav1.Issu
 		return nil, err
 	}
 	if e := res.GetEnrollment(); e != nil && !helpers.OnOrigin(c.endpoint, e.GetEnrollUri()) {
-		return nil, refused(op, reasonEnrollOffOrigin,
-			fmt.Errorf("enroll_uri is not on the origin of %s", c.endpoint.URL()))
+		// The issuer has answered, so this is not a refusal before sending (refused): it
+		// is this client refusing the answer, as strict decoding refuses one.
+		return nil, malformed(op, &helpers.RefusalError{
+			Reason: reasonEnrollOffOrigin, Err: fmt.Errorf("enroll_uri is not on the origin of %s", c.endpoint.URL()),
+		})
 	}
 	return res, nil
 }
