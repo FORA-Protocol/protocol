@@ -186,7 +186,8 @@ window, and not revoked, with its revocation list read when it names one
 (`WithHTTPClient`, or `WithRootCAs`);
 `BrokerClient.Identity` is the `aud` of a presentation sent through it. The Go SDK moves to go-jose
 v4.1.9, and `helpers.Thumbprint` refuses an Ed25519 key that is an encoding of a point of low order
-with the token `low_order_key`, as go-jose does, so no key resolver matches such a key to a key ID;
+with the token `low_order_key`, as go-jose does, and the Go resolvers' one JWK decoder refuses such
+a key, so no key resolver matches it to a key ID and no active-key selector returns it;
 the authentication page's Key Directory section states that such a key is never valid.
 The Python and TypeScript SDKs follow with their entitlement helpers.
 

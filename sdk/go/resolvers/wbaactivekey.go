@@ -40,8 +40,12 @@ func wbaThumbprint(k *forav1.JsonWebKey) (string, bool) {
 	return tp, err == nil
 }
 
-// wbaPublicKey decodes k's Ed25519 public key. Explicit post-unmarshal field
-// checks (kty/crv/x length) stand in for schema validation of the wire doc.
+// wbaPublicKey decodes k's Ed25519 public key, the one decoder every directory key
+// goes through: the resolvers, the entitlement key directory and the active-key
+// selectors. Explicit post-unmarshal field checks (kty/crv/x length) stand in for
+// schema validation of the wire doc, and a key that encodes a point of low order is
+// refused as helpers.ThumbprintBytes refuses it, with the reason low_order_key: such
+// a key is never valid, because anyone can forge a signature it verifies.
 func wbaPublicKey(k *forav1.JsonWebKey) (ed25519.PublicKey, error) {
 	if !strings.EqualFold(k.GetKty(), "OKP") || !strings.EqualFold(k.GetCrv(), "Ed25519") {
 		return nil, fmt.Errorf("resolvers: unsupported key type kty=%q crv=%q", k.GetKty(), k.GetCrv())
@@ -52,6 +56,9 @@ func wbaPublicKey(k *forav1.JsonWebKey) (ed25519.PublicKey, error) {
 	}
 	if len(raw) != ed25519.PublicKeySize {
 		return nil, fmt.Errorf("resolvers: jwk x length %d != %d", len(raw), ed25519.PublicKeySize)
+	}
+	if _, err := helpers.ThumbprintBytes(raw); err != nil {
+		return nil, fmt.Errorf("resolvers: jwk x: %w", err)
 	}
 	return ed25519.PublicKey(raw), nil
 }
