@@ -175,7 +175,8 @@ entitlements, `unavailable` and `resource_exhausted` keep them and back off by `
 and refuses to unless the identity host serves a well-formed WBA directory;
 `BrokerClient.Identity` is the `aud` of a presentation sent through it. The Go SDK moves to go-jose
 v4.1.9, and `helpers.Thumbprint` refuses an Ed25519 key that is an encoding of a point of low order
-with the token `low_order_key`, as go-jose does, so no key resolver matches such a key to a key ID.
+with the token `low_order_key`, as go-jose does, so no key resolver matches such a key to a key ID;
+the authentication page's Key Directory section states that such a key is never valid.
 The Python and TypeScript SDKs follow with their entitlement helpers.
 
 **A verifier uses every key a WBA key directory lists, whether or not its response is signed
