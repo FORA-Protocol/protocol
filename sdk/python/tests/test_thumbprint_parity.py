@@ -18,8 +18,15 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import ACCEPTED, GO_TESTDATA, expected_outcome, load_json, own_result_applies
+from harness.corpus import (
+    GO_TESTDATA,
+    expected_outcome,
+    load_json,
+    own_result_applies,
+    refusal_outcome,
+)
 
+from fora_sdk import RefusalError
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.thumbprint import thumbprint
 
@@ -34,9 +41,11 @@ def test_thumbprint_vector_file_is_nonempty() -> None:
 def test_thumbprint_matches_go_oracle(pointer: str, row: dict[str, Any]) -> None:
     pub = b64url_decode(row["public_key_b64url"])
     assert len(pub) == 32
-    got = thumbprint(pub)
-    # thumbprint refuses no 32-byte key: returning is its accepted outcome, and the
-    # low-order rows it does not meet yet are expected failures.
-    assert expected_outcome(pointer, row["outcome"]) == ACCEPTED
-    if own_result_applies(pointer):
+    got, refusal = None, None
+    try:
+        got = thumbprint(pub)
+    except RefusalError as exc:
+        refusal = exc
+    assert refusal_outcome(refusal) == expected_outcome(pointer, row["outcome"])
+    if refusal is None and own_result_applies(pointer):
         assert got == row["thumbprint"]

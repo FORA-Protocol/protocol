@@ -138,9 +138,7 @@ func TestEntitlementKeyResolver_invalidKeys(t *testing.T) {
 			"not_after",
 		},
 		{"a point of low order", func(jwk *forav1.JsonWebKey) []byte {
-			identity := make([]byte, ed25519.PublicKeySize)
-			identity[0] = 1 // the identity point, y = 1
-			jwk.X = base64.RawURLEncoding.EncodeToString(identity)
+			jwk.X = base64.RawURLEncoding.EncodeToString(harness.LowOrderKey())
 			return harness.ProtoJSON(jwk)
 		}, "low_order_key"},
 	} {

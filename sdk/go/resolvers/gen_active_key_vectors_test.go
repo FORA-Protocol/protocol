@@ -322,6 +322,7 @@ func buildActiveKeyCorpus(t *testing.T) activeKeyCorpus {
 	t.Helper()
 	vectors := buildBasicVectors(t)
 	vectors = append(vectors, buildBase64Vectors(t)...)
+	vectors = append(vectors, buildKeyTypeVectors(t)...)
 	vectors = append(vectors, buildJWKAlgVectors(t)...)
 	vectors = append(vectors, buildTimestampVectors(t)...)
 	vectors = append(vectors, buildScanVectors(t)...)

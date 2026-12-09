@@ -323,11 +323,16 @@ def _identity_refusal(p: SigParams, presented: bytes, agent_id: str, now: int) -
     """The refusal of a proof whose identity or window fails, before any signature work.
 
     3-way identity: keyid and the presented-key thumbprint must both equal the URL-bound
-    agent_id before any signature work is trusted.
+    agent_id before any signature work is trusted. A presented key that has no thumbprint,
+    one of low order, matches no agent_id.
     """
     if p.keyid != agent_id:
         return PopResult(ok=False, reason="keyid_mismatch")
-    if thumbprint(presented) != agent_id:
+    try:
+        presented_thumbprint = thumbprint(presented)
+    except ValueError:
+        return PopResult(ok=False, reason="thumbprint_mismatch")
+    if presented_thumbprint != agent_id:
         return PopResult(ok=False, reason="thumbprint_mismatch")
     stale = _freshness_failure(p, now)
     return None if stale is None else PopResult(ok=False, reason=stale)

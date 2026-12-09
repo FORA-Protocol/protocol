@@ -179,6 +179,14 @@ func popProfileSpecs(base popSpec, wbaCovered []CoveredComponent, staleNow int64
 			sp.covered = wbaCovered
 			sp.tag = WBATag
 		}),
+		// The agent's own proof, signed as the row above signs one, with a presented key
+		// that is an encoding of a point of low order: such a key has no thumbprint, so it
+		// matches no agent_id.
+		with("low_order_presented_key", func(sp *popSpec) {
+			sp.presented = harness.LowOrderKey()
+			sp.covered = wbaCovered
+			sp.tag = WBATag
+		}),
 		// The covered set the v1.0.8 proof signed, @method and @target-uri only, with
 		// the Web Bot Auth tag: the one fault is the uncovered "signature-agent";key=
 		// member, so it is refused for its covered set. The request carries no
