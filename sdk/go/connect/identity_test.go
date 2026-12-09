@@ -21,6 +21,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -38,7 +39,8 @@ func TestIdentityHelpers_MintAFreshAgent(t *testing.T) {
 	now := harness.Wall()
 	doc := helpers.DirectoryDocument([]ed25519.PublicKey{pub}, 0, now)
 	assertDirectoryKey(t, doc.GetKeys()[0], now)
-	directory := directoryPeer(t, keyID, priv, doc, now)
+	directory := stack.NewOrigin(t, harness.Named("agent"))
+	directory.Directory(doc)
 	// The transport is given the directory's https origin and sends its well-known
 	// URL as the Signature-Agent member. The verifier reads the origin back from
 	// it, and the resolver reaches the directory's peer with the roots it trusts.

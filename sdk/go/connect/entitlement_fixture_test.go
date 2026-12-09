@@ -1,10 +1,10 @@
 package connect_test
 
-// The issuer the EntitlementService tests call: one stack.Origin on port 443 that is the
-// site's publisher and its issuer. It serves the site's fora.json, naming the peer's own
-// EntitlementService as entitlement_endpoint, the SDK's EntitlementService face over a
-// scripted EntitlementIssuer, the issuer's entitlement key directory and its revocation
-// list. It sits in a file that declares no test (ADR-003 rule 5).
+// The issuer the EntitlementService tests call: one stack.Issuer that is the site's
+// publisher and its issuer. Beside the issuer's key documents it serves the site's
+// fora.json, naming the peer's own EntitlementService as entitlement_endpoint, and the
+// SDK's EntitlementService face over a scripted EntitlementIssuer. It sits in a file that
+// declares no test (ADR-003 rule 5).
 
 import (
 	"context"
@@ -26,10 +26,7 @@ import (
 // entitlementIssuer is the publisher and issuer of the tests. Script sets what its
 // EntitlementIssuer answers, and Agents lists the agents it was asked for.
 type entitlementIssuer struct {
-	*stack.Origin
-	host     helpers.Host
-	key      harness.KeyPair
-	now      time.Time
+	*stack.Issuer
 	mu       sync.Mutex
 	issue    func(agent helpers.Host) (*forav1.IssueEntitlementsResponse, error)
 	status   func(agent helpers.Host) (*forav1.GetSubscriptionStatusResponse, error)
@@ -55,12 +52,8 @@ func newEntitlementIssuerOver(
 	t *testing.T, now time.Time, keys helpers.KeyResolver, self ...string,
 ) *entitlementIssuer {
 	t.Helper()
-	p := &entitlementIssuer{
-		Origin: stack.NewOrigin(t, harness.Named("publisher"), harness.OnPort443()),
-		key:    harness.Key(t, "publisher-entitlements"), now: now,
-	}
-	p.host = stack.Host(t, p.Host)
-	named := p.host
+	p := &entitlementIssuer{Issuer: stack.NewIssuer(t, now)}
+	named := p.Iss
 	if len(self) > 0 {
 		named = stack.Host(t, self[0])
 	}
@@ -71,10 +64,8 @@ func newEntitlementIssuerOver(
 	p.Manifest(func() any {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		return stack.ManifestDoc("", map[string]any{"entitlement_endpoint": p.endpoint})
+		return stack.PublisherManifest(p.endpoint)
 	})
-	p.ListEntitlementKeys(stack.EntitlementKey(t, p.key, now.Add(-time.Hour), now.Add(48*time.Hour)))
-	p.Revocations(stack.RevocationList(now))
 	return p
 }
 
@@ -135,28 +126,6 @@ func (p *entitlementIssuer) askedFor() []helpers.Host {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]helpers.Host(nil), p.agents...)
-}
-
-// mint signs an entitlement from this issuer for sub, granting scopes, issued an hour
-// before now and lasting a day.
-func (p *entitlementIssuer) mint(t *testing.T, sub helpers.Host, scopes ...string) string {
-	t.Helper()
-	return p.mintLasting(t, sub, 24*time.Hour, scopes...)
-}
-
-// mintLasting is mint with a lifetime of life, from iat an hour before now.
-func (p *entitlementIssuer) mintLasting(t *testing.T, sub helpers.Host, life time.Duration, scopes ...string) string {
-	t.Helper()
-	key := helpers.EntitlementSigningKey{Signer: p.key.Private, NotAfter: p.now.Add(48 * time.Hour)}
-	jwt, err := helpers.MintEntitlement(key,
-		helpers.Entitlement{
-			Issuer: p.host, Subject: sub, Scopes: scopes, IssuedAt: p.now.Add(-time.Hour),
-			ExpiresAt: p.now.Add(-time.Hour + life),
-		})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return jwt
 }
 
 // entitlementClient is the fixture agent's client of the issuer's endpoint.
