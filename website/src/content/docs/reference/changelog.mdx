@@ -280,6 +280,18 @@ such a key, and Python and TypeScript handed out a key of low order. The `wellkn
 rows `low_order_beside_valid` and `wrong_length_beside_valid` resolve the valid key, and
 `low_order_only` resolves no key, as an empty set does, and `mixed_case_type` resolves a valid key
 whose `kty` and `crv` are written in mixed letter case; all three SDKs meet them.
+Each SDK's read of a WBA key directory, which its key resolver and its offer-key resolver share
+(Go `resolvers.WBAKeyResolver` and `resolvers.CachedOfferKeyResolver`, Python `WBAKeyResolver` and
+`CachedOfferKeyResolver`, TypeScript `createWBAKeyResolver` and `createCachedOfferKeyResolver`),
+decides each key of the directory on its own, as the authentication page's Key Directory section
+now states: it decodes every key through that SDK's one JWK decoder, so a key whose members do not
+have their `JsonWebKey` types, such as an `x` that is a number, is skipped as a key the decoder
+refuses is, and the directory's other keys still count. Before, the read decoded the directory as
+one message and failed the whole directory on such a key. A body that is not a key set (not a JSON
+object, a `keys` member that is not an array, or another member that does not decode, such as a
+`revocation_url` that is a number) is still a discovery failure, which all three SDKs now report
+with the token `document_unavailable`. The `directory-key-read` rows pin both for each resolver,
+and all three SDKs meet them.
 Each SDK's key directory resolver (Go `resolvers.WBAKeyResolver` and
 `resolvers.EntitlementKeyResolver`, Python `WBAKeyResolver`, TypeScript `createWBAKeyResolver`)
 keeps a directory only once its revocation list has been read. A lookup that arrives while the
