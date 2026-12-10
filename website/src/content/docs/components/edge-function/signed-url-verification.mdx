@@ -189,7 +189,7 @@ sequenceDiagram
 | rewrite `agent_id` to match their own key | step 1 — they cannot forge the Exchange's Ed25519 signature |
 | present the agent's public key (it is public) | step 4 — they cannot produce the request signature |
 
-Refusals from the proof-of-possession check: `missing_agent_key`, `bad_agent_key`, `missing_sig`, `malformed_sig_input`, `unsupported_alg`, `bad_covered_components`, `keyid_mismatch`, `thumbprint_mismatch`, `pop_missing_created`, `pop_future_created`, `pop_missing_exp`, `pop_expired`, `pop_sig_invalid`.
+Refusals from the proof-of-possession check: `missing_agent_key`, `bad_agent_key`, `missing_sig`, `malformed_sig_input`, `unsupported_alg`, `bad_tag`, `bad_covered_components`, `bad_signature_agent`, `keyid_mismatch`, `thumbprint_mismatch`, `pop_missing_created`, `pop_future_created`, `pop_missing_exp`, `pop_expired`, `pop_lifetime`, `pop_sig_invalid`. `bad_signature_agent` covers every `Signature-Agent` member the profile refuses, whichever rule refused it.
 
 **Enforcement depends on what the delivery node can do, and defaults on where it can.**
 
