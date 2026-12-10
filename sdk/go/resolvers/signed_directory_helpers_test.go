@@ -19,9 +19,12 @@ import (
 // and, as FORA signers serve it, a response signed by every key it lists, for the
 // authority it was fetched from. A reader reads the keys whether or not the response
 // is signed. The test origins here serve directories built from keys the tests mint,
-// so every minted private key is registered by its public half and
-// writeSignedDirectory signs with the ones a body lists; the other writers serve a
-// response whose signatures do not hold.
+// so every minted private key is registered by its public half.
+// writeSignedDirectory and writeSignedDirectoryWindow sign with the registered keys a
+// body lists, and writeDirectoryAsJWKSet serves that signed response under another
+// media type; writeUnsignedDirectory serves no signature, and
+// writeDirectorySignedOverAnotherBody and writeDirectoryWithWrongDigest serve
+// signatures that do not hold.
 
 var testDirectoryKeys sync.Map // base64url public key -> ed25519.PrivateKey
 
