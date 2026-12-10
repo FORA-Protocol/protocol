@@ -37,10 +37,11 @@ import (
 //
 // A key directory is read under the Web Bot Auth profile by both faces: it is
 // fetched with no redirect (any 3xx is ErrRedirectRefused), must be served as
-// application/http-message-signatures-directory+json, and its response must be
-// signed by the keys it lists (helpers.VerifyDirectoryResponse). A key the
-// response carries no valid signature by is never handed out. A revocation list
-// and the manifest may follow up to five redirects. Every failed read is
+// application/http-message-signatures-directory+json, and its keys are read
+// whether or not the response is signed: neither face consults the response
+// signatures or the Content-Digest, which helpers.VerifyDirectoryResponse checks
+// for a caller that keeps the response as proof. A revocation list and the
+// manifest may follow up to five redirects. Every failed read is
 // ErrDirectoryUnavailable, and a 404 on any of them is also ErrDocumentNotFound.
 
 // ManifestMediaType is the media type /.well-known/fora.json is served under.
