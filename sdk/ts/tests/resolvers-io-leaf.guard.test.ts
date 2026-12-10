@@ -63,10 +63,13 @@ describe("resolver IO-leaf structural guard", () => {
 		expect(/from\s+["'][^"']*\/src\/thumbprint/.test(wba)).toBe(true);
 	});
 
-	test("the JWK Set read depends on the one JWK decoder, wba-keys.ts, and calls it", () => {
-		const jwks = sourceText("resolvers/jwks.ts");
-		expect(/from\s+["']\.\/wba-keys(\.ts)?["']/.test(jwks)).toBe(true);
-		expect(/\bwbaPublicKey\(/.test(jwks)).toBe(true);
+	test.for([
+		"resolvers/jwks.ts",
+		"resolvers/documents.ts",
+	])("%s, a key set read, depends on the one JWK decoder, wba-keys.ts, and calls it", (rel) => {
+		const source = sourceText(rel);
+		expect(/from\s+["']\.\/wba-keys(\.ts)?["']/.test(source)).toBe(true);
+		expect(/\bdecodeJwk\(/.test(source)).toBe(true);
 	});
 
 	// --- meta-tests: exercise the detector against synthetic source ------------

@@ -1,5 +1,7 @@
 // Choosing the key a Web Bot Auth directory lists for a signature (see wba.ts).
 
+import { parseWire } from "../../../gen/ts/wire/base.ts";
+import { JsonWebKeySchema } from "../../../gen/ts/wire/schemas.ts";
 import { decodeBase64UrlStrict } from "../src/base64url.ts";
 import { ED25519_PUBLIC_KEY_BYTES, isLowOrderEd25519Key } from "../src/ed25519-key.ts";
 import { thumbprint } from "../src/thumbprint.ts";
@@ -33,6 +35,22 @@ export function wbaPublicKey(key: WBAJwk): Uint8Array<ArrayBuffer> | undefined {
 	const raw = decodeBase64UrlStrict(key.x);
 	if (!raw || raw.length !== ED25519_PUBLIC_KEY_BYTES || isLowOrderEd25519Key(raw)) return undefined;
 	return raw;
+}
+
+/** One key of a JWK Set as JsonWebKeySchema decodes it, the type wbaPublicKey is checked
+ * to accept. */
+export type DecodedJwk = ReturnType<typeof JsonWebKeySchema.parse>;
+
+/** One key of a JWK Set as served, parsed as a JsonWebKey through the wire-policy seam
+ * (unknown members ignored) and decoded through wbaPublicKey, or `undefined` when either
+ * refuses it. Every reader that takes a set's keys one at a time decodes each through it,
+ * so one key that does not parse, such as one whose `x` is not a string, or that the
+ * decoder refuses is that key's failure and not the set's. */
+export function decodeJwk(entry: unknown): { key: DecodedJwk; pub: Uint8Array<ArrayBuffer> } | undefined {
+	const parsed = parseWire<DecodedJwk>(JsonWebKeySchema, entry);
+	if (!parsed.success) return undefined;
+	const pub = wbaPublicKey(parsed.data);
+	return pub ? { key: parsed.data, pub } : undefined;
 }
 
 /** Decode `key`'s public key; throws only for a key that already matched by

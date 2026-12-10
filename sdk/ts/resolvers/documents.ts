@@ -58,6 +58,7 @@ import { DirectoryUnavailable, ManifestVersionRefused, MediaTypeRefused } from "
 import { decodeUtf8, type Fetched, type FetchLike, fetchDocument } from "./fetch.ts";
 import { verifyDigest } from "./license-digest.ts";
 import type { ReadDocumentOptions } from "./read-options.ts";
+import { decodeJwk } from "./wba-keys.ts";
 
 export type { Document, DocumentKind, LicenseDocument } from "./documents-types.ts";
 export { verifyDigest } from "./license-digest.ts";
@@ -115,13 +116,12 @@ export async function fetchManifest(fetchFn: FetchLike, url: string): Promise<{ 
 	}
 }
 
-/** GET `url`, with no redirect, and decode the body as a WBAFile, leniently: an unknown
- * member is a newer minor version, not a reason to stop verifying. The media type must be
- * WBA_DIRECTORY_MEDIA_TYPE. The file returned lists every key the directory lists: a
- * response signature, present or not, is not read. The one read of a directory the WBA key
- * resolver and the offer-directory fetch share, so the two never drift. Every failure
- * throws DirectoryUnavailable: a 404 as its subclass DocumentNotFound, and any 3xx as its
- * subclass RedirectRefused. */
+/** GET `url`, with no redirect, and decode the body as a key set (wbaFileOf). The media type
+ * must be WBA_DIRECTORY_MEDIA_TYPE. The file returned lists every key the directory lists that
+ * the one JWK decoder accepts: a response signature, present or not, is not read. The one read
+ * of a directory the WBA key resolver and the offer-directory fetch share, so the two never
+ * drift. Every failure throws DirectoryUnavailable: a 404 as its subclass DocumentNotFound,
+ * and any 3xx as its subclass RedirectRefused. */
 export async function fetchWBAFile(fetchFn: FetchLike, url: string): Promise<WBAFile> {
 	const fetched = await fetchDocument(fetchFn, url, { noRedirect: true });
 	if (fetched.mediaType !== WBA_DIRECTORY_MEDIA_TYPE) {
@@ -129,7 +129,45 @@ export async function fetchWBAFile(fetchFn: FetchLike, url: string): Promise<WBA
 			cause: new MediaTypeRefused(`${url} was served with ${JSON.stringify(fetched.mediaType ?? "")}`),
 		});
 	}
-	return lenient(fetched, WBAFileSchema, "wba directory decode");
+	return wbaFileOf(fetched);
+}
+
+/** A WBA directory decoded as a key set: its members other than `keys` as WBAFileSchema
+ * decodes them, leniently (an unknown member is a newer minor version), and each key on its
+ * own through the one JWK decoder (decodeJwk). A key that does not parse, such as one whose
+ * `x` is not a string, or that the decoder refuses is left out, and the directory's other keys
+ * still count. A body that is not a JSON object, a `keys` member that is not an array, or
+ * another member that does not decode is not a key set: DirectoryUnavailable caused by the
+ * document_unavailable refusal, so none of its keys counts. */
+function wbaFileOf(fetched: Fetched): WBAFile {
+	let members: unknown;
+	try {
+		members = JSON.parse(decodeUtf8(fetched.body));
+	} catch (err) {
+		throw notAKeySet(fetched, err);
+	}
+	if (typeof members !== "object" || members === null || Array.isArray(members)) {
+		throw notAKeySet(fetched, "the body is not a JSON object");
+	}
+	const { keys, ...rest } = members as { keys?: unknown };
+	if (keys !== undefined && keys !== null && !Array.isArray(keys)) {
+		throw notAKeySet(fetched, "keys is not an array");
+	}
+	let file: WBAFile;
+	try {
+		file = WBAFileSchema.parse(rest);
+	} catch (err) {
+		throw notAKeySet(fetched, err);
+	}
+	const kept = (keys ?? []).flatMap((entry: unknown) => decodeJwk(entry)?.key ?? []);
+	return { ...file, keys: kept };
+}
+
+/** The failure of a fetched directory that is not a key set. */
+function notAKeySet(fetched: Fetched, why: unknown): DirectoryUnavailable {
+	return new DirectoryUnavailable(`wba directory decode ${fetched.url}`, {
+		cause: new RefusalError("document_unavailable", `decode: ${String(why)}`, { cause: why }),
+	});
 }
 
 /** GET `url` and decode the body as a KeyRevocationList, leniently. Every failure throws
