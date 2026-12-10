@@ -162,8 +162,10 @@ it is given, and refuses a host the rule refuses as not sent, with the reason `i
 origin. Python's `read_manifest` and `WellKnownEndpointResolver`, and TypeScript's `readManifest` and
 `createWellKnownEndpointResolver`, apply the same rule (`is_bare_domain`, `isBareDomain`) in place
 of the bare-host check, so they too refuse such a host, and a bracketed IPv6 literal, before
-anything is dialled. The new `manifest-host` corpus records, for each reader of fora.json, the host
-it dials or the `invalid_host` refusal. `resolvers.ErrRedirectRefused` now names in its message every read that refuses a
+anything is dialled; so do their routed calls, refusing it as not sent with the reason
+`invalid_host`, and `read_wba_directory` and `readWBADirectory` given a bare host. The new
+`manifest-host` corpus records, for each reader of fora.json and for the WBA directory reader given
+a bare host, the host it dials or the `invalid_host` refusal. `resolvers.ErrRedirectRefused` now names in its message every read that refuses a
 redirect. The `document-fetch` corpus gains `manifest` and `revocation_list` reads, whose every
 redirect the Go SDK refuses as `redirect_refused`, and the `revocation-evaluation` corpus's
 off-origin rows now serve their list on the other host, so the list's origin is their one fault. `resolvers.EntitlementKeyResolver` is a
@@ -273,7 +275,11 @@ readers. Before, Go read the set through go-jose's `JSONWebKeySet` and failed th
 such a key, and Python and TypeScript handed out a key of low order. The `wellknown-key-set`
 rows `low_order_beside_valid` and `wrong_length_beside_valid` resolve the valid key, and
 `low_order_only` resolves no key, as an empty set does, and `mixed_case_type` resolves a valid key
-whose `kty` and `crv` are written in mixed letter case; all three SDKs meet them.
+whose `kty` and `crv` are written in mixed letter case; all three SDKs meet them. A JWK Set that is
+not a key set, such as one whose `keys` member is not an array, is now refused as
+`document_unavailable` in all three SDKs and nothing is cached; before, Python and TypeScript read it
+as an empty set and kept that for the cache lifetime. The `wellknown-key-set` row `keys_not_array`
+pins it.
 Each SDK's read of a WBA key directory, which its key resolver and its offer-key resolver share
 (Go `resolvers.WBAKeyResolver` and `resolvers.CachedOfferKeyResolver`, Python `WBAKeyResolver` and
 `CachedOfferKeyResolver`, TypeScript `createWBAKeyResolver` and `createCachedOfferKeyResolver`),
@@ -285,7 +291,12 @@ one message and failed the whole directory on such a key. A body that is not a k
 object, a `keys` member that is not an array, or another member that does not decode, such as a
 `revocation_url` that is a number) is still a discovery failure, which all three SDKs now report
 with the token `document_unavailable`. The `directory-key-read` rows pin both for each resolver,
-and all three SDKs meet them.
+and all three SDKs meet them. Each SDK splits a key set in one place, which its WBA directory read
+and its JWK Set read share; Python parses the body there with pydantic-core, so a directory nested
+past its depth limit is that refusal and not a `RecursionError`. A lookup for an unknown key that
+arrives while a refetch of the same directory runs now always joins it in Go and Python; before, one
+that arrived between the debounce decision and the start of the read was answered from the held
+copy.
 Each SDK's key directory resolver (Go `resolvers.WBAKeyResolver` and
 `resolvers.EntitlementKeyResolver`, Python `WBAKeyResolver`, TypeScript `createWBAKeyResolver`)
 keeps a directory only once its revocation list has been read. A lookup that arrives while the
