@@ -5,7 +5,7 @@
 ```ts
 
 // @public
-export function acceptSignature(entitlement: boolean): string;
+export function acceptSignature(): string;
 
 // @public
 export type Checked<T> = {
@@ -31,9 +31,6 @@ export interface CoveredComponent {
     // (undocumented)
     params: readonly ComponentParam[];
 }
-
-// @public
-export const ENTITLEMENT_COVERED = "x-entitlement-token";
 
 // @public
 export interface ParsedSignature {
@@ -140,7 +137,6 @@ export type VerifyRequestHeaders = {
     signature?: string;
     authorization?: string;
     "signature-agent"?: string;
-    "x-entitlement-token"?: string;
 };
 
 // @public

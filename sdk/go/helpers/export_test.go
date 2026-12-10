@@ -91,8 +91,8 @@ func SignRawForTest(req *http.Request, signer Signer, raw RawSignature, appendMo
 }
 
 // FORACovered is the covered set the shipped signer gives a FORA RPC signature
-// labelled label on req.
-func FORACovered(req *http.Request, label string) []CoveredComponent { return coveredFor(req, label) }
+// labelled label.
+func FORACovered(label string) []CoveredComponent { return coveredFor(label) }
 
 // CorruptFirstMemberForTest flips the first base64 character after the opening colon
 // of the first Signature dictionary member: the member's signature bytes change and

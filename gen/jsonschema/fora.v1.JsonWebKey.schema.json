@@ -1,7 +1,7 @@
 {
   "$id": "fora.v1.JsonWebKey.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "FORA v1.0 supports Ed25519 only: kty=\"OKP\", crv=\"Ed25519\", alg=\"EdDSA\".\n Additional curves are a later concern. `alg` is the JOSE name RFC 7517 §4.4\n defines, which is what WG-01 §5.5.1 requires of a JWK alg member. A verifier\n selects a key by its keyid, kty, crv and validity window and does not\n read `alg`, so a directory that writes the HTTP Message Signatures name\n (`ed25519`) or no alg at all still verifies. The RFC 9421 signature\n parameter `alg` in Signature-Input is a different field: a FORA signer sets\n it to \"ed25519\", and a verifier also accepts a signature without it, the\n Ed25519 key deciding the algorithm.\n\n Time bounds are RFC3339 strings (sortable, ops-debuggable, avoids the\n JWT nbf/exp collision). At least one key in the served key set (WBAFile.keys)\n MUST have `not_before <= now < not_after`. Verification MUST reject\n signatures whose key falls outside its window. A key that lacks either bound,\n or whose bound is not an RFC3339 timestamp, is never valid. WG-01 defines\n no such members, so this is a deliberate departure: a directory written to\n WG-01 alone must add them before a FORA verifier uses its keys.\n\n The RFC 9421 keyid is the RFC 7638 JWK Thumbprint, computed locally by the\n verifier. A `kid` that could differ from the thumbprint was a drift surface\n and was removed in 1.0; profile 1.1 brings it back under the rule on `kid`,\n which keeps it from drifting.",
+  "description": "FORA v1.0 supports Ed25519 only: kty=\"OKP\", crv=\"Ed25519\", alg=\"EdDSA\".\n Additional curves are a later concern. `alg` is the JOSE name RFC 7517 §4.4\n defines, which is what WG-01 §5.5.1 requires of a JWK alg member. A verifier\n selects a key by its keyid, kty, crv and validity window and does not\n read `alg`, so a directory that writes the HTTP Message Signatures name\n (`ed25519`) or no alg at all still verifies. The RFC 9421 signature\n parameter `alg` in Signature-Input is a different field (see \"Every\n signature: the WG-01 base\" on the authentication page).\n\n In an entitlement key directory, a key that carries a private key member,\n such as `d`, is never valid.\n\n Time bounds are RFC3339 strings (sortable, ops-debuggable, avoids the\n JWT nbf/exp collision). At least one key in the served key set (WBAFile.keys)\n MUST have `not_before <= now < not_after`. Verification MUST reject\n signatures whose key falls outside its window. A key that lacks either bound,\n or whose bound is not an RFC3339 timestamp, is never valid. WG-01 defines\n no such members, so this is a deliberate departure: a directory written to\n WG-01 alone must add them before a FORA verifier uses its keys.\n\n For the RFC 9421 keyid that selects a key, see \"Every signature: the WG-01\n base\" on the authentication page. A `kid` that could differ from the\n thumbprint was a drift surface and was removed in 1.0; profile 1.1 brings it\n back under the rule on `kid`, which keeps it from drifting.",
   "properties": {
     "alg": {
       "default": "",
@@ -24,12 +24,12 @@
     },
     "not_after": {
       "default": "",
-      "description": "REQUIRED. RFC3339 timestamp. Key is invalid at and after this instant\n (strict upper bound), and a key without it is never valid.",
+      "description": "REQUIRED. RFC3339 timestamp. Key is invalid at and after this instant\n (strict upper bound).",
       "type": "string"
     },
     "not_before": {
       "default": "",
-      "description": "REQUIRED. RFC3339 timestamp. Key is invalid before this instant, and a key\n without it is never valid.",
+      "description": "REQUIRED. RFC3339 timestamp. Key is invalid before this instant.",
       "type": "string"
     },
     "use": {
@@ -39,7 +39,7 @@
     },
     "x": {
       "default": "",
-      "description": "base64url-encoded 32-byte Ed25519 public key. Which keys are never valid:\n the authentication page's \"Key Directory\" section.",
+      "description": "base64url-encoded 32-byte Ed25519 public key. A key that encodes a point of\n low order: see \"Key Directory\" on the authentication page.",
       "type": "string"
     }
   },

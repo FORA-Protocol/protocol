@@ -118,18 +118,15 @@ def vector_headers(
     """The header bag a signed-message vector, or a ``SignedRequest``, describes.
 
     A base header is present when the vector has its column, with ``signature_agent`` in
-    place of the ``signature_agent`` column when given. An ``entitlement`` column adds an
-    X-Entitlement-Token header. ``omit_headers`` then drops names, so the face sees a
-    covered name with no field line rather than an empty one, and ``extra_headers`` adds
-    field lines spelled in another case, after the base ones, so the join order matches
-    the order the oracle added them.
+    place of the ``signature_agent`` column when given. ``omit_headers`` then drops
+    names, so the face sees a covered name with no field line rather than an empty one,
+    and ``extra_headers`` adds field lines spelled in another case, after the base ones,
+    so the join order matches the order the oracle added them.
     """
     columns = asdict(vector) if isinstance(vector, SignedRequest) else vector
     headers = {name: str(columns[col]) for name, col in _BASE_HEADERS.items() if col in columns}
     if signature_agent:
         headers["signature-agent"] = signature_agent
-    if columns.get("entitlement"):
-        headers["X-Entitlement-Token"] = str(columns["entitlement"])
     for name in columns.get("omit_headers") or []:
         headers.pop(str(name).lower(), None)
     for name, value in (columns.get("extra_headers") or {}).items():

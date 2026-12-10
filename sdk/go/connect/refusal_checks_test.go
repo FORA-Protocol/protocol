@@ -40,7 +40,7 @@ const (
 	headerProbe = "probe-6c1f0e"
 )
 
-var acceptSignatureLine = fieldLine{helpers.AcceptSignatureHeader, helpers.AcceptSignature(false)}
+var acceptSignatureLine = fieldLine{helpers.AcceptSignatureHeader, helpers.AcceptSignature()}
 
 // wantSignatureAsked fails the test unless err is a CallError of a 401 answer
 // carrying the Accept-Signature a request verifier writes.
@@ -50,8 +50,8 @@ func wantSignatureAsked(t *testing.T, err error) {
 	if cerr.Status != http.StatusUnauthorized {
 		t.Errorf("Status = %d, want 401: %v", cerr.Status, cerr)
 	}
-	if got := fieldValue(cerr.Header, helpers.AcceptSignatureHeader); got != helpers.AcceptSignature(false) {
-		t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature(false))
+	if got := fieldValue(cerr.Header, helpers.AcceptSignatureHeader); got != helpers.AcceptSignature() {
+		t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature())
 	}
 }
 

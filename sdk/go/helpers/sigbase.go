@@ -17,13 +17,7 @@ import (
 // sign→verify round-trip and what keeps this SDK byte-identical with the
 // service-internal implementation it relocates (reference-implementation ADR-020 §8).
 //
-// Coverage is the Web Bot Auth base plus the FORA RPC set: @method and
-// @target-uri (bind the verb and destination so a signature cannot be replayed
-// against another path), content-digest (bind the body), authorization (bind the
-// bearer so a token cannot be swapped under a signed envelope), and the
-// signature's own Signature-Agent member, "signature-agent";key="<label>" (bind
-// the key directory the keyid is resolved in). x-entitlement-token is bound
-// additionally whenever it is present.
+// Coverage is the Web Bot Auth base plus the FORA RPC set (coveredFor).
 
 // ComponentParam is a single RFC 9421 §2.1 parameter on a covered-component
 // identifier — e.g. the key="sig1" on `"signature-agent";key="sig1"`.
@@ -120,32 +114,12 @@ func (p sigParams) algAccepted() bool {
 
 // requiredCoveredComponents is the set a FORA RPC signature must cover beyond the
 // Web Bot Auth base, by name. The signature's Signature-Agent member is checked
-// on its own (signatureDirectory), and the entitlement-token header is required
-// conditionally (enforceEntitlementCoverage).
-var requiredCoveredComponents = []string{"@method", "@target-uri", "content-digest", "authorization"}
-
-// entitlementHeader is the canonical entitlement-token header (format-neutral —
-// the token inside is a JWT/opaque capability token; its format is out of scope
-// here). When present on a request the signature MUST commit to it, so an
-// unsigned entitlement claim cannot be slipped under a valid signature.
-const (
-	entitlementHeader      = "X-Entitlement-Token"
-	entitlementHeaderLower = "x-entitlement-token"
-)
-
-// entitlementValue resolves the entitlement-token header the way the header is
-// defined rather than the way a map lookup is convenient: ALL field lines under
-// the name, joined with ", " and outer-trimmed, exactly as componentValue
-// resolves a covered name.
-//
-// Get would return only the FIRST line, and that is shadowable. A request may
-// legally carry the name twice; an attacker who puts an empty line ahead of a
-// real capability token makes Get answer "", the coverage rule below never runs,
-// and the unsigned token rides in under a signature that never committed to it.
-// It takes no case trick and no unusual client — two field lines is ordinary
-// HTTP. Joining removes the shadow: any second line makes the value non-empty.
-func entitlementValue(h http.Header) string {
-	return joinedHeader(h, entitlementHeader)
+// on its own (signatureDirectory).
+var requiredCoveredComponents = []string{
+	"@method",        // binds the verb
+	"@target-uri",    // binds the destination, so it cannot be replayed against another RPC or path
+	"content-digest", // binds the body
+	"authorization",  // binds the bearer, so a token cannot be swapped under a signed envelope
 }
 
 // ContentDigest returns the RFC 9530 Content-Digest header value for body:
@@ -156,18 +130,11 @@ func ContentDigest(body []byte) string {
 }
 
 // coveredFor returns the covered-component set for a signature labelled label:
-// the FORA RPC set, the signature's own Signature-Agent member, and the
-// entitlement-token header when it is populated on req. All names are lowercase
-// so the rendered byte output is preserved.
-func coveredFor(req *http.Request, label string) []CoveredComponent {
-	covered := append(plainComponents(requiredCoveredComponents...), signatureAgentComponent(label))
-	// Read the same way the verify gate reads it. A signer resolving this with Get
-	// would leave the header UNCOVERED whenever an empty line precedes a real one,
-	// binding a value it never committed to — the sign-side half of the same shadow.
-	if entitlementValue(req.Header) != "" {
-		covered = append(covered, CoveredComponent{Name: entitlementHeaderLower})
-	}
-	return covered
+// the FORA RPC set and the signature's own Signature-Agent member,
+// "signature-agent";key="<label>", which binds the key directory the keyid is
+// resolved in. All names are lowercase so the rendered byte output is preserved.
+func coveredFor(label string) []CoveredComponent {
+	return append(plainComponents(requiredCoveredComponents...), signatureAgentComponent(label))
 }
 
 // coverEarlier extends own, the covered set of a new signature, to cover the

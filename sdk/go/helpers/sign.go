@@ -124,11 +124,11 @@ type SignOptions struct {
 // SignRequest signs req as a FORA RPC under the Web Bot Auth profile and mutates
 // it in place. It sets Content-Digest over body, binds the Authorization header
 // (even when empty, so a later token injection is detected), sets Signature-Agent
-// to the one-member dictionary <label>="<key directory URL>", builds the RFC 9421 signature
-// base over @method, @target-uri, content-digest, authorization and that member
-// (plus x-entitlement-token when the request carries it), asks the Signer to sign
-// it, and writes the Signature-Input and Signature headers, replacing any already
-// there. body must be the exact bytes that will be transmitted.
+// to the one-member dictionary <label>="<key directory URL>", builds the RFC 9421
+// signature base over @method, @target-uri, content-digest, authorization and that
+// member, asks the Signer to sign it, and writes the Signature-Input and Signature
+// headers, replacing any already there. body must be the exact bytes that will be
+// transmitted.
 func SignRequest(ctx context.Context, req *http.Request, body []byte, signer Signer, opts SignOptions) error {
 	if signer == nil {
 		return fmt.Errorf("helpers: nil signer")
@@ -144,7 +144,7 @@ func SignRequest(ctx context.Context, req *http.Request, body []byte, signer Sig
 	req.Header.Set("Content-Digest", ContentDigest(body))
 	bindAuthorization(req)
 	req.Header.Set(SignatureAgentHeader, signatureAgentMember(label, opts.SignatureAgent))
-	params := requestSigParams(req, label, signer, opts)
+	params := requestSigParams(label, signer, opts)
 	return signWithParams(ctx, req, params, signer, sigWriteSet)
 }
 
@@ -187,7 +187,7 @@ func AppendSignature(ctx context.Context, req *http.Request, body []byte, signer
 	}
 	bindAuthorization(req)
 	addSignatureAgentMember(req.Header, signatureAgentMember(label, opts.SignatureAgent))
-	params := requestSigParams(req, label, signer, opts)
+	params := requestSigParams(label, signer, opts)
 	if hasPrev {
 		params.Covered = coverEarlier(params.Covered, prev)
 	}
@@ -263,10 +263,10 @@ func checkSignatureAgent(value string) (string, error) {
 // requestSigParams assembles the parameters of a FORA RPC signature labelled
 // label: the covered set coveredFor gives, the signer's keyid and alg, the window,
 // the nonce and the Web Bot Auth tag.
-func requestSigParams(req *http.Request, label string, signer Signer, opts SignOptions) sigParams {
+func requestSigParams(label string, signer Signer, opts SignOptions) sigParams {
 	return sigParams{
 		Label:   label,
-		Covered: coveredFor(req, label),
+		Covered: coveredFor(label),
 		KeyID:   signer.KeyID(),
 		Alg:     signer.Algorithm(),
 		Created: opts.Created,

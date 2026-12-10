@@ -292,8 +292,7 @@ func buildWireConstantsVectors() []wireConstantVector {
 		{"WBATag", WBATag, vectorio.Accepted},
 		{"DirectoryResponseTag", DirectoryResponseTag, vectorio.Accepted},
 		{"AcceptSignatureHeader", AcceptSignatureHeader, vectorio.Accepted},
-		{"AcceptSignature", AcceptSignature(false), vectorio.Accepted},
-		{"AcceptSignatureWithEntitlement", AcceptSignature(true), vectorio.Accepted},
+		{"AcceptSignature", AcceptSignature(), vectorio.Accepted},
 	}
 }
 

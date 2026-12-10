@@ -8,8 +8,8 @@ import (
 )
 
 // Scopes. These helpers normalize and match scope strings under the protocol's
-// scope-matching rule, which LicenseTerm.scopes states; they do not build a
-// presentation. Each helper's own doc states what it checks.
+// scope-matching rule ("Scope Matching" on the authentication page); they do not
+// build a presentation. Each helper's own doc states what it checks.
 
 // NormalizeScopes returns scopes with empty entries dropped, duplicates removed,
 // and a stable (sorted) order — so two callers supplying the same set produce
@@ -38,8 +38,7 @@ func NormalizeScopes(scopes []string) []string {
 }
 
 // ApplyScopes sets Requester.scopes (normalized). Profile 1.1 deprecates that
-// field: the Exchange ignores it, and entitlements travel in the delegation's
-// presentation.
+// field: the Exchange ignores it.
 //
 // Deprecated: Requester.scopes grants nothing in profile 1.1, and no helper
 // counts it toward a term's scopes. Pack the entitlements that grant the scopes
@@ -52,7 +51,7 @@ func ApplyScopes(r *forav1.Requester, scopes ...string) {
 }
 
 // ScopeCovers reports whether one granted scope covers one required scope under
-// the protocol's scope-matching rule (the rule stated on LicenseTerm.scopes):
+// the protocol's scope-matching rule ("Scope Matching" on the authentication page):
 //
 //   - both scopes are split on ":" into segments;
 //   - each granted segment must equal the required segment at the same position

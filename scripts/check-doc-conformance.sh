@@ -257,8 +257,8 @@ fi
 # --- 1d. Deprecated, never-sent values must not be named in the guides ------
 # OFFER_ABSENCE_REASON_SCOPE_INSUFFICIENT and DENIAL_REASON_SCOPE_INSUFFICIENT
 # are deprecated and never sent: a URI whose terms are all hidden is answered
-# with NOT_IN_CATALOG, like an unknown URI (the existence-hiding rule on
-# LicenseTerm.scopes).
+# with NOT_IN_CATALOG, like an unknown URI (the comment on
+# OFFER_ABSENCE_REASON_NOT_IN_CATALOG).
 # The guides once told an Exchange to send them and an agent how to react to
 # them. The proto must keep naming them (the numbers stay reserved), so this
 # check skips proto/fora and covers only the authored guides. The reference

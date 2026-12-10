@@ -35,7 +35,7 @@ func TestARefusalCarriesItsStatusAndHeaderFields(t *testing.T) {
 			name:    "an envelope refusal names what the verifier requires",
 			refusal: unauthenticated,
 			kind:    foraconnect.CallRefused,
-			want:    map[string]string{helpers.AcceptSignatureHeader: helpers.AcceptSignature(false)},
+			want:    map[string]string{helpers.AcceptSignatureHeader: helpers.AcceptSignature()},
 		},
 		{
 			name: "a draining gateway says when to come back",
@@ -151,8 +151,8 @@ func TestAStrictlyRefusedEnvelopeKeepsItsStatusAndHeaderFields(t *testing.T) {
 	if cerr.Status != http.StatusUnauthorized {
 		t.Errorf("Status = %d, want 401", cerr.Status)
 	}
-	if got := fieldValue(cerr.Header, helpers.AcceptSignatureHeader); got != helpers.AcceptSignature(false) {
-		t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature(false))
+	if got := fieldValue(cerr.Header, helpers.AcceptSignatureHeader); got != helpers.AcceptSignature() {
+		t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature())
 	}
 }
 

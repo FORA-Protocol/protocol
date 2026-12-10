@@ -37,7 +37,7 @@ const (
 	tBroker = "https://broker.example"
 )
 
-func signFixture(t *testing.T, body []byte, mutate func(*http.Request)) (*http.Request, ed25519.PublicKey) {
+func signFixture(t *testing.T, body []byte) (*http.Request, ed25519.PublicKey) {
 	t.Helper()
 	signer, pub, _ := mustSigner(t, harness.AgentKeyID)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
@@ -46,9 +46,6 @@ func signFixture(t *testing.T, body []byte, mutate func(*http.Request)) (*http.R
 	)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if mutate != nil {
-		mutate(req)
 	}
 	if err := helpers.SignRequest(context.Background(), req, body, signer,
 		helpers.SignOptions{Created: tCreated, Expires: tExpires, SignatureAgent: tAgent}); err != nil {

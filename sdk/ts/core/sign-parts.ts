@@ -9,10 +9,7 @@ import {
 	type CoveredComponent,
 	checkHttpsOrigin,
 	checkNonce,
-	keyed,
 	MAX_SIGNATURE_LIFETIME,
-	plain,
-	REQUIRED_RPC_COMPONENTS,
 	renderComponent,
 	validLabel,
 	WebBotAuthError,
@@ -219,12 +216,6 @@ export function rpcSignatureBase(
 }
 
 // --- signing ---------------------------------------------------------------------------
-
-// The covered set of a FORA RPC signature labelled label: the FORA RPC components and
-// the signature's own Signature-Agent member.
-export function rpcCovered(label: string): CoveredComponent[] {
-	return [...REQUIRED_RPC_COMPONENTS.map(plain), keyed("signature-agent", label)];
-}
 
 // checkSignOptions refuses what no conformant signature can carry: a missing or
 // non-origin Signature-Agent, an unusable label, a window that is not positive or longer

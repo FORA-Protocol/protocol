@@ -123,8 +123,8 @@ func assertAcceptSignature(t *testing.T, resp harness.Reply, wantAccept bool) {
 		t.Fatalf("status = %d, want 401", resp.Status)
 	}
 	got := resp.Header.Get(helpers.AcceptSignatureHeader)
-	if wantAccept && got != helpers.AcceptSignature(false) {
-		t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature(false))
+	if wantAccept && got != helpers.AcceptSignature() {
+		t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature())
 	}
 	if !wantAccept && got != "" {
 		t.Errorf("Accept-Signature = %q on a refusal that a re-signature cannot fix", got)

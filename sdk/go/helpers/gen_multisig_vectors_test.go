@@ -313,7 +313,7 @@ func (m msFixture) partialCoverage(name string, ofFirst ...CoveredComponent) mul
 	req := msRequest(m.t, []string{msAuth})
 	recs := signHopsOn(m.t, req, m.body, []hopSpec{m.agent})
 	recs = append(recs, signHopByHand(m.t, req, handHop{
-		signer: m.broker, label: "sig2", covered: append(coveredFor(req, "sig2"), ofFirst...),
+		signer: m.broker, label: "sig2", covered: append(coveredFor("sig2"), ofFirst...),
 		memberHeader: signatureAgentMember("sig2", m.broker.directory),
 	}))
 	return mkMultisigVector(name, req, recs, m.body, 0)
@@ -435,7 +435,7 @@ func (m msFixture) longChain(name string, lifetime int64) multisigChainVector {
 	for i, signer := range []hopSpec{m.agent, m.broker} {
 		label := fmt.Sprintf("sig%d", i+1)
 		recs = append(recs, signHopByHand(m.t, req, handHop{
-			signer: signer, label: label, covered: coveredFor(req, label),
+			signer: signer, label: label, covered: coveredFor(label),
 			memberHeader: signatureAgentMember(label, signer.directory), lifetime: lifetime,
 		}))
 	}

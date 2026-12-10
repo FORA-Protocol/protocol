@@ -2,7 +2,7 @@
   "$id": "fora.v1.DisputeRequest.schema.strict.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "DisputeRequest — Agent signals a problem with delivered resource. Filed by\n the agent itself, with the Exchange that executed the transaction, for a\n purchase a Broker relayed as for a direct one: a Broker files no dispute for\n an agent. The Exchange accepts it only for a transaction recorded under the\n agent's account (see \"Accounts\" in the file header).",
+  "description": "DisputeRequest — Agent signals a problem with delivered resource. Filed with\n the Exchange that executed the transaction; who files it, and under whose\n account the Exchange accepts it: see \"Accounts\" on the authentication page.",
   "properties": {
     "billing_id": {
       "default": "",
@@ -24,7 +24,7 @@
       "type": "object"
     },
     "ext_critical": {
-      "description": "Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.",
+      "description": "Critical extension keys (COSE crit pattern, RFC 9052): see \"Critical\n extensions\" in the file header.",
       "items": {
         "type": "string"
       },

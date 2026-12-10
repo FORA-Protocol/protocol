@@ -1,7 +1,7 @@
 {
   "$id": "fora.v1.KeyRevocationList.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Snapshot semantics: `revoked` is the complete list of revoked key thumbprints\n (RFC 7638, base64url-no-pad) at `as_of`; consumers poll it as\n WBAFile.revocation_url states (no diff protocol). A revoked\n thumbprint stays revoked permanently; once dropped from the list, consumers\n MAY drop it from their local set but the corresponding key SHOULD NOT be\n re-introduced into WBAFile.keys.\n\n Scope: see WBAFile.revocation_url.",
+  "description": "Snapshot semantics: `revoked` is the complete list of revoked key thumbprints\n (RFC 7638, base64url-no-pad) at `as_of`; consumers poll it as \"Emergency\n Revocation\" on the authentication page states (no diff protocol). A revoked\n thumbprint stays revoked permanently; once dropped from the list, consumers\n MAY drop it from their local set but the corresponding key SHOULD NOT be\n re-introduced into the keys of the directory that names the list.\n\n Scope: see \"Whose list revokes whose key\" on the authentication page.",
   "properties": {
     "as_of": {
       "description": "Server's response time (RFC3339, UTC). Consumers use this to detect\n clock skew.",
@@ -16,6 +16,6 @@
       "type": "array"
     }
   },
-  "title": "KeyRevocationList — Body served at WBAFile.revocation_url.",
+  "title": "KeyRevocationList — Body served at a key directory's revocation_url\n (WBAFile.revocation_url, EntitlementKeyDirectory.revocation_url).",
   "type": "object"
 }

@@ -118,10 +118,9 @@ describe("signRequest refuses what no profile signature carries", () => {
 
 describe("acceptSignature", () => {
 	test("is the value the authentication page shows", () => {
-		expect(acceptSignature(false)).toBe(
+		expect(acceptSignature()).toBe(
 			'sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created;expires;tag="web-bot-auth"',
 		);
-		expect(acceptSignature(true)).toContain('"signature-agent";key="sig1" "x-entitlement-token")');
 	});
 });
 
@@ -203,7 +202,7 @@ describe("the verifier accepts what WG-00 permits and refuses what the profile d
 		});
 	}
 
-	const accept = acceptSignature(false);
+	const accept = acceptSignature();
 	const refused: Array<[string, Parameters<typeof rawSigned>[2], string | undefined]> = [
 		["another tag", { agentHeader: member, tag: "fora" }, accept],
 		[
@@ -289,6 +288,6 @@ describe("the legacy String form is accepted on one signature only", () => {
 			replayStore: memoryReplayStore(),
 			now: clock(CREATED * 1000 + 100_000).unix,
 		});
-		expect(verdict).toEqual({ valid: false, reason: "signature", acceptSignature: acceptSignature(false) });
+		expect(verdict).toEqual({ valid: false, reason: "signature", acceptSignature: acceptSignature() });
 	});
 });

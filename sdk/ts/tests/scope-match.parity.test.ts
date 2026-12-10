@@ -2,7 +2,8 @@
 //
 // sdk/ts scopeCovers/scopesCover/scopesSubset MUST give the verdicts in
 // sdk/go/helpers/testdata/scope-match-vectors.json, which is written by hand
-// from the protocol's segment-wise scope-matching rule (LicenseTerm.scopes), not
+// from the protocol's segment-wise scope-matching rule
+// ("Scope Matching" on the authentication page), not
 // emitted by an implementation. The covers rows pin that single-scope rule; the
 // cover_sets rows pin the helpers' every-scope set rule, not the profile 1.1 term rule:
 //   - covers:     {granted:string, required:string, expected:boolean}

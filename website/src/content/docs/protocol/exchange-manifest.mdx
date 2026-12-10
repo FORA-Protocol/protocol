@@ -103,7 +103,7 @@ The Exchange's offer-signing keys are **not** carried in `fora.json`. They live 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `ver` | string | Yes | Version of this manifest **document**'s layout, stamped from `WellKnownManifestVersion`, the constant generated from `fora.proto`, a namespace separate from the RPC envelope `ver` and never derived from it. A manifest layout change bumps both numbers; a protocol change that leaves the manifest untouched bumps only the envelope's. Consumers read it before any other member: a recognised major is accepted whatever the minor, an unrecognised major, a malformed value, or an absent `ver` is refused |
+| `ver` | string | Yes | Version of this manifest **document**'s layout: see `WellKnownManifest.ver` ([reference](/reference/proto-fora/#wellknownmanifest)) |
 | `role` | string | Yes | `ROLE_EXCHANGE` for an Exchange manifest |
 | `domain` | string | Yes | Canonical domain of this Exchange |
 | `name` | string | No | Human-readable Exchange name |
@@ -370,37 +370,7 @@ Without the manifest, the Broker discovers these answers only after sending requ
 
 ## Proto Message
 
-The Exchange manifest is a `WellKnownManifest` with `role=ROLE_EXCHANGE`, defined in [`fora.proto`](/reference/proto-fora/). Offer-signing keys are not carried here; they live in the Exchange's WBA directory (the `WBAFile` JWK Set at `/.well-known/http-message-signatures-directory`). Exchange-relevant fields:
-
-```protobuf
-message WellKnownManifest {
-  string ver = 1;                                  // document layout version, not the RPC envelope
-  Role role = 2;                                   // ROLE_EXCHANGE here
-  string domain = 3;
-  optional string contact = 4;
-  optional string name = 9;
-  optional string operator = 10;
-  optional string operator_domain = 11;
-  optional string endpoint = 12;                   // ExchangeService URL (serving host+port, or a subdomain)
-  optional string health_endpoint = 13;
-  optional string catalog_endpoint = 14;
-  repeated string protocol_versions_supported = 16;
-  repeated PricingModel pricing_models_supported = 17;
-  repeated DeliveryMethod delivery_methods_supported = 18;
-  repeated string hash_methods_supported = 19;
-  repeated string accepted_verifiers = 20;
-  repeated string supported_profiles = 23;
-  repeated AuthMethod supported_auth_methods = 24;
-  optional string oidc_issuer = 25;
-  optional string gnap_grant_endpoint = 26;
-  optional string base_currency = 27;
-  optional int32 max_intermediary_hops = 28;               // most request signatures accepted
-  optional AccountRegistration account_registration = 30;  // how to open an account here
-  optional string terms_digest = 31;                       // digest of the document at terms_uri
-  google.protobuf.Struct ext = 15;
-  // ... publisher-only fields (exchanges, catalog_contributors) omitted ...
-}
-```
+The Exchange manifest is a `WellKnownManifest` with `role=ROLE_EXCHANGE`, defined in [`fora.proto`](/reference/proto-fora/). Offer-signing keys are not carried here; they live in the Exchange's WBA directory (the `WBAFile` JWK Set at `/.well-known/http-message-signatures-directory`). Its fields, with the rule for each, are on the reference page ([reference](/reference/proto-fora/#wellknownmanifest)).
 
 The JSON endpoint serves the same data as this proto message, but as plain JSON (not protobuf wire format). It is a discovery document, not an RPC response.
 
