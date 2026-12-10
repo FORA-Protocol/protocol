@@ -20,6 +20,7 @@ func TestKeySetReadsDecodeEachKeyThroughTheOneJWKDecoder(t *testing.T) {
 	forbidden := []string{
 		"jose.JSONWebKeySet",                      // whole-set unmarshal
 		"Unmarshal(f.body, &file)",                // the directory as one message
+		"Unmarshal(f.body, file)",                 // the same, through a pointer
 		`strings.EqualFold(k.Kty, "OKP")`,         // manual kty match
 		"base64.RawURLEncoding.DecodeString(k.X)", // manual JWK x decode
 		"Kty string `json:\"kty\"`",

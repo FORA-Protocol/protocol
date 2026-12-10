@@ -21,6 +21,7 @@ import pytest
 from harness.clocks import ANCHOR, HOUR, Clock
 from harness.corpus import (
     GO_RESOLVERS_TESTDATA,
+    call_outcome,
     cases,
     expected_outcome,
     load_json,
@@ -83,11 +84,7 @@ def test_a_resolver_hands_out_the_key_as_the_corpus_records(
     first, second = _LISTS[row["list"]]
     list_host.revocations(first(key.thumbprint))
     with face_resolver(row["face"], origin, clock, key) as resolve:
-        handed_out, refusal = None, None
-        try:
-            handed_out = resolve()
-        except Exception as raised:  # the refusal is classified, not handled
-            refusal = raised
+        _, handed_out, refusal = call_outcome(resolve)
         assert handed_out != key.public, f"{pointer}: the first list names the key"
         if row["face"] == "wba_key_resolver":
             assert isinstance(refusal, KeyRevokedError), f"{pointer}: {refusal!r}"

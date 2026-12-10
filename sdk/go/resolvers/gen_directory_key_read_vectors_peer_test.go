@@ -16,11 +16,9 @@ package resolvers_test
 // the corpus (vectorio.Check).
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
@@ -33,19 +31,12 @@ const (
 	readMistypedRevocationURL = "mistyped_revocation_url"
 )
 
-// jwkMember is k as a directory serves it, a JSON object, so a row can change one member.
-func jwkMember(t *testing.T, k *forav1.JsonWebKey) map[string]any {
-	t.Helper()
-	var m map[string]any
-	if err := json.Unmarshal(harness.ProtoJSON(k), &m); err != nil {
-		t.Fatal(err)
-	}
-	return m
-}
-
 func directoryKeyReadCases(t *testing.T) []directoryKeyReadVector {
+	// window is a key active at wbaAnchor as a directory serves it, a JSON object, so a row
+	// can change one member.
 	window := func(pub []byte) map[string]any {
-		return jwkMember(t, harness.JWK(pub, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour)))
+		jwk := harness.JWK(pub, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
+		return harness.ProtoJSONValue(jwk).(map[string]any)
 	}
 	valid := harness.Key(t, "directory-key-read").Public
 	validKey := window(valid)

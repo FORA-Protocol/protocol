@@ -10,9 +10,7 @@
 // the outcome.
 
 import corpus from "../../go/resolvers/testdata/directory-key-read-vectors.json";
-import { WBA_DIRECTORY_MEDIA_TYPE } from "../resolvers/index.ts";
 import { encodeBase64Url } from "../src/base64url.ts";
-import { Answer } from "./harness/answers.ts";
 import { cases, expectedOutcome } from "./harness/corpus.ts";
 import { ANCHOR_MS } from "./harness/origin.ts";
 import { faceOutcome } from "./harness/resolver-faces.ts";
@@ -36,7 +34,7 @@ test.for(
 	const valid = await keys("directory-key-read");
 	expect(encodeBase64Url(valid.pub), pointer).toBe(row.resolved);
 	const origin = await origins();
-	origin.directory(Answer.json(row.directory, 200, [["content-type", WBA_DIRECTORY_MEDIA_TYPE]]));
+	origin.directory(row.directory, []);
 
 	const [got, failure] = await faceOutcome(row.face, origin, clock(ANCHOR_MS).now, valid);
 	expect(got, `${pointer}: ${String(failure)}`).toBe(expectedOutcome(pointer, row.outcome));

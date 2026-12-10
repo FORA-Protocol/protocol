@@ -36,7 +36,7 @@ export function runOutcome(run: () => unknown): string {
 		run();
 		return ACCEPTED;
 	} catch (err) {
-		return outcomeOf(false, refusalReason(err));
+		return refusalOutcome(err);
 	}
 }
 
@@ -53,7 +53,7 @@ export async function callOutcome<T>(call: () => T | Promise<T>): Promise<CallOu
 	try {
 		return { outcome: ACCEPTED, value: await call() };
 	} catch (failure) {
-		return { outcome: outcomeOf(false, refusalReason(failure)), failure };
+		return { outcome: refusalOutcome(failure), failure };
 	}
 }
 
