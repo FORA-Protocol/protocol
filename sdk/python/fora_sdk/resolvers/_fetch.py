@@ -25,7 +25,7 @@ from fora_sdk.resolvers.errors import (
     DirectoryUnavailableError,
     DocumentNotFoundError,
     RedirectRefusedError,
-    document_unavailable,
+    _DocumentUnavailableError,
 )
 
 if TYPE_CHECKING:
@@ -258,7 +258,7 @@ def fetch_document(client: httpx.Client, url: str, *, follow_redirects: bool = T
             )
         if answer.status == _HTTP_NOT_FOUND:
             raise DocumentNotFoundError(f"status {answer.status} for {url}")
-        raise document_unavailable(f"status {answer.status} for {url}")
+        raise _DocumentUnavailableError(f"status {answer.status} for {url}")
     return Fetched(
         url=url,
         body=answer.body,

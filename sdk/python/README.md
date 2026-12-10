@@ -294,8 +294,10 @@ could not run must not veto your own user. An *Exchange* compiling its own confi
 schema treats anything but accepted or not-published as a misconfigured deployment, and
 must not advertise a schema it is not enforcing.
 
-**Routing and audience.** `is_bare_host` and `host_anchored` are the pure checks that
-precede a signed call to an address a network party named. `check_audience` is the other
+**Host predicates and audience.** `is_bare_host` and `host_anchored` are pure structural
+checks of an address a network party named; a routed call reads an Exchange's host with
+`is_bare_domain`, the wire's shape, and checks the endpoint its manifest advertises with
+`host_anchored`. `check_audience` is the other
 direction: a request arrived, does it name *this* Exchange? The signature does not answer
 that — it proves the sender signed the URL it dialled, and that URL came out of a fetched
 manifest, so a poisoned resolution redirects the request while every signature still

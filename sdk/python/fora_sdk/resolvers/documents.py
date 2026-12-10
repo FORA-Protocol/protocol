@@ -69,7 +69,7 @@ from fora_sdk.resolvers.errors import (
     DirectoryUnavailableError,
     ManifestVersionRefusedError,
     MediaTypeRefusedError,
-    document_unavailable,
+    _DocumentUnavailableError,
 )
 from fora_sdk.strict import StrictViolationError, check_strict
 from fora_sdk.wire import manifest_version_refusal
@@ -213,13 +213,13 @@ def _wba_file(fetched: Fetched) -> WBAFile:
     version), and each key on its own through the one JWK decoder (:func:`decode_jwk`). A
     key that does not decode, such as one whose ``x`` is not a string, or that the decoder
     refuses is left out, and the directory's other keys still count. A body that is not a
-    key set, or whose other members do not decode, is :func:`document_unavailable`, so
+    key set, or whose other members do not decode, is ``_DocumentUnavailableError``, so
     none of its keys counts."""
     members, keys = split_key_set(fetched.body, fetched.url)
     try:
         file = WBAFile.model_validate(members)
     except ValidationError as exc:
-        raise document_unavailable(f"{_WBA_FILE} decode {fetched.url}", exc) from None
+        raise _DocumentUnavailableError(f"{_WBA_FILE} decode {fetched.url}") from exc
     decoded = [decode_jwk(entry) for entry in keys]
     return file.model_copy(update={"keys": [d[0] for d in decoded if d is not None]})
 
@@ -270,7 +270,7 @@ def accept(kind: _Kind[M], fetched: Fetched) -> Document[M]:
     try:
         payload = json.loads(fetched.body.decode("utf-8"))
     except ValueError as exc:
-        raise document_unavailable(f"decode {fetched.url}", exc) from None
+        raise _DocumentUnavailableError(f"decode {fetched.url}") from exc
     if kind.version_gate:
         refusal = _document_version_refusal(payload)
         if refusal is not None:

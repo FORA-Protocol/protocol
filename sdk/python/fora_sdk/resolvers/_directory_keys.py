@@ -10,7 +10,7 @@ from pydantic_core import from_json
 from wire.models import JsonWebKey
 
 from fora_sdk.b64 import b64url_decode_strict
-from fora_sdk.resolvers.errors import document_unavailable
+from fora_sdk.resolvers.errors import _DocumentUnavailableError
 from fora_sdk.thumbprint import thumbprint
 
 _ED25519_PUBLIC_KEY_BYTES = 32
@@ -65,18 +65,18 @@ def split_key_set(body: bytes, url: str) -> tuple[dict[str, Any], list[object]]:
     The body is parsed by pydantic-core, as a ``model_validate_json`` would parse it: a
     nesting deeper than its limit, a byte order mark and ``NaN`` are refusals, not a
     ``RecursionError`` or a value Go would not read. A body that is not a JSON object, or a
-    ``keys`` member that is not an array, is not a key set: :func:`document_unavailable`,
+    ``keys`` member that is not an array, is not a key set: ``_DocumentUnavailableError``,
     so none of its keys counts.
     """
     try:
         members = from_json(body, allow_inf_nan=False)
     except ValueError as exc:
-        raise document_unavailable(f"decode {url}", exc) from None
+        raise _DocumentUnavailableError(f"decode {url}") from exc
     if not isinstance(members, dict):
-        raise document_unavailable(f"decode {url}: the body is not a JSON object")
+        raise _DocumentUnavailableError(f"decode {url}: the body is not a JSON object")
     keys = members.pop("keys", None)
     if keys is None:
         return members, []
     if not isinstance(keys, list):
-        raise document_unavailable(f"decode {url} keys: not an array")
+        raise _DocumentUnavailableError(f"decode {url} keys: not an array")
     return members, keys

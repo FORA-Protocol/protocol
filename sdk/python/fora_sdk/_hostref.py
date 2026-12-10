@@ -1,4 +1,4 @@
-"""The one reading of a host reference, shared by the routing predicates in
+"""The one reading of a host reference, shared by the structural predicates in
 :mod:`fora_sdk.hosts` and by the endpoint rule in the resolvers tier.
 
 It is a module of its own, and private, for the reason the Go oracle's internal
