@@ -302,7 +302,7 @@ export const WBA_DIRECTORY_PATH = "/.well-known/http-message-signatures-director
 // @public
 export function wbaDirectoryURL(scheme: string, host: string): string;
 
-// @public (undocumented)
+// @public
 export type WBAFile = ReturnType<typeof WBAFileSchema.parse>;
 
 // @public

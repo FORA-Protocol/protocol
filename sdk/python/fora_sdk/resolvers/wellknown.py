@@ -66,9 +66,17 @@ def _now_utc() -> datetime:
     return datetime.now(UTC)
 
 
-def ed25519_keys_from_jwks(keys: list[object]) -> dict[str, bytes]:
-    """The Ed25519 public keys of a JWK Set's keys (:func:`split_key_set`), keyed by kid,
-    each key decided on its own (see the module docstring)."""
+def ed25519_keys_from_jwks(doc: object) -> dict[str, bytes]:
+    """Extract the Ed25519 public keys (keyed by kid) from a parsed JWKS doc, each key
+    decided on its own (see the module docstring). A ``doc`` with no ``keys`` array holds
+    no key here; the resolver's own read refuses such a body (:func:`split_key_set`)."""
+    keys = doc.get("keys") if isinstance(doc, dict) else None
+    return _keys_by_kid(keys if isinstance(keys, list) else [])
+
+
+def _keys_by_kid(keys: list[object]) -> dict[str, bytes]:
+    """The Ed25519 public keys of a JWK Set's keys, keyed by kid, each decided on its own
+    through the one JWK decoder."""
     out: dict[str, bytes] = {}
     for entry in keys:
         decoded = decode_jwk(entry)
@@ -137,7 +145,7 @@ class WellKnownKeyResolver:
             if exp is not None and self._now() <= exp:
                 return  # another thread refreshed while we waited on the lock
             _, keys = split_key_set(fetch_strict(self._http, self._url), self._url)
-            self._cache = ed25519_keys_from_jwks(keys)
+            self._cache = _keys_by_kid(keys)
             self._cache_exp = self._now() + self._ttl
 
 

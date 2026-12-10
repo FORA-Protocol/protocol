@@ -83,8 +83,8 @@ def vet_exchange_endpoint(resolver: EndpointResolver | None, exchange_domain: st
     # module owns the call and cannot rely on every present and future caller having
     # vetted it, an injected resolver included.
     if not is_bare_domain(exchange_domain):
-        refusal = _invalid_host(exchange_domain, "not a host as the wire carries one")
-        raise not_sent(op, refusal) from refusal
+        invalid = _invalid_host(exchange_domain, "not a host as the wire carries one")
+        raise not_sent(op, invalid) from invalid
 
     try:
         endpoint = resolver.resolve_endpoint(exchange_domain)
