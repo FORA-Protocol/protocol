@@ -1,6 +1,11 @@
 // The types of the document readers (see documents.ts).
 
+import type { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
 import type { StrictMessage } from "../src/strict-core.ts";
+
+/** A WBA key directory as the generated schema decodes it. Defined here, with the readers'
+ * other types, so the key selection (wba-keys.ts) names it without importing the readers. */
+export type WBAFile = ReturnType<typeof WBAFileSchema.parse>;
 
 /** One document a reader fetched and accepted. */
 export interface Document<T> {

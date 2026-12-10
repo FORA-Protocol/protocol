@@ -5,7 +5,7 @@ import { JsonWebKeySchema } from "../../../gen/ts/wire/schemas.ts";
 import { decodeBase64UrlStrict } from "../src/base64url.ts";
 import { ED25519_PUBLIC_KEY_BYTES, isLowOrderEd25519Key } from "../src/ed25519-key.ts";
 import { thumbprint } from "../src/thumbprint.ts";
-import type { WBAFile } from "./documents.ts";
+import type { WBAFile } from "./documents-types.ts";
 import { DirectoryUnavailable } from "./errors.ts";
 
 type WBAJwk = NonNullable<WBAFile["keys"]>[number];
@@ -47,7 +47,13 @@ export type DecodedJwk = ReturnType<typeof JsonWebKeySchema.parse>;
  * so one key that does not parse, such as one whose `x` is not a string, or that the
  * decoder refuses is that key's failure and not the set's. */
 export function decodeJwk(entry: unknown): { key: DecodedJwk; pub: Uint8Array<ArrayBuffer> } | undefined {
-	const parsed = parseWire<DecodedJwk>(JsonWebKeySchema, entry);
+	let parsed: ReturnType<typeof parseWire<DecodedJwk>>;
+	try {
+		parsed = parseWire<DecodedJwk>(JsonWebKeySchema, entry);
+	} catch {
+		// The wire policy throws on a lowerCamelCase member name: that key's failure too.
+		return undefined;
+	}
 	if (!parsed.success) return undefined;
 	const pub = wbaPublicKey(parsed.data);
 	return pub ? { key: parsed.data, pub } : undefined;

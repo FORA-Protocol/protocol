@@ -49,13 +49,13 @@ import {
 	WellKnownManifestSchema,
 } from "../../../gen/ts/wire/schemas.ts";
 import { invalidHost } from "../src/host-ref.ts";
-import { isBareDomain, isBareHost } from "../src/hosts.ts";
-import { RefusalError } from "../src/refusal.ts";
+import { isBareDomain } from "../src/hosts.ts";
 import { checkStrictOf, StrictViolation } from "../src/strict-core.ts";
 import { manifestVersionRefusal, WellKnownPath } from "../src/wire.ts";
-import type { Document, DocumentKind, LicenseDocument } from "./documents-types.ts";
-import { DirectoryUnavailable, ManifestVersionRefused, MediaTypeRefused } from "./errors.ts";
+import type { Document, DocumentKind, LicenseDocument, WBAFile } from "./documents-types.ts";
+import { DirectoryUnavailable, documentUnavailable, ManifestVersionRefused, MediaTypeRefused } from "./errors.ts";
 import { decodeUtf8, type Fetched, type FetchLike, fetchDocument } from "./fetch.ts";
+import { splitKeySet } from "./jwks.ts";
 import { verifyDigest } from "./license-digest.ts";
 import type { ReadDocumentOptions } from "./read-options.ts";
 import { decodeJwk } from "./wba-keys.ts";
@@ -90,7 +90,7 @@ export function wbaDirectoryURL(scheme: string, host: string): string {
 
 export type WellKnownManifest = ReturnType<typeof WellKnownManifestSchema.parse>;
 
-export type WBAFile = ReturnType<typeof WBAFileSchema.parse>;
+export type { WBAFile } from "./documents-types.ts";
 
 export type KeyRevocationList = ReturnType<typeof KeyRevocationListSchema.parse>;
 
@@ -132,42 +132,22 @@ export async function fetchWBAFile(fetchFn: FetchLike, url: string): Promise<WBA
 	return wbaFileOf(fetched);
 }
 
-/** A WBA directory decoded as a key set: its members other than `keys` as WBAFileSchema
- * decodes them, leniently (an unknown member is a newer minor version), and each key on its
- * own through the one JWK decoder (decodeJwk). A key that does not parse, such as one whose
- * `x` is not a string, or that the decoder refuses is left out, and the directory's other keys
- * still count. A body that is not a JSON object, a `keys` member that is not an array, or
- * another member that does not decode is not a key set: DirectoryUnavailable caused by the
- * document_unavailable refusal, so none of its keys counts. */
+/** A WBA directory decoded as a key set (splitKeySet): its members other than `keys` as
+ * WBAFileSchema decodes them under the wire policy, leniently (an unknown member is a newer
+ * minor version), and each key on its own through the one JWK decoder (decodeJwk). A key that
+ * does not parse, such as one whose `x` is not a string, or that the decoder refuses is left
+ * out, and the directory's other keys still count. A body that is not a key set, or whose
+ * other members do not decode, is documentUnavailable, so none of its keys counts. */
 function wbaFileOf(fetched: Fetched): WBAFile {
-	let members: unknown;
+	const { members, keys } = splitKeySet(decodeUtf8(fetched.body), fetched.url);
+	let parsed: ReturnType<typeof parseWire<WBAFile>>;
 	try {
-		members = JSON.parse(decodeUtf8(fetched.body));
+		parsed = parseWire<WBAFile>(WBAFileSchema, members);
 	} catch (err) {
-		throw notAKeySet(fetched, err);
+		throw documentUnavailable(`wba directory decode ${fetched.url}`, err);
 	}
-	if (typeof members !== "object" || members === null || Array.isArray(members)) {
-		throw notAKeySet(fetched, "the body is not a JSON object");
-	}
-	const { keys, ...rest } = members as { keys?: unknown };
-	if (keys !== undefined && keys !== null && !Array.isArray(keys)) {
-		throw notAKeySet(fetched, "keys is not an array");
-	}
-	let file: WBAFile;
-	try {
-		file = WBAFileSchema.parse(rest);
-	} catch (err) {
-		throw notAKeySet(fetched, err);
-	}
-	const kept = (keys ?? []).flatMap((entry: unknown) => decodeJwk(entry)?.key ?? []);
-	return { ...file, keys: kept };
-}
-
-/** The failure of a fetched directory that is not a key set. */
-function notAKeySet(fetched: Fetched, why: unknown): DirectoryUnavailable {
-	return new DirectoryUnavailable(`wba directory decode ${fetched.url}`, {
-		cause: new RefusalError("document_unavailable", `decode: ${String(why)}`, { cause: why }),
-	});
+	if (!parsed.success) throw documentUnavailable(`wba directory decode ${fetched.url}`);
+	return { ...parsed.data, keys: keys.flatMap((entry) => decodeJwk(entry)?.key ?? []) };
 }
 
 /** GET `url` and decode the body as a KeyRevocationList, leniently. Every failure throws
@@ -228,9 +208,7 @@ export function accept<T>(kind: DocumentKind<T>, fetched: Fetched): Document<T> 
 	try {
 		payload = JSON.parse(UTF8.decode(fetched.body));
 	} catch (err) {
-		throw new DirectoryUnavailable(`decode ${fetched.url}`, {
-			cause: new RefusalError("document_unavailable", `decode: ${String(err)}`, { cause: err }),
-		});
+		throw documentUnavailable(`decode ${fetched.url}`, err);
 	}
 	if (kind.versionGate) {
 		const ver = typeof payload === "object" && payload !== null ? (payload as { ver?: unknown }).ver : undefined;
@@ -270,7 +248,8 @@ export async function readManifest(domain: string, opts: ReadDocumentOptions): P
 
 /**
  * readWBADirectory fetches and checks a WBA key directory. `urlOrDomain` is the
- * directory's full URL, or a bare host whose directory is read from
+ * directory's full URL, or a bare host, a host as the wire carries one (isBareDomain, a port
+ * allowed, the rule Go's ParseHost applies), whose directory is read from
  * https://host/.well-known/http-message-signatures-directory.
  *
  * The directory is fetched with no redirect: a redirect fails the fetch. The media type
@@ -285,7 +264,7 @@ export async function readManifest(domain: string, opts: ReadDocumentOptions): P
 export async function readWBADirectory(urlOrDomain: string, opts: ReadDocumentOptions): Promise<Document<WBAFile>> {
 	let url = urlOrDomain;
 	if (!urlOrDomain.includes("://")) {
-		if (!isBareHost(urlOrDomain)) throw invalidHost(urlOrDomain, "neither a URL nor a bare host");
+		if (!isBareDomain(urlOrDomain)) throw invalidHost(urlOrDomain, "neither a URL nor a bare host");
 		url = wbaDirectoryURL("", urlOrDomain);
 	}
 	const fetched = await fetchDocument(opts.fetch, url, { noRedirect: true });

@@ -13,9 +13,9 @@ import { isBareDomain } from "../src/hosts.ts";
 import { manifestVersionRefusal } from "../src/wire.ts";
 import { DEFAULT_KEY_TTL_MS, positiveOr } from "./cache-ttl.ts";
 import { fetchManifest, manifestURL } from "./documents.ts";
-import { DirectoryUnavailable, EndpointRefused, ManifestVersionRefused, NoEndpoint } from "./errors.ts";
+import { EndpointRefused, ManifestVersionRefused, NoEndpoint } from "./errors.ts";
 import { type FetchLike, fetchStrict } from "./fetch.ts";
-import { ed25519KeysFromJwks } from "./jwks.ts";
+import { ed25519KeysFromJwks, splitKeySet } from "./jwks.ts";
 import { SingleFlight } from "./single-flight.ts";
 
 /** Options for the well-known fetching resolvers. `now` is epoch-ms; tests inject
@@ -103,14 +103,8 @@ class KeyResolverImpl extends WellKnownResolver implements WellKnownKeyResolver 
 	}
 
 	private async doRefresh(): Promise<void> {
-		const body = await fetchStrict(this.fetchFn, this.url);
-		let parsed: unknown;
-		try {
-			parsed = JSON.parse(body);
-		} catch (err) {
-			throw new DirectoryUnavailable(`jwks decode ${this.url}`, { cause: err });
-		}
-		this.cache = ed25519KeysFromJwks(parsed);
+		const { keys } = splitKeySet(await fetchStrict(this.fetchFn, this.url), this.url);
+		this.cache = ed25519KeysFromJwks(keys);
 		this.cacheExp = this.now() + this.ttlMs;
 	}
 }
