@@ -84,7 +84,7 @@ export function stampVer(op: string, message: Record<string, unknown>): Record<s
 
 // Serves the catalog verbs and the two account verbs, and asks only the SHAPE question.
 //
-// The predicate is isBareDomain, the SHAPE rule, not the routing rule isBareHost. The
+// The predicate is isBareDomain, the SHAPE rule, not the structural rule isBareHost. The
 // only question it answers is whether the value is the form the contract admits, which
 // is the protovalidate pattern `exchange` carries and the same rule the Exchange's own
 // audience check applies on arrival. Whether the value can be DIALLED is a separate

@@ -78,7 +78,7 @@ export function createWellKnownRequirementsReader(opts: WellKnownRequirementsOpt
 
 	return {
 		async resolveRegistrationRequirements(exchange: string): Promise<RegistrationRequirements> {
-			// The SHAPE predicate is the contract's isBareDomain, not the routing tier's
+			// The SHAPE predicate is the contract's isBareDomain, not the structural
 			// isBareHost. The two are kept apart deliberately and this leg is where the
 			// difference bites: nothing upstream has run the contract's rule, and the URL
 			// below is built by concatenation, so a value carrying a path or userinfo

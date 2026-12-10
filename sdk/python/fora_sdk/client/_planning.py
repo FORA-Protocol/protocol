@@ -238,7 +238,7 @@ def _require_recipient(op: str, exchange: str) -> None:
 
     Serves the catalog verbs and the two account verbs, and asks only the SHAPE question.
 
-    The predicate is :func:`is_bare_domain`, the SHAPE rule, not the routing rule
+    The predicate is :func:`is_bare_domain`, the SHAPE rule, not the structural rule
     :func:`is_bare_host`. The only question it answers is whether the value is the form
     the contract admits, which is the protovalidate pattern ``exchange`` carries and the
     same rule the Exchange's own audience check applies on arrival. Whether the value can

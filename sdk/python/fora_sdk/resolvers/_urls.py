@@ -11,7 +11,7 @@ import re
 import urllib.parse
 
 from fora_sdk._hostref import MAX_PORT, _invalid_host
-from fora_sdk.hosts import is_bare_host
+from fora_sdk.hosts import is_bare_domain
 from fora_sdk.resolvers import _ssrf
 from fora_sdk.wire import WellKnownPath
 
@@ -51,13 +51,14 @@ def wba_directory_target(url_or_domain: str) -> str:
     """The URL :func:`~fora_sdk.resolvers.read_wba_directory` reads, decided the way the
     Go and TypeScript readers decide it.
 
-    A full URL is read as given; the read refuses it unless it is https. A bare host is
-    read over https at :data:`WBA_DIRECTORY_PATH`. Anything else raises the invalid-host
-    ``ValueError``.
+    A full URL is read as given; the read refuses it unless it is https. A bare host, a
+    host as the wire carries one (:func:`~fora_sdk.hosts.is_bare_domain`, a port allowed,
+    the rule Go's ``ParseHost`` applies), is read over https at
+    :data:`WBA_DIRECTORY_PATH`. Anything else raises the invalid-host ``ValueError``.
     """
     if "://" in url_or_domain:
         return url_or_domain
-    if not is_bare_host(url_or_domain):
+    if not is_bare_domain(url_or_domain):
         raise _invalid_host(url_or_domain, "neither a URL nor a bare host")
     return wba_directory_url("https", url_or_domain)
 

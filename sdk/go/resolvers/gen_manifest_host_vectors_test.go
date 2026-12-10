@@ -1,13 +1,13 @@
 package resolvers_test
 
 // Golden-vector emitter for the manifest-host corpus: which host each face that reads
-// /.well-known/fora.json dials for the host value it is handed, or which refusal it
-// answers with before dialling. sdk/python and sdk/ts replay it through the same faces
-// (HOST_FACES in their harnesses).
+// /.well-known/fora.json, or the WBA key directory of a bare host, dials for the host value
+// it is handed, or which refusal it answers with before dialling. sdk/python and sdk/ts
+// replay it through the same faces (HOST_FACES in their harnesses).
 //
-// Every read of fora.json takes the host as the wire carries one, the shape
-// helpers.ParseHost reads (helpers.IsBareDomain, a port allowed), and reads from the
-// origin of that host. A trailing root dot, an underscore and a bracketed IPv6 literal
+// Every read of fora.json, and the directory reader given a bare host, takes the host as
+// the wire carries one, the shape helpers.ParseHost reads (helpers.IsBareDomain, a port
+// allowed), and reads from the origin of that host. A trailing root dot, an underscore and a bracketed IPv6 literal
 // are hosts a URL can hold that the wire rule refuses, so each is refused as
 // invalid_host before anything is dialled. Each refused row carries one of them as its
 // one fault; the accepted rows are the controls, a host and a host with its own port.
@@ -27,8 +27,9 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// manifestHostFaces are the faces that read /.well-known/fora.json for a host.
-var manifestHostFaces = []string{faceManifestReader, faceEndpointResolver, faceRequirements}
+// manifestHostFaces are the faces that read /.well-known/fora.json for a host, and the WBA
+// directory reader, which reads a bare host's key directory.
+var manifestHostFaces = []string{faceManifestReader, faceEndpointResolver, faceRequirements, faceDirectoryReader}
 
 // manifestHostCases are the host values each face is handed, and the outcome each is
 // meant to have.
@@ -54,11 +55,12 @@ func buildManifestHostCorpus(t *testing.T) manifestHostCorpus {
 		}
 	}
 	return manifestHostCorpus{
-		Note: "fora.json host corpus, produced by driving each sdk/go face that reads " +
-			"/.well-known/fora.json through a recording client; go/py/ts all replay it and must match " +
-			"every row. outcome is the read's decision: accepted rows dial " +
-			"https://expected_host/.well-known/fora.json; a host the wire's host rule refuses is " +
-			"refused:invalid_host, dials nothing, and its expected_host is empty",
+		Note: "Well-known document host corpus, produced by driving each sdk/go face that reads " +
+			"/.well-known/fora.json, and the WBA directory reader given a bare host, through a " +
+			"recording client; go/py/ts all replay it and must match every row. outcome is the " +
+			"read's decision: accepted rows dial https://expected_host followed by path; a host the " +
+			"wire's host rule refuses is refused:invalid_host, dials nothing, and its expected_host " +
+			"is empty",
 		Vectors: vectors,
 	}
 }

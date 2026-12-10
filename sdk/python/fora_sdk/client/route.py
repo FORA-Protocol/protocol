@@ -16,9 +16,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from fora_sdk._endpoint_rule import endpoint_refusal
-from fora_sdk._hostref import _is_invalid_host_refusal
+from fora_sdk._hostref import _invalid_host, _is_invalid_host_refusal
 from fora_sdk._hostref import _redact_userinfo as redact_userinfo
-from fora_sdk.hosts import is_bare_host
+from fora_sdk.hosts import is_bare_domain
 from fora_sdk.resolvers.errors import (
     EndpointRefusedError,
     ManifestVersionRefusedError,
@@ -49,8 +49,8 @@ class EndpointResolver(Protocol):
     not accept, advertises no endpoint, or advertises one that must not be used — MUST
     raise :class:`~fora_sdk.resolvers.errors.ManifestVersionRefusedError`,
     :class:`~fora_sdk.resolvers.errors.NoEndpointError`,
-    :class:`~fora_sdk.resolvers.errors.EndpointRefusedError`, or the invalid-host
-    ``ValueError`` ``is_bare_host`` raises — recognised by its wording, so an unrelated
+    :class:`~fora_sdk.resolvers.errors.EndpointRefusedError`, or the SDK's invalid-host
+    ``ValueError`` — recognised by its wording, so an unrelated
     ``ValueError`` is NOT one; those surface as ``NOT_SENT``, which tells the caller not
     to retry. Anything else is read as a transport failure and reported as ``UNREACHABLE``,
     i.e. worth retrying. An implementation that raises a bare exception for a refusal
@@ -76,22 +76,14 @@ def vet_exchange_endpoint(resolver: EndpointResolver | None, exchange_domain: st
         raise not_sent(op, "no endpoint resolver configured")
     if not exchange_domain:
         raise not_sent(op, "no exchange domain to route to; it comes from the signed offer")
-    # A plain hostname, checked here even if the caller checked it. The resolver builds its
-    # URL by concatenating this value, so a path or query smuggled through would choose
-    # what gets fetched; this module owns the call and cannot rely on every present and
-    # future caller having vetted it.
-    try:
-        bare = is_bare_host(exchange_domain)
-    except ValueError as exc:
-        raise not_sent(
-            op, f"exchange {redact_userinfo(exchange_domain)!r} is not a usable domain: {exc}"
-        ) from exc
-    if not bare:
-        raise not_sent(
-            op,
-            f"exchange {redact_userinfo(exchange_domain)!r} is not a bare domain, "
-            "refusing to resolve it",
-        )
+    # A host as the wire carries one (is_bare_domain, a port allowed), the rule the Go
+    # oracle's ParseHost applies and the SDK's endpoint resolver applies too, checked here
+    # even if the caller checked it. The resolver builds its URL by concatenating this
+    # value, so a path or query smuggled through would choose what gets fetched; this
+    # module owns the call and cannot rely on every present and future caller having
+    # vetted it, an injected resolver included.
+    if not is_bare_domain(exchange_domain):
+        raise not_sent(op, _invalid_host(exchange_domain, "not a host as the wire carries one"))
 
     try:
         endpoint = resolver.resolve_endpoint(exchange_domain)
@@ -106,8 +98,9 @@ def vet_exchange_endpoint(resolver: EndpointResolver | None, exchange_domain: st
         #
         # The invalid-host refusal is in the set because the resolver checks the host
         # itself too, and a value that is not a host will not become one on a later
-        # attempt. This module checks it before resolving, so the SDK's own resolver
-        # never reaches here that way — an injected one can. It is recognised through
+        # attempt. This module checks it before resolving with the rule the SDK's own
+        # resolver applies, so that resolver never reaches here that way; an injected one
+        # with a narrower rule can. It is recognised through
         # the one predicate the account leg also uses: catching the bare ValueError it
         # is raised as would call every other ValueError final too, and a document a
         # reader could not parse is a transport failure in the oracle and in TypeScript.
