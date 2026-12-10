@@ -3710,18 +3710,21 @@ in the same release.
 
 **A refusal's token lives in its error.** The five `helpers` Signature-Agent errors are each a
 `RefusalError` carrying the token of its rule, as `ErrSignatureLifetime` already was. Every site
-that wraps one reports the token with no edit, and `errors.Is` keeps matching, because the error
-and its token are one value: a site cannot carry the error without its token. Before, the tokens
-lived in test tables and in the Broker purchase check's own mapping, and each consumer of the
-refusal kept its own list of errors, which a new rule had to be added to by hand. The reader of
-a `Signature-Agent` value sits in an internal package below `helpers`, so it cannot name
-`RefusalError`: it is built with the two errors it wraps, and the package beside it states the
-five tokens and the one predicate that says which refusals are member rules.
+that wraps one with `%w` reports the token with no edit, and `errors.Is` keeps matching, because the
+error and its token are one value: a site cannot carry the error without its token. Before, the
+tokens lived in test tables and in the Broker purchase check's own mapping, and each consumer of the
+refusal kept its own list of errors, which a new rule had to be added to by hand. The reader of a
+`Signature-Agent` value sits in an internal package below `helpers`, so it cannot name
+`RefusalError`: it is built with the two errors it wraps, and the package beside it states the five
+tokens and the one predicate that says which refusals are member rules.
 
-**One member rule, one token, on every face.** The delivery proof read its member with the
-request verifier's reader and then gave every member fault `bad_signature_agent`, so one rule
-had two tokens. A proof's member refusal now carries the rule's own token. The old constant
-stays, deprecated, because edges built on SDK v1.1.0 to v1.2.1 still answer it.
+**A delivery proof answers one token for its member.** A proof reads its member with the request
+verifier's reader, so the same rule refuses it and the member's error carries the same token. The
+proof's refusal is still `bad_signature_agent` for every member rule, with `Accept-Signature`, for
+the reason the next paragraph gives for the request's wire reason. The member's error stays the
+refusal's cause (`PoPError.Err`), where `helpers.RefusalReason` reads the rule's token for the
+verifier's log. Answering the four member tokens on a proof, as a request's error carries them, was
+proposed and declined.
 
 **The member rules share the coarse wire reason.** A refused member is answered
 `SIGNATURE_INVALID`, the reason of a signature that does not verify, with `Accept-Signature`. A
