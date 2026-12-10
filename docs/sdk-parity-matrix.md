@@ -684,7 +684,7 @@ Go renders each corpus the registry `sdk/parity/corpora.json` lists, except the 
 | `sdk/go/helpers/testdata/wire-null-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/active-ed25519-key-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/content-fetch-vectors.json` | ✅ | ✅ | ✅ |
-| `sdk/go/resolvers/testdata/directory-key-read-vectors.json` | ❌ | ❌ | ❌ |
+| `sdk/go/resolvers/testdata/directory-key-read-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/directory-signature-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/document-check-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/document-fetch-vectors.json` | ✅ | ✅ | ✅ |
