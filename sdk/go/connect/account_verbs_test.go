@@ -51,8 +51,8 @@ func TestGetAccountStatus_NoAccountIsANormalAnswer(t *testing.T) {
 
 // The recipient is the caller's to set, and a request naming none — or naming
 // something that is not a bare domain — is refused before anything is signed or
-// sent. The shape rule is the contract's, which the routing tier's weaker
-// dialability question is not a substitute for.
+// sent. The shape rule is the contract's, which the structural predicates' wider
+// question, whether a value is exactly a host, is not a substitute for.
 func TestAccountVerbs_RefuseAnUnaddressedRequest(t *testing.T) {
 	sig := newSigningFixture(t)
 	client := foraconnect.NewClient(

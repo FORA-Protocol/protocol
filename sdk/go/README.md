@@ -156,8 +156,8 @@ itself, and nothing else). The client's routed calls read an Exchange's host wit
 endpoint its manifest advertises with `HostAnchored`:
 
 ```go
-bare, _ := helpers.IsBareHost(offer.GetExchange())      // no scheme/path/query
-ok, _ := helpers.HostAnchored(exchangeDomain, endpoint) // label-boundary match
+host, err := helpers.ParseHost(offer.GetExchange()) // the host as the wire carries one
+ok, _ := helpers.HostAnchored(host.String(), endpoint) // label-boundary match
 ```
 
 **Audience check** — the other direction: a request arrived, does it name THIS

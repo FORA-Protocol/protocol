@@ -54,7 +54,8 @@ const ManifestMediaType = "application/json"
 const WBADirectoryMediaType = "application/http-message-signatures-directory+json"
 
 // documentUnavailable reports err, a document that answered with a status the read has no
-// narrower verdict for or that is not JSON, with the reason token document_unavailable.
+// narrower verdict for, or whose body is not JSON or not the document's shape (a key set,
+// decodeKeySet), with the reason token document_unavailable.
 func documentUnavailable(err error) error {
 	return &helpers.RefusalError{Reason: "document_unavailable", Err: err}
 }

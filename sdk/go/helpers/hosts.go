@@ -21,16 +21,19 @@ import (
 // anchored to the host that served it, as an endpoint a manifest advertises must
 // be. The SHAPE predicate — IsBareDomain — answers a narrower question: whether a
 // value is the form the wire contract admits at all, the same rule protovalidate
-// stamps on the domain-valued fields. ParseHost reads a Host by it. A host that a
-// message names and the SDK is about to dial, such as the Exchange a routed call
-// goes to or the host whose fora.json it reads, is read through ParseHost before
-// anything is dialed, and a document of that host is read from its Host.Origin.
+// stamps on the domain-valued fields. ParseHost reads a Host by it. The Exchange a
+// routed call goes to, the host whose fora.json the SDK reads, and the bare host
+// resolvers.ReadWBADirectory is given are read through ParseHost before anything is
+// dialed, and a document of that host is read from its Host.Origin. A key directory
+// a resolver reads is named by a directory reference, a Signature-Agent member or an
+// Offer.exchange, and the resolver reads its host from that reference as a URL.
 //
 // None of them is about the network. They are pure string work, which is why
 // they sit in the IO-free tier and can run before anything is fetched — and, for
 // the audience check that builds on IsBareDomain, before anything is looked up.
 
-// ErrInvalidHost signals a reference that cannot be read as a host at all.
+// ErrInvalidHost signals a reference that is not a usable host: one that cannot be read
+// as a host at all, or one whose shape ParseHost refuses.
 var ErrInvalidHost = errors.New("helpers: reference is not a usable host")
 
 // invalidHost reports err, a refusal of a reference that is no host, with the reason token
@@ -153,8 +156,8 @@ func IsBareHost(ref string) (bool, error) {
 // rather than name the host. So the check a client makes before sending and the
 // check the wire makes on arrival cannot answer differently.
 //
-// It is a shape rule and not a routing one, which is the line worth keeping: it
-// says what a host looks like, never that this host is one worth dialling. A field
+// It is a shape rule and not a decision to dial, which is the line worth keeping:
+// it says what a host looks like, never that this host is one worth dialling. A field
 // that holds a domain for some other purpose does not join by resemblance — the
 // family is enumerated from the descriptor. The shared conformance vectors record
 // the pattern beside the cases, and a guard in the conformance tier holds it
@@ -186,9 +189,8 @@ var bareDomain = regexp.MustCompile(BareDomainPattern)
 // narrower: a trailing root dot, a leading or trailing hyphen, an underscore
 // and a bracketed IPv6 literal are all usable hosts and none of them is a value
 // the wire rule accepts. A value that arrived in a message is held to this one
-// even when it is about to be dialed: ParseHost applies it, and the SDK reads the
-// host a message names for an Exchange or a publisher through ParseHost before it
-// dials one.
+// even when it is about to be dialed: ParseHost applies it, and the reads named at
+// the top of this file take their host through ParseHost before they dial.
 // IsBareHost is for a value no wire field carries.
 //
 // The length is checked FIRST, so the work stays bounded on hostile input. This
