@@ -162,22 +162,17 @@ func entitlementDirectoryRead(limit int64, logger *slog.Logger) directoryRead {
 	}
 }
 
-// decodeEntitlementDirectory decodes a fetched entitlement key directory as the
-// generated message, and its keys raw, one at a time: a key that breaks a rule is
-// skipped and logged rather than failing the directory, and the private-member rule
-// reads the members as served. A body that is not a JSON object, keys that are not a
-// list, or no revocation_url is ErrDirectoryUnavailable.
+// decodeEntitlementDirectory decodes a fetched entitlement key directory as a key set
+// (decodeKeySet): its revocation_url as the generated message, and its keys raw, one at
+// a time, so a key that breaks a rule is skipped and logged rather than failing the
+// directory, and the private-member rule reads the members as served. A body that is
+// not a key set, or that names no revocation_url, is ErrDirectoryUnavailable.
 func decodeEntitlementDirectory(f fetchedDocument) (*forav1.EntitlementKeyDirectory, []json.RawMessage, error) {
-	var members map[string]json.RawMessage
-	var keys []json.RawMessage
-	if err := json.Unmarshal(f.body, &members); err != nil {
-		return nil, nil, fmt.Errorf("%w: decode %s: %w", ErrDirectoryUnavailable, f.url, err)
+	dir := &forav1.EntitlementKeyDirectory{}
+	keys, err := decodeKeySet(f, dir)
+	if err != nil {
+		return nil, nil, err
 	}
-	if err := json.Unmarshal(members["keys"], &keys); members["keys"] != nil && err != nil {
-		return nil, nil, fmt.Errorf("%w: decode %s keys: %w", ErrDirectoryUnavailable, f.url, err)
-	}
-	delete(members, "keys")
-	dir := decodeMembers(members, &forav1.EntitlementKeyDirectory{})
 	if dir.GetRevocationUrl() == "" {
 		return nil, nil, fmt.Errorf("%w: %s names no revocation_url", ErrDirectoryUnavailable, f.url)
 	}

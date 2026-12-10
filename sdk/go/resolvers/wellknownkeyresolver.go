@@ -213,20 +213,13 @@ func (r *WellKnownKeyResolver) fetchKeys(ctx context.Context) error {
 // key face's read, which may follow redirects within the document reads' rules
 // (fetchDocument). Lenient by design: only `keys` is read, and no media type is checked.
 // Each key stays a raw JSON member, for ed25519KeysFromJWKS to decide on its own. A body
-// that is not a JSON object, or whose keys member is not a list, is
-// ErrDirectoryUnavailable.
+// that is not a key set (decodeKeySet) is ErrDirectoryUnavailable.
 func fetchJWKS(ctx context.Context, client *http.Client, url string) ([]json.RawMessage, error) {
 	f, err := fetchDocument(ctx, client, url)
 	if err != nil {
 		return nil, fmt.Errorf("resolvers: well-known: %w", err)
 	}
-	var set struct {
-		Keys []json.RawMessage `json:"keys"`
-	}
-	if err := json.Unmarshal(f.body, &set); err != nil {
-		return nil, fmt.Errorf("resolvers: well-known decode: %w: %w", ErrDirectoryUnavailable, err)
-	}
-	return set.Keys, nil
+	return decodeKeySet(f, nil)
 }
 
 // ed25519KeysFromJWKS decodes each key of a JWK Set through the one JWK decoder
