@@ -663,8 +663,9 @@ The Exchange:
 1. Counts the signatures on the request against `WellKnownManifest.max_intermediary_hops`, as that field states. For the deprecated `RequestConstraints.max_hops`, see that field
 2. Verifies each labeled signature independently, as [Signature Verification](#signature-verification) states, and authenticates the caller ([Addressing](#addressing)). Where a party forwarded unchanged and covered an earlier signature, it also confirms that coverage
 3. On an execute request, verifies the agent's acceptances as `AgentAcceptance`, `AgentRequestAcceptance` and [Projected execute requests](#projected-execute-requests) state
+4. On `ResourceQuery` and `TransactionRequest`, checks `requester.domain` as [Direct and relayed requests](#direct-and-relayed-requests) states
 
-A request that fails more than one of these checks is refused for any one of them: which one is the Exchange's choice, except where a check's own rule says that it needs another check's result.
+A request that fails more than one of these checks gets the answer for any one of them: which one is the Exchange's choice, except where a check's own rule orders it or says that it needs another check's result.
 
 Verifying a signature proves which party sent the request. Whether that party may act for another requester is the Exchange's own admission policy, as [Direct and relayed requests](#direct-and-relayed-requests) states.
 

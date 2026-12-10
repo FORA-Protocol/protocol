@@ -111,25 +111,15 @@ An agent commits to offers in a separate call, one of two ways. The execute targ
 
 Either way, each Exchange charges the agent's own account there (see [Accounts](/protocol/authentication/#accounts)). The Broker never charges anyone.
 
-Through the Broker, the purchase is re-packaged. What holds it together is the agent's own consent: `TransactionRequest.agent_request_acceptance`, a detached Ed25519 signature by the agent over the complete ordered list of offers, the requester and the idempotency key, and each item's `agent_acceptance`.
+Through the Broker, the purchase is re-packaged, and the agent's own consent holds it together: [`AgentRequestAcceptance`](/reference/proto-fora/#agentrequestacceptance) over the whole request and an [`AgentAcceptance`](/reference/proto-fora/#agentacceptance) on each item.
 
 1. The agent signs one `AgentAcceptance` per offer and one `AgentRequestAcceptance` over every selected offer, in order, across all Exchanges. It sends the request to the Broker, RFC 9421-signed for the Broker's URL. The request ends at the Broker.
-2. The Broker checks the request. What it checks, and how it refuses, is on [`BrokerService.ExecuteTransaction`](/reference/proto-fora/#brokerservice).
-3. It groups the items by `Offer.exchange` and sends each Exchange one `ExchangeService.ExecuteTransaction`, which the Broker authors and signs with its own key. Each sub-request carries only that Exchange's items, in request order, with their acceptances, plus the unchanged `AgentRequestAcceptance`, `requester` and idempotency key. See [Projected execute requests](/protocol/authentication/#projected-execute-requests) for who signs what.
-4. Each Exchange verifies the acceptances, as [`AgentRequestAcceptance`](/reference/proto-fora/#agentrequestacceptance) states.
-5. The Broker combines the answers into one `BrokerTransactionResponse`: one result per request item, in request order, one `ExchangeOutcome` per Exchange contacted, and the charged totals per currency.
+2. The Broker checks the request, sends each Exchange its share of the items as a new request it signs, and combines the answers into one [`BrokerTransactionResponse`](/reference/proto-fora/#brokertransactionresponse). The checks, the refusals, the sub-requests and why re-packaging is safe are on [`BrokerService.ExecuteTransaction`](/reference/proto-fora/#brokerservice).
+3. Each Exchange verifies the acceptances, as [Projected execute requests](/protocol/authentication/#projected-execute-requests) states.
 
-**Why re-packaging is safe.** Each item is atomic, and its integrity is per resource. Each offer carries its own Exchange's signature, each acceptance binds the agent to that one offer, and each item's result comes from the Exchange that owns the resource. The Broker cannot alter an item without breaking that Exchange's signature or the agent's acceptance. In a result item, the one signed value is the `retrieval_endpoint`, signed by the issuing Exchange. The other fields are the Broker's report of what each Exchange answered.
+**Upstream answers.** How an Exchange's refusal, its silence or a per-item denial reaches the agent is on [`BrokerService.ExecuteTransaction`](/reference/proto-fora/#brokerservice) and [`UpstreamRefusal`](/reference/proto-fora/#upstreamrefusal). For an item whose provider does not accept relayed purchases, see `DENIAL_REASON_RELAY_NOT_ACCEPTED` on [`DenialReason`](/reference/proto-fora/#denialreason).
 
-**Upstream refusals ride in the body.** An Exchange that refuses the Broker's whole sub-request, or does not answer it, never becomes an error of the Broker's own. Each affected item carries `TransactionResultItem.refusal`, an `UpstreamRefusal` whose `party` is the Exchange, with the Connect code it answered with and its `ErrorDetail` unchanged. The other Exchanges' results come back unchanged. With the code `unavailable` or `deadline_exceeded`, the item's outcome is unknown, because the Exchange may have bought it before the answer was lost, and the charged totals do not count it. Retrying with the same key settles it, through this Broker, another one or directly. With any other code, the item was not purchased.
-
-Every per-item denial is the Exchange's result item, in the body. Whether relayed purchases are accepted is decided per item, by the provider of each offer's resource. An item whose provider does not accept them is denied with `DENIAL_REASON_RELAY_NOT_ACCEPTED`, the other items may succeed, and the agent buys that offer directly.
-
-**The Broker's own refusals**, and the answer to each, are listed on [`BrokerService.ExecuteTransaction`](/reference/proto-fora/#brokerservice).
-
-**Idempotency.** The Broker forwards the agent's `idempotency_key` unchanged to every Exchange. It cannot change it, because the acceptances sign it. A retry through the Broker therefore reaches each Exchange as a replay and is answered from that Exchange's stored result. Each Exchange scopes the key to the agent whatever the route, so two agents behind one Broker never collide, and the same key with different items is refused with `already_exists`.
-
-**Delegation.** The Broker signs every sub-request, so each Exchange checks a delegation's `cnf.jkt` against the key the item's `AgentAcceptance` verifies under, not against the Broker. The agent does not delegate to the Broker.
+**Idempotency.** See the "Idempotency" section in the [`fora.proto`](https://github.com/FORA-Protocol/protocol/blob/main/proto/fora/v1/fora.proto) file header.
 
 ## How the Broker signs
 
@@ -140,7 +130,7 @@ The Broker never forwards an agent's request unchanged. Every request it sends a
 
 The Broker publishes its public keys in its own key directory, `/.well-known/http-message-signatures-directory`, and its `fora.json` carries `ROLE_BROKER`. A request the Broker sends names the agent in `requester.domain`, so the Exchange treats it as relayed. The Exchange acts on it only when its own policy admits that Broker, for example because the Broker is registered with it; the manifest role never decides that. See [Direct and relayed requests](/protocol/authentication/#direct-and-relayed-requests).
 
-The Broker forwards `Requester.scopes` unchanged and in order, because the Exchange selects the terms it presents by them. It forwards `Requester.delegation` as a copy and is never a delegation holder itself. On a query the Broker originates, the Exchange does not honour a delegation, so a term the Exchange gates behind one stays hidden there. Through a Broker, a delegation counts on a purchase, through the agent's acceptances.
+What the Broker does with the agent's presentation, at discovery and on a purchase: see [What a Broker does with a presentation](/protocol/authentication/#what-a-broker-does-with-a-presentation).
 
 ## What a Broker never does
 
