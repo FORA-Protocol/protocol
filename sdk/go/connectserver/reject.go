@@ -181,7 +181,10 @@ func wireDetailOf(d *forav1.ErrorDetail) (wireDetail, bool) {
 //   - SIGNATURE_INVALID: everything else, including an error this function has never
 //     heard of. The default is the arm that matters: a sentinel added to the verifier
 //     later lands here without an edit, and the most general reason is the only one
-//     that cannot send a caller after the wrong remedy.
+//     that cannot send a caller after the wrong remedy. A refused Signature-Agent
+//     member lands here too: WriteReject answers it with Accept-Signature, and its
+//     rule's token stays in the error, where a WithOnReject observer reads it with
+//     helpers.RefusalReason.
 func requestAuthFailureReason(err error) forav1.RequestAuthFailureReason {
 	switch {
 	case errors.Is(err, helpers.ErrMissingSignatureInput),

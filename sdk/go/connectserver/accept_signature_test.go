@@ -9,12 +9,17 @@ package connectserver_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
@@ -51,7 +56,8 @@ func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
 // request is signed afresh by the SDK signer, which covers that same member, and its
 // Signature-Agent is then set to the row's. The member rule runs before the Ed25519
 // check, so the server refuses the request as the row records: the observer receives
-// the row's reason token, and the 401 carries the row's Accept-Signature.
+// the row's reason token, and the 401 carries the row's Accept-Signature and the
+// typed reason SIGNATURE_INVALID.
 func TestReject_ASignatureAgentRefusalCarriesTheRowsToken(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
@@ -70,6 +76,10 @@ func TestReject_ASignatureAgentRefusalCarriesTheRowsToken(t *testing.T) {
 			if got := resp.Header.Get(helpers.AcceptSignatureHeader); got != r.ExpectedAcceptSignature {
 				t.Errorf("Accept-Signature = %q, want %q", got, r.ExpectedAcceptSignature)
 			}
+			want := forav1.RequestAuthFailureReason_REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID
+			if got := requestAuthReasonInBody(t, resp.Body); got != want {
+				t.Errorf("request_auth_failure = %v, want %v", got, want)
+			}
 			token, err := vectorio.RefusalOf(r.Outcome)
 			if err != nil {
 				t.Fatal(err)
@@ -77,6 +87,38 @@ func TestReject_ASignatureAgentRefusalCarriesTheRowsToken(t *testing.T) {
 			_ = stack.Refused(t, obs.last(), token)
 		})
 	}
+}
+
+// requestAuthReasonInBody reads the typed reason of a refusal's answer body as a Go
+// client does: the binary value of its one fora.v1.ErrorDetail entry, then
+// helpers.Reason.
+func requestAuthReasonInBody(t *testing.T, body []byte) forav1.RequestAuthFailureReason {
+	t.Helper()
+	var answer struct {
+		Details []struct {
+			Type  string `json:"type"`
+			Value string `json:"value"`
+		} `json:"details"`
+	}
+	if err := json.Unmarshal(body, &answer); err != nil {
+		t.Fatalf("the answer is not a Connect error: %v", err)
+	}
+	if len(answer.Details) != 1 || answer.Details[0].Type != "fora.v1.ErrorDetail" {
+		t.Fatalf("details = %+v, want one fora.v1.ErrorDetail", answer.Details)
+	}
+	raw, err := base64.RawStdEncoding.DecodeString(answer.Details[0].Value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var detail forav1.ErrorDetail
+	if err := proto.Unmarshal(raw, &detail); err != nil {
+		t.Fatal(err)
+	}
+	reason, ok := helpers.Reason(&detail).(forav1.RequestAuthFailureReason)
+	if !ok {
+		t.Fatalf("reason = %v, want a RequestAuthFailureReason", helpers.Reason(&detail))
+	}
+	return reason
 }
 
 // rejectProbe posts signed requests to one DiscoverResources endpoint.
