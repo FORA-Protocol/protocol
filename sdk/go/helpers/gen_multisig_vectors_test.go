@@ -19,7 +19,8 @@ package helpers
 // A refused row whose check sits past the member rule is its accepted control with
 // one declared change (memberFormNegatives), so it fails for that change alone: the
 // emitter refuses to write a corpus where such a row differs from its control in any
-// other column, or where the control is not accepted (requireDerivedFromControls).
+// other column or not in a declared one, declares a column no row has, or is not
+// refused, or where the control is not accepted (requireDerivedFromControls).
 //
 // Determinism: every hop key is derived from a FIXED fixedSeed byte and the
 // created/expires window is pinned, so a re-emit is byte-identical (drift-gated).

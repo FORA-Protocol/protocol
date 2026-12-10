@@ -170,8 +170,7 @@ var oracleColumns = []string{
 }
 
 // requireDerivedFromControls holds each derived row of rows to its control: the
-// control is accepted, the row differs from it in every column its change declares,
-// and in no other column but those the oracle fills in.
+// control is accepted, and the row is derived from it as requireDerivation says.
 func requireDerivedFromControls(t *testing.T, rows []multisigChainVector, derived []tamperDerivation) {
 	t.Helper()
 	byName := make(map[string]map[string]any, len(rows))
@@ -188,15 +187,50 @@ func requireDerivedFromControls(t *testing.T, rows []multisigChainVector, derive
 		if outcomes[d.control] != vectorio.Accepted {
 			t.Fatalf("%s: its control %s is %q, not accepted", d.row, d.control, outcomes[d.control])
 		}
-		requireOneChange(t, d, row, control)
+		requireDerivation(t, d, row, control, outcomes[d.row])
 	}
 }
 
+// requireDerivation holds row, derived from control as d says, to its one change:
+// every column d declares is a column a multisig row has, the row differs from the
+// control as requireOneChange says, and the row is refused.
+func requireDerivation(t *testing.T, d tamperDerivation, row, control map[string]any, outcome string) {
+	t.Helper()
+	known := multisigColumns()
+	for _, c := range d.columns {
+		if !slices.Contains(known, c) {
+			t.Fatalf("%s declares %s, which a multisig row does not have", d.row, c)
+		}
+	}
+	requireOneChange(t, d, row, control)
+	if token, err := vectorio.RefusalOf(outcome); err != nil || token == "" {
+		t.Fatalf("%s is %q, not refused", d.row, outcome)
+	}
+}
+
+// multisigColumns are the columns a multisig-chain row can carry: the json name of
+// every field of multisigChainVector, the fields of its embedded vectorWire among them.
+func multisigColumns() []string {
+	var out []string
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[multisigChainVector]()) {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if f.Anonymous || name == "" || name == "-" {
+			continue
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
 // requireOneChange holds row, derived as d says, to differing from control in every
-// column d declares and in no other but those the oracle fills in.
+// column d declares and in no other but those the oracle fills in. A declared column
+// is compared even where neither row writes it, so a change that leaves it empty
+// fails as no change.
 func requireOneChange(t *testing.T, d tamperDerivation, row, control map[string]any) {
 	t.Helper()
-	for _, k := range slices.Sorted(maps.Keys(union(row, control))) {
+	columns := slices.Concat(slices.Collect(maps.Keys(union(row, control))), d.columns)
+	slices.Sort(columns)
+	for _, k := range slices.Compact(columns) {
 		changed := !reflect.DeepEqual(row[k], control[k])
 		declared := slices.Contains(d.columns, k)
 		if declared != changed && (declared || !slices.Contains(oracleColumns, k)) {
