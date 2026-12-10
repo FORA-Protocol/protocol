@@ -3733,12 +3733,13 @@ not strings").
 
 **The directory proof is optional.** WG-01 Appendix B.1 lets a verifier use a key it resolved
 from the directory itself whether or not the response carries valid proof. A request signature
-covers the member that names the directory, and TLS authenticates its host, so a directory
-gains nothing by listing a key it does not hold; a reader that dropped every key without a
-valid response signature only turned a lapsed signature into an outage. The readers use every
-listed key and consult neither the response signature nor its `Content-Digest`. Signers keep
-signing the response, which a verifier may keep as evidence of what a directory published and
-check with `VerifyDirectoryResponse`.
+covers the `Signature-Agent` member that names the directory, an offer names the Exchange and an
+acceptance the requester whose directory holds its key, and TLS authenticates the host the
+directory is fetched from, so a directory gains nothing by listing a key it does not hold; a
+reader that dropped every key without a valid response signature only turned a lapsed
+signature into an outage. The readers use every listed key and consult neither the response
+signature nor its `Content-Digest`. Signers keep signing the response, which a verifier may
+keep as evidence of what a directory published and check with `VerifyDirectoryResponse`.
 
 **A JWK's `alg` is read.** RFC 7517 §4.4 makes a JWK's `alg` the algorithm the key is used
 with, WG-01 §5.5.1 has the member follow it, and one key is used with one algorithm (RFC 8725

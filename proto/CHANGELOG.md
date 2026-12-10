@@ -45,16 +45,17 @@ clock, and `ReadWBADirectory` refused a directory that any listed key had not si
 `helpers.ErrDirectoryResponseUnsigned`, and `helpers.ErrDigestMismatch` when the `Content-Digest`
 did not match the body. It returns neither now, and it accepts a directory that lists a key the SDK
 cannot read, which could not have signed. A request signature covers the `Signature-Agent` member
-that names the directory, and TLS authenticates its host, so a directory gains nothing by listing
-a key it does not hold. FORA signers still sign the response, and a signed response is still the
-proof a verifier keeps: `helpers.SignDirectoryResponse`, `helpers.VerifyDirectoryResponse` and the
-`directory-response` corpus are unchanged, and since `resolvers.Document` carries no response
-headers, a caller that keeps the proof fetches the response itself. The signed response leaves the
-places FORA departs from WG-01, which are now two. `resolvers.ReadOptions.Now`, which only
-`ReadWBADirectory` read, is removed; the Go SDK changelog lists the break. The Python and
-TypeScript readers still use only the keys that signed the response until they read WG-01
-directories. So do the readers of the SDKs released as v1.1.0 to v1.2.1, Go included, so a
-directory stays signed until the verifiers that read it have upgraded.
+that names the directory, an offer names the Exchange and an acceptance the requester whose
+directory holds its key, and TLS authenticates the host the directory is fetched from, so a
+directory gains nothing by listing a key it does not hold. FORA signers still sign the response, and
+a signed response is still the proof a verifier keeps: `helpers.SignDirectoryResponse`,
+`helpers.VerifyDirectoryResponse` and the `directory-response` corpus are unchanged, and since
+`resolvers.Document` carries no response headers, a caller that keeps the proof fetches the response
+itself. The signed response leaves the places FORA departs from WG-01, which are now two.
+`resolvers.ReadOptions.Now`, which only `ReadWBADirectory` read, is removed; the Go SDK changelog
+lists the break. The Python and TypeScript readers still use only the keys that signed the response
+until they read WG-01 directories. So do the readers of the SDKs released as v1.1.0 to v1.2.1, Go
+included, so a directory stays signed until the verifiers that read it have upgraded.
 
 **A delivery proof's refused Signature-Agent member carries the token a request's does (Go SDK
 behavior and API additions, corpora; no wire change).** `helpers.VerifyAgentBinding` refuses a

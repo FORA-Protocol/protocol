@@ -8476,8 +8476,9 @@ type WBAFile struct {
 	// its Content-Digest: WG-01 Appendix B.1 lets a verifier use a key it resolved
 	// from the directory itself whether or not the response carries valid proof.
 	// A request signature covers the Signature-Agent member that names this
-	// directory, and TLS authenticates its host, so a directory gains nothing by
-	// listing a key it does not hold.
+	// directory, an offer names the Exchange and an acceptance the requester whose
+	// directory holds its key, and TLS authenticates the host the directory is
+	// fetched from, so a directory gains nothing by listing a key it does not hold.
 	Keys []*JsonWebKey `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
 	// Directory-level emergency revocation channel. One per directory; the list
 	// it points to enumerates revoked key thumbprints. Consumers poll on a 300s

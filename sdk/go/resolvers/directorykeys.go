@@ -19,9 +19,11 @@ import (
 // reason to stop verifying. The media type must be WBADirectoryMediaType. The file
 // returned lists every key the directory lists, whether or not the response that
 // served it is signed: WG-01 Appendix B.1 lets a verifier use a key it resolved
-// from the directory itself whether or not the response carries valid proof, and a
-// request signature covers the Signature-Agent member that names this directory, so
-// a directory gains nothing by listing a key it does not hold. Neither the response
+// from the directory itself whether or not the response carries valid proof. A
+// request signature covers the Signature-Agent member that names this directory, an
+// offer names the Exchange and an acceptance the requester whose directory holds its
+// key, and TLS authenticates the host the directory is fetched from, so a directory
+// gains nothing by listing a key it does not hold. Neither the response
 // signature nor its Content-Digest is consulted; helpers.VerifyDirectoryResponse
 // checks them for a caller that keeps the response as proof. Any failure wraps
 // ErrDirectoryUnavailable, together with ErrDocumentNotFound for a 404,
