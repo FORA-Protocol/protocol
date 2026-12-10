@@ -80,8 +80,8 @@ type PopRow struct {
 // WBASignatureAgentFile is the Web Bot Auth -01 Signature-Agent corpus under
 // sdk/go/helpers/testdata. The tests of more than one package read its two lists:
 // the helpers emitter renders both, the connect and core replays read the signer
-// list through WBASigners, and the connectserver replay reads verifier rows through
-// WBAMemberRefusals.
+// list through WBASigners, and the connectserver replay and the helpers
+// delivery-proof test read verifier rows through WBAMemberRefusals.
 const WBASignatureAgentFile = "wba-signature-agent-vectors.json"
 
 // WBAMemberRow is a verifier row of WBASignatureAgentFile as a replay outside the
@@ -103,9 +103,10 @@ type WBAMemberRow struct {
 // helpers testdata directory, that a replay can carry on a signature of its own: the
 // refused rows whose signature covers the member keyed sig1, the member every SDK
 // signer writes, on one field line. The member rule runs before the signature check,
-// so a request or a proof signed afresh, with its Signature-Agent then set to a
-// row's, is refused as the row records. No such row is an error: a replay over none
-// would check nothing.
+// so a request signed afresh, with its Signature-Agent then set to a row's, is refused
+// as the row records, and a proof so changed is refused for its member, with the row's
+// token in the refusal's cause. No such row is an error: a replay over none would
+// check nothing.
 func WBAMemberRefusals(dir fs.FS) ([]WBAMemberRow, error) {
 	rows, err := wbaList[WBAMemberRow](dir, "vectors")
 	if err != nil {

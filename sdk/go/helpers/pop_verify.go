@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // The VERIFY face of the agent-binding proof of possession, the one a delivery
@@ -25,8 +24,8 @@ import (
 // the three-way identity agent_id == keyid == thumbprint(presented key), and it
 // verifies offline against the key in X-FORA-Agent-Key.
 
-// PoPFailure names why a delivery proof was refused. pop-vectors.json pins the tokens,
-// and the Python and TypeScript verifiers replay it.
+// PoPFailure names why a delivery proof was refused. pop-vectors.json pins the tokens
+// its rows record, and the Python and TypeScript verifiers replay it.
 type PoPFailure string
 
 // The PoPFailure tokens.
@@ -38,13 +37,8 @@ const (
 	PoPUnsupportedAlg       PoPFailure = "unsupported_alg"
 	PoPBadTag               PoPFailure = "bad_tag"
 	PoPBadCoveredComponents PoPFailure = "bad_covered_components"
-	// PoPBadSignatureAgent is the token a delivery proof's refused Signature-Agent
-	// member carried before each refusal carried its member rule's token.
-	//
-	// Deprecated: VerifyAgentBinding no longer returns it; compare with the token of
-	// the member rule (PoPSignatureAgentForm, PoPSignatureAgentIgnored,
-	// PoPSignatureAgentNotOrigin, PoPSignatureAgentNotKeyDirectory). A delivery edge
-	// built on SDK v1.1.0 to v1.2.1 still answers it.
+	// PoPBadSignatureAgent is the token of every refused Signature-Agent member,
+	// whichever member rule refused it.
 	PoPBadSignatureAgent  PoPFailure = "bad_signature_agent"
 	PoPKeyIDMismatch      PoPFailure = "keyid_mismatch"
 	PoPThumbprintMismatch PoPFailure = "thumbprint_mismatch"
@@ -56,21 +50,6 @@ const (
 	PoPSignatureInvalid   PoPFailure = "pop_sig_invalid"
 )
 
-// The PoPFailure tokens of a refused Signature-Agent member. A proof's member is read by
-// the reader a request signature's is, so each refusal carries the token the request
-// verifier gives the same member, the token of the helpers Signature-Agent error that
-// refused it.
-const (
-	// PoPSignatureAgentForm is ErrSignatureAgentForm's token.
-	PoPSignatureAgentForm PoPFailure = wbadir.ReasonForm
-	// PoPSignatureAgentIgnored is ErrSignatureAgentIgnored's token.
-	PoPSignatureAgentIgnored PoPFailure = wbadir.ReasonIgnored
-	// PoPSignatureAgentNotOrigin is ErrSignatureAgentNotOrigin's token.
-	PoPSignatureAgentNotOrigin PoPFailure = wbadir.ReasonNotOrigin
-	// PoPSignatureAgentNotKeyDirectory is ErrSignatureAgentNotKeyDirectory's token.
-	PoPSignatureAgentNotKeyDirectory PoPFailure = wbadir.ReasonNotKeyDirectory
-)
-
 // PoPAcceptSignature is the Accept-Signature value a refused delivery proof is
 // answered with: the components a proof must cover at least, the dictionary form
 // of Signature-Agent, and the created, expires and tag parameters.
@@ -80,7 +59,10 @@ const PoPAcceptSignature = `sig1=("@method" "@target-uri" "signature-agent";key=
 // PoPError is the refusal of a delivery proof. AcceptSignature is
 // PoPAcceptSignature when the fetcher can fix the refusal by signing again as the
 // profile requires — no signature, a wrong tag, a missing required component, or a
-// Signature-Agent the profile refuses — and empty otherwise.
+// Signature-Agent the profile refuses — and empty otherwise. Err is the error the check
+// refused with, or nil; for PoPBadSignatureAgent it carries the Signature-Agent error of
+// the member rule that refused it: errors.Is matches that error, and RefusalReason(e.Err)
+// reads its token.
 type PoPError struct {
 	Reason          PoPFailure
 	AcceptSignature string
@@ -186,7 +168,7 @@ func readPoPSignature(h http.Header) (sigParams, map[string][]byte, string, erro
 		if errors.As(err, &missing) {
 			return sigParams{}, nil, "", popRefusal(PoPBadCoveredComponents, true, err)
 		}
-		return sigParams{}, nil, "", popRefusal(PoPFailure(RefusalReason(err)), true, err)
+		return sigParams{}, nil, "", popRefusal(PoPBadSignatureAgent, true, err)
 	}
 	return p, sigs, directory, nil
 }

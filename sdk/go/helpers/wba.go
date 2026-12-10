@@ -59,7 +59,8 @@ const MaxSignatureLifetime = 5 * time.Minute
 // The five Signature-Agent errors are each a *RefusalError carrying the reason
 // token of its rule, so a refusal that wraps one reports that token through
 // RefusalReason: the signers', the request verifiers' and the Broker purchase
-// check's. The delivery-proof verifier refuses a member with the same token.
+// check's. A delivery proof's refusal is PoPBadSignatureAgent instead, with the
+// member's error as its cause.
 var (
 	// ErrSignatureTag signals a signature with no tag, or a tag other than
 	// "web-bot-auth".

@@ -26,8 +26,9 @@ package helpers
 // replay. Each outcome is the reason token the refusal carries (RefusalReason),
 // which the Signature-Agent errors hold. The Go replays drive the signer rows
 // through every signing face, and the refused verifier rows a fresh signature can
-// carry through the server face and the delivery-proof verifier, which give each
-// member the token this table records.
+// carry through the server face, whose error carries the token this table records,
+// and through the delivery-proof verifier, which refuses each as bad_signature_agent
+// with that token in the refusal's cause.
 //
 // Like TestGenerateVectors this test only compares: a mismatch leaves a .got file beside
 // the stale corpus (vectorio.Require).

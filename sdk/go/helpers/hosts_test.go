@@ -230,16 +230,13 @@ func TestRetrievalAuthFailureReasonFromToken(t *testing.T) {
 
 // Tokens the edge can emit that are deliberately NOT promoted to a typed reason:
 // "missing_sig" because both the URL check and the proof check emit it and the
-// body does not say which ran, and the parse-level and Signature-Agent member
-// tokens because the enum has no value for them. An unmapped token still reaches
-// the caller as a raw string.
+// body does not say which ran, and the parse-level tokens because the enum has no
+// value for them. An unmapped token still reaches the caller as a raw string.
 func TestRetrievalAuthFailureReasonFromToken_RefusesTheAmbiguousAndUnknown(t *testing.T) {
 	for _, token := range []string{
 		"missing_sig",
 		"bad_agent_key", "malformed_sig_input", "unsupported_alg",
 		"bad_covered_components", "pop_future_created",
-		"signature_agent_form", "signature_agent_ignored",
-		"signature_agent_not_origin", "signature_agent_not_key_directory",
 		"", "not_a_token",
 	} {
 		if reason, ok := helpers.RetrievalAuthFailureReasonFromToken(token); ok {

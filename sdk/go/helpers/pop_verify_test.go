@@ -45,7 +45,7 @@ func TestVerifyAgentBinding_ReplaysSharedVectors(t *testing.T) {
 				requireVerifiedBinding(t, got, v)
 				return
 			}
-			requireAcceptSignature(t, err, v.ExpectedAcceptSignature)
+			_ = requireAcceptSignature(t, err, v.ExpectedAcceptSignature)
 		})
 	}
 }
@@ -58,7 +58,9 @@ func requireVerifiedBinding(t *testing.T, got *helpers.VerifiedAgentBinding, v p
 	}
 }
 
-func requireAcceptSignature(t *testing.T, err error, want string) {
+// requireAcceptSignature requires err to be a *helpers.PoPError whose Accept-Signature
+// is want, and returns it.
+func requireAcceptSignature(t *testing.T, err error, want string) *helpers.PoPError {
 	t.Helper()
 	var perr *helpers.PoPError
 	if !errors.As(err, &perr) {
@@ -67,16 +69,19 @@ func requireAcceptSignature(t *testing.T, err error, want string) {
 	if perr.AcceptSignature != want {
 		t.Errorf("Accept-Signature = %q, want %q", perr.AcceptSignature, want)
 	}
+	return perr
 }
 
-// TestVerifyAgentBinding_RefusesEachMemberWithTheRequestVerifiersToken: a proof's
-// Signature-Agent member is read by the reader a request signature's is, so each
-// member wba-signature-agent-vectors.json refuses on a request is refused on a proof,
-// with the same token and with PoPAcceptSignature. The rows are those a signature of
-// another's can carry: the refused rows covering the member keyed sig1 on one field
-// line. Each is set as the member of the corpus's valid proof, and the member rule
-// runs before the Ed25519 check, so the proof is refused for the member alone.
-func TestVerifyAgentBinding_RefusesEachMemberWithTheRequestVerifiersToken(t *testing.T) {
+// TestVerifyAgentBinding_RefusesEachMemberAsBadSignatureAgentAndKeepsItsToken: a
+// proof's Signature-Agent member is read by the reader a request signature's is, so
+// each member wba-signature-agent-vectors.json refuses on a request is refused on a
+// proof, as bad_signature_agent with PoPAcceptSignature, and the refusal's cause, the
+// PoPError's Err, carries the token the corpus records for that member. The rows are
+// those a signature of another's can carry: the refused rows covering the member keyed
+// sig1 on one field line. Each is set as the member of the corpus's valid proof, and
+// the member rule runs before the Ed25519 check, so the proof is refused for the member
+// alone.
+func TestVerifyAgentBinding_RefusesEachMemberAsBadSignatureAgentAndKeepsItsToken(t *testing.T) {
 	rows, err := vectorio.WBAMemberRefusals(os.DirFS("testdata"))
 	if err != nil {
 		t.Fatal(err)
@@ -99,8 +104,9 @@ func TestVerifyAgentBinding_RefusesEachMemberWithTheRequestVerifiersToken(t *tes
 			h := popHeaders(v)
 			h.Set(helpers.SignatureAgentHeader, r.SignatureAgent)
 			err = verify(h)
-			_ = stack.Refused(t, err, token)
-			requireAcceptSignature(t, err, helpers.PoPAcceptSignature)
+			_ = stack.Refused(t, err, string(helpers.PoPBadSignatureAgent))
+			perr := requireAcceptSignature(t, err, helpers.PoPAcceptSignature)
+			_ = stack.Refused(t, perr.Err, token)
 		})
 	}
 }

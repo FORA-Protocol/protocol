@@ -95,10 +95,6 @@ _SIGN_OTHER_URL = (
     "a signer refuses another path, a query or a fragment with SignatureAgentNotKeyDirectoryError"
 )
 _TRAILING_DOT = "a host that ends in a dot is refused as signature_agent_not_origin"
-_POP_MEMBER_RULE = (
-    "a proof's refused member carries the token a request's does (signature_agent_form, "
-    "signature_agent_ignored, signature_agent_not_origin or signature_agent_not_key_directory)"
-)
 _SIGN_TRAILING_DOT = "a signer refuses a host that ends in a dot with SignatureAgentNotOriginError"
 
 # The outcomes the Python SDK produces today.
@@ -263,21 +259,6 @@ PENDING_WBA_01: dict[str, Pending] = {
         "verify",
         Pending(_READS_URL, _POP_REFUSED_AT_MEMBER),
         ("valid", "valid_no_nonce", "expired"),
-    ),
-    # pop-vectors.json: the refused members carry the member rule's token.
-    **_rows(
-        _POP,
-        "verify",
-        Pending(_POP_MEMBER_RULE, _POP_REFUSED_AT_MEMBER),
-        (
-            "bare_signature_agent",
-            "member_not_https_origin",
-            "member_with_parameter",
-            "member_other_path",
-            "member_query",
-            "member_fragment",
-            "member_http_well_known_url",
-        ),
     ),
     # multisig-chain-vectors.json: the positive chains' members name the URL.
     **_rows(
