@@ -3710,11 +3710,11 @@ in the same release.
 
 **A refusal's token lives in its error.** The five `helpers` Signature-Agent errors are each a
 `RefusalError` carrying the token of its rule, as `ErrSignatureLifetime` already was. Every site
-that wraps one reports the token with no edit, `errors.Is` keeps matching, and "the token is
-present" cannot disagree with "the error is in the chain". Before, the tokens lived in test
-tables and in the Broker purchase check's own mapping, and each consumer of the refusal kept
-its own list of errors, which a new rule had to be added to by hand. The reader of a
-`Signature-Agent` value sits in an internal package below `helpers`, so it cannot name
+that wraps one reports the token with no edit, and `errors.Is` keeps matching, because the error
+and its token are one value: a site cannot carry the error without its token. Before, the tokens
+lived in test tables and in the Broker purchase check's own mapping, and each consumer of the
+refusal kept its own list of errors, which a new rule had to be added to by hand. The reader of
+a `Signature-Agent` value sits in an internal package below `helpers`, so it cannot name
 `RefusalError`: it is built with the two errors it wraps, and the package beside it states the
 five tokens and the one predicate that says which refusals are member rules.
 
