@@ -284,7 +284,7 @@ Every failure other than Size hides gated terms as the existence-hiding rule on 
 
 **End.** An entitlement ends at the earliest of its `exp`, its `fora_period_end` and its signing key's `not_after`. For the offer bound, see `Offer.expires_at`.
 
-**Offers and results:** see `Offer.entitlement_period` and `TransactionResultItem.license_ends_at` ([reference](/reference/proto-fora/#offer)).
+**Offers and results.** For the period and the end of the rights they carry, see `Offer.entitlement_period` ([reference](/reference/proto-fora/#offer)), and `TransactionResultItem.entitlement_period` and `TransactionResultItem.license_ends_at` ([reference](/reference/proto-fora/#transactionresultitem)).
 
 **Quotas.** `fora_quotas` is an array of allowance entries. Each entry uses the canonical proto-JSON mapping of a license term's `Quota`: a metric, a limit and a window. An entry's optional scope is matched as [Scope Matching](#scope-matching) states. The entitlement needs no further canonicalization, because its signature covers its exact bytes. A profile 1.1 Exchange accepts `fora_quotas` and does not count it, so an allowance produces no `DENIAL_REASON_QUOTA_EXCEEDED`. It returns no `EntitlementQuotaInfo`, the message a later profile adds with quota counting.
 
@@ -662,8 +662,9 @@ The Exchange:
 1. Counts the signatures on the request against `WellKnownManifest.max_intermediary_hops`, as that field states. For the deprecated `RequestConstraints.max_hops`, see that field
 2. Verifies each labeled signature independently, as [Signature Verification](#signature-verification) states, and authenticates the caller ([Addressing](#addressing)). Where a party forwarded unchanged and covered an earlier signature, it also confirms that coverage
 3. On an execute request, verifies the agent's acceptances as `AgentAcceptance`, `AgentRequestAcceptance` and [Projected execute requests](#projected-execute-requests) state
+4. On `ResourceQuery` and `TransactionRequest`, checks `requester.domain` as [Direct and relayed requests](#direct-and-relayed-requests) states
 
-Verifying a signature proves which party sent the request. Whether that party may act for another requester is the Exchange's own admission policy, as [Direct and relayed requests](#direct-and-relayed-requests) states.
+A request that fails more than one of these checks gets the answer for any one of them: which one is the Exchange's choice, except where a check's own rule orders it or says that it needs another check's result.
 
 Neither Broker RPC forwards a request. `BrokerService.Resolve` and `BrokerService.ExecuteTransaction` terminate at the Broker, which originates its own discovery queries and re-packages a purchase into one new request per Exchange, each signed by the Broker alone. See [Projected execute requests](#projected-execute-requests).
 
@@ -1041,7 +1042,7 @@ The law firm's legal agent from the previous example delegates to a sub-agent th
 ```
 
 Key differences from the parent agent's request:
-- `type` is `REQUESTER_TYPE_DELEGATED` — signals this agent acts on behalf of another
+- `type` is `REQUESTER_TYPE_DELEGATED` (see `RequesterType`, [reference](/reference/proto-fora/#requestertype))
 - `delegation.scopes` is narrowed to `["credit:read"]` (legal scopes removed); the mirrors `principal_domain` and `principal_id` still describe the root, because they mirror the root token's `iss`
 - `delegation.expires_at` is shortened (30 minutes earlier), the child's own `exp`
 - The sub-agent sends and signs the request alone, with its own labeled RFC 9421 signature and its own `Signature-Agent` member (see [Multi-hop forwarding](#multi-hop-forwarding)). The parent's authority does not travel as a request signature: it travels inside the delegation token

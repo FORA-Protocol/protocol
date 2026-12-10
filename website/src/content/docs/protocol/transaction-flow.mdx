@@ -57,7 +57,7 @@ Content-Type: application/json
 ```
 
 Key fields:
-- `requester.domain` -- required; the host of the agent's key directory. On this direct request the Exchange fetches the Ed25519 public key from the signer's key directory at `{origin}/.well-known/http-message-signatures-directory` (the origin named by the `Signature-Agent` member the signature covers), verifies the request's RFC 9421 HTTP Message Signature, and then requires `requester.domain` to name that same directory: a mismatch is refused as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID` (see [Requester domain and the key directory](/protocol/authentication/#requester-domain-and-the-key-directory))
+- `requester.domain` -- required; the host of the agent's key directory. How the Exchange binds it to the request signature on this direct request: see [`Requester.domain`](/reference/proto-fora/#requester)
 - `requester.id` -- required; a free label the agent chooses for attribution, such as which sub-agent or end customer is asking. It is never identity and never used to find keys
 - `ResourceQuery.uris` -- the content URI(s) being requested
 - `acceptable_restrictions` -- the restrictions the agent is willing to accept, grouped by axis; axis `FUNCTION` carries the intended use (RAG, training, search, etc.)
@@ -396,22 +396,15 @@ A non-OK error carrying `ErrorDetail.transaction_denial` is used only when the E
 
 ### Idempotency
 
-`idempotency_key` is scoped to the agent that authenticated the request, its authenticated key directory, which is also what its [account](/protocol/authentication/#accounts) belongs to. On a request the agent signed itself, the request signature authenticates it; on a purchase a Broker re-packaged, the agent's acceptances do. The route does not change the scope: the same key from the same agent names the same purchase whether it arrives directly or through any Broker the Exchange admits. A key that another agent used, or that was used at another tenant, is a different key and never a collision.
-
-Before it creates idempotency state for a key, or answers from it, the Exchange verifies the agent's authorization: the request signature on a direct request, the acceptances on a relayed purchase, and `agent_request_acceptance` with its projection whenever it is present. A request that does not prove the agent's authorization creates no idempotency state and is answered from none.
-
-- The same key with the **same** request (the same items in the same order) is a replay, whichever route it took. The Exchange answers it with the stored result, the delivery binding it recorded included, and executes nothing again.
-- The same key with a **different** request (different items, or the same items in another order) is refused with the Connect code `already_exists`, carrying an `ErrorDetail` with no typed reason. Nothing is executed, and the stored result is unchanged. A new purchase takes a new key, and so new acceptances, because the acceptances sign the key; that includes a new attempt after a stored denial.
-
-The same rules apply to `UsageReport.idempotency_key` and `DisputeRequest.idempotency_key`.
+The rules for `idempotency_key`, on a purchase, a usage report and a dispute, are the "Idempotency" section in the [`fora.proto`](https://github.com/FORA-Protocol/protocol/blob/main/proto/fora/v1/fora.proto) file header.
 
 ### What Happens Inside the Exchange
 
 1. Validate request (proto validation)
-2. Verify the sender's RFC 9421 HTTP Message Signature (alg=ed25519) in the request headers — the agent's on a direct request, the Broker's on a sub-request the Broker re-packaged. On a direct request, also require `requester.domain` to name the directory the covered `Signature-Agent` member names. On a re-packaged sub-request the agent is authenticated by its body acceptances instead: each item's `AgentAcceptance` is verified against an Ed25519 key in the directory `requester.domain` names, an acceptance whose canonical bytes name an empty requester is refused, and a delegation's holder binding (`cnf.jkt`) is checked against the key the item's `AgentAcceptance` verifies under, not against the Broker
-3. Verify `agent_request_acceptance` when present: the signature, and that this request's items are the complete in-order projection of the signed set addressed to this Exchange. A request whose items are not exactly that projection (an item dropped, added or reordered) has every item denied with `DENIAL_REASON_SIGNATURE_INVALID`, in the body: the agent's signature does not cover what arrived. It is not an `invalid_argument` error. This runs **before** the idempotency lookup — request-level idempotency state is never created or served for a request whose set claim has not been proven, otherwise a mutated request could consume the key and a later honest retry would replay its result
-4. Check the idempotency key, scoped to the agent: a replay of the same request returns the stored result, and the same key with different items is refused with `already_exists` (see [Idempotency](#idempotency))
-5. Verify each item's offer signature over the presented offer bytes; an item whose signature does not verify is denied with `DENIAL_REASON_SIGNATURE_INVALID`, in the body
+2. Verify the request signature and the requester, as [Verification at the Exchange](/protocol/authentication/#verification-at-the-exchange) states
+3. Verify `agent_request_acceptance` when present, as [`AgentRequestAcceptance`](/reference/proto-fora/#agentrequestacceptance) states
+4. Check the idempotency key, as the "Idempotency" section in the [`fora.proto`](https://github.com/FORA-Protocol/protocol/blob/main/proto/fora/v1/fora.proto) file header states
+5. Verify each item's offer signature, as [`Offer.signature`](/reference/proto-fora/#offer) states, and deny an item that fails as [`DenialReason`](/reference/proto-fora/#denialreason) states
 6. Authorize billing (`BillingAdapter.Authorize`) -- or skip for subscription offers
 7. Write transaction to WAL (must succeed before signing URL)
 8. Generate the Ed25519 signed delivery URL (or a CloudFront RSA canned policy, per the tenant's signing scheme)
@@ -506,14 +499,7 @@ POST /fora.v1.BrokerService/ExecuteTransaction
 Content-Type: application/json
 ```
 
-The Broker re-packages the purchase:
-
-1. It verifies the agent's request signature, and checks that `requester.domain` is the agent's verified signing directory (the host of the origin the agent's covered `Signature-Agent` member names).
-2. It groups the items by each signed offer's `exchange`. It checks that it can route to each Exchange and approves it for purchases before it sends anything.
-3. It sends one `ExchangeService.ExecuteTransaction` per Exchange, signed with **its own** key. Each sub-request carries that Exchange's items in request order with their acceptances, the agent's `AgentRequestAcceptance` unchanged, the agent's `requester` and the agent's `idempotency_key` unchanged. Each Exchange verifies the agent's consent from the body, against the keys in the directory `requester.domain` names: the Broker's signature says only that the call comes from the Broker, and the acceptances are the only agent signatures the Exchange sees. An item whose `AgentAcceptance` does not verify under those keys is denied in the body with `DENIAL_REASON_SIGNATURE_INVALID`, as for the `AgentRequestAcceptance`; the whole request is not refused.
-4. It combines the answers into one `BrokerTransactionResponse`.
-
-Re-packaging and combining are safe because each item is atomic and its integrity is per resource. Each offer carries the signature of the Exchange that issued it, covering price, terms, expiry and `exchange`. Each acceptance binds the agent to that one offer, the requester and the idempotency key. Each item's result comes from the Exchange that owns the resource. The Broker therefore assembles independent per-resource purchases, and it cannot change what an item buys, from whom, at what price or for whom without breaking that offer's signature or the agent's acceptance. The `AgentRequestAcceptance` also stops it dropping, adding or reordering items within one Exchange's sub-request. No cross-item integrity is needed. On the response side, the one signed value in a result item is `retrieval_endpoint`, which the issuing Exchange signed. The other fields are the Broker's unsigned report of what each Exchange answered; the charge itself is still bounded by the signed offer the Exchange verified.
+The Broker re-packages the purchase. It checks the request, sends each Exchange its share of the items as a new request it signs, and combines the answers into one [`BrokerTransactionResponse`](/reference/proto-fora/#brokertransactionresponse). The checks, the refusals, the sub-requests and why re-packaging is safe are on [`BrokerService.ExecuteTransaction`](/reference/proto-fora/#brokerservice). Each Exchange verifies the agent's consent from the body, as [Projected execute requests](/protocol/authentication/#projected-execute-requests) states.
 
 ```json
 {
@@ -568,7 +554,7 @@ Re-packaging and combining are safe because each item is atomic and its integrit
 - `DENIAL_REASON_RELAY_NOT_ACCEPTED` on an item means the provider that sells that item's resource at that Exchange does not accept purchases relayed by a Broker. It is decided per item, by each offer's provider, and answered in the body: other items of the same sub-request may succeed. It is never a refusal of the whole sub-request. Buy that offer directly.
 - A sub-request whose items are not exactly the agent's signed `AgentRequestAcceptance` projected onto that Exchange has every item denied with `DENIAL_REASON_SIGNATURE_INVALID`, in the body, and nothing is purchased.
 
-The Broker's own refusals are non-OK Connect errors carrying an `ErrorDetail`, and nothing was bought: an invalid agent signature is `unauthenticated` with `request_auth_failure`; a `requester.domain` that is not the agent's signing directory is `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID`; a malformed request is `invalid_argument`; an Exchange the Broker cannot route to or does not approve is `failed_precondition`, with `metadata["exchange"]` naming it.
+The Broker's own refusals, and the answer to each, are listed on [`BrokerService.ExecuteTransaction`](/reference/proto-fora/#brokerservice).
 
 A retry is safe. The Broker forwards the agent's `idempotency_key` unchanged to every Exchange, so each Exchange answers a repeated sub-request from its stored result. A refusal with the code `unavailable` or `deadline_exceeded` is an ambiguous outcome, and retrying the same request with the same key is how the agent resolves it, on any route: through the same Broker, another one, or directly to each Exchange.
 

@@ -5842,8 +5842,8 @@ type TransactionResultItem struct {
 	// never sets this field, and a Broker never replaces it with a denial_reason:
 	// an upstream refusal is not a per-item access decision.
 	Refusal *UpstreamRefusal `protobuf:"bytes,14,opt,name=refusal,proto3,oneof" json:"refusal,omitempty"`
-	// Profile 1.1. What Offer.entitlement_period holds, for the gated term the
-	// item was bought under.
+	// Profile 1.1. As in Offer.entitlement_period, from the covering entitlement
+	// at purchase.
 	EntitlementPeriod *EntitlementPeriod `protobuf:"bytes,15,opt,name=entitlement_period,json=entitlementPeriod,proto3,oneof" json:"entitlement_period,omitempty"`
 	// Profile 1.1. When the rights this purchase grants end; absent when they
 	// never end. Every term grants rights for its Pricing.license_duration_months

@@ -108,13 +108,8 @@ FORA doesn't replace your enterprise IAM — the Broker integrates with it. This
 
 ### Identity Model for Platform Agents
 
-Enterprise agents use FORA's `Requester` identity model with two platform-relevant types:
-
-- **`REQUESTER_TYPE_SERVICE`** — for enterprise service accounts: automated pipelines, cron jobs, and backend integrations that access resources without a human in the loop. The Broker maps service accounts to FORA scopes via your IAM (Azure AD, Okta).
-
-- **`REQUESTER_TYPE_DELEGATED`** — for delegated access patterns where one agent acts on behalf of another. A copilot agent spawns a sub-agent for a narrow task and issues it a child delegation JWT (narrowing) with reduced scopes, a lower spend cap, and a shorter expiry. The sub-agent cannot widen permissions — cryptographically enforced.
-
-Delegation JWTs enable safe, offline permission narrowing across any number of delegation levels without round-tripping to the original issuer. This is critical for agentic workflows where agents routinely delegate to sub-agents.
+- **Set `Requester.type` for a service account or a delegated agent.** See [`RequesterType`](/reference/proto-fora/#requestertype).
+- **Use a subscription.** See [Subscription entitlements](/protocol/authentication/#subscription-entitlements).
 
 For the full enterprise identity flow — IAM integration, token minting, scope mapping, attenuation examples, and audit trails — see [Enterprise Access Management](/getting-started/enterprise/).
 

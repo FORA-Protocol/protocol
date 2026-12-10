@@ -81,70 +81,28 @@ You don't need a separate deal with each AI company. Any agent that speaks FORA 
 
 ## Requester verification
 
-The `Requester` message carries no signature: it states who is asking, and the RFC 9421 HTTP Message Signature on the request proves who sent it. An Exchange MUST verify every request before acting on it, and FORA Server's Exchange does. The rules are on the [Authentication](/protocol/authentication/) page. An Exchange applies all of them, and rejects a request that fails any of them, with no fallback and no degraded mode. A request that fails more than one gets the refusal for any one of them, which is the Exchange's choice. Where one check needs another check's result, the item says so:
+Your Exchange verifies every request before it acts on it, and FORA Server's Exchange does. Each task below links to the one place its rules are stated:
 
-- **Count the signatures before you verify any.** The cap exists to bound the verification work, so it is decided before that work: refuse a request carrying more signatures than your `WellKnownManifest.max_intermediary_hops` with `resource_exhausted` (HTTP 429) and no typed reason. Every signature counts, whether or not it covers another. See [Verification at the Exchange](/protocol/authentication/#verification-at-the-exchange).
-- **Verify each signature under the Web Bot Auth profile.** Resolve its `keyid`, the key's RFC 7638 thumbprint, in the key directory its own covered `Signature-Agent` member names (`{origin}/.well-known/http-message-signatures-directory`), never from `Requester.domain`. Check the profile parameters, the four components a FORA RPC covers (`@method`, `@target-uri`, `content-digest`, `authorization`) and the `Content-Digest` of the body. Refuse a failure as `unauthenticated` with `request_auth_failure`: `SIGNATURE_MISSING` when no signature parses, `SIGNATURE_INVALID` when one does not verify, `SIGNATURE_STALE` outside its `created`/`expires` window. When a required component is missing, also answer with an `Accept-Signature` field listing the components you require, so the client can fix its request. See [Signature Verification](/protocol/authentication/#signature-verification) and [The Web Bot Auth Profile](/protocol/authentication/#the-web-bot-auth-profile).
-- **Refuse a replay.** A signature you have already accepted is refused as `SIGNATURE_STALE`. See [Replay protection](/protocol/authentication/#replay-protection).
-- **Check revocation against the signer's own directory only.** A key is revoked when the revocation list its own directory names lists it. No other party's list can revoke it, even one that names its thumbprint. See [Whose list revokes whose key](/protocol/authentication/#whose-list-revokes-whose-key). Poll that list only when the directory's `revocation_url` sits on the directory's own host and port, or a subdomain of it; see [Emergency Revocation](/protocol/authentication/#emergency-revocation).
-- **Tell a direct request from a relayed one.** On `ResourceQuery` and `TransactionRequest`, compare `Requester.domain` with the host of the directory the covered `Signature-Agent` member names, by the request-recipient identity rule. That directory is the one the request-signing key resolved from, so this is decided only for a request whose signature verifies. Equal is a direct request from the requester itself. Different is a request a Broker authored for that requester, and you act on it only when you admit the signer as a Broker, by your own policy (for example, the Brokers registered with you); otherwise refuse it as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID`. A Broker never forwards an agent's request unchanged: it signs the requests it authors alone. See [Direct and relayed requests](/protocol/authentication/#direct-and-relayed-requests).
-- **On a purchase, verify the agent's acceptances.** Verify each item's `AgentAcceptance`, and the request's `AgentRequestAcceptance`, against the Ed25519 keys currently valid in the directory `Requester.domain` names, never against a Broker's key. On a relayed purchase these are the agent's identity and consent, the acceptance key is what the delivery URL is bound to, and a delegation's `cnf.jkt` is checked against it. A sub-request that is not the exact in-order projection of the set the agent signed is denied in the body, every item with `DENIAL_REASON_SIGNATURE_INVALID`. See [Projected execute requests](/protocol/authentication/#projected-execute-requests).
-- **On Broker-led discovery, `Requester.domain` is the Broker's statement.** A `ResourceQuery` a Broker originated carries no agent signature, so nothing authenticates the field there: it says whom the Broker queries for, under the Broker's own signature.
+- **Count the signatures.** See [`WellKnownManifest.max_intermediary_hops`](/reference/proto-fora/#wellknownmanifest).
+- **Verify each signature.** See [Signature Verification](/protocol/authentication/#signature-verification).
+- **Refuse a replay.** See [Replay protection](/protocol/authentication/#replay-protection).
+- **Check revocation.** See [Whose list revokes whose key](/protocol/authentication/#whose-list-revokes-whose-key).
+- **Tell a direct request from a relayed one.** See [Direct and relayed requests](/protocol/authentication/#direct-and-relayed-requests).
+- **On a purchase, verify the agent's acceptances.** See [Projected execute requests](/protocol/authentication/#projected-execute-requests).
+- **Read `Requester.domain` on Broker-led discovery.** See [`Requester.domain`](/reference/proto-fora/#requester).
+- **Cache directories and keys.** See [Caching Contract](/protocol/authentication/#caching-contract).
 
-Cache directories and keys with a TTL and re-fetch them to pick up rotation, without a fetch per request (see [Caching Contract](/protocol/authentication/#caching-contract)).
+### Subscriptions
 
-### Delegation verification
+- **Verify the presentation and the entitlements it carries.** See [What the Exchange checks](/protocol/authentication/#what-the-exchange-checks).
+- **Decide which terms a requester sees.** See [Scope-Based Access](/protocol/authentication/#scope-based-access).
+- **Report when the rights end.** See [Periods, quotas, and the end of the rights](/protocol/authentication/#periods-quotas-and-the-end-of-the-rights).
 
-When a request includes a `Delegation` message (nested inside `Requester`), the Exchange runs the chain through the profile's verifier (`helpers.VerifyDelegation` in the Go SDK). The procedure, the limits and the checks are stated once, in [Verification](/protocol/authentication/#verification). This page adds only what the Exchange supplies to the verifier and what it does with the result:
-
-1. **Trust comes from the subscription record.** Give the verifier the trusted root keys of the subscription record that owns the gated term, each with the issuer identity it belongs to. Trust is configured on that record, never fetched: not from `principal_domain`, not from `issuer`, not from a WBA directory, OIDC or JWKS. A key trusted on one record grants nothing on another. Withdraw trust by removing a key from the record's list; `revocation_uri` is not part of the profile.
-2. **The holder is the key the request proved.** Give the verifier the thumbprint of that key: on a direct request the key that signed it (RFC 9421), on a purchase a Broker relays the key that signed each item's `AgentAcceptance`. The verifier refuses a mismatch. This is mandatory: it is what makes a stolen token unusable, so a token possessed without its signing key grants nothing. On a query a Broker originated, which proves possession of no agent key, do not verify or honor the delegation: answer as if none were present.
-3. **One outcome per failure.** A `token` over 32768 bytes fails wire validation: the whole request is refused as invalid, before any item is read. At discovery, a chain the verifier refuses is treated as if no delegation were present: the gated terms stay hidden and no denial reason reports why; you MAY journal the refusal. At purchase, a chain the verifier refuses denies that item with `DENIAL_REASON_DELEGATION_INVALID`.
-4. **Use what the verifier returns:** the root issuer, the holder thumbprint, the effective scopes and the effective expiry. A gated offer you issue MUST NOT expire later than that effective expiry. A chain that carries a cap claim (`fora_max_spend_cents`, `fora_max_accesses`, `fora_quota_period`) is refused by this release's verifier; meter subscriptions on the record, as [Subscription Quota Signaling](#subscription-quota-signaling) describes.
-
-This verification is entirely offline — no callback to the principal is required.
-
-### Scope-based catalog filtering
-
-After verifying identity (and any delegation, as above), present the non-gated terms the requester's stated scopes cover; only those reach the `DiscoverResources` response. The scopes are the requester's own statement and you do not verify them. A gated term, a subscription term in the usual case, is different: present it only when the verified delegation's effective scopes cover it, ignore `requester.scopes` for that term, and answer a requester without a verified delegation as if the term did not exist. The matching rule is stated once, in [Scope Matching](/protocol/authentication/#scope-matching).
-
-For a resource that exists but falls outside the requester's scopes, answer exactly as for a resource you have nothing to offer for: an `OfferGroup` with no offers and `absence_reason` unset. Do not reveal that the resource exists, and do not send a reason that tells the two cases apart. This applies to enterprise RBAC and public marketplace subscriptions alike (see [Existence hiding](/protocol/authentication/#existence-hiding)).
-
-An offer you presented stays purchasable until it expires, so a purchase is never refused because the requester's scopes do not cover the resource.
-
-### Subscription quota signaling
-
-When the requester holds a metered subscription, an Exchange can report the allowance left in `SubscriptionQuotaInfo` entries on offers and transaction responses, so the agent does not commit to a purchase it cannot complete. An Exchange meters a subscription on its subscription record, never per delegation token, and names the record in `SubscriptionQuotaInfo.subscription_id`.
+For the deprecated profile 1.0 delegation chain, see [Delegation](/protocol/authentication/#delegation).
 
 ### Denial reasons
 
-FORA defines identity- and entitlement-related denial reasons an Exchange MUST return when they apply. The delegation reasons:
-
-| Denial Reason | When to Return |
-|---|---|
-| `DENIAL_REASON_QUOTA_EXCEEDED` | Subscription access count exhausted for the current `quota_period` |
-| `DENIAL_REASON_DELEGATION_INVALID` | On a purchase item only: the delegation is missing, or the verifier refuses the chain (malformed, chain linkage, issuer or signature, expired or not yet valid by the signed chain, another recipient, holder binding, a child that widens its parent, or scopes or caps that do not cover the request). Never at discovery, where the gated terms are hidden instead, and never for an oversized token, which wire validation refuses. See [Verification](/protocol/authentication/#verification) |
-
-And the entitlement/subscription family, for subscription-gated offers:
-
-| Denial Reason | When to Return |
-|---|---|
-| `DENIAL_REASON_ENTITLEMENT_MISSING` | No entitlement token presented for a subscription-only offer |
-| `DENIAL_REASON_ENTITLEMENT_MALFORMED` | Entitlement token failed to decode |
-| `DENIAL_REASON_ENTITLEMENT_EXPIRED` | Entitlement token's validity window has passed |
-| `DENIAL_REASON_ENTITLEMENT_WRONG_BUYER` | Token's `subscriber_org` does not match the asserted requester |
-| `DENIAL_REASON_SUBSCRIPTION_LAPSED` | The covering subscription contract has lapsed |
-| `DENIAL_REASON_ENTITLEMENT_NOT_GRANTED` | Subscription exists but no buyer-side grant ties this caller to it |
-
-And the relay reason, for a provider that does not accept purchases a Broker relays:
-
-| Denial Reason | When to Return |
-|---|---|
-| `DENIAL_REASON_RELAY_NOT_ACCEPTED` | The provider that sells this item's resource does not accept purchases relayed by a Broker. Decided per item by each offer's provider and answered in the body, never as a refusal of the whole sub-request; the agent can buy the offer directly |
-
-FORA Server's Exchange does not follow this rule: it refuses the whole relayed request, as [Your rules and your fee](#your-rules-and-your-fee) describes.
-
-This is the identity/entitlement subset with operator guidance; the complete, authoritative `DenialReason` enum is rendered from the proto on the [proto reference](/reference/proto-fora/). For the full identity model specification — Requester fields, the JWT chain, scope format, and key management — see [Authentication](/protocol/authentication/).
+Every denial reason, and when an Exchange returns it, is on [`DenialReason`](/reference/proto-fora/#denialreason).
 
 ## Units and profiles
 
