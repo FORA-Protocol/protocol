@@ -111,11 +111,7 @@ An agent commits to offers in a separate call, one of two ways. The execute targ
 
 Either way, each Exchange charges the agent's own account there (see [Accounts](/protocol/authentication/#accounts)). The Broker never charges anyone.
 
-Through the Broker, the purchase is re-packaged, and the agent's own consent holds it together: [`AgentRequestAcceptance`](/reference/proto-fora/#agentrequestacceptance) over the whole request and an [`AgentAcceptance`](/reference/proto-fora/#agentacceptance) on each item.
-
-1. The agent signs one `AgentAcceptance` per offer and one `AgentRequestAcceptance` over every selected offer, in order, across all Exchanges. It sends the request to the Broker, RFC 9421-signed for the Broker's URL. The request ends at the Broker.
-2. The Broker checks the request, sends each Exchange its share of the items as a new request it signs, and combines the answers into one [`BrokerTransactionResponse`](/reference/proto-fora/#brokertransactionresponse). The checks, the refusals, the sub-requests and why re-packaging is safe are on [`BrokerService.ExecuteTransaction`](/reference/proto-fora/#brokerservice).
-3. Each Exchange verifies the acceptances, as [Projected execute requests](/protocol/authentication/#projected-execute-requests) states.
+Through the Broker, the purchase is re-packaged. The agent signs its acceptances and sends the request to the Broker. The Broker checks it, sends each Exchange its share of the items as a new request it signs, and combines the answers into one [`BrokerTransactionResponse`](/reference/proto-fora/#brokertransactionresponse). The request, the checks, the refusals, the sub-requests and why re-packaging is safe are on [`BrokerService.ExecuteTransaction`](/reference/proto-fora/#brokerservice). Each Exchange verifies the agent's acceptances as [Projected execute requests](/protocol/authentication/#projected-execute-requests) states.
 
 **Upstream answers.** How an Exchange's refusal, its silence or a per-item denial reaches the agent is on [`BrokerService.ExecuteTransaction`](/reference/proto-fora/#brokerservice) and [`UpstreamRefusal`](/reference/proto-fora/#upstreamrefusal). For an item whose provider does not accept relayed purchases, see `DENIAL_REASON_RELAY_NOT_ACCEPTED` on [`DenialReason`](/reference/proto-fora/#denialreason).
 
@@ -123,12 +119,9 @@ Through the Broker, the purchase is re-packaged, and the agent's own consent hol
 
 ## How the Broker signs
 
-The Broker never forwards an agent's request unchanged. Every request it sends an Exchange is its own, signed by the Broker alone with one RFC 9421 HTTP Message Signature made to the [Web Bot Auth profile](/protocol/authentication/#the-web-bot-auth-profile):
+Every request the Broker sends an Exchange is its own, signed by the Broker alone. See [FORA's Broker signs alone](/protocol/authentication/#foras-broker-signs-alone).
 
-- **Discovery is Broker-led.** The agent does not know the Exchange at discovery time; finding it is the Broker's job. The Broker originates each `DiscoverResources` query and signs it, so the Exchange authenticates the caller as the Broker.
-- **A purchase is re-packaged**, as above. The Exchange authenticates the Broker and takes the agent's identity and consent from the `AgentAcceptance` in the body.
-
-The Broker publishes its public keys in its own key directory, `/.well-known/http-message-signatures-directory`, and its `fora.json` carries `ROLE_BROKER`. A request the Broker sends names the agent in `requester.domain`, so the Exchange treats it as relayed. The Exchange acts on it only when its own policy admits that Broker, for example because the Broker is registered with it; the manifest role never decides that. See [Direct and relayed requests](/protocol/authentication/#direct-and-relayed-requests).
+The Broker publishes its public keys in its own key directory, `/.well-known/http-message-signatures-directory`, and its `fora.json` carries `ROLE_BROKER`. How an Exchange tells the Broker's requests from an agent's, and when it acts on them: see [Direct and relayed requests](/protocol/authentication/#direct-and-relayed-requests).
 
 What the Broker does with the agent's presentation, at discovery and on a purchase: see [What a Broker does with a presentation](/protocol/authentication/#what-a-broker-does-with-a-presentation).
 

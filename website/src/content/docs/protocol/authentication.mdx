@@ -667,8 +667,6 @@ The Exchange:
 
 A request that fails more than one of these checks gets the answer for any one of them: which one is the Exchange's choice, except where a check's own rule orders it or says that it needs another check's result.
 
-Verifying a signature proves which party sent the request. Whether that party may act for another requester is the Exchange's own admission policy, as [Direct and relayed requests](#direct-and-relayed-requests) states.
-
 Neither Broker RPC forwards a request. `BrokerService.Resolve` and `BrokerService.ExecuteTransaction` terminate at the Broker, which originates its own discovery queries and re-packages a purchase into one new request per Exchange, each signed by the Broker alone. See [Projected execute requests](#projected-execute-requests).
 
 See [Multi-Hop Example (Broker)](#multi-hop-example-broker) below for the concrete header layout.

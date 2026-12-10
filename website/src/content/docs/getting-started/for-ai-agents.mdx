@@ -128,15 +128,7 @@ The SDK signs every request with your key. What the Exchange checks: see [Signat
 
 ### RequesterType
 
-Choose the type that matches your agent's operating mode:
-
-| Type | When to Use |
-|---|---|
-| `REQUESTER_TYPE_AGENT` | Autonomous AI agents — LLMs, RAG systems, research bots |
-| `REQUESTER_TYPE_HUMAN_TOOL` | Human using an AI-powered copilot or assistant |
-| `REQUESTER_TYPE_SERVICE` | Enterprise service accounts — automated pipelines, cron jobs |
-| `REQUESTER_TYPE_DELEGATED` | Agent acting on behalf of another agent or user (sub-agent) |
-| `REQUESTER_TYPE_RESEARCH` | Research pipelines — batch data collection, model training |
+Set `Requester.type` to the kind of entity your agent is. See [`RequesterType`](/reference/proto-fora/#requestertype).
 
 ### Subscriptions
 
@@ -150,6 +142,12 @@ For the deprecated profile 1.0 delegation chain, see [Delegation](/protocol/auth
 ### Denial reasons
 
 What each reason means, and when an Exchange returns it, is on [`DenialReason`](/reference/proto-fora/#denialreason). Where a denial arrives, on the item or as an error of the whole request, is on [`TransactionResponse`](/reference/proto-fora/#transactionresponse).
+
+What to do about three common ones:
+
+- `DENIAL_REASON_INSUFFICIENT_BALANCE`: add funds, or buy less.
+- `DENIAL_REASON_QUOTA_EXCEEDED`: wait for the term's quota window to reset.
+- `DENIAL_REASON_SIGNATURE_INVALID`: check your signing key configuration, and that the request carries exactly the offers you signed, in order.
 
 ## What It Costs
 
