@@ -3131,6 +3131,11 @@ names a directory it did not verify.
 
 ## A failed document read says when the answer was a 404 or a redirect
 
+> **Superseded in part.** The Go readers no longer consult a key directory's response
+> signatures or its Content-Digest, and the Python and TypeScript readers follow in the same
+> release. The paragraphs below on a Content-Digest that does not match and on the caller's
+> clock record the earlier rule (see "Completing Web Bot Auth -01 in the Go SDK").
+
 Every failure of a document read was one sentinel, `ErrDirectoryUnavailable`
 (`DirectoryUnavailableError`, `DirectoryUnavailable`), so a caller that answers a
 missing key directory differently from an unreachable one could only read the message. A
