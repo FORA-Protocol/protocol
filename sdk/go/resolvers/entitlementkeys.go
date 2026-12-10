@@ -54,12 +54,13 @@ type EntitlementKeyResolverOptions struct {
 // poller, and the same fetch rules (https, status 200 only, no redirect, through the
 // guarded client unless one is supplied).
 //
-// The entitlement key directory differs from a WBA directory as the profile states: it
-// is served as EntitlementKeyDirectoryMediaType, its response is not signed, it must
-// name a revocation_url on its own origin, and every key carries a kid that is its RFC
-// 7638 thumbprint, with not_before and not_after. A key that does not, or one that
-// carries a private member, is never valid and is logged. A directory without a
-// revocation_url, or under another media type, is a discovery failure for its issuer.
+// The entitlement key directory differs from a WBA directory as the authentication
+// page's "Entitlement key directory" section states: its media type, a kid on every key,
+// and a required revocation_url. A key with no kid or a kid that is not its RFC 7638
+// thumbprint, with no valid not_before or not_after, with a private member, or that the
+// one JWK decoder refuses is never valid and is logged. A directory without a
+// revocation_url, or under another media type, is a discovery failure for its issuer. As
+// for a WBA directory, no response signature is checked.
 type EntitlementKeyResolver struct {
 	inner *WBAKeyResolver
 }

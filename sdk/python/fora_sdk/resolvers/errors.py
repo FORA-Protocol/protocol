@@ -207,12 +207,14 @@ class DirectoryResponseUnsignedError(ResolverError, _L1DirectoryResponseUnsigned
     """A key directory whose response is not signed by every key it lists: no response
     signature at all, or none by one of the listed keys.
 
-    Deprecated: no reader raises it. A FORA verifier does not check a key directory's
+    Deprecated: nothing raises it. A FORA verifier does not check a key directory's
     response signature, so :func:`~fora_sdk.resolvers.documents.read_wba_directory` no
-    longer does. It is kept so code that catches it still imports. It is also the L1
-    :class:`fora_sdk.directory_signature.DirectoryResponseUnsignedError`, so one
-    ``except`` catches the verdict from either face. Peer of Go
-    ``ErrDirectoryResponseUnsigned``.
+    longer does. It is kept so code that catches it still imports. It subclasses the L1
+    :class:`fora_sdk.directory_signature.DirectoryResponseUnsignedError`, which is what
+    :func:`~fora_sdk.directory_signature.verify_directory_response` raises, so an
+    ``except`` of this class does not catch that verdict: catch the L1 class, or a
+    :class:`~fora_sdk.refusal.RefusalError` with reason ``unsigned``. Go has one sentinel
+    for the verdict, ``ErrDirectoryResponseUnsigned``.
     """
 
 

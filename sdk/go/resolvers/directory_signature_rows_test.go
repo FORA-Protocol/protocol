@@ -40,19 +40,19 @@ const (
 	responseSignedByOther = "signed_by_other_key"
 )
 
-// rowFaults is the fault each row's response carries (directoryResponse). A
+// rowFaults is the fault each row's response carries (stack.NewDirectoryResponse). A
 // signed_by_other_key response is signed as a directory is, and its fault is in which
 // keys the directory lists and registers (resolveUnderResponseSignature).
-var rowFaults = map[string]directoryFault{
-	responseUnsigned:      directoryUnsigned,
-	responseStale:         directoryStale,
-	responseInvalid:       directoryOtherAuthority,
-	responseSignedByOther: directorySigned,
+var rowFaults = map[string]stack.DirectoryFault{
+	responseUnsigned:      stack.DirectoryUnsigned,
+	responseStale:         stack.DirectoryStale,
+	responseInvalid:       stack.DirectoryOtherAuthority,
+	responseSignedByOther: stack.DirectorySigned,
 }
 
 // resolveUnderResponseSignature serves the directory v describes and resolves its key
 // through v's face, and returns the outcome in the corpus format. Before it resolves, the
-// response is checked to carry the fault v names (directoryResponse), and a
+// response is checked to carry the fault v names (stack.NewDirectoryResponse), and a
 // signed_by_other_key response to be signed by the second key and not by the one
 // resolved, so a fixture that stopped producing its fault fails the row.
 func resolveUnderResponseSignature(t *testing.T, v directorySignatureVector) string {
@@ -71,13 +71,13 @@ func resolveUnderResponseSignature(t *testing.T, v directorySignatureVector) str
 		resolved, body = priv.Public().(ed25519.PublicKey), marshalWBA(unsigned, jwk)
 	}
 	origin := stack.NewOrigin(t)
-	served := directoryResponse(t, origin.Host, body, fault)
+	served := stack.NewDirectoryResponse(t, origin.Host, body, fault, wbaAnchor)
 	if v.Response == responseSignedByOther {
-		verified := served.signedBy(t, origin.Host, wbaAnchor)
+		verified := served.SignedBy(t, origin.Host, wbaAnchor)
 		if !verified[mustThumbprint(t, signer)] || verified[mustThumbprint(t, resolved)] {
 			t.Fatalf("%s: the served response is not signed by the second key alone", v.Name)
 		}
 	}
-	origin.Directory(served.answer())
+	origin.Directory(served.Answer())
 	return faceOutcome(t, v.Name, v.Face, origin.Peer, resolved)
 }

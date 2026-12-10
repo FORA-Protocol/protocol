@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Gate holds the requests a peer receives for a path (Peer.Hold) until the test opens
@@ -66,4 +67,43 @@ func (g *Gate) pass(ctx context.Context) {
 	case <-g.open:
 	case <-ctx.Done():
 	}
+}
+
+// JoinWindow is how long a test lets a call run while the read it must wait for is held
+// at a Gate. A call that waits cannot answer within it; one that starts late finds what
+// the read cached, so a slow start never fails a test.
+const JoinWindow = 200 * time.Millisecond
+
+// RequireWaiting fails tb when the call behind done answers within JoinWindow, while the
+// read it must wait for is held.
+func RequireWaiting[T any](tb testing.TB, done <-chan T) {
+	tb.Helper()
+	select {
+	case v := <-done:
+		tb.Fatalf("a call answered while the read it must wait for was held: %v", v)
+	case <-time.After(JoinWindow):
+	}
+}
+
+// CallTwice runs call, and once the gate holds the read that call makes, runs it
+// again. It requires the second call to wait for that read (RequireWaiting), opens the
+// gate, and returns both calls' errors, the first call's first: how a test shows that a
+// call arriving during a held read shares it.
+func (g *Gate) CallTwice(tb testing.TB, call func() error) [2]error {
+	tb.Helper()
+	start := func() <-chan error {
+		done := make(chan error, 1)
+		go func() { done <- call() }()
+		return done
+	}
+	first := start()
+	select {
+	case <-g.Reached():
+	case err := <-first:
+		tb.Fatalf("the first call answered before the gate held its read: %v", err)
+	}
+	second := start()
+	RequireWaiting(tb, second)
+	g.Open()
+	return [2]error{<-first, <-second}
 }

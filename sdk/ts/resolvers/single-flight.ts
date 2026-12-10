@@ -20,4 +20,10 @@ export class SingleFlight<K, V> {
 		this.pending.set(key, call);
 		return call;
 	}
+
+	/** The call for `key` that is running, to wait for, or undefined when none is: it starts
+	 * none. */
+	join(key: K): Promise<V> | undefined {
+		return this.pending.get(key);
+	}
 }

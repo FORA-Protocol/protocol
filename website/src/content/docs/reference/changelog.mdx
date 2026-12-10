@@ -29,8 +29,8 @@ its 1.0 "Delegation" section is marked deprecated.
 revocation list and manifest is read without a redirect (additive wire change; narrower fetch
 rules).** A new message, `EntitlementKeyDirectory`, is the body each issuer serves at
 `https://{iss}/.well-known/fora-entitlement-keys`: a JWK Set with media type
-`application/jwk-set+json`, not signed, whose `JsonWebKey` keys carry `not_before`, `not_after`
-and a `kid` that is their RFC 7638 thumbprint, and which must name a `revocation_url`.
+`application/jwk-set+json`, whose `JsonWebKey` keys carry `not_before`, `not_after` and a
+`kid` that is their RFC 7638 thumbprint, and which must name a `revocation_url`.
 `JsonWebKey` gains that optional `kid` (field 1); a WBA directory key carries none, and a
 verifier ignores one it finds. Five fetch rules are new in 1.1 and bind WBA directories too: a
 revocation list sits on its directory's origin, where 1.0 also admitted a subdomain of its host;
@@ -170,8 +170,9 @@ redirect the Go SDK refuses as `redirect_refused`, and the `revocation-evaluatio
 off-origin rows now serve their list on the other host, so the list's origin is their one fault. `resolvers.EntitlementKeyResolver` is a
 `helpers.KeySource` over each issuer's entitlement key directory at
 `/.well-known/fora-entitlement-keys`, on the WBA resolver's code with the directory read as an
-input: served as `application/jwk-set+json`, not signed, naming a `revocation_url`, every key with a
-`kid` that is its thumbprint; a key that breaks a rule is never valid and is logged. Its options embed
+input: served as `application/jwk-set+json`, naming a `revocation_url`, every key with a `kid`
+that is its thumbprint, and, as for every key directory, no response signature is checked; a key
+that breaks a rule is never valid and is logged. Its options embed
 `resolvers.WBAKeyResolverOptions`, which apply as they do to the WBA resolver, its body limit is
 the caller's, and `Prefetch` reads a publisher's and its contributors' directories ahead of use.
 `WBAKeyResolver.Key` serves agent and Broker keys by host the same way; both return a key with the
@@ -262,7 +263,8 @@ older than the list held. Before, such a list never replaced the list held, so a
 last list that carried an `as_of`, or the first list it read. When both lists carry `as_of`, the
 new one still replaces the held one only when its `as_of` is later. The `revocation-evaluation`
 rows `replaced_without_as_of` serve a list that names the key, then one with no `as_of` that names
-nothing, and the key resolves; all three SDKs meet them.
+nothing, and the rows `as_of_after_none` a list with no `as_of` that names the key, then one with
+`as_of` that names nothing; in each the key resolves, and all three SDKs meet them.
 Each SDK's well-known key resolver (Go `resolvers.WellKnownKeyResolver`, Python
 `WellKnownKeyResolver`, TypeScript `createWellKnownKeyResolver`) decides each key of its JWK
 Set on its own: it decodes every key through that SDK's one JWK decoder, so a key of low order,
@@ -271,7 +273,21 @@ set's other keys still resolve; `kty` and `crv` match in any letter case, as in 
 readers. Before, Go read the set through go-jose's `JSONWebKeySet` and failed the whole set on
 such a key, and Python and TypeScript handed out a key of low order. The `wellknown-key-set`
 rows `low_order_beside_valid` and `wrong_length_beside_valid` resolve the valid key, and
-`low_order_only` resolves no key, as an empty set does; all three SDKs meet them.
+`low_order_only` resolves no key, as an empty set does, and `mixed_case_type` resolves a valid key
+whose `kty` and `crv` are written in mixed letter case; all three SDKs meet them.
+Each SDK's key directory resolver (Go `resolvers.WBAKeyResolver` and
+`resolvers.EntitlementKeyResolver`, Python `WBAKeyResolver`, TypeScript `createWBAKeyResolver`)
+keeps a directory only once its revocation list has been read. A lookup that arrives while the
+list is read now waits for that read, where before it was refused as `revocation_unevaluated`. A
+directory whose first list read fails is a discovery failure that the resolver keeps nothing of,
+so the next request reads the directory and its list again; before, the resolver kept the
+directory for its cache lifetime and refused each of its keys until a poll of the list
+succeeded or the directory expired.
+Inside the window in which those resolvers start no second read of a directory for an unknown
+key (five seconds by default), a lookup for a key the held copy does not list now waits for a read of that
+directory that is running and is judged by what it returns; before, it was refused as an unknown
+key from the held copy, so a lookup for an issuer's new key during a rotation could fail while
+the read that lists it was running. With no read running, the key is still unknown.
 The Python and TypeScript SDKs follow with their entitlement helpers; until then, their expected
 failures record the `document-fetch` and `revocation-evaluation` rows they do not meet.
 

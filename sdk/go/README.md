@@ -300,8 +300,10 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 - **Entitlement keys and issuer discovery** — `NewEntitlementKeyResolver` is a
   `helpers.KeySource` over each issuer's entitlement key directory at
   `/.well-known/fora-entitlement-keys`, read on the WBA resolver's code: served as
-  `application/jwk-set+json`, not signed, naming a `revocation_url`, and every key with a
-  `kid` that is its thumbprint. A key that breaks a rule is never valid and is logged.
+  `application/jwk-set+json`, naming a `revocation_url`, and every key with a `kid` that
+  is its thumbprint, as the authentication page's "Entitlement key directory" section
+  states. As for every key directory, no response signature is checked. A key that breaks
+  a rule is never valid and is logged.
   `Prefetch` reads a publisher's and its contributors' directories ahead of use.
   `WBAKeyResolver.Key` serves agent and Broker keys by host the same way, and
   `WBAKeyResolver.ActiveKey` returns a host's key that verifies now. `DiscoverIssuer`

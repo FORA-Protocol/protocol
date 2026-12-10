@@ -34,7 +34,8 @@ func TestWBAKeyResolver_handsOutEveryListedKey(t *testing.T) {
 	unsignedJWK.X = jwkX(unsignedPub)
 
 	origin := stack.NewOrigin(t)
-	origin.Directory(directoryAnswer(t, origin.Host, marshalWBA(signedJWK, unsignedJWK), directorySigned))
+	body := marshalWBA(signedJWK, unsignedJWK)
+	origin.Directory(stack.DirectoryAnswer(t, origin.Host, body, stack.DirectorySigned, wbaAnchor))
 	r := wbaResolver(origin.Trust)
 	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 
@@ -60,11 +61,12 @@ func TestWBAKeyResolver_refusesTheWrongMediaTypeAndRedirects(t *testing.T) {
 		also  error
 	}{
 		"the JWK Set media type": {func(t *testing.T, srv *harness.Peer) {
-			srv.Route(resolvers.WBADirectoryPath, directoryAnswer(t, srv.Host, body, directoryJWKSetMediaType))
+			srv.Route(resolvers.WBADirectoryPath,
+				stack.DirectoryAnswer(t, srv.Host, body, stack.DirectoryJWKSetMediaType, wbaAnchor))
 		}, resolvers.ErrMediaTypeRefused},
 		"a redirect": {func(t *testing.T, srv *harness.Peer) {
 			srv.Route(resolvers.WBADirectoryPath, harness.Redirect("/moved"))
-			srv.Route("/moved", directoryAnswer(t, srv.Host, body, directorySigned))
+			srv.Route("/moved", stack.DirectoryAnswer(t, srv.Host, body, stack.DirectorySigned, wbaAnchor))
 		}, resolvers.ErrRedirectRefused},
 	} {
 		t.Run(name, func(t *testing.T) {

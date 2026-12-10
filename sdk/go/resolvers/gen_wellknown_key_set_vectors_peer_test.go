@@ -7,7 +7,9 @@ package resolvers_test
 // still resolve. Each row serves one set with one fault in one of its keys: a key that
 // encodes a point of low order beside a valid key, a key whose x is one byte short
 // beside a valid key, and a set whose only key is of low order, which resolves to no key
-// as an empty set does.
+// as an empty set does. One more row has no fault: a valid key whose kty and crv are
+// written in mixed letter case, which the decoder matches in any case, as the directory
+// readers do.
 //
 // Go is the oracle: the emitter drives the real resolver against a peer that serves the
 // set, and fails when what it did differs from the intent below. `go test` asserts the
@@ -17,6 +19,7 @@ package resolvers_test
 import (
 	"testing"
 
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
@@ -25,19 +28,25 @@ func wellKnownKeySetCases(t *testing.T) []wellKnownKeySetVector {
 	valid := harness.Key(t, "wellknown-key-set").Public
 	lowOrder := ed25519Member("low-order.v1", harness.LowOrderKey())
 	validMember := ed25519Member("valid.v1", valid)
+	mixedCase := ed25519Member("mixed-case.v1", valid)
+	mixedCase.Kty, mixedCase.Crv = "oKp", "ed25519"
 	return []wellKnownKeySetVector{
 		{
-			Name: "low_order_beside_valid", Keys: []keySetMember{lowOrder, validMember},
-			Kid: validMember.Kid, Resolved: validMember.X, Outcome: vectorio.Accepted,
+			Name: "low_order_beside_valid", Keys: []*forav1.JsonWebKey{lowOrder, validMember},
+			Kid: validMember.GetKid(), Resolved: validMember.X, Outcome: vectorio.Accepted,
 		},
 		{
 			Name: "wrong_length_beside_valid",
-			Keys: []keySetMember{ed25519Member("short.v1", valid[1:]), validMember},
-			Kid:  validMember.Kid, Resolved: validMember.X, Outcome: vectorio.Accepted,
+			Keys: []*forav1.JsonWebKey{ed25519Member("short.v1", valid[1:]), validMember},
+			Kid:  validMember.GetKid(), Resolved: validMember.X, Outcome: vectorio.Accepted,
 		},
 		{
-			Name: "low_order_only", Keys: []keySetMember{lowOrder},
-			Kid: lowOrder.Kid, Resolved: "", Outcome: vectorio.Accepted,
+			Name: "low_order_only", Keys: []*forav1.JsonWebKey{lowOrder},
+			Kid: lowOrder.GetKid(), Resolved: "", Outcome: vectorio.Accepted,
+		},
+		{
+			Name: "mixed_case_type", Keys: []*forav1.JsonWebKey{mixedCase},
+			Kid: mixedCase.GetKid(), Resolved: mixedCase.X, Outcome: vectorio.Accepted,
 		},
 	}
 }
@@ -51,6 +60,7 @@ func TestPeerGenerateWellKnownKeySetVectors(t *testing.T) {
 			"(low_order_beside_valid); a key whose x is 31 bytes beside a valid key "+
 			"(wrong_length_beside_valid); or a low-order key alone (low_order_only). Each key is "+
 			"decided on its own, so the valid key resolves, and a set with no usable key under kid "+
-			"resolves to no key (resolved empty), as an empty set does.",
+			"resolves to no key (resolved empty), as an empty set does. A valid key whose kty and crv "+
+			"are written in mixed letter case resolves (mixed_case_type): they match in any case.",
 		wellKnownKeySetCases(t), resolveFromKeySet)
 }

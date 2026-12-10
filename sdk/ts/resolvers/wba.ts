@@ -143,11 +143,14 @@ class WBAResolverImpl implements WBAKeyResolver {
 		if (!key) {
 			// The self-heal force-refresh below bypasses the TTL cache — the lever an
 			// unauthenticated caller pulls once per unknown thumbprint. Gate it to one
-			// fetch per debounce window per host: outside the window the thumbprint is
-			// reported unknown WITHOUT a fetch (removal-vs-rotation self-heal still
+			// fetch per debounce window per host: inside the window a lookup starts no
+			// fetch. It waits for a read of the host's directory that is running, and is
+			// judged by what that read returns, never by the copy it holds; with no read
+			// running, the thumbprint is unknown (removal-vs-rotation self-heal still
 			// works — the first unknown lookup in each window refetches).
-			if (!this.beginSync(host)) return undefined;
-			file = await this.syncRefresh(base, host);
+			const refetch = this.beginSync(host) ? this.syncRefresh(base, host) : this.inflight.join(host);
+			if (!refetch) return undefined;
+			file = await refetch;
 			key = await keyByThumbprint(file, keyID);
 			if (!key) return undefined; // removal is fall-through, never revocation
 		}
@@ -195,11 +198,16 @@ class WBAResolverImpl implements WBAKeyResolver {
 		return this.inflight.run(host, () => this.doRefresh(base, host));
 	}
 
+	// doRefresh caches the directory only once its revocation list has been read, so a
+	// caller that arrives during the list read shares this fetch. A directory whose list
+	// was never read is a discovery failure: admit throws RevocationUnevaluated and the
+	// directory is kept nowhere, so the next request reads it again.
 	private async doRefresh(base: string, host: string): Promise<WBAFile> {
 		const file = await this.fetchDirectory(base);
+		await this.book.refresh(base, host, file);
+		this.book.admit(base, host, file);
 		this.dirCache.set(host, { file, exp: this.now() + this.ttlMs });
 		this.dirBase.set(host, base);
-		await this.book.refresh(base, host, file);
 		return file;
 	}
 

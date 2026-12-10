@@ -609,8 +609,12 @@ a service through the SDK and check every answer through it:
   for a 404 and `RedirectRefusedError` for a directory that answers with any 3xx, both
   subclasses of it; no reader returns `None`. The directory reader fetches with no
   redirect and does not read the directory's response signature; its `now=` parameter,
-  which nothing reads, is deprecated. `DirectoryResponseUnsignedError` is raised only by
-  `verify_directory_response`.
+  which nothing reads, is deprecated. `verify_directory_response` raises
+  `fora_sdk.directory_signature.DirectoryResponseUnsignedError` (reason `unsigned`) for a
+  response with no signature. `fora_sdk.DirectoryResponseUnsignedError` and
+  `fora_sdk.resolvers.DirectoryResponseUnsignedError` are a deprecated subclass of it that
+  nothing raises, so an `except` of either does not catch that verdict: catch the class in
+  `fora_sdk.directory_signature`, or `RefusalError` with reason `unsigned`.
 - **`check_strict(message_name, payload)`** applies the same strict check to any decoded
   message, raising `StrictViolationError`. A delivery-fetch proof is signed with the
   public `sign_agent_binding(signer_seed=..., options=PoPOptions(...))` (or `SigningTransport.sign_agent_binding`).

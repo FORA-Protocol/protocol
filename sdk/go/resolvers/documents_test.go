@@ -205,7 +205,8 @@ func refusesRedirectedDirectory(t *testing.T, status int, location string) {
 		answer = answer.WithHeader("Location", location)
 	}
 	srv.Route(resolvers.WBADirectoryPath, answer)
-	srv.Route("/elsewhere", directoryAnswer(t, srv.Host, []byte(`{"keys":[`+readerJWK+`]}`), directorySigned))
+	srv.Route("/elsewhere",
+		stack.DirectoryAnswer(t, srv.Host, []byte(`{"keys":[`+readerJWK+`]}`), stack.DirectorySigned, wbaAnchor))
 	plain := reading(srv)
 	if _, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/elsewhere", plain); err != nil {
 		t.Fatalf("the document the redirect names, fetched directly: %v", err)
@@ -251,12 +252,12 @@ func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
 func TestReadWBADirectoryReadsAnyResponseSignature(t *testing.T) {
 	body := []byte(`{"keys":[` + readerJWK + `]}`)
 	srv := harness.NewPeer(t)
-	paths := map[string]directoryFault{
-		"/signed": directorySigned, "/unsigned": directoryUnsigned, "/stale": directoryStale,
-		"/other-authority": directoryOtherAuthority, "/wrong-digest": directoryWrongDigest,
+	paths := map[string]stack.DirectoryFault{
+		"/signed": stack.DirectorySigned, "/unsigned": stack.DirectoryUnsigned, "/stale": stack.DirectoryStale,
+		"/other-authority": stack.DirectoryOtherAuthority, "/wrong-digest": stack.DirectoryWrongDigest,
 	}
 	for path, fault := range paths {
-		srv.Route(path, directoryAnswer(t, srv.Host, body, fault))
+		srv.Route(path, stack.DirectoryAnswer(t, srv.Host, body, fault, wbaAnchor))
 	}
 	for path := range paths {
 		doc, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+path, reading(srv))

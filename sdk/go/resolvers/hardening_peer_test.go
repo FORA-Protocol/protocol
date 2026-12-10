@@ -115,7 +115,7 @@ func TestPeerTheKeyResolverGuardsARedirectOffItsOrigin(t *testing.T) {
 	t.Run("to the configured origin", func(t *testing.T) {
 		origin := harness.NewPeer(t)
 		origin.Route("/start", harness.Redirect(origin.URL+"/jwks.json"))
-		origin.Route("/jwks.json", jwksAnswer(nil))
+		origin.Route("/jwks.json", jwksAnswer())
 		r := resolvers.NewWellKnownKeyResolver(origin.URL+"/start", resolvers.WellKnownOptions{RootCAs: origin.Trust})
 		if _, err := r.Resolve(context.Background(), "kid"); err == nil || helpers.RefusalReason(err) != "" {
 			t.Fatalf("err = %v: a redirect within the origin must be followed, ending in an unknown key", err)
