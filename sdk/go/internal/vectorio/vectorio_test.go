@@ -112,6 +112,12 @@ func (r *recorder) Helper() {}
 
 func (r *recorder) Error(args ...any) { r.errs = append(r.errs, fmt.Sprint(args...)) }
 
+// Fatalf records the failure; the caller under test goes on, which a test of a helper
+// that fails tb can only observe this way.
+func (r *recorder) Fatalf(format string, args ...any) {
+	r.errs = append(r.errs, fmt.Sprintf(format, args...))
+}
+
 func TestRequireReportsEveryStaleCorpusAndGoesOn(t *testing.T) {
 	stale := []string{writeCorpus(t, corpus{Vectors: []string{"old"}}), writeCorpus(t, corpus{})}
 	fresh := writeCorpus(t, sample)
@@ -138,6 +144,37 @@ func TestRefusalOfReadsBackWhatOutcomeRenders(t *testing.T) {
 	}
 	if token, err := vectorio.RefusalOf(vectorio.Outcome("")); err != nil || token != "" {
 		t.Errorf("RefusalOf(accepted) = %q, %v; want no token and nil", token, err)
+	}
+}
+
+// tokenOf is a token reader that knows one refusal, errRefused, as "expired".
+func tokenOf(err error) string {
+	if errors.Is(err, errRefused) {
+		return "expired"
+	}
+	return ""
+}
+
+var errRefused = errors.New("refused")
+
+func TestOutcomeOfScoresEveryFailureAsARefusalThatMustCarryAToken(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		err    error
+		want   string
+		failed bool
+	}{
+		{"returned", nil, vectorio.Accepted, false},
+		{"refused", fmt.Errorf("wrapped: %w", errRefused), "refused:expired", false},
+		{"tokenless", errors.New("a plain failure"), "refused:", true},
+	} {
+		r := &recorder{TB: t}
+		if got := vectorio.OutcomeOf(r, c.name, c.err, tokenOf); got != c.want {
+			t.Errorf("%s: OutcomeOf = %q, want %q", c.name, got, c.want)
+		}
+		if failed := len(r.errs) > 0; failed != c.failed {
+			t.Errorf("%s: OutcomeOf failed tb = %v (%q), want %v", c.name, failed, r.errs, c.failed)
+		}
 	}
 }
 

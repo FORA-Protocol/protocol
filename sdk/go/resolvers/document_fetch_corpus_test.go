@@ -76,7 +76,7 @@ func checkDocumentRefusal(t *testing.T, v documentFetchVector, err error) {
 	if !known {
 		t.Fatalf("outcome %q is not one the corpus defines", v.Outcome)
 	}
-	if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
+	if got := vectorio.OutcomeOf(t, v.Name, err, helpers.RefusalReason); got != v.Outcome {
 		t.Errorf("outcome = %q, want %q", got, v.Outcome)
 	}
 	got := [2]bool{errors.Is(err, resolvers.ErrDocumentNotFound), errors.Is(err, resolvers.ErrRedirectRefused)}

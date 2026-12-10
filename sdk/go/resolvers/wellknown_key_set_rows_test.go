@@ -37,23 +37,19 @@ func (v wellKnownKeySetVector) rowName() string    { return v.Name }
 func (v wellKnownKeySetVector) rowOutcome() string { return v.Outcome }
 
 // resolveFromKeySet serves the JWK Set v lists, resolves v.Kid through a
-// WellKnownKeyResolver at the set's URL, and returns the outcome in the corpus format. The
-// key handed out must be the one v names, and a kid that resolves to no key must be the
-// unknown-key miss; any other failure is a refusal, and must carry a token.
+// WellKnownKeyResolver at the set's URL, and returns the outcome in the corpus format
+// (vectorio.OutcomeOf). The key handed out must be the one v names; a kid that resolves to
+// no key is the unknown-key miss, which hands out nothing and is no refusal.
 func resolveFromKeySet(t *testing.T, v wellKnownKeySetVector) string {
 	t.Helper()
 	origin := harness.AnsweringPeer(t, jwksAnswer(v.Keys...))
 	r := resolvers.NewWellKnownKeyResolver(origin.URL, resolvers.WellKnownOptions{RootCAs: origin.Trust})
 	pub, err := r.Resolve(context.Background(), v.Kid)
-	if err != nil && !errors.Is(err, helpers.ErrUnknownKey) {
-		token := helpers.RefusalReason(err)
-		if token == "" {
-			t.Fatalf("%s: the resolver failed with no refusal token: %v", v.Name, err)
-		}
-		return vectorio.Outcome(token)
+	if errors.Is(err, helpers.ErrUnknownKey) {
+		err = nil
 	}
-	if got := base64.RawURLEncoding.EncodeToString(pub); got != v.Resolved {
+	if got := base64.RawURLEncoding.EncodeToString(pub); err == nil && got != v.Resolved {
 		t.Fatalf("%s: the resolver handed out %q, the row names %q", v.Name, got, v.Resolved)
 	}
-	return vectorio.Accepted
+	return vectorio.OutcomeOf(t, v.Name, err, helpers.RefusalReason)
 }

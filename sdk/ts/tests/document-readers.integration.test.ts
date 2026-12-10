@@ -130,7 +130,8 @@ describe("readManifest", () => {
 	});
 
 	test("refuses a value that is not a bare host before dialling", async ({ origin }) => {
-		await expect(readManifest(`${origin.host}/elsewhere`, { ca: origin.trust })).rejects.toThrow(/not a bare host/);
+		const err = await rejection(readManifest(`${origin.host}/elsewhere`, { ca: origin.trust }));
+		expect(refusalReason(err)).toBe("invalid_host");
 	});
 
 	test("dials through the address guard", async ({ origin, blocked }) => {

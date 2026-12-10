@@ -9,8 +9,7 @@
 import corpus from "../../go/resolvers/testdata/wellknown-key-set-vectors.json";
 import { createWellKnownKeyResolver } from "../resolvers/index.ts";
 import { encodeBase64Url } from "../src/base64url.ts";
-import { refusalReason } from "../src/refusal.ts";
-import { cases, expectedOutcome, outcomeOf } from "./harness/corpus.ts";
+import { callOutcome, cases, expectedOutcome } from "./harness/corpus.ts";
 import { JWKS_PATH, jwks } from "./harness/origin.ts";
 import { expect, test } from "./harness/test.ts";
 
@@ -27,14 +26,7 @@ test.for(
 )("$pointer: the resolver decides each key of the set on its own", async ({ pointer, row }, { origin }) => {
 	origin.jwks(jwks(row.keys));
 	const resolver = createWellKnownKeyResolver(origin.urlFor(JWKS_PATH), { ca: origin.trust });
-	let got: Uint8Array | undefined;
-	let failure: unknown;
-	try {
-		got = await resolver.resolve(row.kid);
-	} catch (err) {
-		failure = err;
-	}
-	const outcome = outcomeOf(failure === undefined, refusalReason(failure));
+	const { outcome, value: got, failure } = await callOutcome(() => resolver.resolve(row.kid));
 	expect(outcome, `${pointer}: ${String(failure)}`).toBe(expectedOutcome(pointer, row.outcome));
 	if (failure === undefined) expect(got ? encodeBase64Url(got) : "", pointer).toBe(row.resolved);
 });

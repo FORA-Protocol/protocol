@@ -155,10 +155,15 @@ the caller that started it, and each caller stops waiting when its own context e
 of `/.well-known/fora.json` builds its URL from a host `helpers.ParseHost` accepts, so
 `resolvers.ReadManifest` and the endpoint resolver now refuse a host with a trailing root dot or an
 underscore as an invalid host, before anything is dialled, as the registration-requirements reader
-already did. A routed `connect` call reads its Exchange's host with the same rule before it resolves
-the endpoint, whichever resolver it is given, and refuses a host the rule refuses as not sent, with
-the reason `invalid_host`; `resolvers.ReadWBADirectory` reads a directory named by its bare host the
-same way, from that host's origin. `resolvers.ErrRedirectRefused` now names in its message every read that refuses a
+already did; both Go readers now keep the `invalid_host` token on that refusal. A routed `connect`
+call reads its Exchange's host with the same rule before it resolves the endpoint, whichever resolver
+it is given, and refuses a host the rule refuses as not sent, with the reason `invalid_host`;
+`resolvers.ReadWBADirectory` reads a directory named by its bare host the same way, from that host's
+origin. Python's `read_manifest` and `WellKnownEndpointResolver`, and TypeScript's `readManifest` and
+`createWellKnownEndpointResolver`, apply the same rule (`is_bare_domain`, `isBareDomain`) in place
+of the bare-host check, so they too refuse such a host, and a bracketed IPv6 literal, before
+anything is dialled. The new `manifest-host` corpus records, for each reader of fora.json, the host
+it dials or the `invalid_host` refusal. `resolvers.ErrRedirectRefused` now names in its message every read that refuses a
 redirect. The `document-fetch` corpus gains `manifest` and `revocation_list` reads, whose every
 redirect the Go SDK refuses as `redirect_refused`, and the `revocation-evaluation` corpus's
 off-origin rows now serve their list on the other host, so the list's origin is their one fault. `resolvers.EntitlementKeyResolver` is a

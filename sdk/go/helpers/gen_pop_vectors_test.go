@@ -380,7 +380,7 @@ func popOracle(t *testing.T, v popVector) (outcome, accept, keyDirectory string)
 	if !errors.As(err, &perr) {
 		t.Fatalf("%s: not a PoPError: %v", vectorio.PopPointer(v.Name), err)
 	}
-	return corpusOutcome(t, vectorio.PopPointer(v.Name), err), perr.AcceptSignature, ""
+	return vectorio.OutcomeOf(t, vectorio.PopPointer(v.Name), err, RefusalReason), perr.AcceptSignature, ""
 }
 
 // wba01PopSpecs are the WG-01 Signature-Agent cases of a delivery proof, each

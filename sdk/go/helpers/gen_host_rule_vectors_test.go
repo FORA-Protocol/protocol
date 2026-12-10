@@ -83,7 +83,10 @@ func buildHostOfVectors(t *testing.T) []hostOfVector {
 		}
 		out = append(
 			out,
-			hostOfVector{Name: c.name, Ref: c.ref, Host: host, Outcome: corpusOutcome(t, "host-rule.host_of#"+c.name, err)},
+			hostOfVector{
+				Name: c.name, Ref: c.ref, Host: host,
+				Outcome: vectorio.OutcomeOf(t, "host-rule.host_of#"+c.name, err, RefusalReason),
+			},
 		)
 	}
 	return out
@@ -350,7 +353,7 @@ func buildIsBareHostVectors(t *testing.T) []isBareHostVector {
 				Name:    c.name,
 				Ref:     c.ref,
 				Bare:    bare,
-				Outcome: corpusOutcome(t, "host-rule.is_bare_host#"+c.name, err),
+				Outcome: vectorio.OutcomeOf(t, "host-rule.is_bare_host#"+c.name, err, RefusalReason),
 			},
 		)
 	}

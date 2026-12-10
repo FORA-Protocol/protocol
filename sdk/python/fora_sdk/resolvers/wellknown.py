@@ -41,7 +41,7 @@ from wire.models import JsonWebKey
 
 from fora_sdk._endpoint_rule import endpoint_refusal
 from fora_sdk._hostref import _invalid_host
-from fora_sdk.hosts import is_bare_host
+from fora_sdk.hosts import is_bare_domain
 from fora_sdk.resolvers._directory_keys import jwk_ed25519_public_key
 from fora_sdk.resolvers._fetch import fetch_strict
 from fora_sdk.resolvers._http import configured_origin_client, guarded_client
@@ -192,7 +192,8 @@ class WellKnownEndpointResolver:
         """Return the endpoint ``host`` advertises in its well-known manifest.
 
         Five exits, and a caller classifying retryability needs all five. Four are
-        verdicts and FINAL: ``ValueError`` when ``host`` is not a bare host, raised
+        verdicts and FINAL: ``ValueError`` when ``host`` is not a host as the wire
+        carries one (:func:`~fora_sdk.hosts.is_bare_domain`; a port is allowed), raised
         before anything is fetched; ``ManifestVersionRefusedError`` when the manifest
         carries a ``ver`` this reader does not accept, or none at all;
         ``NoEndpointError`` when the manifest is reachable but advertises nothing;
@@ -208,18 +209,20 @@ class WellKnownEndpointResolver:
         # string is the cache key, so admitting one would also put it in a shared
         # map.
         #
-        # A fault in the CALLER's value, not a verdict on the Exchange's answer, so
-        # it is the same ValueError is_bare_host itself raises for a reference it
-        # cannot read at all — the oracle uses one sentinel across both branches
-        # here for the same reason. EndpointRefusedError stays what it says: the
-        # manifest was read and its answer is unusable.
+        # The rule is the wire's host rule, is_bare_domain, the one Go's ParseHost
+        # applies: a trailing root dot, an underscore and a bracketed IPv6 literal are
+        # hosts a URL can hold, and none of them is a host as the wire carries one.
         #
-        # Built by the shared constructor rather than by hand. A value that PARSES
-        # and carries a credential — user:pass@exchange.example — reaches this
-        # branch rather than the raising one, so a message written out here is the
-        # one path into these refusals that would name the credential.
-        if not is_bare_host(host):
-            raise _invalid_host(host, "not a bare host")
+        # A fault in the CALLER's value, not a verdict on the Exchange's answer, so
+        # it is the invalid_host ValueError, the one a reference that cannot be read
+        # at all raises too. EndpointRefusedError stays what it says: the manifest was
+        # read and its answer is unusable.
+        #
+        # Built by the shared constructor rather than by hand, because it redacts: a
+        # value that carries a credential, user:pass@exchange.example, is refused here,
+        # and a message written out here would name the credential.
+        if not is_bare_domain(host):
+            raise _invalid_host(host, "not a bare domain")
         if self._allow is not None and not self._allow(host):
             raise NoEndpointError(f"host {host} not allowed")
         cached = self._cached(host)

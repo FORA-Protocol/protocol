@@ -22,12 +22,29 @@ const refusedPrefix = "refused:"
 
 // Outcome is a corpus row's outcome in the one format every corpus states its
 // decision in (ADR-002 rule 3): Accepted for an empty refusal token, otherwise
-// "refused:<token>". A caller that holds an error passes the token the SDK reports for
-// it (helpers.RefusalReason), and refuses an error that carries none, which this format
-// cannot state.
+// "refused:<token>". A caller that holds an error uses OutcomeOf, which refuses an error
+// that carries no token, as this format cannot state one.
 func Outcome(token string) string {
 	if token == "" {
 		return Accepted
+	}
+	return refusedPrefix + token
+}
+
+// OutcomeOf is the corpus outcome of a call that ended in err, for the row name: Accepted
+// for nil, otherwise "refused:" and the token reason reads from err. Any failure is a
+// refusal, so a failure that carries no token fails tb, because no row can state it, and
+// renders as "refused:", which matches no row. reason is the SDK's token reader,
+// helpers.RefusalReason, passed in because the helpers package's own tests import this
+// package, which therefore cannot import helpers.
+func OutcomeOf(tb testing.TB, name string, err error, reason func(error) string) string {
+	tb.Helper()
+	if err == nil {
+		return Accepted
+	}
+	token := reason(err)
+	if token == "" {
+		tb.Fatalf("%s: the call failed with no refusal token: %v", name, err)
 	}
 	return refusedPrefix + token
 }

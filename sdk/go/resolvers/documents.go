@@ -160,7 +160,7 @@ type LicenseDocument struct {
 func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Document[*forav1.WellKnownManifest], error) {
 	host, err := helpers.ParseHost(domain)
 	if err != nil {
-		return nil, fmt.Errorf("resolvers: read manifest: %w: %q is not a bare host", helpers.ErrInvalidHost, domain)
+		return nil, fmt.Errorf("resolvers: read manifest: %w", err)
 	}
 	f, err := fetchManifest(ctx, opts.client(), host)
 	if err != nil {

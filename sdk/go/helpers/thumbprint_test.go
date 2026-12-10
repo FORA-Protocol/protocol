@@ -49,7 +49,7 @@ func TestThumbprintSharedVectors(t *testing.T) {
 				t.Fatalf("decode pubkey fixture: %v", err)
 			}
 			got, err := helpers.Thumbprint(ed25519.PublicKey(pub))
-			if outcome := vectorio.Outcome(helpers.RefusalReason(err)); outcome != v.Outcome {
+			if outcome := vectorio.OutcomeOf(t, v.PublicKeyB64URL, err, helpers.RefusalReason); outcome != v.Outcome {
 				t.Fatalf("outcome %s, want %s (err %v)", outcome, v.Outcome, err)
 			}
 			if got != v.Thumbprint {

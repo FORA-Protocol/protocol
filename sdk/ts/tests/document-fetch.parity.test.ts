@@ -20,11 +20,9 @@ import vectorsFile from "../../go/resolvers/testdata/document-fetch-vectors.json
 import { DirectoryUnavailable, UnknownKey } from "../resolvers/errors.ts";
 import { fetchDocument } from "../resolvers/fetch.ts";
 import { readManifest, readRevocationList } from "../resolvers/index.ts";
-import { refusalReason } from "../src/refusal.ts";
 import { Answer } from "./harness/answers.ts";
-import { rejection } from "./harness/client.ts";
 import type { OwnClient } from "./harness/clients.ts";
-import { ACCEPTED, cases, expectedOutcome, outcomeOf } from "./harness/corpus.ts";
+import { ACCEPTED, callOutcome, cases, expectedOutcome } from "./harness/corpus.ts";
 import { ANCHOR_MS, manifest, type Origin, REVOCATION_PATH, revocations } from "./harness/origin.ts";
 import { expect, test } from "./harness/test.ts";
 
@@ -61,21 +59,21 @@ function serve(
 	if (v.location !== "") origin.route(v.location, Answer.json(doc));
 }
 
-/** Reads the row's answer as the row's read does. key_directory and document rows go through
- * a user's own fetch pointed at the peer; manifest and revocation_list rows through the public
- * reader, which trusts the peer's test CA. */
-function read(v: DocumentFetchVector, origin: Origin, own: OwnClient): Promise<unknown> {
+/** Serves the row's answer and returns the read the row names. key_directory and document rows
+ * go through a user's own fetch pointed at the peer; manifest and revocation_list rows through
+ * the public reader, which trusts the peer's test CA. */
+function read(v: DocumentFetchVector, origin: Origin, own: OwnClient): () => Promise<unknown> {
 	switch (v.read) {
 		case "key_directory":
 		case "document":
 			origin.answer(answerOf(v));
-			return rejection(fetchDocument(own.fetch, origin.urlFor(READ_PATH), { noRedirect: v.read === "key_directory" }));
+			return () => fetchDocument(own.fetch, origin.urlFor(READ_PATH), { noRedirect: v.read === "key_directory" });
 		case "manifest":
 			serve(v, origin, (doc) => origin.manifest(doc), manifest());
-			return rejection(readManifest(origin.host, { ca: origin.trust }));
+			return () => readManifest(origin.host, { ca: origin.trust });
 		case "revocation_list":
 			serve(v, origin, (doc) => origin.revocations(doc), revocations(new Date(ANCHOR_MS).toISOString(), []));
-			return rejection(readRevocationList(origin.urlFor(REVOCATION_PATH), { ca: origin.trust }));
+			return () => readRevocationList(origin.urlFor(REVOCATION_PATH), { ca: origin.trust });
 		default:
 			throw new Error(`read ${v.read} is none the corpus defines`);
 	}
@@ -88,11 +86,9 @@ describe("document-fetch corpus", () => {
 	});
 
 	test.for(cases("document-fetch", vectors))("$pointer", async ({ pointer, row: v }, { origin, ownClient }) => {
-		const failure = await read(v, origin, ownClient(origin));
+		const { outcome, failure } = await callOutcome(read(v, origin, ownClient(origin)));
 		expect(origin.requests.length, "the read reached the peer").toBeGreaterThan(0);
-		expect(outcomeOf(failure === undefined, refusalReason(failure)), `${pointer}: ${String(failure)}`).toBe(
-			expectedOutcome(pointer, v.outcome),
-		);
+		expect(outcome, `${pointer}: ${String(failure)}`).toBe(expectedOutcome(pointer, v.outcome));
 		if (failure === undefined) return;
 		expect(failure).toBeInstanceOf(DirectoryUnavailable);
 		expect(failure).not.toBeInstanceOf(UnknownKey);

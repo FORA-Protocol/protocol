@@ -14,10 +14,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_RESOLVERS_TESTDATA, cases, expected_outcome, load_json, outcome_of
+from harness.corpus import (
+    GO_RESOLVERS_TESTDATA,
+    call_outcome,
+    cases,
+    expected_outcome,
+    load_json,
+)
 from harness.origin import JWKS_PATH, jwks
 
-from fora_sdk import refusal_reason
 from fora_sdk.b64 import b64url_nopad
 from fora_sdk.resolvers import WellKnownKeyResolver
 
@@ -37,13 +42,7 @@ def test_the_resolver_decides_each_key_of_the_set_on_its_own(
 ) -> None:
     origin.jwks(jwks(row["keys"]))
     resolver = WellKnownKeyResolver(origin.url_for(JWKS_PATH), verify=origin.trust)
-    got: bytes | None = None
-    failure: BaseException | None = None
-    try:
-        got = resolver.resolve(row["kid"])
-    except Exception as raised:  # the refusal is classified, not handled
-        failure = raised
-    outcome = outcome_of(failure is None, refusal_reason(failure))
+    outcome, got, failure = call_outcome(lambda: resolver.resolve(row["kid"]))
     assert outcome == expected_outcome(pointer, row["outcome"]), f"{pointer}: {failure!r}"
     if failure is None:
         assert (b64url_nopad(got) if got is not None else "") == row["resolved"], pointer

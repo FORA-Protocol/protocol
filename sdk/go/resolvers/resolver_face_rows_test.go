@@ -56,19 +56,13 @@ func faceResolver(
 }
 
 // faceVerdict is the outcome in the corpus format of a resolve that handed out got or
-// failed with err. A key handed out must be pub, and a refusal must carry a token.
+// failed with err (vectorio.OutcomeOf). A key handed out must be pub.
 func faceVerdict(t *testing.T, name string, pub, got ed25519.PublicKey, err error) string {
 	t.Helper()
-	if err == nil {
-		if !pub.Equal(got) {
-			t.Fatalf("%s: the resolver handed out %x, not the listed key", name, got)
-		}
-		return vectorio.Accepted
+	if err == nil && !pub.Equal(got) {
+		t.Fatalf("%s: the resolver handed out %x, not the listed key", name, got)
 	}
-	if helpers.RefusalReason(err) == "" {
-		t.Fatalf("%s: the resolver failed with no refusal token: %v", name, err)
-	}
-	return vectorio.Outcome(helpers.RefusalReason(err))
+	return vectorio.OutcomeOf(t, name, err, helpers.RefusalReason)
 }
 
 // faceRow is what replayFaceRows reads of a row: its name, which the pointer carries,

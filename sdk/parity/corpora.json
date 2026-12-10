@@ -157,6 +157,11 @@
       "list": "validate",
       "row_key": "name"
     },
+    "manifest-host": {
+      "file": "sdk/go/resolvers/testdata/manifest-host-vectors.json",
+      "list": "vectors",
+      "row_key": "name"
+    },
     "manifest-version": {
       "file": "sdk/go/helpers/testdata/manifest-version-vectors.json",
       "list": "manifest_version",

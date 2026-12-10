@@ -61,9 +61,12 @@ describe("resolver IO-leaf structural guard", () => {
 	test("the resolvers reuse the pure-tree primitives (one-directional dependency)", () => {
 		const wba = sourceText("resolvers/wba-keys.ts");
 		expect(/from\s+["'][^"']*\/src\/thumbprint/.test(wba)).toBe(true);
-		// The JWK Set read decodes each key through the one JWK decoder, which reuses them.
+	});
+
+	test("the JWK Set read depends on the one JWK decoder, wba-keys.ts, and calls it", () => {
 		const jwks = sourceText("resolvers/jwks.ts");
-		expect(/import\s*\{\s*wbaPublicKey\s*\}\s*from\s+["']\.\/wba-keys/.test(jwks)).toBe(true);
+		expect(/from\s+["']\.\/wba-keys(\.ts)?["']/.test(jwks)).toBe(true);
+		expect(/\bwbaPublicKey\(/.test(jwks)).toBe(true);
 	});
 
 	// --- meta-tests: exercise the detector against synthetic source ------------

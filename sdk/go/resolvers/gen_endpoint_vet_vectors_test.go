@@ -125,7 +125,7 @@ func buildEndpointVetVectors(t *testing.T) []endpointVetVector {
 				c.name, refused, c.want, c.host, c.endpoint)
 		}
 		out = append(out, endpointVetVector{
-			Name: c.name, Host: c.host, Endpoint: c.endpoint, Outcome: vectorio.Outcome(helpers.RefusalReason(err)),
+			Name: c.name, Host: c.host, Endpoint: c.endpoint, Outcome: vectorio.OutcomeOf(t, c.name, err, helpers.RefusalReason),
 		})
 	}
 	return out

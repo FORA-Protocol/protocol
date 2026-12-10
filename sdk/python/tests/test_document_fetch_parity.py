@@ -30,14 +30,13 @@ from harness.clocks import ANCHOR
 from harness.corpus import (
     ACCEPTED,
     GO_RESOLVERS_TESTDATA,
+    call_outcome,
     cases,
     expected_outcome,
     load_json,
-    outcome_of,
 )
 from harness.origin import manifest, revocations
 
-from fora_sdk import refusal_reason
 from fora_sdk.resolvers import read_manifest, read_revocation_list
 from fora_sdk.resolvers._fetch import fetch_document
 from fora_sdk.resolvers.errors import DirectoryUnavailableError, UnknownKeyError
@@ -78,36 +77,33 @@ def _serve(
 
 def _read(
     vector: dict[str, Any], origin: Origin, own_client: ClientFactory
-) -> DirectoryUnavailableError | None:
+) -> Callable[[], object]:
+    """Serve the row's answer and return the read it names, through the reader it names."""
     read = vector["read"]
-    try:
-        if read in {"key_directory", "document"}:
-            origin.answer(_answer(vector))
-            fetch_document(
-                own_client(origin), origin.url_for(_PATH), follow_redirects=read == "document"
-            )
-        elif read == "manifest":
-            _serve(vector, origin, origin.manifest, manifest())
-            read_manifest(origin.host, verify=origin.trust)
-        elif read == "revocation_list":
-            _serve(vector, origin, origin.revocations, revocations(ANCHOR, []))
-            read_revocation_list(origin.revocation_url(), verify=origin.trust)
-        else:
-            pytest.fail(f"read {read!r} is none the corpus defines")
-    except DirectoryUnavailableError as exc:
-        return exc
-    return None
+    if read in {"key_directory", "document"}:
+        origin.answer(_answer(vector))
+        http = own_client(origin)
+        return lambda: fetch_document(
+            http, origin.url_for(_PATH), follow_redirects=read == "document"
+        )
+    if read == "manifest":
+        _serve(vector, origin, origin.manifest, manifest())
+        return lambda: read_manifest(origin.host, verify=origin.trust)
+    if read == "revocation_list":
+        _serve(vector, origin, origin.revocations, revocations(ANCHOR, []))
+        return lambda: read_revocation_list(origin.revocation_url(), verify=origin.trust)
+    pytest.fail(f"read {read!r} is none the corpus defines")
 
 
 @pytest.mark.parametrize(("pointer", "vector"), cases("document-fetch", _VECTORS))
 def test_document_fetch_vector(
     pointer: str, vector: dict[str, Any], origin: Origin, own_client: ClientFactory
 ) -> None:
-    failure = _read(vector, origin, own_client)
-    got = outcome_of(failure is None, refusal_reason(failure))
+    got, _, failure = call_outcome(_read(vector, origin, own_client))
     assert got == expected_outcome(pointer, vector["outcome"]), f"{pointer}: {failure!r}"
     if failure is None:
         return
+    assert isinstance(failure, DirectoryUnavailableError), repr(failure)
     assert not isinstance(failure, UnknownKeyError)
     if vector["location"]:
         assert vector["location"] not in str(failure), "the failure carries the Location"

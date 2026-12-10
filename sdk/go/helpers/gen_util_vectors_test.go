@@ -165,7 +165,8 @@ func buildScopesSubsetVectors() []scopesSubsetVector {
 // valid field is DERIVED from the REAL CanonicalizeMoney — the leading-zero and
 // high-precision cases are what catch a naive TS string surface or a Python
 // str(Decimal) scientific-notation divergence.
-func buildMoneyVectors() []moneyVector {
+func buildMoneyVectors(t *testing.T) []moneyVector {
+	t.Helper()
 	valid := []struct{ name, input string }{
 		{"leading_zero_integer", "007"},
 		{"leading_zero_fraction", "00.5"},
@@ -205,20 +206,17 @@ func buildMoneyVectors() []moneyVector {
 		if err == nil {
 			panic("buildMoneyVectors: expected invalid but face accepted " + v.input + " → " + canonical)
 		}
-		if RefusalReason(err) == "" {
-			panic("buildMoneyVectors: the face refused " + v.input + " without a reason token: " + err.Error())
-		}
-		out = append(
-			out,
-			moneyVector{Name: v.name, Input: v.input, Canonical: "", Outcome: vectorio.Outcome(RefusalReason(err))},
-		)
+		out = append(out, moneyVector{
+			Name: v.name, Input: v.input, Canonical: "", Outcome: vectorio.OutcomeOf(t, v.name, err, RefusalReason),
+		})
 	}
 	return out
 }
 
 // buildIdempotencyValidateVectors emits the ValidateIdempotencyKey corpus; the
 // only rule is non-empty, derived from the REAL face.
-func buildIdempotencyValidateVectors() []idempotencyValidateVector {
+func buildIdempotencyValidateVectors(t *testing.T) []idempotencyValidateVector {
+	t.Helper()
 	keys := []struct{ name, key string }{
 		{"empty_rejected", ""},
 		{"typical_22char_b64url", "AAAAAAAAAAAAAAAAAAAAAA"},
@@ -228,13 +226,10 @@ func buildIdempotencyValidateVectors() []idempotencyValidateVector {
 	}
 	out := make([]idempotencyValidateVector, 0, len(keys))
 	for _, k := range keys {
-		if err := ValidateIdempotencyKey(k.key); err != nil && RefusalReason(err) == "" {
-			panic("buildIdempotencyValidateVectors: the face refused a key without a reason token: " + err.Error())
-		}
 		out = append(out, idempotencyValidateVector{
 			Name:    k.name,
 			Key:     k.key,
-			Outcome: vectorio.Outcome(RefusalReason(ValidateIdempotencyKey(k.key))), // REAL face
+			Outcome: vectorio.OutcomeOf(t, k.name, ValidateIdempotencyKey(k.key), RefusalReason), // REAL face
 		})
 	}
 	return out
@@ -310,8 +305,8 @@ func TestGenerateUtilVectors(t *testing.T) {
 		"normalize": buildScopesNormalizeVectors(),
 		"subset":    buildScopesSubsetVectors(),
 	}
-	moneyDoc := map[string]any{"vectors": buildMoneyVectors()}
-	idempotencyDoc := map[string]any{"vectors": buildIdempotencyValidateVectors()}
+	moneyDoc := map[string]any{"vectors": buildMoneyVectors(t)}
+	idempotencyDoc := map[string]any{"vectors": buildIdempotencyValidateVectors(t)}
 	hashURLDoc := map[string]any{"vectors": buildHashURLVectors(t)}
 	wireDoc := map[string]any{"vectors": buildWireConstantsVectors()}
 

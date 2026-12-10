@@ -3,6 +3,8 @@ package helpers
 import (
 	"slices"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // hostAnchoredVector is one HostAnchored case: whether a value a remote document
@@ -60,7 +62,7 @@ func buildHostAnchoredVectors(t *testing.T) []hostAnchoredVector {
 			Anchor:    c.anchor,
 			Candidate: c.candidate,
 			Anchored:  anchored,
-			Outcome:   corpusOutcome(t, "host-rule.host_anchored#"+c.name, err),
+			Outcome:   vectorio.OutcomeOf(t, "host-rule.host_anchored#"+c.name, err, RefusalReason),
 		})
 	}
 	return out

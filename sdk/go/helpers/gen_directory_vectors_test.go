@@ -288,7 +288,7 @@ func directoryOracle(t *testing.T, v directoryResponseVector) ([]string, string)
 	}
 	verified, err := VerifyDirectoryResponse(v.Authority, h, []byte(v.Body), keys, time.Unix(v.Now, 0))
 	if err != nil {
-		return []string{}, corpusOutcome(t, "directory-response#"+v.Name, err)
+		return []string{}, vectorio.OutcomeOf(t, "directory-response#"+v.Name, err, RefusalReason)
 	}
 	out := make([]string, 0, len(verified))
 	for tp := range verified {

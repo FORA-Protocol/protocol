@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from harness.answers import Answer, redirect_countdown
 from harness.clocks import ANCHOR
-from harness.corpus import REDIRECT_CAP, refusal_outcome
+from harness.corpus import REDIRECT_CAP, call_outcome, refusal_outcome
 from harness.origin import REVOCATION_PATH, UNMATCHED_DIGEST, PlainOrigin, revocations
 from wire.models import License
 
@@ -110,13 +110,12 @@ def test_the_hop_cap_is_the_reads_whatever_the_client_allows(
 ) -> None:
     """A client that would follow fifty redirects is held to five by the read."""
     origin.answer(redirect_countdown(Answer.json(revocations(ANCHOR, []))))
-    failure: BaseException | None = None
-    try:
-        _read(f"{origin.url}/{hops}", _plain(own_client, origin))
-    except DirectoryUnavailableError as raised:
-        failure = raised
+    got, _, failure = call_outcome(
+        lambda: _read(f"{origin.url}/{hops}", _plain(own_client, origin))
+    )
 
-    assert refusal_outcome(failure) == outcome, repr(failure)
+    assert got == outcome, repr(failure)
+    assert failure is None or isinstance(failure, DirectoryUnavailableError), repr(failure)
     sent = hops + 1 if outcome == "accepted" else REDIRECT_CAP + 1
     assert [r.path for r in origin.requests] == [f"/{hops - n}" for n in range(sent)]
 
