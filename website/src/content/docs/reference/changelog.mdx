@@ -8,6 +8,93 @@ and protocol history, see [`proto/CHANGELOG.md`](https://github.com/FORA-Protoco
 
 ## Unreleased
 
+**Every tamper row of `multisig-chain-vectors.json` has its untampered control (corpora and tests;
+no wire change).** The rows refused for a check past the member rule, a corrupted first
+signature, a repointed member, a broker signature covering the agent's member, and an
+`Authorization` missing or added beside the signed one, are derived in the emitter from an
+accepted control by one declared change, in both member forms. The emitter refuses to write a
+corpus where such a row differs from its control in any column but the declared ones, does not
+differ in each declared one, declares a column no row has or is not refused, or where the
+control is not accepted. Three controls are new:
+`multisig-chain#positive_independent_two_origin_form`,
+`multisig-chain#positive_covering_two_empty_authorization` and
+`multisig-chain#positive_covering_two_empty_authorization_origin_form`. No existing row changes.
+The Python and TypeScript suites pass the two origin-form controls, and list the URL-form one
+with the other URL-form chains they do not meet yet.
+
+**A key-directory JWK whose `alg` names another algorithm is skipped (Go SDK behavior, corpora and
+docs; no wire change).** The Go SDK reads a key of a WBA key directory as an Ed25519 key only when
+its JWK `alg` is absent or exactly `EdDSA` (RFC 8037), `Ed25519` (the fully specified name of RFC
+9864) or `ed25519` (the HTTP Message Signatures name, which directories written to WG-00 carry).
+A key whose `alg` names another algorithm, `RS256` or `ES256` for example, or one of those names in
+another letter case such as `EDDSA`, is skipped as a key of another `kty` or `crv` is: RFC 7517
+§4.4 makes `alg` the algorithm the key is used with, WG-01 §5.5.1 has a JWK `alg` member follow
+it, and one key is used with one algorithm (RFC 8725 §3.1). Before, a verifier did not read `alg`.
+The directory still counts, and its other keys are read: `WBAKeyResolver` answers
+`helpers.ErrUnknownKey` for the skipped key's thumbprint, with a message naming its `alg`, and the
+four `ActiveEd25519Key` faces and `CachedOfferKeyResolver` select the next key. An empty `alg`
+reads as absent. `WellKnownKeyResolver`, which reads an RFC 7517 JWK Set at a fixed URL rather
+than a WBA key directory, is unchanged. `active-ed25519-key-vectors.json` gains
+`active-ed25519-key#jwk-alg-fully-specified-ed25519-selected`, and the note of
+`active-ed25519-key#jwk-alg-ed25519-selected` no longer says the selector does not read `alg`.
+It has no row for a key with another `alg` yet: its rows record the index a selector picks, so
+such a row could hold no outcome of the Python and TypeScript selectors, which do not read `alg`
+until they read WG-01 directories.
+
+**A key directory is read whether or not its response is signed (Go SDK behavior and API removal,
+comments and docs; no wire change).** `resolvers.WBAKeyResolver`, `CachedOfferKeyResolver` and
+`ReadWBADirectory` read every key a directory lists, whether or not the response that served it is
+signed, and consult neither the response signature nor its `Content-Digest`, as WG-01 Appendix
+B.1 allows: "A verifier MAY use a key obtained by resolving the directory itself whether or not it
+has valid proof." Before, a reader used only the keys whose response signature verified at its
+clock, and `ReadWBADirectory` refused a directory that any listed key had not signed, with
+`helpers.ErrDirectoryResponseUnsigned`, and `helpers.ErrDigestMismatch` when the `Content-Digest`
+did not match the body. It returns neither now, and it accepts a directory that lists a key the SDK
+cannot read, which could not have signed. A request signature covers the `Signature-Agent` member
+that names the directory, an offer names the Exchange and an acceptance the requester whose
+directory holds its key, and TLS authenticates the host the directory is fetched from, so a
+directory gains nothing by listing a key it does not hold. FORA signers still sign the response, and
+a signed response is still the proof a verifier keeps: `helpers.SignDirectoryResponse`,
+`helpers.VerifyDirectoryResponse` and the `directory-response` corpus are unchanged, and since
+`resolvers.Document` carries no response headers, a caller that keeps the proof fetches the response
+itself. The signed response leaves the places FORA departs from WG-01, which are now two.
+`resolvers.ReadOptions.Now`, which only `ReadWBADirectory` read, is removed; the Go SDK changelog
+lists the break. The Python and TypeScript readers still use only the keys that signed the response
+until they read WG-01 directories. So do the readers of the SDKs released as v1.1.0 to v1.2.1, Go
+included, so a directory stays signed until the verifiers that read it have upgraded.
+
+**A Signature-Agent host that ends in a dot is refused (Go SDK behavior, corpora and docs; no wire
+change).** The Go SDK refuses `https://agent.example.` and
+`https://agent.example./.well-known/http-message-signatures-directory` wherever it reads a
+Signature-Agent value: its signers, its request verifiers and `helpers.CheckHTTPSOrigin` refuse
+them as `signature_agent_not_origin`, and its delivery-proof verifier refuses such a member too, as
+`bad_signature_agent`. The dot is the root label of a fully qualified name, so the value is another
+spelling of `https://agent.example`, and WG-01 §5.5 compares identifiers after the RFC 3986
+normalization, which keeps the dot: accepting it would give one key directory a second identity. A
+request recipient's host already refused a trailing dot, and so did a purchase relayed through a
+Broker. `wba-signature-agent-vectors.json` gains
+`wba-signature-agent.vectors#bare_origin_with_trailing_dot`,
+`wba-signature-agent.vectors#well_known_url_with_trailing_dot` and
+`wba-signature-agent.signer#origin_with_trailing_dot`. The Python and TypeScript SDKs still accept
+such an origin, and each lists the two rows it does not meet yet with the other WG-01 rows it waits
+for; both already refuse the well-known URL form, as they refuse any URL member. The authentication
+page and the meaning of `signature_agent_not_origin` in `sdk/parity/reasons.json` say so.
+
+**Signature-Agent refusals carry their reason token in the Go SDK (Go SDK behavior; no wire
+change).** `helpers.ErrSignatureAgentForm`, `ErrSignatureAgentIgnored`,
+`ErrSignatureAgentNotOrigin`, `ErrSignatureAgentNotKeyDirectory` and `ErrSignatureAgentRequired`
+are each a `helpers.RefusalError` now, carrying the token of its rule: `signature_agent_form`,
+`signature_agent_ignored`, `signature_agent_not_origin`, `signature_agent_not_key_directory` and
+`signature_agent_required`, the tokens `wba-signature-agent-vectors.json` records. So
+`helpers.RefusalReason` reads the rule of every Signature-Agent refusal that the signers make
+(`SignRequest`, `AppendSignature`, `SignAgentBinding`, the `core` signing transport and the
+`connect` clients), that the request verifiers make (`VerifyRequest`, `VerifyRequestResolved`,
+`VerifyMultisigRequestResolved`, and the `connectserver` verify face, which hands the error to a
+`WithOnReject` observer), and that the Broker purchase check makes. `helpers.VerifyAgentBinding`
+still refuses a delivery proof's member as `bad_signature_agent`, and keeps the member's error,
+which carries the rule's token, as the cause (`helpers.PoPError.Err`). `errors.Is` still matches
+each error, and no message changes. The Python and TypeScript SDKs are unchanged.
+
 **Checks have no pinned order (comments, corpora and tests, and an internal Go SDK refactor; no wire
 change).** The
 protocol states what is checked, not in what order. When a request or a document breaks more than
@@ -171,8 +258,9 @@ before sending as `signature_agent_not_origin` (in Go, an https origin followed 
 `signature_agent_not_key_directory`); before, it passed the check and the signer refused it with no
 token. A value whose host is not a bare domain, which no `requester.domain` can name, gets
 `signature_agent_not_origin` too. A direct purchase has no such check: the signer refuses an unusable Signature-Agent when the
-request is signed, as for every signed call, without a `RefusalError` (in TypeScript the cause is the
-signer's `WebBotAuthError`, whose `reason` names the token). Schema validation of the built request, which every client
+request is signed, as for every signed call. In Go that refusal is the signer's `RefusalError`, which carries the token;
+in Python it carries no `RefusalError`, and in TypeScript the cause is the signer's `WebBotAuthError`, whose `reason`
+names the token. Schema validation of the built request, which every client
 of the three SDKs runs, refuses with no
 token either. An item that carries
 no offer, such as Go's zero `core.VerifiedOffer{}`, is refused as malformed with "item N carries no offer". The verbs gave
@@ -461,7 +549,7 @@ member are removed: WG-01 refuses those requests, `wba-signature-agent-vectors.j
 as `refused:signature_agent_ignored`, and each port's list holds the outcome its reader produces
 today. The `fora.proto` comments pin WG-01, say
 `Requester.domain` is the host of the key directory URL the covered member names, and say a
-verifier does not read a key's JWK `alg`, so a directory that writes `ed25519` still verifies.
+directory whose keys carry the JWK `alg` `ed25519` still verifies.
 The authentication page states the WG-01 profile, its departures, and the limitation of
 Cloudflare's hosted bot verification.
 

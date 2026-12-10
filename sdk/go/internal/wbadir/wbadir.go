@@ -1,5 +1,6 @@
-// Package wbadir holds the well-known path of a Web Bot Auth key directory and the
-// reader of a Signature-Agent value.
+// Package wbadir holds the well-known path of a Web Bot Auth key directory, the
+// reader of a Signature-Agent value, and the reason tokens of the Signature-Agent
+// refusals.
 //
 // draft-ietf-webbotauth-httpsig-protocol-01 makes every Signature-Agent member the
 // URL of the key set itself, so a FORA signer sends
@@ -13,11 +14,12 @@
 // The reader is here because the helpers signers and the connect purchase check
 // share it, and it is internal because the Python and TypeScript signers have no
 // reader for the well-known URL form, so it has no counterpart in their public APIs.
-// The helpers package re-exports CheckHTTPSOrigin and both errors.
+// helpers imports this package, so the reader cannot name the helpers sentinels:
+// each caller builds it with NewReader from the two it wraps, and the helpers
+// package re-exports CheckHTTPSOrigin.
 package wbadir
 
 import (
-	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -28,13 +30,52 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/urlref"
 )
 
-var (
-	// ErrNotOrigin is helpers.ErrSignatureAgentNotOrigin.
-	ErrNotOrigin = errors.New("helpers: Signature-Agent is not an https origin")
-	// ErrNotKeyDirectory is helpers.ErrSignatureAgentNotKeyDirectory.
-	ErrNotKeyDirectory = errors.New(
-		"helpers: Signature-Agent is not the well-known key directory URL of an https origin")
+// The reason tokens of the Signature-Agent refusals, from the shared vocabulary
+// (sdk/parity/reasons.json). Each helpers sentinel carries one, so a refusal
+// reports its token on every face that reads the value: the signers, the request
+// verifier and the Broker purchase check.
+const (
+	// ReasonRequired: a signer was given no Signature-Agent value.
+	ReasonRequired = "signature_agent_required"
+	// ReasonForm: the Signature-Agent is not in a form the profile accepts.
+	ReasonForm = "signature_agent_form"
+	// ReasonIgnored: the member a signature covers carries parameters, so it is
+	// ignored and names no key directory.
+	ReasonIgnored = "signature_agent_ignored"
+	// ReasonNotOrigin: the value's scheme and authority are not an https origin.
+	ReasonNotOrigin = "signature_agent_not_origin"
+	// ReasonNotKeyDirectory: the value is an https origin followed by something
+	// other than the well-known key directory path.
+	ReasonNotKeyDirectory = "signature_agent_not_key_directory"
 )
+
+// MemberRule reports whether reason is a refusal of the Signature-Agent member a
+// signature covers: a form the profile does not accept, a member that carries
+// parameters, a value that is not an https origin, or one that names another URL.
+// It is the one statement of which refusals those are. ReasonRequired is not one:
+// a signer refuses to sign without a value, so no request carries that refusal.
+func MemberRule(reason string) bool {
+	switch reason {
+	case ReasonForm, ReasonIgnored, ReasonNotOrigin, ReasonNotKeyDirectory:
+		return true
+	default:
+		return false
+	}
+}
+
+// Reader reads Signature-Agent values. Its refusals wrap the two errors it was
+// built with, so that errors.Is matches them and they carry their callers' reason
+// tokens. Build one with NewReader.
+type Reader struct {
+	notOrigin, notKeyDirectory error
+}
+
+// NewReader returns the reader whose refusals wrap notOrigin, for a value that is
+// not an https origin, and notKeyDirectory, for an https origin followed by
+// anything other than the well-known key directory path.
+func NewReader(notOrigin, notKeyDirectory error) Reader {
+	return Reader{notOrigin: notOrigin, notKeyDirectory: notKeyDirectory}
+}
 
 // Path is the well-known path a key directory is served at (RFC 8615, registered
 // by the Web Bot Auth draft).
@@ -48,32 +89,32 @@ func URL(origin string) string { return origin + Path }
 // CheckHTTPSOrigin reports whether s is the ASCII serialization of an https
 // origin, the origin a Signature-Agent key directory is served from:
 // "https://" followed by a lowercase host (an IP literal allowed, an IPv6 one in
-// brackets) and, only when it is not 443, ":port". Anything else wraps
-// ErrNotOrigin: another scheme, uppercase, a path (even "/"), a
-// query, a fragment, credentials, or a non-ASCII host, which an origin carries
-// punycoded.
-func CheckHTTPSOrigin(s string) error {
+// brackets) and, only when it is not 443, ":port". Anything else wraps the
+// reader's notOrigin error: another scheme, uppercase, a path (even "/"), a
+// query, a fragment, credentials, a host that ends in a dot, or a non-ASCII host,
+// which an origin carries punycoded.
+func (r Reader) CheckHTTPSOrigin(s string) error {
 	rest, ok := strings.CutPrefix(s, "https://")
 	if !ok {
-		return notOrigin(s, "does not start with https://")
+		return r.refuseOrigin(s, "does not start with https://")
 	}
 	if rest == "" || strings.ContainsAny(rest, "/?#@\\%") {
-		return notOrigin(s, "carries more than a host and port")
+		return r.refuseOrigin(s, "carries more than a host and port")
 	}
 	if !isLowerPrintableASCII(rest) {
-		return notOrigin(s, "is not a lowercase ASCII origin")
+		return r.refuseOrigin(s, "is not a lowercase ASCII origin")
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host != rest || !isOriginHost(u.Hostname()) {
-		return notOrigin(s, "is not a host[:port]")
+		return r.refuseOrigin(s, "is not a host[:port]")
 	}
-	return checkOriginPort(s, rest, u.Port())
+	return r.checkOriginPort(s, rest, u.Port())
 }
 
-// notOrigin is the ErrNotOrigin refusal of s, which names s with any userinfo
+// refuseOrigin is the notOrigin refusal of s, which names s with any userinfo
 // redacted: a Signature-Agent can carry a credential, and the message reaches logs.
-func notOrigin(s, why string) error {
-	return fmt.Errorf("%w: %q %s", ErrNotOrigin, hostredact.Userinfo(s), why)
+func (r Reader) refuseOrigin(s, why string) error {
+	return fmt.Errorf("%w: %q %s", r.notOrigin, hostredact.Userinfo(s), why)
 }
 
 // isLowerPrintableASCII reports whether s holds only printable ASCII with no
@@ -98,24 +139,28 @@ func isOriginHost(host string) bool {
 
 // checkOriginPort refuses a port that is empty after a colon, zero, written with a
 // leading zero, out of range, or the https default 443.
-func checkOriginPort(s, rest, port string) error {
+func (r Reader) checkOriginPort(s, rest, port string) error {
 	if port == "" && !strings.HasSuffix(rest, ":") {
 		return nil
 	}
 	n, err := strconv.ParseUint(port, 10, 16)
 	if err != nil || n == 0 || port[0] == '0' {
-		return notOrigin(s, "carries an invalid port")
+		return r.refuseOrigin(s, "carries an invalid port")
 	}
 	if port == urlref.HTTPSPort {
-		return notOrigin(s, "spells out the default port")
+		return r.refuseOrigin(s, "spells out the default port")
 	}
 	return nil
 }
 
 // isOriginHostName reports whether name is a lowercase registered name or IPv4
-// literal: letters, digits, '-', '.' and '_' only, with no empty label.
+// literal: letters, digits, '-', '.' and '_' only, with no empty label. A name
+// that ends in a dot, the root label of a fully qualified name, is refused:
+// "agent.example." and "agent.example" name one host, and WG-01 §5.5 compares
+// identifiers after the RFC 3986 normalization, which keeps the dot, so accepting
+// it would give one key directory a second identity.
 func isOriginHostName(name string) bool {
-	if name == "" || strings.HasPrefix(name, ".") || strings.Contains(name, "..") {
+	if name == "" || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".") || strings.Contains(name, "..") {
 		return false
 	}
 	for _, c := range name {
@@ -143,31 +188,31 @@ func isOriginHostName(name string) bool {
 //
 // <origin> is what CheckHTTPSOrigin accepts, so a value that gets past it carries
 // no userinfo; the refusals before it name the value with its userinfo redacted. A value with another scheme, or an
-// authority that is not such an origin, wraps ErrNotOrigin. An https
-// origin followed by another path, a query or a fragment wraps
-// ErrNotKeyDirectory. The path is compared byte for byte, with no
+// authority that is not such an origin, wraps the reader's notOrigin error. An
+// https origin followed by another path, a query or a fragment wraps its
+// notKeyDirectory error. The path is compared byte for byte, with no
 // normalization.
-func ReadKeyDirectory(value string) (string, error) {
+func (r Reader) ReadKeyDirectory(value string) (string, error) {
 	rest, ok := strings.CutPrefix(value, "https://")
 	if !ok {
-		return "", notOrigin(value, "does not start with https://")
+		return "", r.refuseOrigin(value, "does not start with https://")
 	}
 	end := strings.IndexAny(rest, "/?#")
 	if end < 0 {
 		end = len(rest)
 	}
 	origin := value[:len(value)-len(rest)+end]
-	if err := CheckHTTPSOrigin(origin); err != nil {
+	if err := r.CheckHTTPSOrigin(origin); err != nil {
 		return "", err
 	}
 	switch tail := rest[end:]; {
 	case tail == "" || tail == Path:
 		return origin, nil
 	case strings.Contains(tail, "#"):
-		return "", fmt.Errorf("%w: %q carries a fragment", ErrNotKeyDirectory, value)
+		return "", fmt.Errorf("%w: %q carries a fragment", r.notKeyDirectory, value)
 	case strings.Contains(tail, "?"):
-		return "", fmt.Errorf("%w: %q carries a query", ErrNotKeyDirectory, value)
+		return "", fmt.Errorf("%w: %q carries a query", r.notKeyDirectory, value)
 	default:
-		return "", fmt.Errorf("%w: %q names a path other than %s", ErrNotKeyDirectory, value, Path)
+		return "", fmt.Errorf("%w: %q names a path other than %s", r.notKeyDirectory, value, Path)
 	}
 }

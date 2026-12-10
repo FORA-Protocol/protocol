@@ -53,7 +53,7 @@ The account row is the authoritative record of registration, and sign-up reserve
 | `/.well-known/fora-key-revocations.json` | Key revocation list | `application/json` |
 | `/.well-known/fora.json` | FORA role marker | `application/json` |
 
-The directory follows the [Key Directory](/protocol/authentication/#key-directory) rules: https, a direct `200`, the media type above, and a response signed by each key it lists. The service release that predates the Web Bot Auth profile serves it as `application/jwk-set+json` and unsigned.
+The directory follows the [Key Directory](/protocol/authentication/#key-directory) rules: https, a direct `200` and the media type above. As a FORA signer serves it, the response is signed by each key it lists. The service release that predates the Web Bot Auth profile serves it as `application/jwk-set+json` and unsigned.
 
 Each agent's directory names its revocation list on the agent's own subdomain, at the path above. A verifier polls a revocation list only on the host that served the directory (see [Emergency Revocation](/protocol/authentication/#emergency-revocation)), so one URL shared by every agent would leave all but one agent's revocations unread. The path itself is this service's choice; the protocol names none.
 

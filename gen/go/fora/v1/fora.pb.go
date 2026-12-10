@@ -7711,9 +7711,14 @@ func (x *RequestConstraints) GetMaxHops() int32 {
 // FORA v1.0 supports Ed25519 only: kty="OKP", crv="Ed25519", alg="EdDSA".
 // Additional curves are a later concern. `alg` is the JOSE name RFC 7517 §4.4
 // defines, which is what WG-01 §5.5.1 requires of a JWK alg member. A verifier
-// selects a key by its thumbprint, kty, crv and validity window and does not
-// read `alg`, so a directory that writes the HTTP Message Signatures name
-// (`ed25519`) or no alg at all still verifies. The RFC 9421 signature
+// selects a key by its thumbprint, kty, crv, `alg` and validity window. It reads
+// a key whose `alg` is absent or exactly "EdDSA", "Ed25519" (the fully specified
+// name of RFC 9864) or "ed25519" (the HTTP Message Signatures name, which
+// directories written to WG-00 carry), and skips a key whose `alg` names another
+// algorithm, those names in another letter case included, as it skips a key of
+// another kty or crv: RFC 7517 §4.4 makes `alg` the algorithm the key is used
+// with, and one key is used with one algorithm (RFC 8725 §3.1). An empty `alg`
+// reads as absent. The RFC 9421 signature
 // parameter `alg` in Signature-Input is a different field: a FORA signer sets
 // it to "ed25519", and a verifier also accepts a signature without it, the
 // Ed25519 key deciding the algorithm.
@@ -7737,7 +7742,9 @@ type JsonWebKey struct {
 	Crv string `protobuf:"bytes,3,opt,name=crv,proto3" json:"crv,omitempty"`
 	// Intended key use. FORA v1.0: MUST be "sig".
 	Use string `protobuf:"bytes,4,opt,name=use,proto3" json:"use,omitempty"`
-	// Signing algorithm. FORA v1.0: MUST be "EdDSA".
+	// Signing algorithm. FORA v1.0: MUST be "EdDSA". A verifier also reads a key
+	// whose alg is absent, "Ed25519" or "ed25519", and skips a key whose alg names
+	// another algorithm (see JsonWebKey).
 	Alg string `protobuf:"bytes,5,opt,name=alg,proto3" json:"alg,omitempty"`
 	// base64url-encoded 32-byte Ed25519 public key.
 	X string `protobuf:"bytes,6,opt,name=x,proto3" json:"x,omitempty"`
@@ -8450,22 +8457,28 @@ func (x *WellKnownManifest) GetExtCritical() []string {
 // WBAFile — Pure Web Bot Auth directory served at the WBA-canonical well-known
 // path (/.well-known/http-message-signatures-directory), over https, with
 // status 200 and no redirect, as application/http-message-signatures-directory+json.
-// The response is signed once per listed key under
+// A FORA signer signs the response once per listed key under
 // tag="http-message-signatures-directory", covering "@authority";req and
-// content-digest. A JOSE JWK Set per RFC 7517 §5 plus a directory-level
+// content-digest, as WG-01 Appendix B.1 RECOMMENDS. The signed response is
+// proof a verifier may keep, not a condition of reading the keys (see `keys`).
+// A JOSE JWK Set per RFC 7517 §5 plus a directory-level
 // revocation pointer. JWKs carry no kid; the
 // RFC 9421 keyid is the RFC 7638 JWK Thumbprint. Off-the-shelf WBA verifiers
 // read the `keys` array and ignore FORA's extra members (per-key
 // not_before/not_after, and revocation_url) per RFC 7517 §5. A FORA verifier
-// does not: it requires each key's bounds and uses only the keys whose
-// response signature verifies (see `keys`).
+// does not: it requires each key's bounds.
 type WBAFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with
 	// not_before/not_after FORA extension members, which a FORA verifier
-	// requires (see JsonWebKey). A verifier uses only the keys whose response
-	// signature verifies; WG-01 Appendix B.1 only RECOMMENDS signing the
-	// response, and FORA requires it.
+	// requires (see JsonWebKey). A verifier uses every listed key whether or not
+	// the response is signed, and consults neither the response signature nor
+	// its Content-Digest: WG-01 Appendix B.1 lets a verifier use a key it resolved
+	// from the directory itself whether or not the response carries valid proof.
+	// A request signature covers the Signature-Agent member that names this
+	// directory, an offer names the Exchange and an acceptance the requester whose
+	// directory holds its key, and TLS authenticates the host the directory is
+	// fetched from, so a directory gains nothing by listing a key it does not hold.
 	Keys []*JsonWebKey `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
 	// Directory-level emergency revocation channel. One per directory; the list
 	// it points to enumerates revoked key thumbprints. Consumers poll on a 300s

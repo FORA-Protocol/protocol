@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -43,7 +45,7 @@ func TestVerifyAgentBinding_ReplaysSharedVectors(t *testing.T) {
 				requireVerifiedBinding(t, got, v)
 				return
 			}
-			requireAcceptSignature(t, err, v.ExpectedAcceptSignature)
+			_ = requireAcceptSignature(t, err, v.ExpectedAcceptSignature)
 		})
 	}
 }
@@ -56,7 +58,9 @@ func requireVerifiedBinding(t *testing.T, got *helpers.VerifiedAgentBinding, v p
 	}
 }
 
-func requireAcceptSignature(t *testing.T, err error, want string) {
+// requireAcceptSignature requires err to be a *helpers.PoPError whose Accept-Signature
+// is want, and returns it.
+func requireAcceptSignature(t *testing.T, err error, want string) *helpers.PoPError {
 	t.Helper()
 	var perr *helpers.PoPError
 	if !errors.As(err, &perr) {
@@ -65,44 +69,45 @@ func requireAcceptSignature(t *testing.T, err error, want string) {
 	if perr.AcceptSignature != want {
 		t.Errorf("Accept-Signature = %q, want %q", perr.AcceptSignature, want)
 	}
+	return perr
 }
 
-// TestVerifyAgentBinding_namesTheMemberRuleThatRefused: every WG-01 member
-// refusal in pop-vectors.json is bad_signature_agent with Accept-Signature on the
-// wire, which the shared replay checks. What a row cannot express is which member
-// rule refused it, so a Go caller can tell an ignored member from a URL that is
-// not the key directory: each row's error wraps exactly its rule's sentinel.
-func TestVerifyAgentBinding_namesTheMemberRuleThatRefused(t *testing.T) {
-	rules := map[string]error{
-		"member_with_parameter":      helpers.ErrSignatureAgentIgnored,
-		"member_other_path":          helpers.ErrSignatureAgentNotKeyDirectory,
-		"member_query":               helpers.ErrSignatureAgentNotKeyDirectory,
-		"member_fragment":            helpers.ErrSignatureAgentNotKeyDirectory,
-		"member_http_well_known_url": helpers.ErrSignatureAgentNotOrigin,
-		"member_not_https_origin":    helpers.ErrSignatureAgentNotOrigin,
+// TestVerifyAgentBinding_RefusesEachMemberAsBadSignatureAgentAndKeepsItsToken: a
+// proof's Signature-Agent member is read by the reader a request signature's is, so
+// each member wba-signature-agent-vectors.json refuses on a request is refused on a
+// proof, as bad_signature_agent with PoPAcceptSignature, and the refusal's cause, the
+// PoPError's Err, carries the token the corpus records for that member. The rows are
+// those a signature of another's can carry: the refused rows covering the member keyed
+// sig1 on one field line. Each is set as the member of the corpus's valid proof, and
+// the member rule runs before the Ed25519 check, so the proof is refused for the member
+// alone.
+func TestVerifyAgentBinding_RefusesEachMemberAsBadSignatureAgentAndKeepsItsToken(t *testing.T) {
+	rows, err := vectorio.WBAMemberRefusals(os.DirFS("testdata"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	seen := 0
-	for _, v := range loadPopVectors(t) {
-		want, ok := rules[v.Name]
-		if !ok {
-			continue
-		}
-		seen++
-		t.Run(v.Name, func(t *testing.T) {
-			_, err := helpers.VerifyAgentBinding(v.Method, v.URL, popHeaders(v), v.AgentID,
-				helpers.PoPVerifyOptions{Now: time.Unix(v.NowUnix, 0)})
-			if !errors.Is(err, want) {
-				t.Fatalf("err = %v, want %v", err, want)
+	v := validPopVector(t)
+	verify := func(h http.Header) error {
+		_, err := helpers.VerifyAgentBinding(v.Method, v.URL, h, v.AgentID,
+			helpers.PoPVerifyOptions{Now: time.Unix(v.NowUnix, 0)})
+		return err
+	}
+	if err := verify(popHeaders(v)); err != nil {
+		t.Fatalf("the valid proof is refused: %v", err)
+	}
+	for _, r := range rows {
+		t.Run(r.Name, func(t *testing.T) {
+			token, err := vectorio.RefusalOf(r.Outcome)
+			if err != nil {
+				t.Fatal(err)
 			}
-			for _, other := range rules {
-				if !errors.Is(want, other) && errors.Is(err, other) {
-					t.Errorf("err = %v also matches %v", err, other)
-				}
-			}
+			h := popHeaders(v)
+			h.Set(helpers.SignatureAgentHeader, r.SignatureAgent)
+			err = verify(h)
+			_ = stack.Refused(t, err, string(helpers.PoPBadSignatureAgent))
+			perr := requireAcceptSignature(t, err, helpers.PoPAcceptSignature)
+			_ = stack.Refused(t, perr.Err, token)
 		})
-	}
-	if seen != len(rules) {
-		t.Fatalf("pop-vectors.json carries %d of the %d member-rule rows", seen, len(rules))
 	}
 }
 

@@ -63,6 +63,8 @@ const PARAMETER = "a member with a parameter is ignored (WG-01 §5.2.1), so the 
 const OTHER_URL = "another path, a query or a fragment is refused with refusal kind not_key_directory";
 const SIGN_ACCEPTS_URL = "a signer accepts the well-known key directory URL as its configured value";
 const SIGN_OTHER_URL = "a signer refuses another path, a query or a fragment as signature_agent_not_key_directory";
+const TRAILING_DOT = "a host that ends in a dot is refused as signature_agent_not_origin";
+const SIGN_TRAILING_DOT = "a signer refuses a host that ends in a dot as signature_agent_not_origin";
 
 const RPC_ACCEPT =
 	'sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created;expires;tag="web-bot-auth"';
@@ -129,6 +131,11 @@ export const PENDING_WBA_01: Record<string, Pending> = {
 		"vectors/fragment",
 		"vectors/escaped_quote_in_the_covered_value",
 	]),
+	// The SDK reads a bare origin whose host ends in a dot as an origin, into the directory
+	// the row records none for, so the key is not found there.
+	...rows(WBA, "verify", { rule: TRAILING_DOT, today: verifyOutcome(false, "signature") }, [
+		"vectors/bare_origin_with_trailing_dot",
+	]),
 	// wba-signature-agent-vectors.json, signer rows.
 	...rows(WBA, "sign", { rule: SIGNS_URL, today: signOutcome('sig1="https://agent.example"') }, [
 		"signer/origin_completed",
@@ -141,6 +148,9 @@ export const PENDING_WBA_01: Record<string, Pending> = {
 		"signer/other_path",
 		"signer/query",
 		"signer/fragment",
+	]),
+	...rows(WBA, "sign", { rule: SIGN_TRAILING_DOT, today: signOutcome('sig1="https://agent.example."') }, [
+		"signer/origin_with_trailing_dot",
 	]),
 	// sign-request-vectors.json: every row carries the well-known URL member. The SDK
 	// signs each row's configured origin as the bare origin.
@@ -169,6 +179,7 @@ export const PENDING_WBA_01: Record<string, Pending> = {
 		"positive_covering_two",
 		"positive_covering_three",
 		"positive_covering_two_nonce",
+		"positive_covering_two_empty_authorization",
 		"canonical_case_two",
 		"duplicate_bound_two",
 	]),
@@ -187,6 +198,7 @@ export const PENDING_WBA_01: Record<string, Pending> = {
 		"positive_independent_two",
 		"positive_covering_two",
 		"positive_covering_two_nonce",
+		"positive_covering_two_empty_authorization",
 		"canonical_case_two",
 		"duplicate_bound_two",
 		"absent_authorization_two_key_directory_url",

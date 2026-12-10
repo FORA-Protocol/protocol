@@ -3,9 +3,6 @@ package resolvers
 import (
 	"crypto/x509"
 	"net/http"
-	"time"
-
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/clock"
 )
 
 // ReadOptions configures a document reader. The zero value reads over https
@@ -23,14 +20,6 @@ type ReadOptions struct {
 	// only when Client is nil; an injected client is the caller's own and keeps its
 	// trust.
 	RootCAs *x509.CertPool
-	// Now is the instant a key directory's response signatures are judged at; the
-	// zero value is the wall clock at the read. Only ReadWBADirectory reads it, so a
-	// ReadOptions built once and reused leaves it zero.
-	Now time.Time
 }
 
 func (o ReadOptions) client() *http.Client { return clientOr(o.Client, o.RootCAs) }
-
-func (o ReadOptions) now() time.Time {
-	return clock.At(o.Now)
-}

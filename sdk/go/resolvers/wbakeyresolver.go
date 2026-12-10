@@ -154,7 +154,8 @@ type WBAKeyResolverOptions struct {
 // signature's own covered Signature-Agent member names, threaded into ctx per
 // signature by the resolved verify entrypoints (SignatureAgentFromContext). A
 // directory is fetched with no redirect, must be served as WBADirectoryMediaType,
-// and only the keys that signed its response are ever handed out. Directories are cached per
+// and every key it lists is read, whether or not its response is signed (WG-01
+// Appendix B.1). Directories are cached per
 // host with a TTL; revocation snapshots are primed on directory fetch and kept
 // fresh by the Run poller. See the sentinel var block for the authority
 // contract: revoked/expired/unavailable verdicts surface raw.
@@ -299,6 +300,10 @@ func (r *WBAKeyResolver) keyByThumbprint(
 	}
 	key, ok := wbaKeyByThumbprint(f, keyID)
 	if !ok {
+		if alg, skipped := wbaAlgSkipped(f, keyID); skipped {
+			return nil, nil, fmt.Errorf("%w: keyid=%q host=%q: the listed key has alg %q, not Ed25519",
+				helpers.ErrUnknownKey, keyID, host, alg)
+		}
 		return nil, nil, fmt.Errorf("%w: keyid=%q host=%q", helpers.ErrUnknownKey, keyID, host)
 	}
 	return key, f, nil
@@ -381,5 +386,5 @@ func (r *WBAKeyResolver) syncRefresh(ctx context.Context, base, host string) (*f
 // status, or decode failure wraps ErrDirectoryUnavailable — see the sentinel
 // contract: a directory outage must stay distinguishable from an unknown key.
 func (r *WBAKeyResolver) fetchDirectory(ctx context.Context, base string) (*forav1.WBAFile, error) {
-	return fetchWBAFile(ctx, r.http, wbadir.URL(base), r.now())
+	return fetchWBAFile(ctx, r.http, wbadir.URL(base))
 }

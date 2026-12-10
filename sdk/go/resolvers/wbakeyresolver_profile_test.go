@@ -1,15 +1,15 @@
 package resolvers_test
 
-// The key directory under the Web Bot Auth profile, through WBAKeyResolver: only
-// a key the response is signed by is handed out, the media type is the profile's,
-// a redirect fails the fetch, and a request carrying two signatures has each one
-// resolved in the directory its own Signature-Agent member names.
+// The key directory under the Web Bot Auth profile, through WBAKeyResolver: the
+// media type is the profile's, a redirect fails the fetch, and a request carrying
+// two signatures has each one resolved in the directory its own Signature-Agent
+// member names. That a key is read whether or not the response is signed is
+// unsigned_directory_test.go's.
 
 import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"errors"
 	"net/http"
 	"strings"
@@ -21,29 +21,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
-
-// TestWBAKeyResolver_handsOutOnlyKeysThatSignedTheResponse: a listed key with no
-// valid response signature is never resolved.
-func TestWBAKeyResolver_handsOutOnlyKeysThatSignedTheResponse(t *testing.T) {
-	t.Parallel()
-	signedPriv, signedJWK := newSigningKey("signed", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	// A key whose private half no test registered, so the origin cannot sign with it.
-	unsignedPub := harness.Key(t, "profile-unsigned").Public
-	_, unsignedJWK := newSigningKey("unsigned-placeholder", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	unsignedJWK.X = jwkX(unsignedPub)
-
-	origin := newWBAOrigin(t)
-	origin.setWBA(marshalWBA(signedJWK, unsignedJWK))
-	r := wbaResolver(origin.Trust)
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
-
-	if _, err := r.Resolve(ctx, mustThumbprint(t, signedPriv.Public().(ed25519.PublicKey))); err != nil {
-		t.Fatalf("the signing key: %v", err)
-	}
-	if _, err := r.Resolve(ctx, mustThumbprint(t, unsignedPub)); !errors.Is(err, helpers.ErrUnknownKey) {
-		t.Fatalf("a key that did not sign the response: err = %v, want ErrUnknownKey", err)
-	}
-}
 
 // TestWBAKeyResolver_refusesTheWrongMediaTypeAndRedirects: a directory served as
 // application/jwk-set+json, or reached through a redirect, is a directory that is
@@ -152,8 +129,6 @@ func TestWBAKeyResolver_eachSignatureInItsOwnDirectory(t *testing.T) {
 		t.Fatal("a broker signature verified after its member was pointed at the agent's directory")
 	}
 }
-
-func jwkX(pub ed25519.PublicKey) string { return base64.RawURLEncoding.EncodeToString(pub) }
 
 // TestWBAKeyResolver_fetchesOverHTTPSOnly: the directory of an https member is
 // fetched over https, and no option makes the resolver fetch it in plaintext. A

@@ -172,10 +172,12 @@ func WithRequestKeyResolver(fn RequestKeyResolver) ServerOption {
 // and the rejection error so a consumer can audit-log the outcome, classifying
 // it via errors.Is against the exported sentinels (ErrTooManyHops → hop budget,
 // ErrReplayed → replay, helpers.ErrBrokenSignatureChain → broken chain, else →
-// signature). The observer is for observation only — it MUST NOT write to the
-// response (the gate owns the fail-closed response) and runs on the reject path
-// exclusively (a verified request never calls it). Omitting it keeps rejections
-// silent (the pre-existing behavior).
+// signature). helpers.RefusalReason reads the reason token of a refusal that
+// carries one, such as the rule that refused a Signature-Agent member; the typed
+// reason on the wire does not name it. The observer is for observation only — it
+// MUST NOT write to the response (the gate owns the fail-closed response) and runs
+// on the reject path exclusively (a verified request never calls it). Omitting it
+// keeps rejections silent (the pre-existing behavior).
 func WithOnReject(fn func(*http.Request, error)) ServerOption {
 	return func(c *serverConfig) { c.onReject = fn }
 }

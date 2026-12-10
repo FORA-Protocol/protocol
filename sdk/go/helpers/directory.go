@@ -11,7 +11,10 @@ import (
 )
 
 // A key directory's response is signed once per key it lists (WG-01 Appendix
-// B.1, where it is RECOMMENDED), and FORA requires it. Each response signature
+// B.1, where it is RECOMMENDED). FORA signers sign it, and the signed response is
+// proof, for a verifier that keeps evidence of which keys a directory published:
+// a reader of the directory's keys uses every key it lists whether or not the
+// response is signed, as WG-01 Appendix B.1 allows. Each response signature
 // covers "@authority";req, the authority the directory was fetched from, and
 // content-digest, carries created, expires, keyid (the key's RFC 7638 thumbprint)
 // and alg, and has tag="http-message-signatures-directory". A verifier also

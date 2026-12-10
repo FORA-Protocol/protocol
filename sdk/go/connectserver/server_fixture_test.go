@@ -4,6 +4,7 @@ package connectserver_test
 
 import (
 	"context"
+	"net/http"
 	"sync"
 	"testing"
 
@@ -58,6 +59,27 @@ func (e *echoExchange) hitCount() int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.hits
+}
+
+// capturedReject records the last (request, error) the gate observer received.
+type capturedReject struct {
+	mu   sync.Mutex
+	errs []error
+}
+
+func (c *capturedReject) observe(_ *http.Request, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.errs = append(c.errs, err)
+}
+
+func (c *capturedReject) last() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.errs) == 0 {
+		return nil
+	}
+	return c.errs[len(c.errs)-1]
 }
 
 // serverFixture wires a signing keypair, its resolver, and the echo origin behind

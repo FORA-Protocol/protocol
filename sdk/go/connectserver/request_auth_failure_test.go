@@ -8,9 +8,12 @@ package connectserver_test
 // The integration test drives a real refusal for each reason: a real ExchangeService
 // handler behind the SDK server face, served over httptest, called by a real client,
 // with the reason read back through the client's typed reading (ErrorDetailFrom, then
-// helpers.Reason). The table test below it covers the mapping one sentinel at a time
-// through the exported writer, because several sentinels share each reason and only
-// one of them per reason is cheap to provoke end to end.
+// helpers.Reason). No SDK client sends a Signature-Agent member the verifier refuses,
+// so accept_signature_test.go drives those refusals by hand, one for each corpus row,
+// and reads SIGNATURE_INVALID off the answer. The table test below it covers the
+// mapping one sentinel at a time through the exported writer, because several
+// sentinels share each reason and only one of them per reason is cheap to provoke end
+// to end.
 
 import (
 	"context"
@@ -197,8 +200,9 @@ func TestRequestAuthFailure_ASignedRequestCarriesNoRefusal(t *testing.T) {
 
 // TestRequestAuthFailure_EverySentinelMapsToOneReason covers the mapping one sentinel
 // at a time, wrapped the way the verifier wraps them, through the exported writer and
-// the generated client. The last rows are the default arm: a sentinel this mapping
-// does not name, and an error nobody has defined, both read INVALID.
+// the generated client. The Signature-Agent rows carry each refusal's error, a member
+// rule's or not, and read INVALID. The last rows are the default arm: a sentinel this
+// mapping does not name, and an error nobody has defined, both read INVALID.
 func TestRequestAuthFailure_EverySentinelMapsToOneReason(t *testing.T) {
 	t.Parallel()
 	wrap := func(sentinel error) error { return fmt.Errorf("%w: detail the reason must not carry", sentinel) }
@@ -223,6 +227,11 @@ func TestRequestAuthFailure_EverySentinelMapsToOneReason(t *testing.T) {
 		{"missing expires", helpers.ErrMissingExpires, reasonInvalid},
 		{"lifetime past the clamp", wrap(helpers.ErrSignatureLifetimeTooLong), reasonInvalid},
 		{"broken signature chain", wrap(helpers.ErrBrokenSignatureChain), reasonInvalid},
+		{"Signature-Agent form", wrap(helpers.ErrSignatureAgentForm), reasonInvalid},
+		{"Signature-Agent member ignored", wrap(helpers.ErrSignatureAgentIgnored), reasonInvalid},
+		{"Signature-Agent not an origin", wrap(helpers.ErrSignatureAgentNotOrigin), reasonInvalid},
+		{"Signature-Agent not the key directory", wrap(helpers.ErrSignatureAgentNotKeyDirectory), reasonInvalid},
+		{"Signature-Agent required (a signer's refusal)", wrap(helpers.ErrSignatureAgentRequired), reasonInvalid},
 		{"an error nobody defined", errors.New("replay store unreachable"), reasonInvalid},
 	}
 	for _, tc := range cases {

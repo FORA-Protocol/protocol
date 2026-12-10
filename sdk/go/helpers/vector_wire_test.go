@@ -33,10 +33,10 @@ type vectorWire struct {
 	// the base ones are set. ABSENT is not EMPTY: the base is rebuilt from the
 	// request that ARRIVED, so a covered name with no field line under it cannot be
 	// reconstructed at all, while an empty one reconstructs to the empty value the
-	// signer bound. It also pins the REJECT PRECEDENCE of a multi-signature request:
-	// the missing header is found while a signature's base is rebuilt, after the hop
-	// budget and the coverage check, so a request that is over budget or covers
-	// incompletely keeps ITS reason.
+	// signer bound. It also pins the one dependency of a multi-signature request
+	// that ADR-002 rule 9 allows a row to carry: the signatures are counted before
+	// any is verified, because the budget bounds that work, so a request over the
+	// budget is refused for it even when a header its signatures cover is missing.
 	OmitHeaders []string `json:"omit_headers,omitempty"`
 	// ExtraHeaders are field lines ADDED after the base ones, never replacing them.
 	// A second line under a covered name joins with ", " before the base is rebuilt,

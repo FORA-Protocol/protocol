@@ -3,19 +3,28 @@ package connectserver_test
 // A refusal for a missing component, or for a form the Web Bot Auth profile does
 // not accept, answers 401 with an Accept-Signature field naming what the verifier
 // requires (WG-01 §5.3), so a WBA library can add the components and sign again.
-// A signature that is well formed but fails carries none.
+// A signature that is well formed but fails carries none. A Signature-Agent member
+// refusal also carries the reason token of the member rule that refused it.
 
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strings"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness/stack"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -40,40 +49,76 @@ func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
 	}
 }
 
-// TestReject_TheMessageNamesTheSignatureAgentRule: under WG-01 a covered member
-// that carries a parameter is ignored, which leaves the signature naming no
-// directory, and a URL other than the well-known key directory is refused. Both
-// are fixable by signing again, so both carry the same Accept-Signature, which
-// cannot say which rule refused the member; the 401 message names it. The member
-// is rewritten after signing, and the member rule runs before the Ed25519 check.
-func TestReject_TheMessageNamesTheSignatureAgentRule(t *testing.T) {
+// TestReject_ASignatureAgentRefusalCarriesTheRowsToken replays through the server
+// face each refused row of wba-signature-agent-vectors.json whose signature covers
+// the member keyed sig1 on a single field line. The rows' bytes are not sent: their
+// window is fixed, and the server checks freshness against the wall clock. Each
+// request is signed afresh by the SDK signer, which covers that same member, and its
+// Signature-Agent is then set to the row's. The member rule runs before the Ed25519
+// check, so the server refuses the request as the row records: the observer receives
+// the row's reason token, and the 401 carries the row's Accept-Signature and the
+// typed reason SIGNATURE_INVALID.
+func TestReject_ASignatureAgentRefusalCarriesTheRowsToken(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
-	p := newRejectProbe(t, f)
-	for _, tc := range []struct{ name, member, rule string }{
-		{
-			"a member carrying a parameter", `sig1="` + wellKnownAgent + `";type=directory`,
-			helpers.ErrSignatureAgentIgnored.Error(),
-		},
-		{
-			"a key set at another path", `sig1="` + harness.AgentDirectory + `/jwks.json"`,
-			helpers.ErrSignatureAgentNotKeyDirectory.Error(),
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			resp := p.post(t, rewriteAgent(p.signAs(f.signer), tc.member))
-			assertAcceptSignature(t, resp, true)
-			var body struct {
-				Message string `json:"message"`
+	rows, err := vectorio.WBAMemberRefusals(os.DirFS(filepath.Join("..", "helpers", "testdata")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		t.Run(r.Name, func(t *testing.T) {
+			obs := &capturedReject{}
+			p := newRejectProbe(t, f, foraserver.WithOnReject(obs.observe))
+			resp := p.post(t, rewriteAgent(p.signAs(f.signer), r.SignatureAgent))
+			if resp.Status != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want 401", resp.Status)
 			}
-			if err := json.Unmarshal(resp.Body, &body); err != nil {
+			if got := resp.Header.Get(helpers.AcceptSignatureHeader); got != r.ExpectedAcceptSignature {
+				t.Errorf("Accept-Signature = %q, want %q", got, r.ExpectedAcceptSignature)
+			}
+			want := forav1.RequestAuthFailureReason_REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID
+			if got := requestAuthReasonInBody(t, resp.Body); got != want {
+				t.Errorf("request_auth_failure = %v, want %v", got, want)
+			}
+			token, err := vectorio.RefusalOf(r.Outcome)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(body.Message, tc.rule) {
-				t.Errorf("401 message = %q, want the rule %q", body.Message, tc.rule)
-			}
+			_ = stack.Refused(t, obs.last(), token)
 		})
 	}
+}
+
+// requestAuthReasonInBody reads the typed reason of a refusal's answer body as a Go
+// client does: the binary value of its one fora.v1.ErrorDetail entry, then
+// helpers.Reason.
+func requestAuthReasonInBody(t *testing.T, body []byte) forav1.RequestAuthFailureReason {
+	t.Helper()
+	var answer struct {
+		Details []struct {
+			Type  string `json:"type"`
+			Value string `json:"value"`
+		} `json:"details"`
+	}
+	if err := json.Unmarshal(body, &answer); err != nil {
+		t.Fatalf("the answer is not a Connect error: %v", err)
+	}
+	if len(answer.Details) != 1 || answer.Details[0].Type != "fora.v1.ErrorDetail" {
+		t.Fatalf("details = %+v, want one fora.v1.ErrorDetail", answer.Details)
+	}
+	raw, err := base64.RawStdEncoding.DecodeString(answer.Details[0].Value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var detail forav1.ErrorDetail
+	if err := proto.Unmarshal(raw, &detail); err != nil {
+		t.Fatal(err)
+	}
+	reason, ok := helpers.Reason(&detail).(forav1.RequestAuthFailureReason)
+	if !ok {
+		t.Fatalf("reason = %v, want a RequestAuthFailureReason", helpers.Reason(&detail))
+	}
+	return reason
 }
 
 // rejectProbe posts signed requests to one DiscoverResources endpoint.
@@ -83,10 +128,14 @@ type rejectProbe struct {
 	now  int64
 }
 
-func newRejectProbe(t *testing.T, f serverFixture) rejectProbe {
+// newRejectProbe serves f behind the server face, with extra server options.
+func newRejectProbe(t *testing.T, f serverFixture, extra ...foraserver.ServerOption) rejectProbe {
 	t.Helper()
 	// The server checks freshness against the wall clock, so the signatures are made at it.
-	return rejectProbe{peer: f.serve(t, harness.NewReplayStore()), body: discoverBody(t), now: harness.Wall().Unix()}
+	return rejectProbe{
+		peer: serveHandler(t, f.origin, f.resolver, harness.NewReplayStore(), extra...),
+		body: discoverBody(t), now: harness.Wall().Unix(),
+	}
 }
 
 // signAs signs as signer with the SDK signer, naming harness.AgentDirectory.

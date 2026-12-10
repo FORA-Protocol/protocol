@@ -85,9 +85,27 @@ removed. Each bullet says what to do instead. "See" lines name the design:
 - `sdk/go/resolvers.NewGuardedClientFromEnv`, `sdk/go/resolvers.ReadOptions.Scheme` and
   `sdk/go/resolvers.WellKnownOptions.Scheme` are removed. A URL a reader builds is always
   https; pass a domain, with its port when it needs one, and use `NewGuardedClient`.
+- `sdk/go/resolvers.ReadOptions.Now` is removed. `ReadWBADirectory` was its only reader, to
+  judge a directory's response signatures, and it no longer consults them. Drop the field; to
+  judge a signed response as proof, fetch the response yourself and pass your clock to
+  `helpers.VerifyDirectoryResponse`.
 
 Behavior that changes without a change of signature:
 
+- `resolvers.WBAKeyResolver`, `resolvers.CachedOfferKeyResolver` and `resolvers.ReadWBADirectory`
+  read every key a directory lists whether or not its response is signed.
+  `ReadWBADirectory` no longer returns `helpers.ErrDirectoryResponseUnsigned` or
+  `helpers.ErrDigestMismatch`, and accepts a directory that lists a key the SDK cannot read.
+- `resolvers.WBAKeyResolver`, `resolvers.CachedOfferKeyResolver` and the four
+  `resolvers.ActiveEd25519Key` selectors skip a key-directory JWK whose `alg` is present and is
+  none of `EdDSA`, `Ed25519` and `ed25519`, as they skip a key of another `kty` or `crv`; an empty
+  `alg` reads as absent. `WBAKeyResolver` answers `helpers.ErrUnknownKey` for the skipped key's
+  thumbprint, and `CachedOfferKeyResolver` and the selectors pick the next key.
+- A `Signature-Agent` host that ends in a dot, such as `https://agent.example.`, is refused as
+  `signature_agent_not_origin` (`helpers.ErrSignatureAgentNotOrigin`) by
+  `helpers.CheckHTTPSOrigin`, the signers and the request verifiers, and
+  `helpers.VerifyAgentBinding` refuses a delivery proof whose member names such a host as
+  `bad_signature_agent`.
 - A signature's lifetime is at most 24 hours (`helpers.MaxAcceptedSignatureLifetime`), the
   number of signatures on a request is at most 8 when the verifier sets no budget
   (`helpers.DefaultMaxSignatures`), and a signature may lead the verifier's clock by at most

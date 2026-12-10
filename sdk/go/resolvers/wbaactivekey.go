@@ -40,9 +40,61 @@ func wbaThumbprint(k *forav1.JsonWebKey) (string, bool) {
 	return tp, err == nil
 }
 
-// wbaPublicKey decodes k's Ed25519 public key. Explicit post-unmarshal field
-// checks (kty/crv/x length) stand in for schema validation of the wire doc.
+// wbaAlgSkipped returns the alg of the key in f whose RFC 7638 thumbprint is
+// thumbprint but whose alg names another algorithm, and whether f lists one: the
+// reason a key that is listed is still not found.
+func wbaAlgSkipped(f *forav1.WBAFile, thumbprint string) (string, bool) {
+	for _, k := range f.GetKeys() {
+		if wbaKeyAlgReadable(k.GetAlg()) {
+			continue
+		}
+		pub, err := wbaKeyMaterial(k)
+		if err != nil {
+			continue
+		}
+		if tp, err := helpers.Thumbprint(pub); err == nil && tp == thumbprint {
+			return k.GetAlg(), true
+		}
+	}
+	return "", false
+}
+
+// wbaPublicKey decodes k's Ed25519 public key: the one reader of a key-directory
+// JWK, which every face that reads a directory's keys goes through. A key whose alg
+// names an algorithm other than Ed25519 is not an Ed25519 key, as a key whose kty or
+// crv is another is not (wbaKeyAlgReadable).
 func wbaPublicKey(k *forav1.JsonWebKey) (ed25519.PublicKey, error) {
+	pub, err := wbaKeyMaterial(k)
+	if err != nil {
+		return nil, err
+	}
+	if !wbaKeyAlgReadable(k.GetAlg()) {
+		return nil, fmt.Errorf("resolvers: jwk alg %q names an algorithm other than Ed25519", k.GetAlg())
+	}
+	return pub, nil
+}
+
+// wbaKeyAlgReadable reports whether a key-directory JWK whose alg member is alg can
+// be read as an Ed25519 key: an absent alg, or exactly "EdDSA" (RFC 8037),
+// "Ed25519" (the fully specified name of RFC 9864) or "ed25519", the HTTP Message
+// Signatures name that directories written to WG-00 carry. WG-01 §5.5.1 has a JWK
+// alg member follow RFC 7517 §4.4, which makes it the algorithm the key is used
+// with and compares it case-sensitively, and one key is used with one algorithm
+// (RFC 8725 §3.1). Proto JSON decodes an alg of "" as an absent one, so it is read
+// as absent.
+func wbaKeyAlgReadable(alg string) bool {
+	switch alg {
+	case "", "EdDSA", "Ed25519", "ed25519":
+		return true
+	default:
+		return false
+	}
+}
+
+// wbaKeyMaterial decodes k's kty, crv and x as an Ed25519 public key, whatever its
+// alg says. Explicit post-unmarshal field checks (kty/crv/x length) stand in for
+// schema validation of the wire doc.
+func wbaKeyMaterial(k *forav1.JsonWebKey) (ed25519.PublicKey, error) {
 	if !strings.EqualFold(k.GetKty(), "OKP") || !strings.EqualFold(k.GetCrv(), "Ed25519") {
 		return nil, fmt.Errorf("resolvers: unsupported key type kty=%q crv=%q", k.GetKty(), k.GetCrv())
 	}
@@ -89,8 +141,10 @@ type ActiveKeyScanOptions struct {
 // key inactive); kty=="OKP" && crv=="Ed25519" (matched CASE-INSENSITIVELY — a
 // deliberate lenient SDK convention: RFC 7517/8037 specify the exact-case "OKP" /
 // "Ed25519", but all three SDKs accept any case IDENTICALLY so a case-varying
-// directory resolves the SAME key everywhere); and a present x that base64url-decodes
-// to exactly 32 bytes. Any key failing any check is skipped and iteration continues.
+// directory resolves the SAME key everywhere); a present x that base64url-decodes
+// to exactly 32 bytes; and an alg that is absent or exactly "EdDSA", "Ed25519" or
+// "ed25519" (a key whose alg names another algorithm is not an Ed25519 key). Any key
+// failing any check is skipped and iteration continues.
 //
 // SELECTION IS NOT NORMATIVE: the result is the first window-active key in document
 // order, which is this SDK's deterministic tie-break — NOT "the current key". The
@@ -101,8 +155,9 @@ type ActiveKeyScanOptions struct {
 // bound it. It returns (nil, ErrUnknownKey) when NO well-formed candidate key exists
 // in the scanned range (empty / nil / all-malformed / bound scans none), or
 // (nil, ErrKeyExpired) when a well-formed candidate existed but none was selectable
-// (all out of window / all revoked). Byte-parity with the Python active_ed25519_key /
-// TS activeEd25519Key oracles.
+// (all out of window / all revoked). The active-ed25519-key corpus holds the Python
+// active_ed25519_key and TS activeEd25519Key selectors to this one byte for byte; it
+// has no row for a key whose alg names another algorithm until they read alg.
 //
 // REVOCATION: this selector screens ONLY validity windows and key well-formedness —
 // it does NOT consult any revocation channel. A key that was emergency-revoked but

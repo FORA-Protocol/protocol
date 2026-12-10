@@ -371,7 +371,7 @@
     },
     {
       "label": "jwk-alg-ed25519-selected",
-      "note": "a key whose JWK alg is ed25519, the WG-00 wording, is selected: the selector does not read alg",
+      "note": "a key whose JWK alg is ed25519, the HTTP Message Signatures name WG-00 directories carry, is selected",
       "max_scan": null,
       "keys": [
         {
@@ -386,6 +386,26 @@
       "revoked": [],
       "expected_index": 0,
       "expected_pub": "EDzS7rIFgLieg0QPTJyNkfDSWvgs_gno2T1R062tEks",
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
+    },
+    {
+      "label": "jwk-alg-fully-specified-ed25519-selected",
+      "note": "a key whose JWK alg is Ed25519, the fully specified JOSE name of RFC 9864, is selected",
+      "max_scan": null,
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "Ed25519",
+          "x": "JIP-n4JFWetVnvyD9XpJrqOkCTyssYgB_1UuThcrdoc",
+          "not_before": "2026-05-01T11:00:00Z",
+          "not_after": "2026-05-01T13:00:00Z"
+        }
+      ],
+      "revoked": [],
+      "expected_index": 0,
+      "expected_pub": "JIP-n4JFWetVnvyD9XpJrqOkCTyssYgB_1UuThcrdoc",
       "expected_not_after": "2026-05-01T13:00:00Z",
       "outcome": "accepted"
     },

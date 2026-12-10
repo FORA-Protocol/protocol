@@ -67,6 +67,15 @@ may do. `helpers.VerifyMultisigRequestResolved` verifies every signature on its 
 counts them against `VerifyOptions.MaxSignatures`, and refuses a partial coverage. A
 refusal for a missing component or a refused form is answered with
 `helpers.AcceptSignatureFor(err)`, which `connectserver` writes as `Accept-Signature`.
+Every Signature-Agent refusal of a signer or of a request verifier is a
+`helpers.RefusalError` whose token names the rule that refused the value
+(`signature_agent_form`, `signature_agent_ignored`, `signature_agent_not_origin`,
+`signature_agent_not_key_directory`, `signature_agent_required`):
+`helpers.RefusalReason(err)` reads it, and `errors.Is` still matches the `helpers`
+error of the same rule. The delivery-proof verifier, `helpers.VerifyAgentBinding`, refuses
+a proof whose member a rule refuses as `bad_signature_agent` (`helpers.PoPBadSignatureAgent`),
+and keeps the member's error as the refusal's cause (`helpers.PoPError.Err`), where
+`helpers.RefusalReason` reads the rule's token for the log.
 
 **License-term pre-check** — the two tiers an Exchange applies to a pushed entry,
 runnable by a publisher before signing: the wire rules over the entry as given, then
@@ -273,8 +282,9 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 - **Key resolvers** — `NewWellKnownKeyResolver` (well-known JWKS, TTL cache),
   `NewWBAKeyResolver` (WBA directory, revocation/expiry-aware, with a `Run` poller). A
   WBA directory is fetched with no redirect, must be served as
-  `application/http-message-signatures-directory+json`, and only the keys that signed
-  its response (`helpers.VerifyDirectoryResponse`) are handed out. A directory that
+  `application/http-message-signatures-directory+json`, and every key it lists is
+  read, whether or not its response is signed. A caller that keeps the signed response
+  as proof checks it with `helpers.VerifyDirectoryResponse`. A directory that
   answers 404 is also `ErrDocumentNotFound`, and one that answers with any 3xx
   `ErrRedirectRefused`, each wrapped with `ErrDirectoryUnavailable`.
 - **Endpoint resolver** — `NewWellKnownEndpointResolver` discovers an Exchange's
@@ -310,11 +320,11 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
   an identity's window-active key by document order; the `…Screened` variants fold in
   a revoked-thumbprint screen. `NewCachedOfferKeyResolver` caches the selected offer
   key with an expiry clamped to the key's `not_after`. It reads the exchange's directory
-  itself, over https, with no redirect and only the keys that signed the response, and
-  screens it against that exchange's own revocation list; an anchored list it cannot read
-  is `ErrRevocationUnevaluated`. Its `Now` clock judges the directory's response
-  signatures and the key selection at one time, and its `TTL` can only be shortened from
-  five minutes.
+  itself, over https, with no redirect, reading every key it lists whether or not the
+  response is signed, and screens it against that exchange's own revocation list; an
+  anchored list it cannot read is `ErrRevocationUnevaluated`. Its `Now` clock is the
+  one its cache and key selection read, and its `TTL` can only be shortened from five
+  minutes.
 - **SSRF-guarded client** — `NewGuardedTransport` is the one guard composition
   every leg the SDK builds for a third-party-influenceable fetch dials through: the
   content fetch and the offer-derived connect legs compose it over their base transport,
@@ -435,9 +445,10 @@ bytes with `core.NewSigningTransport` over its own HTTP client and decodes the a
   against `uri_digest`. A failure wraps `helpers.ErrInvalidHost`, `ErrDirectoryUnavailable`
   (with `ErrDocumentNotFound` for a 404, and `ErrRedirectRefused` for a key directory that
   answers with any 3xx), `ErrMediaTypeRefused`, `ErrManifestVersionRefused`,
-  `helpers.ErrStrictViolation`, `helpers.ErrDirectoryResponseUnsigned` or
-  `ErrDigestMismatch`. `ReadOptions.Now` is the instant `ReadWBADirectory` judges a
-  directory's response signatures at; zero is the wall clock.
+  `helpers.ErrStrictViolation` or `ErrDigestMismatch`. `ReadWBADirectory` reads a
+  directory whether or not its response is signed, and `Document` carries no response
+  headers, so a caller that keeps the signed response as proof fetches it itself and
+  checks it with `helpers.VerifyDirectoryResponse`.
 - **`helpers.CheckStrict(name, payload)`** checks proto-JSON against the strict
   contract: no unknown field, proto field names only, no 32-bit number or bool written
   as a string, and protovalidate. `helpers.CheckStrictMessage` is the same check on a

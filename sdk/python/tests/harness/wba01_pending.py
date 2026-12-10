@@ -94,6 +94,8 @@ _SIGN_ACCEPTS_URL = "a signer accepts the well-known key directory URL as its co
 _SIGN_OTHER_URL = (
     "a signer refuses another path, a query or a fragment with SignatureAgentNotKeyDirectoryError"
 )
+_TRAILING_DOT = "a host that ends in a dot is refused as signature_agent_not_origin"
+_SIGN_TRAILING_DOT = "a signer refuses a host that ends in a dot with SignatureAgentNotOriginError"
 
 # The outcomes the Python SDK produces today.
 _RPC_ACCEPT = (
@@ -174,6 +176,13 @@ PENDING_WBA_01: dict[str, Pending] = {
             "vectors/escaped_quote_in_the_covered_value",
         ),
     ),
+    # The SDK reads a bare origin whose host ends in a dot as an origin, and verifies.
+    **_rows(
+        _WBA,
+        "verify",
+        Pending(_TRAILING_DOT, _VALID),
+        ("vectors/bare_origin_with_trailing_dot",),
+    ),
     # wba-signature-agent-vectors.json, signer rows.
     **_rows(
         _WBA,
@@ -198,6 +207,12 @@ PENDING_WBA_01: dict[str, Pending] = {
         "sign",
         Pending(_SIGN_OTHER_URL, _REFUSES_URL),
         ("signer/other_path", "signer/query", "signer/fragment"),
+    ),
+    **_rows(
+        _WBA,
+        "sign",
+        Pending(_SIGN_TRAILING_DOT, sign_outcome('sig1="https://agent.example."')),
+        ("signer/origin_with_trailing_dot",),
     ),
     # sign-request-vectors.json: every row carries the well-known URL member. The SDK
     # signs each row's configured origin as the bare origin.
@@ -255,6 +270,7 @@ PENDING_WBA_01: dict[str, Pending] = {
             "positive_covering_two",
             "positive_covering_three",
             "positive_covering_two_nonce",
+            "positive_covering_two_empty_authorization",
             "canonical_case_two",
             "duplicate_bound_two",
         ),
@@ -283,6 +299,7 @@ PENDING_WBA_01: dict[str, Pending] = {
             "positive_independent_two",
             "positive_covering_two",
             "positive_covering_two_nonce",
+            "positive_covering_two_empty_authorization",
             "canonical_case_two",
             "duplicate_bound_two",
             "absent_authorization_two_key_directory_url",
