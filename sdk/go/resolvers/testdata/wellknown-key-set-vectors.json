@@ -1,5 +1,5 @@
 {
-  "note": "Which key a WellKnownKeyResolver hands out for kid when the JWK Set at its URL lists keys, one of which has a fault: a key that encodes a point of low order beside a valid key (low_order_beside_valid); a key whose x is 31 bytes beside a valid key (wrong_length_beside_valid); or a low-order key alone (low_order_only). Each key is decided on its own, so the valid key resolves, and a set with no usable key under kid resolves to no key (resolved empty), as an empty set does. A valid key whose kty and crv are written in mixed letter case resolves (mixed_case_type): they match in any case.",
+  "note": "Which key a WellKnownKeyResolver hands out for kid when the JWK Set at its URL lists keys, one of which has a fault: a key that encodes a point of low order beside a valid key (low_order_beside_valid); a key whose x is 31 bytes beside a valid key (wrong_length_beside_valid); or a low-order key alone (low_order_only). Each key is decided on its own, so the valid key resolves, and a set with no usable key under kid resolves to no key (resolved empty), as an empty set does. A valid key whose kty and crv are written in mixed letter case resolves (mixed_case_type): they match in any case. A set whose keys member is the valid key itself rather than an array is not a key set (keys_not_array): the read is refused as document_unavailable and resolves nothing.",
   "vectors": [
     {
       "name": "low_order_beside_valid",
@@ -68,6 +68,18 @@
       "kid": "mixed-case.v1",
       "resolved": "K4i6ErkBkE_xgWh49sIThldQxpKcxPfjjZ3ndAjBlCY",
       "outcome": "accepted"
+    },
+    {
+      "name": "keys_not_array",
+      "keys": {
+        "kid": "valid.v1",
+        "kty": "OKP",
+        "crv": "Ed25519",
+        "x": "K4i6ErkBkE_xgWh49sIThldQxpKcxPfjjZ3ndAjBlCY"
+      },
+      "kid": "valid.v1",
+      "resolved": "",
+      "outcome": "refused:document_unavailable"
     }
   ]
 }

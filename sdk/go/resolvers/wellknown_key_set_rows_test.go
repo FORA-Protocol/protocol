@@ -7,10 +7,10 @@ package resolvers_test
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"testing"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/harness"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -21,15 +21,17 @@ import (
 // the key ID resolved through it, and the key it hands out.
 type wellKnownKeySetVector struct {
 	Name string `json:"name"`
-	// Keys is the set's keys member, as served.
-	Keys []*forav1.JsonWebKey `json:"keys"`
+	// Keys is the set's keys member, as served: an array of keys, or, on a row whose set is
+	// not a key set, a key alone.
+	Keys json.RawMessage `json:"keys"`
 	// Kid is the key ID resolved.
 	Kid string `json:"kid"`
 	// Resolved is the x of the key handed out, or empty when the set holds no usable key
 	// under Kid, which the resolver answers as it answers for an empty set: the unknown-key
 	// miss (Go helpers.ErrUnknownKey, Python None, TypeScript undefined).
 	Resolved string `json:"resolved"`
-	// Outcome is accepted: the set is read, and each key in it is decided on its own.
+	// Outcome is accepted when the set is read, each key in it decided on its own, or
+	// refused:document_unavailable for a set that is not a key set.
 	Outcome string `json:"outcome"`
 }
 
@@ -42,7 +44,7 @@ func (v wellKnownKeySetVector) rowOutcome() string { return v.Outcome }
 // no key is the unknown-key miss, which hands out nothing and is no refusal.
 func resolveFromKeySet(t *testing.T, v wellKnownKeySetVector) string {
 	t.Helper()
-	origin := harness.AnsweringPeer(t, jwksAnswer(v.Keys...))
+	origin := harness.AnsweringPeer(t, harness.JSON(map[string]json.RawMessage{"keys": v.Keys}))
 	r := resolvers.NewWellKnownKeyResolver(origin.URL, resolvers.WellKnownOptions{RootCAs: origin.Trust})
 	pub, err := r.Resolve(context.Background(), v.Kid)
 	if errors.Is(err, helpers.ErrUnknownKey) {
