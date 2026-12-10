@@ -7,10 +7,8 @@ package coalesce
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"runtime/debug"
-	"sync"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -21,17 +19,7 @@ import (
 // whatever the key space.
 type Group[V any] struct {
 	sf singleflight.Group
-
-	// mu guards running, the keys whose call has started and not returned. Join reads
-	// it and joins under mu, and a call leaves it under mu before it returns, so a key
-	// Join finds in it is still held by singleflight.
-	mu      sync.Mutex
-	running map[string]struct{}
 }
-
-// errNotJoined is the answer of the call Join hands singleflight, which runs only if no
-// call for its key was running, and Join asks only when one is.
-var errNotJoined = errors.New("coalesce: no call to join")
 
 // Do returns the answer of fn for key. A caller that asks while a call for key is
 // running waits for that call's answer instead of starting another.
@@ -54,8 +42,6 @@ func (g *Group[V]) Do(
 	// The context is derived inside the call, which runs once for all its callers, so a
 	// waiter allocates no timer of its own.
 	shared := g.sf.DoChan(key, func() (v any, err error) {
-		g.mark(key)
-		defer g.unmark(key)
 		callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 		defer cancel()
 		defer func() {
@@ -66,26 +52,6 @@ func (g *Group[V]) Do(
 		return fn(callCtx)
 	})
 	return wait[V](ctx, shared)
-}
-
-// Join waits, under ctx, for the answer of the call for key that is running, and
-// reports true with it. When no call for key is running it reports false at once and
-// starts none: a caller that may not start a call of its own still shares one that
-// another caller started.
-func (g *Group[V]) Join(ctx context.Context, key string) (V, bool, error) {
-	g.mu.Lock()
-	_, running := g.running[key]
-	var shared <-chan singleflight.Result
-	if running {
-		shared = g.sf.DoChan(key, func() (any, error) { return nil, errNotJoined })
-	}
-	g.mu.Unlock()
-	if !running {
-		var zero V
-		return zero, false, nil
-	}
-	v, err := wait[V](ctx, shared)
-	return v, true, err
 }
 
 // wait returns the answer shared delivers, or ctx's error when ctx ends first.
@@ -101,19 +67,4 @@ func wait[V any](ctx context.Context, shared <-chan singleflight.Result) (V, err
 		v, _ := res.Val.(V)
 		return v, nil
 	}
-}
-
-func (g *Group[V]) mark(key string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.running == nil {
-		g.running = map[string]struct{}{}
-	}
-	g.running[key] = struct{}{}
-}
-
-func (g *Group[V]) unmark(key string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	delete(g.running, key)
 }

@@ -179,9 +179,13 @@ type WBAKeyResolver struct {
 	// ONE in-flight GET (thundering-herd guard on the TTL-refresh AND unknown-
 	// thumbprint self-heal paths), which no single caller's context ends. syncMu/lastSync throttle the unknown-thumbprint
 	// force-refresh to one per SyncDebounce window per host (anti-amplification).
-	sf       coalesce.Group[*forav1.WBAFile]
-	syncMu   sync.Mutex
-	lastSync map[string]time.Time
+	sf coalesce.Group[*forav1.WBAFile]
+	// refetches shares one unknown-thumbprint refetch decision per host: whether the
+	// debounce window admits a read, and that read. A lookup that arrives while one runs
+	// joins it, with no moment between the decision and the read in which it could miss it.
+	refetches coalesce.Group[*forav1.WBAFile]
+	syncMu    sync.Mutex
+	lastSync  map[string]time.Time
 
 	book *revocationBook
 
@@ -332,8 +336,8 @@ func (r *WBAKeyResolver) keyByThumbprint(
 	// The force-refresh below bypasses the TTL cache, so it is the lever an
 	// unauthenticated caller could pull once per unknown thumbprint. Gate it
 	// to one fetch per SyncDebounce window per host: inside the window a lookup
-	// starts no fetch. It waits for a read of host's directory that is running, and
-	// is judged by what that read returns, never by the copy it holds; with no read
+	// starts no fetch. A lookup that arrives while a refetch runs joins it, and is
+	// judged by what that read returns, never by the copy it holds; with no refetch
 	// running, the thumbprint is reported unknown. Removal-vs-rotation self-heal
 	// still works — the first unknown lookup in each window refetches.
 	f, err := r.refetch(ctx, base, host)
@@ -379,15 +383,17 @@ func (r *WBAKeyResolver) wbaFile(ctx context.Context, base, host string) (*forav
 }
 
 // refetch reads host's directory again for a thumbprint the copy at hand does not list.
-// Outside the debounce window it starts a read (syncRefresh); inside it, it waits for a
-// read of host that is running and starts none. It returns a nil directory and no error
-// when neither applies.
+// The decision and the read are one shared call per host (refetches): outside the debounce
+// window it reads (syncRefresh), and inside it it reads nothing and returns a nil
+// directory and no error. A lookup that arrives while a refetch runs joins it and is
+// judged by what it returns, because the call is registered before the decision is made.
 func (r *WBAKeyResolver) refetch(ctx context.Context, base, host string) (*forav1.WBAFile, error) {
-	if r.beginSync(host) {
+	return r.refetches.Do(ctx, host, maxDirectoryRefresh, func(ctx context.Context) (*forav1.WBAFile, error) {
+		if !r.beginSync(host) {
+			return nil, nil
+		}
 		return r.syncRefresh(ctx, base, host)
-	}
-	f, _, err := r.sf.Join(ctx, host)
-	return f, err
+	})
 }
 
 // beginSync reports whether an unknown-thumbprint force-refresh for host may

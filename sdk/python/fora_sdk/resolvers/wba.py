@@ -189,13 +189,20 @@ class WBAKeyResolver:
 
     def _refetch(self, base: str, host: str) -> WBAFile | None:
         """Read ``host``'s directory again for a thumbprint the copy at hand does not
-        list: outside the debounce window start a read; inside it, wait for a read of
-        ``host`` that is running and start none. ``None`` when neither applies."""
-        if self._begin_sync(host):
-            return self._sync_refresh(base, host)
+        list: wait for a read of ``host`` that is running; with none running, start one
+        outside the debounce window, and start none inside it. ``None`` when neither
+        applies. The check for a running read, the debounce decision and the start are
+        one step under the in-flight lock, so a lookup cannot arrive between the decision
+        and the start and miss the read."""
         with self._inflight_lock:
             pending = self._inflight.get(host)
-        return None if pending is None else _await_inflight(pending)
+            leader = pending is None and self._begin_sync(host)
+            if leader:
+                pending = _Inflight(event=threading.Event())
+                self._inflight[host] = pending
+        if pending is None:
+            return None
+        return self._lead_refresh(base, host, pending) if leader else _await_inflight(pending)
 
     def _begin_sync(self, host: str) -> bool:
         """Whether an unknown-thumbprint force-refresh for ``host`` may proceed
