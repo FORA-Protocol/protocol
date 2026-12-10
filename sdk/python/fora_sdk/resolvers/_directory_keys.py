@@ -1,11 +1,16 @@
-"""The one JWK decoder: a key set entry as served, and the raw Ed25519 public key it carries."""
+"""The reads every key set shares: the one split of a JWK Set as served, and the one JWK
+decoder of a key set entry and the raw Ed25519 public key it carries."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import ValidationError
+from pydantic_core import from_json
 from wire.models import JsonWebKey
 
 from fora_sdk.b64 import b64url_decode_strict
+from fora_sdk.resolvers.errors import document_unavailable
 from fora_sdk.thumbprint import thumbprint
 
 _ED25519_PUBLIC_KEY_BYTES = 32
@@ -49,3 +54,29 @@ def decode_jwk(entry: object) -> tuple[JsonWebKey, bytes] | None:
         return None
     raw = jwk_ed25519_public_key(key)
     return None if raw is None else (key, raw)
+
+
+def split_key_set(body: bytes, url: str) -> tuple[dict[str, Any], list[object]]:
+    """Split a JWK Set as served: its members other than ``keys``, for the reader to decode
+    as its message, and its keys raw, one at a time, for the reader to decide each key on
+    its own. Every key set read shares it, the WBA directory read and the JWK Set read, as
+    Go's ``decodeKeySet`` is shared.
+
+    The body is parsed by pydantic-core, as a ``model_validate_json`` would parse it: a
+    nesting deeper than its limit, a byte order mark and ``NaN`` are refusals, not a
+    ``RecursionError`` or a value Go would not read. A body that is not a JSON object, or a
+    ``keys`` member that is not an array, is not a key set: :func:`document_unavailable`,
+    so none of its keys counts.
+    """
+    try:
+        members = from_json(body, allow_inf_nan=False)
+    except ValueError as exc:
+        raise document_unavailable(f"decode {url}", exc) from None
+    if not isinstance(members, dict):
+        raise document_unavailable(f"decode {url}: the body is not a JSON object")
+    keys = members.pop("keys", None)
+    if keys is None:
+        return members, []
+    if not isinstance(keys, list):
+        raise document_unavailable(f"decode {url} keys: not an array")
+    return members, keys

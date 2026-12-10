@@ -69,6 +69,21 @@ class DirectoryUnavailableError(ResolverError):
     """
 
 
+def document_unavailable(
+    detail: str, cause: BaseException | None = None
+) -> DirectoryUnavailableError:
+    """The failure of a document that could not be read: the server answered a status that
+    has no narrower verdict, or the body is not the document's shape. A
+    :class:`DirectoryUnavailableError` caused by the ``document_unavailable`` refusal, which
+    is in turn caused by ``cause`` when there is one: the one place that failure is built,
+    as Go builds it in ``documentUnavailable``."""
+    refusal = RefusalError("document_unavailable", detail)
+    refusal.__cause__ = cause
+    error = DirectoryUnavailableError(detail)
+    error.__cause__ = refusal
+    return error
+
+
 class DocumentNotFoundError(DirectoryUnavailableError, TokenRefusalError):
     """The server answered a document read with 404 Not Found: it serves no document
     at that address.

@@ -55,8 +55,7 @@ from wire.models import KeyRevocationList, License, WBAFile, WellKnownManifest
 from fora_sdk._hostref import _invalid_host
 from fora_sdk._wirevalue import as_obj
 from fora_sdk.hosts import is_bare_domain
-from fora_sdk.refusal import RefusalError
-from fora_sdk.resolvers._directory_keys import decode_jwk
+from fora_sdk.resolvers._directory_keys import decode_jwk, split_key_set
 from fora_sdk.resolvers._fetch import Fetched, fetch_document
 from fora_sdk.resolvers._http import guarded_client
 from fora_sdk.resolvers._urls import (
@@ -70,6 +69,7 @@ from fora_sdk.resolvers.errors import (
     DirectoryUnavailableError,
     ManifestVersionRefusedError,
     MediaTypeRefusedError,
+    document_unavailable,
 )
 from fora_sdk.strict import StrictViolationError, check_strict
 from fora_sdk.wire import manifest_version_refusal
@@ -78,6 +78,8 @@ if TYPE_CHECKING:
     import ssl
 
     import httpx
+
+    from fora_sdk.refusal import RefusalError
 
 __all__ = [
     "MANIFEST_MEDIA_TYPE",
@@ -206,27 +208,19 @@ def fetch_wba_directory(http: httpx.Client, url: str) -> WBAFile:
 
 
 def _wba_file(fetched: Fetched) -> WBAFile:
-    """A WBA directory decoded as a key set: its members other than ``keys`` as the
-    ``WBAFile`` decodes them, leniently (an unknown member is a newer minor version), and
-    each key on its own through the one JWK decoder (:func:`decode_jwk`). A key that does
-    not decode, such as one whose ``x`` is not a string, or that the decoder refuses is
-    left out, and the directory's other keys still count. A body that is not a JSON
-    object, a ``keys`` member that is not an array, or another member that does not decode
-    is not a key set: :class:`DirectoryUnavailableError` caused by the
-    ``document_unavailable`` refusal, so none of its keys counts."""
-    detail = f"{_WBA_FILE} decode {fetched.url}"
-    try:
-        members = json.loads(fetched.body)
-    except ValueError:
-        members = None
-    keys = members.pop("keys", None) if isinstance(members, dict) else None
-    if not isinstance(members, dict) or not isinstance(keys, list | None):
-        raise DirectoryUnavailableError(detail) from RefusalError("document_unavailable", detail)
+    """A WBA directory decoded as a key set (:func:`split_key_set`): its members other than
+    ``keys`` as the ``WBAFile`` decodes them, leniently (an unknown member is a newer minor
+    version), and each key on its own through the one JWK decoder (:func:`decode_jwk`). A
+    key that does not decode, such as one whose ``x`` is not a string, or that the decoder
+    refuses is left out, and the directory's other keys still count. A body that is not a
+    key set, or whose other members do not decode, is :func:`document_unavailable`, so
+    none of its keys counts."""
+    members, keys = split_key_set(fetched.body, fetched.url)
     try:
         file = WBAFile.model_validate(members)
     except ValidationError as exc:
-        raise DirectoryUnavailableError(detail) from RefusalError("document_unavailable", str(exc))
-    decoded = [decode_jwk(entry) for entry in keys or []]
+        raise document_unavailable(f"{_WBA_FILE} decode {fetched.url}", exc) from None
+    decoded = [decode_jwk(entry) for entry in keys]
     return file.model_copy(update={"keys": [d[0] for d in decoded if d is not None]})
 
 
@@ -275,9 +269,8 @@ def accept(kind: _Kind[M], fetched: Fetched) -> Document[M]:
         )
     try:
         payload = json.loads(fetched.body.decode("utf-8"))
-    except ValueError:
-        detail = f"decode {fetched.url}"
-        raise DirectoryUnavailableError(detail) from RefusalError("document_unavailable", detail)
+    except ValueError as exc:
+        raise document_unavailable(f"decode {fetched.url}", exc) from None
     if kind.version_gate:
         refusal = _document_version_refusal(payload)
         if refusal is not None:

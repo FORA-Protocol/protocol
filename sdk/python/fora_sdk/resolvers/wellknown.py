@@ -5,7 +5,9 @@ the kid-carrying ``{"keys":[{"kid","kty":"OKP","crv":"Ed25519","x"}]}`` shape, a
 Set with no generated wrapper message. Each key is decided on its own: it is decoded as
 a ``JsonWebKey`` through the one JWK decoder the directory readers share
 (``decode_jwk``), and a key that does not decode, that the decoder refuses,
-or that has no kid is skipped while the set's other keys still resolve.
+or that has no kid is skipped while the set's other keys still resolve. A body that is not
+a key set (``split_key_set``) is refused as ``document_unavailable`` and nothing is cached,
+as the Go oracle's read refuses it.
 
 ``WellKnownEndpointResolver`` is host-keyed: it fetches
 ``https://{host}/.well-known/fora.json``, refuses the document unless its
@@ -30,23 +32,20 @@ client passed as ``http=``.
 
 from __future__ import annotations
 
-import json
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-
 from fora_sdk._endpoint_rule import endpoint_refusal
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.hosts import is_bare_domain
-from fora_sdk.resolvers._directory_keys import decode_jwk
+from fora_sdk.resolvers._directory_keys import decode_jwk, split_key_set
 from fora_sdk.resolvers._fetch import fetch_strict
 from fora_sdk.resolvers._http import configured_origin_client, guarded_client
 from fora_sdk.resolvers._urls import manifest_url
 from fora_sdk.resolvers.documents import _document_version_refusal, fetch_manifest
 from fora_sdk.resolvers.errors import (
-    DirectoryUnavailableError,
     EndpointRefusedError,
     ManifestVersionRefusedError,
     NoEndpointError,
@@ -67,15 +66,10 @@ def _now_utc() -> datetime:
     return datetime.now(UTC)
 
 
-def ed25519_keys_from_jwks(doc: object) -> dict[str, bytes]:
-    """Extract the Ed25519 public keys (keyed by kid) from a parsed JWKS doc, each key
-    decided on its own (see the module docstring)."""
+def ed25519_keys_from_jwks(keys: list[object]) -> dict[str, bytes]:
+    """The Ed25519 public keys of a JWK Set's keys (:func:`split_key_set`), keyed by kid,
+    each key decided on its own (see the module docstring)."""
     out: dict[str, bytes] = {}
-    if not isinstance(doc, dict):
-        return out
-    keys = doc.get("keys")
-    if not isinstance(keys, list):
-        return out
     for entry in keys:
         decoded = decode_jwk(entry)
         if decoded is not None and decoded[0].kid:
@@ -142,12 +136,8 @@ class WellKnownKeyResolver:
             exp = self._cache_exp
             if exp is not None and self._now() <= exp:
                 return  # another thread refreshed while we waited on the lock
-            body = fetch_strict(self._http, self._url)
-            try:
-                parsed = json.loads(body)
-            except ValueError as exc:
-                raise DirectoryUnavailableError(f"jwks decode {self._url}") from exc
-            self._cache = ed25519_keys_from_jwks(parsed)
+            _, keys = split_key_set(fetch_strict(self._http, self._url), self._url)
+            self._cache = ed25519_keys_from_jwks(keys)
             self._cache_exp = self._now() + self._ttl
 
 
