@@ -53,7 +53,8 @@ headers, a caller that keeps the proof fetches the response itself. The signed r
 places FORA departs from WG-01, which are now two. `resolvers.ReadOptions.Now`, which only
 `ReadWBADirectory` read, is removed; the Go SDK changelog lists the break. The Python and
 TypeScript readers still use only the keys that signed the response until they read WG-01
-directories.
+directories. So do the readers of the SDKs released as v1.1.0 to v1.2.1, Go included, so a
+directory stays signed until the verifiers that read it have upgraded.
 
 **A delivery proof's refused Signature-Agent member carries the token a request's does (Go SDK
 behavior and API additions, corpora; no wire change).** `helpers.VerifyAgentBinding` refuses a
