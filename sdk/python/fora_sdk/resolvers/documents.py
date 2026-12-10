@@ -56,6 +56,7 @@ from fora_sdk._hostref import _invalid_host
 from fora_sdk._wirevalue import as_obj
 from fora_sdk.hosts import is_bare_domain
 from fora_sdk.refusal import RefusalError
+from fora_sdk.resolvers._directory_keys import decode_jwk
 from fora_sdk.resolvers._fetch import Fetched, fetch_document
 from fora_sdk.resolvers._http import guarded_client
 from fora_sdk.resolvers._urls import (
@@ -176,10 +177,11 @@ def fetch_manifest(http: httpx.Client, url: str) -> tuple[Fetched, str, Any]:
 
 
 def fetch_wba_directory(http: httpx.Client, url: str) -> WBAFile:
-    """GET ``url`` with no redirect and decode the body as a :class:`WBAFile`, leniently.
+    """GET ``url`` with no redirect and decode the body as a key set (:func:`_wba_file`).
 
     The media type must be :data:`WBA_DIRECTORY_MEDIA_TYPE`, and the file returned lists
-    every key the directory lists: a response signature, present or not, is not read.
+    every key the directory lists that the one JWK decoder accepts: a response signature,
+    present or not, is not read.
 
     The resolvers' read of a directory: :meth:`WBAKeyResolver._fetch_directory` on the
     signature-verification path and
@@ -193,14 +195,39 @@ def fetch_wba_directory(http: httpx.Client, url: str) -> WBAFile:
     URL itself can be refused — a malformed A-label and an over-long label included —
     and raises two subclasses that say which: :class:`DocumentNotFoundError` for a 404
     and :class:`RedirectRefusedError` for any 3xx. This adds the arms it does not cover:
-    a wrong media type and a body that is not a valid directory.
+    a wrong media type and a body that is not a key set.
     """
     fetched = fetch_document(http, url, follow_redirects=False)
     if fetched.media_type != WBA_DIRECTORY_MEDIA_TYPE:
         raise DirectoryUnavailableError(
             f"{url} was served as {fetched.media_type!r}, not {WBA_DIRECTORY_MEDIA_TYPE!r}"
         )
-    return _parse(fetched, _WBA_FILE, WBAFile)
+    return _wba_file(fetched)
+
+
+def _wba_file(fetched: Fetched) -> WBAFile:
+    """A WBA directory decoded as a key set: its members other than ``keys`` as the
+    ``WBAFile`` decodes them, leniently (an unknown member is a newer minor version), and
+    each key on its own through the one JWK decoder (:func:`decode_jwk`). A key that does
+    not decode, such as one whose ``x`` is not a string, or that the decoder refuses is
+    left out, and the directory's other keys still count. A body that is not a JSON
+    object, a ``keys`` member that is not an array, or another member that does not decode
+    is not a key set: :class:`DirectoryUnavailableError` caused by the
+    ``document_unavailable`` refusal, so none of its keys counts."""
+    detail = f"{_WBA_FILE} decode {fetched.url}"
+    try:
+        members = json.loads(fetched.body)
+    except ValueError:
+        members = None
+    keys = members.pop("keys", None) if isinstance(members, dict) else None
+    if not isinstance(members, dict) or not isinstance(keys, list | None):
+        raise DirectoryUnavailableError(detail) from RefusalError("document_unavailable", detail)
+    try:
+        file = WBAFile.model_validate(members)
+    except ValidationError as exc:
+        raise DirectoryUnavailableError(detail) from RefusalError("document_unavailable", str(exc))
+    decoded = [decode_jwk(entry) for entry in keys or []]
+    return file.model_copy(update={"keys": [d[0] for d in decoded if d is not None]})
 
 
 def fetch_revocation_list(http: httpx.Client, url: str) -> KeyRevocationList:

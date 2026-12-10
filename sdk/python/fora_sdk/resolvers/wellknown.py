@@ -4,7 +4,7 @@
 the kid-carrying ``{"keys":[{"kid","kty":"OKP","crv":"Ed25519","x"}]}`` shape, a JWK
 Set with no generated wrapper message. Each key is decided on its own: it is decoded as
 a ``JsonWebKey`` through the one JWK decoder the directory readers share
-(``jwk_ed25519_public_key``), and a key that does not decode, that the decoder refuses,
+(``decode_jwk``), and a key that does not decode, that the decoder refuses,
 or that has no kid is skipped while the set's other keys still resolve.
 
 ``WellKnownEndpointResolver`` is host-keyed: it fetches
@@ -36,13 +36,11 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from pydantic import ValidationError
-from wire.models import JsonWebKey
 
 from fora_sdk._endpoint_rule import endpoint_refusal
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.hosts import is_bare_domain
-from fora_sdk.resolvers._directory_keys import jwk_ed25519_public_key
+from fora_sdk.resolvers._directory_keys import decode_jwk
 from fora_sdk.resolvers._fetch import fetch_strict
 from fora_sdk.resolvers._http import configured_origin_client, guarded_client
 from fora_sdk.resolvers._urls import manifest_url
@@ -79,13 +77,9 @@ def ed25519_keys_from_jwks(doc: object) -> dict[str, bytes]:
     if not isinstance(keys, list):
         return out
     for entry in keys:
-        try:
-            key = JsonWebKey.model_validate(entry)
-        except ValidationError:
-            continue
-        raw = jwk_ed25519_public_key(key)
-        if raw is not None and key.kid:
-            out[key.kid] = raw
+        decoded = decode_jwk(entry)
+        if decoded is not None and decoded[0].kid:
+            out[decoded[0].kid] = decoded[1]
     return out
 
 

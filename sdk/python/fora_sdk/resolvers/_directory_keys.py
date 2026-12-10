@@ -1,14 +1,12 @@
-"""The raw Ed25519 public key a Web Bot Auth key directory entry carries."""
+"""The one JWK decoder: a key set entry as served, and the raw Ed25519 public key it carries."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pydantic import ValidationError
+from wire.models import JsonWebKey
 
 from fora_sdk.b64 import b64url_decode_strict
 from fora_sdk.thumbprint import thumbprint
-
-if TYPE_CHECKING:
-    from wire.models import JsonWebKey
 
 _ED25519_PUBLIC_KEY_BYTES = 32
 
@@ -37,3 +35,17 @@ def jwk_ed25519_public_key(key: JsonWebKey) -> bytes | None:
     except ValueError:
         return None
     return raw
+
+
+def decode_jwk(entry: object) -> tuple[JsonWebKey, bytes] | None:
+    """One key of a JWK Set as served, decoded as a ``JsonWebKey`` (unknown members
+    ignored) and its public key through :func:`jwk_ed25519_public_key`, or None when
+    either refuses it. Every reader that takes a set's keys one at a time decodes each
+    through it, so one key that does not decode, such as one whose ``x`` is not a string,
+    or that the decoder refuses is that key's failure and not the set's."""
+    try:
+        key = JsonWebKey.model_validate(entry)
+    except ValidationError:
+        return None
+    raw = jwk_ed25519_public_key(key)
+    return None if raw is None else (key, raw)
