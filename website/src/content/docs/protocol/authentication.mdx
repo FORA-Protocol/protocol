@@ -1043,7 +1043,7 @@ The law firm's legal agent from the previous example delegates to a sub-agent th
 ```
 
 Key differences from the parent agent's request:
-- `type` is `REQUESTER_TYPE_DELEGATED` — signals this agent acts on behalf of another
+- `type` is `REQUESTER_TYPE_DELEGATED` (see `RequesterType`, [reference](/reference/proto-fora/#requestertype))
 - `delegation.scopes` is narrowed to `["credit:read"]` (legal scopes removed); the mirrors `principal_domain` and `principal_id` still describe the root, because they mirror the root token's `iss`
 - `delegation.expires_at` is shortened (30 minutes earlier), the child's own `exp`
 - The sub-agent sends and signs the request alone, with its own labeled RFC 9421 signature and its own `Signature-Agent` member (see [Multi-hop forwarding](#multi-hop-forwarding)). The parent's authority does not travel as a request signature: it travels inside the delegation token

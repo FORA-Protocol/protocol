@@ -121,7 +121,7 @@ Through the Broker, the purchase is re-packaged. The agent signs its acceptances
 
 Every request the Broker sends an Exchange is its own, signed by the Broker alone. See [FORA's Broker signs alone](/protocol/authentication/#foras-broker-signs-alone).
 
-The Broker publishes its public keys in its own key directory, `/.well-known/http-message-signatures-directory`, and its `fora.json` carries `ROLE_BROKER`. How an Exchange tells the Broker's requests from an agent's, and when it acts on them: see [Direct and relayed requests](/protocol/authentication/#direct-and-relayed-requests).
+Where the Broker publishes its keys and declares its role: see [Where Keys Are Published](/protocol/authentication/#where-keys-are-published). How an Exchange tells the Broker's requests from an agent's, and when it acts on them: see [Direct and relayed requests](/protocol/authentication/#direct-and-relayed-requests).
 
 What the Broker does with the agent's presentation, at discovery and on a purchase: see [What a Broker does with a presentation](/protocol/authentication/#what-a-broker-does-with-a-presentation).
 
